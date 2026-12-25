@@ -191,7 +191,7 @@ for (const scene of BUDGET_SCENES) {
 test("終わりの表示が出る前に数を返さず、利用者の操作でもう 1 ページ開くと 2 ページに数える", async ({ page }) => {
   await openQueue(page);
   // 640 px 以上のベルは URL を変えずにサイドバーへ一覧を出すので、その行から開く材料を終わりにする。640 px 未満は、ベルで開く一覧のページを終わりにする。
-  // 640 px 以上では、問い合わせのパネルはほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
+  // 640 px 以上では、承認待ちの詳細はほかのルートへ移っても閉じるまで残るので、URL が指す中身（読み飛ばしの行き先の #main）の中で見る
   const paned = page.viewportSize()!.width >= 640;
   const end = page.locator("#main").locator(paned ? "[data-material]" : '[data-section="others"]');
   const counter = countActions(page, end);
@@ -471,7 +471,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(dialog.getByRole("button", { name: "登録を解除", exact: true }));
     await expect(dialog).toHaveCount(0);
   },
-  // 登録を押すと、名前・値・「登録」がスクロールせずに並ぶ。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
+  // 登録を押すと、名前・何に使うキーか・値・「登録」がスクロールせずに並ぶ。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
   "A1 自分のシークレットを 1 件登録する": async (page, user) => {
     const world = await openWithSecrets(page);
     const secrets = await openMySecrets(page, user);
@@ -479,6 +479,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     const [name, value, register] = [secrets.getByLabel("名前", { exact: true }), secrets.getByLabel("値", { exact: true }), secrets.getByRole("button", { name: "登録", exact: true })];
     for (const target of [name, value, register]) await expect(target).toBeInViewport();
     await user.fill(name, SECRET_NAME);
+    await user.fill(secrets.getByLabel("何に使うキーか"), "見本の用途");
     await user.fill(value, SECRET_VALUE);
     await user.press(register);
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
@@ -596,6 +597,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     const secrets = main(page).locator('[data-section="secrets"] [data-part="secrets"]');
     await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
     await user.fill(secrets.getByLabel("名前", { exact: true }), SECRET_NAME);
+    await user.fill(secrets.getByLabel("何に使うキーか"), "見本の用途");
     await user.fill(secrets.getByLabel("値", { exact: true }), SECRET_VALUE);
     await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();

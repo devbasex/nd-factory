@@ -75,6 +75,7 @@ check("ミッションモードでリポジトリを選ばせない", (await pag
 await press("開始");
 await press("開始");
 check("ミッションのセッションを 2 つ持てる", (await page.locator(".row", { hasText: "ミッションモード" }).count()) === 2);
+await press("プロジェクト（リポジトリの開発）");
 await page.locator("#project").selectOption("acme-web");
 check("ふつうのプロジェクトではリポジトリとブランチを選ぶ", (await page.locator("#repo").count()) === 1 && (await page.locator("#branch").count()) === 1);
 

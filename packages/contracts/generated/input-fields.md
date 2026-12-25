@@ -368,6 +368,7 @@
 | `holder` = `"user"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
 | `holder` = `"user"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
 | `holder` = `"user"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"user"` | `tool` | 列挙（`"aws_sso"`・`"gcp_adc"`・`"gcp_project"`・`"openai"`・`"gemini"`・`"context7"`・`"devin"`・`"npm"`・`"npmrc"`・`"pypi"`・`"packagist"`・`"slack"`・`"redash"`・`"redmine"`・`"ssh"`・`"kubernetes"`・`"database"`） | 任意 | — |
 | `holder` = `"user"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
 | `holder` = `"user"` | `value` | 文字列（形の決まり） | 必須 | 1〜32768 字 |
 | `holder` = `"project"` | `holder` | 定数 `"project"` | 必須 | — |
@@ -376,6 +377,7 @@
 | `holder` = `"project"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
 | `holder` = `"project"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
 | `holder` = `"project"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"project"` | `tool` | 列挙（`"aws_sso"`・`"gcp_adc"`・`"gcp_project"`・`"openai"`・`"gemini"`・`"context7"`・`"devin"`・`"npm"`・`"npmrc"`・`"pypi"`・`"packagist"`・`"slack"`・`"redash"`・`"redmine"`・`"ssh"`・`"kubernetes"`・`"database"`） | 任意 | — |
 | `holder` = `"project"` | `value` | 文字列（形の決まり） | 任意 | 1〜32768 字 |
 | `holder` = `"team"` | `holder` | 定数 `"team"` | 必須 | — |
 | `holder` = `"team"` | `team_id` | 文字列（形の決まり） | 必須 | — |
@@ -383,6 +385,7 @@
 | `holder` = `"team"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
 | `holder` = `"team"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
 | `holder` = `"team"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"team"` | `tool` | 列挙（`"aws_sso"`・`"gcp_adc"`・`"gcp_project"`・`"openai"`・`"gemini"`・`"context7"`・`"devin"`・`"npm"`・`"npmrc"`・`"pypi"`・`"packagist"`・`"slack"`・`"redash"`・`"redmine"`・`"ssh"`・`"kubernetes"`・`"database"`） | 任意 | — |
 | `holder` = `"team"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
 | `holder` = `"team"` | `value` | 文字列（形の決まり） | 必須 | 1〜32768 字 |
 
@@ -391,24 +394,24 @@
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
 | --- | --- | --- | --- | --- |
 | `holder` = `"user"` | `holder` | 定数 `"user"` | 必須 | — |
-| `holder` = `"user"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
-| `holder` = `"user"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
-| `holder` = `"user"` | `description` | 文字列 | 任意 | 1〜500 字 |
-| `holder` = `"user"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `holder` = `"user"` | `kind` | 列挙（`"env"`・`"file"`） | 任意 | — |
+| `holder` = `"user"` | `delivery` | 列挙（`"always"`・`"ask"`） | 任意 | — |
+| `holder` = `"user"` | `description` | 文字列 か null | 任意 | 1〜500 字 |
 | `holder` = `"user"` | `value` | 文字列（形の決まり） | 任意 | 1〜32768 字 |
+| `holder` = `"user"` | `project_ids` | 配列（文字列（形の決まり）） | 任意 | 100 件まで |
 | `holder` = `"project"` | `holder` | 定数 `"project"` | 必須 | — |
 | `holder` = `"project"` | `project_id` | 文字列（形の決まり） | 必須 | — |
-| `holder` = `"project"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
-| `holder` = `"project"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
-| `holder` = `"project"` | `description` | 文字列 | 任意 | 1〜500 字 |
+| `holder` = `"project"` | `kind` | 列挙（`"env"`・`"file"`） | 任意 | — |
+| `holder` = `"project"` | `delivery` | 列挙（`"always"`・`"ask"`） | 任意 | — |
+| `holder` = `"project"` | `description` | 文字列 か null | 任意 | 1〜500 字 |
 | `holder` = `"project"` | `value` | 文字列（形の決まり） | 任意 | 1〜32768 字 |
 | `holder` = `"team"` | `holder` | 定数 `"team"` | 必須 | — |
 | `holder` = `"team"` | `team_id` | 文字列（形の決まり） | 必須 | — |
-| `holder` = `"team"` | `kind` | 列挙（`"env"`・`"file"`） | 必須 | — |
-| `holder` = `"team"` | `delivery` | 列挙（`"always"`・`"ask"`） | 必須 | — |
-| `holder` = `"team"` | `description` | 文字列 | 任意 | 1〜500 字 |
-| `holder` = `"team"` | `project_ids` | 配列（文字列（形の決まり）） | 必須 | 100 件まで |
+| `holder` = `"team"` | `kind` | 列挙（`"env"`・`"file"`） | 任意 | — |
+| `holder` = `"team"` | `delivery` | 列挙（`"always"`・`"ask"`） | 任意 | — |
+| `holder` = `"team"` | `description` | 文字列 か null | 任意 | 1〜500 字 |
 | `holder` = `"team"` | `value` | 文字列（形の決まり） | 任意 | 1〜32768 字 |
+| `holder` = `"team"` | `project_ids` | 配列（文字列（形の決まり）） | 任意 | 100 件まで |
 
 ## `session_secrets.give`
 

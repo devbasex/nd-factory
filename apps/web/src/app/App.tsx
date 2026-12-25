@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Link, matchPath, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
+import { Link, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
@@ -55,7 +55,7 @@ import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { MachineMessages, type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
-import { type Place, usePlace } from "../screens/shared/place.tsx";
+import { usePlace } from "../screens/shared/place.tsx";
 import { classifyRead } from "../screens/shared/read.ts";
 import { onStaleReads } from "../screens/shared/stale-reads.ts";
 import { type HeldPlaces, HeldListDialog } from "../screens/held-list.tsx";
@@ -68,7 +68,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
 import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -599,27 +599,19 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   );
 }
 
-/**
- * 問い合わせのパネル（docs/nd-factory/panel-layout.md の「パネルの種類」）の中身。「承認待ち・問い合わせ」（R16）か、会話の無い承認の詳細（R6）を、
- * ルートのページと同じ部品で描く。URL がほかのパネルへ移っても描き続けるので、出すページは URL でなくパネルの場所で決める
- */
-function WaitingPanelScreen({ place, io, ...props }: Pick<ScreenProps, "deps" | "state" | "io" | "online"> & { place: Place }) {
+const APPROVALS_ROUTE = ROUTES.find((route) => route.id === "R16")!;
+
+/** 承認待ちの詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）1 つの中身。R16 のページと同じ部品で描き、出す行は中身が読む場所（PlaceContext）で決まる */
+function WaitingPanelScreen({ io, ...props }: Pick<ScreenProps, "deps" | "state" | "io" | "online">) {
   const source = useContext(FrameSourceContext);
   const deviceOpening = useContext(DeviceOpeningContext);
-  const detail = matchPath(routePath("R6"), place.pathname);
-  const id = detail === null ? "R16" : "R6";
-  const route = ROUTES.find((row) => row.id === id)!;
-  const params = detail?.params ?? {};
-  const Body = SCREENS[id];
-  const frame: FrameState = { ...frameStateOf(source, id, params), deviceOpening };
+  const frame: FrameState = { ...frameStateOf(source, "R16", {}), deviceOpening };
   return (
-    <GuardedScreen key={id} route={route} io={io} reload={props.deps.reload}>
-      {(used) => <Body {...props} route={route} frame={frame} io={used} params={params} />}
+    <GuardedScreen route={APPROVALS_ROUTE} io={io} reload={props.deps.reload}>
+      {(used) => <ApprovalsRoute {...props} route={APPROVALS_ROUTE} frame={frame} io={used} params={{}} />}
     </GuardedScreen>
   );
 }
-
-const APPROVALS_ROUTE = ROUTES.find((route) => route.id === "R16")!;
 
 /** サイドバー（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）に出す承認待ちの一覧 */
 function WaitingSideScreen({ deps, state, io }: Pick<ScreenProps, "deps" | "state" | "io">) {
@@ -765,7 +757,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const current = given === null ? null : currentOf(given);
   // 会話のペインで見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
-  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを問い合わせのパネルが描くので、ページには描かない。
+  // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを承認待ちの詳細のパネルが描くので、ページには描かない。
   // 承認待ちの一覧の URL では、サイドバーの一覧から選ぶ案内を描く
   const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) && !isWaitingList(panels.chat.location) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
@@ -841,7 +833,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talk)} />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       sessions={{
-        // ページのタブに描くルートか。会話・文書・問い合わせは自分のパネルに描く。設定のパネルにフォーカスがある間は、前に見ていた中身で決める
+        // ページのタブに描くルートか。会話・文書・承認待ち・問い合わせは自分のパネルに描く。設定のパネルにフォーカスがある間は、前に見ていた中身で決める
         page: panels.chat !== null && !TAB_ROUTES.has(panels.chat.route.id),
         // 設定のパネルにフォーカスがある間も、前に見ていた会話は開いたときの URL の値のまま描く
         render: (ids) => (
@@ -849,7 +841,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
             <SessionTabScreen deps={deps} state={state} io={io} ids={ids} />
           </PanelLocation>
         ),
-        waiting: (place) => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} place={place} />,
+        waiting: () => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} />,
+        detailTitleOf: (id) => feed.bell?.find(({ key }) => key === itemOfDetail(id))?.title ?? null,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,
         nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ROUTES, type RouteDef, type RouteId } from "../src/routes/route-table.ts";
 import { CONNECTIONS, type Connection, comboUrl, releaseSlow, resetDevice, SCENARIOS, type Scenario, settled } from "./support/combos.ts";
-import { waitingList } from "./support/panel.ts";
+import { paneled, waitingList } from "./support/panel.ts";
 
 // 描き分けの組。1 本のルートと 1 つの幅ごとに 1 つのテストにし、同じページで 15 の組の URL を順に開く（#28 の決定 8）
 
@@ -173,7 +173,9 @@ async function expectCombo(page: Page, route: RouteDef, url: string, expected: E
   const target = viewLocator(page, route, expected.view);
   await expect(target, `${expected.view} ${url}`).toBeVisible();
   if (expected.view === "error") await expect(target.getByRole("button", { name: "もう一度" }), url).toBeVisible();
-  if (expected.view === "notFound") await expect(target, url).toContainText("見つからないか、見る権限がありません");
+  // パネルの配置では、R6 は承認待ちの詳細のタブに出る。見つからない依頼と見られない依頼は、どちらも同じ文だけを出す（docs/nd-factory/panel-layout-waiting.md）
+  const missing = route.id === "R6" && paneled(page.viewportSize()!) ? "もう回答や対処を待っていません" : "見つからないか、見る権限がありません";
+  if (expected.view === "notFound") await expect(target, url).toContainText(missing);
   if (expected.view === "offlineNotCached") await expect(target, url).toContainText("オンラインになると表示できます");
 
   if (!expected.framed) return;

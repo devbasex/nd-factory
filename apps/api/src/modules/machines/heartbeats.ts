@@ -219,6 +219,12 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
   await settle("順番待ちの並び順の結果を書けない", undefined, () => local.queueOrderResults(deps.db, auth.machineId, request.queue_order_results ?? [], nowMs));
 
+  // 会話の量の上限の延長（#2333）。前の版の nd ランタイムとトグルが Off の間は、受けず、渡さない。結果は一時停止の間も受ける
+  const isExtendable = supportsFeature(context.runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
+  if (isExtendable) await settle("延長の待ちを書けない", undefined, () => local.contextExtensionsHeartbeat(deps.db, auth.machineId, request.context_extensions ?? [], request.context_extension_results ?? [], nowMs));
+  // 読めなければ載せず、次のハートビートで渡す
+  const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
+
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が既定値の Off を返す
@@ -262,6 +268,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...given("queue_run_viewed", queueViewed),
       ...given("run_talk_viewed", talkViewed),
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
+      ...(extensionAnswers.length === 0 ? {} : { context_extension_answers: extensionAnswers }),
       ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),

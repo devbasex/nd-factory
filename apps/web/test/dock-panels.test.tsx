@@ -6,7 +6,7 @@ import { type Location, type Navigator, Router } from "react-router";
 import { afterEach, expect, it } from "vitest";
 import { type DockPanels, useDockPanels } from "../src/screens/frame/dock-places.ts";
 
-// 会話の横のパネルの場所を覚える部品（docs/nd-factory/detail/panel-layout.md の「進捗と問い合わせのパネル」）が、URL の移動とほかの更新が重なっても移った先を出すこと
+// 会話の横のパネルの場所を覚える部品（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）が、URL の移動とほかの更新が重なっても移った先を出すこと
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -45,5 +45,5 @@ it("進捗を開く更新が済む前に依頼の行を開いても、その依�
     flushSync(() => move(at("/approvals", "?item=approval%3Aa1")));
   });
 
-  expect(panels.places.waiting?.search).toBe("?item=approval%3Aa1");
+  expect(panels.places.details["waiting:approval:a1"]?.search).toBe("?item=approval%3Aa1");
 });

@@ -8,8 +8,9 @@ import { PANED_MEDIA } from "../ui/panels.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { useMedia } from "./documents/media.ts";
-import { isWaitingList } from "./frame/dock-places.ts";
+import { isByFocus, isWaitingList } from "./frame/dock-places.ts";
 import { approvalIdOf } from "./frame/bell-items.ts";
+import { DetailTabContext } from "./frame/detail-tab.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
@@ -53,10 +54,13 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   const { read, feed, shownWaiting, questions, answered, setAnswered, selectedKey, hrefOf, textOf } = list;
   // 640 px 以上で答えた標準の質問。質問が閉じて一覧から消えても、送った答えを出し続ける（承認は useWaitingList が残す）
   const [sent, setSent] = useState<Entry | null>(null);
-  const selected = list.selected ?? (paned && sent?.key === selectedKey ? sent : null);
+  // 一覧に残っている間に見られなくなった依頼。題も材料も出さない
+  const [denied, setDenied] = useState(false);
+  const selected = paned && denied ? null : (list.selected ?? (paned && sent?.key === selectedKey ? sent : null));
   // 通知から開いた（?item=…&notice=…）ら、その通知を既読にする
   useNoticeRead(client, io);
-  const { pathname } = usePlace();
+  const place = usePlace();
+  const { pathname } = place;
   const navigate = useNavigate();
   // 答えた知らせ。at は知らせを出す行（一覧なら null）で、サイドバーからほかの行を開いたら出さない
   const [notice, setNotice] = useState<{ text: string; at: string | null } | null>(null);
@@ -88,23 +92,55 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
     void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
   };
   const opened = selected?.key ?? null;
-  // 選んだ行の材料へフォーカスを移し、頭から見せる
+  // 選んだ行の材料へフォーカスを移し、初めて開いたときは頭から見せる。開いている行を一覧でもう一度選んだときも移す。
+  // 詳細の中のリンク（資料のタブなど）で URL が変わったときと、タブを選んだだけのとき、覚えた配置で開き直したときは動かさない
+  const shownKey = useRef<string | null>(null);
+  const everShown = useRef(false);
   useEffect(() => {
+    const first = shownKey.current !== opened;
+    shownKey.current = opened;
     if (opened === null) return;
+    everShown.current = true;
+    if ((paned && isByFocus(place)) || detail.current?.contains(document.activeElement) === true) return;
     detail.current?.focus({ preventScroll: true });
-    detail.current?.scrollIntoView?.({ block: "start" });
-  }, [opened]);
+    if (first) detail.current?.scrollIntoView?.({ block: "start" });
+  }, [opened, place.key]);
 
   // 一覧に無い依頼（答え済みの依頼など）も、会話の資料の URL から開けるので、640 px 以上では、一覧を読み終えたら依頼を 1 件読んで出す
   const listed = read.kind !== "loading" && (feed.bell !== null || feed.kind !== "loading");
+  const [readTitle, setReadTitle] = useState<string | null>(null);
+  const [unfound, setUnfound] = useState(false);
   const unlistedId = paned && selected === null && selectedKey !== null && listed ? approvalIdOf(selectedKey) : null;
+  // 読めていない間は、もう待っていないと言わない
+  const reading = feed.bell === null || read.kind === "loading";
   const unlisted =
     unlistedId === null ? (
-      // 読めていない間は、もう待っていないと言わない
-      <p>{t(feed.bell === null || read.kind === "loading" ? "common.loading" : "screens.approvals.detail.gone")}</p>
+      <p>{t(reading ? "common.loading" : "screens.approvals.detail.gone")}</p>
     ) : (
-      <ApprovalWaiting key={unlistedId} client={client} io={io} frame={frame} approvalId={unlistedId} onSettled={read.reload} missing={<p>{t("screens.approvals.detail.gone")}</p>} />
+      <ApprovalWaiting
+        key={unlistedId}
+        client={client}
+        io={io}
+        frame={frame}
+        approvalId={unlistedId}
+        onSettled={read.reload}
+        missing={<p data-state="notFound">{t("screens.approvals.detail.gone")}</p>}
+        onRead={({ title, missing }) => {
+          setReadTitle(title);
+          setUnfound(missing);
+        }}
+      />
     );
+  // タブの題と、開いた行が無いことをタブへ知らせる。一度出した行は、答えるか期限が過ぎて一覧から消えても、今の状態を出したまま残す
+  const tab = useContext(DetailTabContext);
+  const title = selected !== null ? textOf(selected) : readTitle;
+  useEffect(() => {
+    tab?.named(title);
+  }, [title]);
+  const gone = unlistedId === null ? selected === null && !reading && !everShown.current : unfound;
+  useEffect(() => {
+    if (gone) tab?.gone();
+  }, [gone]);
 
   let body = unlistedId === null ? list.stateBody(selectedKey === null) : null;
   if (body === null) {
@@ -128,7 +164,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
               unlisted
             ) : (
               <div key={selected.key}>
-                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} />
+                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} onMissing={() => setDenied(true)} />
               </div>
             )}
           </section>
@@ -152,10 +188,10 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   );
 }
 
-type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void };
+type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void; onMissing: () => void };
 
 // 選んだ行の材料と答えの欄
-function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered }: WaitingDetailProps) {
+function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered, onMissing }: WaitingDetailProps) {
   const { t } = useI18n();
   return (
     <>
@@ -166,7 +202,7 @@ function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered }: Wa
       </h2>
       <p className="nd-note">{t(entry.blocks)}</p>
       {entry.approval !== null ? (
-        <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} />
+        <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} onRead={({ missing }) => void (missing && onMissing())} />
       ) : entry.item !== null ? (
         <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} />
       ) : null}

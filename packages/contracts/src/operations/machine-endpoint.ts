@@ -110,6 +110,7 @@ import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
+import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
@@ -272,9 +273,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // current_settings は「設定の案」の今の設定に足した値の読み取り（#2183。知らせない版は知らない項目で応答の全体を読めないので、足した値を載せない）。
 // github_check は、結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。
 // session_move は別の PC で再開するときの、再開用のコピーの受け渡し（#2247。知らせない版のマシンは、移す先に選べない）。
-// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。client.ts は、ここにある名前をすべて知らせる
+// context_extension は会話の量の上限の延長の待ちと答えの受け渡し（#2333。知らせない版には、始める指示に context_extension を付けない）。
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -605,8 +607,9 @@ export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(tru
 // handover は、人が読んだ文と送信先と、そのときの公開の範囲（hand のときだけ）。同じ指示は 1 回だけ返し、返した後は texts をサーバーに残さない（work-repository.md の「既存のプロジェクトへ伝える」）
 export const handoverInstruction = z.strictObject({ repository: githubRepo, private: z.boolean(), texts: handoverTexts });
 export type HandoverInstruction = z.infer<typeof handoverInstruction>;
+// context_extension は、会話の量の上限の延長に答えられると NDF へ名乗る start にだけ付く（docs/nd-factory/context-extension.md）。機能 context_extension を知らせた版にだけ載せる。
 // materials は、相談の start にだけ付く、人が選んだプロジェクトのうち持ち主に今も見えるもの（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
-export const sessionInstruction = z.strictObject({ materials: z.array(consultationMaterial).max(CONSULTATION_MATERIALS_MAX).optional(), ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional(), handover: handoverInstruction.optional(), force: z.literal(true).optional(), carry: z.literal(true).optional() });
+export const sessionInstruction = z.strictObject({ materials: z.array(consultationMaterial).max(CONSULTATION_MATERIALS_MAX).optional(), ...containerIdent, kind: sessionInstructionKind, repository: githubRepo, branch: branchName.nullable(), confirmed: unsavedWork.nullable(), team_id: idOf("team").optional(), consultation: consultation.optional(), commit: commitSha.optional(), base: commitSha.nullable().optional(), secrets: z.literal(true).optional(), clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional(), cloud_tokens: z.literal(true).optional(), handoff: z.literal(true).optional(), issue: z.int().min(1).optional(), language: conversationLanguage.optional(), handover: handoverInstruction.optional(), force: z.literal(true).optional(), context_extension: z.literal(true).optional(), carry: z.literal(true).optional() });
 export type SessionInstruction = z.infer<typeof sessionInstruction>;
 // 開いたセッションのエディター 1 つへ、nd ランタイムがつなぐための値（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」）。
 // ticket は nd ランタイム用の接続チケットで、渡すのは 1 回だけ（サーバーは SHA-256 の要約値だけを持ち、60 秒で切れる）。ヘッダー nd-editor-ticket に載せて relay_url へつなぐ。
@@ -800,6 +803,16 @@ export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
 export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
+// 会話の量の上限の延長（#2333。docs/nd-factory/context-extension.md の「nd ランタイムと API」）。待ちはセッションの中継の会話のものだけで、
+// セッションの ID だけで指す。バトラー・ワーカー・レフェリーの会話を指す項目は無い
+const contextExtensionReport = z.strictObject({ session_id: idOf("ses"), wait: contextExtensionWait.nullable() });
+export type ContextExtensionReport = z.infer<typeof contextExtensionReport>;
+const contextExtensionAnswerIdent = { session_id: idOf("ses"), wait_id: contextExtensionWait.shape.wait_id, answer_id: uuid };
+const contextExtensionOutcome = z.strictObject({ ...contextExtensionAnswerIdent, result: contextExtensionResult });
+export type ContextExtensionOutcome = z.infer<typeof contextExtensionOutcome>;
+const contextExtensionAnswered = z.strictObject({ ...contextExtensionAnswerIdent, answer: contextExtensionAnswer });
+export type ContextExtensionAnswered = z.infer<typeof contextExtensionAnswered>;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -834,6 +847,11 @@ export const heartbeatRequest = z
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
+    // 会話の量の上限の延長の待ち（#2333）。始まったときと終わったとき（wait が null）に載せ、待つ間は毎回載せる。載せないセッションは、サーバーが前の値を保つ。
+    // この項目を知らない前の版と、一時停止の間は載せない
+    context_extensions: z.array(contextExtensionReport).max(SESSION_CONTAINERS_MAX).optional(),
+    // 延長の答えを NDF へ渡した結果。2xx を受けるまで載せる。一時停止の間も載せる
+    context_extension_results: z.array(contextExtensionOutcome).max(SESSION_CONTAINERS_MAX).optional(),
     // 満杯で Docker が止まる前に動いていて、再開してほしいセッション（#1762。storage-reserve.md の「止まる前のセッションの再開」）。
     // 応答の resumes_settled に載るまで毎回載せる。この項目を知らない前の版と、一時停止の間は載せない
     resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
@@ -858,8 +876,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.resume_sessions !== undefined || v.dev_containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と resume_sessions と dev_containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.resume_sessions !== undefined || v.context_extensions !== undefined || v.dev_containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と resume_sessions と context_extensions と dev_containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -889,7 +907,8 @@ export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 // repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
 // consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
 export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
-export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable() });
+// label はシークレットの「ツールの名前 の 何の値か」。文にするのは API で、ツールを足しても nd ランタイムの更新を待たない。ツールの分からないものと、前の版の API の応答には無い
+export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable(), label: z.string().min(1).max(200).optional() });
 export const sessionProject = z.object({
   name: z.string().min(1).max(100),
   consultation: z.boolean(),
@@ -940,6 +959,8 @@ export const heartbeatResponse = z.object({
   // 持ち主が進捗のパネルで決め、まだ結果を受けていない順番待ちの並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
   // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  // 延長の待ちへの答えのうち、まだ結果を受けていないもの（#2333）。期限の 60 秒後まで毎回載せる
+  context_extension_answers: z.array(contextExtensionAnswered).max(SESSION_CONTAINERS_MAX).optional(),
   // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す
   resumes_settled: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
   // 持ち主が ndf設定のページで見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る

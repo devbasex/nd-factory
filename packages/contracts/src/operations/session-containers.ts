@@ -5,6 +5,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
@@ -34,6 +35,8 @@ const { human: humanEditor } = ownedBy("#681");
 const { read: readTalk } = ownedBy("#1458");
 // F30: 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
 const { read: readHandoffs } = ownedBy("#1162");
+// F30: 会話の量の上限の延長（#2333。docs/nd-factory/context-extension.md）。答えられるのは、セッションの持ち主本人のログインだけ
+const { human: humanExtension } = ownedBy("#2333");
 
 const sessionContainer = z.strictObject({
   machine_id: idOf("mch"),
@@ -100,6 +103,9 @@ const sessionContainer = z.strictObject({
   // 別の PC から移ってきたセッションが受け取ったコピー。移した先の行だけが持つ。フィーチャートグル session_move が Off の間は無い。
   // created_at はコピーを作った時刻（どの移しのものかを見分ける）、omitted は引き継がなかったものの数、receiving は後の分をまだ受け取り終えていないか
   carried: z.strictObject({ created_at: at, omitted: z.int().min(0), receiving: z.boolean() }).optional(),
+  // 会話の量の上限の延長の待ち（docs/nd-factory/context-extension.md の「API とフロント」）。until は NDF が決めた期限。答えの無い待ちは期限まで、答えた待ちは期限の 60 秒後まで返す。
+  // 人のログインで読んだ、動いているセッションだけが持つ。フィーチャートグル context_extension が Off の間は無い
+  context_extension: z.strictObject({ ...contextExtensionWait.shape, answer: contextExtensionAnswer.nullable(), result: contextExtensionResult.nullable() }).optional(),
   created_at: at,
   updated_at: at,
 });
@@ -135,6 +141,13 @@ const CONTAINERS: SessionContainer[] = [
   container(2, { state: "preparing", step: "repository", branch: "feature/login" }),
   container(3, { state: "failed", step: "access", problem: { code: "github_login_required", text: "gh auth login" } }),
   container(4, { state: "stopped", short_id: null, unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false }, stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }], runs: [] } }),
+];
+// 延長の待ちがあるセッション。答えていないもの・ほかの端末も含めて答えたもの・結果を受けたもの
+const WAIT = { wait_id: "ab".repeat(32), until: "2026-01-03T00:02:41.000Z" };
+const EXTENDING: SessionContainer[] = [
+  container(8, { context_extension: { ...WAIT, answer: null, result: null } }),
+  container(9, { context_extension: { ...WAIT, answer: "extend", result: null } }),
+  container(10, { context_extension: { ...WAIT, answer: "extend", result: "extended" } }),
 ];
 // push していない差分。received_at は nd ランタイムから受けた時刻
 const consultationDiffView = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), theme_id: idOf("thm"), ...consultationDiff.shape, received_at: at });
@@ -344,7 +357,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch").optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
-    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING]), list(MOVABLE)], after: { "session_containers.create": CREATED } },
+    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING]), list(MOVABLE), list(EXTENDING)], after: { "session_containers.create": CREATED } },
   }),
   // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧。run は、フロントが詳細を開いている実行で、人が読むと、
   // nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
@@ -456,6 +469,15 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: ordered,
     reasons: [UNAVAILABLE, ORDER_UNAVAILABLE],
     examples: { normal: [one({ session_id: container(1, {}).session_id, order_id: uuid(0x0d01) })], edge: [] },
+  }),
+  // 会話の量の上限の延長の待ちに答える。答えは待ちに 1 つだけで、先に届いた方が通る。同じ答えの 2 回目は、受けたものとして返す。
+  // 結果は list の context_extension.result で知らせる。wait_id が今の待ちと違うか、セッションが動いていなければ state_mismatch
+  humanExtension("session_context_extensions.answer", ["F30"], "session_containers.list", { auditKeys: ["machine_id", "session_id"] }, {
+    item: z.strictObject({ ...TARGET, wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer }),
+    sameTarget: ["session_id"],
+    result: okItem(z.strictObject({ session_id: idOf("ses"), wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer })),
+    reasons: [FEATURE_DISABLED, { code: "extension_expired", status: 409, when: "always" }, { code: "extension_answered", status: 409, when: "always" }],
+    examples: { normal: [one({ session_id: container(8, {}).session_id, wait_id: WAIT.wait_id, answer: "extend" })], edge: [] },
   }),
   // テーマの相談を始める。テーマごとに 1 つで、どのマシンかにあれば、それを再開して返す（machine_id・web・folder は、新しく作るときだけ使う）。
   // folder は、theme.md がまだ無いテーマで、AI が theme.md の案を置くフォルダ（「テーマにする」「新しく考えはじめる」）。

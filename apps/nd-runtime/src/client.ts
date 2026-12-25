@@ -228,9 +228,12 @@ export async function signedHeaders(
     dpop: proof,
     [REQUEST_NONCE_HEADER]: requestNonce,
     [RUNTIME_VERSION_HEADER]: ctx.version,
-    [RUNTIME_FEATURES_HEADER]: RUNTIME_FEATURES.join(","),
+    [RUNTIME_FEATURES_HEADER]: ADVERTISED_FEATURES.join(","),
   };
 }
+
+/** サービスへ知らせる、この版が扱える機能。context_extension は、延長の待ちを見て答えを渡す処理ができるまで知らせない（#2334） */
+const ADVERTISED_FEATURES: readonly string[] = RUNTIME_FEATURES.filter((feature) => feature !== "context_extension");
 
 /** 応答の nonce・token・間隔・WebSocket の URL を状態へ書く。2xx の後だけ呼ぶ */
 async function commitSuccess(dir: string, before: RuntimeState, { headers, json }: Received): Promise<void> {

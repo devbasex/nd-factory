@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
 // 「新しいセッション」からのミッションのセッション（#1596。docs/nd-factory/mission-work.md の「セッションとしてのミッションモード」）。
-// プロジェクトの欄の先頭の「ミッションモード（リポジトリ外の作業）」を選ぶと、リポジトリ・ブランチ・前のセッションから続けるの欄を隠し、
+// プロジェクトの欄の上の切り替えで「ミッションモード（リポジトリ外の作業）」を選ぶと、プロジェクトを含む開発の欄を隠し、
 // マシンと名前だけで始める。同じ ndf-home のセッションがあっても知らせず、いくつでも始められる
 
 type Row = Record<string, unknown>;
@@ -65,6 +65,106 @@ function world(home: boolean): LocalWorld {
   return w;
 }
 
+const DEVELOP = "プロジェクト（リポジトリの開発）";
+const MISSION = "ミッションモード（リポジトリ外の作業）";
+const kindButton = (dialog: Locator, name: string) => dialog.getByRole("group", { name: "セッションの種類" }).getByRole("button", { name, exact: true });
+const projectField = (dialog: Locator) => dialog.getByLabel("プロジェクト", { exact: true });
+
+async function openDialog(page: Page, w: LocalWorld): Promise<Locator> {
+  await serveLocal(page, w);
+  await signIn(page, "/");
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  await expect(projectField(dialog)).toBeVisible();
+  return dialog;
+}
+
+/** 開発の欄がすべて出る組み合わせ。2 つ目のプロジェクトに 2 つのリポジトリ・引継ぎ文書・シークレット・動いているセッションがある */
+function developWorld(): LocalWorld {
+  const w = world(true);
+  const API = "prj_01935b4e-7c2a-7d10-8f3e-00000000a103";
+  const repository = (id: string, project_id: string, github_repo: string, primary: boolean) => ({ repo_id: `repo_01935b4e-7c2a-7d10-8f3e-00000000${id}`, project_id, github_repo, primary, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] });
+  w.replies["projects.list"] = listOf([
+    { project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null },
+    { project_id: API, team_id: TEAM, name: "acme-api", shared_document_repository: null },
+  ]);
+  w.replies["repositories.list"] = (item: Row) => listOf(item["project_id"] === API ? [repository("a203", API, "acme/api", true), repository("a204", API, "acme/api-docs", false)] : [repository("a201", PROJECT, "acme/web", true)]);
+  w.replies["session_containers.list"] = listOf([mission(FIRST, "説明の直し", { project_id: API, repository: "acme/api-docs", branch: null, consultation: null, state: "running", step: null })]);
+  w.replies["session_handoffs.list"] = listOf([{ machine_id: MACHINE, session_id: FIRST, short_id: 12, session_name: "説明の直し", session_state: "stopped", repository: "acme/api-docs", name: "organizer-acme", purpose: "説明を直す", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z" }]);
+  w.replies["session_secrets.list"] = listOf([{ secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f401", holder: "team", name: "ACME_REGISTRY_TOKEN", kind: "env", delivery: "always", has_value: true }]);
+  return w;
+}
+
+test("切り替えは説明の文の下・プロジェクトの欄の上に出て、文が切れず横にはみ出さず、プロジェクトの一覧にミッションモードは無い（#2373）", async ({ page }) => {
+  const dialog = await openDialog(page, world(true));
+  const buttons = [kindButton(dialog, DEVELOP), kindButton(dialog, MISSION)];
+  for (const button of buttons) {
+    await expect(button).toBeInViewport({ ratio: 1 });
+    expect(await button.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true);
+  }
+  expect(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  const lead = (await dialog.getByText("専用のコンテナを作成し").boundingBox())!;
+  const group = (await dialog.getByRole("group", { name: "セッションの種類" }).boundingBox())!;
+  const field = (await projectField(dialog).boundingBox())!;
+  expect(group.y).toBeGreaterThanOrEqual(lead.y + lead.height);
+  expect(field.y).toBeGreaterThanOrEqual(group.y + group.height);
+  await expect(projectField(dialog).locator("option")).toHaveText(["acme-web", "ndf-home"]);
+});
+
+test("ミッションモードでは開発の欄がすべて消え、プロジェクトへ戻すと選んだものと書いたものが残っている（#2373）", async ({ page }) => {
+  const dialog = await openDialog(page, developWorld());
+  await projectField(dialog).selectOption({ label: "acme-api" });
+  await dialog.getByLabel("リポジトリ", { exact: true }).selectOption("acme/api-docs");
+  await dialog.getByLabel("セッションの名前").fill("説明の続き");
+  await dialog.getByLabel("ブランチ").fill("feature/docs");
+  const develop = [
+    projectField(dialog),
+    dialog.getByLabel("リポジトリ", { exact: true }),
+    dialog.getByLabel("ブランチ"),
+    dialog.locator('[data-part="handoffs"]'),
+    dialog.locator('[data-part="secrets"]'),
+    dialog.locator('[data-part="existing-session"]'),
+    dialog.getByRole("link", { name: "プロジェクトを作成" }),
+  ];
+  for (const part of develop) await expect(part).toBeVisible();
+  await dialog.locator('[data-handoff="organizer-acme"] input').check();
+
+  await kindButton(dialog, MISSION).click();
+  for (const part of develop) await expect(part).toHaveCount(0);
+  await expect(dialog.locator('[data-part="mission-note"]')).toBeVisible();
+  await expect(dialog.getByLabel("セッションの名前")).toHaveValue("説明の続き");
+  await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
+
+  await kindButton(dialog, DEVELOP).click();
+  await expect(projectField(dialog).locator("option:checked")).toHaveText("acme-api");
+  await expect(dialog.getByLabel("リポジトリ", { exact: true })).toHaveValue("acme/api-docs");
+  await expect(dialog.getByLabel("セッションの名前")).toHaveValue("説明の続き");
+  await expect(dialog.getByLabel("ブランチ")).toHaveValue("feature/docs");
+  await expect(dialog.locator('[data-handoff="organizer-acme"] input')).toBeChecked();
+});
+
+test("切り替えはキーボードだけで操作でき、名前と選択の状態が読み上げに出る（#2373）", async ({ page }) => {
+  const dialog = await openDialog(page, world(true));
+  const group = dialog.getByRole("group", { name: "セッションの種類" });
+  await expect(group).toMatchAriaSnapshot(`
+    - group "セッションの種類":
+      - button "${DEVELOP}" [pressed]
+      - button "${MISSION}"
+  `);
+  // 開いた直後のフォーカスは、切り替えの次のプロジェクトの欄にある
+  await expect(projectField(dialog)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(kindButton(dialog, MISSION)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(kindButton(dialog, MISSION)).toHaveAttribute("aria-pressed", "true");
+  await expect(kindButton(dialog, DEVELOP)).toHaveAttribute("aria-pressed", "false");
+  await expect(kindButton(dialog, MISSION)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Space");
+  await expect(kindButton(dialog, DEVELOP)).toHaveAttribute("aria-pressed", "true");
+  await expect(projectField(dialog)).toBeVisible();
+});
+
 test("ミッションモードを選ぶと、リポジトリとブランチの欄を出さずにマシンと名前で始め、同時に 2 つ以上持てる", async ({ page }) => {
   const w = world(true);
   let created = 0;
@@ -81,10 +181,7 @@ test("ミッションモードを選ぶと、リポジトリとブランチの�
     await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
     const dialog = page.getByRole("dialog", { name: "新しいセッション" });
     await expect(dialog).toBeVisible();
-    // ミッションモードはプロジェクトの欄の先頭にある
-    const project = dialog.getByLabel("プロジェクト");
-    await expect(project.locator("option").first()).toHaveText("ミッションモード（リポジトリ外の作業）");
-    await project.selectOption({ label: "ミッションモード（リポジトリ外の作業）" });
+    await kindButton(dialog, MISSION).click();
     await expect(dialog.locator('[data-part="new-session"]')).toHaveAttribute("data-mission", "true");
     return dialog;
   };
@@ -130,7 +227,7 @@ test("ndf-home がまだ無ければ、ダイアログの中に作る案内を�
   await signIn(page, "/");
   await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
   const dialog = page.getByRole("dialog", { name: "新しいセッション" });
-  await dialog.getByLabel("プロジェクト").selectOption({ label: "ミッションモード（リポジトリ外の作業）" });
+  await kindButton(dialog, MISSION).click();
   const guide = dialog.locator('[data-part="mission-no-home"]');
   await expect(guide).toContainText("ndf-home");
   await expect(guide.locator('[data-part="ndf-home-create"]')).toBeVisible();

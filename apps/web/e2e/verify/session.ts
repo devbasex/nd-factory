@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BrowserContext, chromium, type Page } from "@playwright/test";
+import { type BrowserContext, chromium, errors, type Page } from "@playwright/test";
 import { z } from "zod";
 import { totp, type VerifyLogin } from "./login.ts";
 import { type AppConfig, allowedOrigins, GITHUB_ORIGINS, restrictOrigins } from "./origins.ts";
@@ -10,6 +10,7 @@ import { type AppConfig, allowedOrigins, GITHUB_ORIGINS, restrictOrigins } from 
 // - プロファイルは、リポジトリの外の、持ち主だけが読める一時の場所に置き、失敗したときもサインアウトしてから消す
 // - サインインした利用者が試験用アカウントでなければ、確かめを動かす前に止める
 // - 失敗の文は決まった文だけにする。Playwright の失敗の文は、入れようとした値をそのまま含む
+// - 時間切れと追加の確認を分けて報告する。分けられないときは、開いていたページの URL のパスだけを書く
 // - 自動でやり直さない。GitHub が追加の確認を求めたら、回避せずに止める
 
 /** 確かめを止めた。message は決まった文だけで、ログインの値を含まない */
@@ -65,47 +66,56 @@ export const DEFAULT_DEPS: SessionDeps = {
   warn: (message) => void process.stderr.write(`${message}\n`),
 };
 
-/** 1 つの段を動かす。失敗したら、元の文を捨てて決まった文にする */
-async function step<T>(what: string, run: () => Promise<T>): Promise<T> {
+const pathOf = (page: Page) => new URL(page.url()).pathname;
+
+/** 1 つの段を動かす。失敗したら、元の文を捨てて決まった文にする。page を渡した段の時間切れは、開いていたページのパスを添えて分ける */
+async function step<T>(what: string, run: () => Promise<T>, page?: Page): Promise<T> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof VerifyStop) throw error;
+    if (page !== undefined && error instanceof errors.TimeoutError) throw new VerifyStop(`「${what}」が時間切れで終わった（開いていたページ: ${pathOf(page)}）`);
     throw new VerifyStop(`${what}に失敗した`);
   }
 }
 
-const pathOf = (page: Page) => new URL(page.url()).pathname;
+/** フロントへ戻るのを待つ間の時間切れを、止まっていたページで見分けた文にする */
+function signInTimeout(page: Page, deps: SessionDeps): string {
+  const path = pathOf(page);
+  if (new URL(page.url()).origin !== new URL(deps.github).origin) return `サインインの戻りを待つ間に時間切れで終わった（開いていたページ: ${path}）`;
+  // GitHub は、2 要素認証や端末の確認のページを /sessions/ の下に置く
+  if (path.startsWith("/sessions/")) return `サインインの途中で GitHub が追加の確認を求めた（${path}）。回避せずに止めた。オーナーに聞く`;
+  return `サインインの途中で、GitHub のページのまま時間切れで終わった。待ちが短いだけか、GitHub が人の操作を求めたのかは分けられない（開いていたページ: ${path}）`;
+}
 
 async function signInGitHub(page: Page, login: VerifyLogin, deps: SessionDeps): Promise<void> {
-  await step("GitHub のサインインの画面を開く", () => page.goto(`${deps.github}/login`));
+  await step("GitHub のサインインの画面を開く", () => page.goto(`${deps.github}/login`), page);
   await step("GitHub にユーザー名とパスワードを入れる", async () => {
     await page.locator("#login_field").fill(login.username);
     await page.locator("#password").fill(login.password);
     await Promise.all([page.waitForURL((url) => url.pathname !== "/login"), page.locator('[name="commit"]').click()]);
-  });
+  }, page);
   if (pathOf(page) === "/session") throw new VerifyStop("GitHub がユーザー名かパスワードを受け付けなかった。やり直さずに止めた");
 
   if (pathOf(page).startsWith("/sessions/two-factor")) {
     // パスキーなどの画面が先に出たら、認証アプリのコードの画面へ移る
-    if (pathOf(page) !== "/sessions/two-factor/app") await step("2 要素認証のコードの画面を開く", () => page.goto(`${deps.github}/sessions/two-factor/app`));
+    if (pathOf(page) !== "/sessions/two-factor/app") await step("2 要素認証のコードの画面を開く", () => page.goto(`${deps.github}/sessions/two-factor/app`), page);
     await step("2 要素認証のコードを入れる", async () => {
       // GitHub は 6 桁を入れると自ら送る。送り直すと同じコードを 2 回使うので、押さない
       await page.locator("#app_totp").fill(totp(login.totpSecret, deps.now()));
       await page.waitForURL((url) => !url.pathname.startsWith("/sessions/two-factor"));
-    });
+    }, page);
   }
   if (pathOf(page) !== "/") throw new VerifyStop(`GitHub が追加の確認を求めた（${pathOf(page)}）。回避せずに止めた。オーナーに聞く`);
 }
 
-async function signInApp(page: Page, login: VerifyLogin): Promise<void> {
-  await step("フロントを開く", () => page.goto(login.url));
-  await step("GitHub でサインインを始める", () => page.locator('[data-state="signin"]').getByRole("button", { name: /GitHub/ }).click());
+async function signInApp(page: Page, login: VerifyLogin, deps: SessionDeps): Promise<void> {
+  await step("フロントを開く", () => page.goto(login.url), page);
+  await step("GitHub でサインインを始める", () => page.locator('[data-state="signin"]').getByRole("button", { name: /GitHub/ }).click(), page);
   try {
     await page.locator(".nd-account").first().waitFor();
-  } catch {
-    if (new URL(page.url()).origin !== login.url) throw new VerifyStop("サインインの途中で GitHub が追加の確認を求めた。回避せずに止めた。オーナーに聞く");
-    throw new VerifyStop("サインインの戻りを待つのに失敗した");
+  } catch (error) {
+    throw new VerifyStop(error instanceof errors.TimeoutError ? signInTimeout(page, deps) : "サインインの戻りを待つのに失敗した");
   }
 }
 
@@ -124,7 +134,7 @@ async function checkAccount(page: Page, login: VerifyLogin, config: AppConfig, g
       page.goto(`${login.url}/me`),
     ]);
     return (await res.json()) as unknown;
-  });
+  }, page);
   if (!isVerifyAccount(self, githubId)) throw new VerifyStop("サインインした利用者が試験用アカウントではない。操作の前に止めた");
 }
 
@@ -162,7 +172,7 @@ export async function withVerifySession<T>(login: VerifyLogin, run: (session: Ve
     await deps.prepare?.(page);
     await signInGitHub(page, login, deps);
     started = true;
-    await signInApp(page, login);
+    await signInApp(page, login, deps);
     await checkAccount(page, login, config, githubId);
     outcome = { ok: true, value: await run({ page, login, config, blocked }) };
   } catch (error) {

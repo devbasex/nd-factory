@@ -14,7 +14,7 @@ function purgeWorld() {
   const purge = (outOfTime: () => boolean = () => false) => purgeMovedProjectSecrets({ db: w.db, log: w.log }, outOfTime);
   // 表 secrets の行を、区切りと種類（SECRET・VALUE・NAME・DELETED）で並べる
   const rows = () => w.table.rows("secrets").map((r) => `${String(r["pk"])} ${String(r["sk"]).split("#")[0]} ${String(r["team_id"] ?? "-")}`).sort();
-  const create = async (principal: ReturnType<typeof human>, item: object) => (await w.call(principal, "secrets.create", { ...settings, ...item })).item["secret_id"];
+  const create = async (principal: ReturnType<typeof human>, item: object) => (await w.call(principal, "secrets.create", { ...settings, description: "見本", ...item })).item["secret_id"];
   return { ...w, lines, purge, rows, create };
 }
 

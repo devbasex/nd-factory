@@ -3293,6 +3293,41 @@
       }
     ],
 
+    "session_context_extensions.answer": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "extension_expired",
+        "status": 409
+      },
+      {
+        "code": "extension_answered",
+        "status": 409
+      }
+    ],
+
     "consultations.create": [
       {
         "code": "item_invalid",
@@ -4250,11 +4285,19 @@
         "status": 400
       },
       {
+        "code": "description_required",
+        "status": 400
+      },
+      {
         "code": "value_too_long",
         "status": 400
       },
       {
         "code": "cloud_key_not_allowed",
+        "status": 400
+      },
+      {
+        "code": "description_looks_secret",
         "status": 400
       }
     ],
@@ -4281,11 +4324,19 @@
         "status": 409
       },
       {
+        "code": "value_required",
+        "status": 400
+      },
+      {
         "code": "value_too_long",
         "status": 400
       },
       {
         "code": "cloud_key_not_allowed",
+        "status": 400
+      },
+      {
+        "code": "description_looks_secret",
         "status": 400
       }
     ],

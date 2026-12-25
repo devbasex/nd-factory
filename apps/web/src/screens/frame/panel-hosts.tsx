@@ -1,5 +1,5 @@
 import { createContext, useLayoutEffect, useRef, useState } from "react";
-import type { DockPanelId, HostedKindId } from "../../ui/panels.ts";
+import { type DockPanelId, dockKindOfPanel, type HostedKindId } from "../../ui/panels.ts";
 import type { DockPanels } from "./dock-places.ts";
 
 // パネルの中身の描き先（docs/nd-factory/detail/panel-layout.md の「入れた版と境目のキーボード」）。中身は React の portal でこの要素へ描き、
@@ -7,28 +7,28 @@ import type { DockPanels } from "./dock-places.ts";
 
 // チャットのタブと文書のパネルは、パネルの中に直に描くので描き先を持たない（screens/frame/panel-layout.tsx の ChatSlot・DocumentSlot）
 export type PanelHosts = Readonly<Record<HostedKindId, HTMLElement>> & {
-  // 会話の横のパネルの描き先。エディターはパネルごとに、初めて求めたときに作る
+  // 会話の横のパネルの描き先。エディターと承認待ちの詳細はパネルごとに、初めて求めたときに作る
   dock: (id: DockPanelId) => HTMLElement;
 };
 
 /** パネルの種類ごとの描き先。枠が 1 度だけ作る */
 export function usePanelHosts(): PanelHosts {
   const [hosts] = useState(() => {
-    const hostOf = (kind: HostedKindId | "editor") => {
+    const hostOf = (kind: HostedKindId | "editor" | "waiting") => {
       const host = document.createElement("div");
       // 描き先は並べ方に箱を足さない（ui/ui.css の .nd-slot）
       host.className = "nd-slot";
       host.dataset["panelHost"] = kind;
       return host;
     };
-    const editors = new Map<DockPanelId, HTMLElement>();
-    const editorOf = (id: DockPanelId) => {
-      const host = editors.get(id) ?? hostOf("editor");
-      editors.set(id, host);
+    const docks = new Map<DockPanelId, HTMLElement>();
+    const dock = (id: DockPanelId) => {
+      const host = docks.get(id) ?? hostOf(dockKindOfPanel(id));
+      docks.set(id, host);
       return host;
     };
-    const fixed = { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), page: hostOf("page"), progress: hostOf("progress"), waiting: hostOf("waiting"), settings: hostOf("settings") };
-    return { ...fixed, dock: (id: DockPanelId) => (id === "progress" || id === "waiting" ? fixed[id] : editorOf(id)) };
+    const fixed = { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), page: hostOf("page"), progress: dock("progress"), settings: hostOf("settings") };
+    return { ...fixed, dock };
   });
   return hosts;
 }

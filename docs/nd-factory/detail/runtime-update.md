@@ -100,6 +100,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `current_settings` | `nd-settings show` の [今の設定](api.md#今の設定) に足した値の読み取り。知らせない nd ランタイムへの応答には、足した値を載せない | なし |
 | `github_check` | 結果の届かない公開の文を [GitHub で探す](work-repository.md#github-の仲立ち) 依頼の受け取り。知らせないマシンには渡さず、10 分たったら本人に確かめてもらう | なし |
 | `session_move` | [別の PC で再開する](../session-move.md) ときの、再開用のコピーの受け渡しと、起こす直前の確かめ。知らせないマシンは移す先に選べず、`runtime_outdated` で断る。フィーチャートグル `session_move` が Off の間も知らせ、フロントは PC の選択を出さない | なし |
+| `context_extension` | [会話の量の上限の延長](../context-extension.md) の、待ちの送信と答えの受け取り。知らせないマシンには、始める指示に名乗りの印を付けず、待ちも受けない。今の nd ランタイムは扱えないので、知らせない | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
 - 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす

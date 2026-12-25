@@ -24,11 +24,12 @@ import { useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
 // プロジェクト・リポジトリ・ブランチ・マシンを選んで始め、準備の段階を出す会話の場所（R17）へ移る。
-// プロジェクトの欄の先頭の「ミッションモード」を選ぶと、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の
-// 「セッションとしてのミッションモード」）。リポジトリ・ブランチ・前のセッションから続けるの欄を隠し、マシンと名前だけを選ぶ。いくつでも始められる
+// プロジェクトの欄の上の切り替えで「ミッションモード」を選ぶと、ndf-home のミッションのセッションを始める（docs/nd-factory/mission-work.md の
+// 「セッションとしてのミッションモード」）。プロジェクトを含む開発の欄を隠し、マシンと名前だけを選ぶ。いくつでも始められる
 
-/** プロジェクトの欄で、ミッションモードを指す値（プロジェクトの ID は prj_ で始まるので重ならない） */
-const MISSION_CHOICE = "mission";
+/** 始めるセッションの種類。project はリポジトリの開発、mission はリポジトリ外の作業 */
+const SESSION_KINDS = ["project", "mission"] as const;
+type SessionKind = (typeof SESSION_KINDS)[number];
 
 /** ndf-home のプロジェクト。読んでいる間は undefined、まだ無ければ null */
 export function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null | undefined {
@@ -141,6 +142,20 @@ function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps
   );
 }
 
+/** 始めるセッションの種類の切り替え。見た目はセッションの一覧の並べ方の切り替えと同じ */
+function KindSwitch({ kind, onChange }: { kind: SessionKind; onChange: (kind: SessionKind) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-modes" role="group" aria-label={t("local.start.kind.label")} data-part="session-kind">
+      {SESSION_KINDS.map((value) => (
+        <button key={value} type="button" aria-pressed={kind === value} onClick={() => onChange(value)}>
+          {t(`local.start.kind.${value}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** ミッションモードの説明。ndf-home がまだ無ければ、作る案内を出す */
 export function MissionNote({ workProjectId, onClose }: { workProjectId: string | null | undefined; onClose: () => void }) {
   const { t } = useI18n();
@@ -188,10 +203,13 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const workProjectId = useWorkProject(client, io);
   const projects = useMemo(() => feed.projects.filter((p) => teamId === null || p.team_id === teamId), [feed.projects, teamId]);
-  // 選ぶまでは最初のプロジェクト。プロジェクトが無ければミッションモード（一覧を読み終える前に開いても、届いたら最初のプロジェクトにする）
+  // 切り替えるまでは、プロジェクトがあれば開発、無ければミッションモード（一覧を読み終える前に開いても、届いたら開発にする）
+  const [chosenKind, setChosenKind] = useState<SessionKind | null>(null);
+  const kind = chosenKind ?? (projects.length === 0 ? "mission" : "project");
+  const mission = kind === "mission";
+  // 選ぶまでは最初のプロジェクト。ミッションモードの間も持ち続け、戻したときに選んだものを残す
   const [projectId, setProjectId] = useState("");
-  const mission = projectId === MISSION_CHOICE || (projectId === "" && projects.length === 0);
-  const project = mission ? undefined : (projects.find((p) => p.project_id === projectId) ?? projects[0]);
+  const project = projects.find((p) => p.project_id === projectId) ?? projects[0];
   // 主のリポジトリを先に出す
   const repositories = feed.repositories.filter((r) => r.project_id === project?.project_id).sort((a, b) => Number(b.primary ?? false) - Number(a.primary ?? false));
   const [repository, setRepository] = useState("");
@@ -247,25 +265,29 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   };
 
   return (
-    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={mission ? typeof workProjectId !== "string" || authsReading : secrets.reading || authsReading} onConfirm={start} onClose={onClose}>
+    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={authsReading || (mission ? typeof workProjectId !== "string" : project === undefined || secrets.reading)} onConfirm={start} onClose={onClose}>
       <div data-part="new-session" data-mission={mission}>
-        <SelectField
-          label={t("local.start.project")}
-          value={mission ? MISSION_CHOICE : (project?.project_id ?? "")}
-          options={[{ value: MISSION_CHOICE, label: t("local.start.mission") }, ...projects.map((p) => ({ value: p.project_id, label: p.name ?? p.project_id }))]}
-          onChange={(value) => {
-            setProjectId(value);
-            setRepository("");
-          }}
-        />
+        <KindSwitch kind={kind} onChange={setChosenKind} />
         {mission ? (
           <MissionNote workProjectId={workProjectId} onClose={onClose} />
-        ) : projects.length === 0 ? (
-          <p className="nd-note" data-part="no-projects">
-            {t("local.start.noProjects")}
-          </p>
+        ) : project === undefined ? (
+          // 枠の一覧が届くまでは、無いと書かない
+          feed.teams === null ? null : (
+            <p className="nd-note" data-part="no-projects">
+              {t("local.start.noProjects")}
+            </p>
+          )
         ) : (
           <>
+            <SelectField
+              label={t("local.start.project")}
+              value={project.project_id}
+              options={projects.map((p) => ({ value: p.project_id, label: p.name ?? p.project_id }))}
+              onChange={(value) => {
+                setProjectId(value);
+                setRepository("");
+              }}
+            />
             {repositories.length > 1 ? (
               <SelectField label={t("local.start.repository")} value={repo} options={repositories.map((r) => ({ value: r.github_repo, label: r.github_repo }))} onChange={setRepository} />
             ) : (
@@ -301,7 +323,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
         ) : null}
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
         <p className="nd-note">{t("local.start.nameNote")}</p>
-        {mission ? null : (
+        {mission || project === undefined ? null : (
           <>
             <TextField label={t("local.start.branch")} value={branch} onChange={setBranch} suggestions={known.branches} />
             <p className="nd-note" data-part="branch-note">

@@ -8,6 +8,8 @@
       "image_mismatch": "The attached images could not be confirmed. Attach them again and send",
       "input_closed": "This answer could not be delivered or was already withdrawn",
       "order_unavailable": "NDF in this session does not accept a queue order. Update NDF to reorder in the progress panel",
+      "extension_expired": "The restart has already begun. The conversation was not extended",
+      "extension_answered": "This question was already answered on another device",
       "session_containers_full": "This machine has reached the limit of 64 containers. Delete sessions you no longer need",
       "carry_missing": "There is no copy for resuming this session on another machine, or it has expired. Resume it on the original machine",
       "carry_not_for_machine": "The machine you chose cannot open the copy of this session. Choose another machine, or resume on the original one",
