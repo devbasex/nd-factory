@@ -76,6 +76,9 @@ export function chosenOf(choices: readonly MoveChoice[], pickedId: string | null
   return source?.block === "offline" ? (choices.find((c) => c.block === null) ?? source) : source;
 }
 
+/** 引継ぎ文書から新しく始めるしかないか。元の PC が切れていて、再開用のコピーも無い停止中のセッションが当たる */
+export const needsHandoff = (container: ContainerRow, choices: readonly MoveChoice[]): boolean => container.carry === undefined && choices.some((c) => c.isSource && c.block === "offline");
+
 /** フロントに出す段階。受け取っています・作業場所を戻しています・会話を起動しています */
 export const MOVE_STAGES = ["receive", "restore", "wake"] as const;
 type MoveStage = (typeof MOVE_STAGES)[number];

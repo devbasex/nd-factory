@@ -19,7 +19,7 @@ import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, type MachineChoice, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
-import { useHandoffChoice } from "./session-handoffs.tsx";
+import { type HandoffStart, useHandoffChoice } from "./session-handoffs.tsx";
 import { useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
@@ -188,6 +188,8 @@ export type NewSessionDialogProps = {
   teamId: string | null;
   // 持ち主のチーム（プロジェクトを作成できる）
   owned: readonly { team_id: string }[];
+  // 「前のセッションから続ける」を選んだ状態で開くときの、続ける元
+  from?: HandoffStart;
 };
 
 export function NewSessionDialog(props: NewSessionDialogProps) {
@@ -195,7 +197,7 @@ export function NewSessionDialog(props: NewSessionDialogProps) {
   return props.open && writer !== null ? <OpenNewSession {...props} client={writer.client} io={writer.io} /> : null;
 }
 
-function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSessionDialogProps & { client: RouteClient<"R2">; io: ScreenIo }) {
+function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewSessionDialogProps & { client: RouteClient<"R2">; io: ScreenIo }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const online = io.online();
@@ -208,17 +210,18 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
   const kind = chosenKind ?? (projects.length === 0 ? "mission" : "project");
   const mission = kind === "mission";
   // 選ぶまでは最初のプロジェクト。ミッションモードの間も持ち続け、戻したときに選んだものを残す
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(from?.project_id ?? "");
   const project = projects.find((p) => p.project_id === projectId) ?? projects[0];
   // 主のリポジトリを先に出す
   const repositories = feed.repositories.filter((r) => r.project_id === project?.project_id).sort((a, b) => Number(b.primary ?? false) - Number(a.primary ?? false));
-  const [repository, setRepository] = useState("");
+  const [repository, setRepository] = useState(from?.repository ?? "");
   const repo = repositories.find((r) => r.github_repo === repository)?.github_repo ?? repositories[0]?.github_repo ?? "";
   const [branch, setBranch] = useState("");
   const [name, setName] = useState("");
   const known = knownRepository(feed.containers, repo);
   // 一覧に並ぶのは自分のセッションだけなので、ほかの人のものは当たらない。ミッションのセッションはいくつでも持てるので知らせない
-  const existing = mission ? null : existingSession(feed.containers, repo);
+  // 続ける元のセッションは、開くように勧めない
+  const existing = mission ? null : existingSession(feed.containers.filter((c) => c.session_id !== from?.continue_from.session_id), repo);
   const nameOf = useSessionName(feed);
   const authOf = useMachineAuths(client, feed.machines.map((m) => m.machine_id), online);
   const teamOfChoice = mission ? (feed.projects.find((p) => p.project_id === workProjectId)?.team_id ?? null) : (project?.team_id ?? null);
@@ -233,7 +236,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, client, io }: NewSession
 
   const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
   const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true);
-  const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines);
+  const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines, from?.continue_from);
 
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
     onClose();

@@ -47,6 +47,15 @@
           "ignored": "Matched by .gitignore",
           "unsupported": "The name or link cannot be carried over"
         }
+      },
+      "handoff": {
+        "lead": "{{name}} is offline and there is no copy for resuming. This session cannot be resumed until {{name}} is back online",
+        "keeps": "Carries over",
+        "kept": "The handoff document \"{{document}}\" (last received: {{at}}) and pushed branches",
+        "loses": "Does not carry over",
+        "lost": "The rest of the conversation, unpushed changes, and unfinished ndf run executions",
+        "note": "This starts a new session. This session stays stopped on {{name}}",
+        "start": "Start from the previous session's handoff document"
       }
     }
   }

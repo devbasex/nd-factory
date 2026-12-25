@@ -12,11 +12,13 @@ type HandoffRow = ListRow<"session_handoffs.list">;
 type MachineRow = ListRow<"machines.list">;
 type HandoffsClient = { call<N extends "session_handoffs.list">(name: N, items: readonly [ItemOf<OpNamed<N>>]): Promise<RouteReply<N>> };
 type ContinueFrom = { session_id: string; name: string };
+/** ダイアログを開いたときに選んでおく、続ける元のセッションとその引継ぎ文書 */
+export type HandoffStart = { readonly project_id: string; readonly repository: string; readonly continue_from: ContinueFrom };
 
 /** 始めると止まる、前のセッションの状態（準備の途中か動いている） */
 const ACTIVE = new Set<HandoffRow["session_state"]>(["preparing", "resuming", "running"]);
 
-const keyOf = (row: Pick<HandoffRow, "session_id" | "name">): string => `${row.session_id}/${row.name}`;
+const keyOf = (row: ContinueFrom): string => `${row.session_id}/${row.name}`;
 
 /** 前のセッションの呼び名。短いセッション ID があればそれを、無ければセッションの名前か文書の名前を使う */
 const handoffLabel = (row: Pick<HandoffRow, "short_id" | "session_name" | "name">): string => (row.short_id === null ? (row.session_name ?? row.name) : shortSessionId(row.short_id));
@@ -30,18 +32,13 @@ type Choice = {
   readonly part: ReactNode;
 };
 
-/**
- * 選んだプロジェクトとリポジトリの引継ぎ文書を読み、選ぶ欄を作る。1 つも無いか読めなければ、欄を出さない（ふつうに始められる）。
- * machine は始めるマシンで、引継ぎ文書を扱えなければ選べなくする。machines は前のセッションのマシンがつながっているかを見るのに使う
- */
-export function useHandoffChoice(client: HandoffsClient, projectId: string | undefined, repository: string, online: boolean, machine: MachineRow | undefined, machines: readonly MachineRow[]): Choice {
+/** プロジェクトとリポジトリの引継ぎ文書を、新しい順に読む。読む口かプロジェクトが無ければ読まない。読めなければ空 */
+export function useHandoffs(client: HandoffsClient | null, projectId: string | undefined, repository: string, online: boolean): readonly HandoffRow[] {
   const key = projectId === undefined || repository === "" || !online ? "" : `${projectId} ${repository}`;
   const [read, setRead] = useState<{ key: string; rows: readonly HandoffRow[] }>({ key: "", rows: [] });
-  const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => {
-    if (key === "") return;
+    if (client === null || key === "") return;
     let alive = true;
-    setChosen(null);
     const [project_id = "", repo = ""] = key.split(" ");
     void client
       .call("session_handoffs.list", [{ project_id, repository: repo } as ItemOf<OpNamed<"session_handoffs.list">>])
@@ -54,7 +51,20 @@ export function useHandoffChoice(client: HandoffsClient, projectId: string | und
       alive = false;
     };
   }, [client, key]);
-  const rows = read.key === key ? read.rows : [];
+  return read.key === key ? read.rows : [];
+}
+
+/**
+ * 選んだプロジェクトとリポジトリの引継ぎ文書を読み、選ぶ欄を作る。1 つも無いか読めなければ、欄を出さない（ふつうに始められる）。
+ * machine は始めるマシンで、引継ぎ文書を扱えなければ選べなくする。machines は前のセッションのマシンがつながっているかを見るのに使う。
+ * initial は初めに選んでおく文書で、無ければ選ばない
+ */
+export function useHandoffChoice(client: HandoffsClient, projectId: string | undefined, repository: string, online: boolean, machine: MachineRow | undefined, machines: readonly MachineRow[], initial: ContinueFrom | undefined): Choice {
+  const rows = useHandoffs(client, projectId, repository, online);
+  const initialKey = initial === undefined ? null : keyOf(initial);
+  const [chosen, setChosen] = useState(initialKey);
+  // プロジェクトかリポジトリを変えたら、選び直させる
+  useEffect(() => setChosen(initialKey), [projectId, repository, online, initialKey]);
   // handoff は、この項目ができる前に端末へ置いた写しには無い
   const usable = machine?.handoff === true;
   const picked = usable ? (rows.find((r) => keyOf(r) === chosen) ?? null) : null;

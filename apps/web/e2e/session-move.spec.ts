@@ -390,3 +390,67 @@ test("英語でも、PC の選択・段階・取りやめを出す", async ({ pa
   await expect(notices(page).locator('[data-part="move-stages"]')).toContainText("Receiving the copy", { timeout: 10_000 });
   await expect(notices(page).getByRole("button", { name: "Cancel" })).toBeVisible();
 });
+
+// 元の PC が切れていて、コピーも無い停止中のセッション。ほかのセッションの新しい引継ぎ文書も一覧にある
+const handoffRow = (over: Row = {}): Row => ({ machine_id: OFFICE, session_id: SES, short_id: 12, session_name: null, session_state: "stopped", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T09:40:00.000Z", received_at: "2026-01-02T09:42:00.000Z", ...over });
+const strand = (world: LocalWorld): void => {
+  own(world, office({ state: "offline" }), home({ handoff: true }));
+  become(world, container({ carry: undefined }));
+  world.replies["repositories.list"] = listOf(["acme/api", "acme/web"].map((github_repo, i) => ({ repo_id: id("repo", `a20${i}`), project_id: PROJECT, github_repo, primary: i === 0, added_at: "2026-01-01T00:00:00.000Z", doc_branch: null, doc_paths: ["docs"] })));
+  world.replies["session_handoffs.list"] = ({ repository }: Row) => listOf(repository === "acme/web" ? [handoffRow({ session_id: id("ses", "e411"), short_id: 13, name: "other", purpose: "別の作業", written_at: "2026-01-03T09:40:00.000Z" }), handoffRow()] : []);
+  world.replies["session_containers.create"] = { ok: true, item: { session_id: id("ses", "e412"), state: "preparing" } };
+};
+const offer = (page: Page) => notices(page).locator('[data-part="move-handoff"]');
+
+test("元の PC が切れていてコピーも無ければ、続くものと続かないものを出し、押すとそのセッションを選んだダイアログから始められる", async ({ page }) => {
+  const world = await openTalk(page, strand);
+  await expect(offer(page)).toBeVisible({ timeout: 10_000 });
+  const facts = offer(page).getByRole("definition");
+  await expect(facts.nth(0)).toContainText(/ログインの改善を続ける.*最後に届いた時刻: .*2026.*push 済みのブランチ/);
+  await expect(facts.nth(1)).toHaveText("会話の続き・push していない変更・途中の ndf run");
+  const button = offer(page).getByRole("button", { name: "前のセッションの引継ぎ文書から始める" });
+  await expect(button).toBeInViewport();
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="move-handoff"]').analyze()).violations).toEqual([]);
+
+  await button.click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  await expect(dialog.getByLabel("リポジトリ", { exact: true })).toHaveValue("acme/web");
+  await expect(dialog.getByLabel("PC", { exact: true })).toHaveValue(HOME);
+  await expect(dialog.locator('[data-handoff="organizer-acme"] input')).toBeChecked();
+  // 再開できない元のセッションを、開くように勧めない
+  await expect(dialog.locator('[data-part="existing-session"]')).toHaveCount(0);
+  await dialog.getByRole("button", { name: "開始" }).click();
+  await expect.poll(() => sent(world, "create")).toHaveLength(1);
+  expect(sent(world, "create")[0]).toMatchObject({ project_id: PROJECT, machine_id: HOME, repository: "acme/web", continue_from: { session_id: SES, name: "organizer-acme" } });
+  // 元のセッションには何も送らない
+  expect([...sent(world, "resume"), ...sent(world, "stop"), ...sent(world, "delete")]).toEqual([]);
+});
+
+test("このセッションの引継ぎ文書が届いていなければ、引継ぎ文書から始める案内を出さない", async ({ page }) => {
+  const world = await openTalk(page, (w) => {
+    strand(w);
+    w.replies["session_handoffs.list"] = listOf([handoffRow({ session_id: id("ses", "e411") })]);
+  });
+  await expect.poll(() => world.calls.some((c) => c.name === "session_handoffs.list")).toBe(true);
+  await expect(picker(page)).toBeVisible();
+  await expect(page.locator('[data-part="move-handoff"]')).toHaveCount(0);
+});
+
+test("フィーチャートグルが Off の間は、コピーが無くても引継ぎ文書から始める案内を出さず、一覧も読まない", async ({ page }) => {
+  const world = await openTalk(page, strand, false);
+  await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
+  await expect(page.locator('[data-control="resume"]:visible')).toBeDisabled();
+  await expect(page.locator('[data-part^="move-"]')).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name === "session_handoffs.list")).toEqual([]);
+});
+
+test("英語でも、引継ぎ文書から始める案内を出す", async ({ page }) => {
+  await openTalk(page, (w) => {
+    strand(w);
+    w.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
+  });
+  await expect(offer(page).getByRole("button", { name: "Start from the previous session's handoff document" })).toBeVisible({ timeout: 10_000 });
+  await expect(offer(page).getByRole("definition").nth(1)).toContainText("unpushed changes");
+});
