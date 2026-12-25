@@ -4,6 +4,8 @@
 
 nd-factory が回す開発の機能である。見た目は [モック](mock/google-account/README.md) にある。
 
+**[コネクタの設計](connectors.md#google-アカウント連携との関係) が、この設計を Google Workspace のコネクタに置き換える案を出している。** その設計が承認されるまでは、この文書の形のままとする。
+
 ## オーナーの要望
 
 > googleアカウント連携
