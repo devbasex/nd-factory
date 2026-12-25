@@ -10,7 +10,7 @@ import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts
 import { planWrites } from "../../src/modules/local/setting-plans.ts";
 import { settingsBackupGet, settingsBackupUpdate, settingsBackupWanted } from "../../src/modules/local/settings-backups.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { delegation, human, id, INC, MCH, MEMBER, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
 
 // ほかで変わって止めた控えを、取り込むか上書きするかを本人が選ぶ（docs/nd-factory/detail/settings-backup.md の「止めた控えの選び方」、I38・I43。#2140）。
 // 控えのコミットの比べ方とマージは、apps/nd-runtime/test/settings-backup-git.test.ts が本物の git で確かめる
@@ -64,6 +64,15 @@ describe("止めた控えを選ぶ", () => {
     expect(backup?.commit).toBe(SEEN);
     expect(await s.report(backup!.digest, { state: "written", commit: LATER, pull_number: 8 })).toBe("recorded");
     expect(s.row()).toMatchObject({ state: "written", commit: LATER });
+  });
+
+  it("ミッションの証明でも、本人と同じに選べる", async () => {
+    const s = await setup();
+    expect(await s.choose("overwrite", SEEN, mission(OWNER))).toMatchObject({ ok: true });
+    expect(s.row()).toMatchObject({ state: "pending" });
+    const imported = await setup({ ndf_user: [] });
+    expect(await imported.choose("complete_import", SEEN, mission(OWNER))).toMatchObject({ ok: true });
+    expect(imported.row()).toMatchObject({ state: "pending" });
   });
 
   it("選んだ後に控えがまた変わって nd ランタイムが止めれば、もう一度選ぶまで書かせない", async () => {

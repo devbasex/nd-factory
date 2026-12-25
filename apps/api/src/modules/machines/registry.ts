@@ -1,11 +1,11 @@
 import { newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
-import type { Principal } from "@nd-factory/core/auth";
+import { type Principal, selfIdOf } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
-import { localReadAllowed } from "../local/visibility.ts";
+import { EMPTY_LIST, readsOwnMachines } from "../local/visibility.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
@@ -25,7 +25,7 @@ const LIST_LIMIT_DEFAULT = 50;
 
 export const record = (value: unknown): Record<string, unknown> => (value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {});
 
-// 人のログインの利用者。create と delete は人だけの操作（認可が人以外を断つ）なので、人でなければ投げて 503 にする
+// 人のログインの利用者。delete はミッションの証明にも閉じる操作（認可が人以外を断つ）なので、人でなければ投げて 503 にする
 function humanOwner(principal: Principal): Id<"usr"> {
   if (principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
   return principal.userId;
@@ -35,7 +35,7 @@ function humanOwner(principal: Principal): Id<"usr"> {
 // token はこの 1 回だけ返す（冪等のキーの 2 回目は dispatch が token を null にして返す）
 export function machinesCreateHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    const owner = humanOwner(ctx.principal);
+    const owner = selfIdOf(ctx.principal);
     const body = record(item);
     const count = await readMachineCount(ctx.db, owner);
     // 上限に達していれば書かない。登録を解除していないマシン（登録待ちを含む）が数える対象
@@ -70,12 +70,13 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
   };
 }
 
-// 主体が人のログインなら本人、委任なら委任した人を持ち主とし、読めない主体には空の一覧を返す（I30）。
+// 主体が人のログインかミッションの証明なら本人、委任なら委任した人を持ち主とし、読めない主体には空の一覧を返す（I30）。
 // 登録を解除していないマシンを、マシンの ID の順（登録の順）に返す
 export function machinesListHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    const owner = ctx.principal.kind === "human" || ctx.principal.kind === "delegation" ? ctx.principal.userId : null;
-    if (owner === null || !localReadAllowed(ctx.principal, owner)) return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+    const { principal } = ctx;
+    if (!readsOwnMachines(principal)) return EMPTY_LIST;
+    const owner = principal.userId;
     const body = record(item);
     const limit = typeof body["limit"] === "number" ? body["limit"] : LIST_LIMIT_DEFAULT;
     const cursor = typeof body["cursor"] === "string" ? body["cursor"] : null;

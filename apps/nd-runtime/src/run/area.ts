@@ -35,9 +35,7 @@ export type RunArea = {
   poll?(at: number): void;
   /** セッションのコンテナの中を読む回。変わったものがあれば真 */
   readSessions?(): Promise<boolean>;
-  /** コンテナの中のコマンドの依頼を見に行く回の始まり。すぐ送るものがあれば真 */
-  readMissions?(): Promise<boolean>;
-  /** 同じ回で、動いているコンテナ 1 つから読んだもの（reading）の、自分の依頼を受ける。すぐ送るものがあれば真 */
+  /** コンテナの中のコマンドの依頼を見に行く回で、動いているコンテナ 1 つから読んだもの（reading）の、自分の依頼を受ける。すぐ送るものがあれば真 */
   readRequests?(reading: RelayReading, place: SessionPlace): Promise<boolean>;
   /** 一時停止した */
   pausing?(): void;

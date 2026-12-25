@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -73,8 +73,6 @@ export type SendView = {
   sessionHandoffDue?: boolean;
   /** まだ送っていない、変わった引継ぎ文書の写しがある。会話と同じく、会話を送らない設定（`paused` が真）の間は偽にして渡す */
   sessionHandoffsDue?: boolean;
-  /** GitHub の仲立ちに、送っていない依頼・結果・記録があるか、本人の答えがあると知らされた。一時停止の間は偽にして渡す */
-  githubRequestsDue?: boolean;
   /** まだ送っていない、変わった相談の差分がある。一時停止の間は偽にして渡す */
   consultationDiffsDue?: boolean;
   /** NDF の認証のログインがあると知らされて、まだ受け取っていない。セッションのコンテナの指示と同じ扱いにする */
@@ -140,8 +138,6 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["settingPlansDue", "setting_plans"],
   ["sessionMessagesDue", "session_messages"],
   ["browserConnectionsDue", "browser_connections"],
-  // フロントの人が許可か公開の文を答えた後と、会話が書き込みを断られた後。どちらも待っている
-  ["githubRequestsDue", "github_requests"],
   ["sessionReportsDue", "session_reports"],
   ["sessionSecretsDue", "session_secrets"],
   ["cloudTokensDue", "cloud_tokens"],

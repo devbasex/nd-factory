@@ -101,6 +101,20 @@ export type Principal =
   | { readonly kind: "db_prep"; readonly projectId: Id<"prj">; readonly prepId: string }
   | { readonly kind: "patrol" };
 
+export type SelfPrincipal = Extract<Principal, { kind: "human" } | { kind: "mission" }>;
+
+// 本人として扱う主体（本人のログインと、本人のミッションのセッションの AI）か。ミッションの証明に閉じる操作は、認可（authorize）が先に断る
+export function isSelf(principal: Principal): principal is SelfPrincipal {
+  return principal.kind === "human" || principal.kind === "mission";
+}
+
+// 本人だけが呼べる操作の主体と、その利用者。認可がほかの主体を断つので、投げるのは実装の誤りのとき
+export function selfOf(principal: Principal): SelfPrincipal {
+  if (!isSelf(principal)) throw new Error("本人の主体だけが呼べる操作");
+  return principal;
+}
+export const selfIdOf = (principal: Principal): Id<"usr"> => selfOf(principal).userId;
+
 // sessionRevokedAt は、operation が sessions.delete で要求のセッションの取り消しの行があったときだけその revoked_at、ほかは null。
 // session_ended は、署名・claim・期限を通した人の token のセッションが既に断たれているときだけ（取り消しの行がある（sessions.delete を除く）・
 // 対応の行が無い（sessions.create を除く）・auth_time が対応の行の bound_auth_time より前。docs/nd-factory/detail/contracts.md の「エラーの形」の 401 の本文）

@@ -171,7 +171,7 @@ describe("runCommand: ミッションの証明", () => {
     const labels = { "dev.nd-factory.session": SES, "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session" };
     const docker: CommandRunner = async (args, opts) => {
       if (args[0] === "version") return ok("29.0.0");
-      if (args[0] === "ps") return ok(!alive ? "" : args.some((arg) => arg.includes("consult-branch")) ? `${SES} acme/ndf-home mission/${SES}` : `${SES} running`);
+      if (args[0] === "ps") return ok(!alive ? "" : args.some((arg) => arg.includes("consult-branch")) ? `${SES} mission/${SES}` : `${SES} running`);
       if (args.includes("mission-token")) {
         calls.push({ how: args.at(-1), token: args.at(-1) === "write" ? (JSON.parse(String(opts?.input)) as { token: string }).token : undefined });
         return ok("");

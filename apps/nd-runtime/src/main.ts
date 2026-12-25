@@ -21,7 +21,6 @@ import { browserPortCommand } from "./browser-port.ts";
 import { sessionCarryCommand } from "./session-carry.ts";
 import { sessionCarryRestoreCommand } from "./session-carry-restore.ts";
 import { editorFilesCommand } from "./editor-files.ts";
-import { githubGateCommand } from "./github-links.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
 import { disableService, enableService, installCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
@@ -89,7 +88,6 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   onboarding start|next|answer|finish        ミッションのセッションのコンテナの中で、オンボーディングの回答を requirements.md に書き、次の質問を出す
   editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   browser-port <接続の ID>                    コンテナの中で、PC の Chrome と接続する CDP の口を開く（nd ランタイムが docker exec で実行する）
-  github-gate                                ミッションのセッションのコンテナの中で、git と gh の要求を受けて nd ランタイムへ渡す（nd ランタイムが docker exec で実行する）
   session-carry <コピーの事実>                一時のコンテナの中で、再開用のコピーの中身をまとめる（nd ランタイムが docker exec で実行する）
   session-carry-restore <受け取る分>          コンテナの中で、標準入力で受けた再開用のコピーを作業場所へ戻す（nd ランタイムが docker exec で実行する）
   collect                                    収集コンテナの中で、コンテナの会話を集める（nd ランタイムが docker exec で実行する）
@@ -200,7 +198,6 @@ const COMMANDS = new Map<string, Command>([
       return await collectCommand(root, io.stdin, stdout);
     },
   ],
-  ["github-gate", noArgs(async (io, deps) => await githubGateCommand(io.stdin, deps.stdout ?? process.stdout))],
   [
     "install",
     async (rest, io) => {

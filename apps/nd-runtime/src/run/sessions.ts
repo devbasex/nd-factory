@@ -156,7 +156,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     }
     const missions = await sessionContainers.missions();
     // 読んでいる間に切られたら、頼まない
-    if (featureFlags.isOn("mission_token")) missionTokenKeeper.follow(missions.map(({ sessionId }) => sessionId));
+    if (featureFlags.isOn("mission_token")) missionTokenKeeper.follow(missions);
   };
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>

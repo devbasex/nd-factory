@@ -363,6 +363,7 @@ flowchart LR
 | 今 | 新しい形 |
 | --- | --- |
 | R1 `/signin` | 配置の外のページのまま |
+| R29 `/m/:machineId/c/:containerId/browser` | 配置の外の 1 枚のページ（[接続専用のページ](detail/browser-card.md#接続専用のページ)） |
 | R2 `/` | 覚えた配置を開き、最後のセッションの会話にフォーカス。セットアップの途中なら今と同じく R18 へ |
 | R6 `/p/:projectId/approvals/:approvalId` | 承認待ちの詳細でその行を開く |
 | R9 `/t/:teamId`（`?item=`） | 設定のパネルの「チーム」の項目。`?item=projects` は R27 か R28 へ移す |

@@ -109,7 +109,7 @@ sequenceDiagram
 - 一時停止の間は、nd ランタイムが指示を受け取らず、知らせも送らない。API も始める・再開を断る。[PC を休ませている](../pc-stop.md#作った所) 間も `machine_stopped` で断る。Docker を使えるかは、ハートビートの値で見る
 - 1 台のマシンに作れるのは 64 個まで
 
-世代は指示にだけ載って届く。nd ランタイムは、最後に受けた指示の世代を状態ディレクトリ（`session_generations`）に残し、指示の無い間に API へ送る [手元の Chrome への接続の頼み](../local-browser.md#nd-ランタイムとの間の形) に添える。
+世代は指示にだけ載って届く。nd ランタイムは、最後に受けた指示の世代を状態ディレクトリ（`session_generations`）に残し、指示の無い間に API へ送る [手元の Chrome への接続の頼み](../local-browser.md#nd-ランタイムとの間の形) と、[ミッションの証明](../mission-freedom.md#証明の受け取りと差し替え) の頼みに添える。
 
 始める・再開するときは、次の段階を順に進む。どの段階も、済んでいれば飛ばす。
 
@@ -125,7 +125,7 @@ sequenceDiagram
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときと、アカウントの全部を受け取るミッションのセッションで、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
 | `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-conversations.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](session-handoffs.md#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、[起こしてよいかを確かめ](../session-move.md#2-台で動かさない守り)、hook を入れ、Claude Code を起動し、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claim_failed`・`claude_login_required`・`claude_failed` |
 
-相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone を [別の一時のコンテナ](work-repository.md#clone-と-push) で行う。サイドカーとスーパーバイザーは起動しない。ミッションのセッションには、`claude` の前に `secrets` で [アカウントのシークレット](secrets.md#ミッションのセッションへ渡す) を置く。テーマの相談には置かない。`claude` では、ミッションのセッションにだけ、[オンボーディングの定義とミッションシナリオの手順書](work-repository.md#ミッションのセッション) を、Claude Code を起こす前に置く。フィーチャートグル `mission_token` が On なら、[ミッションの証明](../mission-freedom.md#証明の受け取りと差し替え) で呼ぶ API の宛先も置く。証明は、始めたと知らせた後に届く。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。[GitHub の仲立ち](work-repository.md#github-の仲立ち) もこのラベルで見分ける。ラベルの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
+相談（[ミッションのセッション](work-repository.md#ミッションのセッション) も）では、`access` で `private` かも確かめ（ndf-home は [今の名前](work-repository.md#名前の変更) で）、`repository` の clone は [コンテナの中で](work-repository.md#clone-と-push) 行う。サイドカーとスーパーバイザーは起動しない。ミッションのセッションには、`claude` の前に `secrets` で [アカウントのシークレット](secrets.md#ミッションのセッションへ渡す) を置く。テーマの相談には置かない。`claude` では、ミッションのセッションにだけ、[オンボーディングの定義とミッションシナリオの手順書](work-repository.md#ミッションのセッション) を、Claude Code を起こす前に置く。フィーチャートグル `mission_token` が On なら、[ミッションの証明](../mission-freedom.md#証明の受け取りと差し替え) で呼ぶ API の宛先も置く。証明は、始めたと知らせた後に届く。nd ランタイムが会話のコンテナに入らずに差分を読む作業場所を見つけられるよう、リポジトリとブランチのラベルを付ける。ラベルか、GitHub・Codex・Kiro のログインの無い前のコンテナは、始める・再開するときに、ボリュームを残して作り直す。
 
 使用するチームの写しに無い指示は、段階に進まず `team_not_enabled` の失敗にする。
 
