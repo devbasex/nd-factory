@@ -1612,7 +1612,7 @@ a.nd-settings-head {
   border-block-end-color: var(--color-border);
 }
 /* 開いた項目は、見出しの帯と中身をつないだカードにする */
-.nd-settings-item:has(> .nd-settings-head[aria-expanded="true"]) {
+.nd-settings-item:has(> .nd-settings-head[aria-expanded="true"], > .nd-settings-quick > .nd-settings-head[aria-expanded="true"]) {
   margin-block: var(--space-2);
   border-color: var(--color-border);
   border-radius: var(--radius-base);
@@ -1694,6 +1694,71 @@ div.nd-settings-head::after {
 .nd-settings-item[data-item-state="action"] [data-part="item-state"],
 .nd-settings-item[data-item-state="action"] .nd-settings-mark {
   color: var(--color-tone-failed-text);
+}
+/* 項目の行の右に、よくする操作のボタンを並べる。開いた見出しの帯は、ボタンの下まで続ける */
+.nd-settings-quick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-end: var(--space-2);
+}
+.nd-settings-quick > .nd-settings-head {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-settings-quick:has(> .nd-settings-head[aria-expanded="true"]) {
+  border-start-start-radius: calc(var(--radius-base) - 1px);
+  border-start-end-radius: calc(var(--radius-base) - 1px);
+  background: var(--color-primary-soft);
+}
+/* 開かずに行のすぐ下に出す、候補の一覧と変えた結果 */
+.nd-settings-below {
+  padding: var(--space-2);
+  padding-inline-start: calc(var(--space-2) + var(--nd-settings-indent));
+  overflow-wrap: anywhere;
+}
+/* プロジェクトの設定の見出し。名前の横に、チームと自分の役割を添える */
+.nd-project-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+.nd-project-heading > p {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+/* 項目の上に、足りないものをまとめる欄 */
+.nd-need {
+  margin-block: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}
+.nd-need > p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nd-need > p[data-need]:not([data-need="unset"]) {
+  justify-content: space-between;
+  padding-block: var(--space-1);
+}
+.nd-need > p > strong {
+  min-inline-size: 0;
+}
+.nd-need-link {
+  padding-inline: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 /* 中身の左端は、見出しの内側の余白と印の分を下げて項目名にそろえる */
 .nd-settings-body {

@@ -80,9 +80,9 @@ nd-factory のフロントで、よくする作業に要るアクションを減
 | T1 | チームに人を招待する | 7 | 5 | 0・1・1/1 | ダイアログを開いて入れる。送った後に一覧からリンクを探してコピーする | 項目を開くとメールアドレスの欄がある。「招待してリンクをコピー」の 1 つのボタンにする | [PC](mock/fewer-actions/now/T1-pc.webp)・[スマートフォン](mock/fewer-actions/now/T1-phone.webp) |
 | T2 | チームを GitHub と接続する | 5 | 4 | 3・0・0/1 | GitHub で選んだリポジトリを、戻ってからもう一度確定する | GitHub で「選んだリポジトリだけ」を選んで戻り、ほかのチームと結んでいなければ、そのまま接続する。「すべて」を選んで戻ったときは、今と同じく選ぶ | [PC](mock/fewer-actions/now/T2-pc.webp)・[スマートフォン](mock/fewer-actions/now/T2-phone.webp) |
 | T3 | プロジェクトを作成する | 5 | 4 | 0・0・1/1 | リポジトリと同じになることが多い名前を、先に入れる | メインのリポジトリを先に選び、その名前を入れておく。候補が 1 つなら選んでおくので 3 になる | [PC](mock/fewer-actions/now/T3-pc.webp)・[スマートフォン](mock/fewer-actions/now/T3-phone.webp) |
-| T4 | プロジェクトにリポジトリを追加する | 4（5） | 3（4） | 0・0・2/2 | 選んだ後に「追加」を押す | 選んだら追加する。外せば戻る | [PC](mock/fewer-actions/now/T4-pc.webp)・[スマートフォン](mock/fewer-actions/now/T4-phone.webp) |
+| T4 | プロジェクトにリポジトリを追加する | 4（5） | 4（5） | 0・0・2/2 | 選んだ後に「追加」を押す | 選んだら追加する。外せば戻る。3 に減らした後、[項目の行](project-settings.md#項目の行) の「追加」を押して選ぶ欄を出す形にして 1 増えた。候補の一覧に替えると 3 に戻る | [PC](mock/fewer-actions/now/T4-pc.webp)・[スマートフォン](mock/fewer-actions/now/T4-phone.webp) |
 | T5 | プロジェクトのシークレットを 1 件登録する | 7（8） | 7（8） | 0・1・3/3 | 先にツールを選ぶ | A1 と同じ欄を使う | [PC](mock/fewer-actions/now/T5-pc.webp)・[スマートフォン](mock/fewer-actions/now/T5-phone.webp) |
-| T6 | プロジェクトに AWS の連携を設定する | 5（6） | 4（5） | 1・1・3/3 | まだ設定していないのに、準備の手順が閉じている | 設定するまで手順を開いておく | [PC](mock/fewer-actions/now/T6-pc.webp)・[スマートフォン](mock/fewer-actions/now/T6-phone.webp) |
+| T6 | プロジェクトに AWS の連携を設定する | 5（6） | 5（6） | 1・1・3/3 | まだ設定していないのに、準備の手順が閉じている | 設定するまで手順を開いておく。4 に減らした後、項目を開く 1 手が増えた（[増える操作](project-settings.md#増える操作)） | [PC](mock/fewer-actions/now/T6-pc.webp)・[スマートフォン](mock/fewer-actions/now/T6-phone.webp) |
 
 ### ndf 設定
 

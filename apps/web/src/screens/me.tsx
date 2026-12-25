@@ -24,6 +24,7 @@ import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
+import type { Secret } from "./secret-detail.tsx";
 import { SecretList } from "./secrets.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
@@ -216,7 +217,7 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
   const [notices, setNotices] = useState<number | null>(null);
   const [domains, setDomains] = useState<number | null>(null);
   const [browsers, setBrowsers] = useState<number | null>(null);
-  const [secrets, setSecrets] = useState<number | null>(null);
+  const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
   const [delegations, setDelegations] = useState<number | null>(null);
 
   const authSetup = useAuthSetup(client, io);
@@ -306,10 +307,10 @@ export function MeScreen({ client, io, frame, self, idps, webPushPublicKey, unli
           {
             id: "secrets",
             title: "settings.secrets.title",
-            ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
+            ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
             body: (
               <>
-                <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onCount={setSecrets} />
+                <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} editable onList={setSecrets} />
                 <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "user" }} />
               </>
             ),

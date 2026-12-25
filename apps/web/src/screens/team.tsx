@@ -25,6 +25,7 @@ import { teamChoices } from "./local/session-list.ts";
 import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import type { Transfer } from "./project-transfer-row.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
+import type { Secret } from "./secret-detail.tsx";
 import { SecretList } from "./secrets.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
@@ -549,7 +550,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
   const detail = read.kind === "rows" ? read.value : null;
   const team = detail?.team ?? null;
   const [usage, setUsage] = useState<UsageSummary | null>(null);
-  const [secrets, setSecrets] = useState<number | null>(null);
+  const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
   const routed = { client, io, role, frame, self };
   // 読めていない間も、見出しと区分のタブは出す
   const unread = (state: ReactNode) => <SettingsFrame tab="team" teamId={teamId} selector={selector} notice={state} items={[]} />;
@@ -598,10 +599,10 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
       {
         id: "secrets",
         title: "settings.secrets.title",
-        ...countItem(secrets, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
+        ...countItem(secrets?.length ?? null, t("settings.secrets.none"), (count) => t("settings.secrets.count", { count })),
         body: (
           <>
-            <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onCount={setSecrets} />
+            <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} editable={owner} onList={setSecrets} />
             {/* PC から転送して登録するのは、登録できる持ち主だけ */}
             {owner ? <SecretTransfer {...{ client, io, frame, returnTo }} holder={{ holder: "team", team_id: teamId }} /> : null}
           </>

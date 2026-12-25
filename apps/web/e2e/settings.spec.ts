@@ -206,6 +206,7 @@ const PROJECT_A = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const TEAM_A = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const TEAM_B = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
 const settingsUrl = `${DUMMY}/p/${PROJECT_A}/settings`;
+const settingsAt = (id: string) => `${settingsUrl}?item=${id}`;
 const newUrl = `${DUMMY}/projects?team=${TEAM_A}&new=1`;
 const item = (page: Page, id: string) => main(page).locator(`[data-item="${id}"] .nd-settings-body`);
 const projectPane = (page: Page) => main(page).locator('[data-settings="projects"]');
@@ -217,7 +218,7 @@ for (const [reason, text] of [
   ["credential_rotation_in_progress", "資格情報を差し替えている途中です"],
 ] as const) {
   test(`プロジェクトの設定で割り当てを移すが 409 ${reason} を受けると、理由の文言を出し、確定しない`, async ({ page }) => {
-    await page.goto(`${settingsUrl}?failure=${reason}`);
+    await page.goto(`${settingsAt("assignment")}&failure=${reason}`);
     await assignment(page).getByLabel("移管先のチーム").selectOption(TEAM_B);
     await assignment(page).getByRole("button", { name: "移管", exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -232,7 +233,7 @@ for (const [reason, text] of [
 }
 
 test("プロジェクトの設定のリポジトリは、GitHub に残ることを押す前に示し、外した後も残ることを知らせ、文言がはみ出さない（#736）", async ({ page }) => {
-  await page.goto(settingsUrl);
+  await page.goto(settingsAt("repositories"));
   const repositories = page.locator('main [data-section="repositories"]');
   const remove = repositories.getByRole("button", { name: "プロジェクトから削除", exact: true }).first();
   await expect(remove).toBeVisible();
@@ -245,7 +246,7 @@ test("プロジェクトの設定のリポジトリは、GitHub に残ること�
 });
 
 test("プロジェクトの設定で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
-  await page.goto(settingsUrl);
+  await page.goto(settingsAt("assignment"));
   await expect(assignment(page)).toContainText("acme");
   await assignment(page).getByLabel("移管先のチーム").selectOption(TEAM_B);
   await assignment(page).getByRole("button", { name: "移管", exact: true }).click();
@@ -257,12 +258,12 @@ test("プロジェクトの設定で割り当てを移すと、移す先と状�
   expect(await smallTargets(page)).toEqual([]);
 });
 
-test("プロジェクトの設定の最後に「危険な操作」の枠を赤で分けて出し、名前を打って確定すると永久にアーカイブする（#730）", async ({ page }, testInfo) => {
-  await page.goto(settingsUrl);
+test("プロジェクトの設定の最後の行に「危険な操作」の枠を赤で分けて出し、名前を打って確定すると永久にアーカイブする（#730）", async ({ page }, testInfo) => {
+  await page.goto(settingsAt("danger"));
   const project = projectPane(page);
   const danger = project.locator("[data-section]").last();
   await expect(danger).toHaveAttribute("data-section", "danger");
-  await expect(danger.getByRole("heading", { name: "危険な操作", exact: true })).toBeVisible();
+  await expect(project.locator('[data-item="danger"] .nd-settings-head')).toHaveText("危険な操作元に戻せない操作");
   const archive = danger.getByRole("button", { name: "永久にアーカイブ", exact: true });
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -283,7 +284,7 @@ test("プロジェクトの設定の最後に「危険な操作」の枠を赤�
   await expect(dialog).toContainText("プロジェクトの名前と一致しません");
   await dialog.getByLabel("確認のため、プロジェクトの名前「acme-web」を入力してください").fill("acme-web");
   await confirm.click();
-  await expect(page).not.toHaveURL(settingsUrl);
+  await expect(page).not.toHaveURL(new RegExp("/settings"));
 });
 
 test("プロジェクトの設定はメンバーに操作を出さず、読む項目だけを出す", async ({ page }) => {
@@ -294,6 +295,7 @@ test("プロジェクトの設定はメンバーに操作を出さず、読む�
   await expect(assignment(page)).toContainText("移管していません");
   // シークレットの行のボタンは、詳細を読むために開くだけで、何も変えない（docs/nd-factory/secrets-page.md の「一覧」）。ほかの操作は 1 つも出さない
   await expect(project.locator("[data-section]").locator("button:not([data-secret] [data-open]), select, input, textarea")).toHaveCount(0);
+  await project.locator('[data-item="secrets"] .nd-settings-head').click();
   const rows = project.locator('[data-section="secrets"] [data-secret] [data-open]');
   await expect(rows).toHaveCount(2);
   // 詳細を開いても、押せるのは行のボタンだけで、チェックは変えられない
@@ -908,20 +910,24 @@ test("共有文書の置き場は、非公開のリポジトリだけを、GitHu
     },
   });
   await signIn(page, `/p/${PROJECT_A}/settings`);
-  const section = main(page).locator('[data-section="shared-documents"]');
+  const section = main(page).locator('[data-item="shared-documents"]');
   const fits = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     expect(await section.evaluate((el) => [...el.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map((e) => e.outerHTML.slice(0, 120)))).toEqual([]);
     expect(await overflowingLabels(page)).toEqual([]);
     expect(await smallTargets(page)).toEqual([]);
   };
-  await section.getByRole("button", { name: "リポジトリを選ぶ", exact: true }).click();
+  await section.getByRole("button", { name: "共有文書の置き場を選ぶ", exact: true }).click();
   await expect(section.getByRole("radio", { name: "acme/open" })).toBeDisabled();
   await expect(section.getByRole("radio", { name: "acme/web" })).toBeDisabled();
   await section.getByRole("radio", { name: place }).check();
   await expect(section.locator('[data-part="readers"]')).toContainText("12 人");
   await fits();
   await section.getByRole("button", { name: "このリポジトリを使用", exact: true }).click();
+  // 選ぶ欄は閉じ、結果を行のすぐ下に出す。項目を開くと、今の値と、設定を削除するボタンがある
+  await expect(section.locator('[data-part="below"]')).toHaveText("共有文書の置き場を設定しました");
+  await expect(section.locator(".nd-settings-name small")).toHaveText(place);
+  await section.locator(".nd-settings-head").click();
   await expect(section.locator('[data-part="place"]')).toHaveText(place);
   await fits();
   await section.getByRole("button", { name: "設定を削除", exact: true }).click();
@@ -964,7 +970,8 @@ test("共有文書の置き場は、作成とサブの追加で選べず、断�
   await expect(alert).toContainText("「acme/later」は acme-web-");
   await fits();
   await alert.getByRole("link").click();
-  const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
+  const add = main(page).locator('[data-item="repositories"] [data-part="add"]');
+  await main(page).getByRole("button", { name: "リポジトリを追加", exact: true }).click();
   await expect(add.locator(`option[value="${long}"]`)).toBeDisabled();
   await fits();
 });

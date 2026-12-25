@@ -17,7 +17,9 @@
         "unread": "読めませんでした",
         "subNote": "サブリポジトリで進めるのは、依頼した開発と、メインリポジトリの開発・運用に必要な開発だけです",
         "removeNote": "プロジェクトから削除しても、GitHub のリポジトリは残ります",
-        "addNote": "選ぶと追加します。行の「プロジェクトから削除」で元に戻せます"
+        "addNote": "選ぶと追加します。行の「プロジェクトから削除」で元に戻せます",
+        "moving": "{{team}} へ移管（{{state}}）",
+        "danger": "元に戻せない操作"
       },
       "empty": {
         "candidates": "GitHub App の対象のリポジトリに、このプロジェクトへ追加できるものがありません",
@@ -37,7 +39,11 @@
         "archive": "永久にアーカイブ",
         "readDocuments": "文書を読む",
         "documentPlaces": "文書の場所",
-        "saveDocumentPlaces": "保存"
+        "saveDocumentPlaces": "保存",
+        "add": "追加",
+        "addOf": "リポジトリを追加",
+        "edit": "編集",
+        "editName": "名前を編集"
       },
       "transfer": {
         "title": "別のチームへ移管しますか",
@@ -86,7 +92,16 @@
           "onbuild": "ONBUILD は使えません",
           "secret": "秘密の値の形の文字があります。秘密の値は Dockerfile に書けません",
           "too_large": "Dockerfile が 64 KiB を超えています"
-        }
+        },
+        "noPull": "この設定から作成した Pull Request はありません"
+      },
+      "need": {
+        "title": "足りないもの",
+        "secret": "シークレット {{name}} の値がありません",
+        "image": "セッションのイメージの Pull Request を作成できませんでした",
+        "unset": "未設定:",
+        "none": "足りないものはありません",
+        "noneRead": "読めた項目に、足りないものはありません"
       }
     }
   }
