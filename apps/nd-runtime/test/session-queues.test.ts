@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { queueFailures } from "@nd-factory/contracts/queue-failures";
+import { QUEUE_RUNS_MAX } from "@nd-factory/contracts/rows/local";
 import { githubOfOrigin, newIssueFacts, readSessionQueue, savedTitlesFile, talkPathOf, titlesToSave, trackerOfProject } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 
@@ -888,6 +889,46 @@ describe("readSessionQueue", () => {
         const { docker } = subDocker(marked(mark({ name: "#99", repo: "/work/acme-tools", problem: "始め直しが必要です", restart: true })));
         const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
         expect(queue?.runs.filter((r) => r.issue === 99).map((r) => [r.repo, r.result, r.continue_problem])).toEqual([["acme-tools", "stopped", "始め直しが必要です"]]);
+      });
+
+      describe("順番待ちだった実行を再開で始められず、NDF の一覧に無い（#2471）", () => {
+        const [MAIN_AT, SUB_AT] = ["/work/acme-app", "/work/acme-tools"];
+        const refused = (repo: string, number = 99) => mark({ name: `#${number}`, repo, problem: `${repo} の tmux がない\n${SECRET}` });
+        const shown = (queue: Awaited<ReturnType<typeof readSessionQueue>>) => queue?.runs.filter((r) => r.issue === 99).map((r) => [r.repo, r.result, r.interrupted === true, r.continue_problem]);
+        const row = (repo: string) => [repo.slice("/work/".length), "stopped_by_user", true, `${repo} の tmux がない\n[redacted]`];
+        /** 一覧に #99 が、そのリポジトリでだけ出ている */
+        const listedAt = (listed: string | null, over: object, ...lines: string[]) => (place: string | null, command: readonly string[]): CommandResult | null => {
+          const answer = marked(...lines)(place, command);
+          if (answer !== null || isQueue(command) || !command.includes("--status") || place === MAIN_AT || (place ?? MAIN_AT) !== listed) return answer;
+          return ok({ items: [...(place === null ? MAIN_RUNS : SUB_RUNS), { kind: "issue", name: "#99", step: null, reason: null, pr: null, usd: 0, updated_at: LATEST, ...over }] });
+        };
+
+        it.each([
+          ["主リポジトリ", [MAIN_AT]],
+          ["サブリポジトリ", [SUB_AT]],
+          ["同じ番号の両方", [MAIN_AT, SUB_AT]],
+        ])("%sの中断の行を、番号と伏せた理由を添えて作る", async (_name, repos) => {
+          const { docker } = subDocker(marked(...repos.map((repo) => refused(repo))));
+          expect(shown(await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))).toEqual(repos.map(row));
+        });
+
+        it.each([
+          ["順番を待っている", { result: "queued" }],
+          ["終わって 7 日を過ぎ、送らなくなった", { result: "done", updated_at: "2026-12-01T00:00:00+00:00" }],
+        ])("後で始まり、%s実行には作らず、ほかのリポジトリの同じ番号の行は残す", async (_name, over) => {
+          const { docker } = subDocker(listedAt(SUB_AT, over, refused(MAIN_AT), refused(SUB_AT)));
+          const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+          expect(shown(queue)?.filter(([, , interrupted]) => interrupted)).toEqual([row(MAIN_AT)]);
+        });
+
+        it("送る実行が上限まであっても、作った行を落とさない", async () => {
+          const many = Array.from({ length: QUEUE_RUNS_MAX + 5 }, (_, n) => ({ kind: "issue", name: `#${200 + n}`, result: "done", step: "close", reason: null, pr: null, usd: 0, updated_at: LATEST }));
+          const answer = marked(refused(MAIN_AT));
+          const { docker } = subDocker((place, command) => answer(place, command) ?? (!isQueue(command) && place === null && command.includes("--status") ? ok({ items: many }) : null));
+          const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+          expect(queue?.runs).toHaveLength(QUEUE_RUNS_MAX);
+          expect(shown(queue)).toEqual([row(MAIN_AT)]);
+        });
       });
     });
 
