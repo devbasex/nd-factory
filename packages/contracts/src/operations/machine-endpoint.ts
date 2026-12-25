@@ -888,7 +888,8 @@ export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 // repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
 // consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
 export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
-export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable() });
+// label はシークレットの「ツールの名前 の 何の値か」。文にするのは API で、ツールを足しても nd ランタイムの更新を待たない。ツールの分からないものと、前の版の API の応答には無い
+export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable(), label: z.string().min(1).max(200).optional() });
 export const sessionProject = z.object({
   name: z.string().min(1).max(100),
   consultation: z.boolean(),

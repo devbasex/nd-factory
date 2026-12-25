@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { secretShapeIn } from "../src/secret-shapes.ts";
-import { SECRET_TOOL_GROUPS, SECRET_TOOLS, secretTools } from "../src/secret-tools.ts";
+import { SECRET_TOOL_GROUPS, SECRET_TOOLS, secretTools, toolLabelOf } from "../src/secret-tools.ts";
 
 // 登録で選べるツールの一覧（docs/nd-factory/detail/secrets.md の「登録で選べるツール」）
 
@@ -33,6 +33,20 @@ describe("SECRET_TOOLS", () => {
   it("「何の値か」の数が名前の数と違えば、一覧を読めない", () => {
     const slack = SECRET_TOOLS.find((tool) => tool.id === "slack")!;
     expect(secretTools.safeParse([{ ...slack, labels: [{ ja: "トークン", en: "Token" }] }]).success).toBe(false);
+  });
+
+  it.each([
+    [{ name: "SLACK_BOT_TOKEN", tool: "slack" }, "Slack の Bot User OAuth Token"],
+    // tool の無い前からの行は、名前から決める
+    [{ name: "OPENAI_API_KEY" }, "OpenAI の API キー"],
+    // 名前を変えても、値が 1 つのツールなら何の値かが決まる
+    [{ name: "ACME_OPENAI_KEY", tool: "openai" }, "OpenAI の API キー"],
+    [{ name: "ACME_SLACK", tool: "slack" }, "Slack"],
+    [{ name: "ACME_API_KEY" }, null],
+    // 一覧から外したツール
+    [{ name: "ACME_API_KEY", tool: "acme_tool" }, null],
+  ])("AI に渡す文に添えるツールと何の値か: %j は %s", (secret, label) => {
+    expect(toolLabelOf(secret)).toBe(label);
   });
 
   it("どの分類にもツールがあり、フロントの「その他」と同じ id を使わない", () => {

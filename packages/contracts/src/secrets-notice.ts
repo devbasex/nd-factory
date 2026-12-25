@@ -9,17 +9,18 @@ const AGAIN = "次のシークレットは、前に知らせたものをもう�
 const USAGE = "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。";
 const MISSING = " を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。";
 const KIND_WORDS: Readonly<Record<SecretKind, string>> = { env: "環境変数", file: "ファイル（環境変数がパスを持つ）" };
-const SECRET_LINE = new RegExp(`^- ([A-Z_][A-Z0-9_]*)（(?:${Object.values(KIND_WORDS).join("|")})）`);
+// 種類の前の「ツールの名前 の 何の値か。」は、ツールの分からないものと、会話ログに残る前の形の行には無い
+const SECRET_LINE = new RegExp(`^- ([A-Z_][A-Z0-9_]*)（(?:.+。)?(?:${Object.values(KIND_WORDS).join("|")})）`);
 
-/** 知らせに書くシークレット。値は受け取らない。again は、同じセッションで前に知らせたもの */
-export type NoticedSecret = { readonly name: string; readonly kind: SecretKind; readonly description?: string | undefined; readonly again: boolean };
+/** 知らせに書くシークレット。値は受け取らない。label はツールの名前と何の値か（secret-tools.ts の toolLabelOf）、again は、同じセッションで前に知らせたもの */
+export type NoticedSecret = { readonly name: string; readonly kind: SecretKind; readonly label?: string | undefined; readonly description?: string | undefined; readonly again: boolean };
 
 /** 知らせのうち人に見せるもの。names は初めて知らせたシークレットの名前、missing は入れられなかったクラウドの CLI の名前 */
 export type SecretsNotice = { readonly names: readonly string[]; readonly missing: readonly string[] };
 
-const lineOf = ({ name, kind, description }: NoticedSecret): string => `- ${name}（${KIND_WORDS[kind]}）${description === undefined ? "" : `: ${description}`}`;
+const lineOf = ({ name, kind, label, description }: NoticedSecret): string => `- ${name}（${label === undefined ? "" : `${label}。`}${KIND_WORDS[kind]}）${description === undefined ? "" : `: ${description}`}`;
 
-/** 知らせの文を組む。AI には、前に知らせたものも名前・種類・用途を書く */
+/** 知らせの文を組む。AI には、前に知らせたものも名前・ツール・種類・用途を書く */
 export function secretsNoticeText(secrets: readonly NoticedSecret[], missing: readonly string[]): string {
   const again = secrets.filter((secret) => secret.again);
   return [

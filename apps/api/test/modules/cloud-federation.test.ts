@@ -198,7 +198,7 @@ describe("セッションへ渡す証明", () => {
     ["AWS_ROLE_ARN", "gcp"],
   ])("同じ名前のシークレット（%s）を渡すセッションには、そのクラウドの証明を出さない", async (name, left) => {
     const w = await configured();
-    const made = await w.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "file", delivery: "ask", value: "acme-value-123" });
+    const made = await w.call(human(OWNER), "secrets.create", { holder: "project", project_id: PRJ, name, kind: "file", delivery: "ask", description: "見本", value: "acme-value-123" });
     expect(made).toMatchObject({ ok: true });
     w.session({ secret_ids: [made.item["secret_id"] as never] });
     expect(Object.keys((await w.issue()).tokens!).sort()).toEqual([left, "expires_at"].sort());

@@ -65,6 +65,7 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   await section(page).getByRole("button", { name: "シークレットを登録" }).click();
   await expect(section(page).getByRole("heading", { name: "シークレットを登録" })).toBeFocused();
   await section(page).getByLabel("名前", { exact: true }).fill(NAME);
+  await section(page).getByLabel("何に使うキーか").fill("見本の用途");
   await section(page).getByLabel("値", { exact: true }).fill(VALUE);
   // 渡すプロジェクトの候補が 1 つなので、選んであり、既定のまま渡る先を見せる
   await expect(section(page).locator('[data-part="defaults"]')).toHaveText("環境変数・いつも渡す・渡すプロジェクト: acme-web");
@@ -82,7 +83,7 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   expect(await oddChoices(page)).toEqual([]);
   await section(page).getByRole("button", { name: "登録", exact: true }).click();
   await expect(row(page)).toBeVisible();
-  expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: NAME, value: VALUE, project_ids: [PROJECT] })]);
+  expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: NAME, description: "見本の用途", value: VALUE, project_ids: [PROJECT] })]);
   expect(await leaked(page)).toEqual([]);
 
   // 変更。押した行のすぐ下に欄が開く。値を空のままにすると、値を送らない
@@ -108,6 +109,7 @@ test("値の欄は、目のボタンで入力した値を見せて隠せる。�
   await signIn(page, "/me?item=secrets");
   await section(page).getByRole("button", { name: "シークレットを登録" }).click();
   await section(page).getByLabel("名前", { exact: true }).fill(NAME);
+  await section(page).getByLabel("何に使うキーか").fill("見本の用途");
   await checkSecretEye(section(page), section(page).getByLabel("値", { exact: true }), VALUE);
   await section(page).getByRole("button", { name: "登録", exact: true }).click();
 

@@ -32,6 +32,7 @@ import {
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -913,7 +914,10 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
             .sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at))
             .slice(0, SESSION_PROJECT_REPOSITORIES_MAX)
             .map(({ github_repo, primary }) => ({ github_repo, primary })),
-          secrets: secrets.map(({ row: { name: secretName, kind, description } }) => ({ name: secretName, kind, description: description ?? null })),
+          secrets: secrets.map(({ row: secret }) => {
+            const label = toolLabelOf(secret);
+            return { name: secret.name, kind: secret.kind, description: secret.description ?? null, ...(label === null ? {} : { label }) };
+          }),
           clouds: row.clouds ?? [],
         },
       };

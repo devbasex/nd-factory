@@ -13027,6 +13027,28 @@
                 "minLength": 1,
                 "maxLength": 500
               },
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "aws_sso",
+                  "gcp_adc",
+                  "gcp_project",
+                  "openai",
+                  "gemini",
+                  "context7",
+                  "devin",
+                  "npm",
+                  "npmrc",
+                  "pypi",
+                  "packagist",
+                  "slack",
+                  "redash",
+                  "redmine",
+                  "ssh",
+                  "kubernetes",
+                  "database"
+                ]
+              },
               "project_ids": {
                 "maxItems": 100,
                 "type": "array",
@@ -13092,6 +13114,28 @@
                 "minLength": 1,
                 "maxLength": 500
               },
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "aws_sso",
+                  "gcp_adc",
+                  "gcp_project",
+                  "openai",
+                  "gemini",
+                  "context7",
+                  "devin",
+                  "npm",
+                  "npmrc",
+                  "pypi",
+                  "packagist",
+                  "slack",
+                  "redash",
+                  "redmine",
+                  "ssh",
+                  "kubernetes",
+                  "database"
+                ]
+              },
               "value": {
                 "type": "string",
                 "minLength": 1,
@@ -13147,6 +13191,28 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 500
+              },
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "aws_sso",
+                  "gcp_adc",
+                  "gcp_project",
+                  "openai",
+                  "gemini",
+                  "context7",
+                  "devin",
+                  "npm",
+                  "npmrc",
+                  "pypi",
+                  "packagist",
+                  "slack",
+                  "redash",
+                  "redmine",
+                  "ssh",
+                  "kubernetes",
+                  "database"
+                ]
               },
               "project_ids": {
                 "maxItems": 100,
@@ -13206,9 +13272,22 @@
                 ]
               },
               "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 500
+                "maxLength": 32768,
+                "pattern": "^[^\\u0000]*$"
               },
               "project_ids": {
                 "maxItems": 100,
@@ -13217,12 +13296,6 @@
                   "type": "string",
                   "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 32768,
-                "pattern": "^[^\\u0000]*$"
               },
               "secret_id": {
                 "type": "string",
@@ -13236,9 +13309,6 @@
             },
             "required": [
               "holder",
-              "kind",
-              "delivery",
-              "project_ids",
               "secret_id",
               "version"
             ],
@@ -13270,9 +13340,16 @@
                 ]
               },
               "description": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "value": {
                 "type": "string",
@@ -13293,8 +13370,6 @@
             "required": [
               "holder",
               "project_id",
-              "kind",
-              "delivery",
               "secret_id",
               "version"
             ],
@@ -13326,9 +13401,22 @@
                 ]
               },
               "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "value": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 500
+                "maxLength": 32768,
+                "pattern": "^[^\\u0000]*$"
               },
               "project_ids": {
                 "maxItems": 100,
@@ -13337,12 +13425,6 @@
                   "type": "string",
                   "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                 }
-              },
-              "value": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 32768,
-                "pattern": "^[^\\u0000]*$"
               },
               "secret_id": {
                 "type": "string",
@@ -13357,9 +13439,6 @@
             "required": [
               "holder",
               "team_id",
-              "kind",
-              "delivery",
-              "project_ids",
               "secret_id",
               "version"
             ],
@@ -59109,6 +59188,7 @@
             ],
             "additionalProperties": false
           },
+
           {
             "oneOf": [
               {
@@ -59385,6 +59465,35 @@
                   },
                   "reason": {
                     "type": "string",
+                    "const": "description_required"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
                     "const": "value_too_long"
                   },
                   "fields": {
@@ -59415,6 +59524,35 @@
                   "reason": {
                     "type": "string",
                     "const": "cloud_key_not_allowed"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "description_looks_secret"
                   },
                   "fields": {
                     "type": "array",
@@ -59737,6 +59875,35 @@
                   },
                   "reason": {
                     "type": "string",
+                    "const": "value_required"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
                     "const": "value_too_long"
                   },
                   "fields": {
@@ -59767,6 +59934,35 @@
                   "reason": {
                     "type": "string",
                     "const": "cloud_key_not_allowed"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "description_looks_secret"
                   },
                   "fields": {
                     "type": "array",

@@ -105,7 +105,7 @@ describe("相談を始める", () => {
 
   it("いつも渡すシークレットがあっても、始めるときも再開するときも渡さず、選んで送ったものは断る（#754）", async () => {
     const at = setup();
-    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", value: "token-value-1" });
+    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", description: "見本", value: "token-value-1" });
     expect(made).toMatchObject({ ok: true });
     const session = (await at.consult()).item["session_id"] as string;
     expect((await at.instructions())[0]).not.toHaveProperty("secrets");

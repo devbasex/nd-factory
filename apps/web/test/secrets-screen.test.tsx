@@ -146,12 +146,13 @@ describe("シークレットの登録", () => {
     // 自分の置き場は、見えるプロジェクトのすべてから選べる
     expect(projectsShown(host)).toEqual(["acme-web", "acme-lab"]);
     typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "何に使うキーか"), "見本の用途");
     expect(field(host, "値")!.type).toBe("password");
     typeInto(field(host, "値"), VALUE);
     click(host.querySelector('input[type="checkbox"]'));
     click(exact(host, "登録"));
     await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
-    expect(sent("secrets.create")).toEqual([{ holder: "user", name: "ACME_API_KEY", kind: "env", delivery: "always", value: VALUE, project_ids: [PROJECT_A], idempotency_key: expect.any(String) }]);
+    expect(sent("secrets.create")).toEqual([{ holder: "user", name: "ACME_API_KEY", kind: "env", delivery: "always", description: "見本の用途", value: VALUE, project_ids: [PROJECT_A], idempotency_key: expect.any(String) }]);
     expect(host.textContent).toContain("シークレットを登録しました");
     expect(document.documentElement.outerHTML).not.toContain(VALUE);
     expect(JSON.stringify({ ...window.localStorage })).not.toContain(VALUE);
@@ -174,6 +175,7 @@ describe("シークレットの登録", () => {
     expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
     expect(host.querySelector('[data-part="defaults"]')!.textContent).toBe("環境変数・いつも渡す・渡すプロジェクト: acme-web");
     typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "何に使うキーか"), "見本の用途");
     typeInto(field(host, "値"), VALUE);
     click(exact(host, "登録"));
     await until(() => expect(sent("secrets.create")).toHaveLength(1));
@@ -188,6 +190,7 @@ describe("シークレットの登録", () => {
     // 選ぶ枠は畳まずに、登録の前に出す
     expect(host.querySelector('[data-part="secret-more"] [data-part="projects"]')).toBeNull();
     typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "何に使うキーか"), "見本の用途");
     typeInto(field(host, "値"), VALUE);
     click(exact(host, "登録"));
     const group = host.querySelector('[data-part="projects"]')!;
@@ -212,6 +215,22 @@ describe("シークレットの登録", () => {
     expect([field(host, "渡し方")!.value, field(host, "渡すとき")!.value]).toEqual(["env", "always"]);
   });
 
+  it("ツールの分からない名前では「何に使うキーか」を書かせ、空なら欄に理由を出して送らない", async () => {
+    const { host, sent } = screen(PROJECT, [[]]);
+    await openNew(host);
+    typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "値"), VALUE);
+    click(exact(host, "登録"));
+    expect(field(host, "何に使うキーか")!.getAttribute("aria-invalid")).toBe("true");
+    expect(host.textContent).toContain("何に使うキーかを入力してください");
+    expect(sent("secrets.create")).toEqual([]);
+    // 決まったツールの名前なら、書かなくても、そのツールとして登録できる
+    typeInto(field(host, "名前"), "OPENAI_API_KEY");
+    expect(field(host, "何に使うキーか")).toBeNull();
+    click(exact(host, "登録"));
+    await until(() => expect(sent("secrets.create")).toEqual([expect.objectContaining({ name: "OPENAI_API_KEY", tool: "openai" })]));
+  });
+
   it("ツールを選ばずに決まったツールの名前を入れたら、そのツールの案内を名前の下に出す", async () => {
     const { host } = screen(USER, [[]]);
     await openNew(host);
@@ -225,15 +244,17 @@ describe("シークレットの登録", () => {
     await openNew(host);
     expect(projectsShown(host)).toEqual([]);
     typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "何に使うキーか"), "見本の用途");
     click(exact(host, "登録"));
     await until(() => expect(secretOf(host, "ACME_API_KEY")?.textContent).toContain("値が未登録です"));
-    expect(sent("secrets.create")[0]).toEqual({ ...PROJECT, name: "ACME_API_KEY", kind: "env", delivery: "always", idempotency_key: expect.any(String) });
+    expect(sent("secrets.create")[0]).toEqual({ ...PROJECT, name: "ACME_API_KEY", kind: "env", delivery: "always", description: "見本の用途", idempotency_key: expect.any(String) });
   });
 
   it("同じ名前を断られたら、シークレットの理由を出し、書いた内容を残す。送り直すと冪等キーを替える", async () => {
     const { host, sent } = screen(PROJECT, [[]], { answer: { ok: false, status: 409, reason: "name_taken" } });
     await openNew(host);
     typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "何に使うキーか"), "見本の用途");
     typeInto(field(host, "値"), VALUE);
     click(exact(host, "登録"));
     await until(() => expect(host.querySelector('[role="alert"]')?.textContent).toBe("同じ名前のシークレットが既にあります。一覧から変更してください"));
@@ -253,7 +274,7 @@ describe("シークレットの登録", () => {
     typeInto(field(host, "値"), "line-1\nline-2\n");
     click(exact(host, "登録"));
     await until(() => expect(sent("secrets.create")).toHaveLength(1));
-    expect(sent("secrets.create")[0]).toMatchObject({ kind: "file", value: "line-1\nline-2\n" });
+    expect(sent("secrets.create")[0]).toMatchObject({ kind: "file", value: "line-1\nline-2\n", tool: "npmrc" });
   });
 
   it("書きかけの欄のキャンセルは、確かめずに一覧へ戻り、「入力に戻る」で同じ入力に戻せる。値は端末の保存領域に残らない", async () => {
@@ -290,6 +311,7 @@ describe("シークレットの登録", () => {
     const { host, sent } = screen(PROJECT, [[]], { answer: { ok: false, status: 409, reason: "name_taken" } });
     await openNew(host);
     typeInto(field(host, "名前"), "ACME_API_KEY");
+    typeInto(field(host, "何に使うキーか"), "見本の用途");
     typeInto(field(host, "値"), VALUE);
     click(eye(host));
     click(exact(host, "登録"));
@@ -352,7 +374,7 @@ describe("登録で選ぶツール", () => {
     typeInto(field(host, "値"), VALUE);
     click(exact(host, "登録"));
     await until(() => expect(sent("secrets.create")).toHaveLength(1));
-    expect(sent("secrets.create")[0]).toMatchObject({ name: "ACME_OPENAI_KEY", kind: "env", delivery: "ask", value: VALUE });
+    expect(sent("secrets.create")[0]).toMatchObject({ name: "ACME_OPENAI_KEY", tool: "openai", kind: "env", delivery: "ask", value: VALUE });
   });
 
   it("選び直しは確かめない。選ばずに戻れば入力が残り、別のツールを選んだら前の入力に「入力に戻る」で戻せる", async () => {
@@ -467,6 +489,15 @@ describe("シークレットの変更", () => {
     click(exact(host, "保存"));
     await until(() => expect(host.textContent).toContain("シークレットを変更しました"));
     expect(sent("secrets.update")).toEqual([{ ...TEAM, secret_id: secretRow()["secret_id"], version: 3, kind: "env", delivery: "ask", description: "説明", project_ids: [PROJECT_A] }]);
+  });
+
+  it("説明を空にして保存すると、null を送って消す", async () => {
+    const { host, sent } = screen(TEAM, [[secretRow({ description: "説明" })]]);
+    await until(() => expect(secretOf(host, "ACME_API_KEY")).not.toBeNull());
+    click(exact(secretOf(host, "ACME_API_KEY")!, "変更"));
+    typeInto(field(host, "説明（任意）"), "");
+    click(exact(host, "保存"));
+    await until(() => expect(sent("secrets.update")).toEqual([expect.objectContaining({ description: null })]));
   });
 
   it("保存済みの値がある変更の欄で目のボタンを押しても、欄は空のままで、値を読みに行かない", async () => {

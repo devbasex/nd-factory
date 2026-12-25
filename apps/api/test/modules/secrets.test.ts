@@ -18,9 +18,10 @@ const inTeam = { holder: "team", team_id: TEAM };
 const inProject = { holder: "project", project_id: PRJ };
 const mine = { holder: "user" };
 const settings = { kind: "env", delivery: "always" };
-const teamSecret = { ...inTeam, name: "NPM_TOKEN", ...settings, project_ids: [PRJ], value: VALUE };
-const projectSecret = { ...inProject, name: "NPM_TOKEN", ...settings, value: VALUE };
-const userSecret = { ...mine, name: "NPM_TOKEN", ...settings, project_ids: [PRJ], value: VALUE };
+const purpose = { description: "社内のレジストリ" };
+const teamSecret = { ...inTeam, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: [PRJ], value: VALUE };
+const projectSecret = { ...inProject, name: "NPM_TOKEN", ...settings, ...purpose, value: VALUE };
+const userSecret = { ...mine, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: [PRJ], value: VALUE };
 const HOLDERS = [
   ["利用者", mine, userSecret, OWNER],
   ["プロジェクト", inProject, projectSecret, PRJ],
@@ -42,11 +43,13 @@ function secretWorld(encrypt?: SecretEncryptor) {
   return { ...w, lines, encrypted, kinds, ciphertexts, names };
 }
 
+const secretRowOf = (w: ReturnType<typeof secretWorld>) => w.table.rows("secrets").find((r) => String(r["sk"]).startsWith("SECRET#"))!;
+
 describe("シークレットの登録", () => {
   it.each(HOLDERS)("%s の置き場に作成・一覧・変更・削除ができ、値は返らない", async (_label, holder, create, holderId) => {
     const w = secretWorld();
-    const { item } = await w.call(ME, "secrets.create", { ...create, description: "社内のレジストリ" });
-    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, description: "社内のレジストリ", project_ids: holder === inProject ? null : [PRJ], has_value: true, tool: "npm", value_updated_at: null, updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
+    const { item } = await w.call(ME, "secrets.create", create);
+    const created = { secret_id: expect.stringMatching(/^sec_/), holder_id: holderId, name: "NPM_TOKEN", ...settings, ...purpose, project_ids: holder === inProject ? null : [PRJ], has_value: true, tool: "npm", value_updated_at: new Date(T0).toISOString(), updated_by: OWNER, updated_at: new Date(T0).toISOString(), version: 1 };
     expect(item).toEqual(created);
     expect(w.encrypted).toEqual([{ value: VALUE, holder_id: holderId, secret_id: item["secret_id"] }]);
     expect((await w.read(ME, "secrets.list", holder)).items).toEqual([created]);
@@ -54,7 +57,7 @@ describe("シークレットの登録", () => {
 
     const target = { ...holder, secret_id: item["secret_id"] };
     const rest = holder === inProject ? {} : { project_ids: [] };
-    const changed = await w.read(ME, "secrets.update", { ...target, kind: "file", delivery: "ask", ...rest, value: "acme-next", version: 1 });
+    const changed = await w.read(ME, "secrets.update", { ...target, kind: "file", delivery: "ask", description: null, ...rest, value: "acme-next", version: 1 });
     expect(changed.item).toMatchObject({ kind: "file", delivery: "ask", description: null, has_value: true, version: 2 });
     expect(w.ciphertexts()).toEqual([[2]]);
 
@@ -87,19 +90,80 @@ describe("シークレットの登録", () => {
     expect(w.table.rows("secrets").find((r) => r["secret_id"] === secret_id)).toMatchObject(written);
   });
 
-  it("まだ tool と value_updated_at を行に書かない", async () => {
+  it("登録で送ったツールと、値を入れ替えた日時を行に書く。日時は、値のほかを変えても進まない", async () => {
     const w = secretWorld();
-    await w.call(ME, "secrets.create", { ...teamSecret, name: "OPENAI_API_KEY" });
-    const row = w.table.rows("secrets").find((r) => String(r["sk"]).startsWith("SECRET#"))!;
-    for (const column of ["tool", "value_updated_at"]) expect(row).not.toHaveProperty(column);
+    const { description: _description, ...without } = teamSecret;
+    const { item } = await w.call(ME, "secrets.create", { ...without, name: "ACME_OPENAI_KEY", tool: "openai" });
+    expect(item).toMatchObject({ tool: "openai", description: null, value_updated_at: new Date(T0).toISOString() });
+    const target = { ...inTeam, secret_id: item["secret_id"] };
+    w.now.ms = T0 + 1000;
+    const moved = await w.read(ME, "secrets.update", { ...target, delivery: "ask", version: 1 });
+    expect(moved.item).toMatchObject({ value_updated_at: new Date(T0).toISOString(), updated_at: new Date(T0 + 1000).toISOString() });
+    const replaced = await w.read(ME, "secrets.update", { ...target, value: "acme-next", version: 2 });
+    expect(replaced.item).toMatchObject({ tool: "openai", value_updated_at: new Date(T0 + 1000).toISOString() });
+    expect(secretRowOf(w)).toMatchObject({ tool: "openai", value_updated_at: new Date(T0 + 1000).toISOString() });
   });
 
-  it("値を省いた変更は前の値のままにする", async () => {
+  it.each([
+    ["delivery", { delivery: "ask" }],
+    ["description", { description: "読み取り用" }],
+    ["project_ids", { project_ids: [] }],
+    ["value", { value: "acme-next" }],
+    ["kind と value", { kind: "file", value: "acme-next" }],
+  ])("%s だけを送ると、送らない項目は変わらない", async (_label, sent) => {
     const w = secretWorld();
     const { item } = await w.call(ME, "secrets.create", teamSecret);
-    const changed = await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], ...settings, delivery: "ask", project_ids: [PRJ], version: 1 });
-    expect(changed.item).toMatchObject({ has_value: true, version: 2 });
-    expect(w.ciphertexts()).toEqual([[1]]);
+    const { value, ...shown } = { value: undefined, ...sent };
+    expect((await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], ...sent, version: 1 })).item).toEqual({ ...item, ...shown, version: 2 });
+    expect(w.ciphertexts()).toEqual([[value === undefined ? 1 : 2]]);
+  });
+
+  it("値があるものの渡し方だけを変えると value_required で断り、値の無いものは変えられる", async () => {
+    const w = secretWorld();
+    const { item } = await w.call(ME, "secrets.create", projectSecret);
+    const target = { ...inProject, secret_id: item["secret_id"], version: 1 };
+    expect(await w.read(ME, "secrets.update", { ...target, kind: "file" })).toEqual(refusal(400, "value_required"));
+    expect(secretRowOf(w)).toMatchObject({ kind: "env", version: 1 });
+    // 今と同じ渡し方を添えるのは、変更に当たらない
+    expect(await w.read(ME, "secrets.update", { ...target, ...settings, delivery: "ask" })).toMatchObject({ ok: true });
+    const { value: _value, ...without } = projectSecret;
+    const { item: empty } = await w.call(ME, "secrets.create", { ...without, name: "ACME_EMPTY" });
+    expect((await w.read(ME, "secrets.update", { ...inProject, secret_id: empty["secret_id"], kind: "file", version: 1 })).item).toMatchObject({ kind: "file", has_value: false });
+  });
+
+  it.each(HOLDERS)("%s の置き場で、ツールも用途も無い登録を description_required で断る", async (_label, _holder, create) => {
+    const w = secretWorld();
+    const { description: _description, ...without } = create;
+    expect(await w.call(ME, "secrets.create", without)).toEqual(refusal(400, "description_required"));
+    expect(w.table.rows("secrets")).toEqual([]);
+    expect(await w.call(ME, "secrets.create", { ...without, tool: "npm" })).toMatchObject({ ok: true });
+  });
+
+  it("一覧に無いツールと、シークレットに登録しないツールでは登録できない", async () => {
+    const w = secretWorld();
+    for (const tool of ["acme_tool", "github", "aws_access_key"]) expect(await w.call(ME, "secrets.create", { ...teamSecret, tool })).toMatchObject({ ok: false, status: 400 });
+    expect(w.table.rows("secrets")).toEqual([]);
+  });
+
+  it("値の形の用途は、登録でも変更でも description_looks_secret で断り、当たった文字をどこにも残さない", async () => {
+    const w = secretWorld();
+    const pasted = `ghp_${"a".repeat(20)}`;
+    const refused = await w.call(ME, "secrets.create", { ...teamSecret, description: `社内のレジストリ ${pasted}` });
+    expect(refused).toEqual(refusal(400, "description_looks_secret"));
+    expect(w.table.rows("secrets")).toEqual([]);
+    const { item } = await w.call(ME, "secrets.create", teamSecret);
+    expect(await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], description: pasted, version: 1 })).toEqual(refusal(400, "description_looks_secret"));
+    expect(secretRowOf(w)).toMatchObject({ ...purpose, version: 1 });
+    expect(JSON.stringify([w.table.rows("audit"), w.table.rows("idempotency"), w.lines])).not.toContain(pasted);
+  });
+
+  it("値の無い登録は、プロジェクトの置き場だけが受け、ほかの置き場では断る", async () => {
+    const w = secretWorld();
+    for (const [, holder, create] of HOLDERS) {
+      const { value: _value, ...without } = create;
+      expect(await w.call(ME, "secrets.create", without)).toMatchObject(holder === inProject ? { ok: true, item: { has_value: false, value_updated_at: null } } : { ok: false, status: 400 });
+    }
+    expect(w.kinds()).toEqual(["NAME", "SECRET"]);
   });
 
   it("値の無いプロジェクトのシークレットを作れ、後から値を入れられる", async () => {
@@ -251,6 +315,35 @@ describe("シークレットを見られる人", () => {
     expect(await w.names(OUT, inProject)).toEqual(["NPM_TOKEN"]);
     // チームの置き場のシークレットは残り、渡す先からは移したプロジェクトが外れて見える
     expect((await w.read(ME, "secrets.list", inTeam)).items).toEqual([{ ...shared, project_ids: [] }]);
+  });
+
+  it.each([
+    ["利用者", mine, userSecret],
+    ["チーム", inTeam, teamSecret],
+  ])("%s の置き場で、今選べないプロジェクトは、送らないときも、足す・外す・元に戻すときも行に残り、応答には出ない", async (_label, holder, create) => {
+    const w = secretWorld();
+    const SECOND = id("prj", 0x77);
+    w.project(SECOND, TEAM);
+    const { item } = await w.call(ME, "secrets.create", { ...create, project_ids: [PRJ, SECOND] });
+    // SECOND をほかのチームへ移し、本人から見えなくする
+    w.project(SECOND, OTHER_TEAM);
+    let version = 1;
+    const update = async (sent: object) => (await w.read(ME, "secrets.update", { ...holder, secret_id: item["secret_id"], ...sent, version: version++ })).item["project_ids"];
+    const stored = () => [...(secretRowOf(w)["project_ids"] as string[])].sort();
+    expect(await update({ delivery: "ask" })).toEqual([PRJ]);
+    expect(stored()).toEqual([PRJ, SECOND].sort());
+    // 外す
+    expect(await update({ project_ids: [] })).toEqual([]);
+    expect(stored()).toEqual([SECOND]);
+    // 元に戻す（足す）
+    expect(await update({ project_ids: [PRJ] })).toEqual([PRJ]);
+    expect(stored()).toEqual([PRJ, SECOND].sort());
+    // 見えないものを送れば、残っているものでも断る
+    expect(await w.read(ME, "secrets.update", { ...holder, secret_id: item["secret_id"], project_ids: [PRJ, SECOND], version })).toEqual(refusal(404, "not_found"));
+    expect(stored()).toEqual([PRJ, SECOND].sort());
+    // また見えるようになれば、応答に出る
+    w.project(SECOND, TEAM);
+    expect([...((await w.read(ME, "secrets.list", holder)).items[0]!["project_ids"] as string[])].sort()).toEqual([PRJ, SECOND].sort());
   });
 });
 

@@ -124,7 +124,7 @@ describe("区切りのコミットのマージ", () => {
 
   it("ndf-home のプロジェクトにいつも渡すシークレットがあっても、ミッションのセッションには渡さず、値は指示・行・操作の記録に出ない", async () => {
     const at = setup();
-    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", value: SECRET });
+    const made = await at.call(ME, "secrets.create", { holder: "project", project_id: WORK, name: "ACME_TOKEN", kind: "env", delivery: "always", description: "見本", value: SECRET });
     expect(made).toMatchObject({ ok: true });
     const session = (await at.start()).item["session_id"] as string;
     const [instruction] = await at.instructions();
