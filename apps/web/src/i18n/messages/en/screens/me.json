@@ -222,6 +222,11 @@
           "help": "When a new version is released, it updates without stopping running sessions. Even when off, the screen tells you when an update is required",
           "saved": "Automatic update setting saved"
         },
+        "sessionCarry": {
+          "help": "Each time a session stops, what it needs to continue is encrypted and copied. Only your other PCs can open the copy, and it is deleted within 4 days.",
+          "offHelp": "Turning this off also deletes the copies this PC has already made. After you turn it back on, copies are made from the next stop.",
+          "saved": "Saved the setting for resuming on another PC"
+        },
         "removeTitle": "Unregister this local machine?",
         "removeBody": "Unregister {{name}}. Its conversations can no longer be read",
         "removalKinds": {

@@ -186,6 +186,9 @@
         }
       },
       "limits": "同時実行の上限",
+      "sessionCarry": "別の PC での再開",
+      "sessionCarryOn": "コピーを作成する",
+      "sessionCarryOff": "コピーを作成しない",
       "teams": "使用するチーム",
       "teamsNone": "使うチームがありません",
       "removal": "登録の解除",

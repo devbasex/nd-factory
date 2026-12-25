@@ -582,6 +582,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_session_carry/update",
+    "operation": "machine_session_carry.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_storage_alerts/acknowledge",
     "operation": "machine_storage_alerts.acknowledge",
     "endpoint": "user"

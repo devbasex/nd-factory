@@ -4,7 +4,7 @@ import { machineCodec, type MachineRow, receivingKeyCodec } from "@nd-factory/co
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { signReceivingKey } from "@nd-factory/core/receiving-key";
 import { describe, expect, it } from "vitest";
-import { bodyOf, type Env, INCARNATION, type KeyPair, machineRowOf, makeKey, MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
+import { bodyOf, type Env, INCARNATION, type KeyPair, machineRowNow, machineRowOf, makeKey, MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
 
 // 受け取りキーの公開鍵の登録と読み出し（docs/nd-factory/detail/machine-security.md の「受け取りキー」）
 
@@ -66,6 +66,14 @@ describe("マシンの経路 receiving_keys", () => {
     await seedPeer(e, 5, { state: "deleted" });
     e.table.seed("local", writeRow(machineCodec, machineRowOf(await makeKey(), "secret-6", { machine_id: machineId(6), state: "online" })));
     expect(receivingKeysListResponse.parse(bodyOf(await post("list", {}))).keys).toEqual([peer]);
+  });
+
+  it("コピーを作らないと決めた PC には宛先を返さず、その PC の公開鍵はほかの PC に返す", async () => {
+    const { e, post } = await setup();
+    const peer = await seedPeer(e, 2, { session_carry: false });
+    expect(receivingKeysListResponse.parse(bodyOf(await post("list", {}))).keys).toEqual([peer]);
+    e.table.seed("local", writeRow(machineCodec, { ...(machineRowNow(e) as MachineRow), session_carry: false }));
+    expect(receivingKeysListResponse.parse(bodyOf(await post("list", {}))).keys).toEqual([]);
   });
 
   it("フィーチャートグル session_move が Off の間は、登録も読み出しも 404 で、何も書かない", async () => {
