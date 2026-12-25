@@ -6,6 +6,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
 import { READERS_MAX } from "@nd-factory/contracts/operations";
+import { isPlanning } from "../operate.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { type GithubApp, GithubContentsError, type Installation } from "./github-app.ts";
@@ -211,6 +212,12 @@ export type AllowedRepository = { readonly installationId: number; readonly repo
 const ALLOWED = Symbol("projects.allowed-repositories");
 
 // その人がそのチームへ登録できるリポジトリ。鍵は小文字の名前（GitHub は名前の大文字小文字を区別しない）。1 つの要求の要素どうしで使い回す
+/**
+ * リポジトリの確かめを確定に任せるか。設定の案を受けるマシンの API の関数は、GitHub App の秘密を持たない。
+ * そこでは導入もリポジトリの名前も確かめず、確定のときに同じ操作が確かめる
+ */
+export const defersRepositories = ({ github }: Pick<ProjectModuleDeps, "github">, ctx: HandlerContext): boolean => github === null && isPlanning(ctx);
+
 export function allowedRepositories(deps: ProjectModuleDeps, ctx: HandlerContext, teamId: string, person: string): Promise<ReadonlyMap<string, AllowedRepository>> {
   const { github } = deps;
   if (github === null) return Promise.resolve(new Map());

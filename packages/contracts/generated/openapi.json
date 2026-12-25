@@ -14536,6 +14536,289 @@
                 "properties": {
                   "kind": {
                     "type": "string",
+                    "const": "project_transfer"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "to_team_id": {
+                    "type": "string",
+                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "project_id",
+                  "to_team_id"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "project_transfer_accept"
+                  },
+                  "transfer_id": {
+                    "type": "string",
+                    "pattern": "^trf_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "team_id": {
+                    "type": "string",
+                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "transfer_id",
+                  "team_id"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "project_archive"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "project_id"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "invitation_create"
+                  },
+                  "team_id": {
+                    "type": "string",
+                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "email": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 254,
+                    "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "owner",
+                      "member"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "team_id",
+                  "email",
+                  "role"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "shared_document_place"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "github_repo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "project_id",
+                  "github_repo"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "work_repository_create"
+                  },
+                  "team_id": {
+                    "type": "string",
+                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "github_repo": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "team_id",
+                  "github_repo"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "work_repository_update"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "github_repo": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "project_id",
+                  "github_repo"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "work_repository_delete"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "project_id"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "account_delete"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "team_delete"
+                  },
+                  "team_id": {
+                    "type": "string",
+                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "team_id"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "machine_delete"
+                  },
+                  "machine_id": {
+                    "type": "string",
+                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "removal_kind": {
+                    "type": "string",
+                    "enum": [
+                      "no_longer_used",
+                      "compromised"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "machine_id",
+                  "removal_kind"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "session_delete"
+                  },
+                  "machine_id": {
+                    "type": "string",
+                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "session_id": {
+                    "type": "string",
+                    "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "machine_id",
+                  "session_id"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
                     "const": "secret_transfer"
                   },
                   "machine_id": {
@@ -14722,30 +15005,6 @@
                   "kind": {
                     "type": "string",
                     "const": "repository_add"
-                  },
-                  "project_id": {
-                    "type": "string",
-                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                  },
-                  "github_repo": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "project_id",
-                  "github_repo"
-                ],
-                "additionalProperties": false
-              },
-
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "shared_document_place"
                   },
                   "project_id": {
                     "type": "string",
@@ -39045,10 +39304,6 @@
                       "type": "boolean"
                     },
 
-                    "docker_settings_blocked": {
-                      "type": "boolean"
-                    },
-
                     "container_concurrency": {
                       "anyOf": [
                         {
@@ -39249,7 +39504,6 @@
                     "storage_alert",
                     "storage_silence",
                     "storage_unmeasured",
-                    "docker_settings_blocked",
                     "container_concurrency",
                     "machine_concurrency",
                     "dev_container_input",
@@ -46029,6 +46283,69 @@
                                 },
                                 "required": [
                                   "step"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "operation": {
+                                "type": "object",
+                                "properties": {
+                                  "step": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "number": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "who": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 32
+                                          },
+                                          "text": {
+                                            "type": "string",
+                                            "maxLength": 500
+                                          },
+                                          "why": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "maxLength": 500
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "number",
+                                          "who",
+                                          "text",
+                                          "why"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "together": {
+                                    "maxItems": 50,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "step",
+                                  "together"
                                 ],
                                 "additionalProperties": false
                               },
@@ -64623,6 +64940,289 @@
                                 "properties": {
                                   "kind": {
                                     "type": "string",
+                                    "const": "project_transfer"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "to_team_id": {
+                                    "type": "string",
+                                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id",
+                                  "to_team_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "project_transfer_accept"
+                                  },
+                                  "transfer_id": {
+                                    "type": "string",
+                                    "pattern": "^trf_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "team_id": {
+                                    "type": "string",
+                                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "transfer_id",
+                                  "team_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "project_archive"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "invitation_create"
+                                  },
+                                  "team_id": {
+                                    "type": "string",
+                                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "email": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 254,
+                                    "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": [
+                                      "owner",
+                                      "member"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "team_id",
+                                  "email",
+                                  "role"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "shared_document_place"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "github_repo": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id",
+                                  "github_repo"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "work_repository_create"
+                                  },
+                                  "team_id": {
+                                    "type": "string",
+                                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "github_repo": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "team_id",
+                                  "github_repo"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "work_repository_update"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "github_repo": {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id",
+                                  "github_repo"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "work_repository_delete"
+                                  },
+                                  "project_id": {
+                                    "type": "string",
+                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "project_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "account_delete"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "team_delete"
+                                  },
+                                  "team_id": {
+                                    "type": "string",
+                                    "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "team_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "machine_delete"
+                                  },
+                                  "machine_id": {
+                                    "type": "string",
+                                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "removal_kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "no_longer_used",
+                                      "compromised"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "machine_id",
+                                  "removal_kind"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "session_delete"
+                                  },
+                                  "machine_id": {
+                                    "type": "string",
+                                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "session_id": {
+                                    "type": "string",
+                                    "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "machine_id",
+                                  "session_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
                                     "const": "secret_transfer"
                                   },
                                   "machine_id": {
@@ -64804,30 +65404,6 @@
                                   "kind": {
                                     "type": "string",
                                     "const": "repository_add"
-                                  },
-                                  "project_id": {
-                                    "type": "string",
-                                    "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                                  },
-                                  "github_repo": {
-                                    "type": "string",
-                                    "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
-                                  }
-                                },
-                                "required": [
-                                  "kind",
-                                  "project_id",
-                                  "github_repo"
-                                ],
-                                "additionalProperties": false
-                              },
-
-                              {
-                                "type": "object",
-                                "properties": {
-                                  "kind": {
-                                    "type": "string",
-                                    "const": "shared_document_place"
                                   },
                                   "project_id": {
                                     "type": "string",
@@ -65031,6 +65607,43 @@
                                   "minimum": 0,
                                   "maximum": 23
                                 }
+                              },
+                              "unsaved": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "changes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "commits": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "stashes": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "unknown": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "changes",
+                                      "commits",
+                                      "stashes",
+                                      "unknown"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "additionalProperties": false
@@ -65052,6 +65665,12 @@
                                 ]
                               },
                               "machine": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "session": {
                                 "type": [
                                   "string",
                                   "null"
@@ -65261,12 +65880,32 @@
                     "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   },
                   "transfer_id": {
-                    "type": "string",
-                    "pattern": "^stf_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^stf_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^trf_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      }
+                    ]
                   },
                   "destination_id": {
                     "type": "string",
                     "pattern": "^dst_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "invitation_id": {
+                    "type": "string",
+                    "pattern": "^inv_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "repo_id": {
+                    "type": "string",
+                    "pattern": "^repo_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "new_repo_id": {
+                    "type": "string",
+                    "pattern": "^repo_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   }
                 },
                 "required": [
@@ -66079,6 +66718,336 @@
                   "reason": {
                     "type": "string",
                     "const": "repository_in_project"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "team_solo"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "team_not_solo"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "work_repository_exists"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "credential_rotation_in_progress"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "sessions_not_stopped"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "organizers_not_ended"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "team_has_projects"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "last_owner"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "last_saas_owner"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "too_many_teams"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "login_delete_in_progress"
                   },
                   "fields": {
                     "type": "array",

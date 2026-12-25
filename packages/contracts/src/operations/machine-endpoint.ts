@@ -870,9 +870,6 @@ export const heartbeatRequest = z
     storage_unmeasured: z.literal(true).optional(),
     // 同梱の Node.js へ移れていない間だけ、その理由を載せる（#2114）。一時停止の間も載せる。無ければサーバーは消す
     node_switch_problem: nodeSwitchProblem.optional(),
-    // macOS の許可を待っているか断られていて、Docker Desktop の設定を読めないか（#1907）。許可の要らない PC では偽。起動の直後など、まだ分からない間は載せず、
-    // サーバーは前の値を保つ（起き直しただけで、同じ待ちをもう一度知らせないため）
-    docker_settings_blocked: z.boolean().optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない

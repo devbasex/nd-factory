@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -53,4 +54,8 @@ describe("リンクをアプリの窓で開く", () => {
     expect(manifest.handle_links).toBe("preferred");
     expect(manifest.launch_handler).toEqual({ client_mode: ["navigate-existing", "auto"] });
   });
+});
+
+it("開いたままのページを Chrome の拡張機能が nd-factory と見分ける印が、HTML にある", () => {
+  expect(html).toContain(`<meta name="${ND_FACTORY_APP_HEADER}" content="${ND_FACTORY_APP_VALUE}" />`);
 });

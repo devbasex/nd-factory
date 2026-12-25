@@ -31,6 +31,10 @@ describe("ページと拡張機能のやり取り", () => {
     expect(accepts(connectionAnswer, { ...message, connection_id: undefined })).toBe(false);
   });
 
+  it("オリジンを挙げない接続の頼みも受ける", () => {
+    expect(accepts(connectionRequest, { type: "nd-extension:connect", connection_id, origins: [] })).toBe(true);
+  });
+
   it("読み込み直しの答えは、決めた 3 つだけを受ける", () => {
     for (const when of ["now", "disconnected", "unchanged"]) expect(accepts(extensionReload, { type: "nd-extension:reload", when })).toBe(true);
     expect(accepts(extensionReload, { type: "nd-extension:reload", when: "later" })).toBe(false);

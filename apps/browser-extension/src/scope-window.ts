@@ -1,7 +1,7 @@
-// 範囲を許す窓（scope.html）を出し、本人の答えを待つ。フロントのページは、この窓に触れない
+// 「すべてのサイト」を許す窓（scope.html）を出し、本人の答えを待つ。フロントのページは、この窓に触れない
 
-/** 窓に出すもの。`locked` は、頼まれたが許せないオリジン。`adding` は、つないだ後に足すとき */
-export type ScopeQuestion = { page: string; origins: string[]; locked: string[]; adding: boolean };
+/** 窓に出すもの。`page` は、求めている nd-factory のオリジン */
+export type ScopeQuestion = { page: string };
 
 let open: { question: ScopeQuestion; answer: (allowed: boolean) => void } | undefined;
 

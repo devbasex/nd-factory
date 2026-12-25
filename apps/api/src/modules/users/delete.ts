@@ -6,6 +6,7 @@ import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
+import { isPlanning } from "../operate.ts";
 import type { SaasOwnerHooks, UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
 import { partitionRows } from "./move.ts";
@@ -103,6 +104,8 @@ export const usersDeleteHandler =
     if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     const item = raw as DeleteItem;
     if (deps.releaseSeats === undefined) throw new Error("席を外す関数が配線されていない");
+    // 設定の案を受けるときは、サインインの利用者を消さない。マシンの API の関数はログインの行を並べて読めないので、ほかの理由は確定が確かめる
+    if (isPlanning(ctx)) return (await deps.releaseSeats(ctx.db, principal.userId)) === "last_owner" ? refused(409, "last_owner") : { result: { ok: true, item: { user_id: principal.userId } }, writes: [] };
     const plan = await planUserDelete(ctx.db, principal.userId, item.version, ctx.clock.iso(), deps.releaseSeats, deps.saasOwners);
     if (!plan.ok) {
       deps.log?.info("退会を断った", { result: "rejected", reason: plan.reason });

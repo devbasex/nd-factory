@@ -69,6 +69,8 @@ export const QUEUE_TITLE_MAX = 256;
 export const QUEUE_OUTPUT_MAX = 4_000;
 // 確認の Issue 1 つが確かめる元の Issue の番号の数の上限
 export const QUEUE_VERIFIES_MAX = 50;
+// 運用の Issue の、続けて同じ人が行う手順の番号の数の上限
+export const QUEUE_TOGETHER_MAX = 50;
 // NDF の状態と種類の語
 const queueWord = z.string().min(1).max(32);
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
@@ -104,6 +106,14 @@ export const queueItem = z.strictObject({
   // ほかのマシンが流している Issue（result が locked）の今の工程。工程が分からない（前のバージョンの NDF が掛けたロック）なら null。
   // ほかの項目と、返さない前の NDF・前の nd ランタイムでは無い（#1658）
   holder: z.strictObject({ step: z.string().min(1).max(64).nullable() }).optional(),
+  // オーガナイザーへ渡している運用の Issue（result が handed か operation_answered）の、次の手順（step。who は行う人で ai か human、why は人が行う理由）と、
+  // 続けて同じ人が行う手順の番号（together）。手順が無いか全部済んでいれば step が null。ほかの項目と、返さない前の NDF・前の nd ランタイムでは無い（#2513）
+  operation: z
+    .strictObject({
+      step: z.strictObject({ number: z.int().min(1), who: queueWord, text: z.string().max(QUEUE_REASON_MAX), why: z.string().max(QUEUE_REASON_MAX).nullable() }).nullable(),
+      together: z.array(z.int().min(1)).max(QUEUE_TOGETHER_MAX),
+    })
+    .optional(),
   ...queueSlotShape,
 });
 export type QueueItem = z.infer<typeof queueItem>;

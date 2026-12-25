@@ -24,11 +24,11 @@ export type QueueRun = SessionQueue["runs"][number];
  * どのカード（工程）に置くかは、組と実行の工程から cardOf が決める。asking（判断待ち）は、オーガナイザーが先に捌くもので、人への承認待ちではない。
  * 人へ出した依頼は「承認待ち・問い合わせ」のパネルだけに出す（#1432）。other は NDF の知らない語だけ
  */
-export const GROUPS = ["failed", "running", "ci_merge", "approval_held", "asking", "elsewhere", "paused", "waiting", "answered", "blocked", "waiting_on", "human_work", "verifying", "other", "done"] as const;
+export const GROUPS = ["failed", "running", "ci_merge", "approval_held", "asking", "elsewhere", "paused", "waiting", "answered", "blocked", "waiting_on", "human_work", "handed", "verifying", "other", "done"] as const;
 export type QueueGroup = (typeof GROUPS)[number];
 
 /** 工程のカード。並びはパネルに出す順で、リリースに近い工程を上にする（#2035）。見出しは工程の言葉だけにし、状態は行のラベルに出す */
-export const STAGE_CARDS = ["release", "verify", "ci_merge", "develop", "before"] as const;
+export const STAGE_CARDS = ["release", "verify", "ci_merge", "develop", "operation", "before"] as const;
 type StageCard = (typeof STAGE_CARDS)[number];
 /** 状態のカード。どの工程でも起きる状態なので、工程のカードの下に、組ごとに 1 枚ずつ置く */
 export const STATE_CARDS = ["failed", "elsewhere", "paused", "other", "done"] as const satisfies readonly QueueGroup[];
@@ -96,6 +96,8 @@ export type QueueEntry = {
   elsewhereStep: string | null;
   /** 流している実行が、マージの工程の中で何をしているか（NDF の merge_phase の語。#1734）。マージの工程にいないか、返さない前の NDF では null */
   mergePhase: string | null;
+  /** 運用の Issue の次の手順（step。全部済みなら null）と、続けて同じ人が行う手順の番号。ほかの行と、返さない前の NDF では null（#2513） */
+  operation: NonNullable<QueueItem["operation"]> | null;
 };
 
 export type QueueView = {
@@ -124,6 +126,9 @@ const ITEM_RESULTS: Readonly<Record<string, { group: QueueGroup; key: MessageKey
   stuck: { group: "failed", key: "local.queue.result.stuck" },
   repeated: { group: "failed", key: "local.queue.result.repeated" },
   auth_stopped: { group: "failed", key: "local.queue.result.auth_stopped" },
+  // 運用の Issue（コードを変えず操作で終わるもの）を、オーガナイザーへ渡している。operation_answered は、人の手順の依頼に回答が来たもの（#2513）
+  handed: { group: "handed", key: "local.queue.result.handed" },
+  operation_answered: { group: "handed", key: "local.queue.result.operation_answered" },
   verifying: { group: "verifying", key: "local.queue.result.verifying" },
   done: { group: "done", key: "local.queue.result.done" },
 };
@@ -156,6 +161,8 @@ const WAIT_KEYS: Readonly<Record<string, MessageKey>> = {
   auth: "local.queue.wait.auth",
   paused: "local.queue.wait.paused",
   other_machine: "local.queue.wait.other_machine",
+  operations_full: "local.queue.wait.operations_full",
+  postponed: "local.queue.wait.postponed",
 };
 
 const PAUSED_STATES = new Set(["paused", "pausing"]);
@@ -251,6 +258,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     orderable: !resumed && isOrderable(item),
     elsewhereStep: item.holder?.step ?? null,
     mergePhase: running ? (facts.merge_phase ?? null) : null,
+    operation: item.operation ?? null,
   };
 }
 
@@ -289,6 +297,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     orderable: false,
     elsewhereStep: null,
     mergePhase: known?.group === "running" ? (run.merge_phase ?? null) : null,
+    operation: null,
   };
 }
 
@@ -395,6 +404,8 @@ function cardOf({ group, release, verifies, built, run }: Pick<QueueEntry, "grou
       return "ci_merge";
     case "verifying":
       return "verify";
+    case "handed":
+      return "operation";
     case "human_work":
       // 作りの記録が無ければ、作るかを人が選ぶものなど、まだ始めていないもの
       return built ? "verify" : "before";
@@ -606,6 +617,10 @@ const STEP_KEYS: Readonly<Record<string, MessageKey>> = {
   skipped: "local.queue.step.skipped",
 };
 export const stepLabel = (state: string): StateLabel => (STEP_KEYS[state] === undefined ? { text: state } : { key: STEP_KEYS[state] });
+
+/** 運用の Issue の手順を行う人（`operation.step.who`）の文言。知らない語は NDF の語をそのまま */
+const OPERATION_WHO: Readonly<Record<string, MessageKey>> = { ai: "local.queue.operation.who.ai", human: "local.queue.operation.who.human" };
+export const operationWho = (who: string): StateLabel => (OPERATION_WHO[who] === undefined ? { text: who } : { key: OPERATION_WHO[who] });
 
 /** かかった時間を分と秒に分ける */
 export const minutesOf = (seconds: number): { m: number; s: number } => ({ m: Math.floor(seconds / 60), s: seconds % 60 });

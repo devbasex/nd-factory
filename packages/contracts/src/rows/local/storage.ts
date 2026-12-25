@@ -55,9 +55,10 @@ export type StorageSilence = z.infer<typeof storageSilence>;
 const logAt = { at: utcDateTime };
 export const STORAGE_LOG_MAX = 300;
 // 知らせの種類。silent は連絡の途絶え、was_full は途絶えの理由がストレージ不足と分かった知らせ、docker_stopped は PC の OS の通知だけが使う。
-// docker_settings_blocked は、macOS が Docker Desktop の設定を読む許可を利用者に求めている（#1907）
-export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped", "docker_settings_blocked"]);
+export const storageNoticeKind = z.enum([...STORAGE_ALERT_LEVELS, "silent", "was_full", "docker_stopped"]);
 export type StorageNoticeKind = z.infer<typeof storageNoticeKind>;
+// docker_settings_blocked は、廃止した macOS の許可の案内（#1912）。保存した通知と記録の行と、前の版の nd ランタイムが送る出来事を読むためだけに残し、新しい知らせには使わない
+export const storedStorageNoticeKind = z.enum([...storageNoticeKind.options, "docker_settings_blocked"]);
 // PC の OS の通知の結果。shown は OS の通知に出した、terminal は代わりにログインした端末へ書いた、unavailable は出す方法が無い、failed は打ったが失敗した
 export const osNoticeResult = z.enum(["shown", "terminal", "unavailable", "failed"]);
 export type OsNoticeResult = z.infer<typeof osNoticeResult>;
@@ -66,7 +67,7 @@ export const storageLogLine = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stage"), ...logAt, from: storageStage, to: storageStage, reasons: z.array(storageReason).max(storageReason.options.length), free_bytes: z.int().min(0) }),
   // 判断の要らない片付けの 1 回。消したテスト用コンテナの数と、片付けられなかったセッションの数
   z.object({ type: z.literal("cleaned"), ...logAt, sessions: z.int().min(0), test_containers: z.int().min(0), failed: z.int().min(0) }),
-  z.object({ type: z.literal("os_notice"), ...logAt, notice: storageNoticeKind, result: osNoticeResult }),
+  z.object({ type: z.literal("os_notice"), ...logAt, notice: storedStorageNoticeKind, result: osNoticeResult }),
   // 時計の飛びから分かった、スリープしていた間（from から at まで）
   z.object({ type: z.literal("asleep"), ...logAt, from: utcDateTime }),
 ]);

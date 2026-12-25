@@ -6,6 +6,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
 import { EMPTY_LIST, readsOwnLocal } from "../local/visibility.ts";
+import { isPlanning } from "../operate.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
@@ -103,10 +104,13 @@ export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "e
     const machineId = parseId("mch", String(body["machine_id"]));
     const row = machineId === null ? null : await readMachine(ctx.db, owner, machineId);
     if (row === null || row.state === "deleted") return { result: NOT_FOUND, writes: [] };
+    const retired: HandlerOutput = { result: { ok: true, item: { machine_id: row.machine_id } }, writes: buildRetire(row, body["removal_kind"] as RemovalKind, ctx.clock.epochMs()) };
+    // 設定の案を受けるときは、まだ解除しないので切らない
+    if (isPlanning(ctx)) return retired;
     await cutConnection(deps, ctx.db, owner, row.machine_id as Id<"mch">);
     // そのマシンのエディターと手元の Chrome への接続をすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」）
     await closeLinks({ access: deps.editors, db: ctx.db, nowMs: ctx.clock.epochMs(), log: deps.log }, row.machine_id, () => true, "machine");
-    return { result: { ok: true, item: { machine_id: row.machine_id } }, writes: buildRetire(row, body["removal_kind"] as RemovalKind, ctx.clock.epochMs()) };
+    return retired;
   };
 }
 

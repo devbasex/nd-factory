@@ -1,5 +1,5 @@
 import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
-import { DIGEST_HOURS_DEFAULT, DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { DIGEST_HOURS_DEFAULT, DIGEST_PENDING, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow, storageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -92,7 +92,7 @@ export async function readinessOf({ db, github, clock }: Pick<DeliverDeps, "db" 
 export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">, notice: NoticeRow, detailed: boolean): Promise<Message> {
   const { db } = deps;
   // ストレージの通知はプロジェクトを持たない。印をマシンの ID にし、同じ PC の知らせを端末で 1 つにまとめる
-  if (notice.storage !== undefined || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: notice.storage };
+  if (notice.storage !== undefined || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data };
   // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を、どの通知先でも依頼の題を載せない（I36）
   const work = (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
   const hidden = detailed && work;
@@ -118,6 +118,8 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   if (notice === undefined || Object.keys(notice.deliveries).length > 0) return;
   // 送るのは、人の答えを待つ依頼が出たときだけ。前の版の行（終わった・止まった・上限額）は一覧で読めるが、送らない
   if (!PUSHED_KINDS.has(notice.kind)) return;
+  // 廃止した macOS の許可の案内（#1912）の行も、読めるが送らない
+  if (notice.storage?.notice === "docker_settings_blocked") return;
   // 行ができた後に席を失った人には送らない（I2）。ストレージの通知は持ち主本人だけに作る
   if (notice.kind !== "storage" && !(await canSee(db, notice.user_id, notice.project_id))) return;
   const destinations = (await destinationsOf(db, notice.user_id)).filter((d) => d.row.state === "active");

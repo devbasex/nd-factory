@@ -31,6 +31,7 @@ import {
   minutesOf,
   movedIndex,
   movedName,
+  operationWho,
   type OrderMove,
   orderOf,
   placedNames,
@@ -108,6 +109,7 @@ const TONES: Readonly<Record<QueueGroup, Tone>> = {
   blocked: "pending",
   waiting_on: "pending",
   human_work: "pending",
+  handed: "pending",
   verifying: "done",
   other: "neutral",
   done: "done",
@@ -270,6 +272,7 @@ function useStatus(): (entry: QueueEntry) => string {
       }
       case "approval_held":
       case "asking":
+      case "handed":
       case "verifying":
       case "other":
       case "done":
@@ -327,6 +330,8 @@ type RowProps = {
   tag?: string | null;
   /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
   handle?: ReactNode;
+  /** 行の下にいつも出す文（運用の Issue の次の手順）。無ければ null */
+  below?: ReactNode;
   /** 並べ替えの部品が行の要素を知るための ref と、動かしている最中か */
   itemRef?: ((element: Element | null) => void) | undefined;
   dragging?: boolean;
@@ -340,7 +345,7 @@ type RowProps = {
 // 最後に見た中身（実行の詳細のパネルか、1 つずつ出す幅の隣のタブの資料）を開いた URL の後ろの値。無ければ空
 const OpenedContext = createContext("");
 
-function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, itemRef, dragging = false }: RowProps) {
+function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, below = null, itemRef, dragging = false }: RowProps) {
   const head = [idText, tag, name].filter((part) => part !== null && part !== "").join(" ");
   // 最後に見た中身の行。一覧と詳細が離れていても、どの行の詳細かが見て分かるよう印を付ける
   const current = samePanel(to, useContext(OpenedContext));
@@ -388,6 +393,7 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
         </details>
       )}
       {action ?? <RowLabel label={label} head={head} />}
+      {below}
     </li>
   );
 }
@@ -526,6 +532,40 @@ function VerifiesText({ verifies, github, redmine }: { verifies: readonly number
   return <RefText text={t("local.queue.verifyOf", { issues: verifiesRefs(verifies, redmine) })} repo={github} redmine={redmine} />;
 }
 
+/** 運用の Issue の行の下に出す、次の手順と行う人（#2513）。残る手順が無いか、NDF が返さなければ出さない */
+function NextStep({ operation }: Pick<QueueEntry, "operation">) {
+  const { t } = useI18n();
+  const step = operation?.step ?? null;
+  if (step === null) return null;
+  const who = operationWho(step.who);
+  return (
+    <p className="nd-note nd-run-label-text" data-part="row-operation" data-who={step.who}>
+      {t("local.queue.operation.row", { n: step.number, who: "key" in who ? t(who.key) : who.text, text: step.text })}
+    </p>
+  );
+}
+
+/** 実行の詳細の、運用の Issue の次の手順。人の手順なら、AI が代われない理由も出す（#2513） */
+function OperationDetail({ entry, github }: { entry: QueueEntry; github: string | null }) {
+  const { t } = useI18n();
+  const { operation, redmine } = entry;
+  const step = operation?.step ?? null;
+  if (operation === null || step === null) return null;
+  const text = (value: string) => <RefText text={value} repo={github} redmine={redmine} />;
+  return (
+    <div data-part="run-operation">
+      <DetailList
+        items={[
+          { name: t("local.queue.operation.next", { n: step.number }), value: text(step.text) },
+          { name: t("local.queue.operation.by"), value: <Label label={operationWho(step.who)} /> },
+          ...(step.why === null ? [] : [{ name: t("local.queue.operation.why"), value: text(step.why) }]),
+          ...(operation.together.length < 2 ? [] : [{ name: t("local.queue.operation.together"), value: operation.together.join("・") }]),
+        ]}
+      />
+    </div>
+  );
+}
+
 /** 1 件の行。ask は行の承認と質問の今 */
 function EntryRow({
   entry,
@@ -578,6 +618,7 @@ function EntryRow({
       issue={issue === null ? null : { github, redmine, number: issue }}
       tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: verifiesRefs(entry.verifies, redmine) })}
       handle={handle}
+      below={<NextStep operation={entry.operation} />}
       itemRef={itemRef}
       dragging={dragging}
     />
@@ -1046,6 +1087,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
         </p>
       )}
       {ask === null ? null : <AskLine ask={ask} />}
+      <OperationDetail entry={entry} github={github} />
       <Reason entry={entry} github={github} />
       {entry.holder === null ? null : (
         <p data-part="run-holder">

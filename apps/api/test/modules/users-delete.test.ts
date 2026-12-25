@@ -75,6 +75,7 @@ const ctxOf = (table: FakeTable, checks: { passed: boolean } = { passed: true })
     sessionRevokedAt: null,
     checkRequester: (async () => checks.passed) as unknown as HandlerContext["checkRequester"],
     attemptId: "attempt",
+    requestScope: new Map(),
   }) as unknown as HandlerContext;
 
 const meta = { schema_version: 1 as const, incarnation: INC };

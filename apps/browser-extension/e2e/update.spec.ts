@@ -78,7 +78,7 @@ test("つないでいる間は読み込み直さずに操作を続け、切れ�
 
   await nd.send({ type: "nd-extension:disconnect" });
   await expect.poll(mark).toBe(NEW);
-  // 前に許した範囲も残り、窓を出さずにつながる
+  // 許したことも残り、窓を出さずにつながる
   await nd.connect(staging.origin);
-  await expect.poll(async () => (await nd.answers()).at(-1)).toMatchObject({ type: "nd-extension:scope", tab_count: 0 });
+  await expect.poll(async () => (await nd.answers()).at(-1)).toMatchObject({ type: "nd-extension:scope", origins: [staging.origin] });
 });

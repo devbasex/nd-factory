@@ -2,12 +2,12 @@ import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
+import { type Id, newId } from "@nd-factory/core/ids";
 import { failed } from "../teams/rules.ts";
 import type { GithubApp } from "./github-app.ts";
 import { isSolo } from "../teams/teams.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { allowedRepositories } from "./installations.ts";
+import { allowedRepositories, defersRepositories } from "./installations.ts";
 import { projectToCreate } from "./projects.ts";
 import { isDocumentPlaceIn, isRegisteredIn, load, ownedProject, ownedTeam, repositoriesOf, workProjectOf } from "./rows.ts";
 import { archiveBlock, archiveWrites } from "./transfers.ts";
@@ -33,12 +33,14 @@ async function register(deps: ProjectModuleDeps, ctx: HandlerContext, { teamId, 
 
   const name = githubRepo.toLowerCase();
   const found = (await allowedRepositories(deps, ctx, teamId, person)).get(name);
-  if (found === undefined) return "repository_not_allowed";
-  if (!found.private) return "repository_not_private";
+  if (found === undefined && !defersRepositories(deps, ctx)) return "repository_not_allowed";
+  if (found?.private === false) return "repository_not_private";
   const visible = await deps.visibleProjects(ctx.principal);
-  if (found.repositoryId === replacing?.githubId || (await isRegisteredIn(ctx.db, visible, name))) return "repository_in_project";
+  if ((found !== undefined && found.repositoryId === replacing?.githubId) || (await isRegisteredIn(ctx.db, visible, name))) return "repository_in_project";
   if (await isDocumentPlaceIn(ctx.db, visible, [name])) return "repository_is_document_place";
 
+  // 確かめていないリポジトリの行は組まない
+  if (found === undefined) return { projectId: newId("prj", deps.clock), repoId: newId("repo", deps.clock), writes: [] };
   const created = await projectToCreate(deps, ctx, { teamId, person, name: found.name.split("/")[1]!, repositories: [found], docPaths: WORK_DOC_PATHS });
   if (created === null) return "primary_repository_taken";
   // 1 人に 1 つ。並んだ登録は、利用者の行の版で片方ずつ通し、組み直しで断る

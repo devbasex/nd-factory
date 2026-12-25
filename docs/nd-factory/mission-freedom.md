@@ -2,12 +2,13 @@
 
 [ミッションのセッション](mission-work.md#セッションとしてのミッションモード) で、Claude ができることをすべてできるようにする設計である。ndf と nd-factory が足した「できない・断る・人の確定を待つ・使わないよう案内する」を外す。nd-factory が回す開発（B）のための機能で、依頼は [#2392](https://github.com/devbasex/nd-factory/issues/2392) にある。
 
-**できているのは、次の 4 つだけである。** 残りの今の動きは [ndf-home のリポジトリとテーマ](detail/work-repository.md) にある。[作りの Issue](#作りの-issue-の分け方) が終わるごとに、そちらを書き直す。開発のセッション（チャットモード）の決まりは変えない。
+**できているのは、次のものだけである。** 残りの今の動きは [ndf-home のリポジトリとテーマ](detail/work-repository.md) にある。[作りの Issue](#作りの-issue-の分け方) が終わるごとに、そちらを書き直す。開発のセッション（チャットモード）の決まりは変えない。
 
 - 順 1: [アカウントのシークレットをすべて渡す](#アカウントのシークレットをすべて渡す) 所
 - 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](#外すものの一覧) の 1・3・4・15・19 行目が当たる
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](#外すものの一覧) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
 - 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](#証明の受け取りと差し替え)。フィーチャートグルで切ってあるので、まだ使えない
+- 順 10 のうち、K6 と K7 の操作を [設定の案](#k6-と-k7-の設定の案) として出し、本人が確定する所
 
 ## 先に見てほしいこと
 
@@ -104,7 +105,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | 7 | Web の検索と閲覧 | 6 と同じ。`web` の値は受けても使わない | フロントの `mission-start.tsx`・`theme-list.tsx`・`theme.tsx`、`containers.ts` | 契約と行の `consultation.web`（前の行は読める形に残す） | web: `mission-session`・`mission-pages`、api: `mission-sessions` |
 | 8 | Docker のサイドカー・`ndf supervisor`・`ndf run`・Issue の作成 | 開発のセッションと同じ始め方を通す。`NDF_ASK_SCREEN=1` も渡し、中の `ndf` の承認を nd-factory のフロントで受ける | nd の `session-containers.ts`（`startConsultation`）・`session.sh`（`start`）・`session-project.ts` | `startConsultation` の専用の分岐 | nd: `session-containers`・`run`・`sessions` |
 | 9 | 設定の変更の確定（I47） | [ミッションの証明](#ミッションの証明) で、AI が API と MCP を直に呼ぶ。設定の案は K6 と K7 だけに残す | `operation.ts`・`authorize.ts`・`setting-plans.ts`・`operations/setting-proposals.ts`・フロントの設定の案のカード | 設定の案の、K6・K7 のほかの種類 | pkg: `core/authorize`・`operations`、api: `setting-plans`・`setting-plans-create`、nd: `setting-plans`・`setting-plans-run`、web: `setting-plans` |
-| 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](#手元の-chrome-で外すこと) に書く | `cdp-commands.ts`・拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | ミッションの接続での遮断の規則 | 拡張機能: `guard.spec`（開発の接続では今のまま、ミッションの接続では通る）、pkg: `cdp-commands`、api: `browser-connections`、web: `browser-connection` |
+| 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](#手元の-chrome-で外すこと) に書く | `cdp-commands.ts`・拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | ミッションの接続での遮断の規則 | 拡張機能: `guard.spec`（どのセッションの接続でも通る）、pkg: `cdp-commands`、api: `browser-connections`、web: `browser-connection` |
 | 11 | ndf-home が `private` でないと止める（I38） | 開始・再開・文の送信・push を止めない。会話の見出しに 1 行だけ知らせる | `containers.ts`・`consultations.ts`・`inputs.ts`・`session-messages.ts`・nd の `prepareAccess` | `repository_not_private` を返す所のうち、登録と設定の控えのほか。`must_be_private` | api: `consultations`・`mission-sessions`・`session-messages`（止まることから、続くことへ逆にする） |
 | 12 | 別のセッションとのやり取り（I48） | 本人のどのセッションとも、ミッションのセッションから両方向に送れる。開発のセッションどうしは、今のまま送れない。送る条件の案内を消す。送り元の印は残す（K8） | `session-messages.ts`（API・nd）・`containers.ts`（`sessionNumberLists`）・`session.sh` | `not_mission`・`text_blocked`・`repository_not_private` の断り | api と nd: `session-messages`、web: `session-messages`・`session-message-send` |
 | 13 | `consult_guide` の行いの縛り | [新しい案内](#新しい案内) に書き直す | `session.sh` | `consult_guide` の相談の文、`onboarding_guide` の縛り | nd: `mission-git`（案内のテスト）・`session-containers` |
@@ -199,6 +200,8 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 - セッション・手元の Chrome への接続・開発コンテナ・NDF の認証と設定
 - シークレット。`session_secrets.give` は、チームとプロジェクトのシークレットをミッションのセッションへ渡すときだけ断る
 
+設定の案の一覧（`setting_plans.list`）も、証明の利用者の案を本人と同じに返す。
+
 [受ける側の決まり](#受ける側でできていること) のほかに本人と違う所は、次の 3 つである。
 
 | 操作 | ミッションの証明では | 理由 |
@@ -209,7 +212,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 
 #### 証明の発行
 
-マシンの経路 `/v1/machine/mission_tokens/create` が、セッションの ID・世代・1 回だけの公開鍵を受け、token と期限をその公開鍵で包んで返す。**フィーチャートグル `mission_token` の既定は Off で、Off の間は 404 `feature_disabled` で断る。** [案まで作り、本人が確定する操作](#人に限る操作を-1-つずつ見た結果) の案が、まだそろっていないためである。
+マシンの経路 `/v1/machine/mission_tokens/create` が、セッションの ID・世代・1 回だけの公開鍵を受け、token と期限をその公開鍵で包んで返す。**フィーチャートグル `mission_token` の既定は Off で、Off の間は 404 `feature_disabled` で断る。** 使えるようにするのは「ミッションの証明 6」で、それまでは切っておく。
 
 | 決まり | 理由 |
 | --- | --- |
@@ -229,7 +232,7 @@ nd ランタイムが、フィーチャートグル `mission_token` が On の�
 
 | 決まり | 理由 |
 | --- | --- |
-| 始めたとサーバーへ知らせた後に頼み、期限の 15 分前に次の分を頼む。送れなければ 1 分後、発行されないか置けなければ 5 分後に頼み直す | サーバーは、動いているセッションにだけ発行する。期限までに 2 回やり直せる |
+| 始めたとサーバーへ知らせた後に頼み、期限の 15 分前に次の分を頼む。送れなければ 1 分後、発行されないか、置けないか、セッションの世代が分からなければ 5 分後に頼み直す | サーバーは、動いているセッションにだけ発行する。期限までに 2 回やり直せる |
 | 頼む相手は、ハートビートの応答ごとに、今動いているミッションのセッションにそろえる | トグルを入れる前から動いているセッションにも届く。ただし `curl` の打ち方の案内は Claude Code を起動するときに渡すので、そのセッションの会話には、次に起動し直すまで載らない |
 | 止めるか始め直すときは、先に頼むのをやめ、コンテナから消す。トグルを Off にしたときも、次のハートビートで消す。Off にしたときに消せなければ、記録に `mission_token_not_removed` を残し、消し直さない | 使えない証明を残さない。消せずに残った証明も、長くて 1 時間で切れる |
 | 会話の始まる前に宛先を置けなくても、記録に `mission_token_not_placed` を残して会話を始める | 証明が無くても、会話はできる |
@@ -282,21 +285,45 @@ nd ランタイムが、フィーチャートグル `mission_token` が On の�
 - チームとプロジェクトのシークレットを `session_secrets.give` でミッションのセッションへ渡すことは断る（K5）。開発のセッションへは、本人と同じに渡せる
 - 承認の守りは、フィーチャートグルと設定では切れない。SaaS オーナーの AI は `saas_flags.update` を呼べるためである
 
+#### K6 と K7 の設定の案
+
+上の表の K6 と K7 を、AI が [設定の案](detail/api.md#設定の案) として書き、本人が会話のカードで確定する。確定は、フロントのふだんのページと同じ操作を本人の権限で通す（I14・I46）。K6 のうちプロジェクトの作成は、[前からある種類](detail/api.md#プロジェクトを作る案と-github-app-の接続) を使う。
+
+| 種類 | 確定で呼ぶ操作 |
+| --- | --- |
+| `project_transfer`・`project_transfer_accept` | `project_transfers.create`・`project_transfers.accept` |
+| `project_archive` | `projects.archive` |
+| `invitation_create` | `invitations.create` |
+| `shared_document_place` | `shared_document_places.update`。リポジトリが null なら外す |
+| `work_repository_create`・`work_repository_update`・`work_repository_delete` | `work_repositories.create`・`work_repositories.update`・`work_repositories.delete` |
+| `account_delete`・`team_delete`・`machine_delete`・`session_delete` | `users.delete`・`teams.delete`・`machines.delete`・`session_containers.delete` |
+
+| 決まり | 理由 |
+| --- | --- |
+| カードに、対象の呼び名を出す。戻せない変更（K7 の 4 つと、アーカイブ・ndf-home のリポジトリの変更と解除）には、失うものと、元に戻せないことも出す | 本人が、何を失うかを読んでから確定する |
+| セッションの削除の案は、push していない作業の数を案の行に残し、カードに出す。数が分からなければ、未保存の変更があれば削除せずに残ると書く | 失う作業を、確定の前に知らせる |
+| 案を受けるときは、外へ働きかけない。リポジトリを登録できるかの GitHub への問い合わせ・Cognito の利用者の削除・PC の接続の切断は、確定だけが行う | 案を出しただけで、何かが変わることを防ぐ。マシンの API の関数は、そのための権限も持たない |
+| 退会の案を受けるときに確かめるのは、最後の持ち主であるチームが無いことだけである。ほかの理由は確定が断る | マシンの API の関数が触れる行を増やさない |
+| 退会の確定は、Cognito の利用者を消す直前に、本人のログインが生きているかを照らし直す | 外へ働きかけるほかの操作と同じ守りにする |
+| 退会は、選んだ変更の最後に送る。確定したら、サインアウトしてサインインのページへ移る | 先に退会すると、残りの変更を送れない |
+
+移しの ID は [今の設定](detail/api.md#今の設定) に出さない。AI が移しの受け入れの案を書くには、`project_transfers.list` を読む [ミッションの証明](#ミッションの証明) が要る。証明の [発行](#証明の発行) は切ってあるので、まだ書けない。
+
 ### 手元の Chrome で外すこと
 
-拡張機能の導入と最初の接続（K3）の後は、次のとおりにする。開発のセッションの接続は、今の [範囲](local-browser.md#操作してよい範囲) のまま変えない。
+拡張機能の導入と最初の接続（K3）の後は、次のとおりにする。開発のセッションの接続にも、同じ決まりを当てる。サイト・タブ・Cookie の載るイベントの行は、[拡張機能](detail/browser-extension.md#拡張機能の中の接続) がどのセッションでも外してある。
 
-| 今 | ミッションの接続では |
+| 外す守り | 外した後 |
 | --- | --- |
 | 許したオリジンにだけ移動できる | どのサイトも開ける。最初の接続の窓で「すべてのサイト」を 1 回許す |
-| nd-factory と GitHub のページを止める | 開ける。どちらのページの操作も止めない。nd-factory の API だけが、K1・K6〜K8 を断る |
+| nd-factory のページを止める | 開ける。ページの操作も止めない。nd-factory の API だけが、K1・K6〜K8 を断る |
 | Cookie・Storage・ファイルの選択・`Fetch` などの命令を載せない | Chrome の拡張機能（`chrome.debugger`）が受ける命令は、すべて載せる。受けない命令は Chrome の限界である |
 | Cookie の載るイベントを渡さない | 渡す |
-| Cookie は、オリジンごと・1 回ごとに許す（[#2210](https://github.com/devbasex/nd-factory/issues/2210) の設計） | 許しを求めずに渡す。#2210 は、開発のセッションだけの決まりにする |
+| Cookie は、オリジンごと・1 回ごとに許す（[#2210](https://github.com/devbasex/nd-factory/issues/2210) の設計） | 許しを求めずに渡す |
 | 接続専用のグループと、選んだタブだけを操作する | 開いているどのタブも操作できる |
 | 「頼んだときだけ使う」「送信・購入・削除は名指しで頼まれたものだけ」と案内する | 案内しない |
 
-セッションの種類は API が判定し、接続の答えに載せる。拡張機能は、コンテナの申告を見ない。
+セッションの種類で決まりを分けないので、拡張機能は種類を見ない。コンテナの申告も見ない。
 
 ### 新しい案内
 

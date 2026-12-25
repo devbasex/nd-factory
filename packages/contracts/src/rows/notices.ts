@@ -3,7 +3,7 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { utcDateTime } from "../values.ts";
 import { approvalGate } from "./decisions.ts";
-import { storageItem, storageNoticeKind } from "./local.ts";
+import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
 import { ISSUE_TITLE_MAX, overwriteRow, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
@@ -58,7 +58,7 @@ export const noticeRow = overwriteRow(1, {
   // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は storage の行だけが持つ
   target_id: z.union([idOf("apr"), idOf("spr"), idOf("mch")]),
   // storage の行だけが持つ、文の材料。送る関数はマシンの行を読めないので、行を作るときに書いておく
-  storage: storageNoticeFacts.optional(),
+  storage: storageNoticeFacts.extend({ notice: storedStorageNoticeKind }).optional(),
   // 知らせる Issue の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
   issue_numbers: z.array(z.int().min(1)).min(1).max(NOTICE_ISSUES_MAX).optional(),
   issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),

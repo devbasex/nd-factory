@@ -210,3 +210,29 @@ test("工程 merge の中でも、衝突を解いている実行は開発に入�
   await expect(card(page, "ci_merge").locator('[data-entry="web/#1403"] .nd-run-label')).toHaveText("CI 待ち 4/5");
   await expect(card(page, "ci_merge").locator('[data-entry="web/#1404"] .nd-run-label')).toHaveText("先のマージ待ち 4/5");
 });
+
+test("運用の Issue の行に、状態・次の手順・行う人が出て、詳細で AI が代われない理由を読める。手順が無くても行が崩れない（#2513）", async ({ page }, info) => {
+  const shown = queueOf(["web"]);
+  const operation: Item["operation"] = { step: { number: 2, who: "human", text: "ストアの登録ページで、掲載の文と画像を確かめてから送信する", why: "本人の認証と、公開の決定が必要" }, together: [2, 3] };
+  const items = [...shown.queue.items, item("web", 1501, "handed", { operation }), item("web", 1502, "handed", { operation: { step: null, together: [] } }), item("web", 1503, "handed")];
+  await open(page, ["web"], true, { ...shown, queue: { ...shown.queue, items } });
+  const rows = card(page, "operation");
+  await expect(card(page, "other")).toHaveCount(0);
+  await expect(rows.locator("[data-entry] .nd-run-label")).toHaveText(["運用の作業中", "運用の作業中", "運用の作業中"]);
+  const next = rows.locator('[data-part="row-operation"]');
+  await expect(next).toHaveCount(1);
+  await expect(next).toBeVisible();
+  await expect(next).toHaveText("次の手順 2（人）: ストアの登録ページで、掲載の文と画像を確かめてから送信する");
+  // 次の手順は行の下に置き、題の幅を削らない。手順の無い行は、ほかの行と同じ 1 行に収まる
+  const row = rows.locator('[data-entry="web/#1501"]');
+  expect((await next.boundingBox())!.y).toBeGreaterThanOrEqual((await row.locator('[data-line="title"]').boundingBox())!.y + 10);
+  for (const key of ["web/#1502", "web/#1503"]) expect((await rows.locator(`[data-entry="${key}"]`).boundingBox())!.height).toBeLessThan(88);
+  expect(await page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await rows.scrollIntoViewIfNeeded();
+  await info.attach("operation-rows", { body: await page.screenshot(), contentType: "image/png" });
+  await row.locator(".nd-run-line").click();
+  const detail = page.locator('[data-part="run-operation"]');
+  await expect(detail).toContainText("AI が代われない理由");
+  await expect(detail).toContainText("本人の認証と、公開の決定が必要");
+});

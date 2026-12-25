@@ -304,13 +304,18 @@ describe("generateArtifacts", () => {
     expect(differ).not.toContain(OUTPUTS[0]);
   });
 
-  it("形のある操作はダミーのファイルを持ち、消えた操作のダミーは check で差になり write で消える", async () => {
+  it("形のある操作はダミーのファイルを持ち、消えた操作のダミーは check で差になる", async () => {
     await generateArtifactsFor(root, "write", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
     const index = JSON.parse(readFileSync(join(root, DUMMY_DIR, "index.json"), "utf8")) as Record<string, string | null>;
     expect(index["fixture_notes.list"]).toBe("fixture_notes.list.json");
     expect(index["issue_requests.create"]).toBeNull();
     expect(await generateArtifactsFor(root, "check", OPERATIONS)).toEqual(expect.arrayContaining(FIXTURE_DUMMIES));
+  });
+
+  it("消えた操作のダミーは write で消え、その後の check は空", async () => {
+    await generateArtifactsFor(root, "write", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
+    for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
     await generateArtifacts(root, "write");
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(false);
     expect(await generateArtifacts(root, "check")).toEqual([]);

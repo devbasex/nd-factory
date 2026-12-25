@@ -46,9 +46,9 @@ function open(first: Machine | readonly Machine[], watched: WatchedMachines = ne
 describe("PC のシステムメッセージ", () => {
   it("どの種類の知らせも、閉じるまで残るトーストにし、PC の名前と手順への入口を添える", () => {
     const { host, rows } = open(
-      machineOf({ response_unverified_at: AT, state: "offline", paused: true, quota_state: "storage_full", collector_state: "docker_unavailable", storage_unmeasured: true, docker_settings_blocked: true, node_switch_problem: "rolled_back", runtime_outdated: true }),
+      machineOf({ response_unverified_at: AT, state: "offline", paused: true, quota_state: "storage_full", collector_state: "docker_unavailable", storage_unmeasured: true, node_switch_problem: "rolled_back", runtime_outdated: true }),
     );
-    expect(rows()).toEqual(["update", "unverified", "offline", "paused", "quota", "collector", "storage", "permission", "node"].map((kind) => [kind, "action"]));
+    expect(rows()).toEqual(["update", "unverified", "offline", "paused", "quota", "collector", "storage", "node"].map((kind) => [kind, "action"]));
     for (const toast of host.querySelectorAll("[data-message]")) {
       expect(toast.querySelector("strong")!.textContent).toBe("acme-pc");
       expect(toast.querySelector("a")!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);

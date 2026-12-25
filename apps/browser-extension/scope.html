@@ -20,12 +20,7 @@
       p {
         margin: 0;
       }
-      ul {
-        margin: 0;
-        padding-left: 20px;
-      }
-      #page,
-      li {
+      #page {
         overflow-wrap: anywhere;
       }
       button {
@@ -42,13 +37,9 @@
     <h2 data-message="scopePage"></h2>
     <p id="page"></p>
     <h2 data-message="scopeSites"></h2>
-    <ul id="origins"></ul>
-    <p data-message="scopeTabs"></p>
-    <div id="locked-part" hidden>
-      <h2 data-message="scopeLocked"></h2>
-      <ul id="locked"></ul>
-    </div>
-    <button id="allow" type="button" disabled></button>
-    <button id="refuse" type="button" disabled></button>
+    <p data-message="scopeAll"></p>
+    <p data-message="scopeLocked"></p>
+    <button id="allow" type="button" data-message="allow" disabled></button>
+    <button id="refuse" type="button" data-message="refuse" disabled></button>
   </body>
 </html>

@@ -2243,7 +2243,7 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
-  it("macOS の Docker Desktop でも許可の待ちを送らず、前の版が知らせた待ちを消す値を載せる（#1965）", async () => {
+  it("macOS の Docker Desktop でも許可を求める通知を出さず、空きを測って送る（#1912）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     h.io.io = { ...h.io.io, platform: "darwin" };
     const shown: string[] = [];
@@ -2253,7 +2253,6 @@ describe("runCommand: 会話の状態", () => {
       osNotice: async (title) => (shown.push(title), "shown"),
     });
     await h.runUntil(() => h!.server.heartbeats.some((beat) => beat.storage?.kind === "docker_desktop_mac"));
-    expect(h.server.heartbeats.map((beat) => beat.docker_settings_blocked)).toEqual(h.server.heartbeats.map(() => false));
     expect(shown.filter((title) => title.includes("許可"))).toEqual([]);
     expect(h.server.invalid).toBe(0);
   });
