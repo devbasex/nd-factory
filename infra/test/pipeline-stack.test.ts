@@ -622,8 +622,7 @@ describe("セッションのイメージの段（#1263）", () => {
       const statements = (JSON.parse(rolePolicyFor(built.template, `acme-test-image-${step}`)) as { Statement: { Action: string | string[]; Resource: unknown; Condition?: unknown }[] }[]).flatMap((d) => d.Statement);
       const own = statements.filter((st) => [st.Action].flat().some((a) => a.startsWith("ecr-public:") || a.startsWith("sts:")));
       expect(own).toEqual([
-        expect.objectContaining({ Action: "ecr-public:GetAuthorizationToken", Resource: "*" }),
-        expect.objectContaining({ Action: "sts:GetServiceBearerToken", Resource: "*", Condition: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } } }),
+        { Action: ["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"], Effect: "Allow", Resource: "*" },
         expect.objectContaining({
           Action: actions,
           Resource: { "Fn::Join": ["", ["arn:", { Ref: "AWS::Partition" }, ":ecr-public::123456789012:repository/nd-session"]] },

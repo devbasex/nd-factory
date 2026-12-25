@@ -58,7 +58,7 @@ flowchart LR
 | --- | --- |
 | 組み立てと push は AWS の中の CodeBuild で行う | CI（GitHub Actions）は AWS の資格情報を持たない決まりである |
 | 置き場の名前は環境変数で渡し、手順に書かない | 実際の値を手順の文字列とテストに入れない（Value 7） |
-| イメージの段の役割は、ECR Public の認証（`ecr-public:GetAuthorizationToken` と、`ecr-public.amazonaws.com` に限った `sts:GetServiceBearerToken`）と、設定の置き場 1 つの一覧（`ecr-public:DescribeImages`）と、push（組み立てとまとめ）か削除（`Prune` の `ecr-public:BatchDeleteImage`）の操作のほかは、下の [Docker Hub の認証情報](#docker-hub-の認証情報) の読み取りだけを持つ | 準備と同じく起点のブランチのコードを動かすので、ほかの資源へ届かせない |
+| イメージの段の役割は、ECR Public の認証（`ecr-public:GetAuthorizationToken` と `sts:GetServiceBearerToken`。AWS の管理ポリシーと同じく条件を付けない。`sts:AWSServiceName` を `ecr-public.amazonaws.com` に限ると、認証が断られた）と、設定の置き場 1 つの一覧（`ecr-public:DescribeImages`）と、push（組み立てとまとめ）か削除（`Prune` の `ecr-public:BatchDeleteImage`）の操作のほかは、下の [Docker Hub の認証情報](#docker-hub-の認証情報) の読み取りだけを持つ | 準備と同じく起点のブランチのコードを動かすので、ほかの資源へ届かせない |
 | 置き場は人が先に同じアカウントの us-east-1 に作り、スタックは作らない | ECR Public は us-east-1 にしか無く、パイプラインのスタックと別のリージョンに資源を作ることになる |
 | 組み立てに失敗したら、パイプラインを止める | 置いていないイメージの名前を、束ねる nd ランタイムに書かない。失敗は運用の知らせに届く |
 | 計算の大きさは SMALL にする | 待つのはパイプラインで、PC ではない |

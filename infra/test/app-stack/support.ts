@@ -13,8 +13,8 @@ export function expectedFiles<T>(kind: string): T[] {
   return readdirSync(dir).map((file) => JSON.parse(readFileSync(new URL(file, dir), "utf8")) as T);
 }
 
-// スタックが持つ表。logicalId は論理 ID の頭、apiFnEnv は api-fn が表の名前を受ける環境変数
-export const EXPECTED_TABLES = expectedFiles<{ table: string; logicalId: string; apiFnEnv: string }>("tables");
+// スタックが持つ表。logicalId は論理 ID の頭、apiFnEnv は api-fn が表の名前を受ける環境変数（api-fn へ渡さない表には無い）
+export const EXPECTED_TABLES = expectedFiles<{ table: string; logicalId: string; apiFnEnv?: string }>("tables");
 
 // 利用者プールのドメインの名前。端点の URL はこの名前から組み立てる（ソースに端点の文字列を書くと漏れの検査に当たる。#98）
 export const LOGIN_DOMAIN = "acme-test-login";

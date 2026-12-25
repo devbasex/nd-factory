@@ -78,7 +78,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals                               コンテナの中で、nd ランタイムがフロントへ送る承認の行を 1 行ずつ出す（コンテナの中の nd-approvals が実行する）
   nd-approvals answer|escalate|withdraw      コンテナの中で、オーガナイザーがワーカーとレフェリーの依頼を捌く（自分で回答する・人へ出す・取り下げる）
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
-  nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
+  nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、選んだものをシークレットに登録する（ミッションのセッションのほかでは、確定をブラウザーで本人が行う）
   nd-settings show|plan                      ミッションのセッションのコンテナの中で、今の設定を読み、設定の案を出す（確定はブラウザーで本人が行う）
   nd-session-message S<番号> --name <名前>    セッションのコンテナの中で、標準入力の文を、別のセッションのオーガナイザーへ送る
   nd-browser connect|status|close            セッションのコンテナの中で、利用者の PC の Chrome への接続を頼む・接続先の URL を出す・切る（接続の許可は本人がブラウザーで行う）

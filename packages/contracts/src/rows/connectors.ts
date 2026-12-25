@@ -6,8 +6,7 @@ import { utcDateTime } from "../values.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 import { envelopeCiphertext } from "./secrets.ts";
 
-// 表 connectors の行（docs/nd-factory/connectors.md の「保管と更新」「コネクタの証明」）。
-// 表はまだ無い。スタックに足す Issue（#2539）が、下の CONNECTOR_ROWS を tables.ts の TABLES に入れる
+// 表 connectors の行（docs/nd-factory/connectors.md の「保管と更新」「コネクタの証明」）
 
 // 種類の ID。行の読み手は宣言（connectors.ts）にあるかを見ない。宣言から外した種類の行も、読んで消せるままにする
 export const connectorId = identifier;
