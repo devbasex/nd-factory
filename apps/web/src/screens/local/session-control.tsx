@@ -13,7 +13,7 @@ import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { MOVE_BLOCK_KEYS } from "./session-move.ts";
-import { MoveNotice, MovePicker, type SessionMove, useSessionMove } from "./session-move-view.tsx";
+import { HandoffOffer, MoveNotice, MovePicker, type SessionMove, useSessionMove } from "./session-move-view.tsx";
 import { useGive, useResume } from "./session-secrets.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
@@ -441,8 +441,8 @@ function PrepNotes({ control }: { control: SessionControl }) {
   );
 }
 
-/** 再起動の途中か、再起動を取りやめた後か、別の PC で再開する途中・失敗・移した後（知らせを閉じるまで）か。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
-export const isProgressDocked = ({ container, move }: SessionControl): boolean => (move !== null && move.phase !== null) || isRestarting(container) || ((container.state === "stopping" || container.state === "stopped") && container.problem?.code === "restart_cancelled");
+/** 再起動の途中か、再起動を取りやめた後か、別の PC で再開する途中・失敗・移した後（知らせを閉じるまで）か、引継ぎ文書から始める案内を出しているか。スマートフォンの幅の会話では、進みと理由を、流れて見えなくなる見出しでなく入力欄の上に出す（#1908） */
+export const isProgressDocked = ({ container, move }: SessionControl): boolean => (move !== null && (move.phase !== null || move.handoff !== null)) || isRestarting(container) || ((container.state === "stopping" || container.state === "stopped") && container.problem?.code === "restart_cancelled");
 
 /** 途中であること・待っている理由・支度の操作・失敗の直し方 */
 export function ProgressNotices({ control }: { control: SessionControl }) {
@@ -453,6 +453,7 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
   return (
     <>
       {move === null ? null : <MoveNotice move={move} disabled={isBusy(control) || !control.online} onCancel={control.cancelMove} onResume={control.resumeOn} sourceBlocked={move.choices.some((c) => c.isSource && c.block !== null)} />}
+      {move === null || move.handoff === null ? null : <HandoffOffer handoff={move.handoff} disabled={isBusy(control) || !control.online} />}
       {progress === undefined ? null : (
         <div data-part="control-progress">
           <WorkingNote label={t(progress)} />
@@ -506,6 +507,7 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
       )}
       {control.resumeDialog}
       {control.giveDialog}
+      {control.move?.handoffDialog}
       <AskDialog action={action} />
     </>
   );

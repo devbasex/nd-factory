@@ -2,7 +2,7 @@ import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import type { MachineAuth } from "../src/screens/local/new-session.ts";
-import { chosenOf, moveChoices, movePhase } from "../src/screens/local/session-move.ts";
+import { chosenOf, moveChoices, movePhase, needsHandoff } from "../src/screens/local/session-move.ts";
 
 // 別の PC で再開するときの判定（#2250。docs/nd-factory/session-move.md の「フロント」「始める前の確認」）。フロントの操作は e2e（session-move.spec.ts）で確かめる
 
@@ -53,6 +53,19 @@ describe("再開する PC の選択肢", () => {
 
   it("元の PC は、認証の不足とコピーの有無では止めない", () => {
     expect(choicesOf({ row: container({ carry: undefined }), auth: "missing" })[0]).toMatchObject({ isSource: true, block: null });
+  });
+});
+
+describe("引継ぎ文書から始めるしかないか", () => {
+  const OFFLINE = [machine("a", { state: "offline" }), machine("b")];
+  it.each<[string, Parameters<typeof choicesOf>[0] & { row: ContainerRow }, boolean]>([
+    ["元の PC が切れていて、コピーも無い", { row: container({ carry: undefined }), machines: OFFLINE }, true],
+    ["コピーがある", { row: container(), machines: OFFLINE }, false],
+    ["元の PC がつながっている", { row: container({ carry: undefined }) }, false],
+    ["停止中でない", { row: container({ carry: undefined, state: "running" }), machines: OFFLINE }, false],
+    ["ほかに所有PC が無い", { row: container({ carry: undefined }), machines: OFFLINE.slice(0, 1) }, false],
+  ])("%s", (_name, given, expected) => {
+    expect(needsHandoff(given.row, choicesOf(given))).toBe(expected);
   });
 });
 

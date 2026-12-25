@@ -209,6 +209,8 @@ test("席を失ったチームのプロジェクトは一覧に出ず、URL を�
     await expect(settings(page).locator('[data-state="notFound"]')).toContainText("見つからないか、見る権限がありません");
     await expect(settings(page).locator("[data-section]")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText("secret-");
+    // 次に必要な対応と件数は、所有PC の一覧が届いてから出る。届く前の文と比べない
+    await expect(settings(page).locator('[data-part="next"]')).toContainText("PC の動作環境に対応が必要です");
     shown.push((await settings(page).innerText()).replaceAll(id, "<ID>"));
   }
   expect(shown[0]).toBe(shown[1]);

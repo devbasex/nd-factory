@@ -1358,6 +1358,20 @@ textarea {
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
+.nd-move-handoff,
+.nd-move-handoff > dl {
+  display: grid;
+  gap: var(--space-1) var(--space-2);
+}
+.nd-move-handoff > dl {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.nd-move-handoff :is(p, dl, dd) {
+  margin: 0;
+}
+.nd-move-handoff dt {
+  font-weight: 600;
+}
 .nd-move-actions {
   display: flex;
   flex-wrap: wrap;
