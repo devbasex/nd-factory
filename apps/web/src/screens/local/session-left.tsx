@@ -59,7 +59,13 @@ function useLeftList(client: RouteClient<"R17">, { machine_id, session_id }: Con
       setReading(false);
     };
   }, [client, machine_id, session_id, isReady, attempt]);
-  return { list: isReady ? list : null, reading, retry: () => setAttempt((n) => n + 1) };
+  const retry = () => {
+    if (!isReady) return;
+    // 次の effect を待たずに受け取り中にする。待つと、受け取れなかった知らせと「もう一度」が一瞬出てから消える
+    setReading(true);
+    setAttempt((n) => n + 1);
+  };
+  return { list: isReady ? list : null, reading, retry };
 }
 
 type LeftDeleteProps = {

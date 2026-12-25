@@ -585,8 +585,21 @@ test("移した先が受け取り終えるまで、元の PC の分の削除を�
 test("引き継がなかったものの名前を受け取れない間は、ダイアログの削除を押せない。受け取り直せたら押せる", async ({ page }) => {
   const answers = { on: false };
   const { world } = await openLeft(page, { answers });
+  // ページを開いたときの受け取りが失敗し終えてから開く
+  await expect.poll(() => world.calls.some((c) => c.name === "session_editors.close"), { timeout: 10_000 }).toBe(true);
+  await expect(leftPart(page).locator('[data-part="move-left-note"]')).toHaveCount(0);
+  // 開くと受け取り直すので、その答えが来る前に「表示できない」と「もう一度」を一瞬でも出さない
+  const shown = await page.evaluateHandle(() => {
+    const texts: string[] = [];
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-part="move-left-names"]')?.textContent;
+      if (typeof text === "string" && text !== texts.at(-1)) texts.push(text);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return texts;
+  });
   await deleteLeft(page).click({ timeout: 10_000 });
   const dialog = page.getByRole("dialog");
+  await expect.poll(async () => (await shown.jsonValue())[0]).toContain("から受け取っています");
   await expect(dialog.locator('[data-part="move-left-names"]')).toContainText("表示できるまで削除できません", { timeout: 10_000 });
   const confirm = dialog.getByRole("button", { name: "元の PC の分を削除" });
   await expect(confirm).toBeDisabled();
