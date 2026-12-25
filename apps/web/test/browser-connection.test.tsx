@@ -283,6 +283,34 @@ describe("接続している間", () => {
     expect(got("command")).toHaveLength(2);
   });
 
+  it("操作が続いている間だけ、新しい版への切り替えを待たせる印を持ち、2 分止まるか切れると放す", async () => {
+    const reading = async () => (await navigator.locks.query()).held?.filter(({ name }) => name === "nd-reading").length;
+    const operate = () => worker().say({ type: "request", channel: 1, request: { op: "open", url: SITE } });
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const { connect } = open();
+    await connect();
+    worker().say({ type: "request", channel: 1, request: TABS });
+    expect(await reading()).toBe(0);
+
+    vi.useFakeTimers();
+    try {
+      operate();
+      await pass(119_000);
+      operate();
+      await pass(119_000);
+      expect(await reading()).toBe(1);
+      await pass(1_000);
+      expect(await reading()).toBe(0);
+      operate();
+      expect(await reading()).toBe(1);
+      act(() => disconnectBrowser("page"));
+      await pass(0);
+      expect(await reading()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("延長を断られたら（期限切れか、フィーチャートグルの Off）、切断する", async () => {
     const { time, bars, connect } = open({}, { refuse: { "browser_connections.extend": "feature_disabled" } });
     await connect();

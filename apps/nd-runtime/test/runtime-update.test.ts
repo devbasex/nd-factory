@@ -2,9 +2,12 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import type { BrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { createClock } from "@nd-factory/core/clock";
 import { signRuntimeManifest } from "@nd-factory/core/runtime-manifest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket, { WebSocketServer } from "ws";
 import { type Installation, makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { OUTDATED_FILE } from "../src/client.ts";
 import { RUNTIME_FILE } from "../src/install.ts";
@@ -13,6 +16,7 @@ import type { RunDeps } from "../src/run.ts";
 import { createRuntimeUpdater, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
 import { updateState } from "../src/state.ts";
 import type { MachineServerOptions } from "./fixtures/machine-server.ts";
+import { connectionId, SESSION, TICKET } from "./fixtures/browser-peer.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { fakeIo } from "./support.ts";
 
@@ -197,6 +201,94 @@ describe("新しい版への入れ替え", () => {
     h.server.runtimeUpdate = { release: await release({ version: "0.5.0" }), wanted: "requested" };
     expect(await updater.step()).toEqual({ kind: "restart" });
   });
+});
+
+/** 常駐の全体を長い区間動かすので、混んだマシンでは既定の 5 秒を超えることがある */
+const LONG_TIMEOUT_MS = 60_000;
+
+describe("Chrome の操作の途中の、自動の更新", () => {
+  const MINUTE = 60_000;
+  /** 途中の 1 回ごとは見ないので、歩数を減らす */
+  const STRIDE_MS = 20_000;
+  let relay: WebSocketServer;
+  let port: PassThrough | null;
+  beforeEach(async () => {
+    relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    port = null;
+    await setup();
+    h.server.sessionInstructions = [{ session_id: SESSION, generation: 4, kind: "stop", repository: "acme/web", branch: null, confirmed: null } as never];
+    const browser = { session_id: SESSION, connection_id: connectionId(1), relay_url: "wss://relay.example.com/acme-test-ws", ticket: TICKET };
+    h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [], browsers: [browser], request_interval_seconds: 2 } });
+    start({
+      editorConnect: () => new WebSocket(`ws://127.0.0.1:${(relay.address() as { port: number }).port}`),
+      editorExec: async (args) => {
+        const stream = new PassThrough();
+        if (args.includes("browser-port")) port = stream;
+        return { stream, kill: () => undefined };
+      },
+    });
+    await h.runUntil(() => port !== null);
+    h.server.sessionInstructions = [];
+    h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [], request_interval_seconds: 2 } });
+    // 口は、つながったかを確かめるために、タブの一覧を 1 回頼む
+    await ask({ op: "tabs" });
+  });
+  afterEach(() => {
+    for (const client of relay.clients) client.terminate();
+    relay.close();
+  });
+  /** コンテナの中の口が 1 つ頼む */
+  const ask = async (request: BrowserRequest): Promise<void> => {
+    port!.write(`${JSON.stringify({ id: 1, request })}\n`);
+    await vi.waitFor(() => expect(port!.readableLength).toBe(0));
+  };
+  const operate = (): Promise<void> => ask({ op: "command", tab: 1, session: null, method: "Page.reload", params: {} });
+  /** 更新を配る。返すのは、配ってからの長さ */
+  const deploy = async (): Promise<() => number> => {
+    h.server.runtimeUpdate = { release: await release(), wanted: "auto" };
+    const deployedAt = h.clock.now();
+    return () => h.clock.now() - deployedAt;
+  };
+
+  it("操作が続いている間は始まらず、操作が 2 分止まると始まる", async () => {
+    await operate();
+    const passed = await deploy();
+    for (let i = 0; i < 10; i += 1) {
+      await h.runFor(MINUTE, STRIDE_MS);
+      await operate();
+    }
+    await h.runFor(MINUTE, STRIDE_MS);
+    expect(phases()).toEqual([]);
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(passed()).toBeGreaterThanOrEqual(12 * MINUTE);
+    expect(passed()).toBeLessThan(15 * MINUTE);
+  }, LONG_TIMEOUT_MS);
+
+  it("操作が続いていても、30 分で始まる", async () => {
+    await operate();
+    const passed = await deploy();
+    while (phases().length === 0 && passed() < 40 * MINUTE) {
+      await h.runFor(MINUTE, STRIDE_MS);
+      if (phases().length === 0) await operate();
+    }
+    expect(passed()).toBeGreaterThanOrEqual(30 * MINUTE);
+    expect(passed()).toBeLessThan(33 * MINUTE);
+    expect(await finish()).toBe(EXIT_RESTART);
+  }, LONG_TIMEOUT_MS);
+
+  it("つないだだけで操作の無い接続は、待たせない", async () => {
+    const passed = await deploy();
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(passed()).toBeLessThan(2 * MINUTE);
+  }, LONG_TIMEOUT_MS);
+
+  it("フロントで求めた更新は、操作の途中でも待たない", async () => {
+    await operate();
+    const passed = await deploy();
+    h.server.runtimeUpdate = { release: await release(), wanted: "requested" };
+    expect(await finish()).toBe(EXIT_RESTART);
+    expect(passed()).toBeLessThan(2 * MINUTE);
+  }, LONG_TIMEOUT_MS);
 });
 
 describe("前の版へ戻す", () => {

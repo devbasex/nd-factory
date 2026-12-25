@@ -8,10 +8,10 @@ import { join } from "node:path";
 
 const EXTENSION = join(import.meta.dirname, "../../../browser-extension");
 
-type Options = { baseURL: string | undefined; viewport: { width: number; height: number } | null; locale: string | undefined; args?: string[] };
+type Options = { baseURL: string | undefined; viewport: { width: number; height: number } | null; locale: string | undefined; args?: string[]; serviceWorkers?: "allow" | "block" };
 
 /** 拡張機能を束ねて入れ、フロントのオリジンを足した後と同じにした Chromium を開く */
-export async function openExtensionChrome({ baseURL, viewport, locale, args = [] }: Options): Promise<BrowserContext> {
+export async function openExtensionChrome({ baseURL, viewport, locale, args = [], serviceWorkers = "block" }: Options): Promise<BrowserContext> {
   // ほかのテストと並んで束ねても混ざらないよう、出力をテストごとに分ける
   const extension = mkdtempSync(join(tmpdir(), "nd-extension-"));
   execFileSync("npx", ["vite", "build", "--logLevel", "error", "--outDir", extension, "--emptyOutDir"], { cwd: EXTENSION });
@@ -24,7 +24,7 @@ export async function openExtensionChrome({ baseURL, viewport, locale, args = []
     baseURL: baseURL!,
     viewport,
     locale: locale!,
-    serviceWorkers: "block",
+    serviceWorkers,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...args],
   });
   // 差し込みの登録が済むまで、開き直して待つ
