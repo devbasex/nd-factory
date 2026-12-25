@@ -8,7 +8,7 @@ import { branchName, consultation, consultationDiff, consultationHandover, hando
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { TEAM_NOT_ENABLED } from "./machines.ts";
 import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 
@@ -436,7 +436,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
   }),
   // 保存していないものが見つかると、消さずに list の unsaved で知らせる。人が確かめた unsaved を confirmed に渡すと消す。
   // 別の PC へ移したセッションの元の PC の行は、移した先が受け取り終えるまで（list の carry_settled が false の間）state_mismatch で断る
-  human("session_containers.delete", ["F30"], "session_containers.list", {}, {
+  human("session_containers.delete", ["F30"], "session_containers.list", missionClosed("/sessions", "per_item"), {
     fields: DELETE_FIELDS,
     item: itemWith(DELETE_FIELDS, TARGET),
     sameTarget: ["session_id"],
@@ -499,7 +499,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
   // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる。
   // diff_changed は、最後に届いた差分のコミットが commit と違う（読み直しを求める）。diff_behind は、GitHub のブランチが差分の元より先へ進んだ（取り込んで作り直す）。
   // diff_incomplete は、差分が大きすぎてフロントに全部を出せていない
-  humanConsult("consultations.push", ["F43"], "session_containers.list", {}, {
+  humanConsult("consultations.push", ["F43"], "session_containers.list", missionClosed("/"), {
     item: z.strictObject({ ...TARGET, commit: commitSha }),
     sameTarget: ["session_id"],
     result,
@@ -510,7 +510,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
   // read は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値（packages/core の handoverDigest）。今の値と違えば read_changed。
   // visibility_changed は、送信先の公開の範囲が private と違う（読んだときから変わった）。handover_blocked は、仕事のリポジトリの名前・URL・テーマの ID・パスか、
   // 秘密の形の文字がある。repository_is_work は、送信先が仕事のリポジトリ。応答が無くても二重に作らないよう、同じ文は nd ランタイムへ 1 回だけ渡す
-  humanHand("consultations.hand", ["F43"], "session_containers.list", IDEMPOTENT, {
+  humanHand("consultations.hand", ["F43"], "session_containers.list", { ...IDEMPOTENT, ...missionClosed("/") }, {
     item: z.strictObject({ ...TARGET, project_id: idOf("prj"), repository: githubRepo, private: z.boolean(), texts: handoverTexts, read: z.string().regex(/^[0-9a-f]{64}$/), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,

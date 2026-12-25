@@ -14,6 +14,8 @@ export type FakeScopeOptions = {
   lanes?: FakeLane[];
   // 名前だけを読む操作（I2 の例外の対象）
   nameOnlyOperations?: string[];
+  // ミッションの証明に閉じる要素（要素ごとに決める操作だけが引く）。無ければどれも閉じる
+  missionClosedItem?: (item: unknown) => boolean;
   // 読み手の失敗
   fail?: Error;
 };
@@ -98,6 +100,10 @@ export function fakeScope(table: FakeTable, options: FakeScopeOptions = {}): Sco
       const row = await table.db.get("projects", { pk: `PROJECT#${projectId}`, sk: "PROJECT" }, true);
       const to = record(row?.["transfer"])["to_team_id"];
       return typeof to === "string" ? { projectId, toTeamId: to as TeamId } : null;
+    },
+    async isMissionClosedItem(_op, item) {
+      guard("isMissionClosedItem");
+      return options.missionClosedItem?.(item) ?? true;
     },
     async isHumanOnlyItem(_op, item) {
       guard("isHumanOnlyItem");

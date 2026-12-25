@@ -620,22 +620,23 @@ const base64url = (length: number) => pick("abcdefghijklmnopqrstuvwxyzABCDEFGHIJ
 /** token の中の ID（16 進 12 字）。全部が数字になると nd-aws-account-id も当たるので、1 字目を英字にする */
 const idHex = () => `${pick("abcdef", 1)}${hex(11)}`;
 
-/** 架空の委任の token（`ndfd_`）か手元のマシンの登録の token（`ndfm_`） */
-const serviceToken = (head: "ndfd" | "ndfm") =>
-  fake(() => `${head}_usr_${idHex()}.id_${idHex()}.${base64url(43)}`, /^ndf[dm]_usr_[0-9a-f]{12}\.id_[0-9a-f]{12}\.[0-9A-Za-z_-]{43}$/);
+/** 架空の委任の token（`ndfd_`）か手元のマシンの登録の token（`ndfm_`）かミッションの証明（`ndfs_`） */
+const serviceToken = (head: "ndfd" | "ndfm" | "ndfs") =>
+  fake(() => `${head}_usr_${idHex()}.id_${idHex()}.${base64url(43)}`, /^ndf[dms]_usr_[0-9a-f]{12}\.id_[0-9a-f]{12}\.[0-9A-Za-z_-]{43}$/);
 
 describe("サービスの token（#98 の 1）", () => {
-  it("委任の token と登録の token が、今の木と途中のコミットの両方で当たる", () => {
-    const files = { "docs/d.md": `${serviceToken("ndfd")}\n`, "docs/m.md": `${serviceToken("ndfm")}\n` };
+  it("委任の token と登録の token とミッションの証明が、今の木と途中のコミットの両方で当たる", () => {
+    const files = { "docs/d.md": `${serviceToken("ndfd")}\n`, "docs/m.md": `${serviceToken("ndfm")}\n`, "docs/s.md": `${serviceToken("ndfs")}\n` };
     const tree = scan(treeOf(files), ["dir", ND_CONFIG]);
     expect(tree.status).toBe(1);
-    expect(rulesByFile(tree.findings)).toEqual({ "docs/d.md": ["nd-delegation-token"], "docs/m.md": ["nd-machine-token"] });
+    expect(rulesByFile(tree.findings)).toEqual({ "docs/d.md": ["nd-delegation-token"], "docs/m.md": ["nd-machine-token"], "docs/s.md": ["nd-mission-token"] });
     const { root, base, added } = addedAndRemoved(files);
     const history = gitScan(root, ND_CONFIG, base);
     expect(history.status).toBe(1);
     expect(hits(history)).toEqual([
       ["nd-delegation-token", "docs/d.md", added],
       ["nd-machine-token", "docs/m.md", added],
+      ["nd-mission-token", "docs/s.md", added],
     ]);
   }, TIMEOUT);
 });

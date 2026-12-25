@@ -19,6 +19,14 @@ const WITHOUT_ROUTE = inNameOrder(import.meta.glob<{ reason: string; operations:
 
 const url = (path: string) => new URL(path, "https://app.example.com");
 
+describe("ミッションの証明を断った答えの URL（操作の表の missionClosed）", () => {
+  it("どの操作の URL も、ルートマップにあるページを指す", () => {
+    const paths = OPERATIONS.flatMap((op) => (op.missionClosed === null ? [] : [op.missionClosed.path]));
+    expect(paths.length).toBeGreaterThan(0);
+    for (const path of paths) expect(isMapPath(url(path.replace(/\{[a-z_]+\}/g, "x")).pathname), path).toBe(true);
+  });
+});
+
 describe("matchReturn", () => {
   it("4 つの戻り先を見分ける", () => {
     expect(matchReturn(url("/?code=a&state=b"))).toBe("return:signin");

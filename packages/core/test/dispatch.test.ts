@@ -105,6 +105,9 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
         if (opts.readerFail !== undefined) throw opts.readerFail;
         return record;
       },
+      async mission() {
+        return null;
+      },
       async machine() {
         return null;
       },

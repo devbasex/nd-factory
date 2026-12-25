@@ -17,6 +17,9 @@ export type Endpoint = "user" | "machine";
 export type Access = "read" | "write";
 export type HumanOnly = "always" | "per_item" | "never";
 export type DelegationKind = "read" | "run" | "manage";
+// ミッションの証明に閉じる操作の印（docs/nd-factory/mission-freedom.md の「ミッションの証明」）。always は要求全体、per_item は要素ごとに断る。
+// path は、断った答えに載せる、本人が押すページの path。{項目} は要素の ID で埋める
+export type MissionClosed = { readonly when: "always" | "per_item"; readonly path: `/${string}` };
 export type FeatureId = `F${number}`;
 export type IssueNumber = `#${number}`;
 
@@ -68,6 +71,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   features?: readonly FeatureId[];
   access: Access;
   humanOnly?: HumanOnly;
+  missionClosed?: MissionClosed | null;
   mcpRead?: string | null;
   delegationKind?: DelegationKind | null;
   ownerOnly?: boolean;
@@ -104,6 +108,8 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly features: readonly FeatureId[];
   readonly access: Access;
   readonly humanOnly: HumanOnly;
+  // ミッションの証明に閉じる操作の印。無ければ null で、ミッションのセッションの AI も本人と同じに呼べる
+  readonly missionClosed: MissionClosed | null;
   readonly mcpRead: string | null;
   readonly delegationKind: DelegationKind | null;
   readonly ownerOnly: boolean;
@@ -661,7 +667,7 @@ export function resolveSameTarget(name: string, access: Access, item: Shape, giv
 }
 
 // 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
-type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
+type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
 type MarkOp = Pick<OperationDef, MarkFields>;
 const needsDelegation = (op: MarkOp): boolean => op.endpoint === "user" && op.humanOnly !== "always";
 
@@ -672,6 +678,7 @@ const MARK_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: 
   [(op) => op.access === "read" && op.idempotencyKey, "読む操作は冪等の鍵を持たない"],
   [(op) => op.access === "read" && op.allOrNothing !== null, "読む操作は全部か無かを持たない"],
   [(op) => op.access === "read" && op.syncOutbound, "読む操作は外へ働きかける印を持たない"],
+  [(op) => op.missionClosed !== null && op.humanOnly !== "always", "ミッションの証明に閉じる印は、人だけの操作が持つ"],
 ];
 const DELEGATION_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: string])[] = [
   [(op) => op.humanOnly === "always" && op.mcpRead === null, "人だけの操作は読み出しの道具を持つ"],
@@ -704,9 +711,28 @@ function checkSecretFields({ name, idempotencyKey, secretInput, item, secretFiel
   if (!isPending(item) && secretFields.some((field) => schemasAt(item, [field]).length === 0)) fail(name, "指紋に入れない項目がアイテムに無い");
 }
 
+const PATH_FIELD = /\{([a-z_]+)\}/g;
+
+// 本人が押すページの path の {項目} は、どの枝のアイテムにも必ずある文字列の項目を指す
+function checkMissionClosed({ name, missionClosed, item }: Pick<OperationDef, "name" | "missionClosed" | "item">): void {
+  if (missionClosed === null || isPending(item)) return;
+  for (const [, field = ""] of missionClosed.path.matchAll(PATH_FIELD)) if (!isStringIdAt(item, [field])) fail(name, `本人が押すページの path の項目がアイテムに無い: ${field}`);
+}
+
+// ミッションの証明に閉じる操作で、本人が押すページの path。要素から項目を取れなければ（形の誤りの要素だけの要求）トップページにする
+export function missionClosedPath({ path }: MissionClosed, item: unknown): string {
+  let missing = false;
+  const filled = path.replace(PATH_FIELD, (_, field: string) => {
+    const value = stringAt(item, field);
+    if (value === null) missing = true;
+    return encodeURIComponent(value ?? "");
+  });
+  return missing ? "/" : filled;
+}
+
 // 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
 // 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
-type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
+type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "missionClosed" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
 type TailFields = Exclude<keyof OperationDef, HeadFields | "sameTarget">;
 
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
@@ -722,6 +748,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     features: def.features ?? [],
     access: def.access,
     humanOnly: def.humanOnly ?? "never",
+    missionClosed: def.missionClosed ?? null,
     mcpRead: def.mcpRead ?? null,
     delegationKind: def.delegationKind ?? null,
     ownerOnly: def.ownerOnly ?? false,
@@ -756,6 +783,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
   checkOnceOnly(filled);
   checkResultOnlyField(filled);
   checkSecretFields(filled);
+  checkMissionClosed(filled);
   checkFields(filled);
   checkAfter(filled);
   checkTargetId(filled);
@@ -812,6 +840,8 @@ export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]
       status: z.literal(r.status),
       reason: z.literal(r.code),
       fields: z.array(z.string()).optional(),
+      // 本人が押すページの URL。ミッションの証明を断ったときだけ付く
+      ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
     }),
   );
   const [first, ...rest] = branches;
@@ -837,7 +867,7 @@ export function itemReasonsOf<Op extends OperationDef>(op: Op): ReasonsOf<Op> {
       case "all_or_nothing":
         return op.allOrNothing !== null;
       case "human_only_per_item":
-        return op.humanOnly === "per_item";
+        return op.humanOnly === "per_item" || op.missionClosed?.when === "per_item";
     }
   };
   const [first, ...rest] = [...ITEM_REASONS.filter(applies), ...op.reasons];

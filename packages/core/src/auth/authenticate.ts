@@ -1,7 +1,7 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
-import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
+import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, MISSION_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { Clock } from "../clock.ts";
 import { checkIfVersion, putIfAbsent, replaceIfVersion, rowToCreate, writeAtomically, type StoredVersion, type TransactItem } from "../conditional-write.ts";
 import type { Db, Row, StoredRow } from "../db.ts";
@@ -11,6 +11,7 @@ import {
   isJwtShape,
   parseDelegationToken,
   parseMachineToken,
+  parseMissionToken,
   secretMatches,
   unauthorized,
   webhookSignatureMatches,
@@ -91,6 +92,8 @@ export type Principal =
       readonly scope: DelegationScope;
       readonly clientName: string;
     }
+  // ミッションのセッションの AI。sessionId はそのセッション（ses_…）で、人の sessionId（サインインのセッション）とは別のもの
+  | { readonly kind: "mission"; readonly userId: Id<"usr">; readonly sessionId: Id<"ses"> }
   | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
@@ -136,11 +139,14 @@ export type DelegationRecord = {
   readonly stored: StoredVersion;
 };
 
-// 秘密の部分の要約・期限・取り消しを持つ資格の行（委任とマシン）
+// 秘密の部分の要約・期限・取り消しを持つ資格の行（委任・マシン・ミッションの証明）
 type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: string; readonly revokedAt: string | null };
 
 // 手元のマシンの行の読んだ値（#7）
 export type MachineRecord = CredentialRecord;
+
+// ミッションの証明の行の読んだ値
+export type MissionRecord = CredentialRecord;
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
 // Cognito の主体の対応の行の読んだ値（docs/nd-factory/detail/signin.md の「ログインの行」）。行は状態を持たず、行があることが結んでいることである。
@@ -174,6 +180,7 @@ export type AuthReaders = {
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
   machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
+  mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<MissionRecord | null>;
 };
 
 export type AuthDeps = {
@@ -308,6 +315,9 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
       throw new Error(`まだ結んでいない人の冪等の鍵は sessions.create だけ: ${operation}`);
     case "delegation":
       return principal.userId;
+    case "mission":
+      // 本人の要求の保存した結果を、同じ鍵を送った AI へ返さない
+      return `MISSION#${principal.userId}#${principal.sessionId}`;
     case "machine":
       return `MACHINE#${principal.userId}#${principal.machineId}`;
     case "db_prep":
@@ -401,6 +411,16 @@ async function machine(token: string, deps: AuthDeps): Promise<Outcome> {
   return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "machine", userId, machineId });
 }
 
+async function mission(token: string, deps: AuthDeps): Promise<Outcome> {
+  const parsed = parseMissionToken(token);
+  const userId = parsed === null ? null : parseId("usr", parsed.first);
+  const sessionId = parsed === null ? null : parseId("ses", parsed.second);
+  if (parsed === null || userId === null || sessionId === null) return unauthorized("shape");
+  const row = await deps.readers.mission(userId, sessionId);
+  if (row === null) return unauthorized("signature");
+  return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "mission", userId, sessionId });
+}
+
 function github(req: InboundRequest, deps: AuthDeps): Outcome {
   if (deps.webhookSecret === null || req.rawBody === undefined) return unauthorized("endpoint");
   return webhookSignatureMatches(req.rawBody, deps.webhookSecret, req.signature ?? null) ? ok({ kind: "github" }) : unauthorized("signature");
@@ -414,9 +434,11 @@ async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
   switch (req.endpoint) {
     case "user":
       if (token.startsWith(DELEGATION_TOKEN_PREFIX)) return delegation(token, deps);
+      if (token.startsWith(MISSION_TOKEN_PREFIX)) return mission(token, deps);
       return isJwtShape(token) ? human(token, req.operation, deps) : unauthorized("shape");
     case "mcp":
-      // MCP は委任の token だけ。人の JWT は断る
+      // MCP は委任の token とミッションの証明だけ。人の JWT は断る
+      if (token.startsWith(MISSION_TOKEN_PREFIX)) return mission(token, deps);
       return token.startsWith(DELEGATION_TOKEN_PREFIX) ? delegation(token, deps) : unauthorized("endpoint");
     case "machine":
       return token.startsWith(MACHINE_TOKEN_PREFIX) ? machine(token, deps) : unauthorized("endpoint");
