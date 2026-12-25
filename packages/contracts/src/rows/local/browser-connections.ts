@@ -16,9 +16,10 @@ export const browserPurpose = z.string().trim().min(1).max(BROWSER_PURPOSE_MAX);
 const browserConnectionState = z.enum(["requested", "open", "closed"]);
 
 /**
- * 切れた理由。拡張機能が知らせる理由のほかは、API が切った理由。idle は 15 分の操作なし、max_duration は 8 時間、lost は中継の接続が切れた、
+ * 切れた理由。拡張機能とフロントが知らせる理由のほかは、API が切った理由。lost は中継の接続が切れた、
  * unreachable は nd ランタイムが受け取らなかった、replaced は同じ接続をつなぎ直した、session は停止か削除、team は使用するチームから外れたか席を失った、
- * sign_out はサインアウトかログインの連携の解除、machine はマシンの登録の解除、browser は Chrome の登録の削除
+ * sign_out はサインアウトかログインの連携の解除、machine はマシンの登録の解除、browser は Chrome の登録の削除。
+ * idle（15 分の操作なし）と max_duration（8 時間）は前の版だけが書いた。残った行が期限で消えるまで読めるようにする
  */
 export const browserEndReason = z.enum([...browserDisconnectReason.options, "idle", "max_duration", "lost", "unreachable", "replaced", "session", "team", "sign_out", "machine", "browser"]);
 export type BrowserEndReason = z.infer<typeof browserEndReason>;
@@ -37,7 +38,7 @@ export const browserConnectionRow = overwriteRow(1, {
   state: browserConnectionState,
   // 拡張機能が署名する 1 回だけの値。つなぐたびに替える
   challenge: browserChallenge,
-  // 最後につないだもの。まだつないでいなければ null。切れた後も残し、つなぎ直しで 8 時間を数え続ける
+  // 最後につないだもの。まだつないでいなければ null。切れた後も残し、途切れただけのつなぎ直しで opened_at を引き継ぐ
   link: z
     .strictObject({
       // チケットの表で両端を結ぶ ID。つなぐたびに替える
@@ -47,7 +48,7 @@ export const browserConnectionRow = overwriteRow(1, {
       cognito_sub: z.string().min(1).optional(),
       login_session_id: z.string().min(1).optional(),
       runtime_ticket: z.enum(["pending", "issued"]),
-      // 8 時間を数え始めた時刻
+      // 初めにつないだ時刻。途切れただけのつなぎ直しでは変えない
       opened_at: utcDateTime,
       // 今のチケットを出した時刻
       linked_at: utcDateTime,

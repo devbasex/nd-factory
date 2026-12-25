@@ -79,13 +79,9 @@ function remember(connectionId: string, value: { readonly editorId: Parameters<E
   linked.set(connectionId, value);
 }
 
-/**
- * エディターを閉じ、結んでいた接続をすべて切る。期限を過ぎたエディターは、表の行を残す（TTL が消す）。
- * 手元の Chrome への接続は、行の期限から、切れた理由が操作なしか中継の切断かを見分ける（local/browser-connections.ts の endedReason）
- */
+/** エディターを閉じ、結んでいた接続をすべて切る */
 async function closeAll(deps: RelayDeps, editorId: Parameters<EditorStore["editor"]>[0], also: string | null): Promise<void> {
-  const editor = await deps.store.editor(editorId);
-  const closed = editor !== null && !linkAlive(editor, deps.clock.epochMs()) ? editor : await deps.store.close(editorId);
+  const closed = await deps.store.close(editorId);
   const ids = new Set([...Object.values(closed?.connections ?? {}), ...(also === null ? [] : [also])]);
   for (const id of ids) {
     linked.delete(id);

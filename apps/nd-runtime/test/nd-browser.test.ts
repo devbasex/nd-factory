@@ -451,6 +451,18 @@ describe("コンテナの中の nd-browser", () => {
     expect(waiting.err).toContain("頼み直さずに待って");
   });
 
+  it("使い終わって切った後の status は、利用者が切ったとは伝えない", async () => {
+    const { err } = await command(["status"], { result: "status", ended: { reason: "finished", ended_at: "2026-12-25T01:02:03.000Z" }, waiting: false });
+    expect(err).toContain("nd-browser close で使い終わりました");
+    expect(err).not.toContain("利用者が");
+  });
+
+  it("オリジンが上限の 100 個を超えても断らず、後に書いたものを頼む", async () => {
+    const origins = Array.from({ length: 101 }, (_, n) => `https://a${String(n)}.example.com`);
+    const { seen } = await command(["connect", ...origins.flatMap((origin) => ["--origin", origin]), "--purpose", "x"], { result: "unavailable" });
+    expect(seen).toMatchObject([{ origins: origins.slice(1) }]);
+  });
+
   it.each<[string, BrowserConnectionOutcome | undefined]>([
     ["答えない前の版の nd ランタイム", undefined],
     ["操作を持たない前の版の API", { result: "unavailable" }],

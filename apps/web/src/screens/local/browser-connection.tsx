@@ -25,7 +25,7 @@ import { addOrigins, type BrowserConnection, type BrowserEnd, type BrowserLink, 
 /** AI の頼みと、切れたことを読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 /** 本人か AI が終わりにした切れ方。途中で切れたのではないので、何も出さない */
-const FINISHED_REASONS: ReadonlySet<BrowserConnection["end_reason"]> = new Set(["refused", "page", "icon", "banner"]);
+const FINISHED_REASONS: ReadonlySet<BrowserConnection["end_reason"]> = new Set(["refused", "page", "finished", "icon", "banner"]);
 
 const joined = (origins: readonly string[]): string => origins.join(" ・ ");
 
@@ -274,7 +274,7 @@ function Card({ title, row, origins, actions, children }: CardParts) {
         <p>{t("local.browser.purpose", { purpose: row.purpose })}</p>
         <details>
           <summary>{t("local.browser.details")}</summary>
-          <p>{t("local.browser.sites", { origins: joined(origins) })}</p>
+          {origins.length === 0 ? null : <p>{t("local.browser.sites", { origins: joined(origins) })}</p>}
           <p className="nd-note">{t("local.browser.power")}</p>
         </details>
       </div>
@@ -294,7 +294,7 @@ export function BrowserBar({ elsewhere, ...place }: BarProps) {
   return (
     <div className="nd-browser-bar" role="status" data-part="browser-bar">
       <p>
-        <strong>{t("local.browser.on")}</strong> <span className="nd-note">{t("local.browser.scope", { origins: joined(origins), tabs })}</span>
+        <strong>{t("local.browser.on")}</strong> <span className="nd-note">{origins.length === 0 ? t("local.browser.tabs", { tabs }) : t("local.browser.scope", { origins: joined(origins), tabs })}</span>
       </p>
       <Button variant="primary" onClick={() => disconnectBrowser("page")}>
         {t("local.browser.disconnect")}

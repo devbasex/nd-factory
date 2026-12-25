@@ -19919,6 +19919,7 @@
                             "refused",
                             "busy",
                             "page",
+                            "finished",
                             "icon",
                             "banner",
                             "failed",
