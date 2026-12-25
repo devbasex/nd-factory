@@ -116,6 +116,12 @@ describe("設計の承認のモック（#1698）", () => {
     expect(documents).toHaveLength(3);
   });
 
+  it("要求の承認のモックは、資料の並びで後ろにあっても、読む資料の先頭に出す（#2559）", () => {
+    const mock = { kind: "mock" as const, ref: `${PROJECT}/${DOC}`, title: "絞り込みのモック", command: null, note: null, url: null, excerpt: "", clipped: false, redacted: false };
+    const approval = { ...relayOf({ evidence: [...of("ask", true).relay!.evidence, mock] }), gate: "requirement" as const };
+    expect(outlineOf(approval, t).documents.map((d) => d.title)).toEqual(["絞り込みのモック", "Issue #34", "環境の一覧"]);
+  });
+
   it("モックの無い設計は、無いことと理由を先頭に出す", () => {
     expect(outlineOf(relayOf({ no_mock: "見た目を変えない設計" }), t).documents[0]).toEqual({ title: "モックはありません", note: "見た目を変えない設計", href: null, to: null });
   });

@@ -188,13 +188,17 @@ function pullMocks(approval: Approval, t: Translator): OutlineDocument[] {
     });
 }
 
-/** 取り次ぎの資料の読む資料。モックは共有文書を開き、ほかは GitHub で開く。モックが無い設計は、無いことと理由を先頭に出す（#1698） */
+/** 取り次ぎの資料の読む資料。モックは共有文書を開いて先頭に出し、ほかは GitHub で開く。モックが無い設計は、無いことと理由を先頭に出す（#1698） */
 function relayDocuments(
   relay: NonNullable<Approval["relay"]>,
   t: Translator,
   { repo, redmine }: RefRepo,
 ): OutlineDocument[] {
-  const documents = relay.evidence.map((e) => {
+  const mocksFirst = [
+    ...relay.evidence.filter((e) => e.kind === "mock"),
+    ...relay.evidence.filter((e) => e.kind !== "mock"),
+  ];
+  const documents = mocksFirst.map((e) => {
     const mock = e.kind === "mock" ? mockTargetOf(e.ref) : null;
     return {
       title: e.title ?? e.ref,

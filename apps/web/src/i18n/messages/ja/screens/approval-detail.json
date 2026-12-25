@@ -122,6 +122,18 @@
         "changed": "変わる",
         "unchanged": "変わらない",
         "unchecked": "確認していない"
+      },
+      "requirement": {
+        "purpose": "目的",
+        "unchanged": "変更しないこと",
+        "decisions": "決めることの一覧",
+        "recommendation": "推す案",
+        "reason": "理由",
+        "changes": "前に承認した受け入れ条件との違い",
+        "noChanges": "違いはありません",
+        "added": "追加した条件",
+        "removed": "削除した条件",
+        "changed": "変更した条件"
       }
     }
   }
