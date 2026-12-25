@@ -1,5 +1,5 @@
 import type { SerializedDockview } from "dockview-react";
-import { isSideKind, type LayoutForm, type PaneId, RETIRED_PANEL_ID, sessionOfPanel } from "../../ui/panels.ts";
+import { isSideKind, type LayoutForm, type PaneId, RETIRED_PANEL_IDS, sessionOfPanel } from "../../ui/panels.ts";
 
 // 1 つ前の形の版の配置を、近いペインへ移す（docs/nd-factory/panel-layout.md の「前の配置の移し方」）。次に形の版を上げるときに、このファイルごと消す
 
@@ -31,7 +31,7 @@ function toPanes(kept: unknown, form: LayoutForm): { layout: SerializedDockview;
     const all = leavesOf(grid.root as unknown as Node, (grid.orientation as string) === "HORIZONTAL", 0, grid.width);
     const side = all.find(({ views }) => views.includes("side"));
     // ほかの組へ動かしていたサイドバーの中身と、やめたパネルは外す。中身はサイドバーに出る
-    const rest = all.map((leaf) => ({ ...leaf, views: leaf.views.filter((id) => id !== "side" && id !== RETIRED_PANEL_ID && !isSideKind(id)) })).filter(({ views }) => views.length > 0);
+    const rest = all.map((leaf) => ({ ...leaf, views: leaf.views.filter((id) => id !== "side" && !RETIRED_PANEL_IDS.includes(id) && !isSideKind(id)) })).filter(({ views }) => views.length > 0);
     if (rest.length === 0) return undefined;
     const talks = rest.filter(holdsChat);
     const main = talks.find(({ id }) => id === activeGroup) ?? talks[0] ?? rest.reduce((left, leaf) => (leaf.x < left.x ? leaf : left));

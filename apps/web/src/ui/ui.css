@@ -1212,6 +1212,7 @@ textarea {
 .nd-activity-bar,
 .nd-side-files,
 .nd-side-approvals,
+.nd-side-documents,
 .nd-side-divider {
   display: none;
 }
@@ -1957,7 +1958,7 @@ div.nd-settings-head::after {
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-frame[data-side="closed"] #side,
-  .nd-side:not([data-kind="session"]) > :not(.nd-side-files, .nd-side-approvals, .nd-side-divider) {
+  .nd-side:not([data-kind="session"]) > :not(.nd-side-files, .nd-side-approvals, .nd-side-documents, .nd-side-divider) {
     display: none;
   }
   /* 作業場所のツリーと検索。長い名前は、サイドバーの幅で切る */
@@ -1968,8 +1969,9 @@ div.nd-settings-head::after {
     overflow: auto;
     padding: var(--space-1);
   }
-  /* 承認待ちの一覧。行は、サイドバーの幅で折り返す */
-  .nd-side-approvals {
+  /* 承認待ちと文書の一覧。行は、サイドバーの幅で折り返す */
+  .nd-side-approvals,
+  .nd-side-documents {
     display: block;
     flex: 1;
     min-block-size: 0;
@@ -4212,9 +4214,10 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-docs-contents li > a:hover {
   background: var(--color-hover);
 }
-.nd-docs-list li > a[aria-current] {
-  background: var(--color-selected);
-  font-weight: 600;
+/* 開いている文書の行。承認待ちの一覧の、選んだ行と同じ印にする */
+.nd-docs-list li > a[aria-current="true"] {
+  background: var(--color-hover);
+  box-shadow: inset 3px 0 0 var(--color-focus);
 }
 .nd-docs-list li[data-depth="1"],
 .nd-docs-contents li[data-depth="2"] {

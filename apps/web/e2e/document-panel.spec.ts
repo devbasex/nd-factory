@@ -36,6 +36,7 @@ function worldOf(baseURL: string | undefined): LocalWorld {
   const set = { project_id: PROJECT, branch: "main", commit: COMMIT, committed_at: AT, pull_request: null, outline_errors: [], truncated: false, untitled: 0 };
   const body = { project_id: PROJECT, commit: COMMIT };
   world.replies = {
+    "projects.list": listOf([{ project_id: PROJECT, team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a031", name: "acme-web", shared_document_repository: null }]),
     "repositories.list": listOf([{ repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a021", project_id: PROJECT, github_repo: "acme/web", primary: true, added_at: AT, doc_branch: null, doc_paths: ["docs"] }]),
     "documents.list": (item: Row) =>
       item["repository"] === "shared_documents"
@@ -72,7 +73,7 @@ for (const width of [1024, 1280]) {
     await expect(page.frameLocator("iframe.nd-docs-html").getByRole("heading", { name: "2 案の比較" })).toBeVisible();
     await expect(tabOf(page, "2 案の比較")).toBeVisible();
     const pane = page.locator('.nd-panels .dv-groupview:has([data-layout-tab="document"])');
-    await expect(pane.locator("[data-layout-tab]")).toHaveText([/./, "文書", "2 案の比較"]);
+    await expect(pane.locator("[data-layout-tab]")).toHaveText([/./, "2 案の比較"]);
     await expect(pane.locator('[data-layout-tab="chat"]')).toHaveCount(1);
     const [frame, progress] = await Promise.all([boxOf(page, "iframe.nd-docs-html"), boxOf(page, ".nd-panel")]);
     expect(frame.width).toBeGreaterThanOrEqual(400);
@@ -96,15 +97,16 @@ for (const width of [1024, 1280]) {
   });
 }
 
-test("R22 の URL を直に開くと、文書のパネルにその文書のタブと一覧のタブを開き、読み直しても残る", async ({ page, baseURL }) => {
+test("R22 の URL を直に開くと、その文書のタブだけを開き、読み直しても残る", async ({ page, baseURL }) => {
   await serveLocal(page, worldOf(baseURL));
   await signIn(page, DESIGN);
   await expect(shownBody(page)).toContainText("設計の題");
   await expect(tabs(page)).toHaveText(["設計"]);
   await expect(page.locator('.nd-panels [data-layout-tab="page"]')).toHaveCount(0);
-  await expect(page.locator('.nd-panels .dv-groupview:has([data-layout-tab="document"]) [data-layout-tab]')).toHaveText(["文書", "設計"]);
+  await expect(page.locator('.nd-panels .dv-groupview:has([data-layout-tab="document"]) [data-layout-tab]')).toHaveText(["設計"]);
   // 左の列はセッションの一覧のまま
   await expect(page.locator(".nd-sessions")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "文書の一覧" })).toHaveCount(0);
   await page.reload();
   await expect(shownBody(page)).toContainText("設計の題");
   await expect(tabs(page)).toHaveText(["設計"]);
@@ -112,22 +114,6 @@ test("R22 の URL を直に開くと、文書のパネルにその文書のタ�
   expect(await page.evaluate(() => localStorage.getItem("nd-panel-layout"))).not.toContain("設計");
   const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
-});
-
-test("文書を省いた R22 の URL は最初の文書を開き、一覧のタブに共有文書とリポジトリの文書を節に分けて並べる", async ({ page, baseURL }) => {
-  await serveLocal(page, worldOf(baseURL));
-  await signIn(page, docs(""));
-  await expect(shownBody(page)).toContainText("設計の題");
-  await expect(page).toHaveURL(new RegExp(`${DESIGN.replace("?", "\\?")}$`));
-  await showDocumentList(page);
-  const list = page.getByRole("navigation", { name: "文書の一覧" });
-  await expect(list.locator('[data-section="shared"]').getByRole("link", { name: "2 案の比較" })).toBeVisible();
-  await expect(list.locator('[data-section="repository"]').getByRole("link")).toHaveText(["設計", "計画"]);
-  // 一覧を見ている間も、URL は前の文書のまま。同じ文書を選ぶとそのタブへ戻る
-  await expect(page).toHaveURL(new RegExp(`${DESIGN.replace("?", "\\?")}$`));
-  await list.getByRole("link", { name: "設計" }).click();
-  await expect(shownBody(page)).toContainText("設計の題");
-  await expect(tabs(page)).toHaveCount(1);
 });
 
 test("一覧から選んだ 2 つの文書をタブで並べ、片方をサブペインへ動かして同時に読める。読んでいた位置は、タブを移っても残る", async ({ page, baseURL }) => {
@@ -138,7 +124,10 @@ test("一覧から選んだ 2 つの文書をタブで並べ、片方をサブ�
   await page.locator(".nd-panels .nd-body:has(.nd-docs-body)").evaluate((body) => body.scrollTo(0, 500));
   await expect.poll(scrolled).toBe(500);
   await showDocumentList(page);
-  await page.getByRole("navigation", { name: "文書の一覧" }).getByRole("link", { name: "計画" }).click();
+  const list = page.getByRole("navigation", { name: "文書の一覧" });
+  // 会話を見ていないので、プロジェクトを選ぶ
+  await list.getByLabel("プロジェクト", { exact: true }).selectOption({ label: "acme-web" });
+  await list.getByRole("link", { name: "計画" }).click();
   await expect(shownBody(page)).toContainText("計画の題");
   await expect(tabs(page)).toHaveText(["設計", "計画"]);
   await tabOf(page, "設計").click();
@@ -146,14 +135,14 @@ test("一覧から選んだ 2 つの文書をタブで並べ、片方をサブ�
   await expect(shownBody(page)).toContainText("設計の題");
   await expect.poll(scrolled).toBe(500);
   // 「⋯」の「サブペインへ移す」で、2 つを並べる
-  const group = page.locator('.nd-panels .dv-groupview:has([data-layout-tab="documents"])');
+  const group = page.locator('.nd-panels .dv-groupview:has([data-layout-tab="document"])');
   await group.locator(".nd-layout-menu > .nd-menu-button").click();
   await group.locator('[data-control="move-to-sub"]').click();
-  // 動かした後も、一覧のあるペインでは残った文書を選べる
-  await tabOf(page, "計画").click();
   await expect(shownBody(page)).toHaveCount(2);
   await expect(shownBody(page).filter({ hasText: "設計の題" })).toBeVisible();
   await expect(shownBody(page).filter({ hasText: "計画の題" })).toBeVisible();
+  // フォーカスは動かした文書に残る。もう一方を押すと、URL がその文書になる
+  await tabOf(page, "計画").click();
   await expect(page).toHaveURL(/path=docs%2Fplan\.md$/);
   // 本文のリンクで開いている文書を指すと、そのタブへ移る。「戻る」で前の文書に戻る
   await shownBody(page).getByRole("link", { name: "設計へ" }).click();
@@ -161,18 +150,18 @@ test("一覧から選んだ 2 つの文書をタブで並べ、片方をサブ�
   await expect(tabs(page)).toHaveCount(2);
   await page.goBack();
   await expect(page).toHaveURL(/path=docs%2Fplan\.md$/);
-  // 閉じると残った文書へ移り、最後の文書を閉じると最初のページへ移る。文書の一覧のタブは残る
+  // 閉じると残った文書へ移り、最後の文書を閉じると最初のページへ移る。サイドバーの文書の一覧は残る
   for (const title of ["計画", "設計"]) await tabOf(page, title).locator(".dv-default-tab-action").click();
   await expect(tabs(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
-  await showDocumentList(page);
   await expect(page.getByRole("navigation", { name: "文書の一覧" })).toBeVisible();
   expect(await noOverflow(page)).toBe(true);
 });
 
 test("HTML の文書は、パネルの中でも別のオリジンの枠で描き、押した間だけ動く。ほかのタブへ移ると止まる", async ({ page, baseURL }) => {
   await serveLocal(page, worldOf(baseURL));
-  await signIn(page, docs(`doc=${REPORT}`));
+  await signIn(page, urlOf());
+  await flow(page).getByRole("link", { name: REPORT }).click();
   const frame = page.locator(".nd-panels iframe.nd-docs-html");
   const still = page.frameLocator("iframe.nd-docs-html");
   await expect(still.locator("#out")).toHaveText("止まっています");
@@ -183,7 +172,10 @@ test("HTML の文書は、パネルの中でも別のオリジンの枠で描き
   // 枠の中から、ページの DOM に届かない
   await expect(live.locator("body")).toHaveAttribute("data-reached", "none");
   expect(await frame.getAttribute("sandbox")).toBe("allow-scripts");
+  // サイドバーの一覧を出すだけでは止まらない
   await showDocumentList(page);
+  await expect(live.locator("#out")).toHaveText("動いた");
+  await layoutTab(page, "chat").click();
   await tabOf(page, "2 案の比較").click();
   await expect(still.locator("#out")).toHaveText("止まっています");
   await expect(page.getByRole("button", { name: "動かす" })).toBeVisible();
@@ -237,7 +229,6 @@ test("文書を見ている間に設定を開いても、文書のタブが残�
   await openSettings();
   await tabOf(page, "設計").click({ button: "middle" });
   await expect(tabs(page)).toHaveCount(0);
-  await page.locator('.nd-panels [data-layout-tab="documents"]').click({ button: "middle" });
   await expect(page.locator('.nd-panels [data-layout-tab="page"]')).toHaveCount(1);
   await expect(page).toHaveURL(/\/me$/);
   await settingsTab.locator(".dv-default-tab-action").click();

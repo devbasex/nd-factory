@@ -24,6 +24,7 @@ import { CloudFederationSection } from "./cloud-federation.tsx";
 import { SessionImageSection } from "./project-session-image.tsx";
 import { SecretList } from "./secrets.tsx";
 import { PaneHeading } from "./settings/settings-pane.tsx";
+import { DocumentListLink } from "./documents/document-list-link.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { isPlaceRefusal, PlaceList, PlaceRefusal, projectNames, useDocumentPlaces } from "./shared/document-places.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
@@ -122,7 +123,7 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
           <li key={r.repo_id} className="nd-queue-row" data-repository={r.github_repo}>
             <span>{r.github_repo}</span>
             <span className="nd-note">{t(r.primary ? "screens.projectSettings.items.primary" : "screens.projectSettings.items.sub")}</span>
-            <Link to={documentsPath(project.project_id, { repo: r.github_repo })}>{t("screens.projectSettings.actions.readDocuments")}</Link>
+            <DocumentListLink to={documentsPath(project.project_id, { repo: r.github_repo })}>{t("screens.projectSettings.actions.readDocuments")}</DocumentListLink>
             {owner ? (
               <Button aria-expanded={editing === r.repo_id} onClick={() => setEditing(editing === r.repo_id ? null : r.repo_id)}>
                 {t("screens.projectSettings.actions.documentPlaces")}
