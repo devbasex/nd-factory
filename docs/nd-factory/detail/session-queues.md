@@ -19,7 +19,7 @@ covers:
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
 | 失敗の自動の頼み | `modules/local/queue-asks.ts`・`modules/local/containers.ts` | キューの失敗の段を決め、今頼む段の文を会話への文の行にする。その行を組む処理は、セッションの [最初の文](api.md#最初の文) を送るときにも使う。段を尽くした失敗の印と、次に期限を見る時刻（`failure_due`）をコンテナの行に書く（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)） |
 | 開いた実行 | `modules/local/queue-views.ts` | フロントが詳細を開いている実行を残し、ハートビートの応答で nd ランタイムへ渡す（[開いた実行の工程ごとの経過](#開いた実行の工程ごとの経過)） |
-| 実行の会話 | `modules/local/run-talks.ts`・nd ランタイムの `src/run-talks.ts`・フロントの `screens/local/run-talks.tsx` | 開いた実行の会話を残し、その会話ログを nd ランタイムから受けて別の行に置き、進捗のパネルで読むだけの形で出す（[実行の会話の履歴](#実行の会話の履歴)） |
+| 実行の会話 | `modules/local/run-talks.ts`・nd ランタイムの `src/run-talks.ts`・フロントの `screens/local/run-talks.tsx` | 開いた実行の会話を残し、その会話ログを nd ランタイムから受けて別の行に置き、[実行の詳細のタブ](run-detail.md)で読むだけの形で出す（[実行の会話の履歴](#実行の会話の履歴)） |
 
 ## ndf run の進み具合
 
@@ -146,7 +146,7 @@ sequenceDiagram
 
 この節は、nd-factory が回す開発（利用者のプロジェクトで NDF の工程を回すこと）を見せる側の話である。
 
-[進捗](local-conversation.md#進捗と実行の詳細) の [実行の詳細](local-conversation.md#進捗と実行の詳細) から、その Issue の実行で `ndf run` の AI が話した会話を、読むだけの形で開けるようにする。計画の判断（`ndf supervisor`）の会話も、進捗のパネルの中から開ける。ここでは、`ndf run` と `ndf supervisor` が工程の中で呼ぶ AI の会話を [実行の会話](../glossary.md) と呼ぶ。実行の会話は、人が話す [手元の会話](../glossary.md) と別のもので、進捗のパネルのほかには出さない。
+[進捗](local-conversation.md#進捗と実行の詳細) の [実行の詳細](local-conversation.md#進捗と実行の詳細) から、その Issue の実行で `ndf run` の AI が話した会話を、読むだけの形で開けるようにする。計画の判断（`ndf supervisor`）の会話も、進捗のパネルの中から開ける。ここでは、`ndf run` と `ndf supervisor` が工程の中で呼ぶ AI の会話を [実行の会話](../glossary.md) と呼ぶ。実行の会話は、人が話す [手元の会話](../glossary.md) と別のもので、[実行の詳細のタブ](run-detail.md)（640 px 未満は会話の中のパネル）のほかには出さない。
 
 NDF の側の決まり（会話の形・会話と Issue・工程の対応・記録の場所・残す期間）は、NDF の詳細設計書 [セクレタリー](https://devbasex.github.io/ai-plugins/ndf/detail/secretary.html) にある。NDF はこの常駐の会話を「セクレタリー」と呼ぶ。nd-factory の [セクレタリー](../glossary.md)（承認・問い合わせを捌く会話）とは別のものなので、この文書では NDF の語を「常駐の会話」と書く。
 

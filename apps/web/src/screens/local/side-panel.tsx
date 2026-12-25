@@ -2,7 +2,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffe
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
-import { openDocks } from "../frame/dock-places.ts";
+import { talkDocks } from "../frame/dock-places.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { usePlace } from "../shared/place.tsx";
@@ -60,6 +60,21 @@ export function samePanel(a: string, b: string): boolean {
   if (kind === null || kind === "queue" || kind !== panelOf(b)) return false;
   const [x, y] = [new URLSearchParams(a), new URLSearchParams(b)];
   return TARGET_PARAMS.every((name) => x.get(name) === y.get(name));
+}
+
+/** パネルの URL の値の、実行の詳細を指す値。name は進捗の行の名前（Issue なら `#番号`） */
+export function runTarget(search: string): { repo: string | null; name: string | null } {
+  const params = new URLSearchParams(search);
+  const issue = params.get("issue");
+  return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
+}
+
+/** 実行の会話の URL の後ろの値から、その実行の詳細を開く値。実行の詳細の値はそのまま返し、どの実行のものでもない会話では空 */
+export function runSearchOf(search: string): string {
+  if (panelOf(search) !== "talk") return search;
+  const params = new URLSearchParams(search);
+  const [repo, issue] = [params.get("repo"), params.get("issue")];
+  return issue === null ? "" : withPanel("", { panel: "run", ...(repo === null ? {} : { repo }), issue });
 }
 
 /** 前に見ていたパネルをもう一度開く URL の後ろの値。seen は、そのときの URL の後ろの値 */
@@ -125,7 +140,7 @@ export function DockLoading() {
   const dock = useContext(DockPanelsContext);
   const { pathname } = usePlace();
   if (dock === null) return null;
-  return openDocks(dock.places).map(({ id, place }) => (place.pathname === pathname ? createPortal(<Loading />, dock.hosts.dock(id), id) : null));
+  return talkDocks(dock.places).map(({ id, place }) => (place.pathname === pathname ? createPortal(<Loading />, dock.hosts.dock(id), id) : null));
 }
 
 /** 進捗のパネルの上に出す、どのセッションの進捗かと、固定の切り替え */

@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { DockPanelsContext } from "../../screens/frame/panel-hosts.tsx";
-import type { DetailPanelId, SessionIds, SideKindId } from "../panels.ts";
+import { type DetailPanelId, type DetailTabId, isDetailPanelId, type SessionIds, type SideKindId } from "../panels.ts";
 import { FrameBody } from "./frame-body.tsx";
 
 /** サイドバーの作業場所のツリーか検索。talk は今見ている会話、openEditor は、その会話のセッションのエディターのパネルを出す */
@@ -14,6 +14,8 @@ export type FrameSessions = {
   render: (ids: SessionIds) => ReactNode;
   // 承認待ちの詳細を 1 つ描く。出す行は、中身が読む場所（PlaceContext）で決まる
   waiting: () => ReactNode;
+  // 実行の詳細を 1 つ描く。path は、開いた実行のセッションの会話のパス
+  run: (path: string) => ReactNode;
   // 枠が読んだ一覧から、承認待ちの詳細の題を引く。一覧に無いか、題の無い行では null
   detailTitleOf: (id: DetailPanelId) => string | null;
   // サイドバーに出す承認待ちの一覧を描く
@@ -33,7 +35,7 @@ export type FrameSessions = {
 };
 
 /** チャットのタブの中身を描く口。会話の部品は、自分の会話を指す横のパネルの中身を、そのパネルの描き先へ描く */
-export const chatBodies = (sessions: FrameSessions | undefined, banner: ReactNode, dockPanels: ComponentProps<typeof DockPanelsContext>["value"], titles: Readonly<Partial<Record<DetailPanelId, string | null>>>) => ({
+export const chatBodies = (sessions: FrameSessions | undefined, banner: ReactNode, dockPanels: ComponentProps<typeof DockPanelsContext>["value"], titles: Readonly<Partial<Record<DetailTabId, string | null>>>) => ({
   chat: (ids: SessionIds, owner: boolean) => (
     <DockPanelsContext value={dockPanels}>
       <FrameBody owner={owner} banner={banner}>
@@ -45,5 +47,5 @@ export const chatBodies = (sessions: FrameSessions | undefined, banner: ReactNod
   currentOf: sessions?.currentOf ?? ((ids: SessionIds) => ids),
   linksKnown: sessions?.linksKnown ?? true,
   hasDraft: sessions?.hasDraft ?? (() => false),
-  detailTitleOf: (id: DetailPanelId) => titles[id] ?? sessions?.detailTitleOf(id) ?? null,
+  detailTitleOf: (id: DetailTabId) => titles[id] ?? (isDetailPanelId(id) ? sessions?.detailTitleOf(id) : null) ?? null,
 });

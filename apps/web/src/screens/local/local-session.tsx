@@ -28,8 +28,8 @@ import { useSettingsAction } from "../shared/settings-action.ts";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { WatchMachine } from "../shared/machine-messages.tsx";
-import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
-import { conversationWith, createChainReader, type MessagePage, type Place as TalkPlace, withEarlier } from "./session-chain.ts";
+import { answerablesOf, ApprovalPanel, QueuePanel, useSessionApprovals } from "./approval-panel.tsx";
+import { conversationWith, createChainReader, pageOf, type Place as TalkPlace, withEarlier } from "./session-chain.ts";
 import { isExtending } from "./context-extension.tsx";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
@@ -55,7 +55,7 @@ import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
 import { responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
-import { openDocks } from "../frame/dock-places.ts";
+import { openDocks, shownRun, talkDocks } from "../frame/dock-places.ts";
 import { FileSearchContext } from "../frame/panel-dock.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
@@ -69,9 +69,10 @@ import { SettingPlans } from "./setting-plans.tsx";
 import type { DisplaySettings } from "../me.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
-import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody, RunDetailBody } from "./queue-panel.tsx";
-import { hasMoving, isQueueActive, queueCounts, type QueueRow, repositoryOfRun } from "./queue-view.ts";
-import { RunTalkBody } from "./run-talks.tsx";
+import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody } from "./queue-panel.tsx";
+import { hasMoving, isQueueActive, queueCounts } from "./queue-view.ts";
+import { RunContent } from "./run-detail.tsx";
+import { useSessionQueue } from "./session-queue.ts";
 import { activityOf } from "./session-activity.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
 import { useProgressPane } from "./progress-pane.ts";
@@ -95,23 +96,11 @@ const BrowserBar = lazy(async () => ({ default: (await import("./browser-connect
 
 /** 読み出しの間隔（local-conversation.md の決定 205） */
 const POLL_MS = 2000;
-/** セッションのキューを読む間隔。nd ランタイムは 1 分ごとに読んで送る */
-const QUEUE_POLL_MS = 10_000;
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 type MessageRow = ListRow<"local_messages.list">;
 type LocalClient = RouteClient<"R17">;
-
-// 応答の 1 件の読み方。404 は登録解除・本人でない・セッションが消えた、のどれでも「見つかりません」にする
-function pageOf<T>(reply: Awaited<ReturnType<LocalClient["call"]>>, index = 0): MessagePage<T> {
-  if (reply.kind !== "response") return { kind: "error" };
-  if (!reply.result.ok) return reply.status === 404 ? { kind: "notFound" } : { kind: "error" };
-  const first = reply.result.results[index] as { ok: boolean; status?: number; items?: readonly T[]; next_cursor?: string | null } | undefined;
-  if (first === undefined) return { kind: "error" };
-  if (!first.ok) return first.status === 403 || first.status === 404 ? { kind: "notFound" } : { kind: "error" };
-  return { kind: "ok", items: first.items ?? [], next: first.next_cursor ?? null };
-}
 
 const newestOf = (rows: readonly MessageRow[]): number | null => (rows.length === 0 ? null : Math.max(...rows.map((r) => r.seq)));
 
@@ -596,46 +585,6 @@ function openSubagent(
   };
 }
 
-/**
- * セッションのキューを読む。フロントから始めたセッションのコンテナでなければ読まず、null のまま。
- * opened は詳細を開いている実行で、読むたびに添え、nd ランタイムにその 1 件の工程ごとの経過を読ませる。開いたらすぐ読み直す（#1371）。
- * shown は、進捗のパネルがこのセッションを出しているか。会話のタブが見えなくても読み続ける
- */
-function useSessionQueue(client: LocalClient, machineId: string, containerId: string, opened: { repo: string; issue: number } | null, shown: boolean): QueueRow | null {
-  const [row, setRow] = useState<QueueRow | null>(null);
-  const isSession = SESSION_CONTAINER.test(containerId);
-  // ほかの会話へ移ったら、前のセッションのキューを出さない
-  useEffect(() => setRow(null), [machineId, containerId]);
-  const openedRepo = opened?.repo ?? null;
-  const openedIssue = opened?.issue ?? null;
-  const read = useCallback(async () => {
-    if (!isSession) return;
-    const run = openedRepo === null || openedIssue === null ? {} : { run: { repo: openedRepo, issue: openedIssue } };
-    const page = pageOf<QueueRow>(await client.call("session_queues.list", [{ machine_id: machineId as never, session_id: containerId as never, ...run }]));
-    if (page.kind === "error") throw new Error("read");
-    setRow(page.kind === "ok" ? (page.items.find((r) => r.session_id === containerId) ?? null) : null);
-  }, [client, machineId, containerId, isSession, openedRepo, openedIssue]);
-  useForegroundPolling(read, QUEUE_POLL_MS, shown);
-  useEffect(() => {
-    if (openedIssue !== null) read().catch(() => undefined);
-  }, [read, openedIssue]);
-  return row;
-}
-
-/** パネルの URL の値の、実行の詳細を指す値 */
-function runTarget(search: string): { repo: string | null; name: string | null } {
-  const params = new URLSearchParams(search);
-  const issue = params.get("issue");
-  return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
-}
-
-/** 実行の詳細で開いている実行。Issue の実行でなければ null */
-function openedRun(search: string): { repo: string; issue: number } | null {
-  const { repo, name } = runTarget(search);
-  const issue = /^#(\d+)$/.exec(name ?? "")?.[1];
-  return repo === null || issue === undefined ? null : { repo, issue: Number(issue) };
-}
-
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined };
 
 /** R17。見出し・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
@@ -646,7 +595,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const owner = tab?.owner ?? true;
   const location = usePlace();
   const navigate = useNavigate();
-  // パネルの配置で描く幅では、進捗とエディターのパネルのうち、この会話を指すものの中身を描く。ほかの幅では null で、URL が指すパネルを 1 つ、会話の中に描く
+  // パネルの配置で描く幅では、進捗とエディターのパネルのうち、この会話を指すものの中身を描く。実行の詳細は会話から離して枠が描く（run-detail.tsx）。ほかの幅では null で、URL が指すパネルを 1 つ、会話の中に描く
   const dock = useContext(DockPanelsContext);
   const feed = useContext(SessionFeedContext);
   // 中継が会話を切り替えても、URL は開いたときのまま、1 本の会話の続きを読む
@@ -654,12 +603,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const rows = useMemo(() => (linked === undefined ? [] : [...linked.earlier, linked.row]), [linked]);
   // 横のパネルは、切り替わる前の会話の URL で開いたままのことがあるので、つながるどの会話を指していても、この会話のものとして描く
   const ownPaths = new Set([location.pathname, sessionPath({ machine_id: machineId, container_id: containerId, session_id: sessionId }), ...rows.map(sessionPath)]);
-  const ownDocks = dock === null ? [] : openDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname));
+  const ownDocks = dock === null ? [] : talkDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname));
   const progressPlace = ownDocks.find(({ id }) => id === "progress")?.place ?? null;
   const ownEditor = ownDocks.find(({ id }) => dockKindOfPanel(id) === "editor");
   const editorPlace = ownEditor?.place ?? null;
   const requested = dock === null ? panelOf(location.search) : null;
-  // 進捗と実行の詳細の、URL の後ろの値
+  // 進捗の、URL の後ろの値。パネルの配置で描かない幅では、実行の詳細も同じ欄に描く
   const progressSearch = dock === null ? location.search : (progressPlace?.search ?? "");
   const progressKind = panelOf(progressSearch);
   // 一覧に無い会話（止まった置き場の会話）を開いている間は、前の会話とのつながりを出せるよう止まった置き場の会話も読む（#1267）
@@ -681,8 +630,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const currentId = session?.session_id ?? sessionId;
   const refused = isInputRefused(machine, containerId);
   // 承認と `ndf ask` の質問の依頼は、セッションのコンテナにしか作られない。フロントから答えられない会話では読まない
-  const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session });
-  const queueRow = useSessionQueue(client, machineId, containerId, progressKind === "run" || progressKind === "talk" ? openedRun(progressSearch) : null, progressPlace !== null);
+  const approvals = useSessionApprovals({ client, io, frame, session: refused ? null : session, hiddenToo: true });
+  const queueRow = useSessionQueue(client, machineId, containerId, progressKind === "run" || progressKind === "talk" ? progressSearch : "", progressPlace !== null) ?? null;
   const isSession = SESSION_CONTAINER.test(containerId);
 
   // 開けた会話を端末に残し、次に最初のページ（R2）を開いたときにこの会話を出す（web-routes.md の「ルートマップ」）
@@ -921,9 +870,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
   }, [panel, requested, location.search]);
-  // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料。パネルの配置では、進捗のパネルに出す実行の詳細だけ）の、URL の後ろの値。見出しのタブで、進捗から戻る
+  // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る。
+  // パネルの配置では、最後に見た実行の詳細のパネルが指す実行で、進捗の行の印に使う
   const contentPanel = useRef("");
-  const content = progressKind !== null && progressKind !== "queue" ? progressSearch : contentPanel.current;
+  const content = dock !== null ? shownRun(dock.places, containerId) : progressKind !== null && progressKind !== "queue" ? progressSearch : contentPanel.current;
   useEffect(() => {
     contentPanel.current = content;
   }, [content]);
@@ -1191,6 +1141,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const material = () => (
     <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
   );
+  const runContent = (kind: "run" | "talk", search: string) => (
+    <RunContent client={client} kind={kind} search={search} machineId={machineId} containerId={containerId} queueRow={queueRow} approvals={approvals} halted={halted || beforeResume} known={knownRepos} now={now} back />
+  );
   // パネルの種類ごとの中身。search は、そのパネルが指す中身の URL の後ろの値
   const panelBodies: Readonly<Record<PanelKind, (search: string) => ReactNode>> = {
     approval: material,
@@ -1208,18 +1161,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           <EditorPanel client={client} machine={editorMachine} container={container} working={session.state?.kind === "working"} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
       ),
-    // 実行の会話は読むだけにする。承認待ちの行も添えない（#1458）
-    talk: (search) => {
-      const talk = new URLSearchParams(search).get("talk");
-      return isSession ? <RunTalkBody key={talk ?? ""} client={client} place={{ machine_id: machineId, session_id: containerId }} queue={queueRow?.queue ?? null} talk={talk} search={search} halted={halted || beforeResume} nowMs={now} /> : null;
-    },
-    run: (search) => (
-      <RunPanel
-        waiting={approvals.waiting}
-        repository={repositoryOfRun(isSession ? (queueRow?.queue ?? null) : null, runTarget(search).repo, knownRepos)}
-        detail={isSession ? <RunDetailBody waiting={approvals.asks} queue={queueRow?.queue ?? null} halted={halted || beforeResume} {...runTarget(search)} search={search} now={now} triage={queueRow ?? {}} /> : null}
-      />
-    ),
+    talk: (search) => runContent("talk", search),
+    run: (search) => runContent("run", search),
   };
   const panelBody = (kind: PanelKind, search: string) => <KnownReposContext value={knownRepos}>{panelBodies[kind](search)}</KnownReposContext>;
 
@@ -1387,7 +1330,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 stay={state?.stay === true}
                 tabFocus={state?.tab === true}
                 width={panelWidth(kind)}
-                tabs={id === "progress" ? panelTabs("", content) : []}
+                tabs={[]}
                 onTab={openTab}
                 onClose={() => dock.close(id)}
                 wide={kind === "editor" && isWide(place.search)}

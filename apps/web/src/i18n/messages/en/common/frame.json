@@ -39,6 +39,10 @@
       "workspace": "Workspace",
       "workspaceOf": "Workspace: {{name}}",
       "search": "Search",
+      "run": {
+        "session": "Session: {{name}}",
+        "name": "{{kind}}: {{name}}"
+      },
       "progress": {
         "open": "Open the progress panel",
         "following": "Current conversation: {{name}}",

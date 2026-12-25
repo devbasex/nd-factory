@@ -454,6 +454,30 @@ describe("useScreenRead（写しの値から組む行ありの状態）", () => 
     expect(shownOf((await draw({ first, after: { kind: "session" } })).host)).toBe("rows:前 stale");
   });
 
+  // 見られるプロジェクトの一覧より先に読み始めた応答に、見られないプロジェクトの行があると、応答の全体が退けられる
+  it("プロジェクトに属さない一覧を退けられ、写しも無ければ、見つからないにせず、新しい番号で読み直して出す", async () => {
+    const g = generationOf();
+    const d = deviceOf(g.generation);
+    const { apply } = d.device;
+    const tickets: number[] = [];
+    d.device.apply = async (ticket, ...rest) => {
+      tickets.push(ticket.fetchSeq);
+      return tickets.length === 1 ? "dropped" : apply(ticket, ...rest);
+    };
+    const second = deferred<ApiReply>();
+    let n = 0;
+    const { client } = clientOf<"R17">(() => (n++ === 0 ? ok([list([row("退けた応答")])]) : second.promise));
+    const { io } = ioOf({ device: d.device });
+    const { projectId: _projectId, ...spec } = LIST_SPEC;
+    const { host } = render(<MoreProbe spec={spec} client={client} io={io} options={{ generation: g.generation }} />);
+    await settle();
+    expect(shownOf(host)).toBe("loading:");
+    second.resolve(ok([list([row("読み直した行")])]));
+    await settle();
+    expect(shownOf(host)).toBe("rows:読み直した行");
+    expect(tickets).toEqual([1, 2]);
+  });
+
   it("操作が複数なら、写しの値の操作の名前ごとに分けて出す", async () => {
     const spec: ReadSpec<"R17", string> = {
       ...APPROVAL_SPEC,
