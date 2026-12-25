@@ -17,6 +17,8 @@ const STYLES: Readonly<Record<MessageStyle, { rank: number; role: "alert" | "sta
   notice: { rank: 2, role: "status" },
 };
 
+const rankOf = ({ first, style }: SystemMessage): number => (first === true ? -1 : STYLES[style].rank);
+
 const occurrenceOf = (message: SystemMessage): string => `${messageId(message)}:${message.mark}`;
 
 /** 出しているシステムメッセージの置き場。無ければ何も描かない */
@@ -30,7 +32,7 @@ export function ToastStack() {
   const limit = narrow ? LIMIT.narrow : LIMIT.wide;
   // まとめるほど無くなったら、次に増えたときはまとめて出す
   if (open && messages.length <= limit) setOpen(false);
-  const ordered = messages.toSorted((a, b) => STYLES[a.style].rank - STYLES[b.style].rank);
+  const ordered = messages.toSorted((a, b) => rankOf(a) - rankOf(b));
   const rows = open ? ordered : ordered.slice(0, limit);
   useFocusKept(stack, rows.map(occurrenceOf).join(" "));
   return rows.length === 0 ? null : (
@@ -98,7 +100,8 @@ function Toast({ message, said }: { message: SystemMessage; said: Set<string> })
       data-message={message.kind}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
+      // マウスか指で押したボタンが消えて移ってきたフォーカスでは、止めない。止めると、離れるまで消えない
+      onFocus={(event) => setFocused(event.target.matches(":focus-visible"))}
       onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
       onKeyDown={(event) => {
         // 中で開いた確かめのダイアログの Esc では閉じない
