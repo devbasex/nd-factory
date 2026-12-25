@@ -1,6 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askPublicKey } from "../src/app/browser-extension.ts";
+import { version as latest } from "virtual:nd-browser-extension";
+import { askPublicKey, isOlderExtension } from "../src/app/browser-extension.ts";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -114,8 +115,8 @@ describe("登録・名前の変更・削除", () => {
   it.each([
     { locale: "ja", guide: ["nd-factory Chrome 接続", "この nd-factory を使う"], register: "この Chrome を登録" },
     { locale: "en", guide: ["nd-factory Chrome Connector", "Use this nd-factory"], register: "Register this Chrome" },
-  ] as const)("拡張機能が無ければ案内を出し、ページを開いたまま足すと登録のボタンに替わる（$locale）", async ({ locale, guide, register }) => {
-    const { host } = open([], locale);
+  ] as const)("拡張機能が無ければ案内を出し、ページを開いたまま足すと、ボタンを押さずに登録まで済む（$locale）", async ({ locale, guide, register }) => {
+    const { host, sent } = open([], locale);
     const shown = () => host.querySelector('[data-part="install-guide"]');
     await until(() => expect(shown()).not.toBeNull());
     for (const text of guide) expect(shown()!.textContent).toContain(text);
@@ -123,8 +124,27 @@ describe("登録・名前の変更・削除", () => {
 
     extensionKey = KEY;
     act(() => document.documentElement.setAttribute(MARK, "1.0.0"));
-    await until(() => expect(buttonNamed(host, register)).toBeDefined());
+    await until(() => expect(host.querySelector('[data-part="this-browser"]')).not.toBeNull());
     expect(shown()).toBeNull();
+    expect(buttonNamed(host, register)).toBeUndefined();
+    expect(sent("local_browsers.create")).toHaveLength(1);
+  });
+
+  it("ページを開いたときから拡張機能と話せるなら、押すまで登録しない", async () => {
+    extensionKey = KEY;
+    document.documentElement.setAttribute(MARK, latest);
+    const { host, sent } = open([]);
+    await until(() => expect(buttonNamed(host, "この Chrome を登録")).toBeDefined());
+    expect(sent("local_browsers.create")).toEqual([]);
+  });
+
+  it("登録済みの Chrome で nd-factory を追加し直しても、もう一度登録しない", async () => {
+    const { host, sent } = open([browser()]);
+    await until(() => expect(host.querySelector("[data-browser]")).not.toBeNull());
+    extensionKey = KEY;
+    act(() => document.documentElement.setAttribute(MARK, latest));
+    await until(() => expect(host.querySelector('[data-part="this-browser"]')).not.toBeNull());
+    expect(sent("local_browsers.create")).toEqual([]);
   });
 
   it("受けた公開鍵で登録し、登録した後はボタンの代わりに「この Chrome」の印を出す", async () => {
@@ -165,6 +185,32 @@ describe("登録・名前の変更・削除", () => {
     expect(document.querySelector("dialog")).toBeNull();
     await until(() => expect(host.querySelector("[data-browser]")).toBeNull());
     expect(sent("local_browsers.delete")).toEqual([{ local_browser_id }]);
+  });
+});
+
+describe("拡張機能の更新", () => {
+  it.each([
+    { locale: "ja", steps: ["拡張機能をダウンロード", "chrome://extensions", "置き換えます"] },
+    { locale: "en", steps: ["Download the extension", "chrome://extensions", "Replace"] },
+  ] as const)("配布中のものより古ければ更新の手順を出し、同じなら出さない（$locale）", async ({ locale, steps }) => {
+    document.documentElement.setAttribute(MARK, "0.1.0");
+    const { host } = open([browser()], locale);
+    const shown = () => host.querySelector('[data-part="update-guide"]');
+    await until(() => expect(host.querySelector("[data-browser]")).not.toBeNull());
+    for (const text of steps) expect(shown()?.textContent).toContain(text);
+    expect(shown()!.querySelector("a")!.getAttribute("href")).toMatch(/^\/downloads\/nd-browser-extension-[0-9a-f]{12}\.zip$/);
+    act(() => document.documentElement.setAttribute(MARK, latest));
+    await until(() => expect(shown()).toBeNull());
+  });
+
+  it.each([
+    { name: "束ねる前の仮のバージョン", current: "0.1.0", older: true },
+    { name: "時刻が古く、中身が違う", current: "2026.1105.903.7", older: true },
+    { name: "時刻は古いが、中身が同じ", current: "2026.1105.903.41234", older: false },
+    { name: "同じもの", current: "2026.1225.952.41234", older: false },
+    { name: "別の環境から入れた、より新しいもの", current: "2027.101.3.7", older: false },
+  ])("$name（$current）", ({ current, older }) => {
+    expect(isOlderExtension(current, "2026.1225.952.41234")).toBe(older);
   });
 });
 

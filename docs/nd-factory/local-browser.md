@@ -1,8 +1,8 @@
 # 手元の Chrome（会話のカードからつなぎ、操作して切るまでを作った）
 
-会話を開いている PC の Chrome を、セッションの AI から操作できるようにする設計である。Chrome に拡張機能を 1 回入れれば、次からは 1 回押すだけでつながる。作る前の承認は受けた。設定での [登録](#設定の一覧と登録) と、[接続の API](#接続の-api) と、コンテナの中の [`nd-browser` と CDP の口](detail/nd-browser.md) と、[拡張機能](detail/browser-extension.md) と、フロントの [カードと帯](detail/browser-card.md) を作り、つないで操作できる。フィーチャートグル `local_browser` が On の人にだけ出す。残りは [作る順](#作る順) の 3 からである。見え方は [モック](mock/local-browser/README.md) で試せる。
+会話を開いている PC の Chrome を、セッションの AI から操作できるようにする設計である。Chrome に拡張機能を 1 回入れれば、次からは 1 回押すだけでつながる。設定での [登録](#設定の一覧と登録) と、[接続の API](#接続の-api) と、コンテナの中の [`nd-browser` と CDP の口](detail/nd-browser.md) と、[拡張機能](detail/browser-extension.md) と、フロントの [カードと帯](detail/browser-card.md) を作り、つないで操作できる。フィーチャートグル `local_browser` が On の人にだけ出す。残りは [作る順](#作る順) の 3 からである。見え方は [モック](mock/local-browser/README.md) で試せる。
 
-nd-factory が回す開発（B）のための機能で、[開発者モード](#開発者モード) だけが nd-factory 自体の開発（A）のためのものである。Issue は [#2125](https://github.com/devbasex/nd-factory/issues/2125)。運ぶ道は [セッションのエディター](detail/session-editor.md) の中継の上に作る。
+nd-factory が回す開発（B）のための機能で、[開発者モード](#開発者モード) だけが nd-factory 自体の開発（A）のためのものである。運ぶ道は [セッションのエディター](detail/session-editor.md) の中継の上に作る。
 
 **ミッションのセッションの接続では、下の範囲の制限を外す**（[決めたこと](mission-freedom.md#手元の-chrome-で外すこと)。まだ作っていない）。下の決まりは、開発のセッションの接続に残る。
 
@@ -44,7 +44,7 @@ nd-factory が回す開発（B）のための機能で、[開発者モード](#�
 | Cookie などの取り出し | 初めは出さない。後から、オリジンごと・1 回ごとに利用者が許したときだけ渡す（[Cookie](#cookie-の取り出し)） | ログインの Cookie は、取り出すと Chrome を切った後も使える |
 | 接続の保存 | アカウントの設定に「手元の Chrome」の一覧を置く（[保存するもの](#接続の保存)） | 次からは 1 回押すだけでつながる |
 | どの PC か | 会話を開いている Chrome を先頭に出す。別の PC は、そこでフロントが開いているときだけ選べる | スマートフォンからも、開いたままの PC を使える（Value 3） |
-| 配り方 | Chrome ウェブストアの「限定公開」（リンクを知る人だけが入れられる）で 1 つだけ配る（[配り方](#配り方)） | macOS と Windows では、ストアの外から入れる方法が企業の管理下に限られる |
+| 配り方 | Chrome ウェブストアの「限定公開」（リンクを知る人だけが入れられる）で 1 つだけ配る。それまでは、フロントから zip で配る（[配り方](#配り方)） | macOS と Windows では、ストアの外から入れる方法が企業の管理下に限られる |
 | ほかのブラウザー | Edge は動く見込みで、作る順の 6 で確かめる。Safari と Firefox は対象にしない | Edge は、使う API のすべてに対応すると[公式の一覧](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/api-support)にある |
 | 拡張機能を使えないとき | 今の Skill `chrome-cdp` の手順を会話で案内する（案 D） | 会社の決まりで拡張機能を入れられない PC がある |
 | NDF との分担 | nd-factory が、コンテナの中の CDP の口までを作る。Skill `chrome-cdp` には、その口を先に試す経路を足す（devbasex/ai-plugins の Issue に分ける） | 操作のしかたと決まりは、今の Skill が持っている |
@@ -71,7 +71,7 @@ nd-factory が回す開発（B）のための機能で、[開発者モード](#�
 - 開いているタブへ CDP の命令を送れる。同じ作りの前例に [Playwright の拡張機能](https://playwright.dev/mcp/configuration/browser-extension) がある。ただし、つなぐ相手は同じ PC で動く Playwright MCP で、移動先を絞る設定の説明も無いので、そのままは使わない
 - 使える CDP の領域は[決まっていて](https://developer.chrome.com/docs/extensions/reference/api/debugger)、`Browser` は無い。ブラウザー全体への命令には、コンテナの側の口が代わりに答える
 - つないでいる間、Chrome がすべてのウィンドウに警告の帯を出す。帯の「キャンセル」で利用者が切れる（同じ文書）
-- 入れるときに「すべてのウェブサイト上にある自分の全データの読み取りと変更」に当たる[警告](https://developer.chrome.com/docs/extensions/reference/permissions-list)が出る。入れる案内で、先に理由を伝える
+- 入れるときに「すべてのウェブサイト上にある自分の全データの読み取りと変更」に当たる[警告](https://developer.chrome.com/docs/extensions/reference/permissions-list)が出る。[ストアで配るとき](#配り方) の案内では、先に理由を伝える
 
 **C を採らない理由**は、手間と範囲の広さである。
 
@@ -288,7 +288,7 @@ sequenceDiagram
 | `apps/browser-extension/e2e/key.spec.ts`（作った）: 足したオリジン・足していないオリジン・許可を外したオリジンのページから、公開鍵を求める | 足したオリジンのほかのページに、公開鍵が届く。または、秘密鍵を取り出せる |
 | `apps/web/test/local-browsers.test.tsx`（作った）: 埋め込んだページから、別の公開鍵を送る | フロントが、その公開鍵を受け取る |
 | 同じファイル（作った）と `apps/web/test/search-command.test.tsx`（作った）: フィーチャートグル `local_browser` が Off のまま、項目を開く・探す | 項目か、検索の候補に出る |
-| `apps/web/e2e/local-browsers.spec.ts`（作った）: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off でも開く | 登録か削除ができない。Off で項目が出るか、API を呼ぶ |
+| `apps/web/e2e/local-browsers.spec.ts`（作った）: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off でも開く（[zip から](detail/browser-extension.md#入れてから登録するまで)） | 登録か削除ができない。Off で項目が出るか、API を呼ぶ |
 | `apps/web/e2e/browser-connection.spec.ts` と `apps/web/test/browser-connection.test.tsx`（作った）: カードからつなぎ、操作して切るまでと、フロントの守り（[内訳](detail/browser-card.md#どのテストで確かめるか)） | つながらない。許す前か、許していない相手とつながる |
 | `apps/browser-extension/e2e/guard.spec.ts`（作った）: 本物の Chromium に拡張機能を入れ、偽の nd-factory を立てる。移動・スクリプトからの移動・転送・`fetch`・画像・埋め込み・WebSocket・Worker・`Fetch` の命令を挟んだ移動を試す。別の環境を許し、`/assets/*` と 403 のパスも開く。別の環境のページを Service Worker に返させる | 偽の nd-factory に要求が 1 つでも届く。印のヘッダーだけで見分ける別の環境では、ページの中身を 1 字でも読める |
 | 同じファイル（作った）: nd-factory と GitHub を頼んで、つなぐ | つながる |
@@ -307,7 +307,7 @@ sequenceDiagram
 | `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`（作った）: 接続の ID の無い通・余分な項目・一覧に無い命令を読ませる | 受ける |
 | `infra/test/app-stack/web.test.ts`・`infra/test/web-rewrite.test.ts`・`apps/api/test/api-fn.test.ts`（作った）: 配信の関数と、API の成功・断り・失敗の応答を見る | 印のヘッダーが無い |
 
-拡張機能の e2e は、Chrome の許可の窓のボタンと、帯の「キャンセル」を押せない。帯は、Chrome が出す知らせ（`chrome.debugger.onDetach` の `canceled_by_user`）を単体テストで起こし、本物は [実機の手順](#実機での確かめの手順と残り) の 6 で確かめる。足すオリジンは「前に許した」とプロファイルに書いておき、窓を出さずに足させる。`apps/web` の e2e は、アイコンの窓も通さず、足した後と同じ許可をマニフェストに書いて入れる。窓で「許可」を押す所は、[実機の手順](#実機での確かめの手順と残り) の 1 で確かめる。
+拡張機能の e2e は、Chrome の許可の窓のボタンと、帯の「キャンセル」を押せない。帯は、Chrome が出す知らせ（`chrome.debugger.onDetach` の `canceled_by_user`）を単体テストで起こし、本物は [実機の手順](#実機での確かめの手順と残り) の 6 で確かめる。足すオリジンは「前に許した」とプロファイルに書いておき、窓を出さずに足させる。`apps/web` の e2e は、zip から入れるテストのほかは、アイコンの窓も通さず、足した後と同じ許可をマニフェストに書いて入れる。窓で「許可」を押す所は、[実機の手順](#実機での確かめの手順と残り) の 1 で確かめる。
 
 ## Cookie の取り出し
 
@@ -339,7 +339,7 @@ sequenceDiagram
 | --- | --- |
 | フロントでの名前は「PC の Chrome」にする | 「手元」は、利用者に見える文では [使わない語](../../packages/contracts/src/wording.ts) である |
 | フィーチャートグル `local_browser` が On の人にだけ出す。Off の間は、検索にも、URL（`?item=browsers`）を直に開いても出さない（[設定の項目の隠し方](detail/web-settings.md#設定)） | 使えない項目を見せない |
-| 拡張機能がこのページと話せなければ、登録のボタンの代わりに、入れてオリジンを足す案内と [手順書](../operations/browser-extension.md) へのリンクを出す。ページを開いたままオリジンを足すと、案内がボタンに替わる | 拡張機能が無いのか、オリジンを足していないのかを、ページからは見分けられない |
+| 拡張機能がこのページと話せなければ、登録のボタンの代わりに案内を出し、オリジンを足すと [登録まで続ける](detail/browser-extension.md#入れてから登録するまで) | 初めて使う人が、このページだけで終えられる |
 | 名前は「macOS の Chrome」の形で付けて、1 回押すだけで登録する。後から変えられる | 登録の前に入力を求めない（Value 1） |
 | 会話を開いている Chrome の行に「この Chrome」と出し、登録のボタンは出さない | 同じ名前の行が並んでも、消す行を間違えない |
 | 削除は、確認のダイアログを出さずにすぐ行う | 登録し直せば戻る（指針の「モーダルでの確認」） |
@@ -436,7 +436,7 @@ sequenceDiagram
 
 | 順 | 手順 | 合格の目安 |
 | --- | --- | --- |
-| 1 | ふだんの Chrome に拡張機能を入れ、検証環境のフロントで「この nd-factory を使う」を押す | 警告と許可の窓が、案内のとおりに出る |
+| 1 | ふだんの Chrome に、検証環境のフロントの案内から拡張機能を入れ、「この nd-factory を使う」を押す | 警告と許可の窓が出て、許すと登録まで終わる |
 | 2 | 会話で「Chrome で example.com を開いて」と頼み、カードで許す | グループにタブが開き、印が 3 か所に出る |
 | 3 | 開く・クリックする・JPEG を撮る、を 20 回ずつ流す | どれも失敗せず、クリックの中央値が 2 秒以内。超えたら、中継の案を比べ直す |
 | 4 | フロントを裏のタブにして、10 分後にもう一度流す | 3 と同じ速さで動く。Chrome の省エネ機能で止まらない |
@@ -469,12 +469,12 @@ sequenceDiagram
 | --- | --- | --- |
 | Chrome ウェブストアの[限定公開](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution)（Unlisted） | できる見込み。どの公開の範囲でも同じ審査を受ける | **ふだんの形**。更新は Chrome が自分で行う。自分で設置した人も同じものを入れ、自分のオリジンを足す |
 | ストアの公開 | できる見込み | 正式版を公開するときに、限定公開から変える |
-| 自分のサーバーから配る | macOS と Windows では、[企業の管理下だけ](https://developer.chrome.com/docs/extensions/how-to/distribute) | 使わない |
-| フォルダから読み込む（デベロッパー モード） | できる。更新は手で行う | 開発中と、ストアの審査を待つ間。[手順書](../operations/browser-extension.md) |
+| 自分のサーバーから直に入れる | macOS と Windows では、[企業の管理下だけ](https://developer.chrome.com/docs/extensions/how-to/distribute) | 使わない |
+| フロントの zip を展開して読み込む（デベロッパー モード） | できる（作った）。更新は手で行う | ストアで配るまで。[手順書](../operations/browser-extension.md) |
 
 - 審査は多くが数日で、[数週間かかることもある](https://developer.chrome.com/docs/webstore/review-process)。広い権限と `debugger` で延びうるので、作る順の 2 ができたら早めに出す
 - 離れた所から届く CDP の命令を実行することは、[Debugger API を通すなら認められている](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements)
-- 拡張機能は `apps/browser-extension/` に置き、フロントと同じ Vite で束ねる（[できている部分](detail/browser-extension.md#拡張機能の骨組み)）。応答のヘッダーで止める規則に Chrome 128 以降が要るので、最小の版にした
+- 応答のヘッダーで止める規則に Chrome 128 以降が要るので、[拡張機能](detail/browser-extension.md) の最小の版にした
 
 人の作業が要るのは、次の 3 つである。どれも作る順の 6 で行う。
 
@@ -484,7 +484,7 @@ sequenceDiagram
 
 ## 作る順
 
-設計の Pull Request が入った後に、オーガナイザーが次の順で起票する。作る前の承認は 1 で受ける。新しい機能は、リリースの [フィーチャートグル](feature-toggles.md) `local_browser` の下に置く。
+オーガナイザーが次の順で起票する。新しい機能は、リリースの [フィーチャートグル](feature-toggles.md) `local_browser` の下に置く。
 
 | 順 | 作るもの | 確かめること | 待つもの |
 | --- | --- | --- | --- |
@@ -493,7 +493,7 @@ sequenceDiagram
 | 3 | ふだんのタブを選ぶ窓・「自分で操作する」・別の PC とスマートフォンからの選択 | 選んだタブだけを操作できる（e2e） | 2 |
 | 4 | 開発者モード（SaaS 管理の項目・判定・印・記録） | [表](#どのテストで確かめるか) の API のテスト | 2 |
 | 5 | Cookie の取り出し | 1 つのオリジンの分だけが、許したときだけ渡る | 2 |
-| 6 | ストアでの配布・入れる案内・Edge の確かめ | ストアから入れた拡張機能でつながる | 2 と、[人の作業](#配り方) |
+| 6 | ストアでの配布・案内の行き先をストアへ替える・Edge の確かめ | ストアから入れた拡張機能でつながる | 2 と、[人の作業](#配り方) |
 | 7 | devbasex/ai-plugins の Skill `chrome-cdp` に、`nd-browser` を先に試す経路と、[AI が自分の判断で押さないもの](#記録の残り方) を足す | nd-factory のセッションで、Skill がこの経路を選ぶ | 2 |
 
 2 で残るのは、検証環境での [実機の手順](#実機での確かめの手順と残り) と、[確かめていないこと](#確かめていないこと) のうち時期が順の 2 のものである。[ミッションシナリオ](mission-scenarios.md)（#2116）への接続の案内は、6 の後に求められたら足す。
@@ -522,7 +522,7 @@ sequenceDiagram
 | --- | --- | --- |
 | 別の PC の、macOS と Windows のふだんの Chrome での動き | 遅れの見込みと、案内の文を直す | 順の 2 の終わり |
 | 本物の API Gateway と Lambda を通した遅れ | クリックが 2 秒を超えるなら、中継の案を比べ直す | 順の 2 の終わり |
-| ストアの審査を通るか | フォルダから読み込む形か、案 D になる | 順の 6 |
+| ストアの審査を通るか | フロントの zip を展開して読み込む形を続けるか、案 D になる | 順の 6 |
 | オリジンを後から足す許可の窓で「許可」を押した後の動き（窓が開くことは見た） | 押す回数が増える | 順の 2 の終わり |
 | ウィンドウの出るふだんの Chrome で、後ろのタブのまま、スクリーンショットと入力が動くか。ウィンドウの出ない Chromium では動いた | 開いたタブを前に出す | 順の 2 の終わり |
 | 操作するタブが無いまま 30 秒より長く待っても、拡張機能の Service Worker が止まらないか | 切れるので、つなぎ直す | 順の 2 の終わり |

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { openExtensionChrome } from "./support/chrome-extension.ts";
+import { downloadExtension, openDownloadedChrome, openExtensionChrome } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
@@ -8,6 +8,9 @@ import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 // 設定の「PC の Chrome」（#2215。docs/nd-factory/local-browser.md の「設定の一覧と登録」）。拡張機能を入れた本物の Chromium で、登録から削除までを通す
 
 const SETTINGS = "/me?item=browsers";
+
+/** 使う人に求めない道具 */
+const DEVELOPER_TOOLS = /\bgit\b|Node\.js|\bnpm\b|ターミナル|リポジトリ/i;
 
 type Row = Record<string, unknown>;
 
@@ -100,6 +103,11 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect(row).toHaveCount(0);
     expect(sent(world, "local_browsers.delete")).toEqual([{ local_browser_id: expect.stringMatching(/^lbr_/) }]);
 
+    // 自分で削除した Chrome は、開き直しただけでは登録し直されない
+    await page.reload();
+    await expect(register).toBeEnabled();
+    expect(sent(world, "local_browsers.create")).toHaveLength(1);
+
     await register.click();
     await expect(row).toHaveCount(1);
     expect(sent(world, "local_browsers.create")[1]).toMatchObject({ public_key: created!["public_key"] });
@@ -117,13 +125,35 @@ test.describe("拡張機能を入れた Chromium", () => {
   });
 });
 
+test("案内から取得した zip を Chromium に読み込み、アイコンの「この nd-factory を使う」と許可だけで、登録済みになる", async ({ page, baseURL, viewport, locale }) => {
+  await openSettings(page);
+  const extension = await downloadExtension(section(page).locator('[data-part="install-guide"]'));
+  const { context, allow } = await openDownloadedChrome(extension, { baseURL, viewport, locale });
+  try {
+    const opened = context.pages()[0]!;
+    const world = await openSettings(opened);
+    const list = section(opened);
+    await expect(list.locator('[data-part="install-guide"]')).toBeVisible();
+    expect(sent(world, "local_browsers.create")).toEqual([]);
+
+    await allow(opened);
+    await expect(list.locator("[data-browser]")).toContainText("この Chrome");
+    await expect(list.getByRole("button", { name: "この Chrome を登録" })).toHaveCount(0);
+    // 取得したばかりのものに、更新の手順は出ない
+    await expect(list.locator('[data-part="install-guide"], [data-part="update-guide"]')).toHaveCount(0);
+    expect(sent(world, "local_browsers.create")).toHaveLength(1);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`拡張機能が無ければ、登録のボタンの代わりにインストールの案内を出し、崩れない（${colorScheme}）`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await openSettings(page);
     const guide = section(page).locator('[data-part="install-guide"]');
-    await expect(guide).toContainText("拡張機能「nd-factory Chrome 接続」をインストールします");
-    await expect(guide.getByRole("link", { name: "インストールの手順を開く" })).toHaveAttribute("href", /\/docs\/operations\/browser-extension\.md$/);
+    await expect(guide).toContainText("拡張機能「nd-factory Chrome 接続」のアイコン");
+    await expect(guide).not.toContainText(DEVELOPER_TOOLS);
     await expect(section(page).getByRole("button", { name: "この Chrome を登録" })).toHaveCount(0);
     await sound(page);
   });

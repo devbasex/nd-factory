@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type BrowserRelay, type ContainerSide, serveBrowserRelay, TICKET } from "./support/browser-relay.ts";
-import { openExtensionChrome, pressScope } from "./support/chrome-extension.ts";
+import { downloadExtension, openDownloadedChrome, openExtensionChrome, pressScope } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
@@ -287,12 +287,33 @@ test("フィーチャートグル local_browser が Off なら、頼みがあっ
   expect(api.world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
 });
 
+test("カードの案内から取得した zip を Chromium に読み込み、アイコンから許可すると、登録まで済んで「接続」が出る", async ({ page, baseURL, viewport, locale }) => {
+  const origins = ["https://staging.example.com"];
+  await openSession(page, apiOf(true, origins, null, baseURL!));
+  const extension = await downloadExtension(card(page).locator('[data-part="install-guide"]'));
+  const { context, allow } = await openDownloadedChrome(extension, { baseURL, viewport, locale });
+  try {
+    const opened = context.pages()[0]!;
+    const api = apiOf(true, origins, null, baseURL!);
+    await openSession(opened, api);
+    await expect(card(opened).locator('[data-part="install-guide"]')).toBeVisible();
+    await allow(opened);
+    await expect.poll(() => sent(api, "local_browsers.create")).toHaveLength(1);
+    await expect(card(opened).getByRole("button", { name: "接続", exact: true })).toBeEnabled();
+    // 登録だけを行い、本人が押すまで接続しない
+    expect(sent(api, "browser_connections.open")).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`拡張機能が無ければ、「接続」の代わりにインストールの案内を出し、崩れない（${colorScheme}）`, async ({ page, baseURL }) => {
     await page.emulateMedia({ colorScheme });
     const api = apiOf(true, ["https://staging.example.com", "https://a-very-long-host-name.for-the-narrow-screen.staging.example.com"], null, baseURL!);
     await openSession(page, api);
-    await expect(card(page).locator('[data-part="install-guide"]')).toContainText("拡張機能「nd-factory Chrome 接続」をインストールします");
+    await expect(card(page).locator('[data-part="install-guide"]')).toContainText("拡張機能「nd-factory Chrome 接続」のアイコン");
+    await expect(card(page).locator('[data-part="install-guide"]')).not.toContainText(/\bgit\b|Node\.js|\bnpm\b|ターミナル|リポジトリ/i);
     await expect(card(page).getByRole("button", { name: "接続", exact: true })).toHaveCount(0);
     await sound(page, "browser-card");
     await card(page).getByRole("button", { name: "接続しない" }).click();

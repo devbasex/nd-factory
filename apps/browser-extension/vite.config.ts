@@ -1,10 +1,12 @@
 import { defineConfig } from "vite";
 import manifest from "./public/manifest.json" with { type: "json" };
+import { versionPlugin } from "./scripts/version-plugin.ts";
 
 // 拡張機能を Vite で束ねる。出力は apps/browser-extension/dist で、Chrome の「パッケージ化されていない拡張機能を読み込む」でそのまま入る。
-// マニフェストと文言（public/）は、そのまま写る
+// マニフェストと文言（public/）は、マニフェストのバージョンのほかは、そのまま写る
 export default defineConfig({
   root: import.meta.dirname,
+  plugins: [versionPlugin()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

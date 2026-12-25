@@ -10,7 +10,7 @@
 | `packages/core/` | 横断の部品（時計・ID・伏せ字・ログなど）。`packages/contracts/` だけに依存し、`apps/*` が使う。フロントが使うモジュールは `node:` の組み込みを読まない。中身は [詳細設計](docs/nd-factory/detail/core.md) |
 | `apps/api/` | API の経路（Lambda） |
 | `apps/web/` | フロント（React と TypeScript、Vite で束ねる）と e2e |
-| `apps/browser-extension/` | [手元の Chrome](docs/nd-factory/local-browser.md) の拡張機能（Manifest V3、Vite で束ねる）。まだ配布しない |
+| `apps/browser-extension/` | [手元の Chrome](docs/nd-factory/local-browser.md) の拡張機能（Manifest V3、Vite で束ねる）。フロントが zip で配る |
 | `infra/` | AWS CDK のスタック（アプリのスタック・反映のパイプライン）と設置のコマンド |
 | `tools/` | 参照の検査と CI の定義のテスト |
 | `docs/operations/` | 設置・設定のファイル・反映のパイプライン・IdP のクライアントと App の作り方・SaaS オーナーの手順・シークレットを控えから戻す手順 |

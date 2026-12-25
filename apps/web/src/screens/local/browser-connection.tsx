@@ -1,16 +1,16 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useExtensionReady } from "../../app/browser-extension.ts";
+import { useExtensionAdded, useExtensionReady } from "../../app/browser-extension.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
-import { BrowserInstallGuide } from "../shared/browser-install-guide.tsx";
+import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
 import { usePollWhile } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
-import { addOrigins, type BrowserConnection, type BrowserLink, connectBrowser, ConnectError, disconnectBrowser, skipOrigins, useBrowserLink } from "./browser-link.ts";
+import { addOrigins, type BrowserConnection, type BrowserLink, connectBrowser, ConnectError, disconnectBrowser, ownBrowser, skipOrigins, useBrowserLink } from "./browser-link.ts";
 
 // 手元の Chrome への接続のカードと帯（docs/nd-factory/detail/browser-card.md）。
 // フィーチャートグル local_browser が Off の間は、会話のページ（local-session.tsx）がどちらも描かないので、API も呼ばない
@@ -77,6 +77,9 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const ready = useExtensionReady();
   const [connecting, setConnecting] = useState(false);
   const [failure, setFailure] = useState<MessageKey | null>(null);
+  const nameOf = (os: string) => t("screens.me.browsers.defaultName", { os });
+  // 失敗しても、「接続」を押したときに登録する
+  useExtensionAdded(() => void ownBrowser(client, io, nameOf).catch(() => undefined));
   // 新しい順に返る。生きている頼みか接続は、1 つのセッションに 1 つだけ
   const latest = valueOf(read)?.[0];
   const [held, setHeld] = useState<string | null>(null);
@@ -94,7 +97,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
     setFailure(null);
     setConnecting(true);
     try {
-      await connectBrowser(client, io, row, (os) => t("screens.me.browsers.defaultName", { os }));
+      await connectBrowser(client, io, row, nameOf);
     } catch (error) {
       const reason = error instanceof ConnectError ? error.reason : null;
       setFailure(reason === null ? "local.browser.failed" : reason === "no_answer" ? "screens.me.browsers.noAnswer" : reasonKey(reason));
@@ -138,6 +141,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
           {t("local.browser.refuse")}
         </Button>
       ) : null}
+      <BrowserUpdateGuide />
       {failure === null ? null : (
         <p className="nd-error" role="alert">
           {t(failure)}

@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { browserExtensionPlugin } from "./apps/web/scripts/browser-extension-plugin.ts";
 import { elementPickerPlugin } from "./apps/web/scripts/element-picker-plugin.ts";
 
 // ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
@@ -13,7 +14,7 @@ export default defineConfig({
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], exclude: ["apps/nd-runtime/test/**/*.integration.test.ts"], environment: "node" } },
-      { plugins: [elementPickerPlugin()], test: { name: "web", include: ["apps/web/test/**/*.test.ts", "apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
+      { plugins: [elementPickerPlugin(), browserExtensionPlugin()], test: { name: "web", include: ["apps/web/test/**/*.test.ts", "apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
       { test: { name: "browser-extension", include: ["apps/browser-extension/test/**/*.test.ts"], environment: "jsdom" } },
       {
         test: {
