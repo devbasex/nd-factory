@@ -9,7 +9,7 @@ import { Button } from "../../ui/button.tsx";
 import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { Unread } from "../work/work-notes.tsx";
-import { type ConnectionTarget, ElsewhereBar, useSessionConnection, WidenCard } from "./browser-connection.tsx";
+import { type ConnectionTarget, ElsewhereBar, useSessionConnection } from "./browser-connection.tsx";
 import { disconnectBrowser } from "./browser-link.ts";
 
 // R29 PC の Chrome の接続専用のページ（docs/nd-factory/detail/browser-card.md の「接続専用のページ」）。アプリの窓で会話しながら、ふだんの Chrome のタブで接続を持つ。
@@ -68,24 +68,24 @@ const ENDED_KEYS: Partial<Record<BrowserEndReason, MessageKey>> = {
 function Connection(target: ConnectionTarget<"R29">) {
   const { t } = useI18n();
   const { io, sessionId } = target;
-  const { read, latest, link, end, isOwn, shown, connecting, failure, connect } = useSessionConnection(target);
+  const { read, latest, link, end, isOwn, automatic, shown, connecting, failure, connect } = useSessionConnection(target);
   const ready = useExtensionReady();
 
   if (link !== null && link.session_id === sessionId) {
     return (
       <>
-        <Status text={link.scope === null ? "local.browser.waiting" : "local.browser.on"} />
+        <Status text={link.scope !== null ? "local.browser.on" : link.isAutomatic ? "local.browser.connecting" : "local.browser.waiting"} />
         <div className="nd-browser-page-actions">
           <Button variant="primary" onClick={() => disconnectBrowser("page")}>
             {t("local.browser.disconnect")}
           </Button>
         </div>
-        {shown?.kind === "widen" ? <WidenCard row={shown.row} origins={shown.origins} /> : null}
       </>
     );
   }
   if (valueOf(read) === null) return <Unread read={read} />;
   if (shown?.kind === "elsewhere") return <ElsewhereBar {...target} connectionId={shown.row.connection_id} />;
+  if ((automatic.connecting && !connecting) || automatic.reconnecting === "trying") return <Status text="local.browser.connecting" />;
 
   const ended = latest !== undefined && shown === null;
   // このページで切れた理由は、API の一覧に載る前から分かる。中継が切れただけなら、ほかのページから切ったかもしれないので、一覧の理由を先に見る

@@ -44,7 +44,7 @@ setInterval(async () => {
 
 export const TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 
-/** コンテナの側の 1 回の接続。途切れてつなぎ直しても同じものが続く。ended は、nd ランタイムが接続を終えると解ける。url は口が置いた控えの URL で、Playwright の connectOverCDP に渡せる */
+/** コンテナの側の 1 回の接続。途切れてつなぎ直しても同じものが続く。ended は、nd ランタイムが接続を終えると解ける。url は口が置いた控えの URL で、Playwright の connectOverCDP に渡せる。別のページがつなぎ直して口が替わると、新しい URL になる */
 export type ContainerSide = { url: Promise<string>; ended: Promise<void>; hasUrl(): boolean };
 export type BrowserRelay = {
   /** フロントに渡す中継の URL */
@@ -59,6 +59,8 @@ export type BrowserRelay = {
   onLost(listener: () => void): void;
   /** API か期限が、中継の両方の接続を切ったのと同じにする */
   cut(side?: "front" | "runtime"): void;
+  /** nd ランタイムが更新で起き直したのと同じにする。次の指示は、新しい nd ランタイムが受ける */
+  restartRuntime(): Promise<void>;
   close(): void;
 };
 
@@ -119,15 +121,22 @@ export async function serveBrowserRelay(): Promise<BrowserRelay> {
       const url = new Promise<string>((resolve) => {
         createInterface({ input: child.stdout }).on("line", (line) => {
           known = true;
-          resolve((JSON.parse(line) as { url: string }).url);
+          const { url } = JSON.parse(line) as { url: string };
+          resolve(url);
+          side.url = Promise.resolve(url);
         });
       });
-      const side = { url, ended, hasUrl: () => known };
+      const side: ContainerSide = { url, ended, hasUrl: () => known };
       running.set(connectionId, { child, side });
       return side;
     },
     onLost: (listener) => void losses.on("lost", listener),
     cut,
+    async restartRuntime() {
+      const stopping = [...running.values()];
+      for (const { child } of stopping) child.kill();
+      await Promise.all(stopping.map(({ side }) => side.ended));
+    },
     close() {
       cut();
       for (const { child } of running.values()) child.kill();
