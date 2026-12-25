@@ -335,6 +335,11 @@ aws_sso_sessions() {
   ! grep -qE '^\[[[:space:]]*(default[[:space:]]*\]|profile[[:space:]])' <<< "$config" || return 0
   sed -nE 's/^\[[[:space:]]*sso-session[[:space:]]+["'\'']?([A-Za-z0-9._@+-]+)["'\'']?[[:space:]]*\].*$/\1/p' <<< "$config"
 }
+# ミッションの証明で nd-factory の API を呼ぶ案内。証明は会話の始まった後に届くので、`mission-token` が先に置く宛先で決める
+mission_token_guide() {
+  [ -r "$secrets/mission/api" ] || return 0
+  echo "- nd-factory の API を、利用者の権限で呼べる。curl -sS -H @$secrets/mission/header -H 'content-type: application/json' -d '<JSON>' $(cat "$secrets/mission/api")/v1/<経路> と打つ。承認には答えられない。証明は 1 時間で切れ、自動で差し替わるので、値を控えず、毎回このファイルから渡す。値を会話にもファイルにも書かない。ファイルがまだ無ければ、少し待つ。"
+}
 # クラウドの CLI の使い方の案内。CLI を入れたイメージのセッションにだけ足す
 cloud_guide() {
   if [ -e "$secrets/cloud/aws-token" ]; then
@@ -462,6 +467,7 @@ session_guide() {
   moved_guide
   if [ -z "$1" ]; then printf '%s\n' "$document_guide" "$restart_guide" "$assignee_guide" "$browser_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "$2" "${3-}"; fi
   if [ -z "$1" ] || [ -s "$mission" ]; then echo "$message_guide"; fi
+  mission_token_guide
   cloud_guide
 }
 # バトラー（docs/nd-factory/detail/decisions.md の「バトラーに替える」）。相談のほかのセッションで、オーガナイザーと別の中継に立てる、依頼を捌く会話
@@ -1712,6 +1718,35 @@ if "gcp" in given:
     put("gcp-credentials.json", given["gcp"]["credentials"])
     env.update(GOOGLE_APPLICATION_CREDENTIALS=root + "/gcp-credentials.json", CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=root + "/gcp-credentials.json")
 put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証明の置き場に書けません"
+  ;;
+
+# ミッションの証明（docs/nd-factory/mission-freedom.md の「証明の受け取りと差し替え」）を、メモリの上の置き場の mission/ に置く。$2 が write なら、標準入力の
+# {api, token} から、curl が読むヘッダ header と、Claude Code に nd-factory の MCP を登録する形 mcp.json を書く。ヘッダは headersHelper がつなぐたびに
+# headers.json から読むので、差し替えても登録は変わらない。token が空なら、呼び方だけを置いて前の証明を消す。remove は置き場ごと消す
+mission-token)
+  python3 -c '
+import json, os, shlex, shutil, sys
+root, how = sys.argv[1] + "/mission", sys.argv[2]
+os.umask(0o077)
+if how == "remove":
+    shutil.rmtree(root, ignore_errors=True)
+    sys.exit(0)
+given = json.load(sys.stdin)
+os.makedirs(root, exist_ok=True)
+def put(name, text):
+    with open(root + "/" + name + ".new", "w") as out:
+        out.write(text)
+    os.replace(root + "/" + name + ".new", root + "/" + name)
+put("api", given["api"])
+put("mcp.json", json.dumps({"mcpServers": {"nd-factory": {"type": "http", "url": given["api"] + "/mcp", "headersHelper": "cat " + shlex.quote(root + "/headers.json")}}}))
+if given["token"]:
+    bearer = "Bearer " + given["token"]
+    put("header", "Authorization: " + bearer + "\n")
+    put("headers.json", json.dumps({"Authorization": bearer}))
+else:
+    for name in ("header", "headers.json"):
+        if os.path.exists(root + "/" + name):
+            os.remove(root + "/" + name)' "$secrets" "$2" || fail 1 "ミッションの証明の置き場に書けません"
   ;;
 
 # Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか、

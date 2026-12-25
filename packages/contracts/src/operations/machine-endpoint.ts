@@ -282,9 +282,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // carry_list は移動済みのセッションの、引き継がなかったものの一覧だけに答える中継の接続（#2386。知らせない版は carry_only を知らず、応答の全体を読めない）。
 // message_cancel は、渡し始めた後の文の取り消しを添えた応答の停止の受け取り（#2375。知らせない版は message_id を知らず、応答の全体を読めないので渡さない）。
 // account_secrets はミッションのセッションへの、アカウントのシークレットの全部の受け取り（#2413。分けて届く組を受け取る。知らせない版のマシンでは、渡さずに始める）。
+// mission_token はミッションの証明の受け取りと差し替え（#2506。知らせない版のマシンには、発行しない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "mission_token"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数

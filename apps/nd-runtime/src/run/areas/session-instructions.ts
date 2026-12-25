@@ -52,6 +52,10 @@ export function createArea({ base: { deps, dir, io, log, now, persist }, link: {
     if (isSettled(failed)) sessionContainers.sent(reports);
     // 止まったとサーバーが受けてから、別の PC で再開するためのコピーを裏で作る
     for (const [at, report] of reports.entries()) if (report.kind === "stopped" && data?.results[at] === "recorded") sessions.carries.make(report.session_id, report.generation);
+    // サーバーは、動いていると知ったセッションにだけ、ミッションの証明を発行する
+    const started = reports.filter((report, at) => report.kind === "running" && data?.results[at] === "recorded");
+    for (const { session_id } of started) sessions.missionTokenKeeper.release(session_id);
+    if (started.length > 0) void sessions.followMissions();
     return await finish(failed);
   };
   return {

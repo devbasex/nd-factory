@@ -208,6 +208,10 @@ export type SessionManagerDeps = {
   containersAllowed?: () => boolean;
   /** ミッションのセッションにミッションシナリオを置くか（フィーチャートグル mission_scenarios）。始めるたびに引く。省くと置かない */
   usesMissionScenarios?: () => boolean;
+  /** ミッションの証明で呼ぶ API の origin。フィーチャートグル mission_token が Off なら null で、証明の置き場を作らない。省くと null */
+  missionApi?: () => string | null;
+  /** ミッションの証明を頼むのをやめ、置いた証明を消す。始めるか止める前に呼ぶ */
+  holdMissionToken?: (sessionId: string) => Promise<void>;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
@@ -241,6 +245,8 @@ export type SessionManager = {
   maskOf(sessionId: string): Promise<Mask | null>;
   /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
   placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
+  /** 動いているミッションのセッションのコンテナの置き場へ、証明と MCP の登録の形を書く（session.sh の `mission-token`）。null なら置き場ごと消す。できたら真 */
+  placeMissionToken(sessionId: string, token: string | null): Promise<boolean>;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -1403,6 +1409,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return placed?.code === 0;
   };
 
+  /** ミッションの証明を標準入力でコンテナの置き場へ書く。空の文字列なら、呼び方だけを置く。null なら消す */
+  const placeMissionToken = async (sessionId: string, token: string | null): Promise<boolean> => {
+    const { container } = sessionNames(sessionId, machineId);
+    const mission = (how: "write" | "remove", input: string) => docker(["exec", "--interactive", container, ...SCRIPT, "mission-token", how], { input, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (token === null) return (await mission("remove", ""))?.code === 0;
+    const api = deps.missionApi?.() ?? null;
+    if (api === null) return false;
+    // nd ランタイムだけが新しくなったコンテナの手順は、まだ `mission-token` を知らない
+    await replaceScript(container).catch(() => undefined);
+    return (await mission("write", JSON.stringify({ api, token })))?.code === 0;
+  };
+
   /** 渡すと決めたクラウドの証明を受け取って置く。前に置いた証明は残さない */
   const placeCloudTokens = async (i: SessionInstruction, container: string, running: boolean): Promise<void> => {
     // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した証明を残さない。
@@ -1697,6 +1715,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
+    // 証明は、始めたと知らせた後に届く。案内に載せる呼び方だけを、会話の前に置く
+    if (mission !== null && (deps.missionApi?.() ?? null) !== null && !(await placeMissionToken(i.session_id, "")) && signal?.aborted !== true) deps.onProblem("mission_token_not_placed");
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await mustBeGranted(i);
     await startClaude(i, names, [theme_id, web ? "yes" : "no", ...missionArgs]);
@@ -1758,6 +1778,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (deps.startsStopped?.() === true) throw new SessionFailure("storage_low", "");
     // 前の世代の証明は入れ替えない。渡すなら、下で受け取り直す
     deps.forgetCloudTokens(i.session_id);
+    await deps.holdMissionToken?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
     const usable = await version();
@@ -1839,6 +1860,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    */
   const halt = async (i: SessionInstruction, step?: Step): Promise<StopLeft | null> => {
     deps.forgetCloudTokens(i.session_id);
+    await deps.holdMissionToken?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
     let left: StopLeft | null = null;
@@ -2023,6 +2045,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOfSession(sessionId)) ?? (() => "")) : result;
     },
     placeCloudTokens: async (sessionId, tokens) => await cloudScript(sessionNames(sessionId, machineId).container, tokens === null ? "empty" : "write", tokens ?? undefined),
+    placeMissionToken,
     maskOf: maskOfSession,
     state: async () => {
       const state = await version();

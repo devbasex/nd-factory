@@ -1,4 +1,4 @@
-import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, type MissionToken, missionTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
@@ -51,6 +51,9 @@ export type MachineServer = {
   /** セッションに渡すクラウドの証明（渡さないなら null）と、受けた受け取りの要求 */
   cloudTokens: CloudTokens | null;
   cloudTokenRequests: { session_id: string; generation: number }[];
+  /** ミッションの証明の答え。null なら発行しない */
+  missionToken: MissionToken | null;
+  missionTokenRequests: { session_id: string; generation: number }[];
   /** 受けた、セッションのコンテナの指示を求める要求 */
   instructionRequests: unknown[];
   sessionReports: SessionReport[];
@@ -154,6 +157,8 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     secretsWanted: [],
     cloudTokens: null,
     cloudTokenRequests: [],
+    missionToken: null,
+    missionTokenRequests: [],
     instructionRequests: [],
     sessionReports: [],
     enabledTeams: [],
@@ -334,6 +339,12 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const { public_key, session_id, generation } = cloudTokensRequest.parse(json);
       server.cloudTokenRequests.push({ session_id, generation });
       const sealing = server.cloudTokens === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.cloudTokens), "cloud-tokens");
+      return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
+    }
+    if (req.path.endsWith("/mission_tokens/create")) {
+      const { public_key, session_id, generation } = missionTokensRequest.parse(json);
+      server.missionTokenRequests.push({ session_id, generation });
+      const sealing = server.missionToken === null ? Promise.resolve(null) : sealCode(public_key, JSON.stringify(server.missionToken), "mission-token");
       return void sealing.then((sealed) => reply(res, 200, { sealed, request_interval_seconds: opts.interval ?? 2 }));
     }
     if (req.path.endsWith("/session_instructions/list")) {

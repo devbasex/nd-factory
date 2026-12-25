@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "github_requests" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -67,6 +67,8 @@ export type SendView = {
   sessionSecretsDue?: boolean;
   /** セッションに渡すクラウドの 1 時間の証明の、受け取りか入れ替えの時刻が来ている。シークレットと同じ扱いにする */
   cloudTokensDue?: boolean;
+  /** 動いているミッションのセッションの証明の、受け取りか差し替えの時刻が来ている */
+  missionTokensDue?: boolean;
   /** 始める途中のセッションが、引継ぎ文書の受け取りを待っている。シークレットと同じ扱いにする */
   sessionHandoffDue?: boolean;
   /** まだ送っていない、変わった引継ぎ文書の写しがある。会話と同じく、会話を送らない設定（`paused` が真）の間は偽にして渡す */
@@ -145,6 +147,8 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["cloudTokensDue", "cloud_tokens"],
   ["sessionHandoffDue", "session_handoff"],
   ["sessionInstructionsDue", "session_instructions"],
+  // 始めた会話が、nd-factory の API を呼ぶのに使う。始める・止める指示より後にする
+  ["missionTokensDue", "mission_tokens"],
   // フロントの人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],
   ["authLoginsDue", "auth_logins"],
