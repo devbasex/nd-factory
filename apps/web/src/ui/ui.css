@@ -2362,6 +2362,50 @@ div.nd-settings-head::after {
 .nd-chat-end {
   scroll-margin-block-end: var(--nd-chat-bottom);
 }
+/* 欄の上の 1 行の右に置く、止めるボタン。文字を切らず、1 行に入らなければ次の行へ送る */
+.nd-composer:has(> .nd-halt) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.nd-composer:has(> .nd-halt) > * {
+  flex: 0 0 100%;
+  min-inline-size: 0;
+}
+.nd-composer:has(> .nd-halt) > :is(.nd-activity, .nd-dock-line, .nd-dock-text) {
+  flex: 1 1 10rem;
+}
+/* ボタンを添えた行と開いた行は、文が読める幅を残す */
+.nd-composer:has(> .nd-halt) > .nd-dock-line:is(:has(> .nd-sent-actions), :has(> details[open])) {
+  flex-basis: 20rem;
+}
+/* 止めるボタンと並ぶ間は、足りない分を時間の側から省き、していることの文を残す */
+.nd-composer:has(> .nd-halt) > .nd-activity [data-part="activity-time"] {
+  flex: 0 100 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-composer:has(> .nd-halt) > .nd-activity[data-activity="thinking"] [data-part="activity-doing"] {
+  flex: none;
+}
+.nd-composer > .nd-halt {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-1);
+  margin-inline-start: auto;
+}
+.nd-halt .nd-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  font-size: var(--font-size-note);
+  white-space: nowrap;
+}
 .nd-composer-box {
   --nd-box-space: var(--space-2);
   display: flex;
@@ -2480,6 +2524,34 @@ div.nd-settings-head::after {
   }
   .nd-chat-dock {
     padding-block-end: 0;
+  }
+  /* 止めるボタンも同じだけ重ねる。枠は描かず、見える面を押せる範囲より小さくして、欄の枠に掛けない */
+  .nd-composer > .nd-halt {
+    margin-block-end: calc(-1 * var(--space-1) - 1px);
+  }
+  .nd-halt .nd-button {
+    border-color: transparent;
+    border-block-width: calc(var(--space-1) + 1px);
+    background-clip: padding-box;
+  }
+  /* 文字で分かるので印は省き、横の行の文の幅を残す */
+  .nd-halt .nd-icon {
+    display: none;
+  }
+  .nd-composer:has(> .nd-halt) > .nd-activity > * {
+    padding-inline-end: 0;
+  }
+  .nd-halt .nd-button:not(:disabled) {
+    background-color: var(--color-hover);
+  }
+  /* Esc の案内は、横に行が見えている間は読み上げだけに残し、行の文の幅を残す */
+  :root:not(:has(.nd-composer textarea:focus)) .nd-halt > .nd-note,
+  .nd-composer:has(> :is(.nd-dock-line, .nd-dock-text)) > .nd-halt > .nd-note {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   /* 項目の名前は、読み上げだけに残す */
   .nd-status-name {
