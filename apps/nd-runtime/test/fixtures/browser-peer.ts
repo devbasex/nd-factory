@@ -89,6 +89,7 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
     },
     container: (sessionId) => `nd-${sessionId}`,
     log: (kind, fields) => logs.push(JSON.stringify({ kind, ...fields })),
+    now: Date.now,
   });
   const relayUrl = `ws://127.0.0.1:${(relay.address() as { port: number }).port}/acme-test-ws`;
   const state = async (): Promise<BrowserState | null> => await readBrowserState(statePath);

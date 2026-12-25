@@ -112,12 +112,16 @@ export function Where() {
   return <output data-path={location.pathname + location.search} data-created={String((location.state as { created?: unknown } | null)?.created === true)} />;
 }
 
+/** 応答が届かなかったことにする、Handler の戻り値 */
+export const LOST = Symbol("lost");
+
 export function clientOf(handler: Handler) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
     call: async (name: string, items: readonly Row[]) => {
       calls.push({ name, item: items[0]! });
-      return reply([handler(name, items[0]!)]);
+      const result = handler(name, items[0]!);
+      return result === LOST ? ({ kind: "network", owner: SESSION } as ApiReply) : reply([result]);
     },
   };
   return { client, calls };

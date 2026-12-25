@@ -1,5 +1,6 @@
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version as latest } from "virtual:nd-browser-extension";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { BrowserBar, BrowserCard } from "../src/screens/local/browser-connection.tsx";
@@ -250,6 +251,19 @@ describe("カードから接続する", () => {
     expect(buttonNamed(host, "接続")!.disabled).toBe(false);
   });
 
+  it("拡張機能が配布中のものより古ければ、「接続」と一緒に「拡張機能の更新」を出し、押すと更新の手順を開く", async () => {
+    const { host, card } = open();
+    const guide = () => card()?.querySelector('[data-part="update-guide"]') ?? null;
+    await until(() => expect(buttonNamed(host, "拡張機能の更新")).toBeTruthy());
+    expect(guide()).toBeNull();
+    expect(buttonNamed(host, "接続")!.disabled).toBe(false);
+    click(buttonNamed(host, "拡張機能の更新"));
+    expect(guide()!.textContent).toContain("chrome://extensions");
+    act(() => document.documentElement.setAttribute(MARK, latest));
+    await until(() => expect(guide()).toBeNull());
+    expect(card()!.textContent).not.toContain("拡張機能の更新");
+  });
+
   it("「接続しない」は、断ったことを API へ伝え、カードも帯も残さない", async () => {
     const { sent, card, bars, press } = open();
     await press("接続しない");
@@ -340,6 +354,34 @@ describe("接続している間", () => {
     for (const channel of [1, 2]) worker().say({ type: "request", channel, request: TABS });
     await until(() => expect(sent("browser_connections.extend")).toEqual([PLACE]));
     expect(got("command")).toHaveLength(2);
+  });
+
+  it("操作が続いている間だけ、新しい版への切り替えを待たせる印を持ち、2 分止まるか切れると放す", async () => {
+    const reading = async () => (await navigator.locks.query()).held?.filter(({ name }) => name === "nd-reading").length;
+    const operate = () => worker().say({ type: "request", channel: 1, request: { op: "open", url: SITE } });
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    const { connect } = open();
+    await connect();
+    worker().say({ type: "request", channel: 1, request: TABS });
+    expect(await reading()).toBe(0);
+
+    vi.useFakeTimers();
+    try {
+      operate();
+      await pass(119_000);
+      operate();
+      await pass(119_000);
+      expect(await reading()).toBe(1);
+      await pass(1_000);
+      expect(await reading()).toBe(0);
+      operate();
+      expect(await reading()).toBe(1);
+      act(() => disconnectBrowser("page"));
+      await pass(0);
+      expect(await reading()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("延長を断られたら（期限切れか、フィーチャートグルの Off）、切断する", async () => {

@@ -1,34 +1,35 @@
 # 手元の Chrome の拡張機能を入れる
 
-[手元の Chrome](../nd-factory/local-browser.md) の拡張機能「nd-factory Chrome 接続」を、PC の Chrome に入れて登録する手順である。Chrome ウェブストアで配るまでは、このリポジトリから作ってフォルダのまま読み込む。入れた後は、会話から [つなぐ](#会話からつなぐ) ことができる。
+[手元の Chrome](../nd-factory/local-browser.md) の拡張機能「nd-factory Chrome 接続」を、PC の Chrome に入れて登録する手順である。[使う人](#使う人) は、同じ手順をフロントの案内だけで終えられる。[拡張機能を開発する人](#拡張機能を開発する人) だけが、このリポジトリから束ねる。
 
-## 前提
+## 使う人
+
+### 前提
 
 - Chrome 128 以降
-- git と、`.node-version` の版の Node.js
-- フィーチャートグル `local_browser` が On（既定は On。SaaS オーナーが [SaaS 管理ページ](../nd-factory/detail/saas-admin.md) で Off にできる）。Off の間は、設定に「PC の Chrome」が出ない
+- フィーチャートグル `local_browser` が On（既定は On。SaaS オーナーが [SaaS 管理ページ](../nd-factory/detail/saas-admin.md) で Off にできる）。Off の間は、案内も、設定の「PC の Chrome」も出ない
 
-## 入れて登録する
+### 入れて登録する
 
-1. PC でリポジトリを取得し、根で `npm ci` と `npm run build -w apps/browser-extension` を打つ
-2. Chrome で `chrome://extensions` を開き、「デベロッパー モード」をオンにする
-3. 「パッケージ化されていない拡張機能を読み込む」を押し、`apps/browser-extension/dist` を選ぶ
-4. nd-factory の設定の「アカウント」の「PC の Chrome」を開き、拡張機能のアイコンから「この nd-factory を使う」を選ぶ。Chrome の許可の窓で許す
-5. 「この Chrome を登録」を押す。一覧に「この Chrome」の印の付いた行が出れば済み
+1. nd-factory の設定の「アカウント」の「PC の Chrome」か、会話に出た接続のカードの「接続の準備」を開いた所で「拡張機能をダウンロード」を押し、zip を展開する。展開したフォルダーは、入れた後も Chrome が読むので、消さない場所に置く
+2. Chrome で `chrome://extensions` を開き、「デベロッパー モード」をオンにする。「パッケージ化されていない拡張機能を読み込む」を押し、展開したフォルダーを選ぶ
+3. 1 のページに戻り、拡張機能のアイコンを押して「この nd-factory を使う」を選ぶ。Chrome の許可の窓で許すと、登録まで自動で終わる。設定では、一覧に「この Chrome」の印の付いた行が出れば済み
 
-## 会話からつなぐ
+3 をほかのページで行ったときと、登録を削除した後は、「PC の Chrome」の「この Chrome を登録」を押す。会話のカードの「接続」を押しても登録される。
+
+### 会話からつなぐ
 
 1. PC の Chrome で会話を開き、「Chrome で https://staging.example.com を開いて確認して」のように頼む
 2. 会話の末尾に出るカードで、目的と、「詳細」のサイトを確かめて「接続」を押す。登録していなければ、このときに登録される
 3. 拡張機能のウィンドウで、サイトを確かめて許可する。前に許可したサイトだけなら、ウィンドウは出ない
 4. 会話の上に「AI が Chrome を操作できます」と出れば済み。途中で切れたら、数秒だけ出るトーストの「再接続」を 1 回押すと戻る。消えた後は、AI にもう一度頼む
 
-## 更新する・外す
+### 更新する・外す
 
-- 更新: `git pull` の後に 1 のコマンドをもう一度打ち、`chrome://extensions` の拡張機能の「更新」を押す。鍵は変わらないので、登録し直さなくてよい
+- 更新: 入っているものが古ければ、「PC の Chrome」に手順が出る。接続のカードでは「拡張機能の更新」を押すと開く。zip をダウンロードして展開し、読み込んだフォルダーの中身を置き換え、`chrome://extensions` の「更新」を押して、nd-factory のページを読み込み直す。鍵は変わらないので、登録し直さなくてよい。別のフォルダーを読み込むと、別の拡張機能として 2 つ入る
 - 外す: 設定の「PC の Chrome」で削除し、`chrome://extensions` で拡張機能を削除する。入れ直すと鍵が替わるので、もう一度登録する
 
-## 接続を切る
+### 接続を切る
 
 つないでいる間は、操作しているタブが「nd-factory」のグループに入り、拡張機能のアイコンに「AI」と出る。次のどれでも、すぐに切れる。開いていたタブは残る。
 
@@ -38,3 +39,13 @@
 - 接続を求めた nd-factory のページを閉じるか、読み込み直す
 
 前に許可したサイトを忘れさせるには、`chrome://extensions` の拡張機能の「詳細」で、nd-factory のサイトの許可を外す。もう一度使うときは、アイコンから足し直す。
+
+## 拡張機能を開発する人
+
+git と、`.node-version` の版の Node.js が要る。
+
+1. リポジトリの根で `npm ci` と `npm run build -w apps/browser-extension` を打つ
+2. `chrome://extensions` で、`apps/browser-extension/dist` を読み込む。後は [使う人](#入れて登録する) の 3 と同じである
+3. コードを直したら、1 のビルドをもう一度打ち、`chrome://extensions` の「更新」を押して、nd-factory のページを読み込み直す
+
+フロントが配る zip は、`npm run build -w apps/web` が同じ束ね方で作り、`apps/web/dist/downloads/` に置く。[バージョンと配布物](../nd-factory/detail/browser-extension.md#バージョンと配布物) に決まりがある。

@@ -19,6 +19,7 @@
       "add": "Add",
       "skip": "Don't add",
       "setup": "Set up the connection",
+      "update": "Update the extension",
       "failed": "Could not connect to Chrome. Try again",
       "guideTitle": "Open this conversation in Chrome on your PC, then follow these steps to connect",
       "guideLast": "Press \"Connect\" shown here",

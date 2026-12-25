@@ -1,5 +1,6 @@
 import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAnswer, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
-import { useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
+import { version as latest } from "virtual:nd-browser-extension";
 
 // 手元の Chrome の拡張機能とのやり取り（docs/nd-factory/detail/browser-extension.md の「公開鍵のやり取り」と、docs/nd-factory/local-browser.md の「つなぐときのやり取り」）。
 // 話せるのは、利用者がこのオリジンを足した拡張機能だけで、足すと page.js がページの印を付ける
@@ -14,10 +15,40 @@ function watchMark(changed: () => void): () => void {
   observer.observe(document.documentElement, { attributeFilter: [MARK] });
   return () => observer.disconnect();
 }
-const marked = (): boolean => document.documentElement.hasAttribute(MARK);
+const installed = (): string | null => document.documentElement.getAttribute(MARK);
 
 /** 拡張機能が、このページと話せるようになっているか。ページを開いたままオリジンを足しても変わる */
-export const useExtensionReady = (): boolean => useSyncExternalStore(watchMark, marked);
+export const useExtensionReady = (): boolean => useSyncExternalStore(watchMark, installed) !== null;
+
+/** ページを開いたまま、本人がアイコンからこのオリジンを足したときに呼ぶ。開いたときから話せるなら呼ばない */
+export function useExtensionAdded(onAdded: () => void): void {
+  const ready = useExtensionReady();
+  const before = useRef(ready);
+  const added = useEffectEvent(onAdded);
+  useEffect(() => {
+    if (ready && !before.current) added();
+    before.current = ready;
+  }, [ready]);
+}
+
+/**
+ * 拡張機能のバージョン `current` が、配布中の `newest` より古いか。形は `2026.1225.952.41234` で、最後の数は中身の要約、その前は束ねる元の時刻。
+ * 束ねる元だけが変わって中身が同じなら、手での更新を求めない @internal
+ */
+export function isOlderExtension(current: string, newest: string): boolean {
+  const split = (version: string) => {
+    const at = version.lastIndexOf(".");
+    return { time: version.slice(0, at), content: version.slice(at + 1) };
+  };
+  const [mine, distributed] = [split(current), split(newest)];
+  return mine.content !== distributed.content && mine.time.localeCompare(distributed.time, "en", { numeric: true }) < 0;
+}
+
+/** このページと話している拡張機能が、配布中のものより古いか */
+export function useExtensionOutdated(): boolean {
+  const version = useSyncExternalStore(watchMark, installed);
+  return version !== null && isOlderExtension(version, latest);
+}
 
 /** この窓に届いた通を受ける。やめる関数を返す */
 function listen(receive: (data: unknown) => void): () => void {

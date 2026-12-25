@@ -1379,8 +1379,15 @@ describe("buildInputFields", () => {
     expect(() => buildInputFields([op])).toThrow(/表に出せない/);
   });
 
+  it("和の型は選択肢を並べ、同じ文は 1 つにまとめる", () => {
+    const [first, second] = [z.strictObject({ a: z.string() }), z.strictObject({ b: z.string() })];
+    const fields = z.strictObject({ body: z.union([z.string().max(9), z.union([first, second]), z.null()]) });
+    const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_unions.create", fields, item: z.strictObject({ body: z.string() }), after: [] });
+    expect(buildInputFields([op])).toContain("| — | `body` | 文字列 か オブジェクト か null | 必須 | 9 字まで |");
+  });
+
   it("JSON Schema に変換でき表に出せない型の診断に、入力欄の名前を含めず位置を載せる", () => {
-    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.union([z.string(), z.int()]) });
+    const fields = z.strictObject({ project_id: z.string(), secret_named_field: z.unknown() });
     const op = defineOperation({ ...FIXTURE_COMMENT_CREATE, name: "fixture_blobs.create", fields, item: z.strictObject({ blob: z.string() }), after: [] });
     expect(() => buildInputFields([op])).toThrow("fixture_blobs.create の 1 番目の枝の 2 番目の入力欄: 入力欄の型を表に出せない");
     expect(() => buildInputFields([op])).not.toThrow(/secret_named_field/);

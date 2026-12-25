@@ -1,7 +1,7 @@
 {
   "language": { "message": "ja", "description": "この文言の言語（HTML の lang に入れる）" },
   "name": { "message": "nd-factory Chrome 接続" },
-  "description": { "message": "このPCの Chrome を、nd-factory のセッションの AI が操作できるようにする拡張機能です。準備中のため、まだ接続できません。" },
+  "description": { "message": "このPCの Chrome を、nd-factory のセッションの AI が操作できるようにする拡張機能です。" },
   "use": { "message": "この nd-factory を使う" },
   "added": { "message": "この nd-factory は追加済みです。" },
   "unusable": { "message": "nd-factory のページ（https:// か localhost）を開いてから、もう一度アイコンを押してください。" },

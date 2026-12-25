@@ -186,10 +186,16 @@
         "removed": "Deleted the registration. Register it again to use it again",
         "guide": {
           "title": "To register Chrome on the PC you are using:",
-          "install": "Install the \"nd-factory Chrome Connector\" extension",
-          "open": "Open the installation steps",
-          "use": "On this page, click the extension's icon and choose \"Use this nd-factory\"",
-          "register": "Click \"Register this Chrome\" when it appears here"
+          "download": "Download the extension",
+          "unzip": "Get this zip file and unzip it",
+          "load": "In Chrome, open chrome://extensions, turn on \"Developer mode\", click \"Load unpacked\", and select the unzipped folder",
+          "use": "On this page, click the icon of the \"nd-factory Chrome Connector\" extension, choose \"Use this nd-factory\", and allow access. This Chrome is then registered automatically"
+        },
+        "update": {
+          "title": "A new version of the extension is available. Follow these steps to update it. Your registration stays as it is",
+          "replace": "Replace the contents of the folder you loaded into Chrome with the unzipped files",
+          "reload": "Open chrome://extensions and click \"Update\"",
+          "reopen": "Reload this page"
         }
       },
       "machines": {

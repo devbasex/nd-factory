@@ -28,6 +28,7 @@ const links = createBrowserLinks({
   },
   container: (id) => id,
   log: () => undefined,
+  now: Date.now,
 });
 links.accept([{ session_id, connection_id, relay_url, ticket }]);
 const timer = setInterval(async () => {

@@ -7,6 +7,12 @@ import { RELAY_KINDS, type RelayItem } from "./editor-relay.ts";
 /** 知らせ（browserEvent）を載せる番号。頼みには使わず、答えは頼みと同じ番号で返す */
 export const BROWSER_EVENT_CHANNEL = 0;
 
+/** 最後の操作からこの長さの間は、操作が続いているとみなす。nd ランタイムの自動の更新と、フロントの新しい版への切り替えが待つ */
+export const BROWSER_IN_USE_MS = 2 * 60_000;
+
+/** Chrome の操作か。タブの一覧は、つないだだけでもコンテナの中の口が 1 回頼むので、数えない。使い終わった知らせも数えない */
+export const isBrowserOperation = ({ op }: RelayedBrowserRequest): boolean => op !== "tabs" && op !== "finish";
+
 /** 頼み・答え・知らせを、中継の項目にする */
 export const browserItem = (channel: number, body: RelayedBrowserRequest | BrowserReply | BrowserEvent): RelayItem => ({ channel, kind: RELAY_KINDS.browser, data: new TextEncoder().encode(JSON.stringify(body)) });
 

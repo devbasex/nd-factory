@@ -1,18 +1,18 @@
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useExtensionReady } from "../../app/browser-extension.ts";
+import { useExtensionAdded, useExtensionOutdated, useExtensionReady } from "../../app/browser-extension.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { messageId, SystemMessagesContext } from "../../ui/system-messages.ts";
-import { BrowserInstallGuide } from "../shared/browser-install-guide.tsx";
+import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
 import { usePollWhile } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
-import { addOrigins, type BrowserConnection, type BrowserEnd, type BrowserLink, connectBrowser, ConnectError, type ConnectionPlace, disconnectBrowser, skipOrigins, useBrowserLink, useLastEnd } from "./browser-link.ts";
+import { addOrigins, type BrowserConnection, type BrowserEnd, type BrowserLink, connectBrowser, ConnectError, type ConnectionPlace, disconnectBrowser, ownBrowser, skipOrigins, useBrowserLink, useLastEnd } from "./browser-link.ts";
 
 // 手元の Chrome への接続のカードと帯と、途中で切れたことのトースト（docs/nd-factory/detail/browser-card.md）。
 // フィーチャートグル local_browser が Off の間は、会話のページ（local-session.tsx）がどちらも描かないので、API も呼ばない
@@ -127,9 +127,13 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const end = useLastEnd();
   const raise = useLostToast(client, io);
   const ready = useExtensionReady();
+  const outdated = useExtensionOutdated();
   const [guideOpen, setGuideOpen] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [failure, setFailure] = useState<MessageKey | null>(null);
+  const nameOf = (os: string) => t("screens.me.browsers.defaultName", { os });
+  // 失敗しても、「接続」を押したときに登録する
+  useExtensionAdded(() => void ownBrowser(client, io, nameOf).catch(() => undefined));
   // 新しい順に返る。生きている頼みか接続は、1 つのセッションに 1 つだけ
   const latest = valueOf(read)?.[0];
   const [held, setHeld] = useState<string | null>(null);
@@ -161,7 +165,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const connect = async () => {
     setFailure(null);
     setConnecting(true);
-    setFailure(await connectTo(client, io, row, (os) => t("screens.me.browsers.defaultName", { os })));
+    setFailure(await connectTo(client, io, row, nameOf));
     setConnecting(false);
   };
   const refuse = () => action.run("browser_connections.close", { reason: "refused" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: row.connection_id } }, "result.confirmed", () => action.setNote(null));
@@ -187,9 +191,10 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
         <Button variant="primary" needsConnection={!online} disabled={connecting || action.busy} onClick={() => void connect()}>
           {t("local.browser.connect")}
         </Button>
-      ) : (
+      ) : null}
+      {ready && !outdated ? null : (
         <button type="button" className="nd-link-button" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>
-          {t("local.browser.setup")}
+          {t(ready ? "local.browser.update" : "local.browser.setup")}
         </button>
       )}
       <Button needsConnection={!online} disabled={connecting || action.busy} onClick={refuse}>
@@ -200,6 +205,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   return (
     <Card title="local.browser.asked" row={row} origins={row.origins} actions={actions}>
       {guideOpen && !ready ? <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
+      {guideOpen ? <BrowserUpdateGuide /> : null}
       {failure === null ? null : (
         <p className="nd-error" role="alert">
           {t(failure)}

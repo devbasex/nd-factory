@@ -1,13 +1,13 @@
 import { LOCAL_BROWSER_NAME_MAX } from "@nd-factory/contracts/rows/users";
 import { useEffect, useMemo, useState } from "react";
-import { askPublicKey, thisOs, useExtensionReady } from "../app/browser-extension.ts";
+import { askPublicKey, thisOs, useExtensionAdded, useExtensionReady } from "../app/browser-extension.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { FormDialog } from "../ui/form-dialog.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { BrowserInstallGuide } from "./shared/browser-install-guide.tsx";
+import { BrowserInstallGuide, BrowserUpdateGuide } from "./shared/browser-install-guide.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
@@ -60,9 +60,12 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
     setAsking(false);
     if (key === null) return action.setNote({ key: "screens.me.browsers.noAnswer", alert: true });
     setOwnKey(key);
+    if (browsers?.some(({ public_key }) => public_key === key) === true) return;
     const { os, name } = thisOs();
     action.run("local_browsers.create", { name: t("screens.me.browsers.defaultName", { os: name }), os, public_key: key }, { ids: {} }, "screens.me.browsers.registered");
   };
+  // ページを開いただけでは登録しない。自分で登録を削除した Chrome が、また登録されてしまう
+  useExtensionAdded(() => void register());
   const remove = ({ local_browser_id }: Browser) => action.run("local_browsers.delete", undefined, { ids: { local_browser_id } }, "screens.me.browsers.removed");
 
   return (
@@ -98,7 +101,7 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
         )}
       </ReadList>
       {!ready ? (
-        <BrowserInstallGuide titleKey="screens.me.browsers.guide.title" lastKey="screens.me.browsers.guide.register" />
+        <BrowserInstallGuide titleKey="screens.me.browsers.guide.title" />
       ) : browsers === null || browsers.some(({ public_key }) => public_key === ownKey) ? null : (
         <p>
           <Button variant="primary" needsConnection={!online} disabled={action.busy || asking} onClick={() => void register()}>
@@ -106,6 +109,7 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
           </Button>
         </p>
       )}
+      <BrowserUpdateGuide />
       {renaming === null ? null : <RenameDialog browser={renaming} action={action} online={online} onClose={() => setRenaming(null)} />}
       <AskDialog action={action} />
     </section>

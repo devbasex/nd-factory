@@ -1,10 +1,11 @@
 import type { BrowserRequest, ConnectionAnswer } from "@nd-factory/contracts/browser-extension";
 import type { BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
-import { BROWSER_EVENT_CHANNEL } from "@nd-factory/core/browser-relay";
+import { BROWSER_EVENT_CHANNEL, BROWSER_IN_USE_MS, isBrowserOperation } from "@nd-factory/core/browser-relay";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useSyncExternalStore } from "react";
 import { askPublicKey, askSignature, talkToExtension, thisOs } from "../../app/browser-extension.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { holdSwitch, READING_LOCK } from "../../ui/draft.ts";
 import { announceWritten } from "../shared/stale-reads.ts";
 import { classifyDirect } from "../shared/write.ts";
 import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker.ts";
@@ -90,7 +91,7 @@ const answered = async (asking: Promise<string | null>): Promise<string> => {
 };
 
 /** この Chrome の登録の ID。登録が無ければ、`nameOf` の名前で登録する */
-async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
+export async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
   const public_key = await answered(askPublicKey());
   const { items } = await call<{ items: readonly ListRow<"local_browsers.list">[] }>(client, "local_browsers.list", {});
   const own = items.find((browser) => browser.public_key === public_key);
@@ -123,6 +124,19 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
   /** 範囲が決まる前に届いた頼み。先に渡すと拡張機能が断り、コンテナの中の口は、本人が許す前につながったと知らせる */
   const early: { channel: number; request: BrowserRequest }[] = [];
   let extendedAt = io.clock.epochMs();
+  /** 操作が続いている間だけ持つ、新しい版への切り替えを待たせる印。読み直すと接続が切れる */
+  let inUse: { readonly release: () => void; timer: number } | null = null;
+  const rest = () => {
+    if (inUse === null) return;
+    window.clearTimeout(inUse.timer);
+    inUse.release();
+    inUse = null;
+  };
+  const operated = () => {
+    inUse ??= { release: holdSwitch(READING_LOCK), timer: 0 };
+    window.clearTimeout(inUse.timer);
+    inUse.timer = window.setTimeout(rest, BROWSER_IN_USE_MS);
+  };
 
   const extend = async () => {
     const now = io.clock.epochMs();
@@ -137,6 +151,7 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
   };
   const pass = ({ channel, request }: { channel: number; request: BrowserRequest }) => {
     extension.send({ type: "nd-extension:command", channel, request });
+    if (isBrowserOperation(request)) operated();
     void extend();
   };
   const extension = talkToExtension(connection_id, (answer) => {
@@ -163,6 +178,7 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
       extension.send({ type: "nd-extension:disconnect" });
       extension.stop();
       worker.terminate();
+      rest();
       lastEnd = { ...place, reason };
       show(null);
       // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、つなぎ直したときに 8 時間を数え直してしまう

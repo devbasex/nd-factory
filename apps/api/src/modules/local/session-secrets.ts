@@ -1,3 +1,4 @@
+import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
@@ -95,7 +96,13 @@ export async function deliverSecrets(db: Db, machine: MachineRow, request: Reque
   const values = await Promise.all(chosen.map(({ row }) => load(db, secretValueCodec, secretValueKey(row), "secrets")));
   if (chosen.length !== ids.length || values.includes(null)) return refused("secret_gone");
 
-  const plain: SessionSecrets = await Promise.all(chosen.map(async ({ row }, k) => ({ name: row.name, kind: row.kind, value: await decrypt(values[k]!.row, row) })));
+  const plain: SessionSecrets = await Promise.all(
+    chosen.map(async ({ row }, k) => {
+      const value = await decrypt(values[k]!.row, row);
+      // リージョンのある行の暗号文は開始 URL なので、ここで設定ファイルにする。登録を受ける関数は復号できず、1 つを変えたときに組み立て直せない
+      return { name: row.name, kind: row.kind, value: row.sso_region === undefined ? value : awsSsoConfig({ start_url: value, region: row.sso_region }) };
+    }),
+  );
   // 合計の上限は、値を読んで初めて分かる。超えたら、どれも渡さない（docs/nd-factory/secret-transfer.md の「上限」）
   if (plain.reduce((sum, { value }) => sum + Buffer.byteLength(value), 0) > SESSION_SECRET_VALUES_MAX_BYTES) return refused("secrets_too_large");
   return {

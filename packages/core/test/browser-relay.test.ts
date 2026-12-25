@@ -1,6 +1,6 @@
 import { browserEvent, browserReply, browserRequest, type BrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { describe, expect, it } from "vitest";
-import { BROWSER_EVENT_CHANNEL, browserBody, browserItem } from "../src/browser-relay.ts";
+import { BROWSER_EVENT_CHANNEL, browserBody, browserItem, isBrowserOperation } from "../src/browser-relay.ts";
 import { decodeItems, encodeItems, RELAY_KINDS } from "../src/editor-relay.ts";
 
 // 手元の Chrome の操作を中継に載せる形（docs/nd-factory/local-browser.md の「中継に載せる形」）
@@ -20,6 +20,10 @@ describe("browser-relay", () => {
     expect([first!.channel, browserBody(first!, browserRequest)]).toEqual([3, click]);
     expect(browserBody(second!, browserReply)).toEqual(reply);
     expect(browserBody(third!, browserEvent)).toEqual(event);
+  });
+
+  it("タブの一覧と、使い終わった知らせは、Chrome の操作に数えない", () => {
+    expect([click, { op: "tabs" } as const, { op: "finish" } as const].map(isBrowserOperation)).toEqual([true, false, false]);
   });
 
   it("一覧に無い命令と、JSON でない中身は読まない", () => {
