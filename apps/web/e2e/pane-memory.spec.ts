@@ -85,6 +85,8 @@ test("会話・文書・承認待ちの詳細・設定はメインペインに�
   await openMaterial(page);
   await openSettings(page);
   await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "document", "waiting", "settings"], ["progress"]]);
+  // プレビューのタブは種類ごとに 1 つで、文書は承認待ちの詳細とも会話とも入れ替わらない
+  for (const kind of ["chat", "document", "waiting"]) await expect(page.locator(`.nd-panels ${kindTab(kind)}[data-preview="true"]`)).toHaveCount(1);
 
   // 設定をサブペインへ動かしても、入口からそのタブへ移り、増えない
   await moveTo(page, kindTab("settings"), "sub");
@@ -258,11 +260,14 @@ test("別のペインの、隠れているタブを押すと、1 回でそのタ
   await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "waiting", "settings"], ["progress"]]);
 });
 
-test("英語でも、「⋯」に今の出現場所が出る。承認待ちの詳細の名前も英語で出る", async ({ browser }) => {
+test("英語でも、「⋯」に今の出現場所が出る。承認待ちの詳細と文書の名前も英語で出る", async ({ browser }) => {
   const page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 800 } });
   await openTalk(page);
   expect(await homeText(page, kindTab("chat"))).toBe("Conversation opens in Main pane");
   await openMaterial(page);
   expect(await homeText(page, kindTab("waiting"))).toBe("Request detail opens in Main pane");
+  await page.goto(`${DUMMY}${DESIGN}`);
+  await expect(page.locator(".nd-docs-body")).toBeVisible();
+  expect(await homeText(page, kindTab("document"))).toBe("Document opens in Main pane");
   await page.close();
 });

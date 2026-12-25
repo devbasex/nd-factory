@@ -46,7 +46,7 @@ import { type DockState, hidePanel, type PanelDock } from "./panel-dock.ts";
 import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
 import { dropPosition, fitPanes, moveToPane, type OpenHome, openPane, paneAt, type PaneSizes, sizesOf } from "./panes.ts";
 import { SessionTabContext } from "./session-tab.ts";
-import { chatTabs, type CurrentOf, detailTabs, dropPreviews, holdsTalk, isPreview, isSameTalk, keepOnePreview, mergeTabs, pinTab, removePage, showPage, showSession, tabOfTalk } from "./session-tabs.ts";
+import { chatTabs, type CurrentOf, detailTabs, dropPreviews, holdsTalk, isPreview, isSameTalk, keepOnePreview, mergeTabs, pinTab, removePage, showPage, showSession, tabOfTalk, tabPosition } from "./session-tabs.ts";
 
 // パネルの配置（docs/nd-factory/panel-layout.md）。パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・承認待ちの詳細・エディター・設定を Dockview のパネルに描き、
 // ドラッグ・「⋯」の項目・キーボードで別のペインへ動かす・大きさを変える・閉じる・最大化する（「動かし方」）。ペインは増やさず分けない（panes.ts）。サイドバーは動かさない。配置は端末に覚える（kept-layout.ts）。
@@ -108,7 +108,11 @@ type TabBodies = {
 };
 // talk は、会話のペインで見ている会話のパス（PanelLayout の ownerTalk）。URL がページか文書を指す間は null。
 // settings は、設定のパネルにフォーカスがあるか。その間は、帯と読み飛ばしの行き先を設定のパネルが持つ
-const TabBodiesContext = createContext<(TabBodies & { talk: string | null; settings: boolean }) | null>(null);
+// focusLost は、URL の中身を開いたときに、フォーカスのあった中身が同じペインの後ろに隠れて、フォーカスが外れたか
+const TabBodiesContext = createContext<(TabBodies & { talk: string | null; settings: boolean; focusLost: { current: boolean } }) | null>(null);
+
+/** フォーカスが、パネルの中身にあるか */
+const isFocusInBody = (): boolean => document.activeElement?.closest("[data-panel-host]") != null;
 
 /**
  * パネルの中に直に描く中身の、見え方と読んでいた位置。見えない間（ペインで選んでいないタブ）は Dockview が DOM から外し、本文の欄の位置が失われるので、
@@ -209,7 +213,14 @@ function DocumentSlot({ api, containerApi, params }: IDockviewPanelProps<{ to: s
   const own = documentUrlOf(params.to)!;
   const owner = documentUrlOf(urlTextOf(routed))?.id === api.id;
   const { shown, box, onScroll } = useShownBody(api);
-  useFocusOnOpen(owner && !keepsFocus(routed.state), shown, box, routed.key);
+  const follows = owner && !keepsFocus(routed.state);
+  useFocusOnOpen(follows, shown, box, routed.key);
+  // 同じペインの会話か文書のリンクで開くと、リンクごと隠れてフォーカスが外れるので、この文書の本文で受ける
+  useEffect(() => {
+    if (!follows || !shown || !bodies.focusLost.current) return;
+    bodies.focusLost.current = false;
+    if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+  }, [follows, shown, routed.key]);
   const keptAt = (): DocumentTab["location"] => {
     const { pathname, search, hash } = new URL(params.to, window.location.origin);
     return { pathname, search, hash, state: null, key: "kept" } as DocumentTab["location"];
@@ -634,7 +645,7 @@ export function PanelLayout({
       if (!api.panels.some(({ api: { component } }) => isContentKind(component) && !isDockKind(component))) showPage(api, title, openHome);
     } else if (onPage) showPage(api, title, openHome);
     else if (url !== null) {
-      showDocument(api, url, text(PANEL_KINDS.document.title), openHome, keepsFocus(at.state));
+      showDocument(api, url, text(PANEL_KINDS.document.title), openHome, keepsFocus(at.state), isNewPreview);
       removePage(api);
     } else if (ids === null) removePage(api);
     else showSession(api, ids, latest.current.nameOf(ids) ?? text(PANEL_KINDS.chat.title), shown.places.url === null ? "active" : isByFocus(at) ? "kept" : "visible", openHome, latest.current.currentOf, latest.current.linksKnown);
@@ -770,14 +781,17 @@ export function PanelLayout({
       api.addPanel({ id: "side", component: "side", position: { referenceGroup: openPane(api, "side", form) }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
     } else if (!latest.current.sideOpen && panel !== undefined) api.removePanel(panel);
   };
+  // 足すタブを、プレビューのタブにするか。一覧の行のダブルクリックで固定を求められていれば（panel-dock.ts の pinPanel）、固定して開く
+  const isNewPreview = (id: string): boolean => {
+    const preview = dock.state.pinning !== id;
+    dock.state.pinning = null;
+    return preview;
+  };
   // 横のパネルを、出現場所に足す。承認待ちの詳細はプレビューのタブにし、入れ替える前のプレビューのタブ（replaced）と同じペインなら同じ場所に置く
   const addDock = (api: DockviewApi, id: DockPanelId, replaced: IDockviewPanel | undefined): IDockviewPanel => {
     const kind = dockKindOfPanel(id);
-    const group = homeIn(api)(kind);
-    const position = { referenceGroup: group, ...(replaced?.group === group ? { index: group.panels.indexOf(replaced) } : {}) };
-    const params = kind === "waiting" ? { preview: dock.state.pinning !== id } : {};
-    dock.state.pinning = null;
-    return api.addPanel({ id, component: kind, title: latest.current.t(PANEL_KINDS[kind].title), params, inactive: true, position });
+    const params = kind === "waiting" ? { preview: isNewPreview(id) } : {};
+    return api.addPanel({ id, component: kind, title: latest.current.t(PANEL_KINDS[kind].title), params, inactive: true, position: tabPosition(homeIn(api)(kind), replaced) });
   };
   // 横のパネルを、開いている場所に合わせて出し入れする
   const showDocks = (api: DockviewApi) => {
@@ -988,12 +1002,15 @@ export function PanelLayout({
   // （useEffect の前、中身の部品の後の兄弟より先）に、描き先をパネルへ付ける
   const urlKey = `${location.key} ${page} ${focus} ${settingsOpen} ${panels.places.talk ?? ""}`;
   const syncedKey = useRef<string | null>(null);
+  const focusLost = useRef(false);
   useLayoutEffect(() => {
     const api = dock.state.api;
     if (!ready || api === null) return;
     const opened = syncedKey.current !== urlKey;
     syncedKey.current = urlKey;
+    const focusedBody = isFocusInBody();
     sync(api, opened);
+    if (opened) focusLost.current = focusedBody && !isFocusInBody();
     const before = carried.current;
     carried.current = null;
     const { focused } = dock.state;
@@ -1083,7 +1100,7 @@ export function PanelLayout({
   const ownerTalk = page || documentUrl !== null ? null : (panels.places.talk ?? (isSessionPath(location.pathname) ? location.pathname : null));
   return (
     <HostsContext value={{ hosts, placed, detailShown: onDetailShown }}>
-      <TabBodiesContext value={{ ...bodies, talk: ownerTalk, settings: focus === "settings" }}>
+      <TabBodiesContext value={{ ...bodies, talk: ownerTalk, settings: focus === "settings", focusLost }}>
         <CloseContext value={closePanel}>
           <ResetContext value={dock.reset}>
           <HomeContext value={homeNow}>
