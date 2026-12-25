@@ -25,6 +25,54 @@ async function recordOpened(page: Page): Promise<() => Promise<string[]>> {
   return () => page.evaluate(() => (window as unknown as { ndOpened: string[] }).ndOpened);
 }
 
+const FLOW = "01935b4e-7c2a-7d10-8f3e-00000000a402";
+const RELATED = { repository_id: 2001, name: "example-user/dotfiles" };
+
+/**
+ * GitHub の代わり。作成・App の許可・認可のページを、別のウィンドウにも元のタブにも返す。installed は App がもう入っているか。
+ * 入っていなければ、許可の後に戻り先へ返す。入っていれば設定のページを出すだけで、GitHub と同じく戻さない。
+ * allow は、作成したリポジトリを App の許可に足す。linked は、チームがもう結んでいるリポジトリの ID
+ */
+async function fakeGithub(page: Page, world: LocalWorld, { installed, linked = [] }: { installed: boolean; linked?: number[] }) {
+  const github = { installed, repositories: [RELATED], linked: [...linked] };
+  const html = (body: string) => ({ status: 200, contentType: "text/html", body });
+  const back = (extra = "") => `${new URL(page.url()).origin}/github/return?code=acme-code&state=${FLOW}${extra}`;
+  await page.context().route("https://github.com/**", (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === "/login/oauth/authorize") return route.fulfill({ status: 302, headers: { location: back() } });
+    if (pathname.startsWith("/apps/") && !github.installed) return route.fulfill(html(`<a href="${back("&installation_id=1001&setup_action=install")}">Install</a>`));
+    return route.fulfill(html("<title>作り物の GitHub</title>"));
+  });
+  // 戻り先を開いた別のウィンドウにも、フロントの設定の値を返す
+  const config = await page.evaluate(async () => (await fetch("/config.json")).json() as Promise<unknown>);
+  await page.context().route("**/config.json", (route) => route.fulfill({ json: config }));
+  const listed = () => github.repositories.filter((r) => github.linked.includes(r.repository_id)).map((r) => r.name);
+  Object.assign(world.replies, {
+    "github_installations.start": { ok: true, item: { state: FLOW, install_url: `https://github.com/apps/acme-nd-factory/installations/new?state=${FLOW}`, authorize_url: `https://github.com/login/oauth/authorize?state=${FLOW}` } },
+    "github_installations.verify": () => ({
+      ok: true,
+      item: { state: FLOW, installations: [{ installation_id: 1001, account: "example-user", linked: github.linked.length > 0, selection: "selected", repositories: github.repositories.map((r) => ({ ...r, linked: github.linked.includes(r.repository_id), elsewhere: false, uses: [] })) }] },
+    }),
+    "github_installations.link": (item: Record<string, unknown>) => {
+      github.linked = item["repository_ids"] as number[];
+      return { ok: true, item: { team_id: SOLO, installation_id: 1001 } };
+    },
+    "github_installations.list": () => listOf(github.linked.length === 0 ? [] : [{ installation_id: 1001, team_id: SOLO, account: "example-user", state: "active", repositories: listed(), private_repositories: listed(), readers: 1 }]),
+  });
+  return {
+    allow: (name: string) => {
+      github.installed = true;
+      github.repositories = [...github.repositories, { repository_id: 2002, name: `example-user/${name}` }];
+    },
+  };
+}
+
+// 押すと開く別のウィンドウ
+async function opens(page: Page, press: () => Promise<void>): Promise<Page> {
+  const [away] = await Promise.all([page.waitForEvent("popup"), press()]);
+  return away;
+}
+
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
 });
@@ -115,13 +163,85 @@ test.describe("設定の「ndf-home」", () => {
 
   test("使い始めた後も作れ、名前を変えて GitHub のページを開ける", async ({ page }) => {
     const opened = await recordOpened(page);
-    await openWork(page, { "teams.list": listOf([]) });
+    await openWork(page, { "teams.list": listOf([]), "teams.create": { ok: true, item: { team_id: SOLO } } });
     const create = page.locator('[data-part="ndf-home-create"]');
     await expect(create.getByLabel("リポジトリの名前")).toHaveValue("ndf-home");
     await expect(create).toContainText("名前は後から GitHub で変更しても、使い続けられます");
     await create.getByLabel("リポジトリの名前").fill("ideas");
     await create.getByRole("button", { name: "GitHub で作成" }).click();
     await expect.poll(opened).toEqual([created("ideas")]);
+  });
+
+  // GitHub に入っていない App は許可の後に戻り、もう入っている App は戻らない。どちらも同じ手順で終わる
+  for (const installed of [false, true]) {
+    test(`GitHub で作成した後、ndf-home の設定から離れずに登録まで終える（App が${installed ? "もう入っている" : "まだ入っていない"}）`, async ({ page }) => {
+      const world = await openWork(page, { "teams.list": listOf([]), ...homes([]) });
+      const user = usersGetDoc.normal[0]!.item;
+      const project = "prj_01935b4e-7c2a-7d10-8f3e-00000000a0f2";
+      world.replies["teams.create"] = () => {
+        Object.assign(world.replies, soloTeam);
+        return { ok: true, item: { team_id: SOLO } };
+      };
+      world.replies["work_repositories.create"] = () => {
+        world.replies["users.get"] = { ok: true, item: { ...user, user_id: USER_ID, work_project_id: project } };
+        return { ok: true, item: { project_id: project, team_id: SOLO } };
+      };
+      const github = await fakeGithub(page, world, { installed });
+      const register = page.locator('[data-section="work-register"]');
+
+      // 1. 作成の入口は 1 つだけで、別のウィンドウで開く
+      await expect(register.getByRole("button", { name: /GitHub で作成/ })).toHaveCount(1);
+      await expect(register.locator('a[href*="github.com/new"]')).toHaveCount(0);
+      const making = await opens(page, () => register.getByRole("button", { name: "GitHub で作成" }).click());
+      expect(making.url()).toBe(created("ndf-home"));
+      await making.close();
+
+      // 2. 許可のページも別のウィンドウで開く
+      const allow = register.getByRole("button", { name: "作成したリポジトリを使えるようにする" });
+      await expect(allow).toBeVisible();
+      await expect(register.getByRole("button", { name: /GitHub で作成/ })).toHaveCount(1);
+      await expect(register.locator('a[href*="github.com/new"], a[href^="/t/"]')).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      const allowing = await opens(page, () => allow.click());
+      await allowing.waitForURL(/github\.com\/apps\//);
+      github.allow("ndf-home");
+      if (installed) await allowing.close();
+      else {
+        // 戻り先に着いたウィンドウは、自分で閉じる
+        await Promise.all([allowing.waitForEvent("close"), allowing.getByRole("link", { name: "Install" }).click()]);
+      }
+      // 本物のブラウザーでは、別のウィンドウを閉じると元のタブがフォーカスを受ける
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+      // 3. 押さずに一覧が新しくなり、作成したものだけが結ばれて、選ばれている
+      await expect(register.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
+      await expect(page).toHaveURL(/\/me\?item=work$/);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(world.calls.filter((c) => c.name === "github_installations.link").map((c) => c.item["repository_ids"])).toEqual([[2002]]);
+      await register.getByRole("button", { name: "登録する" }).click();
+      await expect(page.locator('[data-section="work-now"]')).toBeVisible();
+      expect(world.calls.filter((c) => c.name === "work_repositories.create").map((c) => c.item)).toEqual([expect.objectContaining({ team_id: SOLO, github_repo: "example-user/ndf-home" })]);
+    });
+  }
+
+  test("GitHub の許可に足さずに戻っても、同じ所からやり直せ、関係の無いリポジトリはオフで出る", async ({ page }) => {
+    const world = await openWork(page, { ...soloTeam, ...homes([]) });
+    const github = await fakeGithub(page, world, { installed: true });
+    const register = page.locator('[data-section="work-register"]');
+    await (await opens(page, () => register.getByRole("button", { name: "GitHub で作成" }).click())).close();
+    const allow = register.getByRole("button", { name: "作成したリポジトリを使えるようにする" });
+    const visit = async () => {
+      const away = await opens(page, () => allow.click());
+      await away.waitForURL(/github\.com\/apps\//);
+      await away.close();
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    };
+    await visit();
+    await expect(register).toContainText("ndf-home は、まだ GitHub App で使えるようになっていません", { timeout: 15_000 });
+    await expect(register.getByRole("checkbox", { name: RELATED.name })).not.toBeChecked();
+    github.allow("ndf-home");
+    await visit();
+    await expect(register.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
   });
 
   test("印のある ndf-home は、新しく作らずに「接続する」で登録する", async ({ page }) => {
@@ -359,5 +479,27 @@ test.describe("登録した後の変更と解除", () => {
     await page.getByLabel("短い名前").fill("来期の方針");
     await page.getByRole("button", { name: "考えはじめる", exact: true }).click();
     await expect.poll(() => sent(world, "consultations.create").map((item) => item["project_id"])).toEqual([NEXT]);
+  });
+
+  test("別のリポジトリへの変更でも、作成から決定まで設定から離れずに終える", async ({ page }) => {
+    const world = await openRegistered(page, []);
+    world.replies["work_repositories.update"] = { ok: true, item: { project_id: PROJECT, new_repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a022" } };
+    const github = await fakeGithub(page, world, { installed: true, linked: [RELATED.repository_id] });
+    await now(page).getByRole("button", { name: "別のリポジトリに変更" }).click();
+    const change = page.locator('[data-part="home-change"]');
+    await expect(change.locator('a[href*="github.com/new"], a[href^="/t/"]')).toHaveCount(0);
+    await (await opens(page, () => change.getByRole("button", { name: "GitHub で作成" }).click())).close();
+    const away = await opens(page, () => change.getByRole("button", { name: "作成したリポジトリを使えるようにする" }).click());
+    await away.waitForURL(/github\.com\/apps\//);
+    github.allow("ndf-home");
+    await away.close();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    // 読み直した後も、変更の欄が開いたまま続く
+    await expect(change.getByRole("radio", { name: "example-user/ndf-home" })).toBeChecked({ timeout: 15_000 });
+    await noOverflow(page);
+    // もう結んでいるものは、外さない
+    expect(sent(world, "github_installations.link").map((item) => item["repository_ids"])).toEqual([[RELATED.repository_id, 2002]]);
+    await change.getByRole("button", { name: "このリポジトリに変更" }).click();
+    await expect.poll(() => sent(world, "work_repositories.update").map((item) => item["github_repo"])).toEqual(["example-user/ndf-home"]);
   });
 });

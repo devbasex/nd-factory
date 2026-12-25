@@ -781,6 +781,24 @@ describe("アプリに組み込んだチーム（R9）", () => {
     expect(calls).toEqual(expect.arrayContaining(["teams.get", "seats.list", "invitations.list"]));
   });
 
+  it.each([
+    ["ほかのページから開いた接続は、終わるとそのページへ戻る", "&back=%2Fsetup", "/setup"],
+    ["チームの設定から始めた接続は、その項目に残る", "", `/t/${TEAM_ID}`],
+    ["アプリの外の戻り先は使わない", "&back=%2F%2Fexample.com", `/t/${TEAM_ID}`],
+  ])("%s（#2568）", async (_label, back, landed) => {
+    const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
+    sessionStorage.setItem(GITHUB_FLOW_KEY, JSON.stringify({ teamId: TEAM_ID, state: STATE, returned: { code: "acme-code" } }));
+    const repositories = [{ repository_id: 2001, name: "acme/web", linked: false, elsewhere: false, uses: [] }];
+    const { calls } = await app(`/t/${TEAM_ID}?item=github${back}`, "owner", {
+      ...FROM_API,
+      "github_installations.verify": () => ({ ok: true, item: { state: STATE, installations: [{ installation_id: 1001, account: "acme", linked: false, selection: "selected", repositories }] } }),
+      "github_installations.link": () => ({ ok: true, item: { team_id: TEAM_ID, installation_id: 1001 } }),
+    });
+    await shown(() => expect(calls).toContain("github_installations.link"));
+    await shown(() => expect(window.location.pathname).toBe(landed));
+    sessionStorage.clear();
+  });
+
   it("セットアップ（R18）の GitHub との接続を、R9 へ移らずにその場で始め、端末のデータを使えなくてもダイアログを出さない。戻る先は R18（#687・#688・#1542）", async () => {
     const STATE = "01935b4e-7c2a-7d10-8f3e-00000000a401";
     const started = { state: STATE, install_url: "https://github.com/apps/acme-nd-factory/installations/new", authorize_url: "https://github.com/login/oauth/authorize" };

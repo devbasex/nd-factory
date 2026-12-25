@@ -9,7 +9,7 @@ import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
 import { isMapPath, matchReturn, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
-import { keepGithubReturn } from "./github-flow.ts";
+import { handGithubReturn, keepGithubReturn } from "./github-flow.ts";
 import { keepLinkReturn } from "./link-flow.ts";
 import { acceptSignin, createSession, readSelf, type SelfResult } from "./session-client.ts";
 import { cognitoLogoutUrl, type SignoutPort } from "./signout.ts";
@@ -33,6 +33,8 @@ export type BootDeps = {
   history: Pick<History, "replaceState">;
   // 前の版のフロントが置いた token を消すのと、ログインをつなぐ戻りの認可コードをつなぐ流れのキャッシュへ保存するのに触る
   sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  // 別のウィンドウで開いた GitHub からの戻りを渡す、開いた元のタブと、渡した後に自分を閉じる操作。ダミーでも渡す
+  opened?: { readonly opener: Parameters<typeof handGithubReturn>[0]; close(): void };
   createAuth: (config: WebConfig) => AuthClient;
   // 認証のクライアントの userStore と同じ、暗号化したログインのキャッシュ
   loginStore: Pick<
@@ -384,6 +386,8 @@ export async function boot(deps: BootDeps): Promise<BootState> {
   // 始めたチームの R9 の GitHub との接続の項目が、保存した値を受け取って続ける
   if (target === "return:github") {
     here = keepGithubReturn(deps.sessionStorage, url.search);
+    // 別のウィンドウで開いた GitHub からの戻りは、開いた元のタブが続ける
+    if (here === "/" && deps.opened !== undefined && handGithubReturn(deps.opened.opener, url.search)) deps.opened.close();
     const state = await fromCache(true);
     if (state.kind === "restore_unavailable") return state;
     deps.history.replaceState(null, "", here);

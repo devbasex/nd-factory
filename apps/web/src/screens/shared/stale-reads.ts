@@ -30,7 +30,7 @@ export const STALE_READS = {
   // ミッションのセッションを始めると、セッションが増える
   "consultations.create": ["session_containers.list", "local_sessions.list"],
   "dev_containers.update": ["dev_containers.list"],
-  "github_installations.link": ["github_installations.list"],
+  "github_installations.link": ["github_installations.list", "ndf_homes.list"],
   "github_installations.start": [],
   "github_installations.verify": ["github_installations.list"],
   "github_requests.answer": ["github_requests.list"],
