@@ -94,7 +94,7 @@ covers:
 
 ## 入れてから登録するまで
 
-案内と更新の手順は、設定の「PC の Chrome」と会話の [カード](browser-card.md) が同じ部品（`apps/web/src/screens/shared/browser-install-guide.tsx`）で出す。カードでは、押すまで畳んでおく。
+案内と更新の手順は、設定の「PC の Chrome」と会話の [カード](browser-card.md) と [接続専用のページ](browser-card.md#接続専用のページ) が同じ部品（`apps/web/src/screens/shared/browser-install-guide.tsx`）で出す。カードでは、押すまで畳んでおく。接続専用のページでは、開いた形で出す。
 
 | 決まり | 理由 |
 | --- | --- |

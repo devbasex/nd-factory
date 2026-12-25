@@ -36,6 +36,7 @@ const ROWS: Row[] = [
   ["R26", "/admin", "me", "admin", false],
   ["R27", "/projects", "me", "projects", false],
   ["R28", "/p/:projectId/settings", "project", "projectSettings", false],
+  ["R29", "/m/:machineId/c/:containerId/browser", "main", "browserPage", false],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -101,6 +102,9 @@ export function projectsPath(teamId?: string, create = false): string {
   const search = new URLSearchParams({ ...(teamId === undefined ? {} : { team: teamId }), ...(create ? { new: "1" } : {}) }).toString();
   return `${routePath("R27")}${search === "" ? "" : `?${search}`}`;
 }
+
+/** PC の Chrome の接続専用のページ（R29）を開く path。載せるのはマシンとセッションの ID だけで、チケットなどの秘密は載せない */
+export const browserPagePath = (machineId: string, containerId: string): string => routePath("R29").replace(":machineId", encodeURIComponent(machineId)).replace(":containerId", encodeURIComponent(containerId));
 
 /** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;

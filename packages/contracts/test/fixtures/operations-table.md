@@ -241,6 +241,7 @@
 | `/v1/machine/ndf_setting_results/create` |
 | `/v1/machine/session_secrets/list` |
 | `/v1/machine/cloud_tokens/list` |
+| `/v1/machine/mission_tokens/create` |
 | `/v1/machine/session_handoffs/create` |
 | `/v1/machine/session_handoffs/get` |
 | `/v1/machine/session_carries/claim` |
@@ -313,6 +314,7 @@
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
+| F30 の [ミッションの証明](../../../../docs/nd-factory/mission-freedom.md#証明の発行) を発行するルート `/v1/machine/mission_tokens/create` | #2498 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
 | F30 の別の PC で再開するときに、起こしてよいかを確かめるルート `/v1/machine/session_carries/claim` | #2256 |
 | F30 の再開用のコピーを受け渡す 4 つのルート（`/v1/machine/session_carries/create`・`/v1/machine/session_carries/complete`・`/v1/machine/session_carries/get`・`/v1/machine/session_carries/settle`） | #2257 |

@@ -37,7 +37,8 @@ import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
 import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
-import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
+import { createMachineHandlers } from "../../src/modules/machines/index.ts";
+import { localLimitsOf } from "../../src/modules/machines/limits.ts";
 
 // 振り分け（認可・確定）と本物のハンドラーとマシン側の部品を、偽の表の上で動かす。索引は本体の行から生で引く
 
@@ -51,6 +52,8 @@ export const [TEAM, OTHER_TEAM] = [id("team", 1), id("team", 2)];
 export const [PRJ, OTHER_PRJ] = [id("prj", 1), id("prj", 2)];
 export const [MCH, MCH2, MEMBER_MCH] = [id("mch", 1), id("mch", 2), id("mch", 3)];
 export const SES = `ses_${uuid(0x51)}` as const;
+/** 配っている nd ランタイム */
+export const RELEASE = { version: "2026.1210.1200", manifest: null };
 const REPOS = ["acme/Web", "acme/api", "acme/docs"];
 
 export const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "session-1", boundAuthTime: AT, authTime: 1 });
@@ -140,7 +143,8 @@ export function world(options: { plan?: string; issues?: FakeIssues; assignees?:
     "logins.create": users["logins.create"],
     "sessions.delete": users["sessions.delete"],
     "logins.delete": users["logins.delete"],
-    "machines.delete": machinesDeleteHandler(options.editors === undefined ? {} : { editors: options.editors }),
+    "users.get": users["users.get"],
+    ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, ...(options.editors === undefined ? {} : { editors: options.editors }) }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createSaasHandlers(flags),

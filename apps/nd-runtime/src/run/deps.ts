@@ -45,8 +45,6 @@ export type RunDeps = KeyDeps & {
   editorExec?: EditorLinkDeps["exec"];
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
   editorConnect?: EditorLinkDeps["connect"];
-  /** GitHub の仲立ちが GitHub を呼ぶ fetch（テストは差し替える） */
-  githubFetch?: typeof fetch;
   /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
   secretShell?: ShellReader;
   /** 予備タンクの見張りと Docker の復旧（既定は PC 本体に予備タンクを置く。テストは差し替える） */

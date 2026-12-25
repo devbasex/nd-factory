@@ -1,5 +1,6 @@
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { githubFlowCodec, githubFlowKey, type GithubFlowRow, githubInstallationCodec, githubInstallationKey, type GithubInstallationRow } from "@nd-factory/contracts/rows/projects";
+import { type Principal, selfOf } from "@nd-factory/core/auth";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -25,21 +26,24 @@ const FLOW_INVALID = { result: failed(409, "github_flow_invalid") };
 
 type FlowItem = { readonly team_id: Id<"team">; readonly state: string };
 
+// 流れを始めたセッションの列。ミッションの証明はサインインを持たないので、ミッションのセッションに結ぶ（Cognito の sub は UUID で、"mission" と重ならない）
+function flowSessionOf(principal: Principal): Pick<GithubFlowRow, "user_id" | "session_sub" | "session_id"> {
+  const self = selfOf(principal);
+  return { user_id: self.userId, session_sub: self.kind === "human" ? self.cognitoSub : "mission", session_id: self.sessionId };
+}
+
 // 始めた人の、始めたセッションの、そのチームの、期限の内の取引だけを返す
 async function openFlow(deps: ProjectModuleDeps, ctx: HandlerContext, { team_id, state }: FlowItem): Promise<Loaded<GithubFlowRow> | null> {
-  const { principal } = ctx;
-  if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
+  const mine = flowSessionOf(ctx.principal);
   const flow = await load(ctx.db, githubFlowCodec, githubFlowKey({ team_id, flow_id: state }));
-  const mine = flow !== null && flow.row.user_id === principal.userId && flow.row.session_sub === principal.cognitoSub && flow.row.session_id === principal.sessionId;
-  return mine && Date.parse(flow.row.expires_at) > deps.clock.epochMs() ? flow : null;
+  if (flow === null || flow.row.user_id !== mine.user_id || flow.row.session_sub !== mine.session_sub || flow.row.session_id !== mine.session_id) return null;
+  return Date.parse(flow.row.expires_at) > deps.clock.epochMs() ? flow : null;
 }
 
 export const installationsStartHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const { team_id } = raw as { team_id: Id<"team"> };
-    const { principal } = ctx;
-    if (principal.kind !== "human") throw new Error("人の主体だけが呼べる操作");
     if (deps.github === null) return refuse("github_app_unconfigured");
     const owned = await ownedTeam(ctx, team_id);
     if (!owned.ok) return owned.refused;
@@ -48,9 +52,7 @@ export const installationsStartHandler =
     const row = rowToCreate(githubFlowCodec, {
       flow_id: state,
       team_id,
-      user_id: principal.userId,
-      session_sub: principal.cognitoSub,
-      session_id: principal.sessionId,
+      ...flowSessionOf(ctx.principal),
       expires_at: new Date(expiresMs).toISOString(),
       expire_at: expireAtSeconds(expiresMs),
       version: 1,

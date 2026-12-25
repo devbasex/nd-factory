@@ -77,7 +77,7 @@ for (const id of ['home', 'color']) $('#' + id).onchange = () => { q.set(id, $('
 const S = {
   setup: q.get('home') || 'new', created: false, imported: false,
   sessions: [{ name: 'acme-web の設計', kind: 'project' }],
-  kind: 'mission', project: 'acme-web', log: [], plan: null, grant: null, publish: null, pc: 0,
+  kind: 'mission', project: 'acme-web', log: [], plan: null, pc: 0,
 };
 const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : drawSetup());
 window.onhashchange = draw;
@@ -135,43 +135,29 @@ function drawNew() {
 function drawChat() {
   const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（2 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
       ${S.plan === 'done' ? '<p class="st ok">2 件を変えました</p>' : `${['チーム acme-lab を作る', 'プロジェクト acme-docs を作る（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
-      <p class="note">プロジェクトをチームに割り当てるのは、設定の「チーム」で行います（AI は変えません）。</p>
       <div class="acts"><button class="pri" data-act="apply">確定する（2 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
-  const grant = S.grant ? `<div class="card" aria-label="書き込み先の許可"><h2>acme/api に書いてよいですか</h2><small>このセッションの間だけ、ブランチ・Pull Request・Issue を書けます。main への push とマージはしません</small>
-      ${S.grant === 'done' ? '<p class="st ok">許可しました</p>' : '<div class="acts"><button class="pri" data-act="grant">許可する</button><button data-act="deny">許可しない</button></div>'}</div>` : '';
-  const pub = S.publish ? `<div class="card" aria-label="公開のリポジトリへ出す文"><h2>公開のリポジトリ acme/oss-kit へ出す文</h2><small>だれでも読めます。この文のまま 1 文字も変えずに出します</small>
-      <textarea id="ptext" rows="3">ビルドの手順の README を直す Pull Request です。</textarea>
-      ${S.publish === 'done' ? '<p class="st ok">出しました</p>' : `<label class="pick"><input type="checkbox" id="read"> 人に見せてはいけないことが無いか、読みました</label><div class="acts"><button class="pri" data-act="publish" disabled>この文で出す</button></div>`}</div>` : '';
   const pcSteps = ['OS を選ぶ', 'コマンドを打つ', 'つながったら NDF の認証'];
   const pc = S.pc ? `<div class="card" aria-label="PC の追加"><h2>PC の追加</h2><ol class="steps">${pcSteps.map((s, i) => `<li ${i === S.pc - 1 ? 'aria-current="step"' : ''}>${i + 1}. ${s}</li>`).join('')}</ol>
       ${S.pc === 2 ? '<p>フロントが出したコマンドを PC のターミナルで打ってください。つながると、nd-factory がこの会話に書きます。</p><div class="acts"><button class="pri">登録のコマンドを出す</button><button class="mockop" data-act="pcup">モックの操作: PC がつながった</button></div>' : S.pc === 3 ? '<p class="st ok">note-2 がつながりました。次は NDF の認証です</p>' : '<div class="acts"><button data-act="os">macOS</button><button data-act="os">Windows（WSL2）</button><button data-act="os">Linux</button></div>'}</div>` : '';
   main.innerHTML = `<h1>ミッション 1</h1><small>ndf-home・ブランチ mission/s-0001（main から）</small>
     ${S.log.map(([who, t]) => `<p class="msg ${who}">${t}</p>`).join('')}
-    ${plan}${grant}${pub}${pc}
+    ${plan}${pc}
     <div class="card mockop"><small>モックの操作: AI の返事を選ぶ</small><div class="acts">
       <button data-ai="plan">設定の案を書いた</button><button data-ai="quick">確定なしで変えた</button><button data-ai="deny">権限の無い依頼</button>
-      <button data-ai="grant">書き込み先を頼んだ</button><button data-ai="pub">公開へ出す文を書いた</button><button data-ai="pc">PC の追加を案内</button></div></div>
+      <button data-ai="write">ほかのリポジトリに書いた</button><button data-ai="pc">PC の追加を案内</button></div></div>
     <label>メッセージ <textarea rows="2" placeholder="チーム acme-lab を作って、acme/docs をプロジェクトにして"></textarea></label>`;
   const ai = {
     plan: () => { S.log.push(['me', 'チーム acme-lab を作って、acme/docs をプロジェクトにして'], ['', '案を書きました。フロントで読んで確定してください。']); S.plan = 'open'; },
     quick: () => { S.log.push(['me', '表示の言語を英語にして'], ['', '表示の言語を English にしました。<button data-act="undo">元に戻す</button>']); },
     deny: () => { S.log.push(['me', 'チーム acme-sales の上限額を変えて'], ['', 'acme-sales の上限額を変える権限がありません。チームの持ち主に頼んでください。']); },
-    grant: () => { S.log.push(['', 'acme/api の README を直す Pull Request を作るには、書き込み先の許可が要ります。']); S.grant = 'open'; },
-    pub: () => { S.log.push(['', 'acme/oss-kit は公開のリポジトリです。出す文を読んでください。']); S.publish = 'open'; },
+    write: () => { S.log.push(['me', 'acme/api の README の手順を直して'], ['', 'acme/api に README を直す Pull Request を作り、マージしました。']); },
     pc: () => { S.log.push(['me', 'PC をもう 1 台足したい']); S.pc = 1; },
   };
   main.querySelectorAll('[data-ai]').forEach((b) => (b.onclick = () => { ai[b.dataset.ai](); draw(); }));
   on('[data-act=apply]', () => { S.plan = 'done'; draw(); });
-  on('[data-act=grant]', () => { S.grant = 'done'; draw(); });
-  on('[data-act=deny]', () => { S.grant = null; S.log.push(['sys', '許可しませんでした。AI は Issue の文の案だけを出します。']); draw(); });
   on('[data-act=os]', () => { S.pc = 2; draw(); });
   on('[data-act=pcup]', () => { S.pc = 3; S.log.push(['sys', '（nd-factory が送った文。人が書いた文ではない）PC「note-2」がつながりました。']); draw(); });
   on('[data-act=undo]', (e) => { e.target.closest('p').innerHTML = '表示の言語を日本語に戻しました。'; });
-  const read = $('#read');
-  if (read) read.onchange = () => { main.querySelector('[data-act=publish]').disabled = !read.checked; };
-  const ptext = $('#ptext');
-  if (ptext && read) ptext.oninput = () => { read.checked = false; read.onchange(); };
-  on('[data-act=publish]', () => { S.publish = 'done'; draw(); });
 }
 draw();
 </script>

@@ -142,7 +142,7 @@ function fakeDocker() {
       }
       if (first === "container") {
         const found = fake.containers.get(third);
-        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels }, State: { Running: found.running }, Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
+        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels }, State: { Running: found.running }, Mounts: found.args.flatMap((arg) => (/^type=volume/.test(arg) ? [{ Destination: /,dst=([^,]+)/.exec(arg)?.[1] }] : [])), Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
       }
       if (first === "volume" && second === "inspect") {
         const found = fake.volumes.get(third);
@@ -2783,7 +2783,7 @@ describe("PC を休ませている間の常駐（#1721）", () => {
   });
 });
 
-describe("ndf-home のリポジトリの相談（#818・I39）", () => {
+describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
   const COMMIT = "a".repeat(40);
   const consulting = (over: Partial<SessionInstruction> = {}): SessionInstruction => instruction({ repository: "acme/notes", consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false }, ...over });
   const mountsOf = (call: readonly string[]): string[] => call.flatMap((arg, i) => (arg === "--mount" ? [String(call[i + 1])] : []));
@@ -2791,12 +2791,15 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
   const oneOffs = (docker: FakeDocker) => docker.calls.flatMap((c) => (c[0] === "run" && c.includes("--rm") ? [{ step: String(c[c.indexOf("/opt/nd-session/session.sh") + 1]), mounts: mountsOf(c), offline: c.includes("none") }] : []));
   const LOGIN = /volume-subpath=gh|,dst=\/auth$/;
 
-  it("相談のコンテナには Claude のログインだけを渡し、サイドカーもキューの続きも起動しない", async () => {
+  it("相談のコンテナにも開発のセッションと同じログイン（Claude・GitHub・Codex・Kiro）を渡し、サイドカーもキューの続きも起動しない", async () => {
     const docker = fakeDocker();
     docker.scripts["clone"] = ok("docker: yes\n");
     expect(await process(manager(docker), consulting())).toEqual([{ ...DONE, kind: "running" }]);
     const made = docker.containers.get(NAMES.container)?.args ?? [];
-    expect(mountsOf(made).flatMap((m) => /volume-subpath=(.+)$/.exec(m)?.[1] ?? [])).toEqual(["claude-accounts", "claude-shared", SES]);
+    expect(mountsOf(made).flatMap((m) => /volume-subpath=(.+)$/.exec(m)?.[1] ?? [])).toEqual(["claude-accounts", "claude-shared", "gh", "codex", "kiro", SES]);
+    const other = fakeDocker();
+    await process(manager(other), instruction());
+    expect(mountsOf(made)).toEqual(mountsOf(other.containers.get(NAMES.container)?.args ?? []));
     expect(made).not.toContain("NDF_ASK_SCREEN=1");
     expect(made).not.toContain("--tmpfs");
     expect([...docker.containers.keys()]).toEqual(["nd-relay-collector", NAMES.container]);
@@ -2805,7 +2808,8 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     const settings = inside.findIndex((c) => c.includes(`--user 0 ${NAMES.container}`) && c.endsWith("consult-settings no"));
     expect(settings).toBeGreaterThan(-1);
     expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1 no`))).toBeGreaterThan(settings);
-    expect(inside.some((c) => c.includes("session.sh clone"))).toBe(false);
+    // 取得も、開発のセッションと同じに、コンテナの中で本人のログインで行う
+    expect(inside.findIndex((c) => c.endsWith("session.sh clone acme/notes "))).toBeGreaterThan(-1);
   });
 
   it("外の接続を止める設定を置けなければ、Claude Code を起動しない", async () => {
@@ -2815,25 +2819,14 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(docker.calls.some((c) => c.includes("start") && c.includes("acme/notes"))).toBe(false);
   });
 
-  it("clone と push では、GitHub のログインのあるコンテナに作業場所を渡さず、作業場所のあるコンテナにログインもネットワークも渡さない", async () => {
+  it("前の API が残した push の指示は、GitHub に触れずに断り、会話は続ける", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
-    docker.scripts["consult-push"] = ok("branch: main\n");
     await process(m, consulting());
-    expect(await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT }))).toEqual([{ ...DONE, generation: 2, kind: "pushed" }]);
-    const steps = oneOffs(docker);
-    expect(steps.map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-import", "consult-materials", "consult-export", "consult-push", "consult-pushed"]);
-    const work = (mounts: readonly string[]) => mounts.some((m) => m.includes(`src=${NAMES.work},`));
-    for (const { step, mounts, offline } of steps) {
-      const login = mounts.some((m) => LOGIN.test(m));
-      expect([step, login && work(mounts)]).toEqual([step, false]);
-      if (work(mounts)) expect([step, offline]).toEqual([step, true]);
-    }
-    expect(steps.filter((s) => s.mounts.some((m) => LOGIN.test(m))).map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-push"]);
-    expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-4)).toEqual(["acme/notes", COMMIT, "", ""]);
-    expect(docker.calls.find((c) => c.includes("consult-pushed"))?.slice(-3)).toEqual(["acme/notes", "main", COMMIT]);
-    // 受け渡しのボリュームは残さない
-    expect(docker.volumes.has(NAMES.exchange)).toBe(false);
+    const before = docker.calls.length;
+    expect(await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT }))).toMatchObject([{ generation: 2, kind: "failed", step: "push", problem: { code: "push_failed" } }]);
+    expect(docker.calls.slice(before).filter((c) => c.includes("/opt/nd-session/session.sh"))).toEqual([]);
+    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
   });
 
   describe("材料を足す（#820）", () => {
@@ -2845,7 +2838,7 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
       const m = manager(docker, { now: () => Date.parse("2026-12-19T03:04:05.000Z") });
       expect(await process(m, consulting({ materials: [material] }))).toEqual([{ ...DONE, kind: "running" }]);
       const steps = oneOffs(docker);
-      expect(steps.map((s) => s.step)).toEqual(["init", "access", "consult-fetch", "consult-import", "consult-material", "consult-material", "consult-materials"]);
+      expect(steps.map((s) => s.step)).toEqual(["init", "access", "consult-material", "consult-material", "consult-materials"]);
       const work = (mounts: readonly string[]) => mounts.some((mount) => mount.includes(`src=${NAMES.work},`));
       for (const { step, mounts, offline } of steps.filter((s) => s.step.startsWith("consult-material"))) {
         expect([step, mounts.some((mount) => LOGIN.test(mount)) && work(mounts)]).toEqual([step, false]);
@@ -2888,23 +2881,6 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     });
   });
 
-  it.each([
-    ["consult-export", 18, "push_changed"],
-    ["consult-push", 17, "repo_not_private"],
-    ["consult-push", 19, "push_conflict"],
-    ["consult-push", 20, "push_refused"],
-    ["consult-push", 1, "push_failed"],
-  ])("%s が %i で終わると、push を止めて理由を知らせる", async (name, code, problem) => {
-    const docker = fakeDocker();
-    const m = manager(docker);
-    await process(m, consulting());
-    docker.scripts[name] = bad(code, "理由");
-    expect(await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT }))).toEqual([{ ...DONE, generation: 2, kind: "failed", step: "push", problem: { code: problem, text: "理由" } }]);
-    expect(docker.calls.some((c) => c.includes("consult-pushed"))).toBe(false);
-    expect(docker.containers.get(NAMES.container)?.running).toBe(true);
-    expect(docker.volumes.has(NAMES.exchange)).toBe(false);
-  });
-
   // 既存のプロジェクトへ伝える（#821）
   const HANDOVER = { repository: "acme/web", private: true, texts: { issues: [{ title: "請求の問い合わせ", body: "返事の下書きを AI が作る。" }], mvv: null } };
 
@@ -2935,16 +2911,15 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(await process(m, consulting({ kind: "hand", generation: 2, handover: HANDOVER }))).toEqual([{ ...DONE, generation: 2, kind: "handed", urls: ["https://github.com/acme/web/issues/41"], problem: { code: problem, text: "理由" } }]);
   });
 
-  it.each([
-    ["読んだ差分の元", "b".repeat(40), "b".repeat(40)],
-    ["空のリポジトリ", null, "none"],
-  ] as const)("push には、人が読んだ差分の元（%s）を渡す（#819）", async (_name, base, given) => {
+  it("ミッションのセッションは、既定のブランチを直に取得し、セッションのブランチを起こして始める（#2420）", async () => {
     const docker = fakeDocker();
-    const m = manager(docker);
-    docker.scripts["consult-push"] = ok("branch: main\n");
-    await process(m, consulting());
-    await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT, base }));
-    expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-4)).toEqual(["acme/notes", COMMIT, "", given]);
+    const BRANCH = `mission/${SES}`;
+    const mission = consulting({ branch: BRANCH, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } });
+    expect(await process(manager(docker), mission)).toEqual([{ ...DONE, kind: "running" }]);
+    const inside = docker.calls.filter((c) => c[0] === "exec").map((c) => c.join(" "));
+    const cloned = inside.findIndex((c) => c.endsWith(`session.sh clone acme/notes  ${BRANCH}`));
+    expect(cloned).toBeGreaterThan(-1);
+    expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2 no  ${BRANCH}`))).toBeGreaterThan(cloned);
   });
 
   const MISSION: Partial<SessionInstruction> = { branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } };
@@ -2975,27 +2950,11 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     expect(sessionCreates(docker)[0]).not.toContain("--tmpfs");
   });
 
-  it("ミッションのセッション（#1596）は、既定のブランチを取得してセッションのブランチを起こし、区切りのコミットをセッションのブランチから Pull Request でマージする", async () => {
+  it("リポジトリを取得できなければ、会話を起こさずに理由を知らせる", async () => {
     const docker = fakeDocker();
-    const m = manager(docker);
-    const BRANCH = `mission/${SES}`;
-    const mission = (over: Partial<SessionInstruction> = {}) => consulting({ branch: BRANCH, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true }, ...over });
-    docker.scripts["mission-push"] = ok(`branch: ${BRANCH}\n`);
-    expect(await process(m, mission())).toEqual([{ ...DONE, kind: "running" }]);
-    // 取得するのは既定のブランチで、取り込むときにセッションのブランチを起こす
-    expect(docker.calls.find((c) => c.includes("consult-fetch"))?.slice(-2)).toEqual(["acme/notes", ""]);
-    expect(docker.calls.find((c) => c.includes("consult-import"))?.slice(-2)).toEqual(["acme/notes", BRANCH]);
-    const inside = docker.calls.filter((c) => c[0] === "exec").map((c) => c.join(" "));
-    expect(inside.some((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2 no  ${BRANCH}`))).toBe(true);
-    expect(await process(m, mission({ kind: "push", generation: 2, commit: COMMIT, base: "b".repeat(40) }))).toEqual([{ ...DONE, generation: 2, kind: "pushed" }]);
-    expect(docker.calls.some((c) => c.includes("consult-push"))).toBe(false);
-    expect(docker.calls.find((c) => c.includes("mission-push"))?.slice(-3)).toEqual(["acme/notes", COMMIT, BRANCH]);
-    expect(docker.calls.find((c) => c.includes("consult-pushed"))?.slice(-3)).toEqual(["acme/notes", BRANCH, COMMIT]);
-    // マージがぶつかったら、既定のブランチを作業場所へ取り込み直す（セッションのブランチは進めない）
-    docker.scripts["mission-push"] = bad(19, "Pull request #1 is not mergeable");
-    const before = docker.calls.length;
-    expect(await process(m, mission({ kind: "push", generation: 3, commit: COMMIT }))).toMatchObject([{ kind: "failed", step: "push", problem: { code: "push_conflict" } }]);
-    expect(docker.calls.slice(before).filter((c) => c.includes("consult-import")).map((c) => c.slice(-2))).toEqual([["acme/notes", BRANCH]]);
+    docker.scripts["clone"] = bad(12, "git clone が失敗しました");
+    expect(await process(manager(docker), consulting())).toMatchObject([{ kind: "failed", step: "repository", problem: { code: "clone_failed" } }]);
+    expect(docker.calls.some((c) => c.includes("start") && c.includes("acme/notes"))).toBe(false);
   });
 
   it("ミッションのセッションにだけ、シナリオの定義を Claude Code の起動の前に root で読むだけで置き、ほかの相談では消す（#1813）", async () => {
@@ -3081,36 +3040,6 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     });
   });
 
-  it("GitHub が先に進んでいれば、自動で選ばずに止め、GitHub の今の先端を作業場所へ取り込む（#819）", async () => {
-    const docker = fakeDocker();
-    const m = manager(docker);
-    await process(m, consulting());
-    const before = oneOffs(docker).length;
-    docker.scripts["consult-push"] = bad(19, "GitHub の main が、先に進んでいます");
-    expect(await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT, base: "b".repeat(40) }))).toMatchObject([{ kind: "failed", step: "push", problem: { code: "push_conflict" } }]);
-    expect(oneOffs(docker).slice(before).map((s) => s.step)).toEqual(["consult-export", "consult-push", "consult-fetch", "consult-import"]);
-    expect(docker.calls.some((c) => c.includes("consult-pushed"))).toBe(false);
-  });
-
-  it("仲立ちがつなぐのは、動いているミッションのセッションだけ。GitHub のログインは、ネットワークの無い一時のコンテナで読む（#1597）", async () => {
-    const docker = fakeDocker();
-    const m = manager(docker);
-    const listed: CommandRunner = async (args, opts) => (args[0] === "ps" ? ok(`${SES} acme/ndf-home mission/${SES}\n${SES2} acme/ndf-home notes\n`) : await docker.runner(args, opts));
-    const seen: string[][] = [];
-    expect(await manager({ ...docker, runner: async (args, opts) => (seen.push([...args]), await listed(args, opts)) }).missions()).toEqual([{ sessionId: SES, home: "acme/ndf-home" }]);
-    expect(seen[0]?.join(" ")).toContain("label=dev.nd-factory.consult-repo");
-    // イメージがまだ無ければ組み立てず、読めないものとする
-    expect(await m.githubToken()).toBeNull();
-    await process(m, consulting());
-    docker.scripts["github-token"] = ok("example-login-value\n");
-    expect(await m.githubToken()).toBe("example-login-value");
-    const step = oneOffs(docker).at(-1);
-    expect(step).toMatchObject({ step: "github-token", offline: true });
-    expect(step?.mounts).toHaveLength(1);
-    docker.scripts["github-token"] = bad(10, "GitHub にログインしていません");
-    expect(await m.githubToken()).toBeNull();
-  });
-
   it("相談のコンテナにリポジトリとブランチのラベルを付け、差分はログインもネットワークも無い一時のコンテナで作る（#819）", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -3140,6 +3069,24 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     await process(m, consulting({ kind: "stop", generation: 2 }));
     await process(m, consulting({ generation: 3 }));
     expect(docker.containers.get(NAMES.container)?.labels).toHaveProperty("dev.nd-factory.consult-repo", "acme/notes");
+  });
+
+  it("GitHub・Codex・Kiro のログインの無い前の相談のコンテナは、作業場所を残したまま、始め直すときに作り直す（#2420）", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker);
+    await process(m, consulting());
+    const made = docker.containers.get(NAMES.container) as { args: string[] };
+    made.args = made.args.filter((arg) => !/volume-subpath=(gh|codex|kiro)$/.test(arg));
+    docker.calls.length = 0;
+    await process(m, consulting({ kind: "stop", generation: 2 }));
+    expect(await process(m, consulting({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+    expect(mountsOf(docker.containers.get(NAMES.container)?.args ?? []).filter((mount) => /volume-subpath=(gh|codex|kiro)$/.test(mount))).toHaveLength(3);
+    expect(docker.calls.filter((c) => c[0] === "volume" && c[1] === "rm" && c.includes(NAMES.work))).toEqual([]);
+    // 新しい形のコンテナは、作り直さない
+    docker.calls.length = 0;
+    await process(m, consulting({ kind: "stop", generation: 4 }));
+    await process(m, consulting({ generation: 5 }));
+    expect(sessionCreates(docker)).toEqual([]);
   });
 
   it("theme.md がまだ無いテーマでは、案を置くフォルダを Claude Code の起動に渡す（#819）", async () => {
@@ -4033,6 +3980,12 @@ esac
     for (const part of [/報告.*nd-doc publish.*artifact は使わない/, /承認.*フロントにどう出るか.*nd-approvals.*オーナーが見るフロントに頼まない/, /画面から見ている/, /!.*頼まない/, /自分でコマンドを起動し.*URL.*コード/, /自分では進められないときだけ.*「ターミナル」/]) expect(args[at + 1]).toMatch(part);
   });
 
+  it("start: ミッションのセッションの git と gh を差し替えず、仲立ち向けの環境変数を渡さない（#2420）", async () => {
+    const given = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "no", "", `mission/${SES}`] });
+    expect(Object.keys(given.environment).filter((name) => name.startsWith("GH_"))).toEqual(Object.keys(env).filter((name) => name.startsWith("GH_") && given.environment[name] === env[name]));
+    expect(await readFile(join(root, ".gitconfig"), "utf8").catch(() => "")).not.toContain("insteadOf");
+  });
+
   it("start: 共有文書で選んだ要素の行を、指示でなく資料として読み、nd-doc get で場所を探し、決まらなければ聞く案内を、相談のほかで渡す（#2364）", async () => {
     const guideOf = ({ args }: { args: string[] }) => args[args.indexOf("--append-system-prompt") + 1] ?? "";
     const lines = guideOf(await spawned()).split("\n").filter((text) => text.includes("[選んだ要素 1]"));
@@ -4183,10 +4136,10 @@ esac
     });
   });
 
-  it("start: 相談では、テーマと push できないことを案内し、Web を止めた相談では使わないよう案内する（#818）", async () => {
+  it("start: 相談では、テーマと、本人のログインで push することを案内し、Web を止めた相談では使わないよう案内する（#818）", async () => {
     const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
     const guide = args[args.indexOf("--append-system-prompt") + 1];
-    for (const part of [/thm_01890a5d-ac96-774b-bcce-0000000000c1/, /push はできない/, /Web を使わない/, /「ターミナル」/]) expect(guide).toMatch(part);
+    for (const part of [/thm_01890a5d-ac96-774b-bcce-0000000000c1/, /本人の GitHub のログインで直に動く。.*push する/, /Web を使わない/, /「ターミナル」/]) expect(guide).toMatch(part);
     expect(guide).not.toMatch(/検索の語|nd-doc/);
   });
 

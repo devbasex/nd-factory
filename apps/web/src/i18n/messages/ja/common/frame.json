@@ -181,6 +181,9 @@
     },
     "admin": {
       "title": "SaaS 管理"
+    },
+    "browserPage": {
+      "title": "PC の Chrome の接続"
     }
   }
 }

@@ -5,6 +5,7 @@ import { CONFIRM_ATTEMPTS_MAX, type MachineRow, registrationCodec, registrationK
 import { registrationCode } from "@nd-factory/contracts/tokens";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
+import { isSelf, selfIdOf } from "@nd-factory/core/auth";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { verifyBoundProof } from "@nd-factory/core/dpop";
@@ -106,8 +107,7 @@ export async function connectedNotice(db: Db, machine: MachineRow, notice: { rea
 // 呼んだ人を持ち主にして、登録コード・確認コード・OS ごとのコマンドを返す。どれもこの 1 回だけ返す
 export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    if (ctx.principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
-    const owner = ctx.principal.userId;
+    const owner = selfIdOf(ctx.principal);
     const count = await readMachineCount(ctx.db, owner);
     if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: LIMIT_REACHED, writes: [] };
     const guide = await ownGuide(ctx.db, owner, (item as { readonly guide?: Guide }).guide);
@@ -147,7 +147,7 @@ function stepOf(row: RegistrationRow, machine: MachineRow | null, nowMs: number)
 
 export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    if (ctx.principal.kind !== "human") return { result: NOT_FOUND, writes: [] };
+    if (!isSelf(ctx.principal)) return { result: NOT_FOUND, writes: [] };
     const owner = ctx.principal.userId;
     const machineId = parseId("mch", String((item as Record<string, unknown>)["machine_id"]));
     const row = machineId === null ? null : await readRegistration(ctx.db, owner, machineId);
@@ -178,9 +178,9 @@ export function machineRegistrationsGetHandler(deps: MachineDeps): Handler {
 // 前の確認コードは使えなくなる。違えた回数は戻さないので、試せる回数は 1 回の登録で 3 回のまま
 export function machineRegistrationsConfirmCodeHandler(): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
-    if (ctx.principal.kind !== "human") throw new TypeError("人のログインだけが呼べる操作");
+    const owner = selfIdOf(ctx.principal);
     const machineId = parseId("mch", String((item as Record<string, unknown>)["machine_id"]));
-    const row = machineId === null ? null : await readRegistration(ctx.db, ctx.principal.userId, machineId);
+    const row = machineId === null ? null : await readRegistration(ctx.db, owner, machineId);
     if (row === null) return { result: NOT_FOUND, writes: [] };
     if (stepOf(row, null, ctx.clock.epochMs()) !== "found") return { result: NOT_CONFIRMING, writes: [] };
     const confirm = newConfirmCode();

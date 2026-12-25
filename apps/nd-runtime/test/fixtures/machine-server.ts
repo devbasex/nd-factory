@@ -1,4 +1,4 @@
-import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
@@ -95,9 +95,6 @@ export type MachineServer = {
   secretScans: string[];
   /** 受けた候補の要求 */
   secretScanResults: SecretScanResultsRequest[];
-  /** GitHub の仲立ちから受けた知らせと、次に返す答え（公開の文は 1 回だけ渡す） */
-  githubUpdates: GithubRequestsRequest[];
-  githubAnswer: Pick<GithubRequestsResponse, "grants" | "publications">;
   /** 受けた設定の案と、返す結果 */
   settingPlans: SettingPlanRequest[];
   settingPlanResult: (request: SettingPlanRequest) => SettingPlanOutcome;
@@ -171,8 +168,6 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     settingReports: [],
     secretScans: [],
     secretScanResults: [],
-    githubUpdates: [],
-    githubAnswer: { grants: [], publications: [] },
     settingPlans: [],
     settingPlanResult: () => ({ result: "refused", reason: "not_mission", index: null }),
     settingsBackup: null,
@@ -228,12 +223,6 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const stop = parsed.data.stop;
       if (server.stopWanted !== null && server.stopWanted.order_id === parsed.data.stop_taken) server.stopWanted = null;
       return reply(res, 200, { ...(stop?.phase === "starting" ? { stop_seen: stop.generation } : {}), ...(server.stopWanted === null ? {} : { stop_wanted: server.stopWanted }), ...(server.secretsWanted.length === 0 ? {} : { session_secrets_wanted: server.secretsWanted }), request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), ...(server.settlesResumes && parsed.data.resume_sessions !== undefined ? { resumes_settled: parsed.data.resume_sessions } : {}), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.ndfFeatures === null ? {} : { ndf_features: server.ndfFeatures }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }), ...(server.settingsBackup === null ? {} : { has_settings_backup: true }), ...(server.extensionAnswers.length === 0 ? {} : { context_extension_answers: server.extensionAnswers }), ...(server.featureFlags.length === 0 ? {} : { feature_flags: server.featureFlags }) }, { "DPoP-Nonce": `nonce-${index}` });
-    }
-    if (req.path.endsWith("/github_requests/update")) {
-      server.githubUpdates.push(githubRequestsRequest.parse(json));
-      const { publications } = server.githubAnswer;
-      server.githubAnswer = { ...server.githubAnswer, publications: [] };
-      return reply(res, 200, { grants: server.githubAnswer.grants, publications, request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/setting_plans/create")) {
       const request = settingPlanRequest.parse(json);

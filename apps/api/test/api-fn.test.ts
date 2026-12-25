@@ -371,6 +371,13 @@ describe("defaultApiDeps", () => {
     expect(store.calls).toHaveLength(2);
   });
 
+  it("環境変数がそろえば、ミッションの証明の読み手は、手元のマシンの表の証明の行を強い整合で読む", async () => {
+    const store = new FakeStore();
+    const [user, session] = ["usr_01890a5d-ac96-774b-bcce-000000000001", "ses_01890a5d-ac96-774b-bcce-000000000002"] as const;
+    expect(await defaultApiDeps(env, store.asClient()).auth.readers.mission(user, session)).toBeNull();
+    expect(store.calls.map((call) => call.input)).toMatchObject([{ TableName: "acme-test-local", Key: { pk: `USER#${user}`, sk: `MISSION#${session}` }, ConsistentRead: true }]);
+  });
+
   it("環境変数がそろえば、Cognito の照らしと利用者の読み手（利用者の表を強い整合で読む）を持つ", async () => {
     const store = new FakeStore();
     const deps = defaultApiDeps(env, store.asClient());

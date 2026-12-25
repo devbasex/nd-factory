@@ -9,6 +9,9 @@ import { type IdKind, UUID_V7_PATTERN } from "./ids.ts";
 export const REFRESH_TOKEN_LIFETIME_MS = 2_592_000_000; // 30 日
 export const ACCESS_TOKEN_LIFETIME_MS = 900_000; // 15 分
 
+// ミッションの証明の寿命（ミリ秒）
+export const MISSION_TOKEN_LIFETIME_MS = 3_600_000; // 1 時間
+
 const SECRET_PART = "[A-Za-z0-9_-]{43}";
 
 // 委任・登録・ミッションの証明の token の頭。token を見分ける側（core の authenticate など）もこの値を使う
