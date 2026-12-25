@@ -30,6 +30,8 @@ const CIPHERTEXT_MAX_BYTES = 6_144;
 const ENVELOPE_CIPHERTEXT_MAX_BYTES = 40_960;
 
 const bytesUpTo = (max: number) => z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength > 0 && bytes.byteLength <= max);
+// AWS Encryption SDK で包んだ暗号文の列。コネクタの行も使う
+export const envelopeCiphertext = bytesUpTo(ENVELOPE_CIPHERTEXT_MAX_BYTES);
 
 // 環境変数の名前。使えない名前（PATH など）は操作が断る
 export const secretName = z.string().max(128).regex(/^[A-Z_][A-Z0-9_]*$/);
@@ -81,7 +83,7 @@ const secretValueColumns = { secret_id: idOf("sec"), holder_id: secretHolderId }
 const secretValueRowV1 = overwriteRow(1, { ...secretValueColumns, ciphertext: bytesUpTo(CIPHERTEXT_MAX_BYTES) });
 // 版 2 は、AWS Encryption SDK で包んだ暗号文（envelope: "esdk"）を持てる。無ければ版 1 と同じ KMS の直の暗号文。
 // 包んだ行だけを版 2 で書き、ほかは版 1 のまま書く（下の secretEnvelopeValueCodec）
-export const secretValueRow = overwriteRow(2, { ...secretValueColumns, ciphertext: bytesUpTo(ENVELOPE_CIPHERTEXT_MAX_BYTES), envelope: z.literal("esdk").optional() });
+export const secretValueRow = overwriteRow(2, { ...secretValueColumns, ciphertext: envelopeCiphertext, envelope: z.literal("esdk").optional() });
 export type SecretValueRow = z.infer<typeof secretValueRow>;
 export const secretValueKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.secret_id}` });
 
