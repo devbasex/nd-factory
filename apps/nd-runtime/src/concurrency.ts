@@ -1,6 +1,7 @@
 import type { NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
 import { CONTAINER_CONCURRENCY_DEFAULT, MACHINE_CONCURRENCY_DEFAULT, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "./command.ts";
+import { SESSION_ENV } from "./session-shell.ts";
 
 // 同時実行の上限（docs/nd-factory/detail/runner.md の「同時実行の上限」。#628）。
 // 上限は、コンテナごと（ふだん調整する値）とマシン全体（使いすぎを防ぐ安全弁）の 2 段。数えるのは実行中の `ndf run` だけで、
@@ -14,9 +15,10 @@ const MEMORY_RESERVE_GB = 4;
 const APPLY_TIMEOUT_MS = 30_000;
 /**
  * セッションのリポジトリで、スーパーバイザーが居るときだけ上限を渡す。居なければ渡さない（打つと `ndf supervisor` が起動して、Issue を流し始めてしまう）。
+ * 確かめた直後にスーパーバイザーが止まると新しく起動するので、会話の Bash と同じ環境で打つ。
  * 動いているスーパーバイザーへは、止めずに次の読み直しから効く（NDF の `concurrency.json`。ai-plugins#5997）
  */
-const APPLY = 'cd "/work/$ND_RELAY_CONTAINER_NAME" && { ndf --output-format=json "$2" --status | jq -e ".metrics.runner != null" > /dev/null || exit 3; } && exec ndf --output-format=json "$2" --concurrency "$1" --detach';
+const APPLY = `cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; ${SESSION_ENV}{ ndf --output-format=json "$2" --status | jq -e ".metrics.runner != null" > /dev/null || exit 3; } && exec ndf --output-format=json "$2" --concurrency "$1" --detach`;
 /** スーパーバイザーが居ないときの終了コード */
 const NO_RUNNER = 3;
 

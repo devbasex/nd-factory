@@ -58,6 +58,8 @@ export type QueueEntry = {
   /** リリースの判断を問う行か。name は出すバージョンの種類（patch など）だけなので、フロントでは何の行かを添える */
   release: boolean;
   title: string | null;
+  /** 題を Redmine から読めなかった理由。題があるか、理由が届いていなければ null（#2440） */
+  titleMissing: NonNullable<QueueRun["title_missing"]> | null;
   group: QueueGroup;
   state: StateLabel;
   reason: string | null;
@@ -226,6 +228,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     name: item.name,
     release: item.kind === "release",
     title: item.title ?? run?.title ?? null,
+    titleMissing: (item.title ?? run?.title) == null ? (item.title_missing ?? run?.title_missing ?? null) : null,
     // 中断している計画の実行中は、中断として出す（同時実行に数えない）
     group: moving === undefined ? "other" : running && paused ? "paused" : moving,
     state: running && paused ? { key: "local.queue.result.paused" } : state,
@@ -264,6 +267,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     name: `#${run.issue}`,
     release: false,
     title: run.title ?? null,
+    titleMissing: run.title == null ? (run.title_missing ?? null) : null,
     group: known?.group === "running" ? slotGroup(slotFactsOf(null, run), run) : (known?.group ?? "other"),
     state: known === undefined ? { text: run.result } : { key: known.key },
     reason: run.continue_problem ?? run.reason,
