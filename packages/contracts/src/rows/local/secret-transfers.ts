@@ -4,7 +4,7 @@ import { rowCodec } from "../../row-codec.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../../secret-sources.ts";
 import { utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
-import { secretDelivery, secretKind, secretName } from "../secrets.ts";
+import { secretDelivery, secretDescription, secretKind, secretName } from "../secrets.ts";
 
 // PC の認証情報の転送の行
 
@@ -36,6 +36,8 @@ export const secretTransferTarget = z.strictObject({
   replace: z.boolean(),
 });
 export type SecretTransferTarget = z.infer<typeof secretTransferTarget>;
+// 確定の入力の 1 件。description はシークレットの用途。名前がツールのものか、置き換えなら省ける（ほかは操作が description_required で断る）
+export const secretTransferRequestTarget = z.strictObject({ ...secretTransferTarget.shape, description: secretDescription.optional() });
 
 // 「ndf-home」のセッションの AI が書いた転送の案（secret-transfer.md の「相談しながら送る」）。行は候補の番号・登録先と、行ごとの理由の文だけで、値の欄を形の上で持たない。
 // 確定は、フロントが案を初期値に出した行を人が確定したときだけで、案そのものは何も送らない
@@ -92,6 +94,9 @@ export const secretTransferRow = overwriteRow(1, {
   scan_id: idOf("scn"),
   state: secretTransferState,
   entries: z.array(secretTransferEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+  // entries と同じ順の、シークレットの用途。送られなかった候補は null。entries の中に足すと、前の版の読み手（知らない項目を断る）が行を読めなくなるので、
+  // 行の直下に置く。前の版が書いた行には無い
+  descriptions: z.array(secretDescription.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX).optional(),
   deliver_by: utcDateTime,
   delivered_at: utcDateTime.nullable(),
   created_at: utcDateTime,

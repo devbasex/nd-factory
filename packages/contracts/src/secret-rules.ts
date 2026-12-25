@@ -1,4 +1,5 @@
 import { SECRET_VALUE_MAX_BYTES } from "./rows/secrets.ts";
+import { secretShapeIn } from "./secret-shapes.ts";
 
 // 登録できない名前と値の判定（docs/nd-factory/detail/secrets.md の「登録する操作」）。フロントからの登録と PC からの転送が同じものを使い、
 // API と nd ランタイムが同じものを読む（docs/nd-factory/secret-transfer.md の「推す扱い」。Value 13）。フロントも読むので node: の組み込みを使わない
@@ -30,3 +31,7 @@ export function valueRefusal(value: string): ValueRefusal | null {
   if (secretValueBytes(value) > SECRET_VALUE_MAX_BYTES) return "value_too_long";
   return CLOUD_KEY_CONTENT.test(value) ? "cloud_key_not_allowed" : null;
 }
+
+/** 用途は一覧と AI に平文で渡るので、値を貼った間違いを止める。当たった文字は返さない */
+export const descriptionRefusal = (description: string | null | undefined): "description_looks_secret" | null =>
+  typeof description === "string" && secretShapeIn(description) !== null ? "description_looks_secret" : null;
