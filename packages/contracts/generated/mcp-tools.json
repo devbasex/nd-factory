@@ -26347,6 +26347,42 @@
                           "properties": {
                             "kind": {
                               "type": "string",
+                              "const": "mission"
+                            },
+                            "user_id": {
+                              "type": "string",
+                              "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                            },
+                            "display_name": {
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "session_short_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 999999999
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "user_id",
+                            "display_name",
+                            "session_short_id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
                               "const": "system"
                             }
                           },
@@ -27652,6 +27688,42 @@
                             "kind",
                             "user_id",
                             "display_name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "mission"
+                            },
+                            "user_id": {
+                              "type": "string",
+                              "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                            },
+                            "display_name": {
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "session_short_id": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 999999999
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "user_id",
+                            "display_name",
+                            "session_short_id"
                           ],
                           "additionalProperties": false
                         },

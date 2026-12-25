@@ -1,5 +1,6 @@
 import { FEATURE_FLAGS, type FlagDefinition } from "@nd-factory/contracts/feature-flags";
 import { idOf } from "@nd-factory/contracts/ids";
+import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import { type ReactNode, useContext, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
@@ -395,19 +396,26 @@ function HistoryItem({ client, io }: { client: Client; io: ScreenIo }) {
   );
 }
 
+function actorText(t: ReturnType<typeof useI18n>["t"], actor: Record_["actor"]): string {
+  switch (actor.kind) {
+    case "migration":
+      return t("settings.saas.history.migration");
+    case "system":
+      return t("settings.saas.history.system");
+    case "delegation":
+      return t("settings.saas.history.delegation", { name: nameOf(actor) });
+    case "mission":
+      return actor.session_short_id === null ? t("settings.saas.history.missionUnnumbered", { name: nameOf(actor) }) : t("settings.saas.history.mission", { name: nameOf(actor), session: shortSessionId(actor.session_short_id) });
+    case "human":
+      return nameOf(actor);
+  }
+}
+
 function RecordRow({ record }: { record: Record_ }) {
   const i18n = useI18n();
   const { t } = i18n;
   const value = (v: boolean | null) => (v === null ? t("settings.saas.history.unset") : onOff(v));
-  const { actor } = record;
-  const who =
-    actor.kind === "migration"
-      ? t("settings.saas.history.migration")
-      : actor.kind === "system"
-        ? t("settings.saas.history.system")
-        : actor.kind === "delegation"
-          ? t("settings.saas.history.delegation", { name: nameOf(actor) })
-          : nameOf(actor);
+  const who = actorText(t, record.actor);
   return (
     <li data-record={record.record_id}>
       <span>
