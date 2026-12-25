@@ -1,3 +1,4 @@
+import { zipSync } from "fflate";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version as latest } from "virtual:nd-browser-extension";
@@ -7,6 +8,7 @@ import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { LocalBrowserList } from "../src/screens/me-local-browsers.tsx";
 import { SettingsFrame } from "../src/screens/settings/settings-frame.tsx";
+import { fakeFolder, OLD_EXTENSION, OLD_VERSION, textsOf } from "./support/fake-folder.ts";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
 
@@ -29,21 +31,27 @@ const browser = (over: Row = {}): Row => ({
   ...over,
 });
 
+const EXTENSION_ZIP = zipSync({ "manifest.json": new TextEncoder().encode(JSON.stringify({ name: "__MSG_name__", version: latest })) });
+
 const answerFrom = (source: Window, public_key: string) => window.dispatchEvent(new MessageEvent("message", { source, data: { type: "nd-extension:public-key", public_key } }));
 /** 拡張機能の差し込むスクリプトの代わり。求められたら公開鍵を返す */
 let extensionKey: string | null = null;
+/** 読み込み直しの頼みへの答え。null は、頼みを知らない古い拡張機能 */
+let reloads: "now" | "disconnected" | "unchanged" | null = null;
 const extension = ({ data }: MessageEvent<{ type?: string }>) => {
+  if (data?.type === "nd-extension:reload-request" && reloads !== null) window.dispatchEvent(new MessageEvent("message", { source: window, data: { type: "nd-extension:reload", when: reloads } }));
   if (data?.type === "nd-extension:public-key-request" && extensionKey !== null) answerFrom(window, extensionKey);
 };
 
 beforeEach(() => {
   installLocks();
-  extensionKey = null;
+  extensionKey = reloads = null;
   window.addEventListener("message", extension);
 });
 afterEach(() => {
   unmountAll();
   window.removeEventListener("message", extension);
+  Reflect.deleteProperty(window, "showDirectoryPicker");
   document.documentElement.removeAttribute(MARK);
   vi.useRealTimers();
 });
@@ -88,6 +96,7 @@ function open(initial: Row[], locale: "ja" | "en" = "ja") {
     },
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
+    download: async () => EXTENSION_ZIP,
   } as unknown as ScreenIo;
   const { host } = render(<LocalBrowserList client={client} io={io} onCount={() => {}} />, createI18n(locale, "UTC", () => NOW));
   const sent = (name: string) => calls.filter((call) => call.name === name).map(({ item }) => item);
@@ -190,9 +199,9 @@ describe("登録・名前の変更・削除", () => {
 
 describe("拡張機能の更新", () => {
   it.each([
-    { locale: "ja", steps: ["拡張機能をダウンロード", "chrome://extensions", "置き換えます"] },
-    { locale: "en", steps: ["Download the extension", "chrome://extensions", "Replace"] },
-  ] as const)("配布中のものより古ければ更新の手順を出し、同じなら出さない（$locale）", async ({ locale, steps }) => {
+    { locale: "ja", steps: ["今のままでも使える", "拡張機能をダウンロード", "chrome://extensions", "置き換えます", "「詳細」", "「ロード元」"] },
+    { locale: "en", steps: ["no hurry", "Download the extension", "chrome://extensions", "Replace", "\"Details\"", "\"Loaded from\""] },
+  ] as const)("フォルダーに書けないブラウザーでは、配布中のものより古ければ zip の手順とフォルダーの場所の調べ方を出し、同じなら出さない（$locale）", async ({ locale, steps }) => {
     document.documentElement.setAttribute(MARK, "0.1.0");
     const { host } = open([browser()], locale);
     const shown = () => host.querySelector('[data-part="update-guide"]');
@@ -201,6 +210,73 @@ describe("拡張機能の更新", () => {
     expect(shown()!.querySelector("a")!.getAttribute("href")).toMatch(/^\/downloads\/nd-browser-extension-[0-9a-f]{12}\.zip$/);
     act(() => document.documentElement.setAttribute(MARK, latest));
     await until(() => expect(shown()).toBeNull());
+  });
+
+  /** フォルダーを選ぶ窓が `folder` を返すブラウザーで、更新の案内を開く */
+  async function openUpdate(folder: ReturnType<typeof fakeFolder>, locale: "ja" | "en" = "ja") {
+    Object.assign(window, { showDirectoryPicker: async () => folder.handle });
+    document.documentElement.setAttribute(MARK, OLD_VERSION);
+    const { host } = open([browser()], locale);
+    const guide = () => host.querySelector('[data-part="update-guide"]');
+    const press = async (name: string) => {
+      await until(() => expect(buttonNamed(host, name)?.disabled).toBe(false));
+      click(buttonNamed(host, name));
+    };
+    return { guide, press };
+  }
+
+  it.each([
+    { reloads: "now", locale: "ja", pick: "フォルダーを選択して更新", next: "更新", says: "切り替えています" },
+    { reloads: "disconnected", locale: "ja", pick: "フォルダーを選択して更新", next: "更新", says: "接続が切れると、自動で" },
+    { reloads: "disconnected", locale: "en", pick: "Select folder and update", next: "Update", says: "after it disconnects" },
+    { reloads: null, locale: "ja", pick: "フォルダーを選択して更新", next: "フォルダーを選び直す", says: "今回だけ chrome://extensions を開いて「更新」" },
+  ] as const)("選んだフォルダーに書き、拡張機能の答え（$reloads）に合う案内を出す（$locale）", async ({ reloads: answer, locale, pick, next, says }) => {
+    reloads = answer;
+    const folder = fakeFolder(OLD_EXTENSION);
+    const { guide, press } = await openUpdate(folder, locale);
+    await until(() => expect(guide()?.textContent).toContain("chrome://extensions"));
+    expect(guide()!.querySelector("a")).toBeNull();
+    await press(pick);
+    await vi.waitFor(async () => {
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(guide()?.querySelector('[role="status"]')?.textContent).toContain(says);
+    }, 5_000);
+    expect(JSON.parse(textsOf(folder)["manifest.json"]!)).toMatchObject({ version: latest });
+    await press(next);
+  }, 10_000);
+
+  it("Chrome が別のフォルダーを読み込んでいたら、そのことを出し、もう一度選ばせる", async () => {
+    reloads = "unchanged";
+    const { guide, press } = await openUpdate(fakeFolder(OLD_EXTENSION));
+    await press("フォルダーを選択して更新");
+    await until(() => expect(guide()?.querySelector('[role="alert"]')?.textContent).toContain("別のフォルダー"));
+    await press("フォルダーを選択して更新");
+  });
+
+  it("この拡張機能のものでないフォルダーなら、何も書き換えずに理由を出す", async () => {
+    const files = { "report.txt": "mine" };
+    const folder = fakeFolder(files);
+    const { guide, press } = await openUpdate(folder);
+    await press("フォルダーを選択して更新");
+    await until(() => expect(guide()?.querySelector('[role="alert"]')?.textContent).toContain("この拡張機能のものではない"));
+    expect(textsOf(folder)).toEqual(files);
+  });
+
+  it("書いている途中で失敗したら、前のファイルに戻し、理由と zip の手順を出す", async () => {
+    const folder = fakeFolder(OLD_EXTENSION, { path: "manifest.json", step: "close" });
+    const { guide, press } = await openUpdate(folder);
+    await press("フォルダーを選択して更新");
+    await until(() => expect(guide()?.querySelector('[role="alert"]')?.textContent).toContain("前のバージョンはそのまま使えます"));
+    expect(guide()!.querySelector("a")).not.toBeNull();
+    expect(textsOf(folder)).toEqual(OLD_EXTENSION);
+  });
+
+  it("フォルダーを選ぶ窓を閉じただけなら、何も出さない", async () => {
+    const { guide, press } = await openUpdate(fakeFolder({}));
+    Object.assign(window, { showDirectoryPicker: () => Promise.reject(new DOMException("closed", "AbortError")) });
+    await press("フォルダーを選択して更新");
+    await until(() => expect(guide()?.querySelector("button")?.disabled).toBe(false));
+    expect(guide()!.querySelector('[role="alert"], [role="status"], a')).toBeNull();
   });
 
   it.each([

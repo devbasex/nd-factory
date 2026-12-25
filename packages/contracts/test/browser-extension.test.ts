@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browserRequest, connectionAnswer, connectionRequest, connectionSignatureText } from "../src/browser-extension.ts";
+import { browserRequest, connectionAnswer, connectionRequest, connectionSignatureText, extensionReload } from "../src/browser-extension.ts";
 import { browserConnectionInstruction, browserConnectionsCreateRequest, sessionInstructionsRequest, sessionInstructionsResponse } from "../src/operations/machine-endpoint.ts";
 
 // 手元の Chrome へつなぐときの形（docs/nd-factory/local-browser.md の「つなぐときのやり取り」と「nd ランタイムとの間の形」）
@@ -29,6 +29,11 @@ describe("ページと拡張機能のやり取り", () => {
   ])("拡張機能からの $type を受け、接続の ID が無ければ断る", (message) => {
     expect(accepts(connectionAnswer, message)).toBe(true);
     expect(accepts(connectionAnswer, { ...message, connection_id: undefined })).toBe(false);
+  });
+
+  it("読み込み直しの答えは、決めた 3 つだけを受ける", () => {
+    for (const when of ["now", "disconnected", "unchanged"]) expect(accepts(extensionReload, { type: "nd-extension:reload", when })).toBe(true);
+    expect(accepts(extensionReload, { type: "nd-extension:reload", when: "later" })).toBe(false);
   });
 
   it("範囲の知らせに、タブの題と URL を載せられない", () => {

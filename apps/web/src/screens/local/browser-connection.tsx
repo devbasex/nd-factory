@@ -134,14 +134,14 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
           {t(requested ? "local.browser.connect" : "local.browser.reconnect")}
         </Button>
       ) : (
-        <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" />
+        <BrowserInstallGuide io={io} titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" />
       )}
       {requested ? (
         <Button needsConnection={!online} disabled={connecting || action.busy} onClick={refuse}>
           {t("local.browser.refuse")}
         </Button>
       ) : null}
-      <BrowserUpdateGuide />
+      <BrowserUpdateGuide io={io} />
       {failure === null ? null : (
         <p className="nd-error" role="alert">
           {t(failure)}

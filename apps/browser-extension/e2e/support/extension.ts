@@ -5,9 +5,9 @@ import { join } from "node:path";
 
 type LaunchOptions = Omit<NonNullable<Parameters<typeof chromium.launchPersistentContext>[1]>, "channel" | "env">;
 
-const DIST = join(import.meta.dirname, "..", "..", "dist");
+export const DIST = join(import.meta.dirname, "..", "..", "dist");
 
-type Preferences = { extensions?: { settings?: Record<string, { runtime_granted_permissions?: unknown }> } };
+type Preferences = { extensions?: { settings?: Record<string, { runtime_granted_permissions?: unknown }>; ui?: { developer_mode: boolean } } };
 
 /** 拡張機能を入れた Chromium を開き、拡張機能の ID と一緒に返す */
 async function launch(profile: string, extension: string, { args = [], ...options }: LaunchOptions): Promise<{ context: BrowserContext; id: string }> {
@@ -26,9 +26,9 @@ async function launch(profile: string, extension: string, { args = [], ...option
 /**
  * 拡張機能を入れた Chromium を開く。Chrome の許可の窓はテストから押せないので、`allowed` の pattern を「前に許可の窓で許した」と
  * プロファイルに書いておく。Chrome は、前に許して今は外れているオリジンを、窓を出さずに足す。ほかのオリジンでは本物の窓が出る。
- * `extension` は拡張機能のフォルダーで、省くと束ねた dist/
+ * `extension` は拡張機能のフォルダーで、省くと束ねた dist/。`prepare` は、開き直す前のプロファイルを受ける
  */
-export async function openChrome(allowed: string[], { extension = DIST, ...options }: LaunchOptions & { extension?: string } = {}): Promise<{ context: BrowserContext; id: string }> {
+export async function openChrome(allowed: string[], { extension = DIST, prepare, ...options }: LaunchOptions & { extension?: string; prepare?: (profile: string) => void } = {}): Promise<{ context: BrowserContext; id: string }> {
   const profile = mkdtempSync(join(tmpdir(), "nd-extension-"));
   const first = await launch(profile, extension, options);
   await first.context.close();
@@ -40,10 +40,13 @@ export async function openChrome(allowed: string[], { extension = DIST, ...optio
     const extension = preferences.extensions?.settings?.[first.id];
     if (extension === undefined) return false;
     extension.runtime_granted_permissions = { api: [], explicit_host: allowed, manifest_permissions: [], scriptable_host: [] };
+    // フォルダーから読み込む人は、必ずオンにしている。オフだと、拡張機能が自分を読み込み直したときに Chrome が無効にする
+    preferences.extensions!.ui = { developer_mode: true };
     writeFileSync(path, JSON.stringify(preferences));
     return true;
   });
   expect(written, "拡張機能の設定がプロファイルにある").toHaveLength(1);
+  prepare?.(profile);
   return launch(profile, extension, options);
 }
 

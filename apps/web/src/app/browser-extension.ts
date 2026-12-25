@@ -1,4 +1,4 @@
-import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAnswer, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
+import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAnswer, extensionReload, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { version as latest } from "virtual:nd-browser-extension";
 
@@ -61,9 +61,9 @@ function listen(receive: (data: unknown) => void): () => void {
 }
 
 /** 頼みを 1 つ送り、`pick` が値を返す答えを待つ。答えが無ければ null。同じ答えが 2 回届いても、初めの 1 回だけを使う */
-function ask(request: ExtensionRequest | ConnectionRequest, pick: (data: unknown) => string | null): Promise<string | null> {
+function ask<T extends string>(request: ExtensionRequest | ConnectionRequest, pick: (data: unknown) => T | null): Promise<T | null> {
   return new Promise((resolve) => {
-    const finish = (value: string | null) => {
+    const finish = (value: T | null) => {
       clearTimeout(timer);
       stop();
       resolve(value);
@@ -79,6 +79,9 @@ function ask(request: ExtensionRequest | ConnectionRequest, pick: (data: unknown
 
 /** 拡張機能の公開鍵を求める。答えが無ければ null */
 export const askPublicKey = (): Promise<string | null> => ask(REQUEST, (data) => extensionAnswer.safeParse(data).data?.public_key ?? null);
+
+/** 書いたファイルで動き直すよう拡張機能に頼み、いつ読み込み直すかを受ける。この頼みを知らない古い拡張機能なら null */
+export const askReload = (): Promise<ExtensionReload["when"] | null> => ask({ type: "nd-extension:reload-request" }, (data) => extensionReload.safeParse(data).data?.when ?? null);
 
 type ConnectionId = ConnectionRequest["connection_id"];
 

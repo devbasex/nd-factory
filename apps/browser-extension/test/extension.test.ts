@@ -223,7 +223,7 @@ describe("差し込むスクリプト", () => {
   it("ページが自分で求めたときだけ答え、埋め込んだページや開いた元のサイトからの求めには答えない", async () => {
     const answer: ExtensionAnswer = { type: "nd-extension:public-key", public_key: `B${"1".repeat(86)}` };
     let asked = 0;
-    vi.stubGlobal("chrome", { runtime: { getManifest: () => manifest, sendMessage: () => Promise.resolve(++asked && answer) } });
+    vi.stubGlobal("chrome", { runtime: { id: "extension", getManifest: () => manifest, sendMessage: () => Promise.resolve(++asked && answer) } });
     await import("../src/page.ts");
     const request = (source: Window) => window.dispatchEvent(new MessageEvent("message", { source, data: { type: "nd-extension:public-key-request" } }));
     const other = document.body.appendChild(document.createElement("iframe")).contentWindow!;
@@ -241,7 +241,7 @@ describe("差し込むスクリプト", () => {
   it("2 回差し込まれても、つなぐ通を 1 回だけ運ぶ", async () => {
     const sent: unknown[] = [];
     const port = { onMessage: fakeEvent(), onDisconnect: fakeEvent(), postMessage: (body: unknown) => void sent.push(body), disconnect: () => undefined };
-    vi.stubGlobal("chrome", { runtime: { getManifest: () => manifest, connect: () => port } });
+    vi.stubGlobal("chrome", { runtime: { id: "extension", getManifest: () => manifest, connect: () => port } });
     for (const _ of [1, 2]) {
       vi.resetModules();
       await import("../src/page.ts");

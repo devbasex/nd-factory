@@ -4,8 +4,8 @@ import type { ConnectionAnswer, ConnectionRequest, ExtensionAnswer, ExtensionReq
 // 範囲も形も確かめない（確かめるのは background.ts）。Chrome はモジュールとして読まないので、型のほかを import しない
 document.documentElement.dataset.ndBrowserExtension = chrome.runtime.getManifest().version;
 
-const REQUEST: ExtensionRequest = { type: "nd-extension:public-key-request" };
 // 答えも同じ窓に送るので、求めだけを選ぶ
+const REQUESTS: Record<ExtensionRequest["type"], true> = { "nd-extension:public-key-request": true, "nd-extension:reload-request": true };
 const CONNECTION_REQUESTS: Record<ConnectionRequest["type"], true> = {
   "nd-extension:signature-request": true,
   "nd-extension:connect": true,
@@ -47,9 +47,11 @@ window.addEventListener(
   async ({ source, data }: MessageEvent<Partial<ExtensionRequest | ConnectionRequest> | null>) => {
     // 埋め込んだページや、このページを開いた別のサイトからの求めには答えない
     if (source !== window || data?.type === undefined) return;
-    if (data.type === REQUEST.type) {
-      const key = await chrome.runtime.sendMessage<ExtensionRequest, ExtensionAnswer | undefined>(REQUEST);
-      if (key) answer(key);
+    // 拡張機能を読み込み直すと、前に差し込んだものは Chrome と話せなくなり、新しく差し込んだものが答える
+    if (chrome.runtime?.id === undefined) return;
+    if (Object.hasOwn(REQUESTS, data.type)) {
+      const answered = await chrome.runtime.sendMessage<ExtensionRequest, ExtensionAnswer | undefined>({ type: data.type as ExtensionRequest["type"] });
+      if (answered) answer(answered);
       return;
     }
     if (!Object.hasOwn(CONNECTION_REQUESTS, data.type)) return;
