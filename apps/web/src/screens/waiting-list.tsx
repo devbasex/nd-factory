@@ -487,7 +487,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
   const projectName = entry.projectId === null ? undefined : names.get(entry.projectId);
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
-      <SearchLink className="nd-queue-row" search={to} onClick={onOpen} onDoubleClick={() => dock?.pinDetail(detailPanelId(entry.key))} aria-current={current ? "true" : undefined}>
+      <SearchLink className="nd-queue-row" search={to} onClick={onOpen} onDoubleClick={() => dock?.pinPanel(detailPanelId(entry.key))} aria-current={current ? "true" : undefined}>
         {unread ? (
           <span className="nd-unread" data-unread="">
             <span aria-hidden="true">●</span>

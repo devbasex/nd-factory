@@ -230,7 +230,7 @@ export function AppFrame(props: AppFrameProps) {
                         shown={detailShown[id]}
                         banner={banner}
                         onTitle={(title) => setDetailTitles((before) => ({ ...before, [id]: title }))}
-                        onEdit={() => dock.pinDetail(id)}
+                        onEdit={() => dock.pinPanel(id)}
                         onGone={() => panels.close(id)}
                       >
                         {sessions?.waiting()}

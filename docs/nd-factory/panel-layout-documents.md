@@ -1,6 +1,6 @@
 # 文書のパネル
 
-設計 [パネルの配置](panel-layout.md) のうち、文書の一覧と文書の置き方を書く。サイドバーの一覧はできていて、作りは [文書の一覧の作り](detail/side-documents.md) にある。プレビューのタブと 640 px 未満の入口は、これから作る（[子の Issue の分け方](panel-layout-build.md#子の-issue-の分け方)）。押して動かせるモックは [mock/panels/](mock/panels/README.md) にある。
+設計 [パネルの配置](panel-layout.md) のうち、文書の一覧と文書の置き方を書く。サイドバーの一覧はできていて、作りは [文書の一覧の作り](detail/side-documents.md) にある。プレビューのタブもできていて、作りは [文書のパネルの作り](detail/panel-layout.md#文書のパネル) にある。640 px 未満の入口は、これから作る（[子の Issue の分け方](panel-layout-build.md#子の-issue-の分け方)）。押して動かせるモックは [mock/panels/](mock/panels/README.md) にある。
 
 オーナーの要望（2026-12-23、[#2111](https://github.com/devbasex/nd-factory/issues/2111)）で、文書の一覧と文書を、サイドバーの中身とメインペインのパネルに分ける。開く場所は、ほかの種類と同じ [出現場所の記憶](panel-layout.md#出現場所の記憶) で決める（#2205）。一覧を見たまま次の文書を選べ、文書を広く読めるようにするためである（Value 1）。
 

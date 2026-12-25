@@ -219,7 +219,8 @@ test("版を替えると、印の付いた文書が同じタブのままその�
   await expect(body(page)).toContainText("docs/plan.md の本文");
   await chooseVersion(page, "タグ", "v1.0");
   await expect(page.locator('[data-panel-host="document"]:visible [data-state="error"]')).toBeVisible();
-  await expect(tabs(page)).toHaveCount(2);
+  // 設計はプレビューのタブだったので、計画と入れ替わっている
+  await expect(tabs(page)).toHaveCount(1);
 
   // リポジトリを替えても、文書のタブと URL は変えない。選ぶ欄にフォーカスが残り、印は付かない
   const url = page.url();
