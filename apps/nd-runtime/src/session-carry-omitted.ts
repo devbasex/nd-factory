@@ -5,7 +5,7 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // 再開用のコピーで引き継がなかったものの一覧（名前・大きさ・理由）を、状態ディレクトリにセッションごとに置く（docs/nd-factory/session-move.md の「上限」）。
 // 名前に仕事の中身が出るので、持ち主だけが読める権限で置き、ログにも API への要求にも出さない。エディターの中継（editor.ts）が暗号化して、本人のブラウザーへだけ届ける。
-// 書く処理と消す処理は、まだどこからも呼ばない。受け取りを組み込むときに呼ぶ（#2249）
+// 書くのと消すのは、コピーを受け取る session-carry-receiver.ts
 
 /** 送り終えたら消す暗号文の置き場（session-carries）とは分ける */
 const OMITTED_DIR = "session-carry-omitted";

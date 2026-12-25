@@ -67,6 +67,7 @@
           "project_image": "プロジェクトのイメージを用意",
           "container": "コンテナを作成",
           "repository": "リポジトリをクローン",
+          "carry": "別の PC の作業を戻す",
           "sidecar": "Docker のサイドカーを起動",
           "handoff": "引継ぎ文書を置く",
           "secrets": "シークレットを受け取り",

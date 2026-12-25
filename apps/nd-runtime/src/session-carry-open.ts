@@ -11,7 +11,7 @@ import { CarryRefused } from "./session-carry-git.ts";
 import { type CarryRestored, carryRestoreReply, type CarryRestoreRequest } from "./session-carry-restore.ts";
 
 // 受け取った再開用のコピーを、この PC の受け取りキーで開き、コンテナの中の `session-carry-restore` へ流す（docs/nd-factory/session-move.md の「暗号化」「移した先での戻し方」）。
-// 秘密鍵はコンテナへ渡さず、復号した中身を PC のディスクに書かない。始める段階への組み込みはまだ無く、どこからも呼ばない
+// 秘密鍵はコンテナへ渡さず、復号した中身を PC のディスクに書かない。呼ぶのは session-carry-receiver.ts
 
 export type CarryOpenDeps = {
   /** `docker exec` の標準入出力を、文字に直さずに流れで受け渡す */

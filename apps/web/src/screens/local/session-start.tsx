@@ -30,8 +30,8 @@ type ContainerRow = ListRow<"session_containers.list">;
 type SessionRow = ListRow<"local_sessions.list">;
 
 const POLL_MS = 2000;
-// 始めるときと再開するときに順に進む段階。sidecar は Docker を使うリポジトリだけ、handoff は「前のセッションから続ける」で始めたときだけ出す
-const START_STEPS = ["image", "access", "project_image", "container", "repository", "sidecar", "handoff", "secrets", "claude"] as const;
+// 始めるときと再開するときに順に進む段階。carry は別の PC から移ってきたときだけ、sidecar は Docker を使うリポジトリだけ、handoff は「前のセッションから続ける」で始めたときだけ出す
+const START_STEPS = ["image", "access", "project_image", "container", "repository", "carry", "sidecar", "handoff", "secrets", "claude"] as const;
 
 const firstItems = <T,>(reply: Awaited<ReturnType<LocalClient["call"]>>): readonly T[] | null => {
   if (reply.kind !== "response" || !reply.result.ok) return null;
@@ -116,8 +116,8 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
             if (step === "handoff" && row.continue_from === undefined) return null;
-            // Docker を使わないリポジトリでは通らないので、その段階にいるときだけ出す
-            if (step === "sidecar" && i !== at) return null;
+            // 移ってきたのでないときと、Docker を使わないリポジトリでは通らないので、その段階にいるときだけ出す
+            if ((step === "carry" || step === "sidecar") && i !== at) return null;
             const done = row.state === "running" || i < at;
             const current = i === at && !done;
             const tone = done ? "done" : current ? (failed ? "failed" : "running") : "pending";
