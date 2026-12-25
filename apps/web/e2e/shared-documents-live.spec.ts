@@ -1,7 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, type Frame, type Page, test } from "@playwright/test";
-import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
+import { moveTo, talkIn, talkPath } from "./support/element-talk.ts";
+import { humanLine, listOf, newWorld, pushLines, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 共有文書の「動かす」の隔離（docs/nd-factory/shared-documents.md の「隔離の形」の表。不変条件 I42）。
@@ -53,9 +54,14 @@ ${attackOf(script)}
       "documents.history": { ok: true, item: { ...shared, document_id: DOCUMENT, versions: [{ commit: COMMIT, committed_at: at, deleted: false }] } },
     },
   });
+  // 要素を選べるのは、同じプロジェクトの会話を開いているときだけ
+  talkIn(world, PROJECT);
+  pushLines(world, [humanLine(1)]);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
-  await signIn(page, `/p/${PROJECT}/docs?doc=${DOCUMENT}`);
+  await signIn(page, talkPath);
+  await expect(page.getByRole("main")).toContainText("発言 1");
+  await moveTo(page, `/p/${PROJECT}/docs?doc=${DOCUMENT}`);
   const still = page.frameLocator("iframe.nd-docs-html");
   await expect(still.getByRole("heading", { name: TITLE })).toBeVisible();
   return { still, live: still.frameLocator("iframe") };

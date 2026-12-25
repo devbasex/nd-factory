@@ -1,15 +1,13 @@
-import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
-import { type RegisteredTool, SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import { type ReactNode, useState } from "react";
-import type { FrameState, ListRow } from "../app/operations.ts";
+import type { FrameState } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { formatNumber } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, registeredTool, type Secret, type SecretHolder, tooLongValue, ValueField } from "./secret-parts.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type Change, type InstantSave, SaveField, SaveResult } from "./shared/instant-save.tsx";
@@ -18,43 +16,9 @@ import { errorsOf } from "./shared/settings-parts.tsx";
 // シークレットの一覧の 1 行と、行を押すと開く詳細（docs/nd-factory/secrets-page.md の「ページの形」）。詳細は 1 つずつ変え、全体の「保存」を持たない。
 // 値は書くだけで、書いた値は呼び手（secrets.tsx）のページの状態にだけ持つ
 
-export type Secret = ListRow<"secrets.list">;
-/** 置き場。操作のアイテムの、置き場を指す項目と同じ形 */
-export type SecretHolder = { holder: "user" } | { holder: "project"; project_id: string } | { holder: "team"; team_id: string };
-
-export const KIND_KEYS: Record<Secret["kind"], MessageKey> = { env: "screens.secrets.kinds.env", file: "screens.secrets.kinds.file" };
-export const DELIVERY_KEYS: Record<Secret["delivery"], MessageKey> = { always: "screens.secrets.deliveries.always", ask: "screens.secrets.deliveries.ask" };
-
 /** 開いている文字の欄。値を含むので、ページの状態にだけ持つ。kind は、値と一緒に変える渡し方 */
 export type OpenField = { part: "value" | "use"; text: string; kind: Secret["kind"] };
 
-/** 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ */
-export const candidatesOf = (frame: FrameState, holder: SecretHolder): string[] =>
-  [...(frame.projectTeams ?? [])].flatMap(([id, teamId]) => (holder.holder === "team" && teamId !== holder.team_id ? [] : [id]));
-
-// 開いた欄と詳細の見出しの段。プロジェクトの設定では、節の見出し（h2）の中に開く
-export const headingOf = (holder: SecretHolder) => (holder.holder === "project" ? "h3" : "h2");
-
-export const bytesOf = (value: string) => new TextEncoder().encode(value).length;
-
-/** 値の大きさ。上限を超えたら、減らすよう案内する。大きさを出すのはファイルだけ */
-export function ValueSize({ kind, value }: { kind: Secret["kind"]; value: string }) {
-  const { t, locale } = useI18n();
-  const bytes = bytesOf(value);
-  const max = formatNumber(SECRET_VALUE_MAX_BYTES, locale);
-  return (
-    <>
-      {kind === "file" && value !== "" ? <p className="nd-note">{t("screens.secrets.tools.size", { bytes: formatNumber(bytes, locale), max })}</p> : null}
-      {bytes > SECRET_VALUE_MAX_BYTES ? (
-        <p className="nd-error" role="alert" data-part="too-big">
-          {t("screens.secrets.tools.tooBig", { max })}
-        </p>
-      ) : null}
-    </>
-  );
-}
-
-const toolOf = ({ tool }: Secret): RegisteredTool | null => SECRET_TOOLS.find((one): one is RegisteredTool => one.id === tool && "names" in one) ?? null;
 const has = (secret: Secret, id: string) => secret.project_ids?.includes(id) === true;
 const sameProjects = (a: Secret, b: Secret) => [...(a.project_ids ?? [])].sort().join() === [...(b.project_ids ?? [])].sort().join();
 
@@ -73,7 +37,7 @@ export type RowProps = {
 /** 一覧の 1 行。押すと、すぐ下に詳細（children）が開く */
 export function SecretRow({ secret, holder, frame, editable, online, open, onToggle, onReplace, children }: RowProps) {
   const { t, locale } = useI18n();
-  const tool = toolOf(secret);
+  const tool = registeredTool(secret.tool);
   const label = tool === null ? undefined : tool.names.length === 1 ? tool.labels[0] : tool.labels[tool.names.indexOf(secret.name)];
   const projects = secret.project_ids ?? [];
   const where =
@@ -160,7 +124,7 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
 
   const replaceValue = ({ text, kind }: OpenField) => {
     const values = { value: text, ...(kind === secret.kind ? {} : { kind }) };
-    if (!valid(values, bytesOf(text) > SECRET_VALUE_MAX_BYTES ? { value: "fields.secrets_update.value.tooLong" } : {})) return;
+    if (!valid(values, tooLongValue(text))) return;
     press({
       part: "value",
       next: (now) => ({ ...now, kind }),
@@ -177,8 +141,7 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
     const busy = save.saving(target, "value");
     return (
       <SaveField label={secret.has_value ? "screens.secrets.detail.swap" : "screens.secrets.create"} ready={value.text !== ""} busy={busy} online={online} onSave={() => replaceValue(value)} onCancel={onCancel}>
-        <TextField label={t("fields.secrets_update.value.label")} value={value.text} onChange={(text) => onField({ ...value, text })} errorKey={errors["value"]} secret={{ sending: busy }} multiline={value.kind === "file"} />
-        <ValueSize kind={value.kind} value={value.text} />
+        <ValueField label={t("fields.secrets_update.value.label")} kind={value.kind} value={value.text} onChange={(text) => onField({ ...value, text })} errorKey={errors["value"]} busy={busy} />
         <details>
           <summary>{t("screens.secrets.detail.changeKind")}</summary>
           <SelectField
@@ -250,7 +213,7 @@ export function SecretDetail({ secret, holder, frame, editable, online, save, fi
     });
   };
   // 名前からツールが分かるものは、用途の文を案として出す
-  const draft = secret.description === null ? (toolOf(secret)?.description[locale] ?? null) : null;
+  const draft = secret.description === null ? (registeredTool(secret.tool)?.description[locale] ?? null) : null;
   const useShown = (
     <>
       {secret.description === null ? <StatusBadge tone="waiting" labelKey="screens.secrets.detail.noUse" /> : <p>{secret.description}</p>}

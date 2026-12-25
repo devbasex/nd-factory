@@ -2530,6 +2530,35 @@ div.nd-settings-head::after {
   object-fit: cover;
   border: 1px solid var(--color-border);
 }
+/* 添えた要素。3 つまで縦に並べ、開いた行は高さを抑えて中で送る */
+.nd-attached-elements {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+  font-size: var(--font-size-note);
+}
+.nd-attached-elements > li {
+  display: flex;
+  align-items: flex-start;
+}
+.nd-attached-elements details {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-attached-elements summary {
+  overflow: hidden;
+  line-height: var(--size-target-min);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-attached-elements pre {
+  max-block-size: 8rem;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .nd-composer-box:focus-within {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;
@@ -2747,18 +2776,43 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   gap: var(--space-2);
   min-block-size: var(--size-target-min);
 }
-/* シークレットの登録で選ぶツールと、まとめて登録する値の 1 つずつの枠 */
+/* シークレットの登録で選ぶツールの一覧と、登録する値の 1 つずつのまとまり */
 .nd-tool-options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-tool-options[data-part="tool-other"],
+[data-part="tools-elsewhere"] {
+  margin-block-start: var(--space-3);
+}
+/* どの行も同じ高さ・同じ左端にする。名前と補足はそれぞれ 1 行に収め、長さで幅も高さも変えない */
+.nd-tool-option {
+  display: grid;
+  align-content: center;
+  inline-size: 100%;
+  min-block-size: 3.5rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  text-align: start;
+  cursor: pointer;
+}
+.nd-tool-option:hover {
+  background: var(--color-hover);
+}
+.nd-tool-option > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .nd-secret-entry {
   min-inline-size: 0;
-  margin: var(--space-3) 0 0;
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-base);
+  margin-block-start: var(--space-3);
 }
 /* シークレットの一覧の 1 行と、行を押すと開く詳細。480 px 以下では、行のボタンを文の下に置く */
 .nd-queue:has(> .nd-secret) {

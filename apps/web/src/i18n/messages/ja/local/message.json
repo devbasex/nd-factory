@@ -10,7 +10,7 @@
       "stopping": "応答を止めています",
       "responseStopped": "応答を止めました",
       "responseEnded": "応答はもう終わっていました",
-      "nothingToStop": "止める応答はありませんでした",
+      "alreadyAnswered": "Claude がもう読んでいて、応答は終わっていました",
       "notStopped": "応答を止められませんでした。PC の接続と nd ランタイムのバージョンを確認するか、PC のターミナルで Esc を押してください",
       "note": "ここに入力しても許可や承認にはなりません。",
       "notApproval": "ここでは承認になりません。",
@@ -38,6 +38,11 @@
       "placeholderToQueued": "{{name}} へ送る（区切りで読まれます）",
       "keys": "Enter で送信・Shift+Enter で改行",
       "notCommand": "コマンドとしては実行されません。Claude に頼む文として送ります",
+      "element": {
+        "list": "添えた要素",
+        "remove": "{{name}} を削除",
+        "tooLong": "添えた要素と合わせて長すぎます。要素を削除するか、メッセージを短くしてください"
+      },
       "image": {
         "attach": "画像を添える",
         "list": "添えた画像",

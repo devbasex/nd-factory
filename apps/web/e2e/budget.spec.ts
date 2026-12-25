@@ -269,7 +269,7 @@ async function openTalkToStart(page: Page): Promise<LocalWorld> {
   return world;
 }
 
-// シークレットの作業（A1〜A3・A8・T5）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
+// シークレットの作業（A1〜A3・A8・A9・T5）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
 // registered なら、自分のシークレットを 1 件、projects へ渡すように登録してある
 const SECRET_NAME = "ACME_API_KEY";
 const SECRET_VALUE = "example-secret-value";
@@ -471,19 +471,29 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(dialog.getByRole("button", { name: "登録を解除", exact: true }));
     await expect(dialog).toHaveCount(0);
   },
-  // 登録を押すと、名前・何に使うキーか・値・「登録」がスクロールせずに並ぶ。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
+  // 登録を押すと、ツールの検索と一覧が先に出る。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
   "A1 自分のシークレットを 1 件登録する": async (page, user) => {
     const world = await openWithSecrets(page);
     const secrets = await openMySecrets(page, user);
     await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
-    const [name, value, register] = [secrets.getByLabel("名前", { exact: true }), secrets.getByLabel("値", { exact: true }), secrets.getByRole("button", { name: "登録", exact: true })];
-    for (const target of [name, value, register]) await expect(target).toBeInViewport();
-    await user.fill(name, SECRET_NAME);
-    await user.fill(secrets.getByLabel("何に使うキーか"), "見本の用途");
-    await user.fill(value, SECRET_VALUE);
-    await user.press(register);
+    // 一覧に無いものは、検索に入れた語が名前になる
+    await user.fill(secrets.getByLabel("ツールを検索"), SECRET_NAME);
+    await user.fill(secrets.getByLabel("何のキーか"), "見本の用途");
+    await user.fill(secrets.getByLabel("値", { exact: true }), SECRET_VALUE);
+    await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: SECRET_NAME, project_ids: [SECRETS_PROJECT] })]);
+  },
+  // 用途は初めから入っている
+  "A9 自分のシークレットをツールから 1 件登録する": async (page, user) => {
+    const world = await openWithSecrets(page);
+    const secrets = await openMySecrets(page, user);
+    await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
+    await user.press(secrets.locator('[data-tool="openai"]'));
+    await user.fill(secrets.getByLabel("API キー", { exact: true }), SECRET_VALUE);
+    await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
+    await expect(secrets.locator('[data-secret="OPENAI_API_KEY"]')).toBeVisible();
+    expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ name: "OPENAI_API_KEY", tool: "openai", description: "OpenAI API のモデルの呼び出し" })]);
   },
   // 行の「値を入れ替える」で、詳細と値の欄が一度に開く
   "A2 自分のシークレットの値を変える": async (page, user) => {
@@ -606,8 +616,8 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     const secrets = main(page).locator('[data-section="secrets"] [data-part="secrets"]');
     // 行のボタンが、項目と登録の欄をまとめて開く
     await user.press(main(page).locator('[data-item="secrets"] [data-part="quick"] button'));
-    await user.fill(secrets.getByLabel("名前", { exact: true }), SECRET_NAME);
-    await user.fill(secrets.getByLabel("何に使うキーか"), "見本の用途");
+    await user.fill(secrets.getByLabel("ツールを検索"), SECRET_NAME);
+    await user.fill(secrets.getByLabel("何のキーか"), "見本の用途");
     await user.fill(secrets.getByLabel("値", { exact: true }), SECRET_VALUE);
     await user.press(secrets.getByRole("button", { name: "登録", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();

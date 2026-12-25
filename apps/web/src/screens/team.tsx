@@ -25,7 +25,7 @@ import { teamChoices } from "./local/session-list.ts";
 import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import type { Transfer } from "./project-transfer-row.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
-import type { Secret } from "./secret-detail.tsx";
+import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";

@@ -16,6 +16,7 @@ import { SelectField } from "../../ui/select-field.tsx";
 import { TimeNote, TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
+import type { PickSource } from "./attach-target.ts";
 import { DocumentIndex, type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
 import { DocumentRowLink } from "./document-row-link.tsx";
 import { DocumentSearch } from "./document-search.tsx";
@@ -29,6 +30,8 @@ import { DocumentSideContext } from "./side-slot.ts";
 type Body = Extract<ResultOf<OpNamed<"documents.get">>, { ok: true }>["item"];
 type History = Extract<ResultOf<OpNamed<"documents.history">>, { ok: true }>["item"];
 type Reading = Pick<RouteScreenProps<"R22">, "client" | "io"> & { projectId: string };
+/** 選んだ要素を添える先を決めるのに使う値 */
+type Picking = Pick<PickSource, "self" | "deviceOpening">;
 
 // これより長く直していない文書は「古い文書」に畳む
 const OLD_MS = 90 * 24 * 60 * 60_000;
@@ -67,9 +70,9 @@ function Versions({ history, current, onChoose }: { history: History; current: P
   return <SelectField label={t("screens.documents.shared.version")} value={current?.commit ?? ""} options={options} onChange={choose} />;
 }
 
-type PaneProps = Reading & { id: string; commit: string | null; paths: ReadonlySet<string> };
+type PaneProps = Reading & Picking & { id: string; commit: string | null; paths: ReadonlySet<string> };
 
-function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps) {
+function SharedDocument({ client, io, self, deviceOpening, projectId, id, commit, paths }: PaneProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const tab = useContext(DocumentTabContext);
@@ -133,6 +136,9 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
   if (body === null || open === null || name === null) return unread(read) ?? <Loading />;
   const title = name;
   const latest = history?.versions[0]!.commit;
+  // AI が取り出すのは最新の版なので、前の版では要素を選ばせない
+  const pickSource =
+    latest === body.commit ? { projectId, url: new URL(documentsPath(projectId, { doc: id, ref: `commit:${body.commit}` }), window.location.origin).href, self, device: io.device, deviceOpening } : null;
   return (
     <>
       <h2 className="nd-docs-title">{title}</h2>
@@ -153,7 +159,7 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
           <strong>{t("screens.documents.shared.past")}</strong> <Link to={documentsPath(projectId, { doc: id })}>{t("screens.documents.shared.openLatest")}</Link>
         </p>
       ) : null}
-      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable pickable={latest === body.commit} />
+      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable pickSource={pickSource} />
     </>
   );
 }
@@ -253,10 +259,10 @@ export function SharedSection({ current, ...reading }: SectionProps) {
   );
 }
 
-type Props = Reading & { id: string | null; repositorySection: ReactNode };
+type Props = Reading & Picking & { id: string | null; repositorySection: ReactNode };
 
 /** 共有文書の本文。枠の左の列があれば（640 px 未満）、一覧も出す。repositorySection は一覧の「リポジトリの文書」の節の中身 */
-export function SharedDocuments({ client, io, projectId, id, repositorySection }: Props) {
+export function SharedDocuments({ client, io, self, deviceOpening, projectId, id, repositorySection }: Props) {
   const { t } = useI18n();
   const params = new URLSearchParams(useDocumentLocation().search);
   const side = useContext(DocumentSideContext);
@@ -291,7 +297,7 @@ export function SharedDocuments({ client, io, projectId, id, repositorySection }
           </section>
         ) : null}
         {id !== null && !unset ? (
-          <SharedDocument key={`${id} ${commit}`} client={client} io={io} projectId={projectId} id={id} commit={commit} paths={paths} />
+          <SharedDocument key={`${id} ${commit}`} client={client} io={io} self={self} deviceOpening={deviceOpening} projectId={projectId} id={id} commit={commit} paths={paths} />
         ) : set === null || paths.size === 0 ? (
           state
         ) : (

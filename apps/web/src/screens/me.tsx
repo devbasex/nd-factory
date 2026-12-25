@@ -24,7 +24,7 @@ import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
-import type { Secret } from "./secret-detail.tsx";
+import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
 import { projectNameOf } from "./shared/decision.tsx";

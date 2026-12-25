@@ -1,0 +1,366 @@
+import { secretShapeIn } from "@nd-factory/contracts/secret-shapes";
+import { type RegisteredTool, SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import type { FrameState } from "../app/operations.ts";
+import { useI18n } from "../i18n/context.ts";
+import { Button } from "../ui/button.tsx";
+import { useUnsaved } from "../ui/draft.ts";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { FieldError, TextField } from "../ui/text-field.tsx";
+import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, PassingFields, ProjectChoices, type Secret, type SecretHolder, tooLongValue, toolNamed, ValueField } from "./secret-parts.tsx";
+import { ToolElsewhere, ToolGuide, ToolPicker, toolsFound } from "./secret-tools.tsx";
+import { useCancel, usePaneFocus } from "./settings/settings-pane.tsx";
+import type { FieldErrors } from "./shared/form.ts";
+import { errorsOf } from "./shared/settings-parts.tsx";
+
+// シークレットの登録（docs/nd-factory/secrets-page.md の「登録する」）。ツールを選ぶ所と、値を入れる所の 2 段で、一覧に無いものは
+// 検索のすぐ下の自由入力の欄で受ける。値は欄の状態にだけ持ち、端末に残さない
+
+/** 送る 1 件。index は欄の中の何番目の値か */
+type Sending = { index: number; values: Record<string, unknown> };
+/** onDone は、1 件が確定するたびに呼ぶ */
+export type CreateSecrets = (items: readonly Sending[], onDone: (index: number) => void) => void;
+
+// 値 1 つの欄。name は書き換えた名前で、書き換えていなければ null。include は登録するか、done はこの欄から登録し終えたか
+type Entry = { name: string | null; value: string; include: boolean; done: boolean };
+type Draft = { entries: readonly Entry[]; kind: Secret["kind"]; delivery: Secret["delivery"]; description: string; chosen: readonly string[] };
+/** やめた登録の入力。値を含むので、ページの状態にだけ持つ。tool は選んでいたツールで、自由入力なら null */
+export type KeptNew = { tool: string | null; draft: Draft };
+
+type PaneProps = {
+  holder: SecretHolder;
+  frame: FrameState;
+  online: boolean;
+  busy: boolean;
+  /** 送った結果。ボタンのすぐ上に出す */
+  notes: ReactNode;
+  /** 値の扱いの注意。ボタンの前に出す */
+  lead: ReactNode;
+  /** 同じ置き場に登録済みのもの */
+  registered: readonly Secret[];
+  onCreate: CreateSecrets;
+};
+
+type NewProps = PaneProps & {
+  restore: KeptNew | null;
+  onKeep: (kept: KeptNew) => void;
+  /** やめた入力に戻る案内 */
+  kept: ReactNode;
+  onCancel: () => void;
+  /** 登録済みの名前の、値の入れ替えへ移る */
+  onReplace: (secret: Secret) => void;
+};
+
+/** 検索に入れた語を、名前に使える形（大文字・数字・_）に直す */
+function nameFrom(query: string): string {
+  return query
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/^[^A-Z_]+|[^A-Z0-9_]+$/g, "")
+    .replace(/[^A-Z0-9_]+/g, "_");
+}
+
+export function NewSecret({ restore, onKeep, kept, onCancel, onReplace, ...pane }: NewProps) {
+  const { t, locale } = useI18n();
+  const [picked, setPicked] = useState<string | null>(restore?.tool ?? null);
+  const [query, setQuery] = useState("");
+  // 「その他」を選んだか。検索に当たるツールが無いときも、選ばずに自由入力の欄を出す
+  const [other, setOther] = useState(restore !== null && restore.tool === null);
+  const free = other || toolsFound(query).length === 0;
+  // 一度出した自由入力の欄は、検索し直しても消さずに隠す。書いた値を黙って捨てないため
+  const [began, setBegan] = useState(free);
+  if (free && !began) setBegan(true);
+  // 開いている欄の、書きかけの入力。離れるときに読む
+  const latest = useRef<Draft | null>(null);
+  const focused = usePaneFocus(picked ?? "picker");
+  const freeForm = useRef<HTMLDivElement>(null);
+  const Heading = headingOf(pane.holder);
+  const tool = SECRET_TOOLS.find(({ id }) => id === picked) ?? null;
+
+  // 書きかけのまま離れても、確かめずに離れる。入力は知らせの「入力に戻る」で戻せる
+  const leave = (go: () => void) => {
+    const draft = latest.current;
+    go();
+    if (draft !== null) onKeep({ tool: picked, draft });
+  };
+  const cancel = useCancel({ busy: pane.busy, onCancel: () => leave(onCancel) });
+  const repick = () =>
+    leave(() => {
+      setPicked(null);
+      setQuery("");
+      setOther(false);
+      setBegan(false);
+    });
+  // 「その他」を選んだら、書き始める名前へ移る。一覧と一緒に、押した行が消えるため
+  useEffect(() => {
+    if (other) freeForm.current?.querySelector("input")?.focus();
+  }, [other]);
+
+  const form = (of: RegisteredTool | null) => (
+    <RegisterForm
+      key={of?.id ?? "free"}
+      {...pane}
+      tool={of}
+      typed={nameFrom(query)}
+      initial={restore !== null && restore.tool === (of?.id ?? null) ? restore.draft : undefined}
+      latest={latest}
+      onCancel={cancel.request}
+      onReplace={(secret) => leave(() => onReplace(secret))}
+    />
+  );
+  const again = (
+    <p>
+      <Button disabled={pane.busy} onClick={repick}>
+        {t("screens.secrets.tools.repick")}
+      </Button>
+    </p>
+  );
+  let body;
+  if (tool === null) {
+    body = (
+      <>
+        <Heading tabIndex={-1} data-pane-title="">
+          {t("screens.secrets.add")}
+        </Heading>
+        {kept}
+        <ToolPicker
+          query={query}
+          onQuery={(next) => {
+            setQuery(next);
+            setOther(false);
+          }}
+          onPick={({ id }) => leave(() => setPicked(id))}
+          onOther={() => setOther(true)}
+          listed={!free}
+        />
+        {other ? again : null}
+        {began ? (
+          <div ref={freeForm} hidden={!free}>
+            {form(null)}
+          </div>
+        ) : null}
+        {free ? null : (
+          <div className="nd-pane-actions">
+            <Button onClick={cancel.request}>{t("common.cancel")}</Button>
+          </div>
+        )}
+      </>
+    );
+  } else if (!("names" in tool)) {
+    body = <ToolElsewhere tool={tool} Heading={Heading} onRepick={repick} onCancel={cancel.request} />;
+  } else {
+    body = (
+      <>
+        <Heading tabIndex={-1} data-pane-title="">
+          {t("screens.secrets.tools.addOf", { name: tool.name[locale] })}
+        </Heading>
+        {again}
+        <ToolGuide tool={tool} />
+        {form(tool)}
+      </>
+    );
+  }
+  return (
+    <div ref={focused}>
+      <div ref={cancel.box}>{body}</div>
+    </div>
+  );
+}
+
+type FormProps = PaneProps & {
+  // 選んだツール。自由入力なら null
+  tool: RegisteredTool | null;
+  // 検索に入れた語から作った名前。名前を書き換えるまで、自由入力の名前にする
+  typed: string;
+  // 開き直す書きかけの入力。新しく開くなら undefined
+  initial: Draft | undefined;
+  latest: RefObject<Draft | null>;
+  onCancel: () => void;
+  onReplace: (secret: Secret) => void;
+};
+
+// 値を入れる欄。送る欄のすべての後に、「登録」と「キャンセル」を 1 組だけ置く
+function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, registered, initial, latest, onCreate, onCancel, onReplace }: FormProps) {
+  const { t, locale } = useI18n();
+  const first = { names: tool?.names ?? [typed], kind: tool?.kind ?? ("env" as const), delivery: tool?.delivery ?? ("always" as const), description: tool?.description[locale] ?? "" };
+  const [entries, setEntries] = useState<readonly Entry[]>(() => initial?.entries ?? first.names.map(() => ({ name: null, value: "", include: true, done: false })));
+  const [kind, setKind] = useState<Secret["kind"]>(initial?.kind ?? first.kind);
+  const [delivery, setDelivery] = useState<Secret["delivery"]>(initial?.delivery ?? first.delivery);
+  const [description, setDescription] = useState(initial?.description ?? first.description);
+  const projects = candidatesOf(frame, holder);
+  // 候補が 1 つなら選んでおく。2 つ以上なら選ばせ、前回の選び方は引き継がない。渡す範囲を気づかないうちに広げないため
+  const alone = projects.length === 1 ? projects : [];
+  const [picked, setPicked] = useState<readonly string[] | null>(initial?.chosen ?? null);
+  const chosen = picked ?? alone;
+  const inProject = holder.holder === "project";
+  // 外れた欄の理由。値の欄ごとに持つ
+  const [errors, setErrors] = useState<ReadonlyMap<number, FieldErrors>>(new Map());
+  const [more, setMore] = useState(false);
+  const groupId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // 送れなかったら、外れた最初の欄へ移る。ボタンは欄の後にあり、理由がスクロールの外に出ることがある
+  useEffect(() => {
+    if (errors.size > 0) box.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input')?.focus();
+  }, [errors]);
+
+  const nameOf = (entry: Entry, index: number) => entry.name ?? first.names[index]!;
+  const changed =
+    entries.some((entry) => !entry.done && (entry.name !== null || entry.value !== "" || !entry.include)) ||
+    description !== first.description ||
+    kind !== first.kind ||
+    delivery !== first.delivery ||
+    chosen.length !== alone.length;
+  useUnsaved(changed);
+  useEffect(() => {
+    // 検索から引き継いだ名前も、開き直したときに残す
+    latest.current = changed ? { entries: entries.map((entry, index) => (tool === null ? { ...entry, name: nameOf(entry, index) } : entry)), kind, delivery, description, chosen } : null;
+    return () => {
+      latest.current = null;
+    };
+  });
+
+  const takenBy = (entry: Entry, index: number) => registered.find((row) => row.name === nameOf(entry, index).trim());
+  // まだ登録していない値。済んだものと登録済みの名前は送らない
+  const left = entries.flatMap((entry, index) => (entry.done || !entry.include || takenBy(entry, index) !== undefined ? [] : [{ entry, index }]));
+  const anyTaken = entries.some((entry, index) => !entry.done && takenBy(entry, index) !== undefined);
+  const sameTool = tool !== null && !anyTaken && !entries.some((entry) => entry.done) && registered.some((row) => row.tool === tool.id);
+  // 自由入力でも、決まったツールの名前なら、そのツールとして登録し、案内を名前の下に出す
+  const named = tool === null ? toolNamed(nameOf(entries[0]!, 0)) : null;
+  const toolId = (tool ?? named)?.id;
+
+  const change = (index: number, next: Partial<Entry>) => setEntries((before) => before.map((entry, i) => (i === index ? { ...entry, ...next } : entry)));
+  const save = () => {
+    const written = left.filter(({ entry }) => entry.value !== "");
+    // 値の空のものは、プロジェクトの置き場でだけ、必要な名前として登録する。ほかの置き場で 1 つも値が無ければ、最初の欄に理由を出す
+    const sent = inProject ? left : written.length > 0 ? written : left.slice(0, 1);
+    const more: FieldErrors = {
+      ...(!inProject && projects.length >= 2 && chosen.length === 0 ? { project_ids: "screens.secrets.chooseProjects" } : {}),
+      ...(tool === null && description.trim() === "" ? { description: "fields.secrets_create.description.required" } : {}),
+      ...(secretShapeIn(description) === null ? {} : { description: "errors.reason.description_looks_secret" }),
+    };
+    const invalid = new Map<number, FieldErrors>();
+    const items = sent.map(({ entry, index }): Sending => {
+      const checked = errorsOf("secrets.create", {
+        ...holder,
+        name: nameOf(entry, index).trim(),
+        tool: toolId,
+        kind,
+        delivery,
+        description: description.trim(),
+        value: entry.value,
+        ...(inProject ? {} : { project_ids: [...chosen] }),
+      });
+      const found = { ...checked.errors, ...tooLongValue(entry.value), ...more };
+      if (Object.keys(found).length > 0) invalid.set(index, found);
+      return { index, values: checked.values };
+    });
+    setErrors(invalid);
+    // 確定した値は、ほかが残っていてもすぐに捨てる
+    if (invalid.size === 0) onCreate(items, (index) => change(index, { value: "", done: true }));
+  };
+  // 値ごとでない欄の理由は、どの値でも同じ
+  const shared = [...errors.values()][0] ?? {};
+
+  const labelOf = (index: number) => tool?.labels[index]?.[locale] ?? t("fields.secrets_create.value.label");
+  const nameField = (entry: Entry, index: number) => (
+    <TextField
+      key={index}
+      label={entries.length === 1 ? t("fields.secrets_create.name.label") : t("screens.secrets.tools.nameOf", { label: labelOf(index) })}
+      value={nameOf(entry, index)}
+      onChange={(name) => change(index, { name })}
+      errorKey={errors.get(index)?.["name"]}
+    />
+  );
+  // 値の欄。登録済みの名前なら、値を書かせずに、その行の値の入れ替えへ案内する
+  const valueField = (entry: Entry, index: number) => {
+    const taken = takenBy(entry, index);
+    if (entry.done) return <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />;
+    if (taken !== undefined) {
+      return (
+        <div data-part="taken">
+          <p role="status">{t("screens.secrets.tools.taken", { name: taken.name })}</p>
+          <Button disabled={busy} onClick={() => onReplace(taken)}>
+            {t(taken.has_value ? "screens.secrets.detail.replaceOf" : "screens.secrets.detail.putOf", { name: taken.name })}
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <>
+        {/* 空の値が必要な名前か要らない値かは、値が 2 つ以上あるプロジェクトの置き場でだけ選ばせる */}
+        {inProject && entries.length > 1 ? (
+          <label>
+            <input type="checkbox" checked={entry.include} onChange={(event) => change(index, { include: event.target.checked, value: "" })} />
+            <span>{t("screens.secrets.tools.include", { name: nameOf(entry, index) })}</span>
+          </label>
+        ) : null}
+        {entry.include ? <ValueField label={labelOf(index)} kind={kind} value={entry.value} onChange={(value) => change(index, { value })} errorKey={errors.get(index)?.["value"]} busy={busy} /> : null}
+      </>
+    );
+  };
+  const values = entries.map((entry, index) =>
+    tool === null ? (
+      <div key={index}>{valueField(entry, index)}</div>
+    ) : (
+      <div key={index} className="nd-secret-entry" data-entry={first.names[index]}>
+        <code>{nameOf(entry, index)}</code>
+        {valueField(entry, index)}
+      </div>
+    ),
+  );
+  const purpose = (
+    <>
+      <TextField label={t(tool === null ? "screens.secrets.purpose" : "fields.secrets_create.description.label")} value={description} onChange={setDescription} errorKey={shared["description"]} saved={first.description} />
+      <p className="nd-note">{t(tool === null ? "screens.secrets.tools.purposeExample" : "screens.secrets.tools.purposeEffect")}</p>
+    </>
+  );
+  const toggle = (id: string, on: boolean) => setPicked(on ? [...chosen, id] : chosen.filter((other) => other !== id));
+  // 下に畳んだ欄に理由が出るか、名前を変える必要があれば、開いて見せる
+  const opened = more || ["kind", "delivery"].some((key) => shared[key] !== undefined) || (tool !== null && (anyTaken || [...errors.values()].some((found) => found["name"] !== undefined)));
+
+  return (
+    <div ref={box} data-part="secret-form">
+      {tool === null ? (
+        <>
+          {nameField(entries[0]!, 0)}
+          <p className="nd-note">{t("screens.secrets.nameNote")}</p>
+          {named === null ? null : <ToolGuide tool={named} />}
+          {purpose}
+        </>
+      ) : null}
+      {values}
+      <p className="nd-note">{t(kind === "env" ? "screens.secrets.envNote" : "screens.secrets.fileNote")}</p>
+      {inProject || entries.length > 1 ? <p className="nd-note">{t(inProject ? "screens.secrets.emptyNote" : "screens.secrets.tools.blankNote")}</p> : null}
+      {tool === null ? null : purpose}
+      {sameTool ? (
+        <p className="nd-note" data-part="same-tool">
+          {t("screens.secrets.tools.sameTool")}
+        </p>
+      ) : null}
+      {inProject ? null : (
+        <fieldset className="nd-choices" data-part="projects" aria-describedby={shared["project_ids"] === undefined ? undefined : `${groupId}-error`}>
+          <legend>{t("fields.secrets_create.project_ids.label")}</legend>
+          {projects.length === 0 ? <p className="nd-note">{t("screens.secrets.noCandidates")}</p> : null}
+          <ProjectChoices frame={frame} projects={projects} chosen={chosen} onToggle={toggle} />
+          <FieldError id={`${groupId}-error`} errorKey={shared["project_ids"]} />
+        </fieldset>
+      )}
+      <details open={opened} onToggle={(event) => setMore(event.currentTarget.open)} data-part="secret-more">
+        <summary>{t(tool === null ? "screens.secrets.tools.settings" : "screens.secrets.tools.settingsNamed", { now: `${t(KIND_KEYS[kind])}・${t(DELIVERY_KEYS[delivery])}` })}</summary>
+        {tool === null ? null : entries.map((entry, index) => (entry.done || !entry.include ? null : nameField(entry, index)))}
+        <PassingFields kind={kind} delivery={delivery} onKind={setKind} onDelivery={setDelivery} />
+      </details>
+      {lead}
+      {notes}
+      {!busy && left.length > 0 && entries.some((entry) => entry.done) ? <p className="nd-note">{t("screens.secrets.tools.partial")}</p> : null}
+      <div className="nd-pane-actions">
+        <Button variant="primary" needsConnection={!online} disabled={busy || left.length === 0} onClick={save}>
+          {t("screens.secrets.create")}
+        </Button>
+        <Button disabled={busy} onClick={onCancel}>
+          {t("common.cancel")}
+        </Button>
+      </div>
+    </div>
+  );
+}

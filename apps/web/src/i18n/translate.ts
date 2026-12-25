@@ -50,8 +50,8 @@ export function fieldLabelKey(operation: string, field: string): MessageKey | nu
   return fields !== undefined && Object.hasOwn(fields, field) && typeof fields[field]?.label === "string" ? (`fields.${name}.${field}.label` as MessageKey) : null;
 }
 
-// シークレットの登録で選ぶツールの、名前と案内の文のキー。一覧にあるツールの文がそろっていることは、テストが照らす
-export function secretToolKey(id: string, part: "name" | "how" | "scope" | "reason"): MessageKey {
+// シークレットの登録で選ぶツールの、案内の文のキー。一覧にあるツールの文がそろっていることは、テストが照らす
+export function secretToolKey(id: string, part: "how" | "scope" | "reason"): MessageKey {
   return `screens.secrets.tools.items.${id}.${part}` as MessageKey;
 }
 

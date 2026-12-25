@@ -83,7 +83,7 @@ test("オーナーには、「項目の表」のどれもが、決めた所に�
   await expect(below(page, "shared-documents").getByRole("radio", { name: "acme/docs" })).toBeVisible();
   await expect(quick(page, "secrets")).toHaveText("登録");
   await quick(page, "secrets").click();
-  await expect(row(page, "secrets").getByLabel("値", { exact: true })).toBeVisible();
+  await expect(row(page, "secrets").getByLabel("ツールを検索")).toBeVisible();
   await quick(page, "name").click();
   await expect(row(page, "name").getByRole("textbox")).toBeFocused();
 

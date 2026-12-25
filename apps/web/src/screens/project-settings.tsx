@@ -23,7 +23,7 @@ import type { Project, ProjectDetail, ProjectItemProps, Repository } from "./pro
 import { NameSection, PlaceChoice, SharedDocumentsSection } from "./project-name-place.tsx";
 import { NeedPanel, PROJECT_ITEMS, type ProjectItemId, type RowFacts, rowSummaries, TRANSFER_STATES } from "./project-rows.tsx";
 import { SessionImageSection } from "./project-session-image.tsx";
-import type { Secret } from "./secret-detail.tsx";
+import type { Secret } from "./secret-parts.tsx";
 import { type SecretAsk, SecretList } from "./secrets.tsx";
 import { type SettingsItem, SettingsFrame, useOpenItem } from "./settings/settings-frame.tsx";
 import { PaneHeading, usePaneFocus } from "./settings/settings-pane.tsx";

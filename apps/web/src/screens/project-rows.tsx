@@ -5,7 +5,7 @@ import type { StatusBadgeProps } from "../ui/status-badge.tsx";
 import { PullBadge } from "./ndf-settings-edit.tsx";
 import type { Pull } from "./ndf-settings-view.ts";
 import { type Project, repositoriesLine, type Repository } from "./project-item.ts";
-import type { Secret } from "./secret-detail.tsx";
+import type { Secret } from "./secret-parts.tsx";
 import type { SettingsItem } from "./settings/settings-frame.tsx";
 
 // プロジェクトの設定の 8 項目の、行に出す印と今の値と、項目の上の「足りないもの」の欄（docs/nd-factory/project-settings.md の「項目の行」）。

@@ -10,7 +10,7 @@ const read = (data: unknown, over: { origin?: string; source?: Window | null } =
 describe("枠から届いた値の検査", () => {
   it("今の枠の中から届いた値を読み、知らない項目は捨てる", () => {
     expect(read({ ...PICKED, document: "https://evil.example/" })).toEqual(PICKED);
-    expect(read({ nd: "element-pick", kind: "ready" })).toEqual({ nd: "element-pick", kind: "ready" });
+    for (const kind of ["ready", "done", "cancel"]) expect(read({ nd: "element-pick", kind, element: PICKED })).toEqual({ nd: "element-pick", kind });
   });
 
   it("ほかの送り元の値を捨てる", () => {
