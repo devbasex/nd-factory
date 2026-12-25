@@ -169,7 +169,7 @@ test("選んで確定した候補だけを登録先とともに送り、候補�
   // ツールの名前には欄を出さない。ほかの名前は「何のキーか」が空なら送らず、その欄へ移る
   await expect(purposeOf(page, "SSH_PRIVATE_KEY_FILE")).toHaveCount(0);
   await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
-  await expect(copy.locator('[data-candidate="ACME_API_TOKEN"]')).toContainText("何に使うキーかを入力してください");
+  await expect(copy.locator('[data-candidate="ACME_API_TOKEN"]')).toContainText("何のキーかを入力してください");
   await expect(purposeOf(page, "ACME_API_TOKEN")).toBeFocused();
   expect(callsOf(world, "secret_transfers.create")).toEqual([]);
   await purposeOf(page, "ACME_API_TOKEN").fill(PURPOSE);
@@ -228,7 +228,7 @@ test("登録先と結果の欄は、幅が狭くても横にはみ出さず、�
   expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
   // 空のまま確定を押したときの文も、はみ出さず、対比を満たす
   await part(page).getByRole("button", { name: "選んだ 2 件を登録する" }).click();
-  await expect(part(page)).toContainText("何に使うキーかを入力してください");
+  await expect(part(page)).toContainText("何のキーかを入力してください");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect((await new AxeBuilder({ page }).include('[data-part="secret-transfer"]').analyze()).violations).toEqual([]);
   await purposeOf(page, "ACME_API_TOKEN").fill(PURPOSE);

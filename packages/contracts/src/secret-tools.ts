@@ -16,13 +16,14 @@ const common = {
 };
 
 // 登録するツール。names の値は、同じ型と渡し方で 1 つの欄からまとめて登録する。url は発行の場所か、その手順。
-// labels は names と同じ順の「何の値か」、description は用途の欄に初めから入れる文
+// labels は names と同じ順の「何の値か」、description は用途の欄に初めから入れる文。summary は、labels を並べると一覧の 1 行に収まらないツールだけが持つまとめ
 const registered = z.strictObject({
   ...common,
   group: z.enum(["cloud", "ai", "package", "work", "connection"]),
   url: z.url({ protocol: /^https$/ }),
   names: z.array(secretName).min(1),
   labels: z.array(z.strictObject({ ja: text, en: text })),
+  summary: z.strictObject({ ja: text, en: text }).optional(),
   kind: secretKind,
   delivery: secretDelivery,
   description: z.strictObject({ ja: secretDescription, en: secretDescription }),

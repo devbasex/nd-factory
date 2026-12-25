@@ -10,6 +10,7 @@ export const ACTION_TASKS = [
   { name: "M4 nd ランタイムを更新する（自動の更新がオフ）", actions: 3 },
   { name: "M5 PC の登録を解除する", actions: 5 },
   { name: "A1 自分のシークレットを 1 件登録する", actions: 7 },
+  { name: "A9 自分のシークレットをツールから 1 件登録する", actions: 6 },
   { name: "A2 自分のシークレットの値を変える", actions: 5 },
   { name: "A3 自分のシークレットを削除する", actions: 5 },
   { name: "A8 自分のシークレットを渡すプロジェクトを足す", actions: 4 },
