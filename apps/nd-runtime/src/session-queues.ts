@@ -10,7 +10,6 @@ import {
   QUEUE_TITLE_MAX,
   QUEUE_VERIFIES_MAX,
   talkId,
-  type IssueTracker,
   type QueueItem,
   queueItem,
   type QueueRun,
@@ -20,11 +19,11 @@ import {
   queueStep,
   type QueueTalk,
   queueTalk,
-  redmineUrl,
   type SessionQueue,
   sessionQueue,
 } from "@nd-factory/contracts/rows/local";
 import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
+import { type IssueTracker, redmineUrl } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut, inScreenWords } from "./approvals.ts";
@@ -120,10 +119,11 @@ type RepoFacts = { source: "github" | "redmine"; readonly titles: Map<number, st
 /**
  * セッションごとに覚えておく、Issue の値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
  * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない。
+ * restarts は、別の PC から移したときに記録を戻せず、NDF の一覧に無い主リポジトリの実行（Issue の番号）で、次の回に題と状態を読む。
  * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; restarts: readonly number[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
 
 /** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null。source は題の管理先で、無いもの（前の版が書いた題を含む）は GitHub */
 const savedTitles = z.array(z.object({ path: z.string().nullable(), source: z.literal("redmine").optional(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
@@ -140,7 +140,7 @@ export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
     return { source: found?.source ?? "github", titles: new Map(found?.titles), states: new Map() };
   };
   const subs = new Map(saved.flatMap(({ path }) => (path === null ? [] : [[path, factsFrom(path)] as const])));
-  return { ...factsFrom(null), subs, origins: new Map(), unread: [], talkPaths: new Map(), talksOutside: new Set() };
+  return { ...factsFrom(null), subs, origins: new Map(), unread: [], restarts: [], talkPaths: new Map(), talksOutside: new Set() };
 }
 /** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
 const TALK_PATHS_MAX = 256;
@@ -776,7 +776,9 @@ const settledOf = (state: { readonly settled: boolean | null; readonly held: boo
   ...(state?.held === true ? { held: true as const } : {}),
 });
 
-type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly continueProblem: (run: QueueRun) => string | undefined };
+/** 別の PC から移したときに記録を戻せず、始め直しが要る実行（session-carry-restore.ts の記録） */
+type Restart = { readonly issue: number; readonly updated_at: string; readonly problem: string };
+type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly continueProblem: (run: QueueRun) => string | undefined; readonly restarts: readonly Restart[] };
 
 /**
  * interrupted は、セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
@@ -786,17 +788,21 @@ type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly co
 async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
   const result = await exec.run(["sh", "-c", INTERRUPTED]);
   if (result?.code !== 0) return null;
-  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }).optional(), problem: z.string().optional() });
+  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }).optional(), problem: z.string().optional(), restart: z.literal(true).optional() });
   const marks = result.stdout.split("\n").flatMap((text) => {
     try {
-      const { name, updated_at, problem } = line.parse(JSON.parse(text));
-      return [{ name, until: updated_at === undefined ? null : new Date(updated_at).toISOString(), problem }];
+      const { name, updated_at, problem, restart } = line.parse(JSON.parse(text));
+      return [{ name, until: updated_at === undefined ? null : new Date(updated_at).toISOString(), problem, restart }];
     } catch {
       return [];
     }
   });
   const marksOf = (run: QueueRun) => marks.filter(({ name, until }) => name === `#${run.issue}` && (until === null || run.updated_at <= until));
+  const restarts = new Map(
+    marks.flatMap(({ name, until, problem, restart }) => (restart === true && until !== null && problem !== undefined && /^#[1-9]\d*$/.test(name) ? [[name, { issue: Number(name.slice(1)), updated_at: until, problem: safeText(exec.mask(problem), QUEUE_REASON_MAX) }] as const] : [])),
+  );
   return {
+    restarts: [...restarts.values()],
     interrupted: (run) => run.result === "stopped_by_user" && marksOf(run).length > 0,
     continueProblem: (run) => {
       const problem = NDF_UNFINISHED_RESULTS.has(run.result) ? marksOf(run).findLast((mark) => mark.problem !== undefined)?.problem : undefined;
@@ -891,6 +897,7 @@ export async function readSessionQueue(
   const wanted: WantedIssue[] = [
     ...found.map((one) => ({ repo: one.repo, issue: one.run.issue, pr: one.run.pr, stopped: unfinished.includes(one) })),
     ...planned.filter(({ repo, issue }) => !found.some((one) => one.repo.path === repo.path && one.run.issue === issue)).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: false })),
+    ...facts.restarts.filter((issue) => !found.some(({ repo, run }) => repo.path === null && run.issue === issue)).map((issue) => ({ repo: MAIN, issue, pr: null, stopped: true })),
   ];
   noteUnread([...logged, ...(await readIssues(exec, wanted, facts, nowMs))]);
   // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
@@ -921,6 +928,15 @@ export async function readSessionQueue(
       ...settledOf(unfinished.includes(one) ? known.states.get(run.issue) : undefined),
     };
   });
+  // 記録を戻せなかった実行は NDF の一覧に出ないので、止まった実行として足す。始め直すと一覧に出るので、足さなくなる
+  const restarts = mainRuns === null ? [] : marks.restarts.filter(({ issue }) => !found.some(({ repo, run }) => repo.path === null && run.issue === issue));
+  facts.restarts = restarts.map(({ issue }) => issue);
+  runs.push(
+    ...restarts.slice(0, Math.max(0, QUEUE_RUNS_MAX - runs.length)).map(({ issue, updated_at, problem }): QueueRun => {
+      const repo = repoOf(issue);
+      return { repo, ...placeOf(repo), issue, title: facts.titles.get(issue) ?? null, result: "stopped", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(facts.states.get(issue)) };
+    }),
+  );
   const items = (plan ?? NO_PLAN).items.map((item) => {
     const at = planned.find((one) => one.item === item);
     return { ...item, title: item.title ?? (at === undefined ? null : (factsOf(facts, at.repo).titles.get(at.issue) ?? null)), ...placeOf(item.repo) };

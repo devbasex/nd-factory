@@ -126,7 +126,7 @@ chown -R node /work /nd-relay; exec sleep 600`;
 
   const deps = { exec: async (args: readonly string[]) => await exec([args[0]!, "--user", "node", ...args.slice(1)]), container: OTHER, runtime: "/tmp/nd-runtime.mjs" };
   const signal = AbortSignal.timeout(120_000);
-  expect(await openCarry(deps, { part: "first", file: sealed.first.file, identity: mine, facts: FACTS, signal })).toEqual({ runs: "none", interrupted: [], kept: 0 });
+  expect(await openCarry(deps, { part: "first", file: sealed.first.file, identity: mine, facts: FACTS, signal })).toEqual({ runs: "none", interrupted: [], kept: 0, omitted: [] });
   expect(await openCarry(deps, { part: "rest", file: sealed.rest.file, identity: mine, facts: FACTS, signal })).toMatchObject({ kept: 0 });
   expect(inside("cd /work/web && git status --porcelain && git show :a.txt && cat a.txt && sha256sum < new.bin")).toBe(
     `MM a.txt\n?? new.bin\nstaged\nworking\n${docker(["run", "--rm", "--network", "none", "--mount", `type=volume,src=${WORK_VOLUME},dst=/work,readonly`, "--entrypoint", "sha256sum", IMAGE, "/work/web/new.bin"]).split(" ")[0]}  -\n`,

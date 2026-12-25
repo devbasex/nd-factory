@@ -23,7 +23,7 @@ import { StatusBadge, TONES } from "../src/ui/status-badge.tsx";
 import { TextField } from "../src/ui/text-field.tsx";
 import { TimeText } from "../src/ui/time-text.tsx";
 import { TopBar } from "../src/ui/top-bar.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 afterEach(() => {
   unmountAll();
@@ -458,6 +458,34 @@ describe("確認のダイアログ", () => {
       </ConfirmDialog>,
     );
     expect(document.activeElement).toBe(host.querySelector("[data-first]"));
+  });
+
+  describe("開いた後に、読み終えた欄が前に増えたとき", () => {
+    const dialog = (loaded: boolean) => (
+      <ConfirmDialog {...props} open onConfirm={() => {}} onClose={() => {}}>
+        {loaded ? <select /> : null}
+        <input key="name" />
+      </ConfirmDialog>
+    );
+
+    it("操作を始める前なら、増えた最初の欄へフォーカスを移す", () => {
+      const { host, rerender } = render(dialog(false));
+      expect(document.activeElement).toBe(host.querySelector("input"));
+      rerender(dialog(true));
+      expect(document.activeElement).toBe(host.querySelector("select"));
+    });
+
+    it.each([
+      ["キーを押した", (field: HTMLElement) => key(field, "a")],
+      ["欄を押した", (field: HTMLElement) => act(() => void field.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })))],
+      ["値を書いた", (field: HTMLElement) => typeInto(field, "来期")],
+    ])("%s後なら、フォーカスを動かさない", (_name, touch) => {
+      const { host, rerender } = render(dialog(false));
+      const field = host.querySelector("input")!;
+      touch(field);
+      rerender(dialog(true));
+      expect(document.activeElement).toBe(field);
+    });
   });
 
   it("入力欄が無ければ、開くと「やめる」にフォーカスする", () => {

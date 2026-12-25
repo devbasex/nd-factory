@@ -265,7 +265,7 @@ test.describe("幅の狭い画面", () => {
     await expect.poll(() => endShown(page)).toBe(true);
   });
 
-  test("応答の途中に触れても、渡る時は欄の中の薄い文で 1 行に出て、80 px 以下になる", async ({ page }) => {
+  test("応答の途中に触れても、渡る時は欄の中の薄い文で 1 行に出て、止めるボタンを残して 100 px 以下になる", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 500 });
     const world = await open(page);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
@@ -281,7 +281,9 @@ test.describe("幅の狭い画面", () => {
       return context.measureText(el.placeholder).width - (el.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight));
     });
     expect(cut).toBeLessThanOrEqual(0);
-    await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(80);
+    // 止めるボタンは、書いている間も消さない（#2374）
+    await expect(page.getByRole("button", { name: "応答を止める" })).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => fixedHeight(page)).toBeLessThanOrEqual(100);
     await page.screenshot({ path: test.info().outputPath("queued.png") });
   });
 
@@ -309,7 +311,7 @@ test.describe("幅の狭い画面", () => {
     await page.getByRole("button", { name: "送る", exact: true }).click();
     await expect.poll(() => called("local_inputs.create")).toBe(1);
     await expect(field(page)).toBeFocused();
-    await page.getByRole("button", { name: "消す" }).click();
+    await page.getByRole("button", { name: "消す", exact: true }).click();
     await expect.poll(() => called("local_inputs.withdraw")).toBe(1);
   });
 });

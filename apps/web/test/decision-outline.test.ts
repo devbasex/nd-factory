@@ -47,6 +47,11 @@ describe("5 つの並び", () => {
     const issue = { kind: "issue" as const, ref: "acme/api#34", title: "チケット", command: null, note: "条件", url: null, excerpt: "", clipped: false, redacted: false };
     const { documents } = outlineOf({ ...approval, relay: { ...approval.relay!, evidence: [{ ...issue, content: { kind: "unavailable" } }, issue] } }, t);
     expect(documents.map((d) => d.href)).toEqual([null, "https://github.com/acme/api/issues/34"]);
+    // 管理先が Redmine と分かっていても、中身を持つ資料は補わない。持たない資料の `#R番号` は Redmine を開く（#2359）
+    const tracker = { kind: "redmine" as const, url: "https://redmine.example.com" };
+    const ticket = { ...issue, ref: "#R34" };
+    const known = outlineOf({ ...approval, tracker, relay: { ...approval.relay!, evidence: [{ ...issue, content: { kind: "unavailable" } }, ticket] } }, t);
+    expect(known.documents.map((d) => d.href)).toEqual([null, "https://redmine.example.com/issues/34"]);
   });
 
   it("前の版の取り次ぎの資料（決めることと要点が無い）は、決めることにタイトルを、要点に要約を出し、タイトルを 2 回出さない", () => {

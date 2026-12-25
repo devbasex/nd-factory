@@ -22,8 +22,8 @@ type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
 export type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string };
 type AutoLink = (text: string) => readonly AutoLinkPart[];
 
-// autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする
-export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string; copyCode?: boolean; autolink?: AutoLink };
+// autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする。trackerUrl はチケットの管理先の URL で、その下のチケットだけは http: も開ける（#2359）
+export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string; copyCode?: boolean; autolink?: AutoLink; trackerUrl?: string | null };
 
 export type ResolvedLink = { kind: "app"; to: string } | { kind: "external"; href: string } | { kind: "confirm"; href: string };
 
@@ -35,8 +35,8 @@ function isLocalHost(hostname: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
 }
 
-/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く） */
-export function resolveLink(href: string, policy: LinkPolicy, origin: string): ResolvedLink | null {
+/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く）。http: は、trackerUrl の下のチケットだけを許す */
+export function resolveLink(href: string, policy: LinkPolicy, origin: string, trackerUrl: string | null = null): ResolvedLink | null {
   let url: URL;
   try {
     url = new URL(href, origin);
@@ -46,7 +46,8 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string): R
   // フロントの中の行き先は、解析した後のオリジンがアプリと同じで、パスがルートマップに合うものだけ（別のオリジンの同じパスは含めない）。
   // アプリのオリジンのルートマップに無いパスは、外のリンクにもしない
   if (url.origin === new URL(origin).origin) return isMapPath(url.pathname) ? { kind: "app", to: `${url.pathname}${url.search}${url.hash}` } : null;
-  if (url.protocol !== "https:") return null;
+  const isTicket = trackerUrl !== null && href.startsWith(`${trackerUrl}/issues/`);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isTicket)) return null;
   if (policy === "app-or-https-confirm") return isLocalHost(url.hostname) ? null : { kind: "confirm", href: url.href };
   return policy === "app-or-https" || url.origin === GITHUB_ORIGIN ? { kind: "external", href: url.href } : null;
 }
@@ -176,7 +177,7 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
 }
 
 // origin はアプリのオリジン。省けば今のページのオリジン。copyCode を渡すと、コードのブロックにコピーのボタンを置く
-export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false, autolink }: DocumentBodyProps) {
+export function DocumentBody({ markdown, links = "app-or-github", origin = window.location.origin, copyCode = false, autolink, trackerUrl = null }: DocumentBodyProps) {
   const { follow, dialog } = useExternalLink();
   const tree = parseMarkdown(markdown);
   return (
@@ -185,7 +186,7 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
         // 解析が投げたときは、文をそのまま文字で出す
         <p className="nd-plain">{markdown}</p>
       ) : (
-        tree.children.map(renderer((href) => resolveLink(href, links, origin), follow, copyCode, autolink ?? null))
+        tree.children.map(renderer((href) => resolveLink(href, links, origin, trackerUrl), follow, copyCode, autolink ?? null))
       )}
       {dialog}
     </div>

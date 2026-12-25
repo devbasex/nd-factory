@@ -23,7 +23,6 @@
       "opensIn": "{{name}} opens in {{pane}}",
       "chat": "Conversation",
       "page": "Page",
-      "documents": "Document list",
       "panes": {
         "main": "Main pane",
         "sub": "Sub pane",

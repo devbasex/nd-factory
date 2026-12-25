@@ -4,7 +4,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 入力欄の右のボタンが、状態に合わせて「送る」「送信を取り下げる」「応答を止める」に替わること（#765）
+// 欄の上の止めるボタンが、「送る」と別に、状態に合わせて「送信を取り消す」「応答を止める」に替わること（#765・#2374）
 
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const STOP_ID = "inp_01935b4e-7c2a-7d10-8f3e-00000000e390";
@@ -15,7 +15,8 @@ test.beforeEach(async ({ page }) => {
 
 const box = (page: Page) => page.locator(".nd-composer-box");
 const field = (page: Page) => box(page).locator("textarea");
-const button = (page: Page, name: string) => box(page).getByRole("button", { name, exact: true });
+const composer = (page: Page) => page.locator(".nd-composer");
+const button = (page: Page, name: string) => composer(page).getByRole("button", { name, exact: true });
 const note = (page: Page) => page.locator('.nd-composer [data-part="stop"]');
 const stateOf = (kind: string, over: Record<string, unknown> = {}) => sessionRow({ container_id: SES, place: { name: "acme-app" }, place_state: "running", state: { kind, at: new Date().toISOString(), ...over } });
 const messageOf = (n: number, text: string, state = "pending") => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000e30${n}`, question_id: null, answers: [text], state, created_at: new Date().toISOString() });
@@ -34,28 +35,35 @@ async function openChat(page: Page, kind: string, inputs: readonly unknown[] = [
   return world;
 }
 
-test("状態ごとにボタンが替わる。文があればいつも「送る」で、裏の作業だけのときと何も動いていないときは押せない「送る」", async ({ page }) => {
+test("応答中は、書きかけがあっても「応答を止める」と「送る」が並ぶ。裏の作業だけのときと何も動いていないときは止めるボタンを出さない", async ({ page }) => {
   const world = await openChat(page, "waiting", []);
   await expect(button(page, "送る")).toBeDisabled();
+  await expect(button(page, "応答を止める")).toHaveCount(0);
 
   world.session = stateOf("working");
   await expect(button(page, "応答を止める")).toBeEnabled();
-  // 欄のボタンは、画像を添えるボタン・音声入力・「応答を止める」だけ。「送る」は並べない（#1045 で画像を添えるボタン、#1605 で音声入力が加わった）
+  // 欄のボタンは、画像を添えるボタン・音声入力・「送る」（#1045 で画像を添えるボタン、#1605 で音声入力が加わった）
   await expect(box(page).getByRole("button")).toHaveCount(3);
   await expect(button(page, "画像を添える")).toBeVisible();
   await expect(button(page, "音声入力を始める")).toBeVisible();
-  await expect(button(page, "送る")).toHaveCount(0);
-  await expect(button(page, "応答を止める")).toHaveAttribute("title", "応答を止める");
+  await expect(button(page, "送る")).toBeDisabled();
+  await expect(button(page, "応答を止める")).toHaveText("応答を止める");
+  await expect(button(page, "応答を止める")).toHaveAccessibleDescription("Esc でも止められます");
   expect(await smallTargets(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include(".nd-composer").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath("stop.png") });
   await field(page).fill("書きかけ");
   await expect(button(page, "送る")).toBeEnabled();
-  await field(page).fill("");
   await expect(button(page, "応答を止める")).toBeEnabled();
+  world.replies["local_inputs.list"] = listOf([stopOf("delivered")]);
+  await button(page, "応答を止める").click();
+  await expect.poll(() => called(world, "local_inputs.interrupt")).toHaveLength(1);
+  await expect(field(page)).toHaveValue("書きかけ");
+  await field(page).fill("");
 
   world.session = stateOf("waiting", { background: { count: 1, since: new Date().toISOString() } });
   await expect(button(page, "送る")).toBeDisabled();
+  await expect(button(page, "応答を止める")).toHaveCount(0);
 });
 
 test("送信待ちは、応答中でも取り下げが先で、最後の 1 つから欄へ戻る。文の下に取り下げるボタンは無い", async ({ page }) => {
@@ -63,26 +71,27 @@ test("送信待ちは、応答中でも取り下げが先で、最後の 1 つ�
   // 送信待ちの文は会話の末尾の行に出し、行に取り下げるボタンは置かない（#1044）
   const rows = page.locator('main .nd-chat-flow li').filter({ has: page.locator('[data-part="sent-state"]') });
   await expect(rows).toHaveCount(2);
-  await expect(rows.getByRole("button", { name: "送信を取り下げる" })).toHaveCount(0);
+  await expect(rows.getByRole("button", { name: "送信を取り消す" })).toHaveCount(0);
   world.replies["local_inputs.withdraw"] = { ok: true, item: { input_id: messageOf(2, "").input_id } };
-  await expect(button(page, "送信を取り下げる")).toBeEnabled();
+  await expect(button(page, "送信を取り消す")).toBeEnabled();
   world.replies["local_inputs.list"] = listOf([messageOf(1, "一つ目"), messageOf(2, "二つ目\n続き", "withdrawn")]);
-  await button(page, "送信を取り下げる").click();
+  await button(page, "送信を取り消す").click();
   await expect(field(page)).toHaveValue("二つ目\n続き");
   await expect(field(page)).toBeFocused();
   expect(called(world, "local_inputs.withdraw")).toMatchObject([{ input_id: messageOf(2, "").input_id }]);
   await expect(rows).toHaveCount(1);
   await expect(button(page, "送る")).toBeEnabled();
   await field(page).fill("");
-  await expect(button(page, "送信を取り下げる")).toBeEnabled();
+  await expect(button(page, "送信を取り消す")).toBeEnabled();
 });
 
 test("取り下げる前に渡っていたら、そう出して、欄に文を戻さない", async ({ page }) => {
   const world = await openChat(page, "working", [messageOf(1, "一つ目")]);
   world.replies["local_inputs.withdraw"] = { ok: false, status: 409, reason: "already_delivered" };
-  await button(page, "送信を取り下げる").click();
-  await expect(page.locator(".nd-chat-dock").getByRole("alert")).toContainText("もう渡した後なので取り下げられません");
-  await expect(field(page)).toHaveValue("");
+  await field(page).fill("書きかけ");
+  await button(page, "送信を取り消す").click();
+  await expect(page.locator(".nd-chat-dock").getByRole("alert")).toContainText("もう渡した後なので取り消せません");
+  await expect(field(page)).toHaveValue("書きかけ");
 });
 
 test("キーボードで応答を止めると、止まるまで「止めています」を出し、終わると結果を出す。空の Enter では止めない", async ({ page }) => {
@@ -92,9 +101,9 @@ test("キーボードで応答を止めると、止まるまで「止めてい�
   await page.keyboard.press("Enter");
   expect(called(world, "local_inputs.interrupt")).toEqual([]);
   world.replies["local_inputs.list"] = listOf([stopOf("pending")]);
-  // 欄の次は音声入力のボタン、その次が「応答を止める」
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  // 欄の前は画像を添えるボタン、その前が「応答を止める」
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
   await expect(button(page, "応答を止める")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(note(page)).toContainText("応答を止めています");
@@ -139,4 +148,214 @@ test("中継が会話を切り替えた後は、今の会話の応答を止め�
   await field(page).fill("続けて");
   await button(page, "送る").click();
   await expect.poll(() => called(world, "local_inputs.create")).toMatchObject([{ session_id: "next-1", answers: ["続けて"] }]);
+});
+
+const CREATED = messageOf(3, "").input_id;
+
+/** 作成の返事を、呼ぶまで待たせる */
+function holdCreate(world: LocalWorld): (reply: unknown) => void {
+  let give!: (reply: unknown) => void;
+  const held = new Promise<unknown>((resolve) => (give = resolve));
+  world.replies["local_inputs.create"] = () => held;
+  return give;
+}
+
+/** 取り下げを受けたら、一覧の文も取り下げたことにする */
+function takeWithdraw(world: LocalWorld, text: string) {
+  world.replies["local_inputs.withdraw"] = () => {
+    world.replies["local_inputs.list"] = listOf([messageOf(3, text, "withdrawn")]);
+    return { ok: true, item: { input_id: CREATED } };
+  };
+}
+
+const sentRows = (page: Page) => page.locator('main .nd-chat-flow li').filter({ has: page.locator('[data-part="sent-state"]') });
+
+for (const by of ["ボタン", "Esc"] as const) {
+  test(`作成の返事の前に${by}で取り消すと、返事が来てから取り下げ、文が書きかけの後ろへ 1 つだけ戻り、行が残らない`, async ({ page }) => {
+    const world = await openChat(page, "working");
+    const reply = holdCreate(world);
+    takeWithdraw(world, "間違えた文");
+    await field(page).fill("間違えた文");
+    await button(page, "送る").click();
+    await expect.poll(() => called(world, "local_inputs.create")).toHaveLength(1);
+    await expect(sentRows(page)).toHaveCount(1);
+    await field(page).fill("書きかけ");
+    if (by === "Esc") await page.keyboard.press("Escape");
+    else await button(page, "送信を取り消す").click();
+    await expect(note(page)).toContainText("送信を取り消しています");
+    await expect(button(page, "送信を取り消す")).toBeDisabled();
+    expect(called(world, "local_inputs.withdraw")).toEqual([]);
+
+    world.replies["local_inputs.list"] = listOf([messageOf(3, "間違えた文")]);
+    reply({ ok: true, item: { input_id: CREATED } });
+    await expect(field(page)).toHaveValue("書きかけ\n間違えた文");
+    expect(called(world, "local_inputs.withdraw")).toMatchObject([{ input_id: CREATED }]);
+    await expect(sentRows(page)).toHaveCount(0);
+    // 取り消しだけを行い、応答は止めない。すぐ直して送れ、もう一度押すと応答を止める
+    expect(called(world, "local_inputs.interrupt")).toEqual([]);
+    await expect(button(page, "送る")).toBeEnabled();
+    if (by === "Esc") await page.keyboard.press("Escape");
+    else await button(page, "応答を止める").click();
+    await expect.poll(() => called(world, "local_inputs.interrupt")).toHaveLength(1);
+    await expect(field(page)).toHaveValue("書きかけ\n間違えた文");
+  });
+}
+
+test("作成の返事の前に取り消し、返事が失敗でも、文は 1 つだけ戻り、取り下げは送らない", async ({ page }) => {
+  const world = await openChat(page, "waiting");
+  const reply = holdCreate(world);
+  await field(page).fill("届かない文");
+  await button(page, "送る").click();
+  await button(page, "送信を取り消す").click();
+  reply({ ok: false, status: 409, reason: "question_closed" });
+  await expect(field(page)).toHaveValue("届かない文");
+  await expect(sentRows(page)).toHaveCount(0);
+  await expect(button(page, "送信を取り消す")).toHaveCount(0);
+  expect(called(world, "local_inputs.withdraw")).toEqual([]);
+});
+
+test("取り下げの返事を受け取れなくても、一覧で取り下げたと分かれば、文を 1 つだけ欄へ戻す", async ({ page }) => {
+  const world = await openChat(page, "working");
+  const reply = holdCreate(world);
+  world.replies["local_inputs.withdraw"] = () => {
+    world.replies["local_inputs.list"] = listOf([messageOf(3, "間違えた文", "withdrawn")]);
+    return { ok: false, status: 500, reason: "internal_error" };
+  };
+  await field(page).fill("間違えた文");
+  await button(page, "送る").click();
+  await button(page, "送信を取り消す").click();
+  reply({ ok: true, item: { input_id: CREATED } });
+  await expect(field(page)).toHaveValue("間違えた文", { timeout: 20_000 });
+  await expect(sentRows(page)).toHaveCount(0);
+});
+
+test("作成の返事の前に取り消しても、もう渡した後なら、そう出して文を戻さない", async ({ page }) => {
+  const world = await openChat(page, "waiting");
+  const reply = holdCreate(world);
+  world.replies["local_inputs.withdraw"] = { ok: false, status: 409, reason: "already_delivered" };
+  await field(page).fill("渡った文");
+  await button(page, "送る").click();
+  await button(page, "送信を取り消す").click();
+  world.replies["local_inputs.list"] = listOf([messageOf(3, "渡った文", "claimed")]);
+  reply({ ok: true, item: { input_id: CREATED } });
+  await expect(page.locator(".nd-chat-dock").getByRole("alert")).toContainText("もう渡した後なので取り消せません");
+  await expect(field(page)).toHaveValue("");
+  await expect(sentRows(page)).toHaveCount(1);
+});
+
+test("送信中に Esc を押すと、書きかけがあってもボタンと同じく取り消し、文が欄へ戻る。両方のボタンが押せる", async ({ page }) => {
+  const world = await openChat(page, "working", [messageOf(3, "送信中の文")]);
+  takeWithdraw(world, "送信中の文");
+  await field(page).fill("書きかけ");
+  await expect(button(page, "送信を取り消す")).toBeEnabled();
+  await expect(button(page, "送る")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(field(page)).toHaveValue("書きかけ\n送信中の文");
+  expect(called(world, "local_inputs.interrupt")).toEqual([]);
+  await expect(button(page, "応答を止める")).toBeEnabled();
+});
+
+const IMAGE = { image_id: "img_01935b4e-7c2a-7d10-8f3e-00000000e301", type: "image/png", bytes: 1 };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const attached = (page: Page) => composer(page).getByRole("list", { name: "添えた画像" }).getByRole("listitem");
+
+/** 画像の送り先を用意する。put は、送り先が画像を受けるまでの待ち */
+async function useImages(page: Page, world: LocalWorld, put: () => Promise<void> = async () => {}): Promise<void> {
+  const bucket = "https://amzn-s3-demo-bucket.s3.us-west-2.amazonaws.com/";
+  await page.route(bucket, async (route) => {
+    await put();
+    await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+  });
+  world.replies["local_input_images.create"] = { ok: true, item: { images: [{ image_id: IMAGE.image_id, url: bucket, fields: [{ name: "key", value: "k-0" }], expires_at: new Date(Date.now() + 300_000).toISOString() }] } };
+}
+
+/** 画像を 1 枚添えて、文を送る */
+async function attachAndSend(page: Page, text: string): Promise<void> {
+  await composer(page).locator('input[type="file"]').setInputFiles({ name: "shot.png", mimeType: "image/png", buffer: PNG });
+  await expect(attached(page)).toHaveCount(1);
+  await field(page).fill(text);
+  await button(page, "送る").click();
+  await expect(attached(page)).toHaveCount(0);
+}
+
+async function sendWithImage(page: Page, world: LocalWorld, text: string): Promise<void> {
+  await useImages(page, world);
+  takeWithdraw(world, text);
+  await attachAndSend(page, text);
+  await expect.poll(() => called(world, "local_inputs.create")).toHaveLength(1);
+}
+
+test("画像を添えた文を、作成の返事の前に取り消すと、画像も欄へ戻る", async ({ page }) => {
+  const world = await openChat(page, "waiting");
+  const reply = holdCreate(world);
+  await sendWithImage(page, world, "この画像を見て");
+  await button(page, "送信を取り消す").click();
+  reply({ ok: true, item: { input_id: CREATED } });
+  await expect(field(page)).toHaveValue("この画像を見て");
+  await expect(attached(page)).toHaveCount(1);
+  await expect(sentRows(page)).toHaveCount(0);
+});
+
+test("画像を送っている途中に取り消すと、送り終わるのを待たず、文を作らずに、文と画像を欄へ戻す", async ({ page }) => {
+  const world = await openChat(page, "waiting");
+  await useImages(page, world, () => new Promise(() => {}));
+  await attachAndSend(page, "この画像を見て");
+  await button(page, "送信を取り消す").click();
+  await expect(field(page)).toHaveValue("この画像を見て");
+  await expect(attached(page)).toHaveCount(1);
+  await expect(button(page, "送る")).toBeEnabled();
+  await expect(composer(page)).not.toContainText("画像を送れませんでした");
+  expect(called(world, "local_inputs.create")).toEqual([]);
+});
+
+for (const listed of [false, true]) {
+  test(`画像を添えた文を、作成の返事の後（一覧に${listed ? "出た後" : "出る前"}）に取り消すと、文だけが戻り、画像は戻らないことを出す`, async ({ page }) => {
+    const world = await openChat(page, "working");
+    world.replies["local_inputs.create"] = () => {
+      if (listed) world.replies["local_inputs.list"] = listOf([{ ...messageOf(3, "この画像を見て"), images: [IMAGE] }]);
+      return { ok: true, item: { input_id: CREATED } };
+    };
+    await sendWithImage(page, world, "この画像を見て");
+    // 返事を受け取ると、ほかの操作もできるようになる
+    await field(page).fill("書きかけ");
+    await expect(button(page, "送る")).toBeEnabled();
+    await button(page, "送信を取り消す").click();
+    await expect(composer(page)).toContainText("画像は戻らないので、もう一度添えてください");
+    await expect(field(page)).toHaveValue("書きかけ\nこの画像を見て");
+    await expect(attached(page)).toHaveCount(0);
+    await expect(sentRows(page)).toHaveCount(0);
+  });
+}
+
+test("幅 360 px でも、止めるボタンの文字が切れず、欄と「送る」が隠れない", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  const world = await openChat(page, "working", [messageOf(1, "一つ目")]);
+  const fits = async (name: string) => {
+    await field(page).fill("書きかけ");
+    const halt = button(page, name);
+    await expect(halt).toBeInViewport({ ratio: 1 });
+    expect(await halt.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+    await expect(field(page)).toBeInViewport({ ratio: 1 });
+    await expect(button(page, "送る")).toBeInViewport({ ratio: 1 });
+    // 押せる範囲は欄の枠の余白へ重なるが、欄には掛からない
+    const [at, below] = [(await halt.boundingBox())!, (await field(page).boundingBox())!];
+    expect(at.y + at.height).toBeLessThanOrEqual(below.y + 0.5);
+    expect((await field(page).boundingBox())!.width).toBeGreaterThanOrEqual(150);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+  };
+  await fits("送信を取り消す");
+  await page.screenshot({ path: test.info().outputPath("cancel-phone.png") });
+  world.replies["local_inputs.list"] = listOf([]);
+  await fits("応答を止める");
+  await field(page).blur();
+  // 動いていることの文は、止めるボタンと同じ行に並び、重ならず、していることが省かれない
+  const doing = page.locator('.nd-activity [data-part="activity-doing"]');
+  await expect(doing).toBeVisible();
+  expect(await doing.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const [line, halt] = [(await page.locator(".nd-activity").boundingBox())!, (await button(page, "応答を止める").boundingBox())!];
+  expect(line.x + line.width).toBeLessThanOrEqual(halt.x + 0.5);
+  expect(Math.abs(line.y - halt.y)).toBeLessThanOrEqual(1);
+  expect(await page.locator(".nd-activity").evaluate((el) => [...el.querySelectorAll("span")].every((part) => part.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5))).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("stop-phone.png") });
 });

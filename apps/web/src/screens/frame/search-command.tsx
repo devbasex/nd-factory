@@ -15,6 +15,7 @@ import { FileSearchContext, PanelDockContext, showSideKind } from "./panel-dock.
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
+import { DocumentListContext } from "../documents/document-url.ts";
 
 // ヘッダーの検索・コマンド（docs/nd-factory/detail/web-ui.md の「検索・コマンド」）。
 // ボタンか Ctrl K（macOS は ⌘K）で開き、1 つの入力で探して移る
@@ -38,6 +39,7 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
   // パネルの配置を描いている間だけ「初めの配置に戻す」を出す
   const dock = useContext(PanelDockContext);
   const fileSearch = useContext(FileSearchContext);
+  const openList = useContext(DocumentListContext);
   const close = () => setShown(null);
 
   const shortcut = useShortcut("k", () => setShown("search"));
@@ -55,7 +57,9 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
   const pick = ({ go }: Candidate) => {
     if ("to" in go) {
       close();
-      void navigate(go.to);
+      // 文書の一覧は、URL を変えずにサイドバーで開く
+      if (openList?.(go.to) === true) keepFocus("documents");
+      else void navigate(go.to);
     } else if ("toggle" in go) {
       close();
       side?.toggle();

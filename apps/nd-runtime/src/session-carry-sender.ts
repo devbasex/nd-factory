@@ -5,15 +5,15 @@ import { receivingKeysListResponse, sessionCarryCompleteResponse, sessionCarryCr
 import { idOf } from "@nd-factory/contracts/ids";
 import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { z } from "zod";
-import type { MachineRoute } from "./client.ts";
 import { verifyPeers } from "./receiving-keys.ts";
+import { type CarryAsks, deferred, orAbort } from "./session-carry-asks.ts";
 import { type CarrySealDeps, removeCarryContainer, sealCarry, type SealedCarry } from "./session-carry-seal.ts";
 import { CarryRefused } from "./session-carry-git.ts";
 import { readCarryWaits, removeCarryWaits, writeCarryWaits } from "./session-carry-wait.ts";
 import { orMissing } from "./state.ts";
 
 // 停止の後に、再開用のコピーを裏で作って送る（docs/nd-factory/session-move.md の「コピーの受け渡し」「コピーを作る時」）。
-// API への要求は 1 本ずつ送る列（run/areas/session-carry.ts）に渡し、暗号文は署名した URL へ直に送る。
+// API への要求は 1 本ずつ送る列（session-carry-asks.ts）に渡し、暗号文は署名した URL へ直に送る。
 // URL とファイルの名前は、ログにも API への要求にも出さない
 
 /** 暗号文を置く、状態ディレクトリの中の置き場。セッションごとに分け、送り終えたら消す */
@@ -25,8 +25,6 @@ const UPLOAD_MS = 30 * 60_000;
 /** 1 つのコピーを作り終えるまでの上限。過ぎたらあきらめ、nd ランタイムの更新を待たせ続けない */
 const MAKE_MS = 60 * 60_000;
 
-type Send = <T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>) => Promise<{ readonly data: T | null; /** 受けたか拒んだので、もう送らない */ readonly settled: boolean }>;
-
 export type CarryMakerDeps = CarrySealDeps & {
   readonly dir: string;
   readonly machineId: string;
@@ -35,43 +33,18 @@ export type CarryMakerDeps = CarrySealDeps & {
   readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
   readonly fetch: typeof fetch;
-  /** API へ送る要求ができた */
-  readonly onDue: () => void;
+  /** API への要求を並べる列 */
+  readonly asks: CarryAsks;
   readonly onSent: (facts: { readonly session_id: string; readonly part: CarryPart; readonly bytes: number; readonly omitted: number }) => void;
   readonly onProblem: (kind: "session_carry_failed" | "session_carry_peer_rejected", fields: { readonly session_id: string; readonly reason: string }) => void;
   /** nd ランタイムが止まる合図 */
   readonly signal?: AbortSignal | undefined;
 };
 
-type Deferred<T> = { readonly promise: Promise<T>; readonly resolve: (value: T) => void };
-function deferred<T>(): Deferred<T> {
-  let resolve: Deferred<T>["resolve"] = () => undefined;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-/** `work` を待つ。先に止める合図が来たら、待たずに投げる */
-async function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  let onAbort = (): void => undefined;
-  const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(signal.reason as Error);
-  });
-  signal.addEventListener("abort", onAbort, { once: true });
-  try {
-    return await Promise.race([work, aborted]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
-}
-
 export function createCarryMaker(deps: CarryMakerDeps) {
-  const { dir, signal: stopping } = deps;
+  const { dir, asks: { ask }, signal: stopping } = deps;
   type Making = { readonly generation: number; readonly abort: AbortController; readonly first: Promise<void>; readonly ended: Promise<void> };
   const making = new Map<string, Making>();
-  const queue: { readonly attempt: (send: Send) => Promise<void> }[] = [];
 
   // ---- 休ませる側が待つファイル ----
 
@@ -100,24 +73,6 @@ export function createCarryMaker(deps: CarryMakerDeps) {
   })().catch(() => undefined);
 
   // ---- 1 つのコピー ----
-
-  /** 要求を列に並べ、答えを待つ。拒まれたら null */
-  const ask = async <T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>, signal: AbortSignal): Promise<T | null> => {
-    const answered = deferred<T | null>();
-    const item = {
-      attempt: async (send: Send): Promise<void> => {
-        const { data, settled } = await send(route, body, shape);
-        if (settled) answered.resolve(data);
-      },
-    };
-    queue.push(item);
-    deps.onDue();
-    try {
-      return await orAbort(answered.promise, signal);
-    } finally {
-      queue.splice(queue.indexOf(item), 1);
-    }
-  };
 
   const upload = async ({ url, fields }: Extract<z.infer<typeof sessionCarryCreateResponse>, { result: "ready" }>, file: string, signal: AbortSignal): Promise<boolean> => {
     const form = new FormData();
@@ -211,9 +166,6 @@ export function createCarryMaker(deps: CarryMakerDeps) {
     release,
     has: (sessionId: string): boolean => making.has(sessionId),
     busy: (): boolean => making.size > 0,
-    due: (): boolean => queue.length > 0,
-    /** 列の先頭の要求を 1 本送る */
-    exchange: async (send: Send): Promise<void> => await queue[0]?.attempt(send),
     /** 休ませる側が待つファイルを、コピーを作れる間だけ置く */
     offerWait: async (on: boolean): Promise<void> => {
       if (offered === on) return;

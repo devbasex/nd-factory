@@ -4778,3 +4778,62 @@ case "$1" in config) echo "$*" > "$here/properties" ;; *) echo "Google Cloud SDK
   });
 });
 
+
+describe("別の PC から移ってきたセッション（#2349）", () => {
+  /** 受け取りと確かめの偽物。呼ばれた順を `docker.calls` と並べて残す */
+  const arrival = (docker: FakeDocker, over: { restore?: () => Promise<void>; granted?: boolean } = {}) => ({
+    receive: () => void docker.calls.push(["carry", "receive"]),
+    restore: async () => {
+      docker.calls.push(["carry", "restore"]);
+      await over.restore?.();
+    },
+    claim: async () => {
+      docker.calls.push(["carry", "claim"]);
+      return over.granted ?? true;
+    },
+    release: async () => undefined,
+    forget: async () => void docker.calls.push(["carry", "forget"]),
+  });
+  const stepsOf = (docker: FakeDocker): string[] => docker.calls.flatMap((c) => (c[0] === "carry" ? [c.join(" ")] : c.includes("/opt/nd-session/session.sh") ? [String(c[c.indexOf("/opt/nd-session/session.sh") + 1])] : []));
+
+  it("作業場所を作り直してから取得し、NDF を新しくしてコピーを戻し、起こす直前に確かめる", async () => {
+    const docker = fakeDocker();
+    const steps: string[] = [];
+    const m: SessionManager = manager(docker, { carryIn: arrival(docker), onReport: () => steps.push(...m.reports().flatMap((r) => (r.kind === "step" ? [r.step] : []))) });
+    expect(await process(m, instruction({ carry: true }))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "carry", "claude"]);
+    expect(stepsOf(docker).filter((one) => !/^\d+$/.test(one))).toEqual(["carry forget", "carry receive", "init", "access", "project-dockerfile", "fresh-work", "clone", "update-ndf", "carry restore", "carry claim", "start"]);
+  });
+
+  it("この PC に前のコンテナが残っていれば、消して作り直し、作業場所のボリュームは消さない", async () => {
+    const docker = fakeDocker();
+    const m = manager(docker, { carryIn: arrival(docker) });
+    await process(m, instruction());
+    docker.calls.length = 0;
+    await process(m, instruction({ carry: true, generation: 2 }));
+    const order = docker.calls.map((c) => c.join(" "));
+    expect(order.indexOf(`rm --force ${NAMES.container}`)).toBeLessThan(order.findIndex((c) => c.includes("fresh-work")));
+    expect(sessionCreates(docker)).toHaveLength(1);
+    expect(order.some((c) => c.startsWith("volume rm"))).toBe(false);
+  });
+
+  it("作業場所を作り直せなければ、出力（ファイルの名前が混ざる）を知らせに載せずに失敗にする", async () => {
+    const docker = fakeDocker();
+    docker.scripts["fresh-work"] = bad(1, "mv: cannot move secret-plan.md");
+    expect(await process(manager(docker, { carryIn: arrival(docker) }), instruction({ carry: true }))).toEqual([{ ...DONE, kind: "failed", step: "container", problem: { code: "carry_failed", text: "" } }]);
+  });
+
+  it("確かめで断られたら、ふつうのセッションも相談も起こさない", async () => {
+    for (const over of [{}, { consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } }] as Partial<SessionInstruction>[]) {
+      const docker = fakeDocker();
+      expect(await process(manager(docker, { carryIn: arrival(docker, { granted: false }) }), instruction(over))).toEqual([{ ...DONE, kind: "failed", step: "claude", problem: { code: "claim_failed", text: "" } }]);
+      expect(stepsOf(docker)).not.toContain("start");
+    }
+  });
+
+  it("受け取る仕組みが無ければ、コピーの無いまま始めない", async () => {
+    const docker = fakeDocker();
+    expect(await process(manager(docker), instruction({ carry: true }))).toMatchObject([{ kind: "failed", problem: { code: "carry_failed" } }]);
+    expect(stepsOf(docker)).not.toContain("start");
+  });
+});

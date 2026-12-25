@@ -253,7 +253,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const approval_id = newId("apr", clock);
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
   const material = cleanMaterial(request.material);
-  const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }) };
+  const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }) };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
   const origin = { owner_id, machine_id, container_id, repository };
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());

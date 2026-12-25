@@ -27,7 +27,7 @@ describe("パネルの種類", () => {
     const at = (pane: string) => (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((kind) => homeOf({}, kind) === pane);
     expect(at("side")).toEqual(["side", ...SIDE_KINDS]);
     expect(at("sub")).toEqual(["progress", "run"]);
-    expect(at("main")).toEqual(["chat", "page", "documents", "document", "waiting", "editor", "settings"]);
+    expect(at("main")).toEqual(["chat", "page", "document", "waiting", "editor", "settings"]);
     expect([homeOf({ chat: "sub" }, "chat"), homeOf({ chat: "sub" }, "document")]).toEqual(["sub", "main"]);
   });
 
@@ -43,7 +43,7 @@ describe("パネルの種類", () => {
 
 describe("サイドバーの中身", () => {
   it("セッション・承認待ち・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
-    expect(SIDE_KINDS).toEqual(["session", "approvals", "workspace", "search"]);
+    expect(SIDE_KINDS).toEqual(["session", "approvals", "workspace", "search", "documents"]);
     expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("side"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false, false]);
   });
 });

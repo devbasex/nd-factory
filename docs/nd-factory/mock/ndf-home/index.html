@@ -32,6 +32,10 @@ button:disabled { opacity: .5; cursor: default }
 main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px }
 .card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
 .acts { display: flex; flex-wrap: wrap; gap: 8px }
+.modes { display: grid; grid-template-columns: 1fr 1fr }
+.modes button:first-child { border-radius: 8px 0 0 8px }
+.modes button:last-child { border-left: 0; border-radius: 0 8px 8px 0 }
+.modes [aria-pressed=true] { background: var(--line); font-weight: 700 }
 .steps { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mute) }
 .steps [aria-current] { color: var(--ink); font-weight: 700 }
 .mockop { border-style: dashed }
@@ -73,7 +77,7 @@ for (const id of ['home', 'color']) $('#' + id).onchange = () => { q.set(id, $('
 const S = {
   setup: q.get('home') || 'new', created: false, imported: false,
   sessions: [{ name: 'acme-web の設計', kind: 'project' }],
-  project: 'mission', log: [], plan: null, grant: null, publish: null, pc: 0,
+  kind: 'mission', project: 'acme-web', log: [], plan: null, grant: null, publish: null, pc: 0,
 };
 const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : drawSetup());
 window.onhashchange = draw;
@@ -107,17 +111,20 @@ function drawSetup() {
 }
 
 function drawNew() {
-  const mission = S.project === 'mission';
+  const mission = S.kind === 'mission';
   main.innerHTML = `<h1>セッション</h1>
     <div class="card"><h2>セッションの一覧</h2><div class="list">${S.sessions.map((s) => `<p class="row"><span>${esc(s.name)}</span><span class="st ${s.kind === 'mission' ? 'ok' : ''}">${s.kind === 'mission' ? 'ミッションモード' : 'acme-web'}</span></p>`).join('')}</div></div>
     <div class="card" role="dialog" aria-label="新しいセッション"><h2>新しいセッション</h2>
-      <label>プロジェクト <select id="project"><option value="mission">ミッションモード（リポジトリ外の作業）</option><option value="acme-web">acme-web</option><option value="acme-api">acme-api</option></select></label>
-      ${mission ? '<p class="note">ndf-home（example-user/ndf-home）で始めます。ブランチは main から起こし、終わった区切りで main へマージします。</p>' : '<label>リポジトリ <select id="repo"><option>acme/web</option><option>acme/web-docs</option></select></label><label>ブランチ <input id="branch" placeholder="空なら既定のブランチ"></label>'}
+      <div class="modes" role="group" aria-label="セッションの種類">${[['project', 'プロジェクト（リポジトリの開発）'], ['mission', 'ミッションモード（リポジトリ外の作業）']].map(([kind, label]) => `<button data-kind="${kind}" aria-pressed="${S.kind === kind}">${label}</button>`).join('')}</div>
+      ${mission ? '<p class="note">ndf-home（example-user/ndf-home）で始めます。ブランチは main から起こし、終わった区切りで main へマージします。</p>' : '<label>プロジェクト <select id="project"><option value="acme-web">acme-web</option><option value="acme-api">acme-api</option></select></label><label>リポジトリ <select id="repo"><option>acme/web</option><option>acme/web-docs</option></select></label><label>ブランチ <input id="branch" placeholder="空なら既定のブランチ"></label>'}
       <label>セッションの名前 <input id="sname" placeholder="空でもよい"></label>
       <label>マシン <select><option>note-1（空き 9.2 GB）</option></select></label>
       <div class="acts"><button class="pri" data-act="start">開始</button></div></div>`;
-  $('#project').value = S.project;
-  $('#project').onchange = () => { S.project = $('#project').value; draw(); };
+  on('[data-kind]', (event) => { S.kind = event.currentTarget.dataset.kind; draw(); main.querySelector(`[data-kind=${S.kind}]`).focus(); });
+  if (!mission) {
+    $('#project').value = S.project;
+    $('#project').onchange = () => { S.project = $('#project').value; };
+  }
   on('[data-act=start]', () => {
     const n = S.sessions.filter((s) => s.kind === (mission ? 'mission' : 'project')).length + 1;
     S.sessions.push({ name: $('#sname').value || (mission ? `ミッション ${n}` : `${S.project} ${n}`), kind: mission ? 'mission' : 'project' });

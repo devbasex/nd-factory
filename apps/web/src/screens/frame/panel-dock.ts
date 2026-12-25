@@ -18,6 +18,8 @@ export type PanelDock = {
   revealSide: () => boolean;
   // その詳細のタブを固定する。まだ開いていなければ、次に開いたときに固定する（一覧の行のダブルクリックは、開くのを待たずに届く）
   pinDetail: (id: DetailTabId) => void;
+  // 開いている文書のタブを、前に出さずに URL（to）の版に替える
+  retargetDocument: (id: string, to: string) => void;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
@@ -53,6 +55,9 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       const panel = state.api?.getPanel(id);
       if (panel === undefined) state.pinning = id;
       else pinTab(panel);
+    },
+    retargetDocument(id, to) {
+      state.api?.getPanel(id)?.api.updateParameters({ to });
     },
     bound: () => state.api !== null,
   };

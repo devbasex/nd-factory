@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { conversationLanguage, githubIssueRef, githubRepo, utcDateTime } from "../values.ts";
+import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
@@ -359,6 +359,8 @@ export const approvalRow = overwriteRow(1, {
   lane_id: idOf("lane").optional(),
   origin: approvalOrigin.optional(),
   issue: githubIssueRef.optional(),
+  // 依頼のリポジトリのチケットの管理先。GitHub でないときだけ付き、送らない前の nd ランタイムの行と前に書いた行には無い（#2359）
+  tracker: issueTracker.optional(),
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),

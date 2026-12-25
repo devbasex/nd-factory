@@ -71,6 +71,7 @@ import { wakeMachines } from "./wake.ts";
 import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, usableCarries } from "./session-carries.ts";
 import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
 import { whenFlagOn } from "../saas/index.ts";
+import { shownExtension } from "./context-extensions.ts";
 import type { EditorAccess } from "./editors.ts";
 import { closeLinks } from "./relay-links.ts";
 
@@ -87,14 +88,15 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
+// 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
 export const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
   table: "local",
   op: "update",
   key: sessionContainerKey(row),
-  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...removes.map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
+  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...[...removes, ...(row.context_extension !== undefined && patch.state !== undefined && patch.state !== "running" ? ["context_extension" as const] : [])].map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict: "state_mismatch",
 });
@@ -194,7 +196,9 @@ function listHandler(deps: LocalDeps): Handler {
     }
     const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
     const carried = await Promise.all(machines.map((machine, index) => carriedCopies(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, carry, carried, created_at, updated_at }) => ({
+    // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
+    const isExtendable = principal.kind === "human" && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -226,6 +230,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(moving_to === undefined ? {} : { moving_to }),
       ...(moved_to === undefined ? {} : { moved_to }),
       ...(moved_from === undefined ? {} : { moved_from }),
+      ...(extension === undefined ? {} : { context_extension: extension }),
       ...(carry === undefined ? {} : { carry }),
       ...(carried === undefined ? {} : { carried }),
       created_at,
@@ -1103,10 +1108,11 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withHandovers なら、まだ渡していない hand を、渡す文を添えて 1 回だけ返す。返す前に行の texts を消し、二度と返さない。消せなければ返さない（次の要求で返す）。
 // 渡した後の hand と、withHandovers でない前の版への hand は返さない
 // withMaterials なら、相談の start に、選んだ材料のうち持ち主に今見えるものを載せる（work-repository.md の「材料を足す」）。consultation には選んだ ID を載せない
-// withMoves でない版には、別の PC から移す準備の start を渡さない（起こしてよいかを確かめずに起こす）
+// 別の PC から移す準備の start には、コピーを戻す印 carry を付ける。withMoves でない版には渡さない（起こしてよいかを確かめずに起こす）
+// withExtension なら、start に、会話の量の上限の延長に答えられる印を付ける（context-extension.md の「nd ランタイムと API」）
 // withForces なら、強制の stop と delete に印を付ける。受けられない前の版には付けず、区切ってから止めさせる
-type Supports = { readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+type Supports = { readonly withExtension?: boolean; readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter(startsWithSecrets);
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -1115,8 +1121,8 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
     const deliver = handoverToDeliver(row);
     if (deliver !== null && (await write(db, patched(row, { handover: deliver.after }, new Date(nowMs).toISOString())))) hands.set(row.session_id, deliver.instruction);
   }
-  const moving = withMoves ? [] : (await Promise.all(all.map(async (row) => (row.instruction === "start" && (await openSourceOf(db, row)) !== null ? [row] : [])))).flat();
-  const handed = all.filter((row) => !unable.includes(row) && !moving.includes(row) && (withRuns || row.instruction !== "run") && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
+  const moving = (await Promise.all(all.map(async (row) => (row.instruction === "start" && (await openSourceOf(db, row)) !== null ? [row] : [])))).flat();
+  const handed = all.filter((row) => !unable.includes(row) && (withMoves || !moving.includes(row)) && (withRuns || row.instruction !== "run") && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
   const clis = new Map(
     await Promise.all(
       handed
@@ -1132,7 +1138,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
         .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
     ),
   );
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withForces && row.force === true && (row.instruction === "stop" || row.instruction === "delete") ? { force: true as const } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withExtension && row.instruction === "start" ? { context_extension: true as const } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withForces && row.force === true && (row.instruction === "stop" || row.instruction === "delete") ? { force: true as const } : {}), ...(moving.includes(row) ? { carry: true as const } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);

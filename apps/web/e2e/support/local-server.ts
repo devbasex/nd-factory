@@ -19,7 +19,7 @@ export type LocalWorld = {
   machine: Row;
   // session のほかに local_sessions.list が返す行
   others: Row[];
-  // ほかの操作の名前ごとの結果（R2・R14 のページが読む分）。関数なら、入力の要素ごとに呼んで結果を作る
+  // ほかの操作の名前ごとの結果（R2・R14 のページが読む分）。関数なら、入力の要素ごとに呼んで結果を作る。Promise を返せば、決まるまで返事を待たせる
   replies: Record<string, unknown>;
   // 呼ばれた操作の記録（名前と入力）
   calls: { name: string; item: Row }[];
@@ -201,7 +201,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
       status: 200,
       headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "authorization, content-type" },
       // 結果は、入力の件数だけ並べる
-      json: items.map(resultOf),
+      json: await Promise.all(items.map(resultOf)),
     });
   });
 }

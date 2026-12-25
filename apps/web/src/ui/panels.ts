@@ -48,7 +48,7 @@ const CHAT_ROOM = 64;
  * パネルの種類の表。種類を足すときは、ここに 1 行を足す。開く場所は home の列だけで決め、種類ごとの処理を書かない。
  * chat は 1 つのセッションのチャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）。page は、パネルを持たないルート（R2 など）の中身を描く。
  * side はサイドバーそのもので、sidebar を持つ種類の中身を 1 つ選んで出す。中身は別のペインへ動かせない。
- * documents と document は文書のパネルで、documents は先頭のタブの一覧、document は 1 つの文書のタブ
+ * documents はサイドバーに出す文書の一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
   side: { title: "frame.side.title", draws: "side-pane", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false },
@@ -57,9 +57,10 @@ export const PANEL_KINDS = {
   approvals: { title: "nav.waitingList", draws: "approvals", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
   workspace: { title: "frame.panels.workspace", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
   search: { title: "frame.panels.search", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
+  // 文書の一覧。行を押すと、文書（document）のタブで開く
+  documents: { title: "routes.documents.title", draws: "documents", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" } },
   chat: { title: "local.session.flow", name: "frame.panels.chat", draws: "conversation", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", name: "frame.panels.page", draws: "page", home: "main", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
-  documents: { title: "routes.documents.title", name: "frame.panels.documents", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: true },
   document: { title: "routes.documents.title", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
   progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
   // 実行の詳細と、その実行の会話。題は、読めたらその実行の題にする
@@ -155,8 +156,8 @@ export const isRunPanelId = (id: string): id is RunPanelId => /^run:[^/]+\/[^/]*
 
 export const isDetailTabId = (id: string): id is DetailTabId => isDetailPanelId(id) || isRunPanelId(id);
 
-/** やめた種類のパネルの id。前は、選んだ行の材料を 1 つだけのパネルに出し、種類の id と同じだった。覚えた配置から、このパネルだけを外す（kept-layout.ts） */
-export const RETIRED_PANEL_ID = "waiting";
+/** やめたパネルの id。前は、承認待ちの材料を 1 つだけのパネル（waiting）に、文書の一覧を文書のパネルの先頭のタブ（documents）に出していた。覚えた配置から、これらのパネルだけを外す（kept-layout.ts） */
+export const RETIRED_PANEL_IDS: readonly string[] = ["waiting", "documents"];
 
 export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || isDetailTabId(id) || isEditorPanelId(id);
 
@@ -224,7 +225,7 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
 }
 
 /** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類のうち、1 つだけ開くもの */
-export type HostedKindId = "side" | "page" | "progress" | "session" | "approvals" | "settings";
+export type HostedKindId = "side" | "page" | "progress" | "session" | "approvals" | "documents" | "settings";
 
 /** 初めの大きさ。サイドバーの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗。サブペインの幅にする） */
 export type InitialWidths = { session: number; dock: number };

@@ -135,10 +135,8 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
     await h.runUntil(() => h.io.err.filter((line) => line.includes("session_carry_sent")).length === 2);
     const seen = [...h.io.err, ...h.io.out, ...h.server.http.requests.map(({ body }) => body.toString("utf8"))].join("\n");
     for (const hidden of [CARRY_URL, SECRET_NAME, PLAIN.first]) expect(seen).not.toContain(hidden);
-    // 受け取る処理がまだ無いので、移す先に選べる PC として知らせない
-    const features = h.server.http.requests.map(({ headers }) => String(headers["nd-runtime-features"]));
-    expect(features[0]).not.toBe("undefined");
-    expect(features.join()).not.toContain("session_move");
+    // 移す先に選べる PC として知らせる
+    expect(String(h.server.http.requests[0]!.headers["nd-runtime-features"]).split(",")).toContain("session_move");
     // 一時のコンテナも暗号文も残さない
     expect(carrying).toEqual(new Set());
     expect(await readdir(join(h.dir, "session-carries"))).toEqual([]);

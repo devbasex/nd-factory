@@ -1,8 +1,9 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useContext, useId, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { DetailList } from "../../ui/detail-list.tsx";
+import { issueRefText, RefRepoContext } from "../../ui/github-ref.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
@@ -35,6 +36,7 @@ export const VERIFY_NOTE_KEYS = { as_expected: "local.verify.memo", different: "
 export function VerifyMaterial({ approvalId, verify, relayed = false }: { approvalId: string; verify: Verify; relayed?: boolean }) {
   const { t } = useI18n();
   const { marks, toggle } = useStepMarks(approvalId);
+  const { redmine } = useContext(RefRepoContext);
   const { target } = verify;
   return (
     <div data-part="verify">
@@ -42,7 +44,7 @@ export function VerifyMaterial({ approvalId, verify, relayed = false }: { approv
         items={[
           ...(relayed
             ? [
-                { name: t("local.verify.target"), value: t("local.verify.targetValue", { ref: target.ref, title: target.title, version: target.version }) },
+                { name: t("local.verify.target"), value: t("local.verify.targetValue", { ref: issueRefText(Number(target.ref.slice(1)), redmine), title: target.title, version: target.version }) },
                 { name: t("local.verify.purpose"), value: verify.purpose },
                 { name: t("local.verify.whyYou"), value: verify.why_you },
                 { name: t("local.verify.cost"), value: verify.cost },

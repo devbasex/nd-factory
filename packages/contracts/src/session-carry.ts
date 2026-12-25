@@ -86,7 +86,7 @@ const carryRepository = z.strictObject({
 
 // 引き継がないものと、その理由。file_limit・part_limit・count_limit は上限を超えた、ignored は .gitignore に当たる（.env など）、unsupported は上の形で運べない名前かリンク
 export const carryOmittedReason = z.enum(["file_limit", "part_limit", "count_limit", "ignored", "unsupported"]);
-const carryOmitted = z.strictObject({
+export const carryOmitted = z.strictObject({
   // 運べない名前も知らせるので、path の形に縛らない
   path: z.string().min(1).max(4_096),
   // 圧縮する前の大きさ

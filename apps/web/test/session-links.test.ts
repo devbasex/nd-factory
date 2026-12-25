@@ -3,7 +3,7 @@ import { linkParts, type SessionRepo, sessionRepoOf } from "../src/screens/local
 
 // 質問のカードの #番号・ファイル名:行 のリンク（#624）。値は作り物だけを使う
 
-const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7" };
+const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7", redmine: null };
 const ISSUE = (n: number) => `https://github.com/acme/web-app/issues/${n}`;
 const links = (text: string, repo: SessionRepo | null = REPO) => linkParts(text, repo).filter((part) => typeof part !== "string");
 
@@ -28,7 +28,7 @@ describe("linkParts", () => {
   });
 
   it("コミットが分からなければ、ファイルだけをリンクにしない", () => {
-    expect(links("#1 と a.ts:3", { repository: "acme/web-app", commit: null })).toEqual([{ text: "#1", url: ISSUE(1) }]);
+    expect(links("#1 と a.ts:3", { repository: "acme/web-app", commit: null, redmine: null })).toEqual([{ text: "#1", url: ISSUE(1) }]);
   });
 
   it("リポジトリが分からなければ、文をそのまま返す", () => {
@@ -39,8 +39,39 @@ describe("linkParts", () => {
 describe("sessionRepoOf", () => {
   it("持ち主の付いた名前とコミットを取る。名前だけや形の違う値は使わない", () => {
     expect(sessionRepoOf({ schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } })).toEqual(REPO);
-    expect(sessionRepoOf({ schema: 1, workspace: { repository: "acme/web-app" } })).toEqual({ repository: "acme/web-app", commit: null });
+    expect(sessionRepoOf({ schema: 1, workspace: { repository: "acme/web-app" } })).toEqual({ repository: "acme/web-app", commit: null, redmine: null });
     for (const repository of ["web-app", "acme/web/app", "acme/..", "javascript:alert(1)/x"]) expect(sessionRepoOf({ schema: 1, workspace: { repository } }), repository).toBeNull();
     expect(sessionRepoOf(null)).toBeNull();
+  });
+});
+
+describe("管理先が Redmine のリポジトリ（#2359）", () => {
+  const TRACKER = { kind: "redmine" as const, url: "https://redmine.example.com/r" };
+  const redmineRepo = (url: string | null): SessionRepo => ({ ...REPO, redmine: { url } });
+
+  it("`#R番号`・`redmine#番号`・`R#番号` は Redmine、`owner/name#番号` は GitHub を指し、裸の `#番号` は文字のまま残す。ファイルは今までどおり", () => {
+    expect(linkParts("#R1 redmine#2 R#3 acme/api#4 #5 src/a.ts:6", redmineRepo(TRACKER.url))).toEqual([
+      { text: "#R1", url: `${TRACKER.url}/issues/1` },
+      " ",
+      { text: "#R2", url: `${TRACKER.url}/issues/2` },
+      " ",
+      { text: "#R3", url: `${TRACKER.url}/issues/3` },
+      " ",
+      { text: "acme/api#4", url: "https://github.com/acme/api/issues/4" },
+      " #5 ",
+      { text: "src/a.ts:6", url: "https://github.com/acme/web-app/blob/4e1c9a7/src/a.ts#L6", file: { path: "src/a.ts", line: 6 } },
+    ]);
+  });
+
+  it.each([[null], ["javascript:alert(1)"]])("URL が無いか形が外れていれば（%s）、番号だけを出す", (url) => {
+    const parts = linkParts("redmine#2 と #5", redmineRepo(url));
+    expect(parts.join("")).toBe("#R2 と #5");
+  });
+
+  it("セッションの状態の管理先を取る。送らない前の nd ランタイムでは GitHub とみなす", () => {
+    expect(sessionRepoOf({ schema: 1, workspace: { repository: "acme/web-app", tracker: TRACKER } })?.redmine).toMatchObject({ url: TRACKER.url });
+    expect(sessionRepoOf({ schema: 1, workspace: { repository: "acme/web-app" } })?.redmine).toBeNull();
+    // 管理先が GitHub なら、Redmine の書き方を参照にしない
+    expect(linkParts("#R1 redmine#2 acme/api#4", REPO)).toEqual(["#R1 redmine#2 acme/api#4"]);
   });
 });
