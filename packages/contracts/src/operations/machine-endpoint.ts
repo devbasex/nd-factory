@@ -120,6 +120,7 @@ import { CARRY_LIMITS, CARRY_PARTS, type CarryPart } from "../session-carry.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { colorTheme, commitSha, conversationLanguage, githubRepo, issueTracker, timeZone, utcDateTime } from "../values.ts";
+import { missionToken } from "../tokens.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -149,6 +150,7 @@ const { self: selfCarry } = ownedBy("#2256");
 const { self: selfBrowser } = ownedBy("#2261");
 const { self: selfCopy } = ownedBy("#2257");
 const { self: selfReceiving } = ownedBy("#2248");
+const { self: selfMission } = ownedBy("#2498");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -174,6 +176,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // どのセッションへどのシークレットを渡したかを、操作の記録に残す
   selfSecret("machine", "machine.session_secrets.list", "write", { auditKeys: ["machine_id", "session_id", "secret_ids"] }),
   selfCloud("machine", "machine.cloud_tokens.list", "write", { auditKeys: ["machine_id", "session_id", "project_id", "token_ids"] }),
+  // どのセッションへミッションの証明を発行したかを、操作の記録に残す
+  selfMission("machine", "machine.mission_tokens.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   selfHandoff("machine", "machine.session_handoffs.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // どのセッションの引継ぎ文書を、どのセッションへ渡したかを、操作の記録に残す。本文は残さない
   selfHandoff("machine", "machine.session_handoffs.get", "write", { auditKeys: ["machine_id", "session_id", "from_session_id", "name"] }),
@@ -745,6 +749,16 @@ export const sessionSecretsResponse = z.strictObject({ ...sealedResponse, revisi
 // 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
 export const cloudTokensRequest = z.strictObject(sealedRequest);
 export const cloudTokensResponse = z.strictObject(sealedResponse);
+
+// 動いているミッションのセッション 1 つに渡す、ミッションの証明の発行（docs/nd-factory/mission-freedom.md の「証明の発行」）。
+// 要求と応答はクラウドの証明の受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る。
+// フィーチャートグル mission_token が Off の間は 404 feature_disabled
+export const missionTokensRequest = z.strictObject(sealedRequest);
+export const missionTokensResponse = z.strictObject(sealedResponse);
+// 包む前の平文（JSON）。証明はこの中にだけある
+export const missionTokenPlain = z.strictObject({ token: missionToken, expires_at: utcDateTime });
+export type MissionToken = z.infer<typeof missionTokenPlain>;
+
 // ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----
 
 // diff が null なら、push していないコミットが無い（サーバーは前の差分を消す）。generation は、送ったときのセッションの世代

@@ -16,9 +16,8 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
     expect(decideFlag(FLAG, { global: values({ [FLAG]: false }) })).toBe(false);
   });
 
-  it("どの段にも値が無ければ、どのフラグも既定値の On", () => {
-    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: values({}), global: values({}) }))).toEqual([]);
-    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, {}))).toEqual([]);
+  it("どの段にも値が無ければ、定義の既定値にする。まだ通して使えないフラグだけが Off", () => {
+    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["mission_token"]);
   });
 
   it("値を読めなかったとき（null）は、既定値が On でも Off", () => {

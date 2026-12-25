@@ -94,7 +94,7 @@ covers:
 | --- | --- | --- |
 | `users` | 利用者・ログイン・委任・許可されたドメイン・手元の Chrome の登録は退会まで。つなぐ流れ・セッションの取り消し・使った認可コードの印は、行ごとの短い期限まで | 退会の定期ジョブ（削除待ちの行 `PURGE_USER`）。期限のある行は TTL |
 | `teams` | チームの削除まで | チームの削除の定期ジョブ（`PURGE_TEAM`） |
-| `local` | 会話は最後の項目を受けてから 30 日（ndf-home のリポジトリの相談は 7 日）。相談の [書く前の差分](work-repository.md#書く前の差分) は受けてから 7 日。登録・接続・状態などの一時の行は行ごとの期限まで。[ストレージの記録](storage-notices.md#記録)（`STORAGE_LOG`）は 90 日。[手元の Chrome への頼みと接続](browser-connections.md)（`BROWSER#`）は最後に変わってから 7 日。[再開用のコピー](../session-move.md#サービスの側) の行（`CARRY`）は 72 時間で定期ジョブが消し、TTL はその 1 日後。マシンは登録の解除か退会まで | TTL と、登録の解除・退会の定期ジョブ（`PURGE`・`PURGE_USER`）、期限の過ぎた再開用のコピーの定期ジョブ |
+| `local` | 会話は最後の項目を受けてから 30 日（ndf-home のリポジトリの相談は 7 日）。相談の [書く前の差分](work-repository.md#書く前の差分) は受けてから 7 日。登録・接続・状態などの一時の行は行ごとの期限まで。[ストレージの記録](storage-notices.md#記録)（`STORAGE_LOG`）は 90 日。[手元の Chrome への頼みと接続](browser-connections.md)（`BROWSER#`）は最後に変わってから 7 日。[ミッションの証明](../mission-freedom.md#証明の発行)（`MISSION#`）は最後の発行から 1 時間。[再開用のコピー](../session-move.md#サービスの側) の行（`CARRY`）は 72 時間で定期ジョブが消し、TTL はその 1 日後。マシンは登録の解除か退会まで | TTL と、登録の解除・退会の定期ジョブ（`PURGE`・`PURGE_USER`）、期限の過ぎた再開用のコピーの定期ジョブ |
 | `audit` | 書いてから 1 年（`AUDIT_RETENTION_DAYS`） | TTL |
 | `idempotency` | 24 時間 | TTL |
 | `projects` | プロジェクトの行と割り当ての履歴は消さない。永久にアーカイブした後も残す。GitHub App の導入を結ぶ取引は 30 分 | 導入の取引は TTL。進行テーブルの DB の列は [プロジェクトの片付け](#永久にアーカイブしたプロジェクトの片付け) が書き換える |

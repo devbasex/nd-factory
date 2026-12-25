@@ -13,6 +13,7 @@
     "session_containers.delete": { "sameTarget": ["session_id"] },
     "machine.session_instructions.list": { "pending": true },
     "machine.session_reports.create": { "pending": true },
+    "machine.mission_tokens.create": { "pending": true },
     "machine.session_handoffs.create": { "pending": true },
     "machine.session_handoffs.get": { "pending": true },
     "machine.session_carries.claim": { "pending": true },
