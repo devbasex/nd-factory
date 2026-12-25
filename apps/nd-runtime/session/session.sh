@@ -1607,7 +1607,7 @@ if "gcp" in given:
 put("env.json", json.dumps(env))' "$secrets" "$2" || fail 1 "クラウドの証明の置き場に書けません"
   ;;
 
-# ミッションの証明（docs/nd-factory/mission-freedom.md の「証明の受け取りと差し替え」）を、メモリの上の置き場の mission/ に置く。$2 が write なら、標準入力の
+# ミッションの証明（docs/nd-factory/detail/session-containers.md の「証明の受け取りと差し替え」）を、メモリの上の置き場の mission/ に置く。$2 が write なら、標準入力の
 # {api, token} から、curl が読むヘッダ header と、Claude Code に nd-factory の MCP を登録する形 mcp.json を書く。ヘッダは headersHelper がつなぐたびに
 # headers.json から読むので、差し替えても登録は変わらない。token が空なら、呼び方だけを置いて前の証明を消す。remove は置き場ごと消す
 mission-token)

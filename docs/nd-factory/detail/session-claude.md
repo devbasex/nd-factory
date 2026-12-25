@@ -106,7 +106,7 @@ covers:
 
 プロジェクトのリポジトリ・渡したシークレットの名前と用途・クラウドの連携・サブリポジトリを計画へ加えてよいことと流してよいものは、この案内には書かず、[プロジェクトの設定の写し](#プロジェクトの設定の写し) から hook が渡す。個別の文で書くと、フロントの設定と食い違っても気づけないためである。
 
-[ミッションの証明](../mission-freedom.md#証明の受け取りと差し替え) の宛先が置いてあれば、nd-factory の API の呼び方（`mission_token_guide`）を足す。クラウドの CLI が入っていれば、その使い方（`cloud_guide`）も足す。Google Cloud は、渡した ADC を使うことを示す。AWS は `aws sso login --use-device-code` を起動して URL とコードを会話に出すことを示し、付ける引数は、渡した設定ファイル（`AWS_CONFIG_FILE`）の中身で分ける。
+[ミッションの証明](session-containers.md#証明の受け取りと差し替え) の宛先が置いてあれば、nd-factory の API の呼び方（`mission_token_guide`）を足す。クラウドの CLI が入っていれば、その使い方（`cloud_guide`）も足す。Google Cloud は、渡した ADC を使うことを示す。AWS は `aws sso login --use-device-code` を起動して URL とコードを会話に出すことを示し、付ける引数は、渡した設定ファイル（`AWS_CONFIG_FILE`）の中身で分ける。
 
 | 設定ファイル | 案内 |
 | --- | --- |

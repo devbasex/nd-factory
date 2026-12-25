@@ -1,0 +1,309 @@
+import { readFileSync } from "node:fs";
+import { candidateOf } from "@nd-factory/contracts/secret-sources";
+import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
+import { operationByName, OPERATIONS } from "@nd-factory/contracts/operations";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { type MachineRow, registrationCodec } from "@nd-factory/contracts/rows/local";
+import { settingsBackupCodec } from "@nd-factory/contracts/rows/local/settings-backups";
+import { authorize } from "@nd-factory/core/authorize";
+import { sealCode, createOpeningKey } from "@nd-factory/core/sealed-code";
+import { describe, expect, it } from "vitest";
+import { browserConnectionsCreate } from "../../src/modules/local/browser-connections.ts";
+import { authReportsCreate } from "../../src/modules/local/ndf-auths.ts";
+import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
+import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, WAIT, WORK, WORKING } from "./mission-world.ts";
+import { COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
+import { human, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
+
+// 発行した証明で API を HTTP の入口から通し、人に限る操作の全部が、設計の表のとおりに通るか断られるかを確かめる
+// （docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。案にする操作の案は setting-plans-human.test.ts が見る
+
+type Account = ReturnType<typeof setupAccount>;
+type Sessions = Awaited<ReturnType<typeof setupSessions>>;
+type Row<W> = readonly [operation: string, item: object | ((w: W) => object | Promise<object>)];
+const itemOf = async <W>(item: Row<W>[1], w: W): Promise<object> => (typeof item === "function" ? await item(w) : item);
+const base = { schema_version: 1, version: 1, incarnation: INC } as const;
+
+// 期待は、人が読む操作の表から引く
+const TABLE = readFileSync(new URL("../../../../packages/contracts/test/fixtures/operations-table.md", import.meta.url), "utf8");
+const CLOSED_PATHS = new Map([...TABLE.matchAll(/^\| `([a-z_.]+)` \| (?:閉じる|要素ごと) \| `([^`]+)` \|$/gm)].map((m) => [m[1]!, m[2]!]));
+
+// 利用者・チーム・プロジェクト・マシン・シークレット・運用
+const github = {
+  clientId: "acme-client",
+  slug: "acme-app",
+  exchangeCode: async () => "example-user-token",
+  installationsOfUser: async () => [{ installation_id: 1001, account: "acme", selection: "all", repositories: [{ repository_id: 2001, name: "acme/Web" }] }],
+} as unknown as GithubApp;
+const made = async (w: Account | Sessions, operation: string, item: object, field: string) => (await w.call(AI, operation, item)).item[field];
+const chromeOf = async (w: Account) => ({ local_browser_id: await made(w, "local_browsers.create", { name: "macOS の Chrome", os: "macos", public_key: `B${"1".repeat(86)}` }, "local_browser_id") });
+const slackUrl = ["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/");
+const targetOf = async (w: Account) => ({ destination_id: await made(w, "notification_targets.create", { kind: "slack", webhook_url: slackUrl }, "destination_id") });
+const flowOf = async (w: Account) => ({ team_id: TEAM, state: await made(w, "github_installations.start", { team_id: TEAM }, "state") });
+const secret = { holder: "user", name: "NPM_TOKEN", kind: "env", delivery: "always", description: "社内のレジストリ", project_ids: [PRJ] };
+const secretOf = async (w: Account) => ({ holder: "user", secret_id: await made(w, "secrets.create", { ...secret, value: "example-value" }, "secret_id") });
+const REG = id("mch", 0x40);
+
+const ACCOUNT_ROWS: readonly Row<Account>[] = [
+  ["logins.delete", { idp: "github", subject: "acme-github", bound_auth_time: AT }],
+  ["allowed_domains.create", { domain: "docs.example.com" }],
+  ["local_browsers.create", { name: "macOS の Chrome", os: "macos", public_key: `B${"1".repeat(86)}` }],
+  ["local_browsers.update", async (w) => ({ ...(await chromeOf(w)), version: 1, name: "acme の Chrome" })],
+  ["local_browsers.delete", chromeOf],
+  ["teams.create", { name: "acme-new" }],
+  ["seats.update", { team_id: TEAM, user_id: MEMBER, version: 1, role: "owner" }],
+  ["seats.delete", { team_id: TEAM, user_id: MEMBER, version: 1 }],
+  ["seats.leave", (w) => (w.seat(TEAM, MEMBER, "owner"), { team_id: TEAM })],
+  ["invitations.accept", { team_id: OTHER_TEAM, invitation_id: INV }],
+  ["invitations.delete", { team_id: TEAM, invitation_id: INV }],
+  ["projects.update", { project_id: PRJ, name: "acme-renamed", version: 1 }],
+  ["cloud_federations.update", { project_id: PRJ, version: 1, cloud: "aws", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", delivery: "always" }],
+  ["github_installations.start", { team_id: TEAM }],
+  ["github_installations.verify", async (w) => ({ ...(await flowOf(w)), code: "example-code" })],
+  [
+    "github_installations.link",
+    async (w) => {
+      const flow = await flowOf(w);
+      await w.call(AI, "github_installations.verify", { ...flow, code: "example-code" });
+      return { ...flow, installation_id: 1001, repository_ids: [2001] };
+    },
+  ],
+  ["notification_targets.create", { kind: "slack", webhook_url: slackUrl }],
+  ["notification_targets.update", async (w) => ({ ...(await targetOf(w)), show_details: true })],
+  ["notification_targets.delete", targetOf],
+  ["machines.create", { name: "acme-new", fingerprint: "SHA256:acme-fingerprint-0123456789abcdef" }],
+  ["machine_teams.update", { machine_id: MCH, team_id: TEAM, use: "on" }],
+  ["machine_concurrency.update", { machine_id: MCH, container: 2, machine: 4 }],
+  ["machine_runtime.update", { machine_id: MCH }],
+  ["machine_auto_update.update", { machine_id: MCH, enabled: false }],
+  ["machine_session_carry.update", { machine_id: MCH, enabled: true }],
+  ["machine_registrations.create", {}],
+  [
+    "machine_registrations.confirm_code",
+    (w) => {
+      w.table.seed("local", writeRow(registrationCodec, { ...base, user_id: OWNER, machine_id: REG, code_sha256: "a".repeat(64), confirm_sha256: "b".repeat(64), state: "found", failed_attempts: 0, expires_at: new Date(T0 + 60_000).toISOString(), created_at: AT, expire_at: T0 / 1000 + 3600 }));
+      return { machine_id: REG };
+    },
+  ],
+  ["secrets.create", { ...secret, value: "example-value" }],
+  ["secrets.update", async (w) => ({ ...(await secretOf(w)), description: "社内のレジストリ", project_ids: [PRJ], delivery: "ask", version: 1 })],
+  ["secrets.delete", async (w) => ({ ...(await secretOf(w)), version: 1 })],
+  ["secret_scans.create", { machine_id: MCH }],
+  [
+    "secret_transfers.create",
+    async (w) => {
+      const scan_id = (await made(w, "secret_scans.create", { machine_id: MCH }, "scan_id")) as `scn_${string}`;
+      await secretScansUpdate(w.db, MCH, { scans: [{ scan_id, candidates: [candidateOf({ name: "ACME_API_TOKEN", kind: "env", location: "~/.zshrc", bytes: null, reason: "secret_suffix" })] }] }, w.now.ms);
+      return { machine_id: MCH, scan_id, entries: [{ candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [PRJ], delivery: "ask", replace: false, description: "acme の API の読み取り" }] };
+    },
+  ],
+  ["saas_flags.update", { name: "session_move", level: "global", value: "off", version: 1 }],
+  ["saas_owners.add", { user_id: MEMBER }],
+  ["saas_owners.remove", async (w) => (await w.call(AI, "saas_owners.add", { user_id: MEMBER }), { user_id: MEMBER })],
+];
+
+// セッション・手元の Chrome・開発コンテナ・NDF の設定・設定の控え
+const on = (session_id: string, over: object = {}) => ({ machine_id: MCH, session_id, ...over });
+const change = { machine_id: MCH, scope: "pc", key: DEFINITION.key, value: "3", expected: null };
+const login = (w: Sessions) => made(w, "ndf_auth_logins.create", { machine_id: MCH, kind: "claude", name: "main" }, "login_id") as Promise<`lgn_${string}`>;
+const editorOf = async (w: Sessions, session_id: string) => String((await w.read(ME, "session_editors.open", on(session_id))).item["editor_id"]);
+const talk = { machine_id: MCH, container_id: DEV, session_id: "organizer-1", question_id: null, answers: ["#12 を次に流してください"] };
+
+/** 拡張機能の代わりに署名し、AI が頼んだ接続をつなぐ要素を作る */
+async function connectionOf(w: Sessions): Promise<{ readonly target: object; readonly open: object }> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+  const public_key = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey)).toString("base64url");
+  const local_browser_id = await made(w, "local_browsers.create", { name: "macOS の Chrome", os: "macos", public_key }, "local_browser_id");
+  const machine = w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
+  const asked = await browserConnectionsCreate({ flags: { isOn: async () => true }, editors: w.access }, w.db, machine, { session_id: SES, generation: 1, purpose: "目的の文の見本", origins: ["https://staging.example.com"] }, w.clock);
+  if (!asked.ok) throw new Error(asked.reason);
+  await w.db.transactWrite(asked.writes);
+  const target = on(SES, { connection_id: asked.connectionId });
+  const challenge = String((await w.read(ME, "browser_connections.list", on(SES))).items[0]?.["challenge"]);
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(connectionSignatureText(ORIGIN, asked.connectionId, challenge)));
+  return { target, open: { ...target, local_browser_id, challenge, signature: Buffer.from(signature).toString("base64url") } };
+}
+async function connected(w: Sessions): Promise<object> {
+  const { target, open } = await connectionOf(w);
+  expect(await w.read(ME, "browser_connections.open", open)).toMatchObject({ ok: true });
+  return target;
+}
+/** 止めた控え。選べるのは、本人に見せたコミットだけ */
+const stoppedBackup = (w: Sessions) => {
+  w.table.seed("local", writeRow(settingsBackupCodec, { ...base, user_id: OWNER, project_id: WORK, server_id: uuid(0x55), state: "stopped", digest: "e".repeat(64), commit: "d".repeat(40), pull_number: 8, checked_at: AT, handed: null, updated_at: AT }));
+  return { project_id: WORK, commit: COMMIT };
+};
+
+const SESSION_ROWS: readonly Row<Sessions>[] = [
+  // 移しを始めると、そのプロジェクトのセッションには証明を発行しない。ミッションのセッションが ndf-home で動く、こちらの支度で見る
+  [
+    "project_transfers.delete",
+    async (w) => {
+      w.seat(OTHER_TEAM, OWNER, "owner");
+      const { item } = await w.call(human(OWNER), "project_transfers.create", { project_id: PRJ, to_team_id: OTHER_TEAM, version: 1 });
+      const [transfer] = (await w.read(AI, "project_transfers.list", { team_id: OTHER_TEAM })).items;
+      return { project_id: PRJ, transfer_id: item["transfer_id"], version: transfer?.["version"] };
+    },
+  ],
+  ["settings_backups.complete_import", stoppedBackup],
+  ["settings_backups.overwrite", stoppedBackup],
+  ["session_containers.create", { project_id: PRJ, machine_id: MCH, repository: "acme/web" }],
+  ["session_containers.stop", on(DEV)],
+  ["session_containers.resume", (w) => (w.session({ session_id: DEV, short_id: 2, state: "stopped" }), on(DEV))],
+  ["session_containers.restart", on(DEV)],
+  ["session_containers.rename", on(DEV, { name: "直し" })],
+  ["session_containers.delete", on(DEV)],
+  ["session_runs.continue", on(DEV, { issue: 567, updated_at: AT })],
+  ["session_runs.dismiss", on(DEV, { issue: 567, updated_at: AT })],
+  ["session_queue_items.dismiss", on(DEV, { repo: "web", name: "patch", reason: "衝突した" })],
+  ["session_queue_order.update", on(DEV, { repo: "web", names: ["#12", "#11"] })],
+  ["session_context_extensions.answer", on(DEV, { wait_id: WAIT, answer: "extend" })],
+  ["consultations.create", { project_id: WORK, machine_id: MCH, web: false }],
+  ["local_inputs.create", talk],
+  ["local_input_images.create", { machine_id: MCH, container_id: DEV, session_id: "organizer-1", images: [{ type: "image/png", bytes: 1_234, sha256: "a".repeat(64) }] }],
+  ["local_inputs.interrupt", { machine_id: MCH, container_id: DEV, session_id: "organizer-1" }],
+  ["local_inputs.withdraw", async (w) => ({ machine_id: MCH, input_id: await made(w, "local_inputs.create", talk, "input_id") })],
+  ["session_editors.open", on(SES)],
+  ["session_editors.extend", async (w) => on(SES, { editor_id: await editorOf(w, SES) })],
+  ["session_editors.close", async (w) => on(SES, { editor_id: await editorOf(w, SES) })],
+  ["browser_connections.open", async (w) => (await connectionOf(w)).open],
+  ["browser_connections.extend", connected],
+  ["browser_connections.close", async (w) => ({ ...(await connected(w)), reason: "page" })],
+  ["dev_containers.update", { machine_id: MCH, docker_container_id: DOCKER, show: true }],
+  ["ndf_auths.update", { machine_id: MCH, kind: "claude", name: "sub", unused: true }],
+  ["ndf_auths.delete", { machine_id: MCH, kind: "claude", name: "main" }],
+  ["ndf_auth_logins.create", { machine_id: MCH, kind: "claude", name: "main" }],
+  ["ndf_auth_logins.cancel", async (w) => ({ machine_id: MCH, login_id: await login(w) })],
+  [
+    "ndf_auth_logins.code",
+    async (w) => {
+      const login_id = await login(w);
+      const { publicKey } = await createOpeningKey();
+      await authReportsCreate(w.db, MCH, { reports: [{ login_id, kind: "waiting", url: "https://claude.example.com/oauth", user_code: null, public_key: publicKey }] }, w.now.ms);
+      return { machine_id: MCH, login_id, sealed: await sealCode(publicKey, "example-code") };
+    },
+  ],
+  ["ndf_setting_changes.create", change],
+  ["ndf_setting_changes.withdraw", async (w) => ({ machine_id: MCH, change_id: await made(w, "ndf_setting_changes.create", change, "change_id") })],
+  ["ndf_setting_pulls.create", { project_id: PRJ, machine_id: MCH, place: DEV, changes: [{ key: DEFINITION.key, value: "3", expected: null }] }],
+  ["session_secrets.give", async (w) => on(DEV, { secret_ids: [await w.secret({ holder: "project", project_id: PRJ })] })],
+];
+
+// 開くが、本人にもまだ処理の無い操作
+const UNBUILT = ["delegations.create", "delegations.revoke", "spend_caps.update", "organizers.create", "organizers.close", "organizers.resume"];
+// 開くが、証明が取り消すサインインを持たないので 409 になる操作
+const SIGN_OUT = "sessions.delete";
+
+const PLAN = `spl_${uuid(0x70)}`;
+const REQUEST = uuid(0x71);
+const HAND = { project_id: PRJ, repository: "acme/web", private: true, texts: { issues: [{ title: "題", body: "本文" }], mvv: null } };
+const CLOSED_ROWS: readonly Row<Sessions>[] = [
+  ["approvals.answer", { approval_id: `apr_${uuid(0x72)}`, version: 1, material_digest: "a".repeat(64), answer: "approved" }],
+  ["sessions.create", {}],
+  ["login_links.create", { idp: "github" }],
+  ["logins.create", { link_id: uuid(1) }],
+  ["projects.create", { team_id: TEAM, name: "acme-new", primary_repository: "acme/new" }],
+  ["project_transfers.create", { project_id: PRJ, to_team_id: OTHER_TEAM, version: 1 }],
+  ["project_transfers.accept", { transfer_id: `trf_${uuid(0x73)}`, team_id: TEAM, version: 1 }],
+  ["projects.archive", { project_id: PRJ, version: 1 }],
+  ["invitations.create", { team_id: TEAM, email: "dev@example.com", role: "member" }],
+  ["shared_document_places.update", { project_id: PRJ, github_repo: "acme/docs", version: 1 }],
+  ["work_repositories.create", { team_id: TEAM, github_repo: "acme/ndf-home" }],
+  ["work_repositories.update", { project_id: WORK, repo_id: id("repo", 0x20), github_repo: "acme/home-next" }],
+  ["work_repositories.delete", { project_id: WORK, repo_id: id("repo", 0x20) }],
+  ["users.delete", { version: 1 }],
+  ["teams.delete", { team_id: TEAM, version: 1 }],
+  ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
+  ["session_containers.delete", on(DEV, { confirmed: WORKING })],
+  ["session_editors.open", on(DEV)],
+  ["session_editors.close", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],
+  ["session_editors.extend", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],
+  ["local_inputs.create", { ...talk, question_id: QUESTION, answers: ["承認する"] }],
+  ["consultations.push", on(DEV, { commit: "a".repeat(40) })],
+  ["consultations.hand", on(DEV, HAND)],
+  ["github_requests.answer", on(DEV, { request_id: REQUEST, decision: "deny", read: null })],
+  ["github_requests.dismiss", on(DEV, { request_id: REQUEST })],
+  ["setting_plans.apply", { plan_id: PLAN, index: 0, change: { kind: "team_delete", team_id: TEAM } }],
+  ["setting_plans.import", { commit: "a".repeat(40), items: [{ file: "account", index: 0 }] }],
+  ["setting_plans.revert", { plan_id: PLAN }],
+];
+
+const namesOf = (rows: readonly Row<never>[]) => rows.map(([name]) => name);
+const uploads = { uploadTarget: async (key: string) => ({ url: "https://example.com/images", fields: { key } }) } as never;
+const sessions = () => setupSessions({ github: fakeBackupGithub(() => ({ ndf_user: [] })), images: uploads });
+/** 操作の記録と冪等の鍵のほかの、全部の行 */
+const state = (w: Sessions) => JSON.stringify((["users", "teams", "projects", "local", "saas", "decisions"] as const).map((table) => w.table.rows(table as "local")));
+
+describe("発行した証明で、操作の表のとおりに通るか断られる", () => {
+  it("この表は、人に限る操作の全部を持つ", () => {
+    const humanOnly = OPERATIONS.filter((op) => op.humanOnly !== "never").map((op) => op.name);
+    const open = [...namesOf(ACCOUNT_ROWS), ...namesOf(SESSION_ROWS), ...UNBUILT, SIGN_OUT];
+    expect([...new Set([...open, ...namesOf(CLOSED_ROWS)])].toSorted()).toEqual(humanOnly.toSorted());
+    expect(namesOf(CLOSED_ROWS).toSorted()).toEqual([...CLOSED_PATHS.keys()].toSorted());
+  });
+
+  it.each(ACCOUNT_ROWS)("開く %s は通る", async (operation, item) => {
+    const w = setupAccount({ github });
+    missionSession(w);
+    const body = await itemOf(item, w);
+    expect(await (await issued(w))(operation, body)).toMatchObject({ status: 200, item: expect.any(Object) });
+  });
+
+  it.each(SESSION_ROWS)("開く %s は通る", async (operation, item) => {
+    const w = await sessions();
+    const body = await itemOf(item, w);
+    expect(await (await issued(w))(operation, body)).toMatchObject({ status: 200, item: expect.any(Object) });
+  });
+
+  it("サインアウトは断らないが、取り消すサインインが無いので 409 になる", async () => {
+    expect(await (await issued(await sessions()))(SIGN_OUT, {})).toEqual({ status: 409, reason: "state_mismatch" });
+  });
+
+  it.each(UNBUILT)("処理のまだ無い %s は、認可では本人と同じに断らない", async (operation) => {
+    const { deps } = await sessions();
+    const op = operationByName(operation)!;
+    expect(deps.handlers).not.toHaveProperty([operation]);
+    expect(await authorize(AI, op, [{}], deps.scope)).toEqual(await authorize(ME, op, [{}], deps.scope));
+  });
+
+  it.each(CLOSED_ROWS)("閉じる %s は 403 で、本人が押すページの URL が付き、何も変わらない", async (operation, item) => {
+    const w = await sessions();
+    const body = (await itemOf(item, w)) as Record<string, unknown>;
+    const ai = await issued(w);
+    const before = state(w);
+    const path = CLOSED_PATHS.get(operation)!.replace(/\{([a-z_]+)\}/g, (_, field: string) => String(body[field]));
+    expect(await ai(operation, body)).toEqual({ status: 403, reason: "human_only", url: `${ORIGIN}${path}` });
+    expect(state(w)).toBe(before);
+  });
+});
+
+describe("発行した証明で、承認に答える", () => {
+  const DIGEST = "a".repeat(64);
+  const waiting = async (step: string, gate: string) => {
+    const w = await sessions();
+    const material = { summary: "", design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] };
+    expect(await w.requestApproval({ container_id: DEV, repository: "acme/web", issue: 12, pr: 80, step, what: "確かめ", digest: DIGEST, material })).toBe("recorded");
+    const list = async () => (await w.read(ME, "approvals.list", { state: "waiting" })).items;
+    const [row] = await list();
+    expect(row).toMatchObject({ gate });
+    return { w, list, answer: { approval_id: String(row?.["approval_id"]), version: row?.["version"], material_digest: DIGEST, answer: "approved" } };
+  };
+  const KINDS = [
+    ["リリース", "release", "release"],
+    ["設計", "approve_design", "design"],
+    ["取り返しのつかない操作", "approve_rollout", "other"],
+  ] as const;
+
+  it.each(KINDS)("%s の承認は 403 で、その承認を開く URL が付き、待ちのまま残る", async (_what, step, gate) => {
+    const { w, list, answer } = await waiting(step, gate);
+    expect(await (await issued(w))("approvals.answer", answer)).toEqual({ status: 403, reason: "human_only", url: `${ORIGIN}/approvals?item=approval:${answer.approval_id}` });
+    expect(await list()).toHaveLength(1);
+  });
+
+  it.each(KINDS)("%s の承認を断っているのは missionClosed の印だけで、外すと答えが通ってしまう", async (_what, step, gate) => {
+    const { w, list, answer } = await waiting(step, gate);
+    expect(await (await issued(w, { unmarked: "approvals.answer" }))("approvals.answer", answer)).toMatchObject({ status: 200, item: { state: "answered" } });
+    expect(await list()).toEqual([]);
+  });
+});
