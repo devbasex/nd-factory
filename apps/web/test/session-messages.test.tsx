@@ -103,7 +103,7 @@ describe("送り先の会話", () => {
 
   it("渡す前の文を取り下げても、人の書きかけとして入力欄へ戻さない", () => {
     const { host, withdraw } = composer(received("pending"));
-    click(buttonNamed(host, "送信を取り下げる"));
+    click(buttonNamed(host, "送信を取り消す"));
     expect(withdraw).toHaveBeenCalledWith("inp_1", "local.message.withdrawn", expect.anything());
     expect(host.querySelector("textarea")?.value).toBe("");
   });

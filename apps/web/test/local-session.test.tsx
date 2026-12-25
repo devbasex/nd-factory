@@ -1303,7 +1303,7 @@ describe("会話の文", () => {
     const world = worldOf({ main: chunks([human(1)], 1000), inputs: [inputOf(1, "delivered"), inputOf(2, "failed"), inputOf(3, "pending")] });
     const { host } = await openWith(world);
     expect(shown(host)).toEqual([["文 2", "failed"], ["文 3", "pending"]]);
-    await press(host, "送信を取り下げる");
+    await press(host, "送信を取り消す");
     expect(textarea(host)?.value).toBe("文 3");
     expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: inputOf(3, "")["input_id"] });
     expect(shown(host)).toEqual([["文 2", "failed"]]);
@@ -1311,7 +1311,7 @@ describe("会話の文", () => {
     unmountAll();
     const again = await openWith(world);
     expect(rows(again.host)).toEqual([["文 4", "送りました"]]);
-    expect(buttonNamed(again.host, "送信を取り下げる")).toBeUndefined();
+    expect(buttonNamed(again.host, "送信を取り消す")).toBeUndefined();
   });
 
   it("渡せなかった文は、届いていないと確かかで文言を分け、書きかけの後ろへ戻すか消せる。停止中は消すだけを出す（#849）", async () => {
@@ -1337,7 +1337,7 @@ describe("会話の文", () => {
   it("停止中も、待っている文を取り下げられる（#849）", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ place_state: "stopped" }), inputs: [inputOf(1, "pending")] });
     const { host } = await openWith(world);
-    await press(host, "送信を取り下げる");
+    await press(host, "送信を取り消す");
     expect(shown(host)).toEqual([]);
     world.session = sessionRow();
     await advance(2000);
