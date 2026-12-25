@@ -345,13 +345,13 @@ test("再起動の停止の後に再開を断られたら、停止中のまま�
 
 test("止める前の支度で push できなかったブランチと、区切れなかった実行を、止めた後に場所と理由を添えて出す（#1494）", async ({ page }) => {
   const world = await openTalk(page);
-  become(world, { state: "stopped", stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }, { repository: "web", branch: "feature/login", reason: "rejected" }], runs: [12] } });
+  become(world, { state: "stopped", stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }, { repository: "web", branch: "feature/login", reason: "rejected" }], runs: [12], sub_runs: [{ repository: "tools", issue: 12 }] } });
   const head = page.locator(".nd-local-head");
   const unpushed = head.locator('[data-part="control-unpushed"]');
   await expect(unpushed).toContainText("push できなかったブランチ", { timeout: 10_000 });
   await expect(unpushed.locator('li[data-reason="protected"]')).toContainText("web の main");
   await expect(unpushed.locator('li[data-reason="rejected"]')).toContainText("web の feature/login");
-  await expect(head.locator('[data-part="control-left-runs"]')).toContainText("#12");
+  await expect(head.locator('[data-part="control-left-runs"]')).toContainText("#12 ・ tools#12");
   await expect(head.locator('[data-part="control-left-queue"]')).toHaveCount(0);
 });
 

@@ -347,6 +347,7 @@ type StopLeft = NonNullable<ContainerRow["stop_left"]>;
 /** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行・中断しなかったスーパーバイザー・引継ぎ文書を直さなかった会話。session-restarts.md の「止める前の支度と強制」） */
 function StopLeftNotes({ left }: { left: StopLeft }) {
   const { t } = useI18n();
+  const runs = [...left.runs.map((issue) => `#${issue}`), ...(left.sub_runs ?? []).map(({ repository, issue }) => `${repository}#${issue}`)];
   return (
     <>
       {left.unpushed.length === 0 ? null : (
@@ -361,9 +362,9 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
           </ul>
         </div>
       )}
-      {left.runs.length === 0 ? null : (
+      {runs.length === 0 ? null : (
         <p role="status" data-part="control-left-runs">
-          {t("local.control.left.runs", { runs: left.runs.map((issue) => `#${issue}`).join(" ・ ") })}
+          {t("local.control.left.runs", { runs: runs.join(" ・ ") })}
         </p>
       )}
       {left.queue === true ? (

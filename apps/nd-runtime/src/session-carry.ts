@@ -27,7 +27,7 @@ const CARRY_DIR = ".nd/carry";
 export const CARRY_RELAY = { projects: `${CARRY_HOME}/.claude/projects`, images: `${CARRY_DIR}/images` } as const;
 
 /** 運ぶ nd ランタイムの状態（`.nd` の下）。止めた実行の番号・会話の ID・待機モードの印・捌きの控え。一覧に無いものは運ばない */
-const ND_STATE = ["conversation", "runs-queued", "runs-stopping", "runs-to-continue", "runs-interrupted", "queue-paused", "standby", "standby-paused", "standby-plan", "standby-held", "triage/ledger.jsonl"];
+const ND_STATE = ["conversation", "runs-queued", "runs-stopping", "runs-to-continue", "runs-interrupted", "queue-paused", "standby", "standby-paused", "standby-plan", "standby-held", "resume-handoff", "resume-working", "triage/ledger.jsonl"];
 /** `.nd` の下の、リポジトリごとの印（計画に加えたか）の名前の頭 */
 const ND_PLANNED = "planned-";
 /** 運ぶ NDF の状態（`~/.local/state/ndf` の下）。質問と回答・設定の変更の記録。計画の優先と範囲は `.ndf/` の設定、計画は耐久ワークフローの記録に入る */
