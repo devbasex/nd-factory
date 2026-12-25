@@ -4,7 +4,7 @@ import { BROWSER_CONNECTIONS_MAX, type BrowserConnectionInstruction, type Browse
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
-import { LOCAL_BROWSER_ORIGINS_MAX, localBrowserCodec } from "@nd-factory/contracts/rows/users";
+import { browserPresenceCodec, LOCAL_BROWSER_ORIGINS_MAX, localBrowserCodec } from "@nd-factory/contracts/rows/users";
 import { isSelf } from "@nd-factory/core/auth";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -14,7 +14,7 @@ import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS, type EditorLink } from "@nd-f
 import { type Id, newId, newTokenSecret, parseId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { newEditorTicket } from "../editors/tickets.ts";
-import { findOwnBrowser } from "../local-browsers/rows.ts";
+import { findOwnBrowser, pendingChoice, presencesOf, presenceState } from "../local-browsers/rows.ts";
 import { machineAuditItem } from "../machines/machine-auth.ts";
 import { type Loaded, load, loadAll } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
@@ -186,6 +186,30 @@ function openHandler(deps: LocalDeps): Handler {
   };
 }
 
+/** 本人が選んだ Chrome の行に、つなぐ接続を書く。チケットは作らず、つなぐのは、選ばれた Chrome が署名を付けて open を呼んだときである */
+const chooseHandler: Handler = async (raw, ctx) => {
+  const item = raw as ConnectionTarget & { readonly local_browser_id: string };
+  const read = await ownConnection(ctx, item);
+  if (read === null) return NOT_FOUND;
+  const { user_id, machine_id, session_id, connection_id, state } = read.row;
+  if (state !== "requested") return refuse(409, "browser_connection_closed");
+  if ((await findOwnBrowser(ctx.db, user_id, item.local_browser_id)) === undefined) return refuse(409, "local_browser_not_registered");
+  const nowMs = ctx.clock.epochMs();
+  const presences = await presencesOf(ctx.db, user_id);
+  const chosen = presences.find(({ row }) => row.local_browser_id === item.local_browser_id);
+  if (chosen === undefined || presenceState(chosen.row, nowMs) !== "ready") return refuse(409, "local_browser_not_open");
+  // 選び直したら、前に選んだ Chrome からはつながせない
+  const others = presences.filter((other) => other !== chosen && pendingChoice(other.row, nowMs)?.connection_id === connection_id);
+  const choice = { machine_id, session_id, connection_id, chosen_at: ctx.clock.iso() };
+  return {
+    result: { ok: true, item: { connection_id, local_browser_id: chosen.row.local_browser_id } },
+    writes: [
+      replaceRead({ table: "users", codec: browserPresenceCodec, read: chosen, next: { ...chosen.row, choice }, onConflict: "rebuild" }),
+      ...others.map((other) => replaceRead({ table: "users", codec: browserPresenceCodec, read: other, next: { ...other.row, choice: null }, onConflict: "rebuild" })),
+    ],
+  };
+};
+
 const extendHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
@@ -226,6 +250,7 @@ export function browserConnectionHandlers(deps: LocalDeps): Readonly<Record<stri
     "browser_connections.list": guarded(listHandler(deps)),
     "browser_connections.get_session": guarded(getSessionHandler),
     "browser_connections.open": guarded(openHandler(deps)),
+    "browser_connections.choose": guarded(chooseHandler),
     "browser_connections.extend": guarded(extendHandler(deps)),
     "browser_connections.close": guarded(closeHandler(deps)),
   };

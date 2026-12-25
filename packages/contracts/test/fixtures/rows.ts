@@ -96,6 +96,8 @@ import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts"
 import {
   allowedDomainKey,
   allowedDomainRow,
+  browserPresenceKey,
+  browserPresenceRow,
   localBrowserKey,
   localBrowserRow,
   cognitoSubjectKey,
@@ -242,6 +244,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: localBrowserKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, local_browser_id: id("lbr", 1), user_id: USR, name: "macOS の Chrome", os: "macos", public_key: `B${"A".repeat(86)}`, origins: ["https://staging.example.com"], created_at: AT, last_used_at: AT },
+  },
+  browser_presence: {
+    schema: browserPresenceRow,
+    keyOf: browserPresenceKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, local_browser_id: id("lbr", 1), state: "ready", seen_at: AT, choice: { machine_id: id("mch", 1), session_id: id("ses", 1), connection_id: id("bcn", 1), chosen_at: AT }, expire_at: 1_800_000_000 },
   },
   global_flag: {
     schema: globalFlagRow,

@@ -130,6 +130,8 @@ const SideDocuments = lazy(async () => ({ default: (await import("../screens/doc
 const SideFiles = lazy(async () => ({ default: (await import("../screens/local/side-files.tsx")).SideFiles }));
 // 接続専用のページ（R29）は、フィーチャートグルが On の人が、アプリの窓から開くときにだけ使う
 const BrowserPageScreen = lazy(async () => ({ default: (await import("../screens/local/browser-page.tsx")).BrowserPageScreen }));
+// 別の端末から選べるように、この Chrome でフロントを開いていることを知らせる。フィーチャートグル local_browser が On の人だけが読み込む
+const BrowserPresence = lazy(async () => ({ default: (await import("../screens/local/browser-presence.tsx")).BrowserPresence }));
 const AdminScreen = lazy(async () => ({ default: (await import("../screens/admin/admin.tsx")).AdminScreen }));
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
@@ -755,6 +757,17 @@ function ContextExtension({ deps, state }: { deps: AppDeps; state: ReadyState })
   return <ContextExtensionMessages feed={useContext(SessionFeedContext)} client={client} io={io} />;
 }
 
+// 接続専用のページ（R29）と同じ操作を使うので、R29 のクライアントで送る。つないだ接続は、ページを移っても続く
+function ChromePresence({ deps, state }: { deps: AppDeps; state: ReadyState }) {
+  const [client] = useState(() => routeClientOf("R29", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  return (
+    <Suspense fallback={null}>
+      <BrowserPresence client={client} io={io} />
+    </Suspense>
+  );
+}
+
 // 配色テーマの保存の口。ページを移っても保存が続くよう、ログインの間に 1 つだけ置く。users.update は設定（R14）の操作なので、R14 のクライアントで送る
 function ThemeSaver({ deps, state, children }: { deps: AppDeps; state: ReadyState; children: ReactNode }) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
@@ -1155,6 +1168,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                 <SaasLeftContext value={saasLeft}>
                                   <SystemMessagesContext value={systemMessages}>
                                     <ContextExtension deps={deps} state={state} />
+                                    {frameless || flags.get("local_browser") !== true ? null : <ChromePresence deps={deps} state={state} />}
                                     <WatchMachineContext value={watch}>
                                       <WatchedContext value={watched}>
                                         <NewSessionDraftContext value={newSessionDraft}>

@@ -3,7 +3,7 @@ import { answerCodec, answeredDigestCodec, approvalCodec, approvalRefCodec, mate
 import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepositoryCodec, projectCodec, repositoryCodec } from "./rows/projects.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { allowedDomainCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
@@ -105,7 +105,7 @@ function table(purpose: TablePurpose, opts: { sortKey?: boolean; ttl?: boolean; 
 
 export const TABLES = defineTables([
   table("users", {
-    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行が TTL で消える
+    // ログインをつなぐ流れの行・セッションの取り消しの行・使った認可コードの印の行・Chrome でフロントを開いていることの行が TTL で消える
     ttl: true,
     // メールアドレスから利用者の候補を引く（saas_users.get。#1752）。account_label のある行（ログインの組と、ログインをつなぐ流れ）だけが載る
     indexes: [{ name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] }],
@@ -124,6 +124,7 @@ export const TABLES = defineTables([
       { name: "delegation_used", skPattern: new RegExp(`^DELEGATION_USED#${ID}$`), codec: delegationUsedCodec, writes: "overwrite" },
       { name: "allowed_domain", skPattern: /^ALLOWED_DOMAIN#.+$/, codec: allowedDomainCodec, writes: "overwrite" },
       { name: "local_browser", skPattern: new RegExp(`^LOCAL_BROWSER#${ID}$`), codec: localBrowserCodec, writes: "overwrite" },
+      { name: "browser_presence", skPattern: new RegExp(`^BROWSER_PRESENCE#${ID}$`), codec: browserPresenceCodec, writes: "overwrite" },
     ],
   }),
   table("teams", {

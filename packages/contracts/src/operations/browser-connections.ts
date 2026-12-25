@@ -6,7 +6,7 @@ import { okItem, okList } from "../operation.ts";
 import { sessionName } from "../rows/local.ts";
 import { browserConnectionRow } from "../rows/local/browser-connections.ts";
 import { at } from "./fields.ts";
-import { ownedBy } from "./marks.ts";
+import { missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
 // F30: セッションの AI が頼んだ、手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md）。頼むのは nd ランタイム（machine.browser_connections.create）で、
@@ -91,6 +91,16 @@ export const BROWSER_CONNECTION_OPERATIONS = [
       normal: [one({ connection_id: ID, session_id: SESSION, origins: ["https://staging.example.com"], relay_url: "wss://relay.example.com/acme-dev-ws", ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2026-01-03T00:02:00.000Z", link_expires_at: "2026-01-03T00:16:00.000Z" })],
       edge: [],
     },
+  }),
+  // まだつながっていない頼みを、本人がほかの端末から、フロントを開いている登録済みの Chrome に渡す。つなぐのは、選ばれた Chrome の側（open）で、ここではつながない。
+  // local_browser_not_open は、その Chrome がフロントを開いていないか、ほかの接続に使っているか、サイトの操作を許していない。
+  // 選ぶと本人の「切断」の後でもつながるので、ミッションの証明には閉じる。本人が押すページは、動いていれば会話へ移る、準備の段階のパス
+  human("browser_connections.choose", ["F30"], "browser_connections.list", { ...AUDIT, ...missionClosed("/m/{machine_id}/c/{session_id}/sessions/{session_id}") }, {
+    item: z.strictObject({ ...CONNECTION, local_browser_id: idOf("lbr") }),
+    sameTarget: ["connection_id"],
+    result: okItem(z.strictObject({ connection_id: idOf("bcn"), local_browser_id: idOf("lbr") })),
+    reasons: [...reasons, ...(["local_browser_not_registered", "local_browser_not_open", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const)],
+    examples: { normal: [one({ connection_id: ID, local_browser_id: BROWSER })], edge: [] },
   }),
   // 期限を今から 15 分へ延ばす。フロントは、つないでいる間、操作の有無によらず 5 分ごとに呼ぶ
   human("browser_connections.extend", ["F30"], "browser_connections.list", AUDIT, {

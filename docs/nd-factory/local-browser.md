@@ -1,6 +1,6 @@
 # 手元の Chrome（会話のカードからつなぎ、操作して切るまでを作った）
 
-会話を開いている PC の Chrome を、セッションの AI から操作できるようにする設計である。Chrome に拡張機能を 1 回入れて「すべてのサイト」を許せば、次からは何も押さずにつながる。設定での [登録](#設定の一覧と登録) と、[接続の API](#接続の-api) と、コンテナの中の [`nd-browser` と CDP の口](detail/nd-browser.md) と、[拡張機能](detail/browser-extension.md) と、フロントの [カードと帯とトーストと接続専用のページ](detail/browser-card.md) を作り、つないで操作できる。フィーチャートグル `local_browser` が On の人にだけ出す。残りは [作る順](#作る順) の 3 からである。見え方は [モック](mock/local-browser/README.md) で試せる。
+会話を開いている PC の Chrome を、セッションの AI から操作できるようにする設計である。Chrome に拡張機能を 1 回入れて「すべてのサイト」を許せば、次からは何も押さずにつながる。設定での [登録](#設定の一覧と登録) と、[接続の API](#接続の-api) と、コンテナの中の [`nd-browser` と CDP の口](detail/nd-browser.md) と、[拡張機能](detail/browser-extension.md) と、フロントの [カードと帯とトーストと接続専用のページ](detail/browser-card.md) を作り、つないで操作できる。フィーチャートグル `local_browser` が On の人にだけ出す。スマートフォンと別の PC の会話からは、[つなぐ Chrome を選べる](detail/browser-choice.md)。残りは [作る順](#作る順) の 4 からである。見え方は [モック](mock/local-browser/README.md) で試せる。
 
 nd-factory が回す開発（B）のための機能で、[開発者モード](#開発者モード) だけが nd-factory 自体の開発（A）のためのものである。運ぶ道は [セッションのエディター](detail/session-editor.md) の中継の上に作る。
 
@@ -263,6 +263,7 @@ sequenceDiagram
 | 同じファイル（作った）と `apps/web/test/search-command.test.tsx`（作った）: フィーチャートグル `local_browser` が Off のまま、項目を開く・探す | 項目か、検索の候補に出る |
 | `apps/web/e2e/local-browsers.spec.ts`（作った）: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off でも開く（[導入から](detail/browser-extension.md#入れてから登録するまで)） | 登録か削除ができない。Off で項目が出るか、API を呼ぶ |
 | `apps/web/e2e/browser-connection.spec.ts` と `apps/web/test/browser-connection.test.tsx`（作った）: カードからつなぎ、操作して切るまでと、1 回許した後に押さずにつなぐ所と、フロントの守り（[内訳](detail/browser-card.md#どのテストで確かめるか)） | つながらない。許す前か、許していない相手とつながる。切断したセッションに、押さずにつなぐ |
+| 上の 2 つと `apps/api/test/modules/browser-connections.test.ts`（作った）: 別の端末から Chrome を選ぶ（[内訳](detail/browser-choice.md#どのテストで確かめるか)） | 許していない Chrome か、ほかの人の Chrome とつながる。選んだだけで、署名なしにつながる |
 | `apps/browser-extension/e2e/guard.spec.ts` と `test/connection.test.ts`（作った）: 本物の Chromium に拡張機能を入れ、偽の nd-factory とほかのサイトを立てる（内訳は [接続](detail/browser-extension.md#拡張機能の中の接続) と [nd-factory のページ](detail/browser-extension.md#nd-factory-のページを外す)） | 許す前に操作できる。開けないサイトか、操作できないタブがある。足した nd-factory に要求が届くか、中身を読める |
 | 同じファイル: アイコンの「切断」・帯の「キャンセル」の知らせ・nd-factory のページを閉じる・許可を外す・Service Worker が切らずに止まる。後から別のページでつなぐ | 切れない。印か規則が残る。前の接続を横取りできる |
 | `apps/api/test/modules/browser-connections.test.ts`（作った）: 本人以外・委任・登録していない Chrome・合わない署名・使い終わった値で開く | つながる |
@@ -295,7 +296,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 - 初めては、会話のカードの「接続」を押し、拡張機能の窓で「すべてのサイト」を許す。次からは、AI が頼むと [何も押さずにつながる](detail/browser-card.md#押さずにつなぐ)。切り替える設定は作らない
 - 本人が「切断」を押したセッションでは、本人が「接続」か「再接続」を押すまで、自動ではつながない。通信が途切れている間に押したときは、[届くまで送り直す](detail/browser-card.md#切断が届くまで)
 - 「削除」を押すと、API が行を消し、開いている接続を切る。同じ拡張機能でも、もう一度登録するまで使えない
-- 別の PC から選べるようにするのは、これからである（[作る順](#作る順) の 3）。選ぶと、その PC で開いているフロントがつなぐ。フロントが開いていない PC は、理由を添えて選べない形で出す
+- 別の PC とスマートフォンの会話からは、フロントを開いている Chrome を [選んでつなぐ](detail/browser-choice.md)。つなぐのは、選ばれた PC のフロントである。フロントを開いていない PC は、理由を添えて選べない形で出す
 
 ### 設定の一覧と登録
 
@@ -313,7 +314,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 
 ### 登録の API
 
-操作は `local_browsers.list`・`create`・`update`・`delete` で、作った（`apps/api/src/modules/local-browsers/`）。呼ぶのは [設定](#設定の一覧と登録) と [カード](detail/browser-card.md) である。
+操作は `local_browsers.list`・`create`・`update`・`delete` と、フロントを開いていることを知らせる [`report`](detail/browser-choice.md) で、作った（`apps/api/src/modules/local-browsers/`）。呼ぶのは [設定](#設定の一覧と登録) と [カード](detail/browser-card.md) である。
 
 | 決まり | 理由 |
 | --- | --- |
@@ -328,7 +329,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 
 ### 接続の API
 
-操作は `machine.browser_connections.create`・`get` と `browser_connections.list`・`get_session`・`open`・`extend`・`close` で、作った。決まり・期限・切れた理由は [手元の Chrome への接続の API](detail/browser-connections.md) にある。
+操作は `machine.browser_connections.create`・`get` と `browser_connections.list`・`get_session`・`open`・`choose`・`extend`・`close` で、作った。決まり・期限・切れた理由は [手元の Chrome への接続の API](detail/browser-connections.md) にある。
 
 ## つないでいる間の印
 
@@ -410,7 +411,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 | T12-4 | 開発者モードを、AI やほかの人が入れる | SaaS オーナー本人だけが入れられ、つないだタブからは受けない。ふだんのセッションは SaaS 管理ページを開けない | SaaS オーナーのログインを盗まれたとき |
 | T12-5 | 開発者モードの AI が、ページから token を取り出して使い続ける | 接続中の要求に印を付ける。サインアウトで token を止める | 接続を切っても、取り出した token は止まらない。疑わしければサインアウトする。切断の後の案内に書く |
 | T12-6 | 悪いサイトのページが、拡張機能を操作する | 足したオリジンにだけスクリプトを差し込み、公開鍵を渡す。フロントは、自分の窓から届いた公開鍵と署名だけを使い、別の接続の通は捨てる。使うことは拡張機能の窓で許す | 利用者が、偽の nd-factory を足したとき。それでも窓で許すまで何も操作できない |
-| T12-7 | フロントのページを乗っ取る | 初めて「すべてのサイト」を許すときは、拡張機能の窓が要る | 許し済みの Chrome では、本人が押さなくても接続でき、どのサイトも操作できる。開発者モードの答えも偽れる。ストアで配るまでは、[書き込みを許したフォルダー](detail/browser-extension.md#フォルダーに書いて更新する) の拡張機能も書き換えられる |
+| T12-7 | フロントのページを乗っ取る | 初めて「すべてのサイト」を許すときは、拡張機能の窓が要る | 許し済みの Chrome では、本人が押さなくても、離れた端末から [選んで](detail/browser-choice.md#守り) も接続でき、どのサイトも操作できる。開発者モードの答えも偽れる。ストアで配るまでは、[書き込みを許したフォルダー](detail/browser-extension.md#フォルダーに書いて更新する) の拡張機能も書き換えられる |
 | T12-8 | 中継や記録から、ページの中身が漏れる | 両端で暗号化する。命令・URL・スクリーンショットを、ログと操作の記録に書かない | 中継が公開鍵をすり替えたとき（[エディターと同じ](detail/session-editor.md#中継の運び方)） |
 | T12-9 | 拡張機能の更新に、悪いコードが混ざる | 配布はリリースの承認を通す。ストアの登録は 2 段階認証のあるアカウントで行う。外からコードを読み込まない | ストアのアカウントを盗まれたとき |
 | T12-10 | 同じネットワークを使う Docker のサイドカーから、口へつなぐ | 接続ごとの合言葉 | 合言葉を読めるのは、セッションの中のコード |
@@ -444,7 +445,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 | --- | --- | --- | --- |
 | 1 | 拡張機能の土台（オリジンを足す・鍵・印）と、`local_browsers.*`、設定の「手元の Chrome」 | 拡張機能を入れて登録・削除できる（e2e） | 承認 |
 | 2 | つなぐところ一式（中継の種類 `browser`・`browser_connections.*`・`nd-browser`・カード・すべてのサイトを許す窓・nd-factory のページの守り・切る操作） | コンテナから開く・クリック・スクリーンショットが通り、[守りのテスト](#どのテストで確かめるか) が通る。検証環境で [実機の手順](#実機での確かめの手順と残り) を流す | 1 |
-| 3 | 別の PC とスマートフォンからの選択 | 別の PC で開いている Chrome を選んでつなげる（e2e） | 2 |
+| 3 | 別の PC とスマートフォンからの [選択](detail/browser-choice.md)（作った） | 別の PC で開いている Chrome を選んでつなげる（e2e） | 2 |
 | 4 | 開発者モード（SaaS 管理の項目・判定・印・記録） | [表](#どのテストで確かめるか) の API のテスト | 2 |
 | 5 | Cookie を直に読む命令（作った） | どのセッションでも、Cookie を、許しを求めずに取り出せる | 2 |
 | 6 | ストアでの配布・案内の行き先をストアへ替える・Edge の確かめ | ストアから入れた拡張機能でつながる | 2 と、[人の作業](#配り方) |

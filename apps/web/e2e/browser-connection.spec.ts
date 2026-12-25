@@ -36,7 +36,7 @@ async function isSigned(publicKey: string, text: string, signature: string): Pro
   return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(signature, "base64url"), new TextEncoder().encode(text));
 }
 
-type Api = { world: LocalWorld; /** 今の頼みか接続 */ connection: Row; container: ContainerSide | null; /** AI がもう一度頼む。前の接続は一覧に残る */ askAgain(): void; /** つなぎ直しを断る理由。null なら通す */ refusal: string | null; /** `close` が 5xx で通らないか */ isCloseDown: boolean };
+type Api = { world: LocalWorld; /** 今の頼みか接続 */ connection: Row; container: ContainerSide | null; /** AI がもう一度頼む。前の接続は一覧に残る */ askAgain(): void; /** つなぎ直しを断る理由。null なら通す */ refusal: string | null; /** `close` が 5xx で通らないか */ isCloseDown: boolean; /** 登録した Chrome */ browsers: Row[] };
 
 /** 頼みを 1 つ持つ作り物の API。`on` はフィーチャートグル local_browser、`origins` は AI が頼んだサイト */
 function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOrigin: string): Api {
@@ -52,6 +52,7 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
     container: null,
     refusal: null,
     isCloseDown: false,
+    browsers,
     // 切れた後の頼みは、新しい接続になる
     askAgain: () => {
       past.unshift({ ...connection });
@@ -66,9 +67,19 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
     "session_containers.list": listOf([container]),
     "local_browsers.list": () => listOf(browsers),
     "local_browsers.create": ({ idempotency_key: _key, ...item }: Row) => {
-      const row = { ...item, local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801", origins: [], created_at: CREATED_AT, last_used_at: null, version: 1 };
+      const row = { ...item, local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801", origins: [], created_at: CREATED_AT, last_used_at: null, version: 1, presence: "closed", chosen_connection_id: null };
       browsers.push(row);
       return { ok: true, item: row };
+    },
+    "local_browsers.report": ({ local_browser_id, state }: Row) => {
+      const browser = browsers.find((one) => one["local_browser_id"] === local_browser_id)!;
+      browser["presence"] = state;
+      const chosen = browser["chosen_connection_id"];
+      return { ok: true, item: { local_browser_id, chosen: chosen === null ? null : { machine_id: MACHINE, session_id: SES, connection_id: chosen } } };
+    },
+    "browser_connections.choose": ({ connection_id, local_browser_id }: Row) => {
+      browsers.find((one) => one["local_browser_id"] === local_browser_id)!["chosen_connection_id"] = connection_id;
+      return { ok: true, item: { connection_id, local_browser_id } };
     },
     "browser_connections.get_session": { ok: true, item: { session_id: SES, name: NAME } },
     "browser_connections.list": () => listOf([{ ...connection }, ...past]),
@@ -404,6 +415,85 @@ test.describe("拡張機能を入れた Chromium", () => {
     await page.bringToFront();
     await expect(status(page)).toHaveText("Chrome から切断しました", { timeout: NEXT_READ });
     await expect(button("再接続")).toBeEnabled();
+  });
+
+  for (const opened of ["接続専用のページ", "会話でないページ"] as const) {
+    test(`スマートフォンの会話から、${opened}だけを開いている別の PC の Chrome を選んでつなぎ、AI が操作でき、スマートフォンから切れる`, async ({ baseURL, browser, locale }) => {
+      test.slow();
+      const site = sites[0]!.origin;
+      const pc = context.pages()[0]!;
+      const api = apiOf(true, [site], relay, baseURL!);
+      // PC で一度許し、その後に本人が切る。次の頼みには、選ばれるまで自動ではつながない
+      await openBrowserPage(pc, api, signIn);
+      const scope = context.waitForEvent("page");
+      await pc.getByRole("button", { name: "接続", exact: true }).click();
+      await pressScope(await scope, "allow");
+      await expect(status(pc)).toHaveText("AI が Chrome を操作できます");
+      await api.container!.url;
+      await pc.getByRole("button", { name: "切断", exact: true }).click();
+      await expect(status(pc)).toHaveText("Chrome から切断しました");
+      await api.container!.ended;
+      if (opened === "会話でないページ") {
+        await stubNetwork(pc, { loginReady: true, finishLogin: true, samples: true });
+        await serveLocal(pc, api.world);
+        await pc.goto("/approvals");
+        await expect(pc.getByRole("main")).toBeVisible({ timeout: 15_000 });
+      }
+      api.browsers.push({ ...api.browsers[0]!, local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802", public_key: `B${"2".repeat(86)}`, name: "家の Chrome", presence: "closed" });
+      api.browsers[0]!["name"] = "職場の Chrome";
+      api.askAgain();
+
+      const phone = await browser.newContext({ baseURL: baseURL!, viewport: { width: 390, height: 844 }, locale: locale! });
+      try {
+        await phone.clock.install();
+        const talk = await phone.newPage();
+        await openSession(talk, api);
+        await expect(card(talk)).toContainText(ASKED);
+        const before = opens(api);
+        await card(talk).getByRole("button", { name: "別の PC の Chrome" }).click();
+        const choices = talk.locator('[data-part="browser-choices"]');
+        await expect(choices.getByRole("button", { name: "「家の Chrome」で接続" })).toBeDisabled();
+        await expect(choices).toContainText("nd-factory を開いていません");
+        const choice = choices.getByRole("button", { name: "「職場の Chrome」で接続" });
+        await expect(async () => {
+          await pc.clock.fastForward(15_000);
+          await nextRead(talk);
+          await expect(choice).toBeEnabled({ timeout: 1_000 });
+        }).toPass();
+        await sound(talk, "browser-card");
+        expect(opens(api)).toBe(before);
+
+        await choice.click();
+        await expect(choices.getByRole("status")).toHaveText("「職場の Chrome」に接続しています");
+        await expect(async () => {
+          await pc.clock.fastForward(15_000);
+          expect(opens(api)).toBe(before + 1);
+        }).toPass();
+        await operate(api, site);
+        await nextRead(talk);
+        await expect(card(talk)).toHaveCount(0);
+        await expect(bar(talk)).toContainText("別のページで Chrome に接続しています");
+        expect(await Promise.all(signatures)).toEqual([true, true]);
+        expect(scopeWindows()).toEqual([]);
+
+        api.refusal = "browser_connection_closed";
+        await bar(talk).getByRole("button", { name: "切断" }).click();
+        await expect.poll(() => api.connection["end_reason"]).toBe("page");
+      } finally {
+        await phone.close();
+      }
+    });
+  }
+
+  test("フィーチャートグル local_browser が Off なら、登録した Chrome で開いても、選べることを知らせない", async ({ baseURL }) => {
+    const page = context.pages()[0]!;
+    const api = apiOf(false, [], relay, baseURL!);
+    api.browsers.push({ local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801", public_key: `B${"1".repeat(86)}` });
+    await openSession(page, api);
+    await expect.poll(() => sent(api, "feature_flags.get").length).toBeGreaterThan(0);
+    for (let i = 0; i < 3; i += 1) await page.clock.fastForward(15_000);
+    await expect.poll(() => sent(api, "local_messages.list").length).toBeGreaterThan(1);
+    expect(api.world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
   });
 
   test("AI が nd-browser close を打つと、切れて、カードも帯もトーストも残らない", async ({ baseURL }) => {

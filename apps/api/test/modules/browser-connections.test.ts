@@ -156,6 +156,90 @@ const CUTS = [...SHARED_CUTS, ["Chrome の登録の削除", "browser", deleteChr
 
 beforeEach(() => forgetLinkedForTest());
 
+describe("ほかの端末から Chrome を選ぶ", () => {
+  /** フロントを開いている Chrome と、選ぶ・知らせる操作 */
+  async function choosing() {
+    const at = await setup();
+    const connection_id = await at.asked();
+    const report = (local_browser_id = at.local_browser_id, state = "ready") => at.read(human(OWNER), "local_browsers.report", { local_browser_id, state });
+    await report();
+    const choose = (over: object = {}, who: Parameters<typeof at.read>[0] = human(OWNER)) => at.read(who, "browser_connections.choose", { ...TARGET, connection_id, local_browser_id: at.local_browser_id, ...over });
+    const chosen = async (local_browser_id?: string) => (await report(local_browser_id)).item["chosen"];
+    const chrome = async (id = at.local_browser_id) => (await at.read(human(OWNER), "local_browsers.list", { limit: 100 })).items.find((row) => row["local_browser_id"] === id);
+    return { ...at, connection_id, report, choose, chosen, chromeRow: chrome };
+  }
+
+  it("選んだ接続が、選んだ Chrome の次の知らせにだけ届き、その Chrome が署名してつなぐ。選んだだけではつながらない", async () => {
+    const at = await choosing();
+    const other = await at.register((await extension()).publicKey);
+    expect(await at.choose()).toMatchObject({ ok: true, item: { connection_id: at.connection_id, local_browser_id: at.local_browser_id } });
+    expect(await at.shown(at.connection_id)).toMatchObject({ state: "requested", local_browser_id: null });
+    expect([at.store.rows.size, await at.deliver()]).toEqual([0, []]);
+    expect(await at.chromeRow()).toMatchObject({ chosen_connection_id: at.connection_id });
+    expect(await at.chosen(other)).toBeNull();
+    expect(await at.chosen()).toEqual({ ...TARGET, connection_id: at.connection_id });
+    // 選ばれても、登録した鍵の署名が無ければつながらない
+    expect(await at.open(at.connection_id, { signature: "A".repeat(86) })).toEqual(refusal(409, "browser_signature_invalid"));
+    expect(await at.open(at.connection_id)).toMatchObject({ ok: true });
+  });
+
+  it.each(["in_use", "not_allowed"])("選べない状態（%s）の Chrome は断り、選んだ後にその状態になれば渡さない", async (state) => {
+    const at = await choosing();
+    await at.choose();
+    expect((await at.report(at.local_browser_id, state)).item["chosen"]).toBeNull();
+    at.now.ms += 60_000;
+    await at.report(at.local_browser_id, state);
+    expect(await at.choose()).toEqual(refusal(409, "local_browser_not_open"));
+    expect(await at.chosen()).toBeNull();
+  });
+
+  it("フロントを開いていない Chrome と、一度も開いていない Chrome は選べない", async () => {
+    const at = await choosing();
+    const other = await at.register((await extension()).publicKey);
+    expect(await at.choose({ local_browser_id: other })).toEqual(refusal(409, "local_browser_not_open"));
+    at.now.ms += 50_000;
+    expect(await at.choose()).toEqual(refusal(409, "local_browser_not_open"));
+  });
+
+  it("ほかの人の Chrome と、削除した Chrome は選べない", async () => {
+    const at = await choosing();
+    const theirs = await at.register((await extension()).publicKey, human(MEMBER));
+    await at.read(human(MEMBER), "local_browsers.report", { local_browser_id: theirs, state: "ready" });
+    expect(await at.choose({ local_browser_id: theirs })).toEqual(refusal(409, "local_browser_not_registered"));
+    await deleteChrome(at);
+    expect(await at.choose()).toEqual(refusal(409, "local_browser_not_registered"));
+  });
+
+  it("本人以外には 404、委任には 403 を返し、何も選ばれない", async () => {
+    const at = await choosing();
+    expect(await at.choose({}, human(MEMBER))).toEqual(refusal(404, "not_found"));
+    expect(await at.choose({}, delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await at.chosen()).toBeNull();
+  });
+
+  it("つながったか終わった頼みは選べない", async () => {
+    const at = await choosing();
+    await at.open(at.connection_id);
+    expect(await at.choose()).toEqual(refusal(409, "browser_connection_closed"));
+    await at.close(at.connection_id);
+    expect(await at.choose()).toEqual(refusal(409, "browser_connection_closed"));
+  });
+
+  it("選び直すと前の Chrome には渡さず、60 秒たつと、選んだことは無くなる", async () => {
+    const at = await choosing();
+    const other = await at.register((await extension()).publicKey);
+    await at.report(other);
+    await at.choose();
+    await at.choose({ local_browser_id: other });
+    expect(await at.chosen()).toBeNull();
+    at.now.ms += 30_000;
+    expect(await at.chosen(other)).toMatchObject({ connection_id: at.connection_id });
+    at.now.ms += 30_000;
+    expect(await at.chromeRow(other)).toMatchObject({ presence: "ready", chosen_connection_id: null });
+    expect(await at.chosen(other)).toBeNull();
+  });
+});
+
 describe("つなぐ", () => {
   it("ミッションの証明でも、本人と同じに読み、つなぎ、延ばし、切れる。本人のサインアウトでは切れない", async () => {
     const at = await setup();
@@ -309,6 +393,7 @@ describe("フィーチャートグル local_browser が Off の間", () => {
       "browser_connections.list": TARGET,
       "browser_connections.get_session": TARGET,
       "browser_connections.open": { ...connection, local_browser_id: at.local_browser_id, challenge: "a".repeat(43), signature: "a".repeat(86) },
+      "browser_connections.choose": { ...connection, local_browser_id: at.local_browser_id },
       "browser_connections.extend": connection,
       "browser_connections.close": { ...connection, reason: "page" },
     };
