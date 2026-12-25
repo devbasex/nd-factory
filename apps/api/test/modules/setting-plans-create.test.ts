@@ -453,14 +453,14 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
     expect(logs.join("\n")).toContain("team_create");
     expect(JSON.stringify([logs, refused, e.table.rows("local"), e.table.rows("audit")])).not.toContain(SECRET);
     for (const path of ["/v1/machine/setting_plans/apply", "/v1/machine/setting_plans/revert", "/v1/setting_plans/apply", "/v1/machine/github_requests/answer", "/v1/machine/projects/create", "/v1/machine/session_containers/create", "/v1/machine/github_installations/start", "/v1/machine/github_installations/verify", "/v1/machine/github_installations/link"]) expect((await post(path, body({ kind: "team_create", name: "x" }))).statusCode, path).toBe(404);
-    // プロジェクトのチームへの割り当て（P2）・席・招待・削除・PC の登録の解除・シークレットの値と、PC から転送の案
+    // 席・招待の取り消し・PC の登録・シークレットの値と、PC から転送の案。形の違う移しも断る
     const kinds = [
       { kind: "project_transfer", project_id: PRJ, team_id: TEAM },
       { kind: "project_rename", project_id: PRJ, team_id: TEAM, name: "x" },
       { kind: "seat_update", team_id: TEAM, role: "owner" },
-      { kind: "invitation", team_id: TEAM, email: "ops@example.com" },
-      { kind: "team_delete", team_id: TEAM },
-      { kind: "machine_delete", machine_id: MCH },
+      { kind: "invitation_delete", team_id: TEAM },
+      { kind: "machine_create", name: "x" },
+      { kind: "approval_answer", answer: "approved" },
       { kind: "secret", name: "ACME_API_TOKEN", value: "example-secret-value" },
       { kind: "secret_transfer", machine_id: MCH, scan_id: `scn_${uuid(1)}`, entries: [{ candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "作業に使う" }] },
     ];

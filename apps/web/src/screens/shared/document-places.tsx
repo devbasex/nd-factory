@@ -2,10 +2,9 @@ import { useEffect, useMemo } from "react";
 import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { reasonKey } from "../../i18n/translate.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { projectSettingsPath } from "../../routes/route-table.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./read.ts";
-import type { SettingsAction } from "./settings-action.ts";
 
 // 見えるプロジェクトの共有文書の置き場。プロジェクトのリポジトリを選ぶ欄（作成とサブの追加）が、選べない理由と、断られた理由を出すために使う
 
@@ -19,10 +18,10 @@ export type DocumentPlaces = {
   refused: boolean;
 };
 
-export const isPlaceRefusal = ({ note }: SettingsAction): boolean => note?.key === reasonKey("repository_is_document_place");
+export const isPlaceRefusal = (reason: MessageKey | null | undefined): boolean => reason === reasonKey("repository_is_document_place");
 
-// 読めなければ、置き場が無いものとして出す。登録できるかはサーバーが決める
-export function useDocumentPlaces<R extends "R27" | "R28">(client: RouteClient<R>, io: ScreenIo, returnTo: string, action: SettingsAction): DocumentPlaces {
+// refused は、置き場だからと断られたか（isPlaceRefusal）。読めなければ、置き場が無いものとして出す。登録できるかはサーバーが決める
+export function useDocumentPlaces<R extends "R27" | "R28">(client: RouteClient<R>, io: ScreenIo, returnTo: string, refused: boolean): DocumentPlaces {
   const spec = useMemo(
     (): ReadSpec<R, Project[]> => ({
       // どちらのルートもこの操作を持つが、型の引数のままでは絞れない
@@ -35,7 +34,6 @@ export function useDocumentPlaces<R extends "R27" | "R28">(client: RouteClient<R
   );
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
-  const refused = isPlaceRefusal(action);
   // ページを開いた後に置き場になったので、どのプロジェクトのものかを読み直す
   useEffect(() => {
     if (refused) reload();

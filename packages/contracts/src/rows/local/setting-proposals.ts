@@ -4,11 +4,12 @@ import { rowCodec } from "../../row-codec.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { digestHours } from "../notices.ts";
+import { invitedEmail, seatRole } from "../teams.ts";
 import { firstMessage } from "./conversation-ids.ts";
 import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.ts";
 import { ndfWrittenSetting } from "./ndf-setting-changes.ts";
 import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry, secretTransferRequestTarget } from "./secret-transfers.ts";
-import { branchName, sessionName } from "./session-containers.ts";
+import { branchName, sessionName, unsavedWork } from "./session-containers.ts";
 
 // 設定の案の行。ファイルの名前に plan を使わない（理由は operations/setting-proposals.ts の先頭と同じ）
 
@@ -47,8 +48,30 @@ const account = z.strictObject({
   color_theme: colorTheme.optional(),
 });
 
+// 割り当てと見られる範囲を変える種類（docs/nd-factory/mission-freedom.md の K6。残りの 1 つは project_create）。AI は案まで作り、本人が確定する
+const ACCESS_CHANGES = [
+  z.strictObject({ kind: z.literal("project_transfer"), project_id: idOf("prj"), to_team_id: idOf("team") }),
+  z.strictObject({ kind: z.literal("project_transfer_accept"), transfer_id: idOf("trf"), team_id: idOf("team") }),
+  z.strictObject({ kind: z.literal("project_archive"), project_id: idOf("prj") }),
+  z.strictObject({ kind: z.literal("invitation_create"), team_id: idOf("team"), email: invitedEmail, role: seatRole }),
+  // null は、置き場を外す
+  z.strictObject({ kind: z.literal("shared_document_place"), project_id: idOf("prj"), github_repo: githubRepo.nullable() }),
+  z.strictObject({ kind: z.literal("work_repository_create"), team_id: idOf("team"), github_repo: githubRepo }),
+  // 今のリポジトリは、案を受けるときにサーバーが読んで「変える前の値」に残す
+  z.strictObject({ kind: z.literal("work_repository_update"), project_id: idOf("prj"), github_repo: githubRepo }),
+  z.strictObject({ kind: z.literal("work_repository_delete"), project_id: idOf("prj") }),
+] as const;
+// 消すと戻せない種類（同じ文書の K7）
+const DELETE_CHANGES = [
+  z.strictObject({ kind: z.literal("account_delete") }),
+  z.strictObject({ kind: z.literal("team_delete"), team_id: idOf("team") }),
+  z.strictObject({ kind: z.literal("machine_delete"), machine_id: idOf("mch"), removal_kind: z.enum(["no_longer_used", "compromised"]) }),
+  // 失う未保存の変更は案に書かず、サーバーが数を読んで「変える前の値」に残し、本人が読んだ数だけを確かめたものとして渡す
+  z.strictObject({ kind: z.literal("session_delete"), machine_id: idOf("mch"), session_id: idOf("ses") }),
+] as const;
+
 // ミッションのセッションの AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
-// 移し・席・招待・削除・PC の登録と解除・シークレットの値の種類は無い（人に限ったままにするもの）
+// 承認への答え・席の変更・PC の登録・シークレットの値の種類は無い
 const SESSION_SETTING_CHANGES = [
   teamCreate,
   teamRename,
@@ -69,6 +92,8 @@ const SESSION_SETTING_CHANGES = [
     name: sessionName,
     first_message: firstMessage,
   }),
+  ...ACCESS_CHANGES,
+  ...DELETE_CHANGES,
 ] as const;
 export const sessionSettingChange = z.discriminatedUnion("kind", SESSION_SETTING_CHANGES);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
@@ -90,13 +115,14 @@ const IMPORT_ONLY_CHANGES = [
   z.strictObject({ kind: z.literal("notification_target"), destination_id: idOf("dst"), show_details: z.boolean(), digest: z.boolean(), digest_hours: digestHours }),
   // 1 人だけのチームの作成
   z.strictObject({ kind: z.literal("solo_team_create"), name: settingName }),
-  // 今あるプロジェクトに足すサブのリポジトリと、共有文書の置き場
+  // 今あるプロジェクトに足すサブのリポジトリ
   z.strictObject({ kind: z.literal("repository_add"), project_id: idOf("prj"), github_repo: githubRepo }),
-  z.strictObject({ kind: z.literal("shared_document_place"), project_id: idOf("prj"), github_repo: githubRepo }),
 ] as const;
+// 今あるプロジェクトの共有文書の置き場。控えからは、決めるだけで外さない
+const importedDocumentPlace = z.strictObject({ kind: z.literal("shared_document_place"), project_id: idOf("prj"), github_repo: githubRepo });
 
 // 取り込みの案に書ける変更の種類。PC とセッションを指す種類と、控えに無い表示名は無い。作るプロジェクトのチームは案に書かず、本人が確定で選ぶ（P2）
-export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true, team_change: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES]);
+export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true, team_change: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES, importedDocumentPlace]);
 export type ImportSettingChange = z.infer<typeof importSettingChange>;
 
 // 案の行が持つ変更の種類の全部
@@ -127,13 +153,15 @@ const settingBefore = z.strictObject({
   show_details: z.boolean().optional(),
   digest: z.boolean().optional(),
   digest_hours: digestHours.optional(),
+  // 消すセッションの、サーバーが知っている未保存の変更
+  unsaved: unsavedWork.nullable().optional(),
 });
 
 // 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）
 export const settingPlanChange = z.strictObject({
   change: settingChange,
   before: settingBefore,
-  names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable() }),
+  names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable(), session: z.string().nullable().optional() }),
   // open は確定を待つ、applied は変えた、reverted は「元に戻す」で戻した
   state: z.enum(["open", "applied", "reverted"]),
 });

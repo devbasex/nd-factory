@@ -22,6 +22,7 @@ const KEPT = [
   "screens/me.tsx screens.me.link.title",
   "screens/me.tsx settings.me.deleteTitle",
   "screens/me.tsx settings.me.leaveTitle",
+  "screens/project-repositories.tsx screens.projectSettings.remove.title",
   "screens/project-settings.tsx screens.projectSettings.archive.title",
   "screens/project-settings.tsx screens.projectSettings.transfer.title",
   "screens/secrets.tsx screens.secrets.deleteTitle",
@@ -111,6 +112,10 @@ describe("確認の部品を使う所", () => {
     };
     const found = Object.fromEntries(uses.filter((use) => use.tag === "ConfirmDialog" && use.place in kept).map((use) => [use.place, use.reason]));
     expect(found).toEqual(kept);
+  });
+
+  it("リポジトリの削除の確認は 1 か所だけで、ほかのオーナーの操作が要るという理由を持つ（#2318）", () => {
+    expect(uses.filter((use) => use.tag === "ConfirmDialog" && use.place.startsWith("screens/project-repositories.tsx ")).map((use) => [use.place.split(" ")[1], use.reason])).toEqual([["screens.projectSettings.remove.title", "needs_others"]]);
   });
 
   it("通知・サインイン方法・利用量の、やめた確認は確認の部品を使う所に残っていない（#1546）", () => {

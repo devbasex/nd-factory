@@ -9,7 +9,7 @@
   "connected": { "message": "The AI can operate this Chrome." },
   "disconnect": { "message": "Disconnect" },
   "scopeTitle": { "message": "What the AI can operate" },
-  "scopeWarning": { "message": "The AI can do anything you can do, signed in as you. It can also read cookies." },
+  "scopeWarning": { "message": "The AI can do anything you can do, signed in as you. It can also read cookies and give files on this PC to sites." },
   "scopePage": { "message": "Requested by this nd-factory" },
   "scopeSites": { "message": "Sites to operate" },
   "scopeAll": { "message": "All sites and all open tabs. Once you allow this, you will not be asked again." },
