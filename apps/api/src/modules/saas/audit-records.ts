@@ -3,7 +3,7 @@ import { utcDateTime } from "@nd-factory/contracts/values";
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
-import { parsed, userOf } from "../audit/rows.ts";
+import { missionNumbersOf, parsed, userOf } from "../audit/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 
@@ -21,9 +21,13 @@ function isCursor(value: string): boolean {
 const sortKeyOf = (row: AuditRow): string => (row.item_index === undefined ? `${row.at}#${row.audit_id}` : `${row.at}#${row.audit_id}#${String(row.item_index).padStart(3, "0")}`);
 
 // 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
-function actorOf(row: AuditRow, names: ReadonlyMap<string, string>) {
+function actorOf(row: AuditRow, names: ReadonlyMap<string, string>, numbers: ReadonlyMap<string, number>) {
   const userId = userOf(row);
-  if (userId !== null) return { kind: row.actor.kind as "human" | "delegation", user_id: userId, display_name: names.get(userId) ?? "" };
+  if (userId !== null) {
+    const person = { user_id: userId, display_name: names.get(userId) ?? "" };
+    if (row.actor.kind === "mission") return { kind: "mission" as const, ...person, session_short_id: numbers.get(row.actor.session_id ?? "") ?? null };
+    return { kind: row.actor.kind as "human" | "delegation", ...person };
+  }
   return { kind: row.actor.kind === "migration" ? ("migration" as const) : ("system" as const) };
 }
 
@@ -38,10 +42,11 @@ export async function listSaasAuditRecords(db: Db, item: ListItem): Promise<Hand
   const more = rows.length > limit;
   const targets = shown.flatMap((row) => [userOf(row), ...(row.saas ?? []).map((c) => (c.user_id ?? null) as Id<"usr"> | null)]).filter((id): id is Id<"usr"> => id !== null);
   const names = new Map(await Promise.all([...new Set(targets)].map(async (id) => [id, await displayNameOf(db, id)] as const)));
+  const numbers = await missionNumbersOf(db, shown);
   const items = shown.map((row) => ({
     record_id: row.audit_id,
     occurred_at: row.at,
-    actor: actorOf(row, names),
+    actor: actorOf(row, names, numbers),
     operation: row.operation,
     changes: (row.saas ?? []).map((c) => (c.user_id === undefined ? c : { ...c, display_name: names.get(c.user_id as Id<"usr">) ?? "" })),
   }));

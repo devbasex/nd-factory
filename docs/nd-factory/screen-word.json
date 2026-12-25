@@ -136,7 +136,7 @@
       ]
     },
     "apps/nd-runtime/src/run/notices.ts": {
-      "lines": 5,
+      "lines": 7,
       "reasons": [
         "physical",
         "other_product"
@@ -155,7 +155,7 @@
       ]
     },
     "apps/nd-runtime/src/terminal.ts": {
-      "lines": 8,
+      "lines": 13,
       "reasons": [
         "physical",
         "other_product"
@@ -192,7 +192,7 @@
       ]
     },
     "apps/nd-runtime/test/run.test.ts": {
-      "lines": 12,
+      "lines": 13,
       "reasons": [
         "old_mark",
         "physical",
@@ -214,7 +214,7 @@
       ]
     },
     "apps/nd-runtime/test/terminal.test.ts": {
-      "lines": 5,
+      "lines": 6,
       "reasons": [
         "physical",
         "other_product"
@@ -439,6 +439,12 @@
         "physical"
       ]
     },
+    "apps/web/src/screens/frame/bell-items.ts": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "apps/web/src/screens/local/image-view.tsx": {
       "lines": 1,
       "reasons": [
@@ -481,6 +487,12 @@
         "other_product"
       ]
     },
+    "apps/web/src/screens/waiting-detail.tsx": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "apps/web/src/transcript/shown.ts": {
       "lines": 1,
       "reasons": [
@@ -497,6 +509,12 @@
       "lines": 16,
       "reasons": [
         "physical"
+      ]
+    },
+    "apps/web/test/bell.test.tsx": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
       ]
     },
     "apps/web/test/decision-outline.test.ts": {
@@ -544,6 +562,12 @@
     },
     "apps/web/test/queue-panel.test.tsx": {
       "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/web/test/screens.test.tsx": {
+      "lines": 2,
       "reasons": [
         "other_product"
       ]
@@ -614,7 +638,7 @@
       ]
     },
     "docs/nd-factory/detail/machine-conversations.md": {
-      "lines": 7,
+      "lines": 9,
       "reasons": [
         "other_product",
         "physical"
@@ -822,6 +846,12 @@
       "lines": 9,
       "reasons": [
         "generated"
+      ]
+    },
+    "docs/nd-factory/glossary/terms/ターミナルでの選択.json": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
       ]
     },
     "docs/nd-factory/mission-mode.md": {
@@ -1175,7 +1205,7 @@
       ]
     },
     "packages/contracts/src/rows/local/conversations.ts": {
-      "lines": 2,
+      "lines": 5,
       "reasons": [
         "other_product"
       ]

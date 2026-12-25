@@ -51,7 +51,7 @@ export type ScopeReader = {
   // 要素だけ人だけか（レッドラインに当たる問いなど）
   isHumanOnlyItem(op: OperationDef, item: unknown): Promise<boolean>;
   // 要素ごとに決める操作（missionClosed の when が per_item）の要素を、ミッションの証明に閉じるか
-  isMissionClosedItem(op: OperationDef, item: unknown): Promise<boolean>;
+  isMissionClosedItem(op: OperationDef, item: unknown, userId: Id<"usr">): Promise<boolean>;
 };
 
 export type ItemDenyReason = "not_found" | "role_insufficient" | "human_only";
@@ -215,7 +215,7 @@ async function itemAuthz(principal: Principal, view: View, op: OperationDef, ite
   const seen = await visibility(view, op, item, target, scope);
   if (seen === null) return NOT_FOUND;
   if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
-  if (op.missionClosed?.when === "per_item" && principal.kind === "mission" && (await scope.isMissionClosedItem(op, item))) return HUMAN_ONLY;
+  if (op.missionClosed?.when === "per_item" && principal.kind === "mission" && (await scope.isMissionClosedItem(op, item, principal.userId))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;
   return { decision: "allow", projectId: seen.projectId, role: seen.role };
 }

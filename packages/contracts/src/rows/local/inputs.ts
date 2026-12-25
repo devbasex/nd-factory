@@ -50,7 +50,7 @@ export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 
 // 別のセッションから届いた文の送り元。request_id は送る依頼の ID で、送り直した依頼を二重に残さないために持つ
-const inputFromSession = z.strictObject({ session_id: idOf("ses"), short_id: sessionNumber, request_id: uuid });
+export const inputFromSession = z.strictObject({ session_id: idOf("ses"), short_id: sessionNumber, request_id: uuid });
 
 const localInputColumns = {
   machine_id: idOf("mch"),

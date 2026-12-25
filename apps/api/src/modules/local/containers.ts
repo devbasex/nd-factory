@@ -33,6 +33,7 @@ import {
 } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
+import { isSelf } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -64,6 +65,7 @@ import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
+import { missionSender } from "./missions.ts";
 import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
@@ -88,7 +90,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
@@ -194,18 +196,18 @@ function listHandler(deps: LocalDeps): Handler {
     const [read, hidden, marks] = await Promise.all([
       Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))),
       hiddenContainers(ctx),
-      principal.kind === "human" ? readApprovalMarks(deps, ctx, machines) : new Map<string, never>(),
+      isSelf(principal) ? readApprovalMarks(deps, ctx, machines) : new Map<string, never>(),
     ]);
     const rows = read.map((of) => of.filter((row) => !hidden.has(row.session_id)));
     for (const [index, machine] of machines.entries()) {
       const fresh = rows[index]?.some((row) => row.instruction !== null && ctx.clock.epochMs() - Date.parse(row.updated_at) < WAKE_WINDOW_MS) === true;
-      if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
+      if (isSelf(principal) && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
     }
     const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
     const carried = await Promise.all(machines.map((machine, index) => carriedCopies(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
     const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
-    const isExtendable = principal.kind === "human" && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
+    const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
     const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
       machine_id,
       session_id,
@@ -263,7 +265,7 @@ const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (own === null) return EMPTY_LIST;
   const { machine, sessionId } = own;
   const nowMs = ctx.clock.epochMs();
-  if (ctx.principal.kind === "human" && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
+  if (isSelf(ctx.principal) && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
   const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
   if (row === null) return EMPTY_LIST;
   const triage = await failureTriageOf(ctx.db, machine.machine_id as Id<"mch">, row, nowMs);
@@ -319,7 +321,9 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (!clouds.ok) return refuse(409, clouds.reason);
   const continued = item.continue_from === undefined ? null : await continueWrites(ctx, machine, can, item.project_id, item.continue_from);
   if (continued !== null && "result" in continued) return continued;
-  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message }) });
+  const sender = await missionSender(ctx);
+  if (sender === null) return NOT_FOUND;
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
   return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
 };
 
@@ -334,7 +338,7 @@ async function continueWrites(ctx: HandlerContext, machine: MachineRow, can: Sta
 
 // 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
 // 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
-async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "clouds" | "continue_from" | "first_message">): Promise<HandlerOutput> {
+async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "clouds" | "continue_from" | "first_message" | "first_message_from">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
@@ -1033,7 +1037,7 @@ function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQu
 /**
  * セッションを始めるときに添えた最初の文を、始めた会話へ送る（api.md の「最初の文」）。会話の行を書いた後に、ハートビートのたびに呼ぶ。
  * 入力の行を作る書き込みと、文を行から消す書き込みを 1 つのトランザクションにし、読んだ版を条件にするので、2 回は送らない。
- * 会話がまだ無いか終わっていれば、文を残して次の回に見る。文は本人が確定したものなので、出所の印を付けない。命令の印は付けず、/ で始まる文もふつうの文として送る
+ * 会話がまだ無いか終わっていれば、文を残して次の回に見る。本人が確定した文には出所の印を付けず、ミッションの証明で始めたセッションの文には送り元のセッションの印を付ける。命令の印は付けず、/ で始まる文もふつうの文として送る
  */
 export async function firstMessagesHeartbeat(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, { clock, audit }: { readonly clock: Clock; readonly audit: AskAudit }): Promise<void> {
   const waiting = (await readContainers(db, machineId)).filter((row) => row.state === "running" && row.first_message !== undefined);
@@ -1042,9 +1046,9 @@ export async function firstMessagesHeartbeat(db: Db, { machineId, userId }: { re
   for (const row of waiting) {
     const conversation = conversationOf(row, sessions, clock.epochMs());
     if (conversation === null || conversation.state?.kind === "ended" || row.first_message === undefined) continue;
-    const sent = messageWrites({ machineId, conversation, text: row.first_message, columns: owner, clock, audit });
+    const sent = messageWrites({ machineId, conversation, text: row.first_message, columns: row.first_message_from === undefined ? owner : { origin: "session_message", from_session: row.first_message_from }, clock, audit });
     // 書けなければ、次のハートビートで送る
-    await writeAtomically(db, [...sent, patched(row, {}, clock.iso(), ["first_message"])]);
+    await writeAtomically(db, [...sent, patched(row, {}, clock.iso(), ["first_message", "first_message_from"])]);
   }
 }
 

@@ -5,7 +5,7 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
-import { EMPTY_LIST, readsOwnMachines } from "../local/visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "../local/visibility.ts";
 import { isPlanning } from "../operate.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
@@ -76,7 +76,7 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
 export function machinesListHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const { principal } = ctx;
-    if (!readsOwnMachines(principal)) return EMPTY_LIST;
+    if (!readsOwnLocal(principal)) return EMPTY_LIST;
     const owner = principal.userId;
     const body = record(item);
     const limit = typeof body["limit"] === "number" ? body["limit"] : LIST_LIMIT_DEFAULT;

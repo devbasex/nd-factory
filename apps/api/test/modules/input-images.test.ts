@@ -1,7 +1,7 @@
 import { S3Client } from "@aws-sdk/client-s3";
-import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { type OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type InputImage, localInputWithImagesCodec, localSessionCodec, machineCodec, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { type InputImage, localInputWithImagesCodec, localSessionCodec, machineCodec, type LocalSessionRow, type MachineRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
@@ -9,6 +9,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { createImageStore, type ImageStore } from "../../src/modules/local/input-images.ts";
 import { createLocalHandlers, localTargetOf } from "../../src/modules/local/index.ts";
+import { isMissionClosedItem } from "../../src/modules/local/missions.ts";
 import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import * as mh from "./machine-harness.ts";
 
@@ -57,7 +58,7 @@ function world(machine: Partial<MachineRow> = {}, session: Partial<LocalSessionR
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers: createLocalHandlers({ images: images.store }),
-    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
+    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: (op, item, userId) => isMissionClosedItem(table.db, op.name as OperationName, item, userId) },
     auth: { cognito: null, webhookSecret: null, clock, readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null } },
     db: table.db,
     clock,
@@ -83,6 +84,18 @@ function world(machine: Partial<MachineRow> = {}, session: Partial<LocalSessionR
 }
 
 describe("local_input_images.create", () => {
+  it("ミッションの証明でも送り先を求められ、画像を添えた文に送り元のセッションの印が付く", async () => {
+    const w = world();
+    const sessionId = id("ses", 7);
+    const ai: Principal = { kind: "mission", userId: OWNER, sessionId };
+    w.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: mh.INCARNATION, machine_id: MCH, session_id: sessionId, short_id: 7, project_id: id("prj", 5), team_id: id("team", 6), repository: "acme/ndf-home", branch: null, consultation: { theme_id: id("thm", 8), web: true, mission: true }, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: BOUND_AT, updated_at: BOUND_AT }));
+    const { item } = (await w.askUpload([PNG], ai)) as { item: { images: { image_id: string }[] } };
+    const image = item.images[0]!.image_id;
+    w.images.objects.set(`${MCH}/${image}`, PNG);
+    expect(await w.create({ images: [image] }, ai)).toMatchObject({ ok: true });
+    expect(w.inputRows()).toMatchObject([{ images: [{ image_id: image }], origin: "session_message", from_session: { session_id: sessionId, short_id: 7 } }]);
+  });
+
   it("画像ごとに、マシンの下のキーで 5 分の送り先を返す。操作の記録に送り先を残さない", async () => {
     const w = world();
     const made = (await w.askUpload([PNG, { ...PNG, type: "image/webp" }])) as { item: { images: { image_id: string; url: string; fields: unknown; expires_at: string }[] } };

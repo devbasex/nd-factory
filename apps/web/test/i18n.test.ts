@@ -67,7 +67,7 @@ describe("ja の文言の言葉（#690）", () => {
     const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
     expect(texts(ja).filter((text) => text.includes("ndfコンテナ") && text.includes("表示のみ"))).toEqual([]);
     expect(texts(en).filter((text) => /ndf container/i.test(text) && /view only/i.test(text))).toEqual([]);
-    expect(t("local.session.devContainerReadOnly", { machine: "acme-pc" })).toMatch(/^このコンテナの会話は表示のみです/);
+    expect(t("local.session.devContainerReadOnly")).toMatch(/^このコンテナの会話は表示のみです/);
     expect(t("errors.reason.local_machine_read_only")).toMatch(/^このコンテナの会話は表示のみです/);
     expect(t("settings.machines.devContainers.steps.read")).not.toContain("ndfコンテナ");
   });

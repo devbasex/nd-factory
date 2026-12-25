@@ -81,7 +81,7 @@
         "conversation": "Open the conversation",
         "questionLoading": "Loading the question. If it does not appear, open the conversation to answer it",
         "askPreparing": "Receiving the question from your machine. If it does not appear, check the conversation",
-        "permission": "A choice such as a tool permission is shown in the terminal on your machine. It cannot be answered here. Open the terminal with this command and choose",
+        "permission": "It cannot be answered here. Run this command in a terminal on the machine above, then choose",
         "browser": "\"{{command}}\" is waiting for approval in a browser. Open the URL, enter the code and approve",
         "url": "URL",
         "code": "Code",
@@ -123,6 +123,15 @@
           "why": "This session has no conversation that can handle failures",
           "todo": "Resume the session, and the butler or organizer will handle the failures",
           "count": "Unhandled failures: {{count}}"
+        },
+        "session": "Session",
+        "project": "Project",
+        "choice": "What it asks",
+        "choices": {
+          "account": "Account check",
+          "trust": "Folder trust check",
+          "permission": "Tool permission",
+          "other": "A choice screen"
         }
       }
     }

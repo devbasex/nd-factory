@@ -1,6 +1,7 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { readRow, writeRow } from "@nd-factory/contracts/row-codec";
 import { auditCodec, SAAS_AUDIT_PK } from "@nd-factory/contracts/rows/audit";
+import { machineCodec, type MachineRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { OWNERS_PK, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { TABLES } from "@nd-factory/contracts/tables";
 import { cognitoSubjectCodec, loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
@@ -258,6 +259,21 @@ describe("SaaS オーナーを足す・外す", () => {
       ["saas_owners.remove", [{ kind: "owner", user_id: A, display_name: "name-1", action: "remove" }]],
       ["saas_owners.add", [{ kind: "owner", user_id: B, display_name: "name-2", action: "add" }]],
     ]);
+  });
+
+  it("ミッションのセッションの AI の記録は、利用者とセッションの番号を返し、番号を引けない行も返す", async () => {
+    const w = world();
+    w.user(A);
+    w.owners(A);
+    const id = (kind: string, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}`;
+    const base = { schema_version: 1, version: 1, incarnation: INC } as const;
+    w.table.seed("local", writeRow(machineCodec, { ...base, user_id: A, machine_id: id("mch", 1), name: "acme-pc", fingerprint: "fp", token_sha256: { current: "a".repeat(64), retired: [] }, recent_jtis: [], state: "online", created_at: AT, last_heartbeat_at: AT } as MachineRow));
+    w.table.seed("local", writeRow(sessionContainerCodec, { ...base, machine_id: id("mch", 1), session_id: id("ses", 1), project_id: id("prj", 1), team_id: id("team", 1), repository: "acme/web", branch: null, short_id: 12, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT }));
+    for (const n of [1, 2])
+      w.table.seed("audit", writeRow(auditCodec, { schema_version: 1, audit_id: id("aud", n), request_id: "req-0", at: AT, actor: { kind: "mission", user_id: A, session_id: id("ses", n) }, channel: "mcp", operation: "saas_owners.add", target_ids: [], item_index: 0, saas: [{ kind: "owner", user_id: B, action: "add" }], result: { outcome: "ok", status: 200, reasons: [] }, expire_at: 1_900_000_000 }));
+    const { items } = await w.call(human(A), "saas_audit_records.list");
+    const actor = { kind: "mission", user_id: A, display_name: "name-1" };
+    expect(items?.map((r) => r["actor"])).toEqual([{ ...actor, session_short_id: null }, { ...actor, session_short_id: 12 }]);
   });
 
   it("居ない利用者は足せない（404）", async () => {

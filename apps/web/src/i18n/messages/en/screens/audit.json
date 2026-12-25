@@ -32,7 +32,9 @@
       "items": {
         "system": "Service",
         "noName": "No display name",
-        "delegation": "{{name}}'s personal access token ({{client}})"
+        "delegation": "{{name}}'s personal access token ({{client}})",
+        "mission": "AI in {{name}}'s mission session {{session}}",
+        "missionUnnumbered": "AI in a mission session of {{name}}"
       },
       "actions": {
         "older": "Read older records"

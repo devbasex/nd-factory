@@ -4,12 +4,11 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
-import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { machineWrite } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { countActiveContainers } from "./containers.ts";
-import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
+import { ownerMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY, isExpired } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -47,11 +46,6 @@ const patched = (row: AuthLoginRow, patch: Patch, now: string, onConflict: Trans
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict,
 });
-
-// 持ち主本人のログインのマシン。委任（AI の道具）からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
-async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
-  return ctx.principal.kind === "human" ? await ownMachine(ctx, value) : null;
-}
 
 // フロントに出すログイン。暗号文は返さない。期限を過ぎた閉じていないログインは、失敗（expired）として見せる
 function loginView(row: AuthLoginRow, nowMs: number) {

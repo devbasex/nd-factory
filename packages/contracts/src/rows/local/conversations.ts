@@ -41,6 +41,10 @@ function sessionSort(row: SessionPart): string {
 // at は、マシンがその状態だと最後に確かめた時刻（ended は、終わったと分かった時刻）
 export const localSessionStateKind = z.enum(["asking", "working", "waiting", "ended"]);
 export type LocalSessionStateKind = z.infer<typeof localSessionStateKind>;
+// 端末の選択画面の種類（nd ランタイムが決まった語で見分ける）。account はアカウントの確認、trust はフォルダーの信頼の確認、permission はツールの許可、
+// other は見分けられない選択画面。画面の文にはメールアドレスやコマンドが入りうるので送らず、この名前だけを送る
+export const terminalWaitingKind = z.enum(["account", "trust", "permission", "other"]);
+export type TerminalWaitingKind = z.infer<typeof terminalWaitingKind>;
 // terminal_waiting は、端末が選択画面（Claude Code のお知らせ・許可の確認など）の答えを待っている印。フロントからは答えられない
 // browser_approval は、会話のコマンド（gh auth refresh など）が待っている、ブラウザーでの承認。承認されるか期限が切れると載らなくなる
 export const browserApproval = z.strictObject({
@@ -61,6 +65,8 @@ export const localSessionStateShape = {
   terminal_waiting: z.literal(true).optional(),
   // nd ランタイムが、選択画面を初めて見つけた時刻。送らない版の nd ランタイムの会話には無い
   terminal_waiting_since: utcDateTime.optional(),
+  // 選択画面の種類。送らない版の nd ランタイムの会話には無い
+  terminal_waiting_kind: terminalWaitingKind.optional(),
   browser_approval: browserApproval.optional(),
   since: utcDateTime.optional(),
   background: z.strictObject({ count: z.int().min(1), since: utcDateTime }).optional(),

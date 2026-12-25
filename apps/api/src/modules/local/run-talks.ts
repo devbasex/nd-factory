@@ -2,6 +2,7 @@ import { CHUNK_LIMIT, runTalkChunkRequest, type RunTalkChunkResponse } from "@nd
 import { RUN_TALK_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, talkChunkCodec, talkChunkKey, talkChunkPrefix, type TalkChunkRow, talkViewCodec, talkViewKey, type TalkViewRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -116,7 +117,7 @@ export const runTalkMessagesListHandler =
     if (own === null) return EMPTY_LIST;
     const machineId = own.machine.machine_id;
     const nowMs = ctx.clock.epochMs();
-    if (ctx.principal.kind === "human") await markTalkViewed(ctx.db, machineId, own.sessionId, item.talk, nowMs, log);
+    if (isSelf(ctx.principal)) await markTalkViewed(ctx.db, machineId, own.sessionId, item.talk, nowMs, log);
     const limit = Math.min(item.limit ?? RUN_TALK_MESSAGES_PAGE_MAX, RUN_TALK_MESSAGES_PAGE_MAX);
     const page = await queryChunks(ctx.db, machineId, own.sessionId, item.talk, { from: item.cursor === undefined ? 0 : Number(item.cursor), limit, descending: false });
     const items: { offset: number; length: number; received_at: string; body: string }[] = [];

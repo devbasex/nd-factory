@@ -94,7 +94,7 @@ test("2 つのセッションの承認・質問・許可・失敗が、1 つの�
   await expect(row(page, "請求の API の本番へのマージ")).toContainText("マージされません");
   await expect(row(page, "有料の検証環境を足すか")).toContainText("会話は続けられます");
   await expect(row(page, "請求書の一覧の並び順は")).toContainText("会話が止まります");
-  await expect(row(page, "ツールの許可")).toContainText("会話が止まります");
+  await expect(row(page, "ターミナルでの選択")).toContainText("会話が止まります");
   await expect(row(page, "web#12")).toContainText("失敗");
   const since = await waitingRows(page).evaluateAll((all) => all.map((e) => Date.parse(e.querySelector("time")?.getAttribute("datetime") ?? "")));
   expect(since).toEqual([...since].sort((a, b) => a - b));
@@ -475,12 +475,48 @@ test("質問の待ち時間はハートビートが届いても質問が出た�
   await expect(question).toContainText("次のハートビート", { timeout: 15_000 });
   await expect(question).toContainText("待機 1 時間");
   await expect(question.locator("time")).toHaveAttribute("datetime", started!);
-  await expect(waitingRows(page).last()).toContainText("ツールの許可");
-  await expect(row(page, "ツールの許可").locator("time")).toHaveCount(0);
+  await expect(waitingRows(page).last()).toContainText("ターミナルでの選択");
+  await expect(row(page, "ターミナルでの選択").locator("time")).toHaveCount(0);
   await expect(waitingList(page)).not.toContainText("読めませんでした");
   await expect(waitingList(page)).not.toContainText("オーガナイザー");
   expect(called).toContain("/v1/approvals/list");
   expect(called.filter((path) => path.startsWith("/v1/organizers/"))).toEqual([]);
+});
+
+test("所有PC が 2 台あるとき、端末での選択の行と詳細に、そのセッションの PC の名前が切れずに出て、コマンドも最後まで見える（#2504）", async ({ page }) => {
+  const [HOME, OFFICE] = ["mch_01935b4e-7c2a-7d10-8f3e-00000000e2f1", "会社の MacBook Pro 16 インチ"];
+  const at = new Date().toISOString();
+  const world = worldOf([], { first: first({ state: { kind: "waiting", at } }), second: second({ container_id: STARTED, name: "請求書の一覧の並び順を直す長い名前のセッション", state: { kind: "waiting", at, terminal_waiting: true, terminal_waiting_since: at, terminal_waiting_kind: "account" } }) });
+  world.chunks = [];
+  world.replies["machines.list"] = listOf([
+    { ...world.machine, name: OFFICE },
+    { ...world.machine, machine_id: HOME, name: "家の Linux" },
+  ]);
+  await open(page, world, "/approvals");
+  const line = row(page, "ターミナルでの選択");
+  const name = line.locator('[data-part="machine"]');
+  await expect(name).toHaveText(OFFICE);
+  // 枠の外へはみ出さず、途中で折れもしない
+  const whole = (target: typeof name) =>
+    target.evaluate((element) => {
+      const [own, list] = [element.getBoundingClientRect(), element.closest("li, main")!.getBoundingClientRect()];
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return { inside: own.left >= list.left && own.right <= list.right, lines: range.getClientRects().length, clipped: element.scrollWidth > element.clientWidth && getComputedStyle(element).overflowX !== "visible" };
+    });
+  expect(await whole(name)).toEqual({ inside: true, lines: 1, clipped: false });
+  await fits(page);
+
+  await line.getByRole("link").click();
+  const run = detail(page).locator('[data-part="run-on-machine"]');
+  await expect(run).toContainText(`${OFFICE}（macOS）`);
+  await expect(run.locator("strong")).toBeInViewport({ ratio: 1 });
+  await expect(detail(page)).not.toContainText("家の Linux");
+  await expect(detail(page)).toContainText("アカウントの確認");
+  const command = detail(page).locator("pre");
+  await expect(command).toContainText("attach -t session");
+  expect(await command.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await fits(page);
 });
 
 test("裏のコマンドがブラウザーでの承認を待つ間、会話は要対応になり、一覧に URL・コード・期限が出る。承認されると消える", async ({ page }) => {

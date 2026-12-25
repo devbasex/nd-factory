@@ -66,6 +66,11 @@
       "noHeartbeat": "PC からの接続はまだありません",
       "containerNote": "コンテナの区別は表示のためのものです。このPCの会話を読めるのは、PC を登録した人だけです",
       "hiddenNote": "送らない設定（`ND_RUNTIME_NO_RELAY`）で起動した会話と、一時停止中に始まった会話はここに出ません"
+    },
+    "runOn": {
+      "label": "実行する PC:",
+      "withOs": "{{machine}}（{{os}}）",
+      "offline": "このPCは今オフラインです。PC の電源とネットワークを確認してから実行してください"
     }
   }
 }

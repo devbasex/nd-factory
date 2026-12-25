@@ -563,7 +563,7 @@ const HELD = WAITING.filter((row) => row["answerable"] === false);
 const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
+type R16Options = { fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; containers?: readonly unknown[]; projects?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: string };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -587,7 +587,7 @@ function approvalsScreen(options: R16Options = {}) {
       );
     },
   } as unknown as RouteClient<"R16">;
-  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, reload: vi.fn() };
+  const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, containers: (options.containers ?? []) as typeof NO_FEED.containers, projects: (options.projects ?? []) as typeof NO_FEED.projects, reload: vi.fn() };
   const view = render(
     <SessionFeedContext value={feed}>
       <ApprovalsScreen
@@ -773,7 +773,7 @@ describe("承認待ちの一覧（R16）", () => {
 
   const PLACE = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", container_id: "dev-0", session_id: "organizer-1" };
   const waitingItem = (over: Partial<BellItem> & Pick<BellItem, "kind" | "key" | "about">): BellItem => ({ title: null, session: "acme-organizer", machine: "acme-pc", since: "2026-01-01T00:00:00.000Z", to: "/to", sessionKey: "s", place: PLACE, ...over });
-  const permission = waitingItem({ kind: "permission", key: "permission:s", about: { type: "permission" } });
+  const permission = waitingItem({ kind: "permission", key: "permission:s", about: { type: "permission", choice: "other" } });
   const browser = waitingItem({
     kind: "browser",
     key: "browser:s/ABCD-1234",
@@ -797,6 +797,57 @@ describe("承認待ちの一覧（R16）", () => {
     expect(detail.querySelector('[data-part="code"]')?.textContent).toBe("ABCD-1234");
     expect(detail.querySelector("time")?.getAttribute("datetime")).toBe("2026-01-03T00:10:00.000Z");
     expect(detail.querySelector('[data-part="conversation"]')?.getAttribute("href")).toBe("/m/mch_01935b4e-7c2a-7d10-8f3e-00000000e201/c/dev-0/sessions/organizer-1");
+  });
+
+  // 端末での選択の詳細を開く。所有PC は 2 台で、会話は 1 台目にある
+  const openChoice = async (choice: "account" | "trust" | "permission" | "other", machine: object = {}) => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+    const item = { ...permission, place: { ...PLACE, container_id: SES }, about: { type: "permission" as const, choice } };
+    const { host } = approvalsScreen({
+      empty: ["approvals.list"],
+      bell: [item],
+      machines: [
+        { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e202", name: "家の Linux", state: "online", key_storage: "tpm", storage: null },
+        { machine_id: PLACE.machine_id, name: "MacBook", state: "online", key_storage: "secure_enclave", storage: null, ...machine },
+      ],
+      containers: [{ machine_id: PLACE.machine_id, session_id: SES, project_id: PROJECT_ROWS[0]!.project_id, short_id: 12 }],
+      projects: PROJECT_ROWS,
+      at: `/approvals?item=${encodeURIComponent(item.key)}`,
+    });
+    await until(() => expect(host.querySelector('[data-part="run-on-machine"]')).not.toBeNull());
+    return host.querySelector<HTMLElement>('[data-part="detail"]')!;
+  };
+
+  it("端末での選択の詳細は、PC の名前と OS・セッション・プロジェクト・聞かれていること・コマンドを、この順に出す（#2504）", async () => {
+    const text = (await openChoice("other")).textContent!;
+    const parts = ["MacBook（macOS）", "acme-organizer ・ S12", PROJECT_ROWS[0]!.name, "聞かれていること", "docker exec -it"];
+    const at = parts.map((part) => text.indexOf(part));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(text).not.toContain("家の Linux");
+    expect(text).not.toContain("オフライン");
+  });
+
+  it("PC がオフラインなら、端末での選択の詳細にそう出す（#2504）", async () => {
+    expect((await openChoice("other", { state: "offline" })).querySelector('[data-part="run-on-machine"]')?.textContent).toContain("オフライン");
+  });
+
+  it("OS は PC が知らせたストレージの種類から出し、分からなければ PC の名前だけを出す（#2504）", async () => {
+    const nameOf = async (machine: object) => (await openChoice("other", machine)).querySelector('[data-part="run-on-machine"] strong')?.textContent;
+    expect(await nameOf({ key_storage: "tpm", storage: { kind: "docker_engine_wsl" } })).toBe("MacBook（Windows（WSL2））");
+    unmountAll();
+    expect(await nameOf({ key_storage: "file", storage: undefined })).toBe("MacBook");
+  });
+
+  it.each([
+    ["account", "ターミナルでの選択", "アカウントの確認"],
+    ["trust", "ターミナルでの選択", "フォルダーの信頼の確認"],
+    ["permission", "ツールの許可", "ツールの許可"],
+    ["other", "ターミナルでの選択", "選択画面"],
+  ] as const)("画面の種類が %s なら、種類の名前を「%s」、聞かれていることを「%s」と出す（#2504）", async (choice, kind, asked) => {
+    const detail = await openChoice(choice);
+    expect(detail.querySelector('[data-part="detail-head"]')?.textContent).toContain(kind);
+    expect([...detail.querySelectorAll("dd")].at(-1)?.textContent).toBe(asked);
   });
 
   it("会話に結び付かない止まった項目は、行に PC の名前だけを出し、開くと題と止まることを出す。対処済みにすると一覧から外して知らせを出す（現状固定。#1101）", async () => {

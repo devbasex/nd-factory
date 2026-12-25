@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { sessionNumber } from "../rows/local.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -108,7 +109,7 @@ export const DELEGATION_OPERATIONS = [
 // 操作の記録の入口（R13 のページの入口の値）。runner は廃した受け口（#1204）で、その前の記録を読むために残す
 const entry = z.enum(["screen", "api", "mcp", "runner", "machine", "github", "scheduled", "db_setup"]);
 
-// 操作の記録の 1 行（R13 のページの項目と rows/audit.ts の操作の記録の列）。主体は人か、だれの委任のどのクライアントか。
+// 操作の記録の 1 行（R13 のページの項目と rows/audit.ts の操作の記録の列）。主体は人か、だれの委任のどのクライアントか、だれのどのミッションのセッションの AI か。
 // 秘密と個人情報の値は記録に無いので、行の形にも持たない（I9）。対象は操作の対象の ID
 const actor = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("human"), user_id: idOf("usr"), display_name: z.string().max(32) }),
@@ -119,6 +120,8 @@ const actor = z.discriminatedUnion("kind", [
     delegation_id: idOf("dlg"),
     client_name: z.string().min(1).max(64),
   }),
+  // ミッションのセッションの AI。session_short_id は短いセッション ID の番号で、セッションを削除したなどで引けなければ null
+  z.strictObject({ kind: z.literal("mission"), user_id: idOf("usr"), display_name: z.string().max(32), session_short_id: sessionNumber.nullable() }),
   // 主体の決まらない要求（定期ジョブ・GitHub・ランナーなど）
   z.strictObject({ kind: z.literal("system") }),
 ]);
@@ -159,8 +162,9 @@ const audit = (n: number, over: Partial<AuditRow>): AuditRow => ({
   ...over,
 });
 
-// 自分と自分の委任の記録
+// 自分と、自分の委任と、自分のミッションのセッションの AI の記録
 const OWN_RECORDS: AuditRow[] = [
+  audit(5, { actor: { kind: "mission", user_id: SELF, display_name: "acme", session_short_id: 12 }, entry: "mcp" }),
   audit(4, {}),
   audit(3, {
     actor: { kind: "delegation", user_id: SELF, display_name: "acme", delegation_id: DELEGATIONS[0]!.delegation_id, client_name: "acme-ci" },
@@ -190,7 +194,12 @@ export const AUDIT_OPERATIONS = [
     rowId: "record_id",
     examples: {
       normal: [list(TEAM_RECORDS)],
-      edge: [list([audit(5, { operation: "organizers.create", target: "t".repeat(128) })])],
+      edge: [
+        list([
+          audit(7, { operation: "organizers.create", target: "t".repeat(128) }),
+          audit(6, { actor: { kind: "mission", user_id: SELF, display_name: "o".repeat(32), session_short_id: null } }),
+        ]),
+      ],
       byRole: { owner: [list(TEAM_RECORDS)], member: [list(OWN_RECORDS)] },
     },
   }),
