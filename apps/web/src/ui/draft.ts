@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 // タブを閉じるとブラウザーが放すので、残った印が切り替えを止め続けることは無い
 
 export const DRAFT_LOCK = "nd-draft";
+// 使っている途中のもの（読んでいる人・Chrome の操作）がある間の共有のロック。切り替えが待つのは上限まで
+export const READING_LOCK = "nd-reading";
 
 // このタブの書きかけの欄の数。フロントの中で場所を移す操作（設定のチームの切り替えなど）が、捨ててよいかを確かめるのに読む
 let draftsHere = 0;
@@ -12,13 +14,13 @@ let draftsHere = 0;
 /** このタブに書きかけの欄があるか */
 export const writingHere = (): boolean => draftsHere > 0;
 
-/** 新しい版への切り替えを止める。返す関数で放す */
-export function holdSwitch(): () => void {
+/** 新しい版への切り替えを止める。返す関数で放す。READING_LOCK を渡すと、自動の切り替えだけを上限まで待たせる */
+export function holdSwitch(lock: typeof DRAFT_LOCK | typeof READING_LOCK = DRAFT_LOCK): () => void {
   const locks = (navigator as Partial<Navigator>).locks;
   if (locks === undefined) return () => {};
   let release = () => {};
   const done = new Promise<void>((resolve) => (release = resolve));
-  locks.request(DRAFT_LOCK, { mode: "shared" }, () => done).catch(() => {});
+  locks.request(lock, { mode: "shared" }, () => done).catch(() => {});
   return release;
 }
 

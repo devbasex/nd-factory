@@ -8,7 +8,7 @@ import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
-export function createArea({ base: { deps, dir, io, log, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
+export function createArea({ base: { deps, dir, io, log, now, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
   /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
@@ -26,7 +26,7 @@ export function createArea({ base: { deps, dir, io, log, persist }, link: { exch
     log,
   };
   const editorLinks = createEditorLinks(linkDeps);
-  const browserLinks = createBrowserLinks(linkDeps);
+  const browserLinks = createBrowserLinks({ ...linkDeps, now });
 
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
@@ -63,6 +63,7 @@ export function createArea({ base: { deps, dir, io, log, persist }, link: { exch
     woken: (type) => {
       if (type === "session") sessionInstructionsDue = true;
     },
+    busy: () => browserLinks.busy(),
     close: () => {
       editorLinks.closeAll();
       browserLinks.closeAll();

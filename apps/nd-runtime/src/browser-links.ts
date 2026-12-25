@@ -1,7 +1,7 @@
 import { createInterface } from "node:readline";
 import { browserEvent, browserReply } from "@nd-factory/contracts/browser-extension";
 import type { BrowserConnectionInstruction } from "@nd-factory/contracts/machine-endpoint";
-import { BROWSER_EVENT_CHANNEL, browserBody, browserItem } from "@nd-factory/core/browser-relay";
+import { BROWSER_EVENT_CHANNEL, BROWSER_IN_USE_MS, browserBody, browserItem, isBrowserOperation } from "@nd-factory/core/browser-relay";
 import type { RelayItem } from "@nd-factory/core/editor-relay";
 import { lineOf, type PortInputLine, portRequestLine } from "./browser-port.ts";
 import type { EditorExec, EditorLinkDeps } from "./editor.ts";
@@ -19,18 +19,21 @@ export type BrowserLinks = {
   /** 指示で受けた接続へつなぐ。同じセッションの前の接続は切る（指示は、本人がつなぐたびに 1 回だけ届く） */
   accept(connections: readonly BrowserConnectionInstruction[]): void;
   size(): number;
+  /** 操作が続いている接続があるか。つないだまま使っていない接続は数えない */
+  busy(): boolean;
   closeAll(): void;
 };
 
-export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted">): BrowserLinks {
+export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted"> & { readonly now: () => number }): BrowserLinks {
   /** セッションごとに 1 つ */
-  const links = new Map<string, { close(): void }>();
+  const links = new Map<string, { close(): void; operatedAtMs: number | null }>();
 
   const start = async (connection: BrowserConnectionInstruction): Promise<void> => {
     let closed = false;
     let relay: RelayLink | null = null;
     let port: EditorExec | null = null;
     const link = {
+      operatedAtMs: null as number | null,
       close: (): void => {
         if (closed) return;
         closed = true;
@@ -66,7 +69,9 @@ export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted">): Brows
     const lines = createInterface({ input: stream, crlfDelay: Infinity });
     lines.on("line", (line) => {
       const value = lineOf(line, portRequestLine);
-      if (value !== null) relay.send(browserItem(value.id, value.request));
+      if (value === null) return;
+      if (isBrowserOperation(value.request)) link.operatedAtMs = deps.now();
+      relay.send(browserItem(value.id, value.request));
     });
     // readline は標準入出力の誤りを出し直す。受けないと nd ランタイムごと止まる
     lines.on("error", () => undefined);
@@ -79,6 +84,7 @@ export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted">): Brows
       for (const connection of connections) start(connection).catch(() => deps.log("browser_relay_error", { reason: "start" }));
     },
     size: () => links.size,
+    busy: () => [...links.values()].some(({ operatedAtMs }) => operatedAtMs !== null && deps.now() - operatedAtMs < BROWSER_IN_USE_MS),
     closeAll: () => {
       for (const link of [...links.values()]) link.close();
     },

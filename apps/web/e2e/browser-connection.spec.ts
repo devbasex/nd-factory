@@ -8,7 +8,8 @@ import { type BrowserRelay, type ContainerSide, serveBrowserRelay, TICKET } from
 import { downloadExtension, openDownloadedChrome, openExtensionChrome, pressScope } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
+import { CREATED_AT, signIn, signInSaved, stubNetwork } from "./support/network.ts";
+import { type Delivery, releases, serve } from "./support/releases.ts";
 
 // 会話のカードと帯から手元の Chrome へつなぎ、コンテナの中から操作して切るまで（#2265。docs/nd-factory/local-browser.md の「どのテストで確かめるか」）。
 // フロント・Worker・拡張機能・nd ランタイムのつなぎ・CDP の口は本物で、API と中継だけが偽物である
@@ -78,11 +79,13 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
 /** 届いた署名が、登録した公開鍵とこのフロントのオリジンに合ったか */
 let signatures: Promise<boolean>[] = [];
 
-/** 同じ Chromium のほかのページでサインインしてあれば、開くだけにする */
-async function openSession(page: Page, { world }: Api, signedIn = false): Promise<void> {
+const openSignedIn = (page: Page, path: string) => page.goto(path);
+
+/** 同じ Chromium のほかのページでサインインしてあれば、`enter` に `openSignedIn` を渡して開くだけにする */
+async function openSession(page: Page, { world }: Api, enter: (page: Page, path: string) => Promise<unknown> = signIn): Promise<void> {
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  await (signedIn ? page.goto(SESSION) : signIn(page, SESSION));
+  await enter(page, SESSION);
   // 拡張機能を束ねるテストが並ぶと、初めの読み込みに 5 秒より長く掛かることがある
   await expect(page.locator(".nd-composer")).toBeVisible({ timeout: 15_000 });
 }
@@ -113,6 +116,7 @@ test.describe("拡張機能を入れた Chromium", () => {
   let relay: BrowserRelay;
   let sites: Awaited<ReturnType<typeof serveSite>>[];
   let inContainer: Browser | null = null;
+  let delivery: Delivery | null = null;
 
   test.beforeEach(async ({ baseURL, viewport, locale }) => {
     signatures = [];
@@ -124,6 +128,8 @@ test.describe("拡張機能を入れた Chromium", () => {
     await inContainer?.close();
     inContainer = null;
     await context.close();
+    await delivery?.close();
+    delivery = null;
     relay.close();
     for (const { server } of sites) server.close().closeAllConnections();
   });
@@ -216,7 +222,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
     await openSession(page, api);
     const other = await context.newPage();
-    await openSession(other, api, true);
+    await openSession(other, api, openSignedIn);
     await expect(card(other)).toBeVisible();
     await page.bringToFront();
     await connect(page);
@@ -258,6 +264,47 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect(card(plain)).toContainText("Chrome との接続が切れました", { timeout: NEXT_READ });
     await expect(guide).toBeVisible();
     await expect(bar(plain)).toHaveCount(0);
+  });
+
+  test("操作が続いている間は、新しい版への切り替えで読み直さず、操作が止まると切り替わる", async ({ viewport, locale }) => {
+    test.skip(viewport?.width !== 1280, "幅で変わる振る舞いではない");
+    // 時計を送る回数が多く、拡張機能も束ね直すので、負荷のある機械では既定の 30 秒を超える
+    test.setTimeout(90_000);
+    const [first, next] = await releases(2);
+    delivery = await serve(first!, { loginReady: true });
+    await context.close();
+    context = await openExtensionChrome({ baseURL: delivery.url, viewport, locale, args: ["--ignore-certificate-errors"], serviceWorkers: "allow" });
+    await context.clock.install();
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [sites[0]!.origin], relay, delivery.url);
+    await openSession(page, api, signInSaved);
+    // Service Worker の受け持ちが決まるまで待つ
+    await page.reload();
+    await connect(page);
+    inContainer = await chromium.connectOverCDP(await api.container!.url);
+    const tab = await inContainer.contexts()[0]!.newPage();
+    await tab.goto(sites[0]!.origin);
+
+    await page.evaluate(() => void Object.assign(window, { ndMark: true }));
+    const marked = () => page.evaluate(() => "ndMark" in window);
+    delivery.deploy(next!);
+    await page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update()));
+    await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).waiting !== null)).toBe(true);
+    const pass30s = async () => {
+      await page.clock.fastForward(30_000);
+      await page.waitForTimeout(100);
+    };
+    for (let i = 0; i < 10; i += 1) {
+      await tab.getByRole("button").click();
+      await pass30s();
+    }
+    expect(await marked()).toBe(true);
+    await expect(bar(page)).toBeVisible();
+
+    for (let i = 0; i < 4; i += 1) await pass30s();
+    await expect.poll(() => marked().catch(() => true), { timeout: 20_000 }).toBe(false);
+    await api.container!.ended;
+    await expect(card(page).getByRole("button", { name: "再接続" })).toBeVisible({ timeout: 15_000 });
   });
 
   test("拡張機能の窓で断ると、つながらず、断ったことを API へ伝える", async ({ baseURL }) => {
