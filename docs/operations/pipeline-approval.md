@@ -557,7 +557,7 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
    }
    ```
 
-3. パイプラインのスタックを反映する。差分に、`SessionImage` の段・CPU ごとの CodeBuild の組み立ての 3 つ（`Build-arm64`・`Build-amd64`・`Publish`）・その役割（ECR Public の認証と、書いた置き場への push だけ）が出ることを読んでから反映する
+3. パイプラインのスタックを反映する。差分に、`SessionImage` の段・反映の後の `SessionImagePrune` の段・CodeBuild のプロジェクトの 4 つ（`Build-arm64`・`Build-amd64`・`Publish`・`Prune`）・その役割（ECR Public の認証と、書いた置き場 1 つへの、一覧の読み取りと push。`Prune` は push の代わりに削除）が出ることを読んでから反映する
 
    ```bash
    npm run nd-setup -- diff --profile <profile> --settings <設定のファイル> --out <合成の結果の置き場> --stack pipeline
@@ -565,6 +565,10 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
    ```
 
 4. 確かめる。起点のブランチへの次の push で動いたパイプラインの `SessionImage` の段が成功し（[置く前の検査](../nd-factory/detail/session-images.md#置く前の検査) を含む）、置き場にタグが置かれる（`aws ecr-public describe-images --repository-name <名前> --region us-east-1 --profile <profile>`）。その後に配られた nd ランタイム（`nd-runtime.mjs`）に、`public.ecr.aws/<登録の別名>/<名前>:<タグ>@sha256:` の名前が入っている（`grep -o 'public.ecr.aws/[^"]*@sha256:[0-9a-f]*' nd-runtime.mjs`）。イメージを持たない PC で最初のセッションを始めると、組み立てずに取る
+
+5. 組み立てが省かれることを確かめる。4 から 1 日以内の次の push では、`Build-arm64` と `Build-amd64` が組み立てずに終わり、`Publish` が前と同じダイジェストの名前を出す。`SessionImagePrune` の段の記録に、消した古いイメージの件数が出る（初めのうちは 0 件）
+
+**組み立てと片付けの間隔**。パイプラインは、イメージの元のファイルが変わったときと、置いてから 1 日を過ぎたときだけ組み立て直す。置き場の古いイメージは、次のイメージに替わってから 14 日を過ぎると、反映の後に消える。配っている nd ランタイムが指すイメージは消えない（[置き場の古いイメージを消す](../nd-factory/detail/session-images.md#置き場の古いイメージを消す)）。手で消す作業は要らない。
 
 **戻し方**。設定のファイルから `pipeline.session_image` を消し、3 と同じ手順でパイプラインのスタックを反映し直す。次に配られる nd ランタイムは名前を持たず、PC は前のとおり組み立てる。置き場そのものを消すときは、持ち主の承認を受けてから `aws ecr-public delete-repository --repository-name <名前> --force --region us-east-1 --profile <profile>` を打つ。消した後も前の nd ランタイムの PC は名前を持つが、取れなければ組み立てに戻る（`session_image_pull_failed`）。
 

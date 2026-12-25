@@ -18,11 +18,12 @@ import { type CommandResult, type CommandRunner, receiveFile } from "./command.t
 import { readDockerMemory } from "./concurrency.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import { onboardingDefinitions } from "./onboarding-command.ts";
+import { PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, PROJECT_IMAGE_NAME, projectBuildArgs, projectDockerfileDigest, projectImageTag } from "./project-image.ts";
 import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "./shared-documents.ts";
 import { SESSION_NUMBERS_FILE } from "./session-numbers.ts";
 import { SESSION_PROJECT_FILE } from "./session-project.ts";
 import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "./session-language.ts";
-import { COLLECTOR_IMAGE, contentTag, SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG_VERSION, parsePublishedImage, PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, PROJECT_IMAGE_NAME, projectBuildArgs, projectDockerfileDigest, projectImageTag, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
+import { COLLECTOR_IMAGE, contentTag, IMAGE_MAX_AGE_MS, parsePublishedImage, PUBLISHED_SESSION_IMAGE, readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionBuildArgs, type SessionFiles, sessionImageTags, SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG_VERSION, SIDECAR_IMAGE, writeImageContext } from "./session-image.ts";
 import { CarryRefused } from "./session-carry-git.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
@@ -59,8 +60,6 @@ const BUTLER_FAILURES_TO_REPORT = 3;
 const NDF_UPDATE_MS = 10 * 60_000;
 /** AI の CLI を最新にするのを待つ長さ。過ぎたら、今ある版で始める */
 const CLI_UPDATE_MS = 15 * 60_000;
-/** セッションのイメージを、組み立ててからこの長さが過ぎたら、裏で最新から組み立て直す */
-const IMAGE_MAX_AGE_MS = 24 * 60 * 60_000;
 /** 裏での用意が済んだ後、イメージの古さを確かめ直す間隔 */
 const IMAGE_CHECK_MS = 60 * 60_000;
 /** イメージの組み立ての出力がこの長さ進まなければ、止まったとみて打ち切る */

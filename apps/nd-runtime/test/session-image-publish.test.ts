@@ -1,10 +1,12 @@
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { publishedImage } from "../scripts/bundle.ts";
-import { buildPublished, type DockerCli, type FetchText, publishedTag, publishManifest } from "../scripts/session-image.ts";
+import { buildPublished, type Cli, type FetchText, pruneImages, publishedTag, publishManifest } from "../scripts/session-image.ts";
 import { parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 
 // 反映のパイプラインが版ごとのセッションのイメージを置き、束ねる nd ランタイムに名前を書く（#1263。session-images.md の「置き場から取る」）
@@ -35,7 +37,7 @@ const probe = (more: { claude?: string; entry?: string; kiro?: string[] } = {}):
 /** 置き場を持つ偽の docker。置き場にある名前は `stored` に持つ。`docker run` は、ネットワークを外した検査なら `contents` を返し、使う検査なら `use` で終わる */
 function fakeDocker(stored: Set<string> = new Set(), contents?: string, use = 0) {
   const calls: string[][] = [];
-  const docker: DockerCli = (args) => {
+  const docker: Cli = (args) => {
     calls.push([...args]);
     const [first, second] = args;
     if (first === "run") return args.includes("none") ? { code: 0, stdout: contents ?? probe() } : { code: use, stdout: "" };
@@ -45,6 +47,30 @@ function fakeDocker(stored: Set<string> = new Set(), contents?: string, use = 0)
     return { code: 0, stdout: "" };
   };
   return { docker, calls, stored };
+}
+
+const NOW = Date.parse("2026-12-25T00:00:00Z");
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+/** 置き場にあるイメージ。`age` は置いてからの長さ、`children` を書けば CPU ごとのイメージをまとめたもの */
+type Stored = { digest: string; age: number; tags?: string[]; children?: string[] };
+const INDEX_TYPE = "application/vnd.docker.distribution.manifest.list.v2+json";
+
+/** 置き場の一覧と削除に答える偽の aws */
+function fakeAws(images: Stored[] = [], failures: { failureCode: string }[] = []) {
+  const calls: string[][] = [];
+  const aws: Cli = (args) => {
+    calls.push([...args]);
+    if (args[1] === "batch-delete-image") return { code: 0, stdout: JSON.stringify({ failures }) };
+    const imageDetails = images.map(({ digest, age, tags, children }) => ({
+      imageDigest: digest,
+      ...(tags ? { imageTags: tags } : {}),
+      imagePushedAt: new Date(NOW - age).toISOString(),
+      imageManifestMediaType: children ? INDEX_TYPE : "application/vnd.docker.distribution.manifest.v2+json",
+    }));
+    return { code: 0, stdout: JSON.stringify({ imageDetails }) };
+  };
+  return { aws, calls };
 }
 
 describe("置き場の名前の形", () => {
@@ -65,7 +91,7 @@ describe("置き場の名前の形", () => {
 describe("CPU ごとのイメージを置く", () => {
   it.each(["arm64", "amd64"] as const)("%s: 土台と層を組み立て、層を PC と同じ要約値のタグに CPU を添えて置く", async (arch) => {
     const { docker, calls, stored } = fakeDocker();
-    const ref = await buildPublished(files, REPOSITORY, arch, docker, dir, claudeSite);
+    const ref = await buildPublished(files, REPOSITORY, arch, docker, fakeAws().aws, dir, claudeSite, NOW);
     expect(ref).toBe(`${REPOSITORY}:${publishedTag(files)}-${arch}`);
     const built = calls.filter((c) => c[0] === "build");
     expect(built.map((c) => c[c.indexOf("--tag") + 1])).toEqual([sessionImageTags(files).base, ref]);
@@ -75,10 +101,38 @@ describe("CPU ごとのイメージを置く", () => {
     expect((await readdir(dir)).sort()).toEqual(Object.keys(files).sort());
   });
 
-  it("同じ中身のイメージが置き場にあっても、土台から最新を取り直し、前の層を使い回さずに組み立てて置き直す（#1363）", async () => {
-    const ref = `${REPOSITORY}:${publishedTag(files)}-arm64`;
+  it("置いてから 1 日以内の同じタグが置き場にあれば、組み立てずに今あるものを使う（#2028）", async () => {
+    const tag = `${publishedTag(files)}-arm64`;
+    const { docker, calls } = fakeDocker();
+    const { aws, calls: asked } = fakeAws([{ digest: DIGEST, age: DAY, tags: [tag] }]);
+    expect(await buildPublished(files, REPOSITORY, "arm64", docker, aws, dir, claudeSite, NOW)).toBe(`${REPOSITORY}:${tag}`);
+    expect(calls).toEqual([]);
+    expect(asked).toEqual([["ecr-public", "describe-images", "--region", "us-east-1", "--output", "json", "--repository-name", "nd-session"]]);
+  });
+
+  it("新しいイメージがあっても、タグが違えば（元のファイルが変わったとき・別の CPU）組み立てる", async () => {
+    const { docker, calls } = fakeDocker();
+    const { aws } = fakeAws([
+      { digest: DIGEST, age: HOUR, tags: ["0123456789ab-arm64"] },
+      { digest: `sha256:${"d".repeat(64)}`, age: HOUR, tags: [`${publishedTag(files)}-amd64`] },
+    ]);
+    const ref = await buildPublished(files, REPOSITORY, "arm64", docker, aws, dir, claudeSite, NOW);
+    expect(calls).toContainEqual(["push", ref]);
+  });
+
+  it("置いた時刻か置き場の一覧を読めなければ、組み立てずに止める", async () => {
+    const { docker, calls } = fakeDocker();
+    const noTime: Cli = () => ({ code: 0, stdout: JSON.stringify({ imageDetails: [{ imageDigest: DIGEST }] }) });
+    await expect(buildPublished(files, REPOSITORY, "arm64", docker, noTime, dir, claudeSite, NOW)).rejects.toThrow("置いた時刻を読めない");
+    await expect(buildPublished(files, REPOSITORY, "arm64", docker, () => ({ code: 254, stdout: "" }), dir, claudeSite, NOW)).rejects.toThrow("aws ecr-public describe-images が 254 で終わった");
+    expect(calls).toEqual([]);
+  });
+
+  it("1 日を過ぎたら、同じタグがあっても、土台から最新を取り直し、前の層を使い回さずに組み立てて置き直す（#1363・#2028）", async () => {
+    const tag = `${publishedTag(files)}-arm64`;
+    const ref = `${REPOSITORY}:${tag}`;
     const { docker, calls } = fakeDocker(new Set([ref]));
-    await buildPublished(files, REPOSITORY, "arm64", docker, dir, claudeSite);
+    await buildPublished(files, REPOSITORY, "arm64", docker, fakeAws([{ digest: DIGEST, age: DAY + 1, tags: [tag] }]).aws, dir, claudeSite, NOW);
     const [base, session] = calls.filter((c) => c[0] === "build");
     expect(base).toEqual(expect.arrayContaining(["--pull", "--no-cache"]));
     expect(session).toEqual(expect.arrayContaining(["--no-cache"]));
@@ -87,11 +141,11 @@ describe("CPU ごとのイメージを置く", () => {
 
   it("組み立てに失敗したら、置かずに止める", async () => {
     const { calls } = fakeDocker();
-    const failing: DockerCli = (args) => {
+    const failing: Cli = (args) => {
       calls.push([...args]);
       return { code: args[0] === "build" ? 1 : args[0] === "manifest" ? 1 : 0, stdout: "" };
     };
-    await expect(buildPublished(files, REPOSITORY, "amd64", failing, dir, claudeSite)).rejects.toThrow("docker build");
+    await expect(buildPublished(files, REPOSITORY, "amd64", failing, fakeAws().aws, dir, claudeSite, NOW)).rejects.toThrow("docker build");
     expect(calls.some((c) => c[0] === "push")).toBe(false);
   });
 });
@@ -99,7 +153,7 @@ describe("CPU ごとのイメージを置く", () => {
 describe("置く前の検査（#1442）", () => {
   it.each(["arm64", "amd64"] as const)("%s: 組み立てた層を、ネットワークを外して中身を調べ、利用者として使えることを確かめてから置く", async (arch) => {
     const { docker, calls } = fakeDocker();
-    const ref = await buildPublished(files, REPOSITORY, arch, docker, dir, claudeSite);
+    const ref = await buildPublished(files, REPOSITORY, arch, docker, fakeAws().aws, dir, claudeSite, NOW);
     const runs = calls.filter((c) => c[0] === "run");
     expect(runs[0]).toEqual(expect.arrayContaining(["--network", "none", "--user", "0", ref]));
     // Claude Code・Codex・NDF がすぐ起動し、Kiro は初めて使うときに配布元から入る
@@ -114,19 +168,19 @@ describe("置く前の検査（#1442）", () => {
     ["Claude Code の本体が配布元の SHA-256 と違う", { claude: "b".repeat(64) }, "配布元の SHA-256 と一致しない"],
   ])("%sなら、置かずに止める", async (_name, contents, message) => {
     const { docker, calls } = fakeDocker(new Set(), probe(contents));
-    await expect(buildPublished(files, REPOSITORY, "arm64", docker, dir, claudeSite)).rejects.toThrow(message);
+    await expect(buildPublished(files, REPOSITORY, "arm64", docker, fakeAws().aws, dir, claudeSite, NOW)).rejects.toThrow(message);
     expect(calls.some((c) => c[0] === "push")).toBe(false);
   });
 
   it("配布元の manifest を読めなければ、置かずに止める", async () => {
     const { docker, calls } = fakeDocker(new Set(), probe().replace("2.1.400", "2.1.401"));
-    await expect(buildPublished(files, REPOSITORY, "amd64", docker, dir, claudeSite)).rejects.toThrow("404");
+    await expect(buildPublished(files, REPOSITORY, "amd64", docker, fakeAws().aws, dir, claudeSite, NOW)).rejects.toThrow("404");
     expect(calls.some((c) => c[0] === "push")).toBe(false);
   });
 
   it("利用者として使えなければ（Kiro を入れられないときも）、置かずに止める", async () => {
     const { docker, calls } = fakeDocker(new Set(), undefined, 1);
-    await expect(buildPublished(files, REPOSITORY, "arm64", docker, dir, claudeSite)).rejects.toThrow("docker run");
+    await expect(buildPublished(files, REPOSITORY, "arm64", docker, fakeAws().aws, dir, claudeSite, NOW)).rejects.toThrow("docker run");
     expect(calls.some((c) => c[0] === "push")).toBe(false);
   });
 });
@@ -135,13 +189,108 @@ describe("2 つの CPU のイメージをまとめる", () => {
   it("arm64 と amd64 を 1 つのタグにまとめて置き、ダイジェストで固定した名前を返す", () => {
     const { docker, calls } = fakeDocker();
     const tag = `${REPOSITORY}:${publishedTag(files)}`;
-    expect(publishManifest(files, REPOSITORY, docker)).toBe(`${tag}@${DIGEST}`);
+    expect(publishManifest(files, REPOSITORY, docker, fakeAws().aws)).toBe(`${tag}@${DIGEST}`);
     expect(calls[0]).toEqual(["manifest", "create", "--amend", tag, `${tag}-arm64`, `${tag}-amd64`]);
   });
 
+  const archs = (tag: string, arm64: number, amd64: number): Stored[] => [
+    { digest: `sha256:${"a".repeat(64)}`, age: arm64, tags: [`${tag}-arm64`] },
+    { digest: `sha256:${"b".repeat(64)}`, age: amd64, tags: [`${tag}-amd64`] },
+  ];
+
+  it("まとめた後に CPU ごとのイメージが替わっていなければ、置かずに、今ある名前をダイジェストつきで返す（#2028）", () => {
+    const { docker, calls } = fakeDocker();
+    const tag = publishedTag(files);
+    const existing = `sha256:${"e".repeat(64)}`;
+    const { aws } = fakeAws([{ digest: existing, age: HOUR, tags: [tag], children: [] }, ...archs(tag, 2 * HOUR, 2 * HOUR)]);
+    expect(publishManifest(files, REPOSITORY, docker, aws)).toBe(`${REPOSITORY}:${tag}@${existing}`);
+    expect(calls).toEqual([]);
+  });
+
+  it("片方の CPU だけでも置き直していれば、まとめ直す", () => {
+    const { docker, calls } = fakeDocker();
+    const tag = publishedTag(files);
+    const { aws } = fakeAws([{ digest: `sha256:${"e".repeat(64)}`, age: 20 * HOUR, tags: [tag], children: [] }, ...archs(tag, 21 * HOUR, HOUR)]);
+    expect(publishManifest(files, REPOSITORY, docker, aws)).toBe(`${REPOSITORY}:${tag}@${DIGEST}`);
+    expect(calls).toContainEqual(["manifest", "push", "--purge", `${REPOSITORY}:${tag}`]);
+  });
+
   it("ダイジェストを読めなければ止める", () => {
-    const docker: DockerCli = () => ({ code: 0, stdout: "" });
-    expect(() => publishManifest(files, REPOSITORY, docker)).toThrow("ダイジェスト");
+    const docker: Cli = () => ({ code: 0, stdout: "" });
+    expect(() => publishManifest(files, REPOSITORY, docker, fakeAws().aws)).toThrow("ダイジェスト");
+  });
+});
+
+describe("置き場の古いイメージを消す（#2028）", () => {
+  const name = (digest: string) => `${REPOSITORY}:0123456789ab@${digest}`;
+  /** まとめ `id` と、その少し前に置いた 2 つの CPU のイメージ */
+  const set = (id: string, age: number): Stored[] => [
+    { digest: id, age, children: [`${id}-arm64`, `${id}-amd64`] },
+    { digest: `${id}-arm64`, age: age + HOUR },
+    { digest: `${id}-amd64`, age: age + HOUR },
+  ];
+  const prune = (images: Stored[], distributed: string, failures?: { failureCode: string }[]) => {
+    const { aws, calls } = fakeAws(images, failures);
+    const docker: Cli = (args) => {
+      const found = images.find((image) => args[2] === `${REPOSITORY}@${image.digest}`);
+      return { code: 0, stdout: JSON.stringify({ manifests: (found?.children ?? []).map((digest) => ({ digest })) }) };
+    };
+    const run = () => pruneImages(REPOSITORY, name(distributed), docker, aws, NOW);
+    return { run, deletes: () => calls.filter((c) => c[1] === "batch-delete-image") };
+  };
+
+  it("次のイメージに替わってから 14 日を過ぎたものを、まとめから先に、指していた CPU ごとのイメージと一緒に消す", () => {
+    const { run, deletes } = prune([...set("new", HOUR), ...set("kept", 14 * DAY), ...set("replaced", 15 * DAY), ...set("old", 16 * DAY)], "new");
+    // kept は 1 時間前に、replaced はちょうど 14 日前に替わった
+    expect(run()).toEqual(["old", "old-arm64", "old-amd64"]);
+    expect(deletes()).toEqual([
+      ["ecr-public", "batch-delete-image", "--region", "us-east-1", "--output", "json", "--repository-name", "nd-session", "--image-ids", "imageDigest=old", "imageDigest=old-arm64", "imageDigest=old-amd64"],
+    ]);
+  });
+
+  it("配った nd ランタイムが指すイメージは、どれだけ古くても、指している CPU ごとのイメージと一緒に残す", () => {
+    const { run } = prune([...set("undeployed", HOUR), ...set("between", 20 * DAY), ...set("live", 60 * DAY), ...set("old", 90 * DAY)], "live");
+    expect(run()).toEqual(["old", "old-arm64", "old-amd64"]);
+  });
+
+  it("長く替わらなかったイメージは、替わった直後には消さない", () => {
+    const { run, deletes } = prune([...set("new", HOUR), ...set("before", 60 * DAY)], "new");
+    expect(run()).toEqual([]);
+    expect(deletes()).toEqual([]);
+  });
+
+  it("まとめられずに残った CPU ごとのイメージも、14 日を過ぎたら消す", () => {
+    const { run } = prune([...set("new", HOUR), { digest: "orphan", age: 14 * DAY + 1 }, { digest: "fresh", age: DAY }], "new");
+    expect(run()).toEqual(["orphan"]);
+  });
+
+  it("100 件ずつに分けて消す", () => {
+    const orphans = Array.from({ length: 101 }, (_, i) => ({ digest: `orphan-${i}`, age: 30 * DAY }));
+    const { run, deletes } = prune([...set("new", HOUR), ...orphans], "new");
+    expect(run()).toHaveLength(101);
+    expect(deletes().map((c) => c.filter((arg) => arg.startsWith("imageDigest=")).length)).toEqual([100, 1]);
+  });
+
+  it("配った nd ランタイムが指すイメージが置き場に見つからなければ、何も消さずに止める", () => {
+    const { run, deletes } = prune([...set("new", HOUR), ...set("old", 90 * DAY)], "missing");
+    expect(run).toThrow("何も消さない");
+    expect(deletes()).toEqual([]);
+  });
+
+  it("消せないものがあれば、理由を示して失敗で終わる", () => {
+    const { run } = prune([...set("new", HOUR), { digest: "orphan", age: 30 * DAY }], "new", [{ failureCode: "ImageReferencedByManifestList" }]);
+    expect(run).toThrow("1 件消せない: ImageReferencedByManifestList");
+  });
+});
+
+describe("パイプラインでの起動", () => {
+  it("npm ci をしていない場所でも、手順のスクリプトを読み込んで動かせる", async () => {
+    const root = fileURLToPath(new URL("..", import.meta.url));
+    for (const path of ["scripts/session-image.ts", "src/session-image.ts"]) await cp(join(root, path), join(dir, path));
+    await writeFile(join(dir, "package.json"), '{ "type": "module" }');
+    const run = spawnSync(process.execPath, [join(dir, "scripts/session-image.ts"), "publish", ""], { encoding: "utf8" });
+    expect(run.stderr).toContain("置き場の指定が無い");
+    expect(run.status).toBe(1);
   });
 });
 
