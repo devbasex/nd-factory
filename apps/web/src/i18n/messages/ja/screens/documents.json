@@ -49,6 +49,16 @@
         "running": "「{{title}}」が動いています",
         "runningHelp": "この文書から、nd-factory の操作やほかの文書には届きません。リンクは、止めると開けます。表示が固まったら、このタブを開き直してください"
       },
+      "pick": {
+        "start": "要素を選ぶ",
+        "prompt": "直してほしい所を押してください",
+        "pickedText": "「{{name}}」 {{width}}×{{height}} を選んでいます",
+        "pickedPlace": "{{name}} {{width}}×{{height}} を選んでいます",
+        "unusable": "この要素は添えられません。ほかの要素を選んでください",
+        "widen": "広げる",
+        "restore": "戻す",
+        "stop": "キャンセル"
+      },
       "view": {
         "label": "HTML の表示",
         "rendered": "表示",

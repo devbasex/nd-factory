@@ -132,6 +132,7 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
   }
   if (body === null || open === null || name === null) return unread(read) ?? <Loading />;
   const title = name;
+  const latest = history?.versions[0]!.commit;
   return (
     <>
       <h2 className="nd-docs-title">{title}</h2>
@@ -147,12 +148,12 @@ function SharedDocument({ client, io, projectId, id, commit, paths }: PaneProps)
         <External href={githubFileUrl(open, body.path)}>{t("screens.documents.openGithub")}</External>
       </div>
       <p className="nd-note">{t("screens.documents.shared.readers")}</p>
-      {history !== null && history.versions[0]!.commit !== body.commit ? (
+      {latest !== undefined && latest !== body.commit ? (
         <p className="nd-docs-note" role="note">
           <strong>{t("screens.documents.shared.past")}</strong> <Link to={documentsPath(projectId, { doc: id })}>{t("screens.documents.shared.openLatest")}</Link>
         </p>
       ) : null}
-      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable />
+      <DocumentView text={body.text} format={body.format} title={title} source={source} open={open} documentTo={documentTo} runnable pickable={latest === body.commit} />
     </>
   );
 }

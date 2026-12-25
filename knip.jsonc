@@ -27,7 +27,8 @@
     "apps/web": {
       // Service Worker は scripts/build-sw.ts が束ねる起点で、import では辿れない。
       // 開いた直後に配色テーマを付けるスクリプトは scripts/theme-boot-plugin.ts がファイルとして読む。
-      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!"],
+      // 共有文書の枠の中で動く、要素を選ぶ部品は scripts/element-picker-plugin.ts が文字列に束ねる。
+      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!", "src/screens/documents/element-picker.ts!"],
       "includeEntryExports": true,
       // e2e が中継の代わりのサーバーの証明書を作る、OS の実行ファイル（e2e/support/browser-relay.ts）
       "ignoreBinaries": ["openssl"],

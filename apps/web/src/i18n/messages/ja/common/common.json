@@ -107,6 +107,7 @@
     "mission_scenarios": "ミッションのセッションで、設定の手順書（ミッションシナリオ）を使う",
     "local_browser": "PC の Chrome を AI から操作する",
     "session_move": "停止中のセッションを別の PC で再開する",
-    "context_extension": "会話の量の上限に近づいたとき、延長するかを確認する"
+    "context_extension": "会話の量の上限に近づいたとき、延長するかを確認する",
+    "element_pick": "共有文書の要素を選んで、会話の指示に添える"
   }
 }

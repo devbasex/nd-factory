@@ -49,6 +49,16 @@
         "running": "\"{{title}}\" is running",
         "runningHelp": "It cannot reach nd-factory operations or other documents. Links open after you stop it. If the page freezes, reopen this tab"
       },
+      "pick": {
+        "start": "Pick an element",
+        "prompt": "Select the part you want changed",
+        "pickedText": "\"{{name}}\" {{width}}×{{height}} is selected",
+        "pickedPlace": "{{name}} {{width}}×{{height}} is selected",
+        "unusable": "This element can't be added. Pick another one",
+        "widen": "Widen",
+        "restore": "Undo widen",
+        "stop": "Cancel"
+      },
       "view": {
         "label": "HTML view",
         "rendered": "Rendered",
