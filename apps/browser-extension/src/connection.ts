@@ -184,11 +184,17 @@ async function assertNoStray(connection: Connection, tabId: number, session: Ses
   if (holdsStray(frameTree as Parameters<typeof holdsStray>[0], connection.scope)) throw new Error("the tab shows a page out of the scope");
 }
 
-/** 新しいタブに守りを掛けてから `url` を開き、操作してよいタブに加える。加えられなければ、閉じて投げる */
-async function adopt(connection: Connection, tabId: number, url: string): Promise<void> {
+/** 空のタブを、本人が見ているタブを替えずに、つないだページが今ある窓に開く。タブを足せないアプリの窓なら、Chrome がふつうの窓に開く */
+async function openBlank({ page }: Connection): Promise<number> {
+  const { windowId } = await chrome.tabs.get(page.sender!.tab!.id!);
+  return (await chrome.tabs.create({ url: "about:blank", active: false, windowId })).id!;
+}
+
+/** 新しいタブに守りを掛けてから `url` を開き、操作してよいタブに加える。`opener` は、開いた元のタブ。加えられなければ、閉じて投げる */
+async function adopt(connection: Connection, tabId: number, url: string, opener = tabId): Promise<void> {
   try {
     const tab = await guardTab(connection, tabId);
-    await group(connection, tabId);
+    await group(connection, tabId, opener);
     if (url !== "about:blank") {
       const { errorText } = await cdp(tabId, null, "Page.navigate", { url });
       if (typeof errorText === "string") throw new Error(errorText);
@@ -210,7 +216,7 @@ async function adopt(connection: Connection, tabId: number, url: string): Promis
 
 /** 守りを掛けた空のタブで `origin` の `/` を開き、nd-factory かを見分ける。ページのスクリプトは動かさない */
 async function probe(connection: Connection, origin: string): Promise<ReturnType<typeof judge>> {
-  const tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id!;
+  const tabId = await openBlank(connection);
   const seen: Probe = {};
   let requestId: unknown;
   const watch = (source: chrome.debugger.DebuggerSession, method: string, given?: object) => {
@@ -264,12 +270,13 @@ async function refuseUrl(connection: Connection, url: unknown): Promise<Refusal 
   return refusal("origin");
 }
 
-/** 接続専用のタブのグループに入れる。グループは、中のタブが無くなると消える */
-const group = serial(async (connection: Connection, tabId: number) => {
+/** `opener` のある窓の、接続専用のタブのグループに入れる。別の窓のグループに入れると、タブがその窓へ移る。グループは、中のタブが無くなると消える */
+const group = serial(async (connection: Connection, tabId: number, opener: number) => {
+  // 開いた元のタブは、もう閉じていることがある
+  const { windowId } = await chrome.tabs.get(opener).catch(() => chrome.tabs.get(tabId));
   const others = await Promise.all(operated(connection).filter((id) => id !== tabId).map((id) => chrome.tabs.get(id).catch(ignore)));
-  const groupId = others.find((other) => other !== undefined && other.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE)?.groupId;
+  const groupId = others.find((other) => other?.windowId === windowId && other.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE)?.groupId;
   if (groupId !== undefined) return void (await chrome.tabs.group({ groupId, tabIds: [tabId] }));
-  const { windowId } = await chrome.tabs.get(tabId);
   await chrome.tabGroups.update(await chrome.tabs.group({ createProperties: { windowId }, tabIds: [tabId] }), GROUP);
 });
 
@@ -295,10 +302,9 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
   if (request.op === "open") {
     const refused = await refuseUrl(connection, request.url);
     if (refused !== null) return refused;
-    // 本人が見ているタブを替えない
-    const { id } = await chrome.tabs.create({ url: "about:blank", active: false });
-    await adopt(connection, id!, request.url);
-    return { ok: true, tab: id! };
+    const tab = await openBlank(connection);
+    await adopt(connection, tab, request.url);
+    return { ok: true, tab };
   }
   const tab = tabs.get(request.tab);
   if (tab?.ready !== true) return refusal("tab");
@@ -404,7 +410,7 @@ chrome.tabs.onUpdated.addListener((tabId) => void (current?.tabs.get(tabId)?.rea
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId, url }) => {
   if (!current?.tabs.has(sourceTabId)) return;
   const opened = url === "" ? "about:blank" : url;
-  if (canOpen(opened, current.scope)) void adopt(current, tabId, opened).catch(ignore);
+  if (canOpen(opened, current.scope)) void adopt(current, tabId, opened, sourceTabId).catch(ignore);
   else void chrome.tabs.remove(tabId).catch(ignore);
 });
 
