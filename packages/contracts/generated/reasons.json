@@ -4743,6 +4743,50 @@
         "status": 409
       },
       {
+        "code": "team_solo",
+        "status": 409
+      },
+      {
+        "code": "team_not_solo",
+        "status": 409
+      },
+      {
+        "code": "work_repository_exists",
+        "status": 409
+      },
+      {
+        "code": "credential_rotation_in_progress",
+        "status": 409
+      },
+      {
+        "code": "sessions_not_stopped",
+        "status": 409
+      },
+      {
+        "code": "organizers_not_ended",
+        "status": 409
+      },
+      {
+        "code": "team_has_projects",
+        "status": 409
+      },
+      {
+        "code": "last_owner",
+        "status": 409
+      },
+      {
+        "code": "last_saas_owner",
+        "status": 409
+      },
+      {
+        "code": "too_many_teams",
+        "status": 409
+      },
+      {
+        "code": "login_delete_in_progress",
+        "status": 409
+      },
+      {
         "code": "not_copyable",
         "status": 400
       },

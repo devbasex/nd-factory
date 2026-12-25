@@ -6,9 +6,8 @@ import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { activeSessions } from "../local/project-sessions.ts";
 import { cloudFederationView } from "./cloud-federation.ts";
 import { failed, pageOf } from "../teams/rules.ts";
-import { isPlanning } from "../operate.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { type AllowedRepository, allowedRepositories } from "./installations.ts";
+import { type AllowedRepository, allowedRepositories, defersRepositories } from "./installations.ts";
 import { primaryClaim } from "./primary-repository.ts";
 import { distinctNamesOf, loadProject, ownedProject, ownedTeam, reservedReasonOf } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
@@ -97,8 +96,7 @@ export const projectsCreateHandler =
     if (item.primary_repository === undefined) return refuse(409, "primary_repository_missing");
     const names = distinctNamesOf(item.primary_repository, item.sub_repositories);
     if (names === null) return refuse(409, "repository_already_added");
-    // 設定の案を受けるマシンの API の関数は、GitHub App の秘密を持たない。そこでは導入もリポジトリの名前も確かめず、確定のときにこの操作が確かめる
-    const deferred = deps.github === null && isPlanning(ctx);
+    const deferred = defersRepositories(deps, ctx);
     const allowed = await allowedRepositories(deps, ctx, item.team_id, owned.person);
     const found = names.flatMap((name) => allowed.get(name) ?? []);
     if (!deferred && found.length !== names.length) return refuse(409, "repository_not_allowed");
