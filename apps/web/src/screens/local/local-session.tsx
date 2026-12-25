@@ -870,6 +870,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 進捗と実行の詳細で、行のリポジトリの GitHub の owner/name を引くのに使う（#1153）。nd ランタイムが送らない前の行のため
   const sessionRepository = container?.repository ?? repo?.repository ?? null;
   const projectId = container?.project_id ?? null;
+  const project = feed.projects.find((one) => one.project_id === projectId) ?? null;
   const knownRepos = useMemo<KnownRepos>(
     () => ({ session: sessionRepository, repositories: feed.repositories.filter((row) => row.project_id === projectId).map((row) => row.github_repo) }),
     [sessionRepository, projectId, feed.repositories],
@@ -1012,7 +1013,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     io,
     container,
     machine,
-    teamId: feed.projects.find((project) => project.project_id === container?.project_id)?.team_id ?? null,
+    teamId: project?.team_id ?? null,
     returnTo: session === null ? location.pathname : sessionPath(session),
     reload: feed.reload,
     feed,
@@ -1238,6 +1239,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       <div className="nd-local-main">
         <div className="nd-local-top">
           <LocalSessionHead
+            project={project}
             client={client}
             io={io}
             machine={machine}

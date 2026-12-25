@@ -1,4 +1,4 @@
-import { listOf, type LocalWorld, newWorld } from "./local-server.ts";
+import { listOf, type LocalWorld, newWorld, sessionRow } from "./local-server.ts";
 import { CREATED_AT, USER_ID } from "./network.ts";
 
 // シークレットの登録・変更・削除を受ける作り物のサーバーの応答（secrets.spec.ts・secrets-detail.spec.ts・budget.spec.ts が使う）。
@@ -64,6 +64,23 @@ export function secretsWorld(): LocalWorld {
     "allowed_domains.list": listOf([]),
   };
   answerSecrets(world);
+  return world;
+}
+
+const TALK_MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const TALK_CONTAINER = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
+/** talkOfProject の会話の path */
+export const TALK_PATH = `/m/${TALK_MACHINE}/c/${TALK_CONTAINER}/sessions/claude-1`;
+
+/** secretsWorld に、動いているセッションの会話を 1 つ足したもの。projectId は、そのセッションのプロジェクト。null ならセッションのコンテナの行を返さない */
+export function talkOfProject(projectId: string | null): LocalWorld {
+  const world = secretsWorld();
+  world.session = sessionRow({ container_id: TALK_CONTAINER, place: { name: "web" }, place_state: "running", session_id: "claude-1" });
+  world.replies["session_containers.list"] = listOf(
+    projectId === null
+      ? []
+      : [{ machine_id: TALK_MACHINE, session_id: TALK_CONTAINER, project_id: projectId, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, name: null, short_id: null, repository_facts: null, continued_run: null, dismissed_runs: [], dismissed_items: [], consultation: null, created_at: "2026-01-02T23:00:00.000Z", updated_at: "2026-01-02T23:10:00.000Z" }],
+  );
   return world;
 }
 

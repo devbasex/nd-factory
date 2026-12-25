@@ -574,7 +574,18 @@ textarea {
   gap: var(--space-1);
   max-inline-size: var(--size-field-max);
 }
+/* 欄と、その横に添えるリンク。狭ければ下へ送る */
+.nd-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+.nd-field-row > .nd-field {
+  flex: 1 1 12rem;
+}
 .nd-field + .nd-field,
+.nd-field-row + .nd-field,
 .nd-field + .nd-button-box,
 .nd-field + button {
   margin-block-start: var(--space-3);
