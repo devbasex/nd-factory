@@ -64709,6 +64709,14 @@
       "not": {}
     },
 
+    "machine.connector_proofs.create.item": {
+      "not": {}
+    },
+
+    "machine.connector_proofs.create.result": {
+      "not": {}
+    },
+
     "machine.session_handoffs.create.item": {
       "not": {}
     },

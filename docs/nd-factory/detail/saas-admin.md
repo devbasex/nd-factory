@@ -73,7 +73,7 @@ nd-factory の 1 つの環境（設置）を運営するための値と操作で
 - **読めないときは Off にする**。表を読めないと、定義の既定値ではなく Off を返し、関数のログに警告を残す（値と利用者の ID は書かない）。読めなかった回は記憶に置かず、次の評価で読み直す
 - **SDK の提供者ごとに、SDK の別の領域（domain）を使う**。同じ関数の中で組み直しても、前の提供者と混ざらないためである
 - **`feature_flags.get` は委任からも読める**（F46）。返すのは定義のフラグを 1 件ずつ、名前と真偽だけである。入出力は、ほかの操作と同じく配列で受け渡す（Value 2）
-- **Off の機能の操作は、API が 404 `feature_disabled` で断る**。部品 `whenFlagOn` で操作のハンドラーを包む。絞る操作は、理由のコードを操作の定義の `reasons` に `FEATURE_DISABLED` で足す。フロントで隠すだけに頼らない（[API の異常系](api.md#異常系)）。包んだのは、手元の Chrome の [登録](../local-browser.md#登録の-api) と [接続](browser-connections.md) の操作のうち、利用者のログインで呼ぶものすべてである。AI の頼みを受けるマシンの操作（`machine.browser_connections.create`）と、ミッションの証明を発行するマシンの操作（`machine.mission_tokens.create`）は `whenFlagOn` を通らないので、処理の中で持ち主の値を見て、同じ理由のコードで断る。通知先の「試す」は、通知先の種類でフラグが決まるので、ハンドラーの中で同じ理由のコードを返す
+- **Off の機能の操作は、API が 404 `feature_disabled` で断る**。部品 `whenFlagOn` で操作のハンドラーを包む。絞る操作は、理由のコードを操作の定義の `reasons` に `FEATURE_DISABLED` で足す。フロントで隠すだけに頼らない（[API の異常系](api.md#異常系)）。包んだのは、手元の Chrome の [登録](../local-browser.md#登録の-api) と [接続](browser-connections.md) の操作のうち、利用者のログインで呼ぶものすべてである。AI の頼みを受けるマシンの操作（`machine.browser_connections.create`）と、ミッションの証明とコネクタの証明を発行するマシンの操作（`machine.mission_tokens.create`・`machine.connector_proofs.create`）は `whenFlagOn` を通らないので、処理の中で持ち主の値を見て、同じ理由のコードで断る。通知先の「試す」は、通知先の種類でフラグが決まるので、ハンドラーの中で同じ理由のコードを返す
 
 ## 通知のトグル
 

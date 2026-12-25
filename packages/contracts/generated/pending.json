@@ -88,6 +88,10 @@
     "owner": "#2498"
   },
   {
+    "operation": "machine.connector_proofs.create",
+    "owner": "#2537"
+  },
+  {
     "operation": "machine.session_handoffs.create",
     "owner": "#1162"
   },

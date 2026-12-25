@@ -1387,6 +1387,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/connector_proofs/create",
+    "operation": "machine.connector_proofs.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/session_handoffs/create",
     "operation": "machine.session_handoffs.create",
     "endpoint": "machine"
