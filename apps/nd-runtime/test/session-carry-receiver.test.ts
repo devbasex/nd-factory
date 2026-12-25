@@ -133,7 +133,7 @@ describe("runCommand: 別の PC から移ってきたセッション", { timeout
     expect(routes).toEqual(["get", "claim", "get", "get", "settle"]);
     expect([h.server.claims, h.server.settles]).toEqual([[{ session_id: SES, generation: 4 }], [{ session_id: SES, generation: 4 }]]);
     // 一覧は状態ディレクトリにだけ置く
-    expect(await createCarryOmittedStore(h.dir).read(SES)).toEqual({ ok: true, omitted: [...OMITTED.first, ...OMITTED.rest] });
+    expect(await createCarryOmittedStore(h.dir, "received").read(SES)).toEqual({ ok: true, omitted: [...OMITTED.first, ...OMITTED.rest] });
     const all = seen();
     for (const hidden of ["secret-plan", "secret-movie", ...Object.values(URLS), ...Object.values(PLAIN)]) expect(all).not.toContain(hidden);
     expect(all).toContain("session_carry_received");
@@ -235,7 +235,7 @@ describe("runCommand: 別の PC から移ってきたセッション", { timeout
     await restart(true);
     await h.runUntil(() => h.server.settles.length > 0, 2_000);
     expect(h.server.settles).toEqual([{ session_id: SES, generation: 6 }]);
-    expect(await createCarryOmittedStore(h.dir).read(SES)).toEqual({ ok: true, omitted: [...OMITTED.first, ...OMITTED.rest] });
+    expect(await createCarryOmittedStore(h.dir, "received").read(SES)).toEqual({ ok: true, omitted: [...OMITTED.first, ...OMITTED.rest] });
   });
 
   it("起こしてよいと確かめる前に起動し直したら、コンテナが動いていても後の分を受け取らない", async () => {
@@ -289,7 +289,7 @@ describe("起こす直前の確かめ", () => {
       // 列の先頭を送らないので、答えは届かない
       asks: createCarryAsks(() => undefined),
       generationOf: () => 4,
-      omitted: createCarryOmittedStore(h.dir),
+      omitted: createCarryOmittedStore(h.dir, "received"),
       enabled: () => true,
       now: () => 0,
       sleep: async () => undefined,

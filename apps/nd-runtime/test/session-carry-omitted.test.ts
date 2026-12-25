@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -31,7 +31,7 @@ describe("一覧の置き場", () => {
   });
 
   it("書いた一覧をセッションごとに読み、書き直すと置き換わる", async () => {
-    const store = createCarryOmittedStore(dir);
+    const store = createCarryOmittedStore(dir, "received");
     await store.write(SES, OMITTED);
     await store.write(SES_2, []);
     expect(await store.read(SES)).toEqual({ ok: true, omitted: OMITTED });
@@ -41,7 +41,7 @@ describe("一覧の置き場", () => {
   });
 
   it("消すとそのセッションだけ not_found になる。無い一覧を消しても投げない", async () => {
-    const store = createCarryOmittedStore(dir);
+    const store = createCarryOmittedStore(dir, "received");
     await store.write(SES, OMITTED);
     await store.write(SES_2, OMITTED);
     await store.remove(SES);
@@ -50,8 +50,17 @@ describe("一覧の置き場", () => {
     expect(await store.read(SES_2)).toEqual({ ok: true, omitted: OMITTED });
   });
 
+  it("受け取った一覧と、この PC に残した一覧は、同じセッションでも混ざらない", async () => {
+    const [received, left] = [createCarryOmittedStore(dir, "received"), createCarryOmittedStore(dir, "left")];
+    await received.write(SES, OMITTED);
+    await left.write(SES, []);
+    expect([await received.read(SES), await left.read(SES)]).toEqual([{ ok: true, omitted: OMITTED }, { ok: true, omitted: [] }]);
+    await received.remove(SES);
+    expect(await left.read(SES)).toEqual({ ok: true, omitted: [] });
+  });
+
   it("持ち主だけが読める権限で置き、壊れた一覧は failed にする", async () => {
-    const store = createCarryOmittedStore(dir);
+    const store = createCarryOmittedStore(dir, "received");
     await store.write(SES, OMITTED);
     const folder = join(dir, "session-carry-omitted");
     const [name] = await readdir(folder);
@@ -77,16 +86,29 @@ describe("runCommand: 一覧の答え", { timeout: 30_000 }, () => {
     await h.cleanup();
   });
 
+  /** 止まっているセッションの、`docker system df` の内訳。作業場所 5 GB とサイドカーのデータ 2 GB と書き込みの層 1 GB */
+  const LABELS = `dev.nd-factory.session=${SES}`;
+  const DF = JSON.stringify({
+    Images: [],
+    Containers: [{ Names: `nd-${SES}`, Labels: LABELS, State: "exited", Size: "1GB (virtual 9GB)" }],
+    Volumes: [
+      { Name: `nd-${SES}-work`, Labels: LABELS, Size: "5GB" },
+      { Name: `nd-${SES}-docker`, Labels: LABELS, Size: "2GB" },
+    ],
+  });
+  const LEFT: CarryOmitted[] = [{ path: `web/left-${SECRET_NAME}`, bytes: 7, reason: "ignored" }];
+
   it.each([
-    ["On の間は、置いた一覧を答える", true, { ok: true, omitted: OMITTED }],
-    ["Off の間は、一覧が置いてあっても not_found を返す", false, { ok: false, error: "not_found" }],
-  ])("フィーチャートグル session_move が %s。名前はログにも API への要求にも出ない", async (_name, on, expected) => {
-    await createCarryOmittedStore(h.dir).write(SES, OMITTED);
+    ["On の間は、受け取った一覧を答える", true, {}, { ok: true, omitted: OMITTED }],
+    ["On の間は、移動済みのセッションの接続に、コンテナが止まっていても、この PC に残した一覧と残る分の大きさを答える", true, { carry_only: true }, { ok: true, omitted: LEFT, left_bytes: 8_000_000_000 }],
+    ["Off の間は、一覧が置いてあっても not_found を返す", false, {}, { ok: false, error: "not_found" }],
+    ["Off の間は、移動済みのセッションの接続にも not_found を返す", false, { carry_only: true }, { ok: false, error: "not_found" }],
+  ])("フィーチャートグル session_move が %s。名前はログにも API への要求にも出ない", async (_name, on, over, expected) => {
+    await createCarryOmittedStore(h.dir, "received").write(SES, OMITTED);
+    await createCarryOmittedStore(h.dir, "left").write(SES, LEFT);
     h.server.featureFlags = [{ name: "session_move", on }];
     const stop = { session_id: SES, generation: 1, kind: "stop", repository: "acme/web", branch: null, confirmed: null } as unknown as SessionInstruction;
-    const editor = { session_id: SES, editor_id: "edt_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", relay_url: "wss://relay.example.com/acme-test-ws", ticket: "T".repeat(43) };
-    h.server.sessionInstructions = [stop];
-    h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [stop], editors: [editor], request_interval_seconds: 2 } });
+    const editor = { session_id: SES, editor_id: "edt_01890a5d-ac96-774b-bcce-000000000001", repository: "acme/web", relay_url: "wss://relay.example.com/acme-test-ws", ticket: "T".repeat(43), ...over };
 
     const got: RelayItem[] = [];
     relay.once("connection", (ws) => {
@@ -98,10 +120,15 @@ describe("runCommand: 一覧の答え", { timeout: 30_000 }, () => {
       });
     });
     h.start({
-      sessionDocker: async () => ({ code: 0, stdout: "", stderr: "" }),
+      sessionDocker: async (args) => ({ code: 0, stdout: args[0] === "info" ? "{}" : args.includes("--verbose") ? DF : "", stderr: "" }),
       editorConnect: () => new WebSocket(`ws://127.0.0.1:${(relay.address() as { port: number }).port}`),
       editorExec: async () => ({ stream: new PassThrough(), kill: () => undefined }),
     });
+    // 起動した直後に 1 回測る内訳が済んでから、指示を渡す
+    const measured = async (): Promise<boolean> => (await Promise.all((await readdir(join(h.dir, "storage")).catch(() => [])).map(async (name) => await readFile(join(h.dir, "storage", name), "utf8")))).join("").includes(`session:${SES}:work`);
+    for (let tries = 0; tries < 50 && !(await measured()); tries += 1) await h.settle();
+    h.server.sessionInstructions = [stop];
+    h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [stop], editors: [editor], request_interval_seconds: 2 } });
     await h.runUntil(() => got.length > 0);
 
     expect(got.map(({ channel, kind }) => ({ channel, kind }))).toEqual([{ channel: 1, kind: RELAY_KINDS.carry }]);

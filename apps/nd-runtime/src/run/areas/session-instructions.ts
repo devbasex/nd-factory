@@ -8,7 +8,7 @@ import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
-export function createArea({ base: { deps, dir, io, log, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, featureFlags }: RunContext): RunArea {
+export function createArea({ base: { deps, dir, io, log, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
   /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
@@ -17,7 +17,12 @@ export function createArea({ base: { deps, dir, io, log, persist }, link: { exch
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
     container: (sessionId) => sessions.containerOf(sessionId),
     // フィーチャートグルが Off の間は、置いてある一覧も無いものとして答える
-    omitted: async (sessionId) => (featureFlags.isOn("session_move") ? await sessions.carryOmitted.read(sessionId) : { ok: false, error: "not_found" }),
+    omitted: async (sessionId, from) => {
+      if (!featureFlags.isOn("session_move")) return { ok: false, error: "not_found" };
+      const reply = await sessions.carryOmitted[from].read(sessionId);
+      const leftBytes = from === "left" ? storage.sessionBytes(sessionId) : null;
+      return reply.ok && leftBytes !== null ? { ...reply, left_bytes: leftBytes } : reply;
+    },
     log,
   };
   const editorLinks = createEditorLinks(linkDeps);

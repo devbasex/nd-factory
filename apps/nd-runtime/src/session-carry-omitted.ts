@@ -5,10 +5,11 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // 再開用のコピーで引き継がなかったものの一覧（名前・大きさ・理由）を、状態ディレクトリにセッションごとに置く（docs/nd-factory/session-move.md の「上限」）。
 // 名前に仕事の中身が出るので、持ち主だけが読める権限で置き、ログにも API への要求にも出さない。エディターの中継（editor.ts）が暗号化して、本人のブラウザーへだけ届ける。
-// 書くのと消すのは、コピーを受け取る session-carry-receiver.ts
+// 移した先の PC が受け取ったもの（received）はコピーを受け取る session-carry-receiver.ts が書いて消し、元の PC に残るもの（left）は session-carry-sender.ts が書き、セッションの削除で消す
 
-/** 送り終えたら消す暗号文の置き場（session-carries）とは分ける */
-const OMITTED_DIR = "session-carry-omitted";
+/** 元の PC に戻したり、次の PC へ移したりすると、同じセッションの両方がそろうので、置き場を分ける。送り終えたら消す暗号文の置き場（session-carries）とも分ける */
+const OMITTED_DIRS = { received: "session-carry-omitted", left: "session-carry-left" } as const;
+export type CarryOmittedFrom = keyof typeof OMITTED_DIRS;
 
 export type CarryOmittedStore = {
   /** 一覧を置き換える */
@@ -18,8 +19,8 @@ export type CarryOmittedStore = {
   remove(sessionId: string): Promise<void>;
 };
 
-export function createCarryOmittedStore(dir: string): CarryOmittedStore {
-  const root = join(dir, OMITTED_DIR);
+export function createCarryOmittedStore(dir: string, from: CarryOmittedFrom): CarryOmittedStore {
+  const root = join(dir, OMITTED_DIRS[from]);
   const fileOf = (sessionId: string): string => join(root, `${sessionId}.json`);
   return {
     async write(sessionId, omitted) {

@@ -3,12 +3,14 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Duplex, PassThrough, Readable } from "node:stream";
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
 import { signReceivingKey } from "@nd-factory/core/receiving-key";
 import { Decrypter, generateHybridIdentity, identityToRecipient } from "age-encryption";
 import { calculateJwkThumbprint } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { createDeviceKey, loadSigner } from "../src/keystore.ts";
+import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
 import { CARRY_WAIT_FILE, readCarryWaits, writeCarryWaits } from "../src/session-carry-wait.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { CARRY_URL } from "./fixtures/machine-server.ts";
@@ -25,6 +27,11 @@ const PEER = "mch_01890a5d-ac96-774b-bcce-0000000000c1";
 const RUN_TIMEOUT_MS = 30_000;
 /** 作業場所の中のファイルの名前。どこにも出てはならない */
 const SECRET_NAME = "secret-plan.md";
+/** 一時のコンテナが答える、分ごとの外したもの */
+const OMITTED: { first: CarryOmitted[]; rest: CarryOmitted[] } = {
+  first: [{ path: `web/${SECRET_NAME}`, bytes: 60_000_000, reason: "file_limit" }, { path: "web/.env", bytes: 12, reason: "ignored" }],
+  rest: [{ path: "draft/old.bin", bytes: 9, reason: "part_limit" }],
+};
 const PLAIN = { first: "最初の分の中身", rest: "後の分の中身" };
 const stopOf = (session_id = SES, generation = 1): SessionInstruction => ({ session_id, generation, kind: "stop", repository: "acme/web", branch: null, confirmed: null }) as unknown as SessionInstruction;
 const carryOf = (session_id: string): string => sessionNames(session_id, MACHINE_ID).carry;
@@ -78,11 +85,12 @@ const docker: CommandRunner = async (args, opts) => {
     if (id === undefined) return { code: 1, stdout: "", stderr: "Error: No such container" };
     return ok(JSON.stringify([{ Config: { Labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": id } }, State: { Running: false }, Image: "sha256:made", HostConfig: {} }]));
   }
+  if (args[0] === "volume" && args[1] === "inspect") return { code: 1, stdout: "", stderr: "Error: no such volume" };
   if (args[0] === "run" && args.includes("--detach")) carrying.add(String(args[args.indexOf("--name") + 1]));
   if (args[0] === "rm") carrying.delete(name);
   if (args.includes("session-carry")) {
     if (stuck) await new Promise((_resolve, reject) => opts?.signal?.addEventListener("abort", () => reject(new Error("止めた")), { once: true }));
-    const part = (kind: "first" | "rest") => ({ file: `/tmp/${kind}.tar.zst`, bytes: Buffer.byteLength(PLAIN[kind]), omitted: kind === "first" ? 2 : 0 });
+    const part = (kind: "first" | "rest") => ({ file: `/tmp/${kind}.tar.zst`, bytes: Buffer.byteLength(PLAIN[kind]), omitted: OMITTED[kind] });
     return { code: 0, stdout: JSON.stringify({ first: part("first"), rest: part("rest") }), stderr: SECRET_NAME };
   }
   return ok();
@@ -123,7 +131,7 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
     expect(steps()).toEqual(["create first a1", "complete first a1", "create rest a1", "complete rest a1"]);
     const [first, , rest] = h.server.carries.map(({ part }) => part);
     expect(first).toMatchObject({ session_id: SES, generation: 1, bytes: uploads[0]!.sealed.length, omitted: 2, recipients: [PEER] });
-    expect(rest).toMatchObject({ generation: 1, created_at: first!.created_at, bytes: uploads[1]!.sealed.length, omitted: 0 });
+    expect(rest).toMatchObject({ generation: 1, created_at: first!.created_at, bytes: uploads[1]!.sealed.length, omitted: 1 });
     // S3 は、ファイルより後の項目を読まない
     expect(uploads.map(({ fields }) => fields.at(-1))).toEqual(["file", "file"]);
     expect([await open(identity, uploads[0]!.sealed), await open(identity, uploads[1]!.sealed)]).toEqual([PLAIN.first, PLAIN.rest]);
@@ -135,6 +143,8 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
     await h.runUntil(() => h.io.err.filter((line) => line.includes("session_carry_sent")).length === 2);
     const seen = [...h.io.err, ...h.io.out, ...h.server.http.requests.map(({ body }) => body.toString("utf8"))].join("\n");
     for (const hidden of [CARRY_URL, SECRET_NAME, PLAIN.first]) expect(seen).not.toContain(hidden);
+    // 引き継がないものの一覧は、この PC にだけ残す
+    expect(await createCarryOmittedStore(h.dir, "left").read(SES)).toEqual({ ok: true, omitted: [...OMITTED.first, ...OMITTED.rest] });
     // 移す先に選べる PC として知らせる
     expect(String(h.server.http.requests[0]!.headers["nd-runtime-features"]).split(",")).toContain("session_move");
     // 一時のコンテナも暗号文も残さない
@@ -154,7 +164,7 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
     expect([packs(), h.server.carries, uploads, [...carrying]]).toEqual([[], [], [], []]);
   });
 
-  it("フィーチャートグル session_move が Off の間は、相手の鍵も尋ねず、コピーを作らず、休ませる側も待たせない", async () => {
+  it("フィーチャートグル session_move が Off の間は、相手の鍵も尋ねず、コピーも一覧も作らず、休ませる側も待たせない", async () => {
     turn(false);
     await addPeer();
     h.server.sessionInstructions = [stopOf()];
@@ -162,7 +172,7 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
     await h.runUntil(() => h.server.sessionReports.length > 0);
     await beats(2);
     expect(h.server.paths.filter((path) => /receiving_keys|session_carries/.test(path))).toEqual([]);
-    expect([packs(), uploads, existsSync(join(h.dir, CARRY_WAIT_FILE))]).toEqual([[], [], false]);
+    expect([packs(), uploads, existsSync(join(h.dir, CARRY_WAIT_FILE)), existsSync(join(h.dir, "session-carry-left"))]).toEqual([[], [], false, false]);
   });
 
   it("2 つのセッションを止めたら、どちらの最初の分も、後の分より先に送る", async () => {
@@ -209,6 +219,16 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
     h.server.sessionInstructions = [stopOf(SES, 2)];
     await h.runUntil(done(2));
     expect(h.server.carries.map(({ part }) => part.generation)).toEqual([2, 2, 2, 2]);
+  });
+
+  it("セッションを削除したら、残した一覧も消す", async () => {
+    const left = createCarryOmittedStore(h.dir, "left");
+    await left.write(SES, OMITTED.first);
+    await left.write(SES_2, OMITTED.rest);
+    h.server.sessionInstructions = [{ ...stopOf(SES, 2), kind: "delete" }];
+    start();
+    await h.runUntil(() => h.server.sessionReports.some(({ kind }) => kind === "deleted"));
+    expect([await left.read(SES), await left.read(SES_2)]).toEqual([{ ok: false, error: "not_found" }, { ok: true, omitted: OMITTED.rest }]);
   });
 
   it("前の起動が残した一時のコンテナと暗号文を、起動したときに消す", async () => {

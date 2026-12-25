@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import { CARRY_PARTS, type CarryPart } from "@nd-factory/contracts/session-carry";
+import { CARRY_PARTS, type CarryOmitted, type CarryPart } from "@nd-factory/contracts/session-carry";
 import { Encrypter } from "age-encryption";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
 import type { EditorExec } from "./editor.ts";
@@ -32,8 +32,8 @@ export type CarrySealDeps = {
   readonly bundlePath: string;
 };
 
-/** 分ごとの、暗号文のファイル・その大きさ・外した数 */
-export type SealedCarry = Readonly<Record<CarryPart, { readonly file: string; readonly bytes: number; readonly omitted: number }>>;
+/** 分ごとの、暗号文のファイル・その大きさ・外したもの */
+export type SealedCarry = Readonly<Record<CarryPart, { readonly file: string; readonly bytes: number; readonly omitted: readonly CarryOmitted[] }>>;
 
 /** 前の一時のコンテナを消す。無ければ何もしない */
 export const removeCarryContainer = async ({ docker, containerName }: Pick<CarrySealDeps, "docker" | "containerName">, sessionId: string): Promise<void> => {

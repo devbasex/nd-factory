@@ -46,7 +46,7 @@ import { consultationDiffsCreate, consultationDiffsListHandler } from "./consult
 import type { GithubApp } from "../projects/github-app.ts";
 import { type ConnectionApi, wakeMachines } from "./wake.ts";
 import { browserConnectionHandlers, type BrowserConnectionRequested, browserConnectionsCreate, browserInstructions, settleBrowserConnections } from "./browser-connections.ts";
-import { type EditorAccess, editorInstructions, hasPendingEditors, sessionEditorsHandlers } from "./editors.ts";
+import { type EditorAccess, editorInstructions, type EditorMachine, hasPendingEditors, sessionEditorsHandlers } from "./editors.ts";
 
 // 手元の会話のモジュール（#399・#400・#402・#617・#625・#626）。この入口は、会話の読み出しと、手元の入力とセッションのコンテナの操作のハンドラーの表と、
 // エンドポイント machine が照合の後に呼ぶ部品（チャンクの受け取り・ハートビートの行の書き込み・手元の入力の受け渡し）を組む
@@ -180,7 +180,7 @@ export type LocalMachineRoutes = {
   readonly ndfFlagsForMachine: typeof ndfFlagsForMachine;
   readonly ndfSettingResultsCreate: typeof ndfSettingResultsCreate;
   // セッションのエディター（editors.ts）。nd ランタイム用のチケットを作って 1 回だけ渡す。行ごとに自分で書く
-  readonly editorInstructions: (db: Db, machine: Pick<MachineRow, "machine_id">, nowMs: number) => Promise<SessionEditorInstruction[]>;
+  readonly editorInstructions: (db: Db, machine: EditorMachine, nowMs: number) => Promise<SessionEditorInstruction[]>;
   readonly hasPendingEditors: typeof hasPendingEditors;
   // 手元の Chrome への接続（browser-connections.ts）。頼みは書き込みを返し、要求の照合と 1 回のトランザクションで書く。後の 2 つは行ごとに自分で書く
   readonly browserConnectionsCreate: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: BrowserConnectionsCreateRequest, clock: Clock) => Promise<BrowserConnectionRequested>;

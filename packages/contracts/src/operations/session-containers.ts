@@ -529,7 +529,8 @@ export const SESSION_CONTAINER_OPERATIONS = [
     examples: { normal: [list([DIFF])], edge: [list([]), list([{ ...DIFF, behind: true }]), list([{ ...DIFF, complete: false, files: [] }])] },
   }),
   // 動いているセッションのエディターを開く。持ち主本人だけで、委任は 403、ほかの人とほかの人のマシンは 404。持ち主がセッションのチームに今も席を持ち、
-  // そのチームをこのマシンで使用することも確かめる。動いていないセッションは state_mismatch。冪等キーを持たない（応答のチケットを残さない）
+  // そのチームをこのマシンで使用することも確かめる。動いていないセッションは state_mismatch。
+  // 移動済みのセッションだけは、フィーチャートグル session_move が On なら、引き継がなかったものの一覧だけに答える接続を開ける。冪等キーを持たない（応答のチケットを残さない）
   humanEditor("session_editors.open", ["F30"], "session_containers.list", {}, {
     item: z.strictObject(TARGET),
     sameTarget: ["session_id"],

@@ -85,11 +85,11 @@ function start(over: { log?: (kind: string, fields?: Record<string, unknown>) =>
   return links;
 }
 
-const instruction = (): SessionEditorInstruction => ({ session_id: SESSION, editor_id: EDITOR, repository: "acme/web", relay_url: relayUrl, ticket: TICKET }) as SessionEditorInstruction;
+const instruction = (over: Partial<SessionEditorInstruction> = {}): SessionEditorInstruction => ({ session_id: SESSION, editor_id: EDITOR, repository: "acme/web", relay_url: relayUrl, ticket: TICKET, ...over }) as SessionEditorInstruction;
 
-async function linked(over: Parameters<typeof start>[0] = {}): Promise<Browser> {
+async function linked(over: Parameters<typeof start>[0] = {}, editor: Partial<SessionEditorInstruction> = {}): Promise<Browser> {
   const waiting = browserSide();
-  start(over).accept([instruction()]);
+  start(over).accept([instruction(editor)]);
   return await waiting;
 }
 
@@ -159,7 +159,7 @@ describe("引き継がなかったものの一覧", () => {
   }
 
   it("接続を開いたセッションの一覧だけを答え、コンテナの中のプログラムを打たない。名前は中継にもログにも平文で出ない", async () => {
-    const store = createCarryOmittedStore(root);
+    const store = createCarryOmittedStore(root, "received");
     const own: CarryOmitted[] = [{ path: SECRET_NAME, bytes: 60_000_000, reason: "file_limit" }];
     await store.write(SESSION, own);
     await store.write(OTHER, [{ path: "other-session.md", bytes: 1, reason: "ignored" }]);
@@ -176,6 +176,23 @@ describe("引き継がなかったものの一覧", () => {
     expect(execs).toEqual([]);
     const seen = [...browser.frames, ...logged].join("\n");
     for (const text of [SECRET_NAME, Buffer.from(SECRET_NAME).toString("base64")]) expect(seen).not.toContain(text);
+  });
+});
+
+describe("移動済みのセッションの接続（carry_only）", () => {
+  it("元の PC に残した一覧だけを答え、ファイルの操作には答えず、コンテナの中のプログラムも打たない", async () => {
+    const left: CarryOmitted[] = [{ path: "secret-plan.md", bytes: 12, reason: "ignored" }];
+    const browser = await linked({ omitted: async (_session, from) => (from === "left" ? { ok: true, omitted: left, left_bytes: 34 } : { ok: false, error: "failed" }) }, { carry_only: true });
+    const send = (channel: number, kind: number, body: unknown): void => browser.endpoint.send({ channel, kind, data: new TextEncoder().encode(JSON.stringify(body)) });
+    send(1, RELAY_KINDS.files, { op: "list", path: "" });
+    send(2, RELAY_KINDS.files, {});
+    // 続けて送った一覧の要求の答えが返れば、前の 2 つはもう受け終えている
+    send(3, RELAY_KINDS.carry, { op: "omitted" });
+    await until(() => browser.got.length > 0);
+    expect(browser.got.map(({ channel }) => channel)).toEqual([3]);
+    expect(JSON.parse(new TextDecoder().decode(browser.got[0]?.data))).toEqual({ ok: true, omitted: left, left_bytes: 34 });
+    expect(execs).toEqual([]);
+    expect(browser.frames.join("\n")).not.toContain("secret-plan.md");
   });
 });
 
