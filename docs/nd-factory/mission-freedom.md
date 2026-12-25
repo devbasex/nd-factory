@@ -104,7 +104,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | 7 | Web の検索と閲覧 | 6 と同じ。`web` の値は受けても使わない | フロントの `mission-start.tsx`・`theme-list.tsx`・`theme.tsx`、`containers.ts` | 契約と行の `consultation.web`（前の行は読める形に残す） | web: `mission-session`・`mission-pages`、api: `mission-sessions` |
 | 8 | Docker のサイドカー・`ndf supervisor`・`ndf run`・Issue の作成 | 開発のセッションと同じ始め方を通す。`NDF_ASK_SCREEN=1` も渡し、中の `ndf` の承認を nd-factory のフロントで受ける | nd の `session-containers.ts`（`startConsultation`）・`session.sh`（`start`）・`session-project.ts` | `startConsultation` の専用の分岐 | nd: `session-containers`・`run`・`sessions` |
 | 9 | 設定の変更の確定（I47） | [ミッションの証明](#ミッションの証明) で、AI が API と MCP を直に呼ぶ。設定の案は K6 と K7 だけに残す | `operation.ts`・`authorize.ts`・`setting-plans.ts`・`operations/setting-proposals.ts`・フロントの設定の案のカード | 設定の案の、K6・K7 のほかの種類 | pkg: `core/authorize`・`operations`、api: `setting-plans`・`setting-plans-create`、nd: `setting-plans`・`setting-plans-run`、web: `setting-plans` |
-| 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](#手元の-chrome-で外すこと) に書く | `cdp-commands.ts`・拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | ミッションの接続での遮断の規則 | 拡張機能: `guard.spec`（開発の接続では今のまま、ミッションの接続では通る）、pkg: `cdp-commands`、api: `browser-connections`、web: `browser-connection` |
+| 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](#手元の-chrome-で外すこと) に書く | `cdp-commands.ts`・拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | ミッションの接続での遮断の規則 | 拡張機能: `guard.spec`（どのセッションの接続でも通る）、pkg: `cdp-commands`、api: `browser-connections`、web: `browser-connection` |
 | 11 | ndf-home が `private` でないと止める（I38） | 開始・再開・文の送信・push を止めない。会話の見出しに 1 行だけ知らせる | `containers.ts`・`consultations.ts`・`inputs.ts`・`session-messages.ts`・nd の `prepareAccess` | `repository_not_private` を返す所のうち、登録と設定の控えのほか。`must_be_private` | api: `consultations`・`mission-sessions`・`session-messages`（止まることから、続くことへ逆にする） |
 | 12 | 別のセッションとのやり取り（I48） | 本人のどのセッションとも、ミッションのセッションから両方向に送れる。開発のセッションどうしは、今のまま送れない。送る条件の案内を消す。送り元の印は残す（K8） | `session-messages.ts`（API・nd）・`containers.ts`（`sessionNumberLists`）・`session.sh` | `not_mission`・`text_blocked`・`repository_not_private` の断り | api と nd: `session-messages`、web: `session-messages`・`session-message-send` |
 | 13 | `consult_guide` の行いの縛り | [新しい案内](#新しい案内) に書き直す | `session.sh` | `consult_guide` の相談の文、`onboarding_guide` の縛り | nd: `mission-git`（案内のテスト）・`session-containers` |
@@ -260,19 +260,19 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 
 ### 手元の Chrome で外すこと
 
-拡張機能の導入と最初の接続（K3）の後は、次のとおりにする。開発のセッションの接続は、今の [範囲](local-browser.md#操作してよい範囲) のまま変えない。
+拡張機能の導入と最初の接続（K3）の後は、次のとおりにする。開発のセッションの接続にも、同じ決まりを当てる。サイト・タブ・Cookie の載るイベントの行は、[拡張機能](detail/browser-extension.md#拡張機能の中の接続) がどのセッションでも外してある。
 
-| 今 | ミッションの接続では |
+| 外す守り | 外した後 |
 | --- | --- |
 | 許したオリジンにだけ移動できる | どのサイトも開ける。最初の接続の窓で「すべてのサイト」を 1 回許す |
-| nd-factory と GitHub のページを止める | 開ける。どちらのページの操作も止めない。nd-factory の API だけが、K1・K6〜K8 を断る |
+| nd-factory のページを止める | 開ける。ページの操作も止めない。nd-factory の API だけが、K1・K6〜K8 を断る |
 | Cookie・Storage・ファイルの選択・`Fetch` などの命令を載せない | Chrome の拡張機能（`chrome.debugger`）が受ける命令は、すべて載せる。受けない命令は Chrome の限界である |
 | Cookie の載るイベントを渡さない | 渡す |
-| Cookie は、オリジンごと・1 回ごとに許す（[#2210](https://github.com/devbasex/nd-factory/issues/2210) の設計） | 許しを求めずに渡す。#2210 は、開発のセッションだけの決まりにする |
+| Cookie は、オリジンごと・1 回ごとに許す（[#2210](https://github.com/devbasex/nd-factory/issues/2210) の設計） | 許しを求めずに渡す |
 | 接続専用のグループと、選んだタブだけを操作する | 開いているどのタブも操作できる |
 | 「頼んだときだけ使う」「送信・購入・削除は名指しで頼まれたものだけ」と案内する | 案内しない |
 
-セッションの種類は API が判定し、接続の答えに載せる。拡張機能は、コンテナの申告を見ない。
+セッションの種類で決まりを分けないので、拡張機能は種類を見ない。コンテナの申告も見ない。
 
 ### 新しい案内
 

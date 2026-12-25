@@ -6,7 +6,7 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 type Answers = { answers: ConnectionAnswer[] };
 type OmitId<T> = T extends unknown ? Omit<T, "connection_id"> : never;
 
-/** 範囲を許す窓のボタンを押す。押すと窓が閉じるので、クリックの終わりは待たない */
+/** 「すべてのサイト」を許す窓のボタンを押す。押すと窓が閉じるので、クリックの終わりは待たない */
 export async function press(window: Page, button: "allow" | "refuse"): Promise<void> {
   await expect(window.locator(`#${button}`)).toBeEnabled();
   await window.evaluate((id) => void setTimeout(() => document.querySelector<HTMLButtonElement>(`#${id}`)!.click()), button);
@@ -48,7 +48,7 @@ export class Front {
     const opened = context.waitForEvent("page");
     await this.connect(...origins);
     await press(await opened, "allow");
-    await expect.poll(async () => (await this.scope())?.origins).toEqual(expect.arrayContaining(origins));
+    await expect.poll(async () => (await this.scope())?.origins).toEqual(origins);
   }
 
   /** 頼み 1 つを送り、答えを待つ。`request` には、形の合わないものも渡せる */
@@ -69,6 +69,12 @@ export class Front {
   async run(tab: number, expression: string, session: string | null = null): Promise<unknown> {
     const reply = await this.command(tab, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true }, session);
     return "result" in reply ? (reply.result["result"] as { value?: unknown }).value : undefined;
+  }
+  /** 操作できるタブ */
+  async tabs(): Promise<{ tab: number; url: string; title: string }[]> {
+    const reply = await this.ask({ op: "tabs" });
+    if (!("tabs" in reply)) throw new Error(JSON.stringify(reply));
+    return reply.tabs;
   }
   /** 届いた知らせのうち、名前が `method` の CDP のイベント */
   events = async (method: string) => (await this.answers()).flatMap((one) => (one.type === "nd-extension:event" && one.event.event === "cdp" && one.event.method === method ? [one.event] : []));

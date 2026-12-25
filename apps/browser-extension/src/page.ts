@@ -5,7 +5,7 @@ import type { ConnectionAnswer, ConnectionRequest, ExtensionAnswer, ExtensionReq
 document.documentElement.dataset.ndBrowserExtension = chrome.runtime.getManifest().version;
 
 // 答えも同じ窓に送るので、求めだけを選ぶ
-const REQUESTS: Record<ExtensionRequest["type"], true> = { "nd-extension:public-key-request": true, "nd-extension:reload-request": true };
+const REQUESTS: Record<ExtensionRequest["type"], true> = { "nd-extension:public-key-request": true, "nd-extension:reload-request": true, "nd-extension:allowed-request": true };
 const CONNECTION_REQUESTS: Record<ConnectionRequest["type"], true> = {
   "nd-extension:signature-request": true,
   "nd-extension:connect": true,

@@ -12,6 +12,7 @@ self.addEventListener("fetch", (event) => event.request.mode === "navigate" && e
 
 type Paths = Record<string, (response: ServerResponse) => void>;
 const PATHS: Paths = {
+  "/file": (response) => response.end(`<!doctype html><title>file</title><input type="file" style="position:fixed;inset:0">`),
   "/sw.js": (response) => response.setHeader("content-type", "text/javascript").end(WORKER),
   "/cookie": (response) => response.setHeader("set-cookie", `sid=${COOKIE}; HttpOnly`).end("cookie"),
   // 頭の `/` には印が無く、このパスにだけ印の付くサイト
@@ -35,7 +36,7 @@ export async function serveSite(host: string, marked = false): Promise<Site> {
     if (url.pathname === "/redirect") return void response.writeHead(302, { location: url.searchParams.get("to")! }).end();
     const answer = paths[url.pathname];
     if (answer) return answer(response);
-    response.end(`<!doctype html><title>${host}</title>${marked ? SECRET : `page of ${host}`}`);
+    response.end(`<!doctype html><title>${host}</title>${marked ? `<meta name="${ND_FACTORY_APP_HEADER}" content="${ND_FACTORY_APP_VALUE}">${SECRET}` : `page of ${host}`}`);
   });
   server.on("upgrade", (_request, socket) => {
     hits.push("websocket");
