@@ -29,7 +29,7 @@ import { readOwnerMachines } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { ANY } from "./rows.ts";
-import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
+import { EMPTY_LIST, isSelf, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定（#752。detail/ndf-settings.md）。nd ランタイムが読んだ NDF の値と定義を残し、持ち主に返す。効いている値と決めたスコープは NDF の答えのままで、ここでは計算しない
@@ -86,7 +86,7 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
     const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === wanted);
     if (machine === undefined) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
-    if (principal.kind === "human") await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
+    if (isSelf(principal)) await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
     const row = await readValues(ctx.db, machine.machine_id, place);
     if (row === null || row.expire_at * 1000 <= nowMs) return EMPTY_LIST;
     const schema = row.definitions_digest === null ? null : await readSchema(ctx.db, machine.machine_id, row.definitions_digest);

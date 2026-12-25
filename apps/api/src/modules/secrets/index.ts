@@ -25,6 +25,7 @@ import { humanContextOf } from "../operate.ts";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
 import { cloudDeliveries } from "../local/session-clouds.ts";
+import { isSelf } from "../local/visibility.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
@@ -299,7 +300,7 @@ const sessionSecretsHandler =
     if (place?.teamId === undefined) return NOT_FOUND;
     const repository = (await repositoriesOf(ctx.db, item.project_id)).find((r) => r.row.github_repo.toLowerCase() === item.repository.toLowerCase());
     if (repository === undefined) return NOT_FOUND;
-    const owner = { userId: ctx.principal.kind === "human" ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId };
+    const owner = { userId: isSelf(ctx.principal) ? ctx.principal.userId : null, projectId: item.project_id, teamId: place.teamId };
     const secrets = winningSecrets(await readSessionSecrets(ctx.db, owner));
     const delivery = await deliveryOf(secrets, () => deps.isPrivateRepository(repository.row));
     const items = secrets.map((secret) => ({ secret_id: secret.row.secret_id, holder: secret.holder, name: secret.row.name, kind: secret.row.kind, delivery: delivery(secret), has_value: secret.row.has_value }));

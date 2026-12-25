@@ -15,6 +15,7 @@ import { ownMachine } from "./inputs.ts";
 import { githubReady } from "./ndf-auths.ts";
 import { ndfSettingsViewed, readDefinitions } from "./ndf-settings.ts";
 import { patchedRow } from "./rows.ts";
+import { isSelf } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定のリポジトリの変更（#752。detail/ndf-settings.md の「リポジトリの変更」）。まとめて 1 つの変更として残し、nd ランタイムが Pull Request にする。
@@ -71,8 +72,8 @@ function dockerfileRefusal(machine: Pick<MachineRow, "runtime_version" | "runtim
 export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const { project_id, machine_id, place, changes, dockerfile } = raw as CreateItem;
   const { principal } = ctx;
-  const machine = principal.kind === "human" ? await ownMachine(ctx, machine_id) : null;
-  if (principal.kind !== "human" || machine === null) return NOT_FOUND;
+  const machine = isSelf(principal) ? await ownMachine(ctx, machine_id) : null;
+  if (!isSelf(principal) || machine === null) return NOT_FOUND;
   const container = (await load<SessionContainerRow>(ctx.db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row;
   // 相談のコンテナは、人が確かめたコミットだけを push する決まりなので受けない
   if (container === undefined || container.state === "deleting" || container.consultation !== undefined || container.project_id !== project_id) return NOT_FOUND;

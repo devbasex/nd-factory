@@ -12,7 +12,7 @@ import { isMissionRow, readContainer } from "./containers.ts";
 import { INPUT_TTL_SECONDS, ownSession, readInputs } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { isMovedAway, readSessions } from "./rows.ts";
-import { EMPTY_LIST } from "./visibility.ts";
+import { EMPTY_LIST, isSelf } from "./visibility.ts";
 
 // セッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。送り元か送り先のどちらかはミッションのセッションである（docs/nd-factory/detail/session-messages.md）。
 // 送り元を信じず、持ち主・送り元と送り先の種類・送り先の番号と名前と状態をここで照らす（I48）。自分では書かず、書き込みを返す
@@ -74,7 +74,7 @@ async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContaine
 
 /** 送り元のセッション 1 つから送った文と状態を、送った順に返す。文は送り先のマシンの入力の行だけが持つので、持ち主のマシンの行から引く。本人のログインでなければ空 */
 export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
-  const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }) : null;
+  const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }) : null;
   if (own === null) return EMPTY_LIST;
   const userId = own.machine.user_id as Id<"usr">;
   const machines = await readOwnerMachines(ctx.db, userId);

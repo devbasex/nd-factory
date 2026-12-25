@@ -7,7 +7,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
-import { OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
+import { type OperationName, OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
 import { verifyLoginToLink } from "@nd-factory/core/auth/verify-login-link";
@@ -28,6 +28,7 @@ import { createImageStore } from "../modules/local/input-images.ts";
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
+import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import type { EditorAccess } from "../modules/local/editors.ts";
 import { closeChromeLinks, closeLoginLinks } from "../modules/local/relay-links.ts";
@@ -154,8 +155,7 @@ export function createApiScope(db: Db): ScopeReader {
     transferTargetOf: async () => null,
     // 変えられるのが名前だけの projects.update に、人だけの要素は無い
     isHumanOnlyItem: async (op) => op.name !== "projects.update",
-    // push していない作業の有無を照らすまで（#2497）、セッションの削除はどれも閉じる
-    isMissionClosedItem: async () => true,
+    isMissionClosedItem: (op, item, userId) => isMissionClosedItem(db, op.name as OperationName, item, userId),
   };
 }
 

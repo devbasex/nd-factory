@@ -43,8 +43,9 @@ export const browserConnectionRow = overwriteRow(1, {
       // チケットの表で両端を結ぶ ID。つなぐたびに替える
       editor_id: idOf("edt"),
       local_browser_id: idOf("lbr"),
-      cognito_sub: z.string().min(1),
-      login_session_id: z.string().min(1),
+      // つないだ人のサインイン。ミッションの証明でつないだものには無い
+      cognito_sub: z.string().min(1).optional(),
+      login_session_id: z.string().min(1).optional(),
       runtime_ticket: z.enum(["pending", "issued"]),
       // 8 時間を数え始めた時刻
       opened_at: utcDateTime,

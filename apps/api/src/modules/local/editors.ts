@@ -1,7 +1,6 @@
 import { SESSION_EDITORS_MAX, type SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionContainerRow, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
-import type { Principal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -16,6 +15,7 @@ import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { isMoveOn } from "./session-carries.ts";
+import { isSelf, type SelfPrincipal } from "./visibility.ts";
 import { type ConnectionApi, wakeMachines } from "./wake.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）の、API の側。
@@ -82,14 +82,16 @@ type Target = { readonly machine_id: string; readonly session_id: string };
 
 type Openable =
   | { readonly ok: false; readonly refused: HandlerOutput }
-  | { readonly ok: true; readonly principal: Extract<Principal, { kind: "human" }>; readonly machine: MachineRow; readonly container: SessionContainerRow; readonly access: EditorAccess };
+  | { readonly ok: true; readonly principal: SelfPrincipal; readonly machine: MachineRow; readonly container: SessionContainerRow; readonly access: EditorAccess };
 
-/** 中継でつないでよいセッションか（エディターと、手元の Chrome への接続）。持ち主本人のサインインで、マシンが動いていて、セッションが states のどれかのときだけ通す。unavailable は、中継の無い設置で断る理由 */
+/** つないだ人のサインイン。行に残し、サインアウトと連携の解除で切る。ミッションの証明はサインインを持たず、つないだセッションが止まると接続も切れる */
+export const signInOf = (principal: SelfPrincipal): Pick<SessionEditorRow, "cognito_sub" | "login_session_id"> => (principal.kind === "human" ? { cognito_sub: principal.cognitoSub, login_session_id: principal.sessionId } : {});
+
+/** 中継でつないでよいセッションか（エディターと、手元の Chrome への接続）。持ち主本人のサインインかミッションの証明で、マシンが動いていて、セッションが states のどれかのときだけ通す。unavailable は、中継の無い設置で断る理由 */
 export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item: Target, unavailable: string, states: readonly SessionContainerRow["state"][] = ["running"]): Promise<Openable> {
   const refused = (output: HandlerOutput): Openable => ({ ok: false, refused: output });
-  // human_only なので、人のサインインだけが来る。つないだ人のサインインを行に残し、サインアウトと連携の解除で切る
   const { principal } = ctx;
-  if (principal.kind !== "human") return refused(NOT_FOUND);
+  if (!isSelf(principal)) return refused(NOT_FOUND);
   const machine = await ownMachine(ctx, item.machine_id);
   const sessionId = parseId("ses", item.session_id);
   const container = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
@@ -125,8 +127,7 @@ function openHandler(deps: LocalDeps): Handler {
       editor_id: editorId,
       session_id: row.session_id,
       team_id: row.team_id,
-      cognito_sub: principal.cognitoSub,
-      login_session_id: principal.sessionId,
+      ...signInOf(principal),
       runtime_ticket: "pending",
       created_at: ctx.clock.iso(),
       expire_at: Math.ceil((nowMs + EDITOR_LINK_TTL_MS) / 1000) + ROW_GRACE_SECONDS,

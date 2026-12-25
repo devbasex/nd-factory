@@ -31,6 +31,7 @@ import { ownMachine } from "./inputs.ts";
 import { readDefinitions } from "./ndf-settings.ts";
 import { duePulls, isExpiredPull, pullCreateHandler, pullResultsCreate, pullsForMachine, readPulls, withdrawnPull } from "./ndf-setting-pulls.ts";
 import { ANY, patchedRow } from "./rows.ts";
+import { isSelf } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定の変更（#752。detail/ndf-settings.md の「正本と受け渡し」）。ユーザーの設定はここが正本で、すぐ保存する。
@@ -166,8 +167,8 @@ async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutpu
 const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
   const { principal } = ctx;
-  const machine = principal.kind === "human" ? await ownMachine(ctx, item.machine_id) : null;
-  if (principal.kind !== "human" || machine === null) return NOT_FOUND;
+  const machine = isSelf(principal) ? await ownMachine(ctx, item.machine_id) : null;
+  if (!isSelf(principal) || machine === null) return NOT_FOUND;
   // 無い値の削除
   if (item.value === null && item.expected === null) return refuse(409, "ndf_setting_changed");
   const given: Given = { item, ctx, userId: principal.userId, machine, nowMs: ctx.clock.epochMs() };
@@ -188,7 +189,7 @@ const withdrawPull = async ({ db }: HandlerContext, machine: MachineRow, changeI
 
 const withdrawHandler: Handler = async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly change_id: string };
-  const machine = ctx.principal.kind === "human" ? await ownMachine(ctx, item.machine_id) : null;
+  const machine = isSelf(ctx.principal) ? await ownMachine(ctx, item.machine_id) : null;
   const changeId = parseId("nsc", item.change_id);
   if (machine === null || changeId === null) return NOT_FOUND;
   const nowMs = ctx.clock.epochMs();

@@ -8,6 +8,7 @@ import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
 import { failed } from "../teams/rules.ts";
 import { ownerSeatUnchanged, requireOwner, seatOf } from "../teams/seats-of.ts";
+import { isSelf } from "../local/visibility.ts";
 
 // プロジェクトの表の行の読みと、認可の読み手
 
@@ -111,7 +112,7 @@ export async function projectTargetOf(db: Db, value: unknown): Promise<Target | 
 
 // 操作した人。委任なら委任した人
 export function personOf(ctx: HandlerContext): Id<"usr"> {
-  if (ctx.principal.kind !== "human" && ctx.principal.kind !== "delegation") throw new Error("人か委任の主体だけが呼べる操作");
+  if (!isSelf(ctx.principal) && ctx.principal.kind !== "delegation") throw new Error("人・ミッションの証明・委任の主体だけが呼べる操作");
   return ctx.principal.userId;
 }
 

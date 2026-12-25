@@ -11,7 +11,7 @@ import { documentPlaceOf } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY } from "./rows.ts";
-import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
+import { EMPTY_LIST, isSelf, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 開発コンテナの一覧（#792。dev-containers.md）。どれが持ち主のものかは nd ランタイムが決め、ここは届いた一覧を残して持ち主に返し、持ち主が選んだ会話の表示を nd ランタイムへ渡す
@@ -61,7 +61,7 @@ export function devContainersListHandler(deps: LocalDeps): Handler {
     const requests = new Map((machine.dev_container_requests ?? []).map((r) => [r.docker_container_id, r]));
     const items = row.items.map((container) => ({ ...container, requested: pendingOf(container, requests.get(container.docker_container_id)) }));
     const fresh = items.some((c) => c.requested !== null && ctx.clock.epochMs() - Date.parse(requests.get(c.docker_container_id)?.requested_at ?? "") < WAKE_WINDOW_MS);
-    if (principal.kind === "human" && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "wake", machineId: machine.machine_id });
+    if (isSelf(principal) && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "wake", machineId: machine.machine_id });
     return { result: { ok: true, items: [{ machine_id: row.machine_id, items, reported_at: row.reported_at }], next_cursor: null }, writes: [] };
   };
 }

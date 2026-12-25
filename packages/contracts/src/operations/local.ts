@@ -6,7 +6,7 @@ import { localSessionStatusView } from "../local-session-status.ts";
 import { sessionCommands } from "../session-commands.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
 
 // F18・F27: 手元のマシンの配布物と、手元の会話の読み出し（#399）。
@@ -231,7 +231,7 @@ export const LOCAL_OPERATIONS = [
     rowId: "input_id",
     examples: { normal: [list([input(1, { state: "failed" }), input(2, {}), input(3, { question_id: null, answers: ["テストも足して"] }), input(4, { question_id: null, answers: ["見本: 止まっています"], origin: "ask_conversation" })])], edge: [list([])] },
   }),
-  human("local_inputs.create", ["F28"], "local_inputs.list", IDEMPOTENT, {
+  human("local_inputs.create", ["F28"], "local_inputs.list", { ...IDEMPOTENT, ...missionClosed("/m/{machine_id}/c/{container_id}/sessions/{session_id}", "per_item") }, {
     fields: ANSWER_FIELDS,
     item: itemWith(ANSWER_FIELDS, { ...SESSION_IDS, idempotency_key: uuidValue }),
     sameTarget: "item",

@@ -32,6 +32,11 @@
     },
     {
       "ok": false,
+      "status": 403,
+      "reason": "human_only"
+    },
+    {
+      "ok": false,
       "status": 409,
       "reason": "version_mismatch"
     },

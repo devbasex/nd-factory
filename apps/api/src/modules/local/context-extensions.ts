@@ -10,6 +10,7 @@ import { readContainers } from "./consultations.ts";
 import { patched, readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
+import { isSelf } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 会話の量の上限の延長の待ちと答え（docs/nd-factory/context-extension.md の「渡す値の形」）。待ちはセッションのコンテナの行に最新の 1 つだけを持ち、
@@ -35,9 +36,9 @@ const answerHandler =
   async (raw, ctx) => {
     const item = raw as { readonly machine_id: string; readonly session_id: string; readonly wait_id: string; readonly answer: ContextExtensionAnswer };
     const { principal } = ctx;
-    const own = principal.kind === "human" ? await ownSession(ctx, item) : null;
+    const own = isSelf(principal) ? await ownSession(ctx, item) : null;
     const row = own === null ? null : await readContainer(ctx.db, own.machine.machine_id, own.sessionId);
-    if (principal.kind !== "human" || row === null) return refuse(404, "not_found");
+    if (!isSelf(principal) || row === null) return refuse(404, "not_found");
     const held = row.context_extension;
     if (row.state !== "running" || held?.wait_id !== item.wait_id) return refuse(409, "state_mismatch");
     const { wait_id, answer } = item;

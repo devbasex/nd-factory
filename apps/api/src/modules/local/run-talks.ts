@@ -11,7 +11,7 @@ import { load } from "../projects/rows.ts";
 import { ownSession } from "./inputs.ts";
 import { addStoredBytes, judgeStorage } from "./quota.ts";
 import { ANY } from "./rows.ts";
-import { EMPTY_LIST } from "./visibility.ts";
+import { EMPTY_LIST, isSelf } from "./visibility.ts";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）の会話ログを、開いたときだけ届ける（#1458。session-queues.md の「実行の会話の履歴」）。
 // 手元の会話の行（SESSION#…）を作らず、別の行（TALK#…）に置くので、セッションの一覧・検索・通知・承認待ち・問い合わせの頼む先・セッションの数は、この行を読まない
@@ -116,7 +116,7 @@ export const runTalkMessagesListHandler =
     if (own === null) return EMPTY_LIST;
     const machineId = own.machine.machine_id;
     const nowMs = ctx.clock.epochMs();
-    if (ctx.principal.kind === "human") await markTalkViewed(ctx.db, machineId, own.sessionId, item.talk, nowMs, log);
+    if (isSelf(ctx.principal)) await markTalkViewed(ctx.db, machineId, own.sessionId, item.talk, nowMs, log);
     const limit = Math.min(item.limit ?? RUN_TALK_MESSAGES_PAGE_MAX, RUN_TALK_MESSAGES_PAGE_MAX);
     const page = await queryChunks(ctx.db, machineId, own.sessionId, item.talk, { from: item.cursor === undefined ? 0 : Number(item.cursor), limit, descending: false });
     const items: { offset: number; length: number; received_at: string; body: string }[] = [];

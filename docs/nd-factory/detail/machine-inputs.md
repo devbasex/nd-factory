@@ -84,7 +84,7 @@ hook と nd ランタイムは、共有ディレクトリの `questions/` のフ
 
 | 操作 | 決まり |
 | --- | --- |
-| `local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt` | 持ち主本人のログインだけを受ける。ほかの人には 404、委任には 403 `human_only` を返す。MCP のツールにしない（I31） |
+| `local_inputs.create`・`local_input_images.create`・`local_inputs.withdraw`・`local_inputs.interrupt` | 持ち主本人のログインと [ミッションの証明](../mission-freedom.md#受ける側でできていること) だけを受ける。ほかの人には 404、委任には 403 `human_only` を返す。ミッションの証明では、問いに答えられない。MCP のツールにしない（I31） |
 | `local_inputs.list` | 会話 1 つの答え・文と状態を返す。範囲を選んだ委任も読める。本人が読んだとき、作って 10 秒以内の渡す前のものがあれば、そのマシンへ WebSocket で知らせる |
 | `/v1/machine/local_inputs/list` | 渡す前と渡している途中の答えと文を、古い順に 16 個まで返す。文は会話ごとに 1 つずつで、受け取れる版の nd ランタイム（要求に `messages` を付ける）にだけ返す。[応答の停止](#フロントから応答を止める) も、受け取れる版（`interrupts` を付ける）にだけ返す。[文の取り消しを兼ねた停止](#渡し始めた後の文を取り消す) は、`message_cancel` を知らせた nd ランタイムにだけ返す。[画像を添えた文](machine-messages.md#会話の文に画像を添える) は、`images` を知らせた nd ランタイムにだけ返す |
 | `/v1/machine/local_input_results/create` | 渡した結果を記す。今の状態と合わないものは `closed` を返し、nd ランタイムはその入力を捨てる |
@@ -98,11 +98,13 @@ hook と nd ランタイムは、共有ディレクトリの `questions/` のフ
 | 開いていない問いへの答え | 409 `question_closed` |
 | 相談への答え・文で、ndf-home のリポジトリを `private` と確かめられない | 409 `repository_not_private`（[private でなければ止める](work-repository.md#private-でなければ止める)） |
 | 渡し始めた後の取り下げと、受け取れない版の nd ランタイムのマシンへの [渡し始めた後の文の取り消し](#渡し始めた後の文を取り消す) | 409 `already_delivered` |
+| ミッションの証明で問いに答えた | 403 `human_only` |
+| ミッションの証明で文を送ったが、送り元のセッションがもう無い。送り元の印の無い文を残さないためである | 404 `not_found` |
 | もう終わったもの（渡せなかった文を除く）と、応答の停止の取り下げ。終わった文を指した応答の停止 | 409 `input_closed` |
 
 サーバーが見る「開いている問い」は、最後のハートビートの値である。後で閉じた問いは、渡すときに手元で見つけ、`failed` にする。
 
-送れるのは本人のログインだけにする（決定 204。例外は [別のセッション](session-messages.md)）。送った答えと文は、手元の Claude Code を利用者の権限で動かす。委任の AI に許すと、外から PC のコンテナを動かす道が開く。
+送れるのは本人のログインだけにする（決定 204）。例外は、[別のセッションへの指示](session-messages.md) と、ミッションの証明で送る文である。どちらの文にも送り元のセッションの印が付き、本人が書いた文とは見分けられる。送った答えと文は、手元の Claude Code を利用者の権限で動かす。委任の AI に許すと、外から PC のコンテナを動かす道が開く。
 
 ### 答えの渡し方
 

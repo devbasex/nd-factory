@@ -11,7 +11,7 @@ import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { isExpired, type ListedSessionRow, readMarkKeyOf, readReadMark, readSession, readSessions, readStatuses, readSubagentSessions, sessionSortOf, WATCHING_WINDOW } from "./rows.ts";
-import { EMPTY_LIST, localReadAllowed } from "./visibility.ts";
+import { EMPTY_LIST, isSelf, localReadAllowed } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の会話の 2 つの読み出し（local_sessions.list・local_messages.list）、最終閲覧時刻の書き込み。
@@ -51,7 +51,7 @@ const textOf = (value: unknown): string | null => (typeof value === "string" ? v
 
 // 読み出しの持ち主。人のログインと委任は、利用者の ID が持ち主の候補で、手元の会話を読める主体でなければ null
 function readerOf(principal: Principal): Id<"usr"> | null {
-  if (principal.kind !== "human" && principal.kind !== "delegation") return null;
+  if (!isSelf(principal) && principal.kind !== "delegation") return null;
   return localReadAllowed(principal, principal.userId) ? principal.userId : null;
 }
 
@@ -170,7 +170,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
       const statuses = await readStatuses(ctx.db, machineId, rows.filter((row) => row.agent_id === undefined), nowMs);
       for (const row of rows) items.push(sessionView(machine, row, statuses, containerId !== null && sessionId !== null));
     }
-    if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
+    if (isSelf(ctx.principal)) await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }
@@ -223,7 +223,7 @@ export function localMessagesListHandler(deps: LocalDeps): Handler {
     const limit = Math.min(typeof body["limit"] === "number" ? body["limit"] : LOCAL_MESSAGES_PAGE_MAX, LOCAL_MESSAGES_PAGE_MAX);
     const nowMs = ctx.clock.epochMs();
     const page = await readChunks(ctx, budgetOf(ctx), machineId, `${sessionSortOf(containerId, sessionId, agentId)}#CHUNK#`, direction, cursorText === null ? null : Number(cursorText), limit, nowMs);
-    if (ctx.principal.kind === "human") await touchReadMark(deps, ctx.db, owner, nowMs);
+    if (isSelf(ctx.principal)) await touchReadMark(deps, ctx.db, owner, nowMs);
     deps.log?.info("手元の会話のチャンクを返した", { machine_id: machineId, direction, chunks: page.views.length, bytes: page.bytes, cut: page.more });
     return { result: { ok: true, items: page.views, next_cursor: page.more ? nextCursorOf(page, direction) : null }, writes: [] };
   };
