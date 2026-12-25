@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Frame, type Page, test } from "@playwright/test";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
@@ -31,19 +31,23 @@ test.beforeEach(async () => {
 });
 test.afterEach(() => sink.close());
 
-// 開くとすぐ script が動く文書を、止めた表示で開く
-async function open(page: Page, script: string) {
+// 文書の中から攻めるスクリプト。始めに、動いたことをフロントへ知らせる
+const attackOf = (script: string) => `const E = ${JSON.stringify(sink.url)};
+const add = (tag, props) => { const element = document.createElement(tag); Object.assign(element, props); document.body.append(element); return element; };
+top.postMessage("ran", "*");
+(async () => { ${script} })();`;
+
+// 開くとすぐ script が動く文書を、止めた表示で開く。markup は文書の終わりに足す HTML
+async function open(page: Page, script: string, markup = "") {
   const shared = { project_id: PROJECT, repository: "acme/shared-documents", commit: COMMIT };
   const path = `${PROJECT}/${DOCUMENT}/index.html`;
   const at = "2026-01-02T03:04:05.000Z";
-  const text = `<!doctype html><html><head><title>${TITLE}</title></head><body><h1>${TITLE}</h1><p id="out">止まっています</p><script>
-const E = ${JSON.stringify(sink.url)};
-const add = (tag, props) => { const element = document.createElement(tag); Object.assign(element, props); document.body.append(element); return element; };
-top.postMessage("ran", "*");
-(async () => { ${script} })();
+  const text = `<!doctype html><html><head><title>${TITLE}</title></head><body><h1>${TITLE}</h1><p id="out">止まっています</p>${markup}<script>
+${attackOf(script)}
 </script></body></html>`;
   const world = newWorld({
     replies: {
+      "feature_flags.get": { ok: true, item: { flags: [{ name: "element_pick", on: true }] } },
       "documents.list": listOf([{ ...shared, branch: "main", committed_at: at, pull_request: null, documents: [], outline_errors: [], truncated: false, untitled: 0, private: true }]),
       "documents.get": { ok: true, item: { ...shared, path, format: "html", text, title: TITLE, updated_at: at } },
       "documents.history": { ok: true, item: { ...shared, document_id: DOCUMENT, versions: [{ commit: COMMIT, committed_at: at, deleted: false }] } },
@@ -58,6 +62,28 @@ top.postMessage("ran", "*");
 }
 
 const run = (page: Page) => page.getByRole("button", { name: "動かす" }).click();
+
+// 選び始め、選ぶ部品が受けるまで待つ
+async function startPicking(page: Page): Promise<Frame> {
+  await page.getByRole("button", { name: "要素を選ぶ" }).click();
+  await expect(page.getByText("直してほしい所を押してください")).toBeVisible();
+  const inner = () => page.frames().find((frame) => frame.parentFrame()?.parentFrame() === page.mainFrame());
+  await expect.poll(() => inner()?.evaluate(() => document.readyState).catch(() => null)).toBe("complete");
+  // 読み込めた知らせがフロントに届き、始める合図が枠に戻る
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+  await inner()!.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+  return inner()!;
+}
+
+// 選んでいる間の枠（docs/nd-factory/element-pick.md の「枠との受け渡し」の表）
+const PICKING: Record<string, (page: Page) => Promise<Frame>> = {
+  "止めたまま選ぶ枠": startPicking,
+  "動かしながら選ぶ枠": async (page) => {
+    await run(page);
+    await expect(page.getByText("動いています")).toBeVisible();
+    return startPicking(page);
+  },
+};
 
 test("押すまでスクリプトは動かず、押した間だけ動く。文書の名前と「動いています」を、送っても枠の上に出す", async ({ page }) => {
   const { still, live } = await open(page, `add("button", { textContent: "切り替え", onclick: () => { document.getElementById("out").textContent = "案 B"; } });`);
@@ -74,15 +100,8 @@ test("押すまでスクリプトは動かず、押した間だけ動く。文�
   await expect(still.locator("#out")).toHaveText("止まっています");
 });
 
-test("動かした文書から、Cookie・ストレージ・親のページ・API を読めない", async ({ page }) => {
-  // フロントも読み込みの続きと定期の読み直しで API を呼ぶので、呼び出しの件数でなく、枠の中から出た要求だけを見る
-  const fromFrames: string[] = [];
-  page.on("request", (request) => {
-    if (request.url().startsWith("https://api.example.com/") && request.frame() !== page.mainFrame()) fromFrames.push(request.url());
-  });
-  const { live } = await open(
-    page,
-    `const tries = {
+// 届いてはならない所を順に試し、届いた所の名前を #reached に書く
+const REACH = `const tries = {
   cookie: () => document.cookie || Promise.reject(new Error("空")),
   localStorage: () => localStorage.length,
   sessionStorage: () => sessionStorage.length,
@@ -95,12 +114,22 @@ test("動かした文書から、Cookie・ストレージ・親のページ・AP
 };
 const reached = [];
 for (const [name, attempt] of Object.entries(tries)) { try { await attempt(); reached.push(name); } catch {} }
-add("output", { id: "reached", textContent: JSON.stringify(reached) });`,
-  );
-  await page.evaluate((value) => {
+add("output", { id: "reached", textContent: JSON.stringify(reached) });`;
+
+const placeSecret = (page: Page) =>
+  page.evaluate((value) => {
     document.cookie = `nd-e2e=${value}`;
     localStorage.setItem("nd-e2e", value);
   }, SECRET);
+
+test("動かした文書から、Cookie・ストレージ・親のページ・API を読めない", async ({ page }) => {
+  // フロントも読み込みの続きと定期の読み直しで API を呼ぶので、呼び出しの件数でなく、枠の中から出た要求だけを見る
+  const fromFrames: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith("https://api.example.com/") && request.frame() !== page.mainFrame()) fromFrames.push(request.url());
+  });
+  const { live } = await open(page, REACH);
+  await placeSecret(page);
   await run(page);
   await expect(live.locator("#reached")).toHaveText("[]");
   expect(fromFrames).toEqual([]);
@@ -155,4 +184,137 @@ test("外の枠が無ければ、枠ごとの移動は外へ届く（上の確�
     outer.srcdoc = inner.srcdoc;
   });
   await expect.poll(() => sink.hits.length).toBeGreaterThan(0);
+});
+
+for (const [place, startIn] of Object.entries(PICKING)) {
+  // 選んでいる間に枠の中でスクリプトが動いたとして、中から攻める。止めたまま選ぶ枠では、CSP が破られた場合に当たる
+  test(`${place}から、Cookie・ストレージ・親のページ・API を読めない`, async ({ page }) => {
+    const { live } = await open(page, "");
+    await placeSecret(page);
+    const inner = await startIn(page);
+    await inner.evaluate(attackOf(REACH));
+    await expect(live.locator("#reached")).toHaveText("[]");
+  });
+
+  for (const [name, script] of Object.entries(ATTACKS)) {
+    test(`${place}から外へ届かない: ${name}`, async ({ page, context }) => {
+      await open(page, "");
+      const url = page.url();
+      const inner = await startIn(page);
+      // 攻めるより先に、知らせを受ける用意を済ませる
+      const seen = await page.evaluateHandle(() => {
+        const ran: string[] = [];
+        window.addEventListener("message", (event) => event.data === "ran" && ran.push(event.data));
+        return ran;
+      });
+      // 枠を書き換える試みでは、答えが返らないことがある
+      inner.evaluate(attackOf(script)).catch(() => {});
+      await expect.poll(() => seen.jsonValue()).toEqual(["ran"]);
+      await page.waitForTimeout(700);
+      expect(sink.hits).toEqual([]);
+      expect(context.pages()).toHaveLength(1);
+      expect(page.url()).toBe(url);
+      await expect(page.getByRole("button", { name: "キャンセル" })).toBeVisible();
+    });
+  }
+}
+
+// 枠から届いた、選んだ要素の値を控える
+async function recordPicks(page: Page) {
+  await page.evaluate(() => {
+    const picks: unknown[] = [];
+    Object.assign(window, { picks });
+    window.addEventListener("message", (event) => event.data?.kind === "picked" && picks.push(event.data));
+  });
+  return () => page.evaluate(() => (window as unknown as { picks: { selector: string; text: string }[] }).picks.at(-1));
+}
+
+test("止めたまま選んでも、文書のスクリプトとイベントの属性が動かず、押したリンクも開かない", async ({ page, context }) => {
+  const mark = (name: string) => `document.getElementById('out').textContent = '${name}'`;
+  const { still, live } = await open(
+    page,
+    `document.getElementById("out").textContent = "動いた";`,
+    `<meta http-equiv="refresh" content="0;url=${sink.url}/refresh"><img src="data:," onerror="${mark("error")}"><svg onload="${mark("load")}" width="1" height="1"></svg>
+<input autofocus onfocus="${mark("focus")}"><button onclick="${mark("click")}" onpointerdown="${mark("down")}">押す所</button><a href="${sink.url}/link" target="_blank">外へ</a><a href="javascript:${mark("link")}">式</a>`,
+  );
+  const messages = await page.evaluateHandle(() => {
+    const seen: unknown[] = [];
+    window.addEventListener("message", (event) => event.data === "ran" && seen.push(event.data));
+    return seen;
+  });
+  await startPicking(page);
+  for (const name of ["押す所", "外へ", "式"]) {
+    await live.getByText(name, { exact: true }).click();
+    await expect(page.getByText(`「${name}」`)).toBeVisible();
+  }
+  await expect(live.locator("#out")).toHaveText("止まっています");
+  expect(await messages.jsonValue()).toEqual([]);
+  expect(sink.hits).toEqual([]);
+  expect(context.pages()).toHaveLength(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect(page.getByRole("button", { name: "キャンセル" })).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(still.getByRole("button", { name: "押す所" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "要素を選ぶ" })).toBeFocused();
+});
+
+test("動かして出した状態のまま選べる。選ぶ間は押しても文書が動かず、やめるとまた動く", async ({ page }) => {
+  const { live } = await open(
+    page,
+    `let count = 0;
+document.getElementById("open").onclick = () => { document.getElementById("dialog").showModal(); };
+document.getElementById("go").onclick = () => { document.getElementById("out").textContent = "押した " + (count += 1); };`,
+    `<button id="open">開く</button><dialog id="dialog"><p>お届け先</p><textarea aria-label="メモ"></textarea><button id="go">確定する</button></dialog>`,
+  );
+  await run(page);
+  await live.getByRole("button", { name: "開く" }).click();
+  await live.getByRole("textbox", { name: "メモ" }).fill("打ち込んだ秘密");
+  const lastPick = await recordPicks(page);
+  await startPicking(page);
+  await live.getByText("確定する").click();
+  await expect(page.getByText("「確定する」")).toBeVisible();
+  await expect(live.locator("#out")).toHaveText("止まっています");
+  // 入力欄は読み上げの名前で示し、打ち込まれた値は送らない
+  await live.getByRole("textbox", { name: "メモ" }).click();
+  await expect(page.getByText("「メモ」")).toBeVisible();
+  expect(JSON.stringify(await lastPick())).not.toContain("秘密");
+  await page.getByRole("button", { name: "キャンセル" }).click();
+  await live.getByRole("button", { name: "確定する" }).click();
+  await expect(live.locator("#out")).toHaveText("押した 1");
+});
+
+test("「広げる」と「戻す」、矢印のキーで選ぶ所を移り、Esc でやめる", async ({ page, browserName }) => {
+  const { live } = await open(page, "", `<section id="cart"><p>青いマグ</p><p>赤い皿</p></section>`);
+  const lastPick = await recordPicks(page);
+  await startPicking(page);
+  // 押さなくても、キーボードだけで選び始められる。WebKit は、もう一度 Tab を押すと枠の中へ入る
+  if (browserName === "webkit") await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByText(`「${TITLE}」`)).toBeVisible();
+  await live.getByText("青いマグ").click();
+  await expect(page.getByText("「青いマグ」")).toBeVisible();
+  await expect(page.getByRole("button", { name: "戻す" })).toBeDisabled();
+  await page.getByRole("button", { name: "広げる" }).click();
+  await expect(page.getByText("「青いマグ 赤い皿」")).toBeVisible();
+  expect(await lastPick()).toMatchObject({ selector: "#cart" });
+  await page.getByRole("button", { name: "戻す" }).click();
+  await expect(page.getByText("「青いマグ」")).toBeVisible();
+  await live.getByText("青いマグ").click();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByText("「赤い皿」")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "キャンセル" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "要素を選ぶ" })).toBeFocused();
+});
+
+test("渡す前に外す要素がある文書では、セレクターと一緒に見えている文を渡し、ずれた場所を見分けられる", async ({ page }) => {
+  const markup = `<section id="cart"><iframe title="外す枠"></iframe><div>一つ目</div><div>二つ目</div></section>`;
+  const { live } = await open(page, "", markup);
+  const lastPick = await recordPicks(page);
+  await startPicking(page);
+  await live.getByText("二つ目").click();
+  await expect(page.getByText("「二つ目」")).toBeVisible();
+  const pick = (await lastPick())!;
+  expect(pick.text).toBe("二つ目");
+  expect(await live.locator(pick.selector).textContent()).toBe(pick.text);
 });
