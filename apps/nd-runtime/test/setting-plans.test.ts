@@ -125,6 +125,29 @@ describe("コンテナの中の nd-settings", () => {
   });
 });
 
+describe("シークレットの入力のカードの案（#2184）", () => {
+  const ENTRY = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm" };
+
+  it("値の無い案を出し、値を会話でなくカードに入れてもらうよう伝える", async () => {
+    const planned = await command(["plan", "--file", await planFile({ changes: [ENTRY] })], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.out]).toEqual([0, expect.stringContaining("値を会話に書かず、この会話のカードに入れる")]);
+    expect(planned.out).not.toContain("設定の案を出しました");
+    expect(planned.seen).toEqual([{ request_id: expect.any(String), changes: [ENTRY] }]);
+  });
+
+  it("値を足した案は、共有の場所へ書かず、値を出さずに断る", async () => {
+    const value = "example-secret-value-2184";
+    const refused = await command(["plan", "--file", await planFile({ changes: [{ ...ENTRY, value }] })], { result: "planned", plan_id: PLAN });
+    expect([refused.code, refused.seen]).toEqual([2, []]);
+    expect(refused.out + refused.err).not.toContain(value);
+  });
+
+  it("トグルが Off なら、フロントのページでの登録を案内する", async () => {
+    const refused = await command(["plan", "--file", await planFile({ changes: [ENTRY] })], { result: "refused", reason: "feature_disabled", index: 0 });
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining("設定 > アカウント > シークレット")]);
+  });
+});
+
 describe("PC を追加する手順（nd-settings add-pc。#1600）", () => {
   const settings = (conversation_id: string | null) => ({ result: "settings", settings: { session: { machine_id: MACHINE, conversation_id }, account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] } });
 

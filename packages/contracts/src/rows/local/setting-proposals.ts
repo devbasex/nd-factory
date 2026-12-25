@@ -4,6 +4,7 @@ import { rowCodec } from "../../row-codec.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { digestHours } from "../notices.ts";
+import { SECRET_PROJECTS_MAX, secretDelivery, secretDescription, secretKind, secretName, secretToolId } from "../secrets.ts";
 import { invitedEmail, seatRole } from "../teams.ts";
 import { firstMessage } from "./conversation-ids.ts";
 import { CONTAINER_CONCURRENCY_MAX, MACHINE_CONCURRENCY_MAX } from "./machines.ts";
@@ -71,7 +72,7 @@ const DELETE_CHANGES = [
 ] as const;
 
 // ミッションのセッションの AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
-// 承認への答え・席の変更・PC の登録・シークレットの値の種類は無い
+// 承認への答え・席の変更・PC の登録の種類は無い。シークレットは、値を持たない secret_entry（下）だけがある
 const SESSION_SETTING_CHANGES = [
   teamCreate,
   teamRename,
@@ -95,7 +96,29 @@ const SESSION_SETTING_CHANGES = [
   ...ACCESS_CHANGES,
   ...DELETE_CHANGES,
 ] as const;
-export const sessionSettingChange = z.discriminatedUnion("kind", SESSION_SETTING_CHANGES);
+
+// シークレットの入力のカード（docs/nd-factory/mission-scenarios.md の「シークレットの入力のカード」）。AI は値の無い案だけを書く。
+// 値の欄を形に持たないので、値を足した案は受けない。値は本人がカードに入れ、フロントから secrets.create か secrets.update へ直に送る。
+// secret_kind は値の渡し方（secrets.create の kind。変更の種類の kind と名前を分ける）
+const entryProjects = z.array(idOf("prj")).max(SECRET_PROJECTS_MAX);
+const secretEntryPlace = z.discriminatedUnion("holder", [
+  z.strictObject({ holder: z.literal("user"), project_ids: entryProjects }),
+  z.strictObject({ holder: z.literal("project"), project_id: idOf("prj") }),
+  z.strictObject({ holder: z.literal("team"), team_id: idOf("team"), project_ids: entryProjects }),
+]);
+export type SecretEntryPlace = z.infer<typeof secretEntryPlace>;
+const secretEntryChange = z.strictObject({
+  kind: z.literal("secret_entry"),
+  place: secretEntryPlace,
+  name: secretName,
+  secret_kind: secretKind,
+  delivery: secretDelivery,
+  tool: secretToolId.optional(),
+  description: secretDescription.optional(),
+});
+export type SecretEntryChange = z.infer<typeof secretEntryChange>;
+
+export const sessionSettingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretEntryChange]);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
@@ -126,14 +149,17 @@ export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, tea
 export type ImportSettingChange = z.infer<typeof importSettingChange>;
 
 // 案の行が持つ変更の種類の全部
-export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretTransferChange, ...IMPORT_ONLY_CHANGES]);
+export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretEntryChange, secretTransferChange, ...IMPORT_ONLY_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
 const appliedTransferChange = secretTransferChange.extend({
   entries: z.array(secretTransferPlanEntry.partial({ note: true }).extend({ description: secretTransferRequestTarget.shape.description })).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
 });
-export const appliedSettingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, appliedTransferChange, ...IMPORT_ONLY_CHANGES]);
+// 入力のカードの確定は、登録したシークレットの ID を持つ。値は持たない。ID は案の行に残さない
+const appliedEntryChange = secretEntryChange.extend({ secret_id: idOf("sec") });
+export type AppliedSecretEntry = z.infer<typeof appliedEntryChange>;
+export const appliedSettingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, appliedEntryChange, appliedTransferChange, ...IMPORT_ONLY_CHANGES]);
 export type AppliedSettingChange = z.infer<typeof appliedSettingChange>;
 
 // 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）

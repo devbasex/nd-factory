@@ -32,7 +32,7 @@ import { settingsBackupGet, type SettingsBackupGiven, settingsBackupUpdate, sett
 import { type PlanAudit, settingPlanHandlers, settingPlansCreate } from "./setting-plans.ts";
 import { settingPlanImportHandler } from "./setting-plans-import.ts";
 import type { Operate } from "../operate.ts";
-import type { TransferRegister } from "../secrets/index.ts";
+import type { SecretEntryCheck, TransferRegister } from "../secrets/index.ts";
 import type { Clock } from "@nd-factory/core/clock";
 import type { SecretTransferDeliverRequest, SessionMessageRequest, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { localMessagesListHandler, localSessionsListHandler } from "./reads.ts";
@@ -66,6 +66,8 @@ export type LocalDeps = {
   readonly decrypt?: SecretDecryptor;
   // PC から転送で確定した値を、確定した本人として登録する（secrets の createTransferRegister）。無ければ、値を受けたときに投げる
   readonly registerTransferred?: TransferRegister;
+  // シークレットの入力のカードの案を、登録と同じ判定に通す（secrets の createSecretEntryCheck）。無ければ、その案を受けるときに投げる
+  readonly checkSecretEntry?: SecretEntryCheck;
   // 設定の案から、フロントがふだん呼ぶ操作を呼ぶ（operate.ts）。無ければ、案を受けるか確定するときに投げる
   readonly operate?: Operate;
   // クラウドの 1 時間の証明の発行者と署名。設定のファイルに cloud_federation を書かない設置では無く、証明を出さない

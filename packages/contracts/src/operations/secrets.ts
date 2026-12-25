@@ -5,7 +5,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
-import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
+import { SECRET_PROJECTS_MAX, SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { registeredToolId } from "../secret-tools.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -74,7 +74,7 @@ const changedValue = z.union([value, awsSsoChange]);
 
 // tool が無ければ description が要る（操作が description_required で断る）
 const create = { name: secretName, kind: secretKind, delivery: secretDelivery, description: secretDescription.optional(), tool: registeredToolId.optional() };
-const projects = { project_ids: z.array(idOf("prj")).max(100) };
+const projects = { project_ids: z.array(idOf("prj")).max(SECRET_PROJECTS_MAX) };
 
 // 値を省けるのは置き場がプロジェクトのときだけ。要る名前を知らせるための、値の無いシークレットになる
 const CREATE_FIELDS = z.discriminatedUnion("holder", [

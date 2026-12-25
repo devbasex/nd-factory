@@ -38,7 +38,7 @@ export const FEATURE_FLAGS = {
   "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: true, kind: "ops", removeBy: null, issue: "#1686" },
   // オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの開始のページの「新しく作る」とシナリオ
   onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: true, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
-  // ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「費用とトグル」）。設定の手順書を、ミッションのセッションのコンテナへ置くことと、フロントの「設定を進める」の一覧
+  // ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「費用とトグル」）。設定の手順書を、ミッションのセッションのコンテナへ置くことと、フロントの「設定を進める」の一覧と、シークレットの入力のカード
   mission_scenarios: { descriptionKey: "feature_flag.mission_scenarios", defaultValue: true, kind: "release", removeBy: "2027-03-23", issue: "#2199" },
   // 手元の Chrome（docs/nd-factory/local-browser.md）。登録の一覧・追加・変更・削除の操作
   local_browser: { descriptionKey: "feature_flag.local_browser", defaultValue: true, kind: "release", removeBy: "2027-03-23", issue: "#2206" },
