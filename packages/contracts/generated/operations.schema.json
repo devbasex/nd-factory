@@ -49140,6 +49140,17 @@
                       }
                     ]
                   },
+                  "sso_region": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "updated_by": {
                     "type": "string",
                     "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -49166,6 +49177,7 @@
                   "has_value",
                   "tool",
                   "value_updated_at",
+                  "sso_region",
                   "updated_by",
                   "updated_at",
                   "version"
@@ -49345,10 +49357,33 @@
               }
             },
             "value": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32768,
-              "pattern": "^[^\\u0000]*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "start_url": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                    },
+                    "region": {
+                      "type": "string",
+                      "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                    }
+                  },
+                  "required": [
+                    "start_url",
+                    "region"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             "idempotency_key": {
               "type": "string",
@@ -49424,10 +49459,33 @@
               ]
             },
             "value": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32768,
-              "pattern": "^[^\\u0000]*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "start_url": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                    },
+                    "region": {
+                      "type": "string",
+                      "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                    }
+                  },
+                  "required": [
+                    "start_url",
+                    "region"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             "idempotency_key": {
               "type": "string",
@@ -49510,10 +49568,33 @@
               }
             },
             "value": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32768,
-              "pattern": "^[^\\u0000]*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "start_url": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                    },
+                    "region": {
+                      "type": "string",
+                      "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                    }
+                  },
+                  "required": [
+                    "start_url",
+                    "region"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
             },
             "idempotency_key": {
               "type": "string",
@@ -49638,6 +49719,17 @@
                     }
                   ]
                 },
+                "sso_region": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "updated_by": {
                   "type": "string",
                   "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -49664,6 +49756,7 @@
                 "has_value",
                 "tool",
                 "value_updated_at",
+                "sso_region",
                 "updated_by",
                 "updated_at",
                 "version"
@@ -50097,10 +50190,54 @@
               ]
             },
             "value": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32768,
-              "pattern": "^[^\\u0000]*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start_url": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        "region": {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        }
+                      },
+                      "required": [
+                        "start_url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start_url": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        "region": {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        }
+                      },
+                      "required": [
+                        "region"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              ]
             },
             "project_ids": {
               "maxItems": 100,
@@ -50165,10 +50302,54 @@
               ]
             },
             "value": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32768,
-              "pattern": "^[^\\u0000]*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start_url": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        "region": {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        }
+                      },
+                      "required": [
+                        "start_url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start_url": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        "region": {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        }
+                      },
+                      "required": [
+                        "region"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              ]
             },
             "secret_id": {
               "type": "string",
@@ -50226,10 +50407,54 @@
               ]
             },
             "value": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 32768,
-              "pattern": "^[^\\u0000]*$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768,
+                  "pattern": "^[^\\u0000]*$"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start_url": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        "region": {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        }
+                      },
+                      "required": [
+                        "start_url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "start_url": {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^https:\\/\\/[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?([/?#][\\x21-\\x3f\\x41-\\x5b\\x5d-\\x7e]*)?$"
+                        },
+                        "region": {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        }
+                      },
+                      "required": [
+                        "region"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              ]
             },
             "project_ids": {
               "maxItems": 100,
@@ -50363,6 +50588,17 @@
                     }
                   ]
                 },
+                "sso_region": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "updated_by": {
                   "type": "string",
                   "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -50389,6 +50625,7 @@
                 "has_value",
                 "tool",
                 "value_updated_at",
+                "sso_region",
                 "updated_by",
                 "updated_at",
                 "version"

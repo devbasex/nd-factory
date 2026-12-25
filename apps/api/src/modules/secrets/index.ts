@@ -1,3 +1,4 @@
+import { AWS_CONFIG_NAME } from "@nd-factory/contracts/aws-sso";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
@@ -108,6 +109,7 @@ const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
   has_value: row.has_value,
   tool: toolIdOf(row),
   value_updated_at: row.value_updated_at ?? null,
+  sso_region: row.sso_region ?? null,
   updated_by: row.updated_by,
   updated_at: row.updated_at,
   version: row.version,
@@ -140,6 +142,23 @@ const valueColumns = ({ ciphertext, envelope }: SealedSecret) => ({ ciphertext: 
 const newValue = (ref: SecretRef, sealed: SealedSecret): TransactItem =>
   putIfAbsent({ table: "secrets", item: rowToCreate(valueCodecOf(sealed), { ...ref, version: 1, ...valueColumns(sealed) }), onConflict: "version_mismatch" });
 
+type SentValue = NonNullable<NewSecret["value"] | UpdateItem["value"]>;
+// 送られた値のうち、暗号化する文字列（変えないなら undefined）と、行に平文で置く SSO のリージョン（文字列の値なら無い）
+type ReadValue = { readonly ok: true; readonly secret: string | undefined; readonly region: string | undefined } | { readonly ok: false; readonly reason: string };
+
+/** 送られた値を読む。target は値の入る先で、sso_region は今の行のもの（登録では無い） */
+function readValue(sent: SentValue, target: Pick<SecretRow, "name" | "kind" | "sso_region">): ReadValue {
+  if (typeof sent === "string") {
+    const reason = valueRefusal(sent);
+    return reason === null ? { ok: true, secret: sent, region: undefined } : { ok: false, reason };
+  }
+  if (target.name !== AWS_CONFIG_NAME || target.kind !== "file") return { ok: false, reason: "item_invalid" };
+  const region = sent.region ?? target.sso_region;
+  // 今の値が開始 URL とリージョンの組でなければ、片方だけでは設定ファイルを組み立てられない
+  if (region === undefined || (sent.start_url === undefined && target.sso_region === undefined)) return { ok: false, reason: "value_required" };
+  return { ok: true, secret: sent.start_url, region };
+}
+
 // 登録の本体。用途が要るかは見ない（PC から転送は、確定のときに見る）
 const createSecret =
   (deps: SecretModuleDeps) =>
@@ -147,7 +166,11 @@ const createSecret =
     const found = await writablePlace(ctx, item);
     if (!found.ok) return found.refused;
     const { place } = found;
-    const refusal = nameRefusal(item.name) ?? (item.value === undefined ? null : valueRefusal(item.value)) ?? descriptionRefusal(item.description);
+    const refusedName = nameRefusal(item.name);
+    if (refusedName !== null) return refuse(400, refusedName);
+    const sent = item.value === undefined ? null : readValue(item.value, item);
+    if (sent?.ok === false) return refuse(400, sent.reason);
+    const refusal = descriptionRefusal(item.description);
     if (refusal !== null) return refuse(400, refusal);
     const selectable = await selectableProjects(deps, ctx, item);
     const projectIds = projectIdsOf(item, selectable);
@@ -165,13 +188,14 @@ const createSecret =
       ...(item.description === undefined ? {} : { description: item.description }),
       ...(item.tool === undefined ? {} : { tool: item.tool }),
       ...(projectIds === undefined ? {} : { project_ids: projectIds }),
-      ...(item.value === undefined ? { has_value: false } : { has_value: true, value_updated_at: now }),
+      ...(sent === null ? { has_value: false } : { has_value: true, value_updated_at: now }),
+      ...(sent?.region === undefined ? {} : { sso_region: sent.region }),
       version: 1,
       updated_by: personOf(ctx),
       updated_at: now,
     };
     // 暗号化は書き込みの前に済ませる。失敗したら何も書かない
-    const value = item.value === undefined ? [] : [newValue(ref, await deps.encrypt(item.value, ref))];
+    const value = sent?.secret === undefined ? [] : [newValue(ref, await deps.encrypt(sent.secret, ref))];
     return {
       result: { ok: true, item: viewOf(row as SecretRow, selectable) },
       writes: [
@@ -199,7 +223,9 @@ const updateSecret =
     const found = await secretToChange(ctx, item);
     if (!found.ok) return found.refused;
     const { place, read } = found;
-    const refusal = (item.value === undefined ? null : valueRefusal(item.value)) ?? descriptionRefusal(item.description);
+    const sent = item.value === undefined ? null : readValue(item.value, { ...read.row, kind: item.kind ?? read.row.kind });
+    if (sent?.ok === false) return refuse(400, sent.reason);
+    const refusal = descriptionRefusal(item.description);
     if (refusal !== null) return refuse(400, refusal);
     // 渡し方だけを変えると、前の値が違う形で渡る
     if (read.row.has_value && item.value === undefined && item.kind !== undefined && item.kind !== read.row.kind) return refuse(400, "value_required");
@@ -208,22 +234,24 @@ const updateSecret =
     if (projectIds === null) return NOT_FOUND;
 
     const now = ctx.clock.iso();
-    const { description: before, ...kept } = read.row;
+    const { description: before, sso_region: regionBefore, ...kept } = read.row;
     const description = item.description === undefined ? before : (item.description ?? undefined);
+    const region = sent === null ? regionBefore : sent.region;
     const next: SecretRow = {
       ...kept,
       kind: item.kind ?? kept.kind,
       delivery: item.delivery ?? kept.delivery,
       ...(description === undefined ? {} : { description }),
       ...(projectIds === undefined ? {} : { project_ids: projectIds }),
-      ...(item.value === undefined ? {} : { has_value: true, value_updated_at: now }),
+      ...(sent === null ? {} : { has_value: true, value_updated_at: now }),
+      ...(region === undefined ? {} : { sso_region: region }),
       updated_by: personOf(ctx),
       updated_at: now,
     };
     const writes = [replaceRead({ table: "secrets", codec: secretCodec, read, next, onConflict: "version_mismatch" }), ...place.guards];
-    if (item.value !== undefined) {
+    if (sent?.secret !== undefined) {
       const ref = { holder_id: place.holderId, secret_id: item.secret_id };
-      const sealed = await deps.encrypt(item.value, ref);
+      const sealed = await deps.encrypt(sent.secret, ref);
       const stored = await load(ctx.db, secretValueCodec, secretValueKey(ref), "secrets");
       if (stored === null) writes.push(newValue(ref, sealed));
       else {
