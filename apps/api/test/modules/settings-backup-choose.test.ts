@@ -93,7 +93,7 @@ describe("止めた控えを選ぶ", () => {
     expect(s.row()).toMatchObject({ state: "stopped", commit: WROTE });
     const change = { kind: "ndf_user_setting", key: "run.repairs", value: "4" } as const;
     const clock = { iso: () => new Date(s.now.ms).toISOString(), epochMs: () => s.now.ms } as Parameters<typeof planWrites>[1];
-    const { planId, writes } = await planWrites(s.db, clock, { user_id: OWNER, direct: false, changes: [{ change, before: { value: null }, names: { team: null, project: null, machine: null }, state: "open" }] });
+    const { planId, writes } = await planWrites(s.db, clock, { user_id: OWNER, changes: [{ change, before: { value: null }, names: { team: null, project: null, machine: null }, state: "open" }] });
     expect((await writeAtomically(s.db, writes)).ok).toBe(true);
     expect(await s.call(ME, "setting_plans.apply", { plan_id: planId, index: 0, change })).toMatchObject({ ok: true });
     // 確定しただけでは、控えを書かせない

@@ -19,8 +19,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
   teams: ["GetItem", "Query", "QueryIndex"],
   projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],
-  // 始める指示に載せる持ち主の対話の言語（#1265）と、確定なしで変えるアカウントの表示の好み（#1935）
-  users: ["GetItem", "PutItem"],
+  // 始める指示に載せる持ち主の対話の言語（#1265）
+  users: ["GetItem"],
   // ハートビートの応答に載せる、持ち主に効くフィーチャートグル（#1750）
   saas: ["Query"],
   // コネクタの証明の発行（#2537）

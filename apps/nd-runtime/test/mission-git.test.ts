@@ -141,6 +141,7 @@ describe("ミッションのセッションから直に push とマージをす�
     for (const gone of ["仲立ち", "「許可する」", "確定した文だけが出る", "ほかのブランチへ移らない", "1 回に問うのは 1 つ", "利用者に聞いてから commit", "ほかの方法で試さない"]) expect(guide.out).not.toContain(gone);
     // ほかの Issue で変える案内は、そのまま残る
     expect(guide.out).toContain("秘密の値");
+    expect(guide.out).toMatch(/nd-settings --help の「API で直に変える設定」のとおりに変えて/);
     expect(guide.out).toContain("nd-settings plan");
     expect(guide.out).toContain("nd-settings add-pc --os");
     // 別のセッションへ送る打ち方だけを伝え、送ってよいときの条件は書かない（#2426）

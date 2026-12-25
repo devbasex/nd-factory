@@ -133,9 +133,9 @@ function drawNew() {
 }
 
 function drawChat() {
-  const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（2 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
-      ${S.plan === 'done' ? '<p class="st ok">2 件を変えました</p>' : `${['チーム acme-lab を作る', 'プロジェクト acme-docs を作る（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
-      <div class="acts"><button class="pri" data-act="apply">確定する（2 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
+  const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（1 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
+      ${S.plan === 'done' ? '<p class="st ok">1 件を変えました</p>' : `${['チーム「acme-lab」に、プロジェクト「acme-docs」を作成（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
+      <div class="acts"><button class="pri" data-act="apply">確定する（1 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
   const pcSteps = ['OS を選ぶ', 'コマンドを打つ', 'つながったら NDF の認証'];
   const pc = S.pc ? `<div class="card" aria-label="PC の追加"><h2>PC の追加</h2><ol class="steps">${pcSteps.map((s, i) => `<li ${i === S.pc - 1 ? 'aria-current="step"' : ''}>${i + 1}. ${s}</li>`).join('')}</ol>
       ${S.pc === 2 ? '<p>フロントが出したコマンドを PC のターミナルで打ってください。つながると、nd-factory がこの会話に書きます。</p><div class="acts"><button class="pri">登録のコマンドを出す</button><button class="mockop" data-act="pcup">モックの操作: PC がつながった</button></div>' : S.pc === 3 ? '<p class="st ok">note-2 がつながりました。次は NDF の認証です</p>' : '<div class="acts"><button data-act="os">macOS</button><button data-act="os">Windows（WSL2）</button><button data-act="os">Linux</button></div>'}</div>` : '';
@@ -143,12 +143,12 @@ function drawChat() {
     ${S.log.map(([who, t]) => `<p class="msg ${who}">${t}</p>`).join('')}
     ${plan}${pc}
     <div class="card mockop"><small>モックの操作: AI の返事を選ぶ</small><div class="acts">
-      <button data-ai="plan">設定の案を書いた</button><button data-ai="quick">確定なしで変えた</button><button data-ai="deny">権限の無い依頼</button>
+      <button data-ai="plan">設定の案を書いた</button><button data-ai="quick">直に変えた</button><button data-ai="deny">権限の無い依頼</button>
       <button data-ai="write">ほかのリポジトリに書いた</button><button data-ai="pc">PC の追加を案内</button></div></div>
     <label>メッセージ <textarea rows="2" placeholder="チーム acme-lab を作って、acme/docs をプロジェクトにして"></textarea></label>`;
   const ai = {
-    plan: () => { S.log.push(['me', 'チーム acme-lab を作って、acme/docs をプロジェクトにして'], ['', '案を書きました。フロントで読んで確定してください。']); S.plan = 'open'; },
-    quick: () => { S.log.push(['me', '表示の言語を英語にして'], ['', '表示の言語を English にしました。<button data-act="undo">元に戻す</button>']); },
+    plan: () => { S.log.push(['me', 'チーム acme-lab を作って、acme/docs をプロジェクトにして'], ['', 'チーム acme-lab を作りました。プロジェクトの作成は案にしたので、読んで確定してください。']); S.plan = 'open'; },
+    quick: () => { S.log.push(['me', '表示の言語を英語にして'], ['', '表示の言語を English にしました。']); },
     deny: () => { S.log.push(['me', 'チーム acme-sales の上限額を変えて'], ['', 'acme-sales の上限額を変える権限がありません。チームの持ち主に頼んでください。']); },
     write: () => { S.log.push(['me', 'acme/api の README の手順を直して'], ['', 'acme/api に README を直す Pull Request を作り、マージしました。']); },
     pc: () => { S.log.push(['me', 'PC をもう 1 台足したい']); S.pc = 1; },
@@ -157,7 +157,6 @@ function drawChat() {
   on('[data-act=apply]', () => { S.plan = 'done'; draw(); });
   on('[data-act=os]', () => { S.pc = 2; draw(); });
   on('[data-act=pcup]', () => { S.pc = 3; S.log.push(['sys', '（nd-factory が送った文。人が書いた文ではない）PC「note-2」がつながりました。']); draw(); });
-  on('[data-act=undo]', (e) => { e.target.closest('p').innerHTML = '表示の言語を日本語に戻しました。'; });
 }
 draw();
 </script>

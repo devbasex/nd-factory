@@ -32,9 +32,9 @@ const plan = z.strictObject({
 type Plan = z.infer<typeof plan>;
 
 const CHANGES: SettingPlanChange[] = [
-  { change: { kind: "team_create", name: "acme-sales" }, before: {}, names: NO_NAMES, state: "open" },
-  { change: { kind: "project_rename", project_id: PROJECT_A, name: "acme-site" }, before: { name: "acme-web" }, names: { ...NO_NAMES, project: "acme-web" }, state: "applied" },
-  { change: { kind: "machine_concurrency", machine_id: MACHINE, container: 4, machine: null }, before: { container: 2, machine: null }, names: { ...NO_NAMES, machine: "acme-pc" }, state: "open" },
+  { change: { kind: "project_create", team_id: TEAM, name: "acme-site", primary_repository: "acme/site" }, before: {}, names: { ...NO_NAMES, team: "acme" }, state: "open" },
+  { change: { kind: "project_archive", project_id: PROJECT_A }, before: { name: "acme-web" }, names: { ...NO_NAMES, project: "acme-web" }, state: "applied" },
+  { change: { kind: "machine_delete", machine_id: MACHINE, removal_kind: "no_longer_used" }, before: { name: "acme-pc" }, names: { ...NO_NAMES, machine: "acme-pc" }, state: "open" },
 ];
 const planOf = (n: number, over: Partial<Plan>): Plan => ({
   plan_id: PLAN(n),
@@ -50,6 +50,7 @@ const IMPORTED: SettingPlanChange[] = [
   { change: { kind: "ndf_user_setting", key: "run.repairs", value: "3" }, before: { value: null }, names: NO_NAMES, state: "open" },
   { change: { kind: "project_create", name: "acme-web", primary_repository: "acme/web" }, before: {}, names: NO_NAMES, state: "open" },
 ];
+// 前に、確定なしで変えた行
 const DIRECT: SettingPlanChange = { change: { kind: "account", color_theme: "dark-modern" }, before: { color_theme: "standard" }, names: NO_NAMES, state: "applied" };
 
 // 確定する変更 1 件。フロントが出した中身（人が直した値を含む）を明示し、サーバーは案の同じ番号の変更と、種類と対象が同じことを照らす
@@ -82,9 +83,9 @@ export const SETTING_PLAN_OPERATIONS = [
   human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id", "secret_id"], ...SYNC_OUTBOUND, ...missionClosed("/") }, {
     item: applyItem,
     sameTarget: ["plan_id", "index"],
-    // 変更の種類ごとに呼ぶ操作（projects.create・session_containers.create・secret_transfers.create・ndf_setting_changes.create・repositories.add・shared_document_places.update など）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
+    // 変更の種類ごとに呼ぶ操作（projects.create・secret_transfers.create・ndf_setting_changes.create・repositories.add・shared_document_places.update など）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
     reasons: [
-      ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated", "containers_unavailable", "machine_stopped", "repo_not_in_project", "team_not_enabled", "project_transfer_in_progress", "too_many_secrets", "session_containers_full", "ndf_setting_not_allowed", "ndf_setting_invalid", "ndf_setting_changed", "ndf_setting_not_read", "repository_not_private", "repository_in_project", "team_solo", "team_not_solo", "work_repository_exists", "credential_rotation_in_progress", "sessions_not_stopped", "organizers_not_ended", "team_has_projects", "last_owner", "last_saas_owner", "too_many_teams", "login_delete_in_progress"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+      ...(["primary_repository_missing", "primary_repository_taken", "repository_not_allowed", "repository_already_added", "repository_is_work", "repository_is_document_place", "runtime_outdated", "repo_not_in_project", "team_not_enabled", "project_transfer_in_progress", "ndf_setting_not_allowed", "ndf_setting_invalid", "ndf_setting_changed", "ndf_setting_not_read", "repository_not_private", "repository_in_project", "team_solo", "team_not_solo", "work_repository_exists", "credential_rotation_in_progress", "sessions_not_stopped", "organizers_not_ended", "team_has_projects", "last_owner", "last_saas_owner", "too_many_teams", "login_delete_in_progress"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
       { code: "not_copyable", status: 400, when: "always" },
       { code: "description_required", status: 400, when: "always" },
       { code: "description_looks_secret", status: 400, when: "always" },
@@ -115,12 +116,5 @@ export const SETTING_PLAN_OPERATIONS = [
         }),
       ],
     },
-  }),
-  // 確定なしで変えたものを、変える前の値に戻す。その後に値が変わっていれば state_mismatch
-  human("setting_plans.revert", ["F43"], "setting_plans.list", { ...IDEMPOTENT, ...missionClosed("/") }, {
-    item: z.strictObject({ plan_id: idOf("spl"), idempotency_key: uuidValue }),
-    sameTarget: ["plan_id"],
-    result: okItem(z.strictObject({ plan_id: idOf("spl") })),
-    examples: { normal: [one({ plan_id: PLAN(2) })], edge: [] },
   }),
 ] as const;

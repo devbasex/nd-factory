@@ -208,7 +208,7 @@ async function plannedWrites(db: Db, machine: PlanMachine, request: SecretTransf
   const allowed = allowedProjects(row);
   const entries = request.entries.map((entry) => ({ ...entry, project_ids: entry.project_ids.filter((id) => allowed.has(id)) }));
   const change = { kind: "secret_transfer" as const, machine_id: machine.machine_id, scan_id: scan.scan_id, entries };
-  const { writes } = await planWrites(db, clock, { user_id: machine.user_id, machine_id: machine.machine_id, session_id: request.session_id, direct: false, changes: [{ change, before: {}, names: NO_NAMES, state: "open" }] });
+  const { writes } = await planWrites(db, clock, { user_id: machine.user_id, machine_id: machine.machine_id, session_id: request.session_id, changes: [{ change, before: {}, names: NO_NAMES, state: "open" }] });
   const conversation = conversationOf(row, await readSessions(db, machineId), nowMs);
   if (conversation === null) return writes;
   const noticeAudit = (targetIds: Readonly<Record<string, unknown>>): TransactItem => audit({ itemIndex: 1, targetIds, operation: "local_inputs.create" });

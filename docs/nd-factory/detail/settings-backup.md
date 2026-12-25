@@ -138,7 +138,7 @@ covers:
 | 通知の受け取り方は、はじめは選んでいない | どの通知先に当てるかは本人が選ぶ |
 | 確定できるのは最後の案だけ。「項目を選び直す」で差分へ戻れる | 前の案の残りは、差分にもう一度出る |
 | 1 回に案にするのは 100 項目まで。超えた分は送らず、確定した後の差分にもう一度出す | API が受ける数に合わせる |
-| 確定で言語・時刻帯・配色が変わったら、[会話の案](api.md#確定する) と同じく、開いているフロントにすぐ当てる | 読み込み直さなくても、変えた設定で読める |
+| 確定で言語・時刻帯・配色が変わったら、開いているフロントにすぐ当てる | 読み込み直さなくても、変えた設定で読める |
 
 ## 控えの書き出し
 
@@ -279,11 +279,13 @@ sequenceDiagram
 | `solo_team_create`: 1 人だけのチームの作成 | `teams.create` |
 | `repository_add`: 今あるプロジェクトに足すサブのリポジトリ | `repositories.add` |
 | `shared_document_place`: 共有文書の置き場 | `shared_document_places.update` |
-| 会話の AI の案と同じ `team_create`・`team_rename`・`project_create`・`project_rename`・`account`（表示名を除く） | 会話の AI の案と同じ |
+| `team_create`・`team_rename` | `teams.create`・`teams.update` |
+| `project_create`・`project_rename` | `projects.create`・`projects.update` |
+| `account`（表示名を除く） | `users.update` |
 
 | 決まり | 理由 |
 | --- | --- |
-| `ndf_user_setting`・`notification_target`・`solo_team_create`・`repository_add` は、`machine.setting_plans.create` では形が違うものとして 400 で断る。`shared_document_place` は [会話の AI の案](../mission-setting-plans.md) にも書けるが、置き場を外す値は取り込みの案に書けない | 会話の AI が変えられるものを増やさない。控えからは、決めるだけで外さない |
+| `project_create` と `shared_document_place` のほかの種類は、`machine.setting_plans.create` では形が違うものとして 400 で断る。この 2 つは [会話の AI の案](../mission-setting-plans.md) にも書けるが、共有文書の置き場を外す値は取り込みの案に書けない | 会話の AI は、ほかの設定を案にせず直に変える。控えからは、決めるだけで外さない |
 | 確定で送る変更は、案と同じでなければ 409 `state_mismatch` で断る。人が選べるのは、作るプロジェクトのチームだけである | 値はサーバーが控えから作ったもので、呼び手が送った値を信用しない |
 | 作るプロジェクトのチームは案の行に書けない。本人が確定で `team_id` を選び、選ばなければ 409 `state_mismatch` で断る | チームへの割り当ては取り込まず、人が確定する（P2） |
 | 確定のときにも、案の行の種類と、[控えのファイルの検査](#控えのファイル) と同じ値の検査を通るかを調べ、外れれば 400 `item_invalid` で断る。理由に値は含めない。通知先の ID は、控えの値でなくこのサーバーのものなので、値の検査に掛けない | PC に固有の値と秘密の形の文字が行に混ざっても、設定・応答・ログ・操作の記録へ出さない |

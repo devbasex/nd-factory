@@ -436,9 +436,9 @@ function useLeave(): (() => void) | undefined {
   return entry === null ? undefined : () => entry.begin([]);
 }
 
-// 手元の会話。設定の案でアカウントの言語などが変わったら、フロント全体へ反映する
+// 手元の会話。設定の案で退会を確定したら、サインアウトの手順へ進む
 function SessionBody(props: RouteScreenProps<"R17">) {
-  return <LocalSessionScreen {...props} onSettings={useContext(SettingsContext)} onDeleted={useLeave()} />;
+  return <LocalSessionScreen {...props} onDeleted={useLeave()} />;
 }
 
 // アカウントの設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
@@ -607,14 +607,12 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const source = useContext(FrameSourceContext);
   const deviceOpening = useContext(DeviceOpeningContext);
-  // URL の会話（SessionBody）と同じく、設定の案の変更をフロント全体へ反映する
-  const onSettings = useContext(SettingsContext);
   const onDeleted = useLeave();
   const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
   const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
-      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} onSettings={onSettings} onDeleted={onDeleted} />}
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} onDeleted={onDeleted} />}
     </GuardedScreen>
   );
 }

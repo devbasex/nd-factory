@@ -165,7 +165,6 @@
 | `setting_plans.list` | `/v1/setting_plans/list` | F43 | ツール | — | 読む（read） |
 | `setting_plans.apply` | `/v1/setting_plans/apply` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `setting_plans.import` | `/v1/setting_plans/import` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
-| `setting_plans.revert` | `/v1/setting_plans/revert` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
 | `usage_records.list` | `/v1/usage_records/list` | F19 | ツール | — | 読む（read） |
 | `spend_caps.update` | `/v1/spend_caps/update` | F19 | 依頼と材料の読み出しだけ（`usage.get`） | `human_only` | 書く |
@@ -221,7 +220,6 @@
 | `github_requests.dismiss` | 閉じる | `/` |
 | `setting_plans.apply` | 閉じる | `/` |
 | `setting_plans.import` | 閉じる | `/me?item=work` |
-| `setting_plans.revert` | 閉じる | `/` |
 
 ## 自分向けのルート
 

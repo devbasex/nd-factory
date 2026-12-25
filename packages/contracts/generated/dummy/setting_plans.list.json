@@ -12,12 +12,14 @@
           "changes": [
             {
               "change": {
-                "kind": "team_create",
-                "name": "acme-sales"
+                "kind": "project_create",
+                "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+                "name": "acme-site",
+                "primary_repository": "acme/site"
               },
               "before": {},
               "names": {
-                "team": null,
+                "team": "acme",
                 "project": null,
                 "machine": null
               },
@@ -25,9 +27,8 @@
             },
             {
               "change": {
-                "kind": "project_rename",
-                "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-                "name": "acme-site"
+                "kind": "project_archive",
+                "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011"
               },
               "before": {
                 "name": "acme-web"
@@ -41,14 +42,12 @@
             },
             {
               "change": {
-                "kind": "machine_concurrency",
+                "kind": "machine_delete",
                 "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-                "container": 4,
-                "machine": null
+                "removal_kind": "no_longer_used"
               },
               "before": {
-                "container": 2,
-                "machine": null
+                "name": "acme-pc"
               },
               "names": {
                 "team": null,

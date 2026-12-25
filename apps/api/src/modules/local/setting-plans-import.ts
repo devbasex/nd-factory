@@ -171,7 +171,7 @@ export const settingPlanImportHandler =
         else changes.push(planned);
       }
       const secrets = backup.secrets.filter(({ index }) => selected.some((ref) => ref.file === "secrets" && ref.index === index));
-      const plan = changes.length === 0 ? { planId: null, writes: [] } : await planWrites(ctx.db, ctx.clock, { user_id: userId, direct: false, changes });
+      const plan = changes.length === 0 ? { planId: null, writes: [] } : await planWrites(ctx.db, ctx.clock, { user_id: userId, changes });
       return { result: { ok: true, item: { plan_id: plan.planId, refused, secrets } }, writes: plan.writes };
     });
   };
