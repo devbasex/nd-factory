@@ -49,6 +49,8 @@ export type ScheduledDeps = {
   readonly closeEditors: (machineId: string) => Promise<void>;
   // 手元の会話のモジュールの removeMachineCarries。登録を解除したマシンが作った再開用のコピーを、置き場から消す
   readonly removeCarries: (machineId: string) => Promise<void>;
+  // 手元の会話のモジュールの purgeLeftConsultations。登録を解除したマシンで続いていた相談の、元の PC に残した会話を消す
+  readonly purgeLeftConsultations: (machineId: string) => Promise<void>;
   // 手元の会話のモジュールの purgeExpiredCarries。期限の過ぎた再開用のコピーの、置き場の中身と行を消す
   readonly purgeExpiredCarries: (pending: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
   // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
@@ -253,6 +255,8 @@ async function purgeMachineStep(deps: ScheduledDeps, machineId: string, remainin
     await deps.closeEditors(machineId);
     // 再開用のコピーも、行から置き場のキーを引くので先に消す
     await deps.removeCarries(machineId);
+    // 相談だと示す行が消えると、元の PC に残した会話を引けない
+    await deps.purgeLeftConsultations(machineId);
     const outcome = await purgePartition(deps, pk, "PURGE", remainingMs);
     if (outcome === "partial") return "partial";
     // 残りが無いときだけフラグを消す

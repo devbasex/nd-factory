@@ -13,11 +13,13 @@ import { WorkingNote } from "../../ui/working-note.tsx";
 import { includesWords } from "../frame/search-candidates.ts";
 import { useWriter } from "../shared/use-writer.ts";
 import { pastListOf, type UnreachableMachine } from "./past-list.ts";
-import { UnsavedCounts } from "./session-control.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
+import { LeftKept } from "./session-left.tsx";
 import { containerKey, inTeam, type ListedSession, sortSessions } from "./session-list.ts";
 import { unsavedOf } from "./session-marks.ts";
+import { leftBehind } from "./session-move.ts";
 import { nameOf, SessionRow } from "./session-nav.tsx";
+import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // R25 過去のセッション（docs/nd-factory/detail/local-conversation.md の「過去のセッション」）。
 // 片付けられるコンテナ（停止中で残っているもの）を 1 つ 1 行で並べ、探す・左ペインに固定する・まとめて削除する。値は枠の一覧と同じものを使う
@@ -67,6 +69,8 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
   const [filter, setFilter] = useState<Filter>("all");
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [targets, setTargets] = useState<readonly Target[] | null>(null);
+  // 削除を指示したセッションの、元の PC に残る分
+  const [left, setLeft] = useState<readonly ContainerRow[]>([]);
   const removal = useBulkDelete(client, io, feed.reload);
   const teamName = (session: ListedSession) => feed.teams?.find((team) => team.team_id === session.teamId)?.name ?? null;
 
@@ -83,6 +87,7 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
   const confirm = async (sending: readonly Target[]) => {
     setTargets(null);
     const sent = await removal.run(sending);
+    setLeft(sending.flatMap(({ key, container }) => (sent.includes(key) ? leftBehind(feed, container) : [])));
     check(sent, false);
   };
 
@@ -116,6 +121,7 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
           {removal.result.sent === 0 ? null : t("local.past.sent", { count: removal.result.sent })} {removal.result.failed === 0 ? null : t("local.past.notSent", { count: removal.result.failed })}
         </p>
       )}
+      <LeftKept feed={feed} left={left} />
       {shown.length === 0 && sessions.length > 0 ? <p role="status">{t("local.past.noMatch")}</p> : null}
       <div className="nd-sessions">
         <ul>

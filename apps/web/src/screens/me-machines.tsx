@@ -22,6 +22,9 @@ import { collectedPlaces } from "./local/group-sessions.ts";
 import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { LeftDelete } from "./local/session-left.tsx";
+import { leftOn } from "./local/session-move.ts";
+import { useSessionName } from "./local/session-nav.tsx";
 import { NdfContainersPanel, NdfContainersSummary, OtherContainersPanel, OtherContainersSummary, splitContainers, useDevContainers } from "./me-dev-containers.tsx";
 import { UpdateMachineDialog } from "./me-machine-legacy.tsx";
 import { type MissingAuth, missingAuths } from "./me-ndf-auth-steps.ts";
@@ -363,6 +366,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
         </p>
       )}
       <MachineStorage machine={machine} />
+      <LeftSessions machine={machine} client={client} io={io} />
       <MachineAlerts
         machine={machine}
         client={client}
@@ -416,6 +420,31 @@ function MachineStorage({ machine }: { machine: Machine }) {
       )}
       {machine.reserve_missing === true ? <p className="nd-note">{t("storage.reserveMissing")}</p> : null}
       {notice === null ? null : <p className="nd-note" data-part="machine-storage-notice">{t(`storage.actions.${notice.action}`)}</p>}
+    </div>
+  );
+}
+
+// ストレージの片付けの候補。別の PC で再開した後に、この PC に残っているセッション（session-move.md の「元の PC に残る分」）。人が選んで消し、片付けの AI には渡さない
+function LeftSessions({ machine, client, io }: Omit<EnvironmentProps, "reload">) {
+  const { t } = useI18n();
+  const feed = useContext(SessionFeedContext);
+  const nameOf = useSessionName(feed);
+  const rows = leftOn(feed, machine.machine_id);
+  if (rows.length === 0) return null;
+  return (
+    <div data-part="machine-left">
+      <p>
+        <strong>{t("storage.left.title")}</strong>
+      </p>
+      <p className="nd-note">{t("storage.left.help")}</p>
+      <ul className="nd-queue">
+        {rows.map((row) => (
+          <li key={row.session_id}>
+            <span>{nameOf(row)}</span>
+            <LeftDelete client={client} io={io} feed={feed} container={row} returnTo={routePath("R19")} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

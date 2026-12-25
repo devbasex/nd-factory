@@ -33017,6 +33017,10 @@
                     "additionalProperties": false
                   },
 
+                  "carry_settled": {
+                    "type": "boolean"
+                  },
+
                   "context_extension": {
                     "type": "object",
                     "properties": {

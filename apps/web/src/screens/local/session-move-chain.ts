@@ -10,9 +10,12 @@ type Containers = readonly ContainerRow[];
 
 const rowAt = (containers: Containers, sessionId: string, machineId: string): ContainerRow | undefined => containers.find((c) => c.session_id === sessionId && c.machine_id === machineId);
 
+/** 別の PC へ移したセッションの、元の PC に残る行か（取りやめた移す先の行も当たる）。残る分を削除している途中も含む */
+export const isMovedRow = (container: Pick<ContainerRow, "state" | "moved_to">): boolean => container.state === "moved" || container.moved_to !== undefined;
+
 /** 今のセッションの行でないか。移動済みの行（取りやめた移す先を含む）と、移す準備の途中の移す先の行が当たる。同じセッションの行は、ほかに 1 つだけ残る @internal */
 export const isMovedAway = (container: ContainerRow, containers: Containers): boolean =>
-  container.state === "moved" || containers.some((c) => c.session_id === container.session_id && c.moving_to === container.machine_id);
+  isMovedRow(container) || containers.some((c) => c.session_id === container.session_id && c.moving_to === container.machine_id);
 
 /** 移した先の会話の前に、元の PC の会話をつなぐ。何度も移していれば、moved_from を順にたどる。つながらない会話は、そのまま残す */
 export function joinMoved(conversations: readonly Conversation[], containers: Containers): readonly Conversation[] {

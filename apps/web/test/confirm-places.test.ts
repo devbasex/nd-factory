@@ -15,6 +15,7 @@ const KEPT = [
   "app/device-problem.tsx device.owner.action",
   "screens/held-list.tsx held.discardTitle",
   "screens/local/past-sessions.tsx local.past.confirm.title",
+  "screens/local/session-left.tsx local.move.left.confirm.title",
   "screens/local/session-control.tsx local.control.confirm.${title}.title",
   "screens/me-machines.tsx screens.me.machines.removeTitle",
   "screens/me.tsx screens.me.delegations.revokeTitle",

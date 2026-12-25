@@ -11,6 +11,7 @@ import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
 import { carryAccessOf, editorAccessOf, tableNamesOf } from "./api-fn.ts";
 import { closeLinks } from "../modules/local/relay-links.ts";
+import { purgeLeftConsultations } from "../modules/local/consultations.ts";
 import { purgeExpiredCarries, removeMachineCarries } from "../modules/local/session-carries.ts";
 
 // 定期ジョブの Lambda の起点（EventBridge Scheduler が 10 分ごとに呼ぶ）。仕事の中身は scheduled-fn.ts にあり、ここは実際の依存（表・時計・ログ・
@@ -42,6 +43,7 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     removeCarries: async (machineId) => {
       if (carries !== undefined) await removeMachineCarries(carries.store, db, machineId);
     },
+    purgeLeftConsultations: (machineId) => purgeLeftConsultations(db, machineId),
     purgeExpiredCarries: async (pending, outOfTime) => {
       if (carries !== undefined) await purgeExpiredCarries(carries, db, pending, clock.epochMs(), outOfTime);
     },

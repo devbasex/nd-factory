@@ -2,7 +2,7 @@ import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import type { MachineAuth } from "../src/screens/local/new-session.ts";
-import { chosenOf, moveChoices, movePhase, needsHandoff } from "../src/screens/local/session-move.ts";
+import { chosenOf, leftBehind, leftOn, moveChoices, movePhase, needsHandoff } from "../src/screens/local/session-move.ts";
 
 // 別の PC で再開するときの判定（#2250。docs/nd-factory/session-move.md の「フロント」「始める前の確認」）。フロントの操作は e2e（session-move.spec.ts）で確かめる
 
@@ -114,5 +114,27 @@ describe("移している様子", () => {
     expect(arrived({ state: "running", carried: undefined })).toBeNull();
     // さらに別の PC へ移すときは、その段階を出す
     expect(arrived({ state: "stopped", moving_to: "c" })).toMatchObject({ kind: "moving", machineId: "c" });
+  });
+});
+
+describe("元の PC に残る分", () => {
+  const moved = (id: string, to: string, settled?: boolean, over: Record<string, unknown> = {}) => container({ machine_id: id, state: "moved", moved_to: to, carry: undefined, ...(settled === undefined ? {} : { carry_settled: settled }), ...over });
+  const here = container({ machine_id: "c", state: "running", moved_from: "b" });
+  // a → b → c と移し、d へ移しかけて取りやめた
+  const containers = [moved("a", "b", true), moved("b", "c", false), here, moved("d", "c"), moved("a", "b", true, { session_id: "ses_2", state: "deleting" })];
+  const ids = (rows: readonly ContainerRow[]) => rows.map((c) => [c.machine_id, c.session_id]);
+
+  it("今のセッションから、移してきた元の PC の行だけを引く。取りやめた移す先と、元の行からは引かない", () => {
+    expect(ids(leftBehind({ containers, followsMoves: true }, here))).toEqual([["a", "ses_1"], ["b", "ses_1"]]);
+    expect(leftBehind({ containers, followsMoves: true }, containers[1]!)).toEqual([]);
+  });
+
+  it("PC ごとに、削除の途中を含めて並べる", () => {
+    expect(ids(leftOn({ containers, followsMoves: true }, "a"))).toEqual([["a", "ses_1"], ["a", "ses_2"]]);
+    expect(leftOn({ containers, followsMoves: true }, "d")).toEqual([]);
+  });
+
+  it("フィーチャートグルが Off の間は、写しに印が残っていても出さない", () => {
+    expect([...leftOn({ containers, followsMoves: false }, "a"), ...leftBehind({ containers, followsMoves: false }, here)]).toEqual([]);
   });
 });

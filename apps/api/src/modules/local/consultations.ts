@@ -1,10 +1,11 @@
-import { sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { type PurgeMarkRow, purgeMarkCodec, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { cond, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { readEveryMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { GithubApp } from "../projects/github-app.ts";
-import { loadAll, repositoriesOf, workProjectOf } from "../projects/rows.ts";
+import { load, loadAll, repositoriesOf, workProjectOf } from "../projects/rows.ts";
 import { currentRepository } from "../projects/work-repository.ts";
 import { isSolo } from "../teams/teams.ts";
 
@@ -29,11 +30,15 @@ export async function retentionOf(db: Db, machineId: string): Promise<Retention>
 /** 仕事のリポジトリのセッションか。登録を解除した後も同じ答えになるよう、今の登録でなく、始めたときのチーム（1 人だけのチーム）で見分ける */
 export const isWorkSession = async (db: Db, row: Pick<SessionContainerRow, "consultation" | "team_id">): Promise<boolean> => row.consultation !== undefined || (await isSolo(db, row.team_id as Id<"team">));
 
-/** この主体に見せないセッションか。仕事のリポジトリのセッションは、そのプロジェクトを名指しで選んでいない委任には、無いときと同じに扱う（I36） */
-export async function hiddenContainers(ctx: HandlerContext, machineIds: readonly string[]): Promise<ReadonlySet<string>> {
+/**
+ * この主体に見せないセッション。仕事のリポジトリのセッションは、そのプロジェクトを名指しで選んでいない委任には、無いときと同じに扱う（I36）。
+ * 別の PC へ移したセッションは、元の PC の行を消した後も会話が残るので、持ち主の全部の PC の行で決める。登録を解除した PC も、行が消えるまでは見る
+ */
+export async function hiddenContainers(ctx: HandlerContext): Promise<ReadonlySet<string>> {
   const { principal } = ctx;
   if (principal.kind !== "delegation") return new Set();
-  const rows = (await Promise.all(machineIds.map((id) => readContainers(ctx.db, id)))).flat();
+  const machines = await readEveryMachine(ctx.db, principal.userId);
+  const rows = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat();
   const others = rows.filter((row) => !principal.scope.projectIds.some((id) => id === row.project_id));
   const work = await Promise.all(others.map((row) => isWorkSession(ctx.db, row)));
   return new Set(others.filter((_row, k) => work[k]).map((row) => row.session_id));
@@ -69,5 +74,37 @@ export async function purgeConversation(db: Db, machineId: string, containerId: 
       if (writes.length > 0 && !(await writeAtomically(db, writes)).ok) throw new Error("相談の会話の削除が外れた");
       startKey = page.lastKey;
     } while (startKey !== null);
+  }
+}
+
+// 持ち主のほかの PC と、そこにある同じセッションの行
+async function elsewhere(db: Db, userId: string, row: SessionContainerRow): Promise<{ machineId: string; row: SessionContainerRow | undefined }[]> {
+  const machines = (await readOwnerMachines(db, userId as Id<"usr">)).filter((m) => m.machine_id !== row.machine_id);
+  return Promise.all(machines.map(async (m) => ({ machineId: m.machine_id, row: (await readContainers(db, m.machine_id)).find((r) => r.session_id === row.session_id) })));
+}
+
+const isLive = ({ row }: { readonly row: SessionContainerRow | undefined }): boolean => row !== undefined && row.moved_to === undefined;
+
+/**
+ * 相談のコンテナを消したときの、会話の片付け。別の PC で続いていれば、続いている会話の前の分として残す。続いていなければ、移してきたどの PC の分も消す。
+ * コンテナの行より先に呼ぶ。行を先に消すと、途中で止まったときに続きから消せない
+ */
+export async function purgeConsultation(db: Db, userId: string | undefined, row: SessionContainerRow): Promise<void> {
+  const others = userId === undefined ? [] : await elsewhere(db, userId, row);
+  if (others.some(isLive)) return;
+  for (const machineId of [...others.map((o) => o.machineId), row.machine_id]) await purgeConversation(db, machineId, row.session_id);
+}
+
+/**
+ * 登録を解除した PC で続いていた相談の、元の PC に残した会話を消す（定期ジョブ）。元の PC の行を消した後は、この PC の行だけが相談だと示すので、行を消す前に呼ぶ。
+ * 元の PC に行が残っていれば、その行を削除したときに消える
+ */
+export async function purgeLeftConsultations(db: Db, machineId: string): Promise<void> {
+  const mark = await load<PurgeMarkRow>(db, purgeMarkCodec, { pk: `MACHINE#${machineId}`, sk: "PURGE" }, "local");
+  if (mark === null) return;
+  for (const row of (await readContainers(db, machineId)).filter((r) => r.consultation !== undefined && r.moved_from !== undefined && r.moved_to === undefined)) {
+    const others = await elsewhere(db, mark.row.user_id, row);
+    if (others.some(isLive)) continue;
+    for (const other of others.filter((o) => o.row === undefined)) await purgeConversation(db, other.machineId, row.session_id);
   }
 }

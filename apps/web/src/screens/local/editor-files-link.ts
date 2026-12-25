@@ -1,4 +1,4 @@
-import { carryListReply, type CarryListRequest, type CarryOmitted } from "@nd-factory/contracts/session-carry";
+import { carryListReply, type CarryListReply, type CarryListRequest } from "@nd-factory/contracts/session-carry";
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEvent, type EditorFileReply, type EditorFileRequest } from "@nd-factory/core/editor-files";
 import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
@@ -27,11 +27,14 @@ export async function openEditor(client: RouteClient<"R17">, place: Pick<ListRow
 
 const FAILED: EditorFileReply = { ok: false, error: "failed" };
 
+/** 引き継がなかったものの一覧。left_bytes は、元の PC に残る分の大きさ（移動済みのセッションの元の PC だけが付ける） */
+export type CarryList = Extract<CarryListReply, { ok: true }>;
+
 export type FilesLink = {
   /** ファイルの操作を 1 つ送り、答えを待つ。切れたか、答えが来なければ failed を返す */
   request(request: EditorFileRequest): Promise<EditorFileReply>;
   /** 引き継がなかったものの一覧を受け取る。切れたか、答えが来なければ null */
-  omitted(): Promise<readonly CarryOmitted[] | null>;
+  omitted(): Promise<CarryList | null>;
   /** 接続を閉じる。待っている要求は failed で返す */
   close(): void;
 };
@@ -122,7 +125,7 @@ export function connectFilesLink(options: FilesLinkOptions): FilesLink {
     },
     async omitted() {
       const reply = carryListReply.safeParse(await ask(RELAY_KINDS.carry, { op: "omitted" }));
-      return reply.success && reply.data.ok ? reply.data.omitted : null;
+      return reply.success && reply.data.ok ? reply.data : null;
     },
     close() {
       finish();

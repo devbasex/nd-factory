@@ -331,20 +331,59 @@ describe("所有PC の、コピーの切り替え", () => {
 });
 
 describe("受け取り終えた印", () => {
-  it("後の分まで受け取り終えたときに、元の PC の行にだけ残し、一覧には出さない", async () => {
+  // 一覧に出る印。元の PC・移した先の順
+  const marks = async (at: At) => {
+    const { items } = (await at.call(human(OWNER), "session_containers.list", {}, false)) as unknown as { items: { machine_id: string; carry_settled?: boolean }[] };
+    return [MCH, MCH2].map((machine) => items.find((row) => row.machine_id === machine)?.carry_settled);
+  };
+
+  it("後の分まで受け取り終えたときに、元の PC の行にだけ残して一覧に出し、それまでは元の PC の分の削除を断る", async () => {
     const at = setup();
     await uploaded(at);
     await at.move();
+    expect(await marks(at)).toEqual([undefined, undefined]);
     await at.claim();
-    expect(at.rowOf(MCH)).not.toHaveProperty("carry_settled");
+    expect(await marks(at)).toEqual([false, undefined]);
+    expect(await at.change("delete", MCH)).toEqual(refusal(409, "state_mismatch"));
+    expect(at.rowOf(MCH)).toMatchObject({ state: "moved", carry_settled: false });
     await at.settle();
     expect(at.rowOf(MCH)).toMatchObject({ state: "moved", carry_settled: true });
+    expect(await marks(at)).toEqual([true, undefined]);
     expect(at.rowOf(MCH2)).not.toHaveProperty("carry_settled");
     // 送り直しは、何も変えない
     const before = at.rowOf(MCH);
     expect(await at.settle()).toEqual({ result: "settled" });
     expect(at.rowOf(MCH)).toEqual(before);
-    expect(JSON.stringify(await at.call(human(OWNER), "session_containers.list", {}, false))).not.toContain("carry_settled");
+    expect(await at.change("delete", MCH)).toMatchObject({ ok: true, item: { state: "deleting" } });
+    expect(await marks(at)).toEqual([true, undefined]);
+    expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming" });
+  });
+
+  it("取りやめた移す先の行は、前に移した先が動いていても、印を持たずに削除できる", async () => {
+    const at = setup();
+    await uploaded(at);
+    await at.move();
+    await at.change("stop", MCH);
+    expect(await marks(at)).toEqual([undefined, undefined]);
+    expect(await at.change("delete", MCH2)).toMatchObject({ ok: true, item: { state: "deleting" } });
+    // MCH から移ってきた行を MCH へ戻しかけて取りやめると、MCH の行が移動済みに戻る
+    const back = setup();
+    back.session({ machine_id: MCH, state: "moved", generation: 9, moved_to: MCH2 });
+    back.session({ machine_id: MCH2, state: "stopped", generation: 8, moved_from: MCH });
+    expect(await back.change("delete", MCH)).toMatchObject({ ok: true, item: { state: "deleting" } });
+  });
+
+  it("移した先の行がもう無ければ、受け取り終えていなくても元の PC の分を削除できる", async () => {
+    const at = setup();
+    at.session({ state: "moved", moved_to: MCH2, carry_settled: false });
+    expect(await marks(at)).toEqual([true, undefined]);
+    expect(await at.change("delete", MCH)).toMatchObject({ ok: true, item: { state: "deleting" } });
+  });
+
+  it("フィーチャートグルが Off の間は、一覧に印を出さない", async () => {
+    const at = setup({ on: false });
+    at.session({ state: "moved", moved_to: MCH2, carry_settled: true });
+    expect(await marks(at)).toEqual([undefined, undefined]);
   });
 
   it("後の分が届いていない間と、起こしてよいと確かめる前は残さない", async () => {
@@ -354,7 +393,7 @@ describe("受け取り終えた印", () => {
     await at.settle();
     await at.claim();
     expect(await at.settle()).toEqual({ result: "closed" });
-    expect(at.rowOf(MCH)).not.toHaveProperty("carry_settled");
+    expect(at.rowOf(MCH)).toMatchObject({ carry_settled: false });
   });
 });
 

@@ -16,6 +16,7 @@ import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { failuresOf, hasMoving, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
+import { isMovedRow } from "./session-move-chain.ts";
 import { useStatusTick } from "./session-status-view.tsx";
 
 // 枠のセッションの一覧と下端の帯が使うデータの読み出し。ページを移っても読み直さないよう、ログインの間に 1 つだけ置く
@@ -343,7 +344,7 @@ export function useSessionFeed({ client, io, online, teams, projects, failed: fr
   useForgetRemovedMachines(io.device, value);
   const { machines, sessions, containers } = value ?? NOTHING;
   // 移動済みの行を除いたもの。元の PC に残る行は、一覧にも「承認待ち・問い合わせ」にも出さない
-  const held = useMemo(() => (followsMoves ? containers.filter((c) => c.state !== "moved") : containers), [followsMoves, containers]);
+  const held = useMemo(() => (followsMoves ? containers.filter((c) => !isMovedRow(c)) : containers), [followsMoves, containers]);
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);

@@ -93,7 +93,7 @@ export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item
   const machine = await ownMachine(ctx, item.machine_id);
   const sessionId = parseId("ses", item.session_id);
   const container = machine === null || sessionId === null ? null : await readContainer(ctx.db, machine.machine_id, sessionId);
-  if (machine === null || container === null || (await hiddenContainers(ctx, [machine.machine_id])).has(container.session_id)) return refused(NOT_FOUND);
+  if (machine === null || container === null || (await hiddenContainers(ctx)).has(container.session_id)) return refused(NOT_FOUND);
   const access = deps.editors;
   if (access === undefined) return refused(refuse(409, unavailable));
   // 始めるときと同じに、持ち主がセッションのチームに今も席を持ち、そのチームをこのマシンで使用することを確かめる

@@ -56,6 +56,26 @@
         "lost": "The rest of the conversation, unpushed changes, and unfinished ndf run executions",
         "note": "This starts a new session. This session stays stopped on {{name}}",
         "start": "Start from the previous session's handoff document"
+      },
+      "left": {
+        "title": "Data left on {{name}}",
+        "delete": "Delete the original PC's data",
+        "measuring": "Checking the size",
+        "unmeasured": "The size has not been measured yet",
+        "waiting": "You can delete this after {{name}} has received everything",
+        "deleting": "Deleting the data left on {{name}}",
+        "sent": "Requested deletion of the original PC's data",
+        "kept": "The data left on the original PC ({{name}}) was not deleted",
+        "open": "Delete it on the local machines page",
+        "confirm": {
+          "title": "Delete the data left on {{name}}?",
+          "body": "The session on the PC where you resumed keeps running. This cannot be undone.",
+          "action": "Delete the original PC's data",
+          "only": "These exist only on the original PC",
+          "unsaved": "The changes present when the session stopped on the original PC carried over to the PC where you resumed.",
+          "unreachable": "The names of items not carried over cannot be shown because {{name}} is offline or not responding. You cannot delete until they are shown"
+        },
+        "changed": "Nothing was deleted. The number of remaining changes differs from what you confirmed. Press again to review it"
       }
     }
   }

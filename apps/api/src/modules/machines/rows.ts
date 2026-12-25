@@ -37,8 +37,8 @@ export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch"
   return read.ok ? read.row : null;
 }
 
-// 持ち主の登録を解除していないマシンの行を、強整合ですべて読む。読めない行は見せない（迷うときは見せない）
-export async function readOwnerMachines(db: Db, userId: Id<"usr">): Promise<MachineRow[]> {
+// 持ち主のマシンの行を、登録を解除したものも含めて強整合ですべて読む。読めない行は見せない（迷うときは見せない）
+export async function readEveryMachine(db: Db, userId: Id<"usr">): Promise<MachineRow[]> {
   const rows: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -48,9 +48,12 @@ export async function readOwnerMachines(db: Db, userId: Id<"usr">): Promise<Mach
   } while (startKey !== null);
   return rows.flatMap((raw) => {
     const read = readRow(machineCodec, raw);
-    return read.ok && read.row.state !== "deleted" ? [read.row] : [];
+    return read.ok ? [read.row] : [];
   });
 }
+
+// 持ち主の登録を解除していないマシンの行を、強整合ですべて読む
+export const readOwnerMachines = async (db: Db, userId: Id<"usr">): Promise<MachineRow[]> => (await readEveryMachine(db, userId)).filter((row) => row.state !== "deleted");
 
 // 持ち主のマシンの数の行を強整合で読む。無ければ null（最初の登録の前）。読めない行は投げる（数を 0 とみなして上限を抜けない）
 export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<MachineCountRow | null> {

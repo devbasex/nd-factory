@@ -106,6 +106,7 @@ function harness(extra: Partial<ScheduledDeps> = {}, nowMs: number = NOW): Harne
     closeApprovals: async () => {},
     closeEditors: async () => {},
     removeCarries: async () => {},
+    purgeLeftConsultations: async () => {},
     purgeExpiredCarries: async () => {},
     noticeSilentMachines: async () => {},
     settleTransfers: async () => {},
@@ -566,6 +567,23 @@ describe("再開用のコピー（session-move.md の「置き場と消える時
     await createScheduledHandler(h.deps)({}, { getRemainingTimeInMillis: () => 60_000 } as Context);
     expect(removed.sort()).toEqual(["first", "rest"].map((part) => `${M1}/${old}/1-${NOW - DEADLINE_MS}/${part}`));
     expect(h.table.rows("local").map((row) => row["sk"])).toEqual([`CARRY#${fresh}`]);
+  });
+
+  it("登録を解除したマシンで続いていた相談の、元の PC に残した会話は、マシンの行を消す前に消す。消せない回は行を残す", async () => {
+    let isReachable = false;
+    const seen: number[] = [];
+    const h: Harness = harness({
+      purgeLeftConsultations: async (machineId) => {
+        if (!isReachable) throw new Error("表に届かない");
+        seen.push(h.table.rows("local").filter((row) => row["pk"] === `MACHINE#${machineId}`).length);
+      },
+    });
+    seedFlag(h.table, M1, USER, NOW);
+    const rows = seedConversation(h.table, M1, 1);
+    expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("partial");
+    isReachable = true;
+    expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("done");
+    expect(seen).toEqual([rows + 1]);
   });
 
   it("登録を解除したマシンのコピーは、行を消す前に置き場から消す。消せない回は行を残す", async () => {
