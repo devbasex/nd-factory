@@ -31,9 +31,10 @@ export type SessionsDeps = {
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか */
   readonly startsStopped: () => boolean;
   readonly beforeSidecar: (sessionId: string) => Promise<void>;
+  readonly onSecretsPlaced: (sessionId: string) => void;
 };
 
-export function createSessions({ deps, dir, io, initial, keep, log, logger, machineId, now, signal, sleep, status, waker }: RunBase, { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar }: SessionsDeps) {
+export function createSessions({ deps, dir, io, initial, keep, log, logger, machineId, now, signal, sleep, status, waker }: RunBase, { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar, onSecretsPlaced }: SessionsDeps) {
   /** 入れ替えるクラウドの証明の相手か期限が変わり、まだ状態ディレクトリへ書いていない */
   let cloudTokensChanged = false;
   const secretReceiver = createSecretReceiver(() => waker.wake());
@@ -116,6 +117,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
     receiveSecrets: async (session) => (await secretReceiver.receive(session)).secrets,
     receiveGivenSecrets: secretReceiver.receive,
+    onSecretsPlaced,
     receiveCloudTokens: cloudTokenKeeper.receive,
     receiveHandoff: handoffReceiver.receive,
     forgetCloudTokens: cloudTokenKeeper.forget,

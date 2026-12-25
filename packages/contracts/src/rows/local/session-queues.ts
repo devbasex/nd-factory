@@ -77,6 +77,10 @@ export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.str
 // マージの工程の中で何をしているか（merge_phase。resolving_conflict・fixing・waiting_slot・waiting_others・waiting_ci）。NDF の語を訳さずに通す。
 // 流していない項目と、返さない前の NDF（devbasex/ai-plugins#6766 より前）・前の nd ランタイムでは無い（#1734）
 const queueSlotShape = { slot: queueWord.optional(), merge_phase: queueWord.optional() };
+// 題が null の理由。管理先が Redmine で、nd ランタイムがチケットを読めなかったときだけ付く。no_cli は redmine-cli が見つからない、auth は認証できない、
+// forbidden はチケットを見る権限が無い、connect は Redmine につながらない、not_found はチケットが無い、other はほか。前の nd ランタイムは送らない（#2440）
+export const titleMissing = z.enum(["no_cli", "auth", "forbidden", "connect", "not_found", "other"]);
+export type TitleMissing = z.infer<typeof titleMissing>;
 // キューの 1 件。title・position・waits は、項目を持たない前の NDF では null
 export const queueItem = z.strictObject({
   kind: queueWord,
@@ -86,6 +90,7 @@ export const queueItem = z.strictObject({
   result: queueWord,
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),
   title: z.string().max(QUEUE_TITLE_MAX).nullable(),
+  title_missing: titleMissing.optional(),
   position: z.int().min(1).nullable(),
   waits: z.array(queueWait).max(8).nullable(),
   // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（フロントは repo から引く）
@@ -139,6 +144,7 @@ export const queueRun = z.strictObject({
   tracker: issueTracker.optional(),
   issue: z.int().min(1),
   title: z.string().max(QUEUE_TITLE_MAX).nullable().optional(),
+  title_missing: titleMissing.optional(),
   result: queueWord,
   step: z.string().min(1).max(64).nullable(),
   reason: z.string().max(QUEUE_REASON_MAX).nullable(),

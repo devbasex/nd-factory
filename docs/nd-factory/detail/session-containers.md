@@ -2,6 +2,7 @@
 covers:
   - "apps/nd-runtime/src/session-containers.ts"
   - "apps/nd-runtime/src/session-secrets.ts"
+  - "apps/nd-runtime/src/session-shell.ts"
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
   - "apps/nd-runtime/src/session-generations.ts"
   - "apps/api/src/modules/local/containers.ts"
@@ -54,6 +55,7 @@ flowchart LR
 | 会話の量の上限の延長 | `modules/local/context-extensions.ts`・`src/context-extensions.ts`・`src/run/areas/context-extensions.ts` | API は、切り替えの待ちをコンテナの行に最新の 1 つだけ持ち、持ち主の答えと NDF の結果を受け渡す。nd ランタイムは、コンテナの NDF の待ちを見つけて送り、答えを渡す（[渡す値の形](../context-extension.md#渡す値の形)） |
 | 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
+| 外から打つ `ndf` の環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡す。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |
 
 ## 指示と知らせ
 

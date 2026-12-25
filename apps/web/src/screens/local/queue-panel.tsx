@@ -219,6 +219,12 @@ function useEntryTitle(): (entry: QueueEntry) => string | null {
   return ({ issue, title }) => title ?? (issue === null ? null : t("local.queue.titleUnread"));
 }
 
+/** 題を読めなかった理由の文。理由が届いていなければ null（#2440） */
+function useTitleMissing(): (entry: QueueEntry) => string | null {
+  const { t } = useI18n();
+  return ({ titleMissing }) => (titleMissing === null ? null : t(`local.queue.titleMissing.${titleMissing}`));
+}
+
 /** 実行の題（番号と Issue の題）を引く。キューに無ければ null */
 export function useRunTitle(): (queue: SessionQueue | null, repo: string | null, name: string | null) => string | null {
   const nameOf = useEntryName();
@@ -283,15 +289,16 @@ const MERGE_PHASES: Readonly<Record<string, MessageKey>> = {
 
 /**
  * 行のラベル（#1674）。スロットを使う実行と、CI とマージを待つ実行は、今の工程の ID と進み（「build 3/10」「CI 待ち 8/10」）、ほかは組ごとに決めた 1 つの短い語にする。
- * 元の状況の文（工程の名前・待つ理由・NDF の理由の文）は full に持ち、ツールチップとラベルを開いた中で読む
+ * 元の状況の文（工程の名前・待つ理由・NDF の理由の文・題を読めなかった理由）は full に持ち、ツールチップとラベルを開いた中で読む
  */
 function useRowLabel(): (entry: QueueEntry, ask: string | null) => RowLabelText {
   const { t } = useI18n();
   const status = useStatus();
+  const missingOf = useTitleMissing();
   return (entry, ask) => {
     const long = status(entry);
     const { text } = reasonOf(entry);
-    const full = [long, ask ?? "", text ?? ""].filter((part) => part !== "").join(" ・ ");
+    const full = [long, ask ?? "", text ?? "", missingOf(entry) ?? ""].filter((part) => part !== "").join(" ・ ");
     const step = entry.run === null ? null : stepNow(entry.run);
     if ((entry.group !== "running" && entry.group !== "ci_merge") || entry.run?.step == null || step === null) return { short: long, full };
     const phase = entry.mergePhase === null ? undefined : MERGE_PHASES[entry.mergePhase];
@@ -961,6 +968,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
   const { t } = useI18n();
   const nameOf = useEntryName();
   const titleOf = useEntryTitle();
+  const missingOf = useTitleMissing();
   const githubOf = useGithubOf();
   const known = useContext(KnownReposContext);
   const found = findEntry(queue, repo, name, halted, now === undefined ? null : { ...triage, nowMs: now });
@@ -981,6 +989,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
     );
   }
   const { run } = entry;
+  const missing = missingOf(entry);
   const repoName = repoLabel(entry);
   const github = githubOf(entry);
   return (
@@ -989,6 +998,11 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       <h3>
         {entry.issue === null ? nameOf(entry) : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{nameOf(entry)}</IssueRef>} {titleOf(entry) ?? ""}
       </h3>
+      {missing === null ? null : (
+        <p className="nd-note" data-part="title-missing">
+          {missing}
+        </p>
+      )}
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}
         <StateBadge entry={entry} />

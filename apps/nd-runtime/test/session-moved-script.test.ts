@@ -67,7 +67,7 @@ describe("依存を入れる（carry-deps）", () => {
     await bash("--norc", "-euc", "git init -q -b main work/web && cd work/web && git commit -q --allow-empty -m first && git worktree add -q -b run/7 .worktrees/run/7 && git worktree add -q -b run/8 .worktrees/run/8");
     await put(join(work, ".nd/carry-deps"), "");
     await bash(SCRIPT, "carry-deps");
-    const asked = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
+    const asked = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n").filter((line) => line !== "--version");
     expect(asked).toEqual([7, 8].map((n) => expect.stringMatching(new RegExp(`^worktree deps .*/web/\\.worktrees/run/${n} --if-unprepared$`))));
     expect(await readdir(join(work, ".nd"))).toEqual(["carry-deps.log"]);
   });

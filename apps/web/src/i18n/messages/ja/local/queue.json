@@ -32,6 +32,14 @@
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
       "titleUnread": "タイトルを読めませんでした",
+      "titleMissing": {
+        "no_cli": "redmine-cli が見つからないため、Redmine からタイトルを読めません。会話で redmine-cli のインストールを依頼してください",
+        "auth": "Redmine の認証に失敗したため、タイトルを読めません。接続先と API キーのシークレットを確認してください",
+        "forbidden": "チケットを見る権限が無いため、Redmine からタイトルを読めません。API キーの利用者の権限を確認してください",
+        "connect": "Redmine に接続できないため、タイトルを読めません。接続先とネットワークを確認してください",
+        "not_found": "Redmine にこの番号のチケットが見つからないため、タイトルを読めません",
+        "other": "Redmine からタイトルを読めませんでした。5 分以内にもう一度読みます"
+      },
       "verifyOf": "{{issues}} の確認",
       "received": "最終読み込み",
       "reason": "理由: {{reason}}",

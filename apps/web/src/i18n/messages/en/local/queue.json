@@ -32,6 +32,14 @@
       "position": "No. {{n}}",
       "releaseName": "Release ({{name}})",
       "titleUnread": "Could not read the title",
+      "titleMissing": {
+        "no_cli": "The title could not be read from Redmine because redmine-cli was not found. Ask in the conversation to install redmine-cli",
+        "auth": "The title could not be read because Redmine authentication failed. Check the secrets for the server and the API key",
+        "forbidden": "The title could not be read from Redmine because you do not have permission to view the ticket. Check the permissions of the API key's user",
+        "connect": "The title could not be read because Redmine could not be reached. Check the server and the network",
+        "not_found": "The title could not be read because Redmine has no ticket with this number",
+        "other": "The title could not be read from Redmine. It will be read again within 5 minutes"
+      },
       "verifyOf": "Check of {{issues}}",
       "received": "Last read",
       "reason": "Reason: {{reason}}",

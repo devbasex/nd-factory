@@ -123,6 +123,13 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
     /** キューを読む。変わったものがあれば真 */
     read: readQueues,
     observeStandby,
+    /** シークレットを渡し直した。前の組で読めなかった題を、次の間隔を待たずに読み直す */
+    secretsPlaced: (sessionId: string): void => {
+      const known = issueFacts.get(sessionId);
+      if (known === undefined) return;
+      known.secretsAt = now();
+      readSoon();
+    },
     touched: standby.touched,
     /** 再開した後に読んだ値は、止まる前と同じでも送る。フロントは、再開の後に届くまで中断のまま出す */
     restarted: (sessionId: string): void => {
