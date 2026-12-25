@@ -213,13 +213,14 @@ describe("途中の ndf run", () => {
   ])("読み戻しが%sら、ほかの中身は戻したまま、始め直しが要ると返す", async (_name, body) => {
     await put(join(from.work, "web/.ndf/run/dbos.sqlite"), "whole-database");
     await put(join(from.work, ".nd/runs-to-continue"), '{"name":"#7","updated_at":"2026-12-23T00:00:00+00:00"}\n');
-    await put(join(from.work, ".nd/runs-stopping"), '{"name":"#8"}\n{"name":"#7"}\n壊れた行\n');
+    await put(join(from.work, ".nd/runs-stopping"), '{"name":"#8"}\n{"name":"#7"}\n{"name":"#7","repo":"/work/web"}\n{"name":"#7","repo":"/work/tools"}\n壊れた行\n');
     const { first } = await pack(await command("exports", EXPORTS));
     expect(await restore("first", first, body === null ? join(root, "missing") : await command("imports", body))).toMatchObject({ runs: "restart" });
     // 続けるはずだった実行を、続けずに「始め直しが要る」と残す
     const marks = (await readFile(join(to.work, ".nd/runs-interrupted"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as unknown);
-    expect(marks).toEqual(["#7", "#8"].map((name) => ({ name, updated_at: FACTS.created_at, restart: true, problem: expect.stringContaining("始め直し") })));
-    expect(JSON.parse(await readFile(join(to.work, ".nd/carried.json"), "utf8"))).toEqual({ restart: true, runs: ["#7", "#8"], interrupted: [] });
+    // 番号が同じでも、サブリポジトリの実行は別に残す（#2450）
+    expect(marks).toEqual([{ name: "#7" }, { name: "#8" }, { name: "#7", repo: "/work/tools" }].map((run) => ({ ...run, updated_at: FACTS.created_at, restart: true, problem: expect.stringContaining("始め直し") })));
+    expect(JSON.parse(await readFile(join(to.work, ".nd/carried.json"), "utf8"))).toEqual({ restart: true, runs: ["#7", "#8", "tools#7"], interrupted: [] });
     expect((await namesIn(join(to.work, ".nd"))).filter((name) => name.startsWith("runs-"))).toEqual(["runs-interrupted"]);
     expect(await readFile(join(to.work, "web/a.txt"), "utf8")).toBe("one\n");
   });

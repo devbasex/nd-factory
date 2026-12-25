@@ -1914,7 +1914,7 @@
     {
       "term": "フィーチャートグル",
       "context": "platform",
-      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（Off）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK",
+      "meaning": "機能を環境ごとに On/Off する仕組みと、その 1 つ 1 つ（フラグ）。名前・既定値（原則 On）・種類（リリース・運用）・片付けの期限は `packages/contracts` に、環境の値はその環境のテーブル `db-saas` に置き、API が全体と利用者の段から評価する。評価の口は OpenFeature の SDK",
       "source": "docs/nd-factory/detail/saas-admin.md"
     },
     {

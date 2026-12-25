@@ -171,14 +171,14 @@ async function checkGetAzs(ctx: MissingContext): Promise<MissingItem[]> {
   ];
 }
 
-// 利用者が居るのに導入の時の移行が済んでいない環境では、SaaS 管理ページがだれにも出ないか、通知のトグルの値の無い人が On のまま残る
+// 利用者が居るのに導入の時の移行が済んでいない環境では、SaaS 管理ページがだれにも出ない
 async function checkSaasMigration(ctx: MissingContext): Promise<MissingItem[]> {
   const names = { saas: resourceName(ctx.settings, TABLES.saas.suffix), users: resourceName(ctx.settings, TABLES.users.suffix) };
   if ((await ctx.readSaasMigration(ctx.target, names)) !== "pending") return [];
   return [
     {
       key: "saas_migration",
-      text: `利用者が居るのに、導入の時の移行が済んでいない。済むまで、SaaS 管理ページがだれにも出ないか、通知のトグルが既定の Off にならない。アプリのスタックの反映の後にスケジュール ${appResourceNames(ctx.settings).saasMigrateSchedule} が自動で流し、失敗しても 1 時間ごとに流し直す。反映から 1 時間を過ぎても出るなら、docs/operations/saas-owner.md の「流れていないとき」の順で調べる`,
+      text: `利用者が居るのに、導入の時の移行が済んでいない。済むまで、SaaS 管理ページがだれにも出ない。アプリのスタックの反映の後にスケジュール ${appResourceNames(ctx.settings).saasMigrateSchedule} が自動で流し、失敗しても 1 時間ごとに流し直す。反映から 1 時間を過ぎても出るなら、docs/operations/saas-owner.md の「流れていないとき」の順で調べる`,
     },
   ];
 }

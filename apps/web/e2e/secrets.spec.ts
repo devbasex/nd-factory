@@ -260,7 +260,7 @@ test("プロジェクトの置き場でも、ツールの一覧から始まり�
   const world = secretsWorld();
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  await signIn(page, `/p/${PROJECT}/settings`);
+  await signIn(page, `/p/${PROJECT}/settings?item=secrets`);
   const secrets = page.locator('[data-section="secrets"] [data-part="secrets"]');
   await secrets.getByRole("button", { name: "シークレットを登録" }).click();
   await secrets.locator('[data-tool="npm"]').click();

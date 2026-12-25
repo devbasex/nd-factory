@@ -297,12 +297,12 @@ test("検索・コマンドの「（プロジェクト名）の文書」と設�
     await expect(page).toHaveURL(new RegExp(`${talkTo(0)}$`));
   }
   world.replies["projects.get"] = { ok: true, item: { project_id: WEB, team_id: TEAM, name: NAMES[WEB], version: 1, transfer: null, running_sessions: 0, shared_document_repository: null, cloud_federation: null } };
-  await page.goto(`/p/${WEB}/settings`);
+  await page.goto(`/p/${WEB}/settings?item=repositories`);
   await icon(page, "セッション").click();
   await page.locator('[data-repository="acme/ui"]').getByRole("link", { name: "文書を読む" }).click();
   await expect(rows(page)).toHaveText(["ボタン"]);
   await expect(field(page).locator("option:checked")).toHaveText("acme-web");
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings\?item=repositories$/);
 });
 
 test("一覧のタブを持つ前の配置を入れて読み直すと、文書のタブと会話が残る", async ({ page }) => {

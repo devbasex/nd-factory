@@ -123,8 +123,11 @@ test("1 件でも /projects は一覧を出し、名前・メインのリポジ�
   await rows(page).getByRole("link").click();
   expect(pathOf(page)).toBe(`/p/${only.project_id}/settings`);
   await expect(settings(page).getByRole("heading", { name: "project-1", exact: true })).toBeFocused();
+  await expect(settings(page).locator('[data-item="danger"]')).toBeVisible();
+  // 項目を開け閉めしても、戻る先は変わらない
+  await settings(page).locator('[data-item="repositories"] .nd-settings-head').click();
   await expect(settings(page).locator('[data-section="repositories"] [data-repository]')).toHaveCount(3);
-  await expect(settings(page).locator('[data-section="danger"]')).toBeVisible();
+  expect(pathOf(page)).toBe(`/p/${only.project_id}/settings?item=repositories`);
   await fits(page);
   await settings(page).locator('[data-part="back-to-list"]').click();
   await expect(rows(page).getByRole("link")).toBeFocused();
@@ -220,6 +223,7 @@ test("メンバーには、プロジェクトの設定に操作を出さない",
   const project = projectOf(1, LAB);
   await open(page, { teams: [acme, lab], projects: [project], transfers: [] }, `/p/${project.project_id}/settings`);
   await expect(settings(page).locator('[data-section="repositories"] [data-repository]')).toHaveCount(1);
+  await expect(settings(page).locator('[data-part="quick"], [data-part="need"]')).toHaveCount(0);
   await expect(settings(page).locator("[data-section]").locator("button, select, input, textarea")).toHaveCount(0);
   await expect(settings(page).locator('[data-section="danger"]')).toHaveCount(0);
 });

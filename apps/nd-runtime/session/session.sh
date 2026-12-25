@@ -67,6 +67,7 @@ handoff_all() {
   fi
   out=$(interruptible timeout $(($1 + 30)) ndf relay handoff --all --wait "$1" 2> /dev/null) || code=$?
   [ "$code" != 75 ] || return 75
+  jq -r --arg n "$wrapper" '.items[]? | select(.name == $n) | .handoff // empty' <<< "$out" > "$resume_handoff" 2> /dev/null || true
   handoff_left <<< "$out"
 }
 # 待機モードの印（入った時刻）と、入るときに人が計画を中断していた印（session-restarts.md の「待機モード」）
@@ -75,6 +76,9 @@ standby_paused="$work/.nd/standby-paused"
 standby_plan="$work/.nd/standby-plan"
 # 新しい会話へ切り替えて人の入力を待たせたオーガナイザーが、続ける引継ぎ文書の場所
 standby_held="$work/.nd/standby-held"
+# 止める手順が残す、再開した会話へ渡す文の材料（resume_prompt）。オーガナイザーが直した引継ぎ文書の場所と、応答の途中で止めた印
+resume_handoff="$work/.nd/resume-handoff"
+resume_working="$work/.nd/resume-working"
 # 会話 $2 に、上限 $1 秒で引継ぎ文書を直させ、結果の JSON を 1 行で出す。残りの引数は ndf relay handoff へ渡す。結果を読めなければ、済まなかったものとして出す
 ask_handoff() {
   local within=$1 name=$2 out
@@ -129,6 +133,21 @@ organizer_held() {
 held_prompt() {
   echo "nd-factory からの自動の連絡で、人が書いた文ではない。待機モードが解け、計画とバトラーを戻した。前の会話の引継ぎ文書 $(cat "$standby_held") を読んで状態を戻し、ndf supervisor --status で今の状態を確かめ、処理していない変化があれば報告して応答を終える。計画の見張りは hook が張るので、自分では張らない。"
 }
+# 再開した会話に続きを始めさせる 1 行（docs/nd-factory/detail/session-restarts.md の「再開した会話に続きを始めさせる」）。渡さないときは何も出さない。
+# 待機モードの会話・人が中断した計画のセッションと、人の回答を待つ質問が残っているだけで続ける作業の無い会話には渡さない。再起動の確かめの質問は、もう答えが出ているので数えない
+resume_prompt() {
+  local plan asked doc
+  [ ! -e "$standby_mark" ] && [ ! -e "$standby_plan" ] || return 0
+  plan=$(ndf "$(supervisor_name)" --status 2> /dev/null) || plan='{}'
+  # 停止の手順が中断した計画には queue-paused がある
+  if [ ! -e "$work/.nd/queue-paused" ] && jq -e '.metrics | .state == "paused" and (.repos | length) > 0' <<< "$plan" > /dev/null 2>&1; then return 0; fi
+  asked=$(ndf ask list 2> /dev/null | jq '[.items[]? | select(.source != "ndf-ask:session-restart")] | length' 2> /dev/null) || asked=0
+  if [ "${asked:-0}" -gt 0 ] && [ ! -e "$resume_working" ] && [ ! -s "$work/.nd/runs-to-continue" ] && [ ! -s "$work/.nd/runs-stopping" ] && [ ! -s "$work/.nd/runs-queued" ] \
+    && ! jq -e 'any(.items[]?; .result | IN("running", "queued"))' <<< "$plan" > /dev/null 2>&1; then return 0; fi
+  doc=$(cat "$resume_handoff" 2> /dev/null) || true
+  [ -n "$doc" ] || doc="（$dir/.ndf/handoff/ の下。ndf records handoff list が並べる）"
+  echo "nd-factory からの自動の連絡で、人が書いた文ではない。セッションの再起動（停止の後の再開を含む）が終わり、この会話を続きから開いた。会話の裏で動いていた処理は、止まっている。この会話の引継ぎ文書 $doc を読み、git と ndf run --status と ndf supervisor --status で今の状態を確かめてから、「次にやること」の続きを始める。区切った ndf run と計画は nd-factory が続きから流すので、同じものを流し直さない。止まっている間に利用者が送った文が届いたら、その文を優先し、引継ぎ文書の続きと同じ作業を二重に始めない。人の回答を待つほかにすることが無ければ、そう書いて応答を終える。計画の見張りは hook が張るので、自分では張らない。"
+}
 # 待機モードで止めた計画を起こす。止める前に計画が無ければ起こさない。人が中断していたら、中断の求めを先に書いてから起こす
 # （--resume を付けないので、中断のまま回る。--resume は中断の求めを消す）。起こせなければ 1
 wake_plan() {
@@ -156,47 +175,76 @@ interruptible() {
   done
   wait "$job"
 }
+# 作業場所の clone の場所を 1 行ずつ出す。主リポジトリ（呼ぶ側の dir）が先で、サブリポジトリが続く
+clones() {
+  echo "$dir"
+  find "$work" -mindepth 2 -maxdepth 2 -name .git -type d | sed 's:/\.git$::' | sort | grep -Fxv -- "$dir" || true
+}
+# clone $1 の ndf run の一覧。会話と同じシークレットと PATH で読む（#2440）
+runs_in() { (cd "$1" && with_secrets ndf run --status) < /dev/null; }
+# 実行の記録（.nd/$1。1 行に {name, updated_at, repo}）を clone ごとに分け、「$2 <clone> <その clone の行>」を呼ぶ。同じ番号の Issue が 2 つの
+# リポジトリにあるので、番号だけで照らさない。repo の無い行は前の版が残したもので、主リポジトリのものとして読む。失敗を返した clone の行だけを残す
+each_clone() {
+  local file="$work/.nd/$1" clone names lines rest=
+  [ -s "$file" ] || return 0
+  names=$(jq -r --arg main "$dir" '.repo // $main' "$file" | sort -u) || return 0
+  while IFS= read -r clone; do
+    lines=$(jq -c --arg main "$dir" --arg clone "$clone" 'select((.repo // $main) == $clone)' "$file")
+    "$2" "$clone" "$lines" || rest+=$lines$'\n'
+  done <<< "$names"
+  if [ -n "$rest" ]; then printf '%s' "$rest" > "$file.new" && mv -f "$file.new" "$file"; else rm -f "$file"; fi
+}
 # 停止で止めた実行を、最終更新と一緒に runs-interrupted へ残す。フロントが、人が止めたものと見分けて「中断」と出す（session-queues.ts）。
 # runs-stopping は、止める前に書く番号。書き終えるまで残すので、途中で読んでも打ち切られても見分けられる。まだ動いている実行があれば、次の起動で残す。
 # runs-to-continue は、次の再開で続ける実行。止まりを確かめる前に落ちたもの（lost）も、人が止めたのではないので続ける
-settle_stopping() {
-  local file="$work/.nd/runs-stopping" status names
-  [ -s "$file" ] || return 0
-  names=$(jq -cs 'map(.name)' "$file") && status=$(with_secrets ndf run --status) || return 0
-  jq -c --argjson names "$names" '.items[] | select((.result | IN("stopped_by_user", "lost")) and (.name | IN($names[]))) | {name, updated_at}' <<< "$status" >> "$work/.nd/runs-to-continue" || return 0
-  jq -c --argjson names "$names" '.items[] | select(.result == "stopped_by_user" and (.name | IN($names[]))) | {name, updated_at}' <<< "$status" >> "$work/.nd/runs-interrupted" || return 0
-  jq -e --argjson names "$names" 'any(.items[]; .result == "running" and (.name | IN($names[])))' <<< "$status" > /dev/null || rm -f "$file"
+settle_stopping() { each_clone runs-stopping settle_in; }
+settle_in() {
+  local names status
+  names=$(jq -cs 'map(.name)' <<< "$2") && status=$(runs_in "$1") || return 1
+  jq -c --arg repo "$1" --argjson names "$names" '.items[] | select((.result | IN("stopped_by_user", "lost")) and (.name | IN($names[]))) | {name, updated_at, repo: $repo}' <<< "$status" >> "$work/.nd/runs-to-continue" || return 1
+  jq -c --arg repo "$1" --argjson names "$names" '.items[] | select(.result == "stopped_by_user" and (.name | IN($names[]))) | {name, updated_at, repo: $repo}' <<< "$status" >> "$work/.nd/runs-interrupted" || return 1
+  ! jq -e --argjson names "$names" 'any(.items[]; .result == "running" and (.name | IN($names[])))' <<< "$status" > /dev/null
 }
-# 記録した実行（1 行に {name, updated_at}）を 1 件ずつ `ndf run <番号> --detach` で始める。始められなければ、理由を runs-interrupted に残す。
+# clone $1 の実行 $2（1 行に {name, updated_at, repo}）を 1 件ずつ `ndf run <番号> --detach` で始める。始められなければ、理由を runs-interrupted に残す。
 # 印の最終更新は、始められなかった後の行の最終更新が新しければそれにし、フロントがその行に理由を添えられるようにする
 start_recorded() {
-  local runs=$1 run number problem now
+  local run number problem now
   while IFS= read -r run; do
     [ -n "$run" ] || continue
     number=$(jq -r '.name | ltrimstr("#")' <<< "$run")
-    with_secrets ndf run "$number" --detach > "$work/.nd/run.log" 2>&1 < /dev/null && continue
+    (cd "$1" && with_secrets ndf run "$number" --detach) > "$work/.nd/run.log" 2>&1 < /dev/null && continue
     problem=$(tail -n 1 "$work/.nd/run.log" | jq -r '.cause.detail // empty' 2> /dev/null || true)
     [ -n "$problem" ] || problem=$(tail -c 800 "$work/.nd/run.log")
-    now=$(with_secrets ndf run --status 2> /dev/null || echo '{"items":[]}')
+    now=$(runs_in "$1" 2> /dev/null || echo '{"items":[]}')
     jq -c --arg problem "$problem" --argjson now "$now" '. as $run | ([.updated_at, ($now.items[]? | select(.name == $run.name) | .updated_at)] | max) as $at | . + {updated_at: $at, $problem}' <<< "$run" >> "$work/.nd/runs-interrupted"
-  done <<< "$runs"
+  done <<< "$2"
 }
 # 停止の手順で区切った実行を、止まった工程から続ける。その後に動いたものと、終わったものは続けない
-continue_stopped() {
-  local file="$work/.nd/runs-to-continue" status runs
-  [ -s "$file" ] || return 0
-  status=$(with_secrets ndf run --status) && runs=$(jq -c --slurpfile stopped "$file" '.items[] | select(.result | IN("stopped_by_user", "lost")) | {name, updated_at} | select(IN($stopped[]))' <<< "$status") || return 0
-  start_recorded "$runs"
-  rm -f "$file"
+continue_stopped() { each_clone runs-to-continue continue_in; }
+continue_in() {
+  local stopped status runs
+  stopped=$(jq -cs 'map({name, updated_at})' <<< "$2") && status=$(runs_in "$1") || return 1
+  runs=$(jq -c --arg repo "$1" --argjson stopped "$stopped" '.items[] | select(.result | IN("stopped_by_user", "lost")) | {name, updated_at} | select(IN($stopped[])) | . + {repo: $repo}' <<< "$status") || return 1
+  start_recorded "$1" "$runs"
 }
 # 停止のときにスロットの空きを待っていた（queued）実行を、待ちに戻す。待たせていたプロセスは停止で消え、`ndf run --status` から行が消えるか、
 # 前の回の行に戻る。その行が待ち始めた時刻より後に変わったもの（人が止めた・流し直した）は戻さない
-requeue_waiting() {
-  local file="$work/.nd/runs-queued" status runs
-  [ -s "$file" ] || return 0
-  status=$(with_secrets ndf run --status) && runs=$(jq -c -s --argjson status "$status" 'unique[] | . as $w | select(all($status.items[]; .name != $w.name or .updated_at <= $w.updated_at))' "$file") || return 0
-  start_recorded "$runs"
-  rm -f "$file"
+requeue_waiting() { each_clone runs-queued requeue_in; }
+requeue_in() {
+  local status runs
+  status=$(runs_in "$1") || return 1
+  runs=$(jq -c -s --arg repo "$1" --argjson status "$status" 'map({name, updated_at}) | unique[] | . as $w | select(all($status.items[]; .name != $w.name or .updated_at <= $w.updated_at)) | . + {repo: $repo}' <<< "$2") || return 1
+  start_recorded "$1" "$runs"
+}
+# 動いている実行 $2（1 行に {name, repo}）を、clone ごとに並べて、上限 $1 秒で区切る。打ち切られたら、待っているコマンドも止める
+stop_running() {
+  local clone numbers
+  trap 'kill $(jobs -p) 2> /dev/null' TERM
+  while IFS= read -r clone; do
+    mapfile -t numbers < <(jq -r --arg clone "$clone" 'select(.repo == $clone) | .name | ltrimstr("#")' <<< "$2")
+    (cd "$clone" && exec timeout "$1" ndf run --stop "${numbers[@]}") > /dev/null &
+  done < <(jq -r .repo <<< "$2" | sort -u)
+  wait
 }
 # このスクリプトが起こす会話（オーガナイザー・バトラー・計画と実行の AI）の運用上限（token）。Claude Code の通常の自動要約より先に、中継が切り替える値にする。
 # 自動要約の窓に 600,000 を渡す NDF（12.7.0 以降。devbasex/ai-plugins#7023）なら 450,000 にする。前の版と、版を読めないときは、
@@ -1591,6 +1639,8 @@ start)
     first=()
     if has_transcript "$last"; then
       how=--resume
+      prompt=$(resume_prompt)
+      [ -z "$prompt" ] || first=("$prompt")
     else
       how=--session-id
       # 待機モードで人の入力を待ったまま止まった会話は、中身がまだ無い。引継ぎ文書から続けさせる
@@ -1612,7 +1662,7 @@ start)
     # 再開した会話が選択画面で止まっているときは、止めずに残す。nd ランタイムが会話に知らせ、人が端末で答えると続く
     compgen -G "$relay/$id/sessions/*.json" > /dev/null || { [ "$how" = --resume ] && blocked; } || unstarted "Claude Code の会話が始まりません"
   fi
-  rm -f "$standby_held"
+  rm -f "$standby_held" "$resume_handoff" "$resume_working"
   # 相談では、バトラーもキューも使わない
   [ -z "$theme" ] || exit 0
   # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
@@ -1726,9 +1776,12 @@ run)
 # 止めた実行は、区切らずに落ちたもの（lost）として、次の start の settle_stopping が続ける実行に回す。キューは止めずに落とし、次の start が続ける
 stop)
   dir=$(clone_dir "$2") within=$3 force=${4-} push_within=60 handoff_within=120
-  rm -f "$stop_interrupt"
+  rm -f "$stop_interrupt" "$resume_handoff" "$resume_working"
   [ -d "$dir" ] || exit 0
   cd "$dir"
+  last=$(ndf relay ls | jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .session_id // empty') || last=
+  # 応答の途中で止める会話には、再開で続ける作業がある（src/sessions.ts の workingPath。引継ぎの後は印が消えるので、先に見る）
+  [ -z "$last" ] || [ ! -e "$relay/$(cat "$HOME/.config/nd-relay/container-id" 2> /dev/null)/sessions/$last.working" ] || touch "$resume_working"
   supervisor=$(supervisor_name)
   state() { ndf "$supervisor" --status | jq -r "$1"; }
   # 支度の段階を「step: <段階>」の 1 行で出す。nd ランタイムが読んで知らせる。打ち切りの印があれば、Claude Code を止めずに 75 で終わる
@@ -1747,16 +1800,21 @@ stop)
       sleep 1
     done
   fi
-  # キューの外で流している ndf run。キューの分は再開で続くので、--stop で止めない（止めると、人が止めたものとして続かなくなる）
+  # キューの外で流している、すべての clone の ndf run。キューの分は再開で続くので、--stop で止めない（止めると、人が止めたものとして続かなくなる）
   # スロットの空きを待つ実行は、停止で待たせていたプロセスが消えるので、止めずに待ち始めた時刻と一緒に runs-queued へ残し、再開で待ちに戻す
-  queued=$(ndf "$supervisor" --status | jq -c --arg dir "$dir" '[.items[]? | select(.kind == "issue" and .repo == $dir) | .name]' || true)
-  runs=$(with_secrets ndf run --status) || runs='{"items":[]}'
-  jq -c --argjson queued "${queued:-[]}" '.items[] | select(.result == "queued" and (.name | IN($queued[]) | not)) | {name, updated_at}' <<< "$runs" >> "$work/.nd/runs-queued" || true
-  mapfile -t issues < <(jq -r --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | .name | ltrimstr("#")' <<< "$runs")
-  if [ "${#issues[@]}" != 0 ]; then
-    printf '{"name":"#%s"}\n' "${issues[@]}" >> "$work/.nd/runs-stopping"
+  plan=$(ndf "$supervisor" --status || true)
+  running=
+  while IFS= read -r clone; do
+    queued=$(jq -c --arg dir "$clone" '[.items[]? | select(.kind == "issue" and .repo == $dir) | .name]' <<< "$plan" || true)
+    runs=$(runs_in "$clone") || runs='{"items":[]}'
+    jq -c --arg repo "$clone" --argjson queued "${queued:-[]}" '.items[] | select(.result == "queued" and (.name | IN($queued[]) | not)) | {name, updated_at, repo: $repo}' <<< "$runs" >> "$work/.nd/runs-queued" || true
+    running+=$(jq -c --arg repo "$clone" --argjson queued "${queued:-[]}" '.items[] | select(.result == "running" and (.name | IN($queued[]) | not)) | {name, repo: $repo}' <<< "$runs" || true)$'\n'
+  done < <(clones)
+  running=$(grep . <<< "$running" || true)
+  if [ -n "$running" ]; then
+    printf '%s\n' "$running" >> "$work/.nd/runs-stopping"
     if [ "$force" != force ]; then
-      interruptible timeout "$within" ndf run --stop "${issues[@]}" > /dev/null || [ $? != 75 ] || exit 75
+      interruptible stop_running "$within" "$running" || [ $? != 75 ] || exit 75
     fi
   fi
   settle_stopping
@@ -1770,8 +1828,10 @@ stop)
     if organizer_held; then handoff='{}'; else handoff=$(handoff_all "$handoff_within") || { [ $? != 75 ] || exit 75; handoff='{"handoff_skipped":"failed"}'; }; fi
     phase push
     unpushed=$(push_branches "$push_within" | jq -cs '.[:32]') || unpushed='[]'
-    left=$(jq -cs '[.[] | .name | ltrimstr("#") | tonumber] | unique | .[:32]' "$work/.nd/runs-stopping" 2> /dev/null) || left='[]'
-    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "${left:-[]}" --argjson queue "$queue_left" --argjson handoff "$handoff" '{unpushed: $unpushed, runs: $runs} + (if $queue then {queue: true} else {} end) + $handoff')"
+    # 主リポジトリの実行は番号だけを runs に、サブリポジトリの実行はフォルダの名前を添えて sub_runs に出す
+    left=$(jq -cs --arg main "$dir" '[.[] | {repo: (.repo // $main), issue: (.name | ltrimstr("#") | tonumber)}] | unique
+      | {runs: [.[] | select(.repo == $main) | .issue][:32]} + ([.[] | select(.repo != $main) | {repository: (.repo | split("/") | last), issue}][:32] | if . == [] then {} else {sub_runs: .} end)' "$work/.nd/runs-stopping" 2> /dev/null) || left='{"runs":[]}'
+    echo "left: $(jq -cn --argjson unpushed "$unpushed" --argjson runs "$left" --argjson queue "$queue_left" --argjson handoff "$handoff" '{unpushed: $unpushed} + $runs + (if $queue then {queue: true} else {} end) + $handoff')"
   fi
   phase stop
   ndf relay stop "$wrapper" > /dev/null || true

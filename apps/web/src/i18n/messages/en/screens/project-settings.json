@@ -17,7 +17,9 @@
         "unread": "Could not read",
         "subNote": "In sub repositories, only work you request and work the primary repository needs for development or operation is carried out",
         "removeNote": "Removing a repository from the project keeps it on GitHub",
-        "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo"
+        "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo",
+        "moving": "Moving to {{team}} ({{state}})",
+        "danger": "Cannot be undone"
       },
       "empty": {
         "candidates": "No repositories can be added",
@@ -37,7 +39,11 @@
         "archive": "Archive permanently",
         "readDocuments": "Read documents",
         "documentPlaces": "Document location",
-        "saveDocumentPlaces": "Save"
+        "saveDocumentPlaces": "Save",
+        "add": "Add",
+        "addOf": "Add a repository",
+        "edit": "Edit",
+        "editName": "Edit the name"
       },
       "transfer": {
         "title": "Move the assignment?",
@@ -86,7 +92,16 @@
           "onbuild": "ONBUILD is not allowed",
           "secret": "Contains text shaped like a secret. Secrets cannot be written in the Dockerfile",
           "too_large": "The Dockerfile is larger than 64 KiB"
-        }
+        },
+        "noPull": "No pull request created from these settings"
+      },
+      "need": {
+        "title": "Missing",
+        "secret": "Secret {{name}} has no value",
+        "image": "Could not create the pull request for the session image",
+        "unset": "Not set:",
+        "none": "Nothing is missing",
+        "noneRead": "Nothing is missing in the items that could be read"
       }
     }
   }

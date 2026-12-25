@@ -130,17 +130,7 @@ describe("最初の SaaS オーナー", () => {
     expect([first.ok, second.ok]).toEqual([true, true]);
     expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
     expect(w.markOwners()).toBe(1);
-    // 新しい環境は、通知のトグルの導入を終えた印を初めから持ち、既定の Off で始まる
-    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }, { name: "mission_scenarios", on: false }, { name: "local_browser", on: false }, { name: "session_move", on: false }, { name: "context_extension", on: false }, { name: "element_pick", on: false }]);
     expect(w.saasRecords().map((r) => [r.actor.kind, r.actor.user_id, r.operation, r.saas])).toEqual([["human", first.item?.["user_id"], "sessions.create", [{ kind: "owner", user_id: first.item?.["user_id"], action: "add" }]]]);
-  });
-
-  it("移行が開けた後、通知のトグルの導入を終えた印を書く前に止まった環境では、初めてのサインインが印も書き、既定の Off で始まる", async () => {
-    const w = world();
-    w.owners();
-    const first = await w.call(newcomer(1), "sessions.create", { start_new: true });
-    expect(w.ownerIds()).toEqual([first.item?.["user_id"]]);
-    expect((await w.call(human(first.item?.["user_id"] as Id<"usr">), "feature_flags.get")).item?.["flags"]).toEqual([{ name: "notice.web_push", on: false }, { name: "notice.slack", on: false }, { name: "onboarding", on: false }, { name: "mission_scenarios", on: false }, { name: "local_browser", on: false }, { name: "session_move", on: false }, { name: "context_extension", on: false }, { name: "element_pick", on: false }]);
   });
 
   it("同時に 2 人が初めてサインインしても、SaaS オーナーは 1 人だけに付き、2 人とも利用者になる", async () => {

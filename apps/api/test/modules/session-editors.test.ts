@@ -131,7 +131,7 @@ describe("移動済みのセッションの一覧だけの接続", () => {
   const FEATURES = ["editor", "carry_list"];
   const movedSetup = ({ on = true, features = FEATURES } = {}) => {
     const at = setup({ features });
-    if (on) at.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: true, updated_at: "2026-12-01T00:00:00.000Z" }));
+    at.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on, updated_at: "2026-12-01T00:00:00.000Z" }));
     at.session({ state: "moved" });
     return at;
   };

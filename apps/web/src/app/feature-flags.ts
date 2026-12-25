@@ -11,7 +11,7 @@ import type { RouteClient } from "./operations.ts";
 /** @internal */
 export const FLAG_REFRESH_MS = 5 * 60 * 1000;
 
-/** 名前ごとの真偽。読めていない名前は既定値（Off）として扱う */
+/** 名前ごとの真偽。読めていない名前は、定義の既定値によらず Off として扱う */
 export type FeatureFlagValues = ReadonlyMap<string, boolean>;
 
 const NONE: FeatureFlagValues = new Map();

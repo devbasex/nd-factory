@@ -1,4 +1,4 @@
-import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
+import { FEATURE_FLAGS, type FlagDefinition } from "@nd-factory/contracts/feature-flags";
 import { idOf } from "@nd-factory/contracts/ids";
 import { type ReactNode, useContext, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -144,10 +144,13 @@ function FlagsItem({ client, io }: { client: Client; io: ScreenIo }) {
 
 type FlagUpdate = (values: { level: "global" | "user"; value: "on" | "off" | "unset"; user_id?: string }, version: number | null, done: Parameters<SettingsAction["run"]>[3], onDone?: () => void) => void;
 
+/** nd-factory のフラグの定義。無い名前（新しい版が足したフラグ）は undefined */
+const definitionOf = (name: string): FlagDefinition | undefined => (FEATURE_FLAGS as Readonly<Record<string, FlagDefinition>>)[name];
+
 /** フラグの説明。NDF のフラグは、マシンの NDF の定義のまま。定義に無い名前（新しい版が足したフラグ）は、名前だけを出す */
 function flagText({ name, ndf }: Flag, { t, locale }: ReturnType<typeof useI18n>): string {
   if (ndf !== undefined) return ((locale === "en" ? ndf.description_en : null) ?? ndf.description) || name;
-  const definition = (FEATURE_FLAGS as Readonly<Record<string, { descriptionKey: string }>>)[name];
+  const definition = definitionOf(name);
   return definition === undefined ? name : t(definition.descriptionKey as MessageKey);
 }
 
@@ -158,7 +161,8 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
   const text = flagText(flag, i18n);
   // どのマシンの NDF の定義にも無いフラグは、値を外すことだけができる
   const locked = ndf?.editable === false;
-  const on = flag.global?.on ?? false;
+  // 全体の値を決めていなければ、実際に効く定義の既定値を見せる
+  const on = flag.global?.on ?? definitionOf(flag.name)?.defaultValue ?? false;
   const update: FlagUpdate = (values, version, done, onDone) =>
     action.run("saas_flags.update", { level: values.level, value: values.value }, { ids: { name: flag.name, ...(values.user_id === undefined ? {} : { user_id: values.user_id }) }, check: { version } }, done, onDone);
   const setGlobal = (next: "on" | "off" | "unset") =>

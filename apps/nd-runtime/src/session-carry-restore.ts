@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants, createWriteStream } from "node:fs";
 import { appendFile, chmod, copyFile, lstat, mkdir, readFile, readlink, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { type Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createZstdDecompress } from "node:zlib";
@@ -55,8 +55,8 @@ const TO_CONTINUE = [".nd/runs-to-continue", ".nd/runs-stopping"];
 const NOT_CONTINUED = ".nd/runs-interrupted";
 const RESTART_TEXT = "別の PC から移したときに、途中の記録を戻せませんでした。始め直しが必要です";
 const IMPORT_MS = 10 * 60_000;
-/** 止めた実行の記録の 1 行 */
-const stoppedRun = z.looseObject({ name: z.string().regex(/^#[1-9]\d*$/) });
+/** 止めた実行の記録の 1 行。repo は clone の場所で、無い行（前の版が残したもの）は主リポジトリのもの */
+const stoppedRun = z.looseObject({ name: z.string().regex(/^#[1-9]\d*$/), repo: z.string().optional() });
 /** JSON でない行は null */
 const parseLine = (line: string): unknown => {
   try {
@@ -212,14 +212,23 @@ async function importRecords({ files, repositories }: First, work: string, stage
   return result?.code === 0 ? "continue" : "restart";
 }
 
-/** 記録を戻せず、続けるはずだった実行を「始め直しが要る」と残す。その実行の Issue の名前（`#<番号>`）を返す */
-async function noteRestarts(places: Places, updated_at: string): Promise<string[]> {
+/** 記録を戻せず、続けるはずだった実行を「始め直しが要る」と残す。その実行の Issue の名前（`#<番号>`。サブリポジトリは `<フォルダ>#<番号>`）を返す。main は主リポジトリのフォルダ */
+async function noteRestarts(places: Places, updated_at: string, main: string | undefined): Promise<string[]> {
   const files = await Promise.all(TO_CONTINUE.map(async (path) => await places.prepare(path)));
   const texts = await Promise.all(files.map(async (file) => (await readTextOrNull(file)) ?? ""));
-  const names = [...new Set(texts.flatMap((text) => text.split("\n").flatMap((line) => stoppedRun.safeParse(parseLine(line)).data?.name ?? [])))];
-  await appendFile(await places.prepare(NOT_CONTINUED), names.map((name) => `${JSON.stringify({ name, updated_at, problem: RESTART_TEXT, restart: true })}\n`).join(""));
+  const runs = new Map(
+    texts.flatMap((text) =>
+      text.split("\n").flatMap((line) => {
+        const run = stoppedRun.safeParse(parseLine(line)).data;
+        if (run === undefined) return [];
+        const sub = run.repo === undefined || basename(run.repo) === main ? undefined : run.repo;
+        return [[`${sub === undefined ? "" : basename(sub)}${run.name}`, { name: run.name, ...(sub === undefined ? {} : { repo: sub }) }] as const];
+      }),
+    ),
+  );
+  await appendFile(await places.prepare(NOT_CONTINUED), [...runs.values()].map((run) => `${JSON.stringify({ ...run, updated_at, problem: RESTART_TEXT, restart: true })}\n`).join(""));
   await Promise.all(files.map(async (file) => await rm(file, { force: true })));
-  return names;
+  return [...runs.keys()];
 }
 
 async function restore({ request, work: at, relay: relayAt, ndf }: CarryRestoreOptions, input: Readable, stage: string): Promise<CarryRestored> {
@@ -248,7 +257,7 @@ async function restore({ request, work: at, relay: relayAt, ndf }: CarryRestoreO
   if (organizer !== undefined) await writeFile(await places.prepare(".nd/conversation"), `${organizer.conversation_id}\n`);
   const runs = await importRecords(manifest, work, stage, ndf);
   const interrupted = manifest.repositories.flatMap(({ worktrees }) => worktrees.flatMap((one) => (one.interrupted ? [one.path] : [])));
-  const restarts = runs === "restart" ? await noteRestarts(places, request.facts.created_at) : [];
+  const restarts = runs === "restart" ? await noteRestarts(places, request.facts.created_at, manifest.repositories[0]?.directory) : [];
   await writeFile(await places.prepare(CARRIED_FILE), JSON.stringify({ restart: runs === "restart", runs: restarts, interrupted }));
   for (const mark of [CARRY_REST_MARK, CARRY_DEPS_MARK]) await writeFile(await places.prepare(mark), "");
   return { runs, interrupted, kept, omitted: manifest.omitted };

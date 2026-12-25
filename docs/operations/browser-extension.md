@@ -7,7 +7,7 @@
 ### 前提
 
 - Chrome 128 以降
-- フィーチャートグル `local_browser` が On（SaaS オーナーが [SaaS 管理ページ](../nd-factory/detail/saas-admin.md) で切り替える）。Off の間は、案内も、設定の「PC の Chrome」も出ない
+- フィーチャートグル `local_browser` が On（既定は On。SaaS オーナーが [SaaS 管理ページ](../nd-factory/detail/saas-admin.md) で Off にできる）。Off の間は、案内も、設定の「PC の Chrome」も出ない
 
 ### 入れて登録する
 

@@ -1872,7 +1872,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const container = await inspectContainer(names.container, i.session_id);
     // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
     const unsaved = container === null ? null : await countUnsaved(names.work, container.image).catch(() => UNCOUNTED);
-    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.queue === undefined && left.handoff_missed === undefined && left.handoff_skipped === undefined) ? {} : { left };
+    const leftover = left === null || (left.unpushed.length === 0 && left.runs.length === 0 && left.sub_runs === undefined && left.queue === undefined && left.handoff_missed === undefined && left.handoff_skipped === undefined) ? {} : { left };
     return { session_id: i.session_id, generation: i.generation, kind: "stopped", ...(unsaved === null || isClean(unsaved) ? {} : { unsaved }), ...leftover };
   };
 

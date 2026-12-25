@@ -53,8 +53,9 @@ await open("item=flags");
 let dialogs = 0;
 page.on("dialog", (dialog) => { dialogs += 1; void dialog.dismiss(); });
 const push = page.getByRole("switch", { name: "Web Push の通知を送る（全体）" });
+check("初めは On", (await push.getAttribute("aria-checked")) === "true");
 await push.click();
-check("押すとすぐ On", (await push.getAttribute("aria-checked")) === "true");
+check("押すとすぐ Off", (await push.getAttribute("aria-checked")) === "false");
 check("確認を出さない", dialogs === 0);
 check("運用のトグルに取り消せないことを書く", (await page.locator('[data-flag="notice.web_push"] .warn').count()) === 1);
 check("環境の種類を出す", (await page.locator(".kind").innerText()).includes("開発"));
@@ -77,7 +78,7 @@ check("最後の 1 人は外せない", (await status()).includes("最後の Saa
 // 6. 操作の記録に、した操作が並ぶ
 await page.getByRole("button", { name: "操作の記録", exact: true }).click();
 const records = await page.locator(".history").innerText();
-check("記録に残る", records.includes("notice.web_push: 全体を On にした") && records.includes("Bob を外した"), records);
+check("記録に残る", records.includes("notice.web_push: 全体を Off にした") && records.includes("Bob を外した"), records);
 
 console.log(failed === 0 ? "OK" : "NG", failed, "errors", errors);
 await browser.close();

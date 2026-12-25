@@ -604,7 +604,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(item.getByRole("radio", { name: "メイン" }).nth(2));
     await expect(item.getByLabel("名前", { exact: true })).toHaveValue("docs");
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
-    await expect(main(page).locator('[data-section="danger"]')).toBeVisible();
+    await expect(main(page).locator('[data-item="danger"]')).toBeVisible();
   },
   // プロジェクトが 1 つなので、アカウントのメニューの「プロジェクト」がその設定を開く。登録の欄は A1 と同じ
   "T5 プロジェクトのシークレットを 1 件登録する": async (page, user) => {
@@ -614,7 +614,8 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
     await user.press(account.locator('[data-account="projects"]'));
     const secrets = main(page).locator('[data-section="secrets"] [data-part="secrets"]');
-    await user.press(secrets.getByRole("button", { name: "シークレットを登録" }));
+    // 行のボタンが、項目と登録の欄をまとめて開く
+    await user.press(main(page).locator('[data-item="secrets"] [data-part="quick"] button'));
     await user.fill(secrets.getByLabel("ツールを検索"), SECRET_NAME);
     await user.fill(secrets.getByLabel("何のキーか"), "見本の用途");
     await user.fill(secrets.getByLabel("値", { exact: true }), SECRET_VALUE);
@@ -630,7 +631,8 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(account.getByRole("button").first());
     await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
     await user.press(account.locator('[data-account="projects"]'));
-    const add = main(page).locator('[data-section="repositories"] [data-part="add"]');
+    const add = main(page).locator('[data-item="repositories"] [data-part="add"]');
+    await user.press(main(page).getByRole("button", { name: "リポジトリを追加", exact: true }));
     await user.select(add.getByLabel("追加するリポジトリ"), "acme/docs");
     await expect(main(page).locator('[data-part="note"]:visible')).toHaveText("リポジトリを追加しました");
     expect(sentItems(world, "repositories.add")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT, github_repo: "acme/docs" })]);
@@ -643,6 +645,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(account.getByRole("button").first());
     await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
     await user.press(account.locator('[data-account="projects"]'));
+    await user.press(main(page).locator('[data-item="cloud-federation"] .nd-settings-head'));
     const aws = main(page).locator('[data-section="cloud-federation"] [data-cloud="aws"]');
     await expect(aws.locator('[data-part="cloud-guide"]')).toBeVisible();
     await user.fill(aws.getByLabel("ロールの ARN"), "arn:aws:iam::123456789012:role/acme-deploy");

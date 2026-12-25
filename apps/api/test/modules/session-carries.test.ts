@@ -17,7 +17,7 @@ import { human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TE
 
 const session = SES as Id<"ses">;
 const MCH3 = "mch_01890a5d-ac96-774b-bcce-00000000a003" as Id<"mch">;
-const flagOn = (updated_at: string) => writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: true, updated_at });
+const flagRow = (on: boolean, updated_at: string) => writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on, updated_at });
 
 // 置き場を手元の Map で代える。値は置いた大きさ
 function fakeCarryStore() {
@@ -41,7 +41,7 @@ const setup = ({ on = true }: { on?: boolean } = {}) => {
   const carries = { store, log };
   const w = world({ carries });
   const iso = (ms = w.now.ms) => new Date(ms).toISOString();
-  if (on) w.table.seed("saas", flagOn(iso()));
+  w.table.seed("saas", flagRow(on, iso()));
   for (const machine of [MCH, MCH2, MCH3]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["session_move"] });
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["session_move"] });
   w.session({ state: "stopped", generation: 4 });

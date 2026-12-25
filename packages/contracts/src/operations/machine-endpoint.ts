@@ -995,7 +995,7 @@ export const heartbeatResponse = z.object({
   // フロントから受けて、まだ PC が受けていない休ませる・戻す操作（pc-stop.md の「止めた印」）。受けた ID が届くまで毎回載せる
   stop_wanted: machineStopOrder.optional(),
   // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
-  // この項目を知らない前の API は載せず、nd ランタイムは定義の既定値（Off）を使う
+  // この項目を知らない前の API は載せず、nd ランタイムはどのフラグも Off として扱う
   feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),
   // マシンの持ち主のユーザーのスコープに書く NDF のフラグの全部（#1701）。決めていないフラグは載せない。nd ランタイムは、前に受けて今は無いフラグを消す。
   // 一時停止の間と、値を読めなかった回は、項目ごと載せない（nd ランタイムは前の値を保つ）

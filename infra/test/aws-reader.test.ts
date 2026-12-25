@@ -260,14 +260,14 @@ describe("readSaasMigration（#2127）", () => {
     }) as never);
   }
 
-  it("2 つの印があれば done で、利用者を数えない", async () => {
-    const send = tables(["OWNERS/MARK", "FLAGS/MARK#notice"], [1]);
+  it("SaaS オーナーを付けた印があれば done で、利用者を数えない", async () => {
+    const send = tables(["OWNERS/MARK"], [1]);
     expect(await readSaasMigration(TARGET, TABLES)).toBe("done");
-    expect(send.mock.calls.map(sentName)).toEqual(["GetCommand", "GetCommand"]);
+    expect(send.mock.calls.map(sentName)).toEqual(["GetCommand"]);
   });
 
-  it.each([[[]], [["OWNERS/MARK"]], [["FLAGS/MARK#notice"]]])("印が %j だけで利用者が居れば pending（続きのページも読む）", async (marks) => {
-    tables(marks, [0, 1]);
+  it("印が無く、利用者が居れば pending（続きのページも読む）", async () => {
+    tables([], [0, 1]);
     expect(await readSaasMigration(TARGET, TABLES)).toBe("pending");
   });
 

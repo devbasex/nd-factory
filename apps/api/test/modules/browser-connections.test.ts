@@ -57,7 +57,7 @@ async function setup({ isOn = true, hasRelay = true, canReadConnections = true }
     };
     Object.assign(w.db, { query: refusing });
   }
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, FLAG_ON));
+  w.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, on: isOn }));
   w.machine(MCH, OWNER, { containers: "ready" });
   w.session();
   const chrome = await extension();
@@ -456,6 +456,17 @@ describe("期限", () => {
     at.now.ms += EDITOR_TICKET_TTL_MS;
     expect(await at.deliver()).toEqual([]);
     expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "unreachable" });
+  });
+
+  it("フロントが中継へつながないままチケットが切れたら、15 分を待たずに切れたと出す", async () => {
+    const at = await setup();
+    const connection_id = await at.asked();
+    await at.open(connection_id);
+    expect(await at.deliver()).toHaveLength(1);
+    at.now.ms += EDITOR_TICKET_TTL_MS - 1;
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open" });
+    at.now.ms += 1;
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "lost" });
   });
 });
 
