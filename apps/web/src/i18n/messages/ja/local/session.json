@@ -41,7 +41,8 @@
       "terminalEnter": "会話に入る",
       "copyShell": "シェルを開くコマンドをコピー",
       "copyAttach": "会話に入るコマンドをコピー",
-      "stopped": "停止中"
+      "stopped": "停止中",
+      "projectSettings": "このプロジェクトの設定を開く"
     }
   }
 }

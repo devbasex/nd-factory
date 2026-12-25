@@ -193,7 +193,8 @@
         "asked": "The session “{{name}}” was kept because it has messages",
         "unsaved": "The session “{{name}}” was kept because it has unsaved changes",
         "unchecked": "The session “{{name}}” was kept because it could not be confirmed that no work would be lost"
-      }
+      },
+      "projectSettings": "Settings of this project"
     }
   }
 }

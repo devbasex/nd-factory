@@ -151,7 +151,7 @@ describe("nd-doc publish", () => {
     const result = await ndDoc(["publish", await file("report.html", "1")]);
     expect([result.code, result.out, pushes]).toEqual([1, [], 0]);
     expect(result.err).toContain("shared_document_place_unset");
-    expect(result.err).toContain(`https://nd.example.com/t/${PLACE.team_id}?item=projects&project=${PROJECT}`);
+    expect(result.err).toContain(`https://nd.example.com/p/${PROJECT}/settings?item=shared-documents`);
   });
 
   it.each<[string, CommandResult]>([

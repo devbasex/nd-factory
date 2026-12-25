@@ -148,7 +148,7 @@ async function deskOf({ dev, project }: Scope, io: Io, deps: NdDocDeps): Promise
   const place = dev ? await choosePlace(z.array(projectDocumentPlace).parse(given), project, originUrl) : sharedDocumentPlace.parse(given);
   if (project !== undefined && project !== place.project_id) throw new Refusal("project_not_found", `このセッションのプロジェクトは ${place.project_id} です。--project を付けずに実行してください`);
   if (place.github_repo === null) {
-    const settings = `${place.web_origin}/t/${place.team_id}?item=projects&project=${place.project_id}`;
+    const settings = `${place.web_origin}/p/${place.project_id}/settings?item=shared-documents`;
     throw new Refusal("shared_document_place_unset", `共有文書の保存先が決まっていません。プロジェクトのオーナーがこのページで決めると公開できます: ${settings}`);
   }
   return { place, repository: place.github_repo, git: (args, opts) => run([...GH_CREDENTIAL, ...args], opts), gh: deps.gh ?? createCommandRunner("gh", env), held: join(io.home, ".local", "state", "nd-doc") };

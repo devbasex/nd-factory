@@ -22,7 +22,7 @@ import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { RunDetailScreen } from "../screens/local/run-detail.tsx";
-import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
+import { type NewSessionDraft, NewSessionDraftContext, NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { idsOfPath } from "../screens/frame/dock-places.ts";
 import { withPanel } from "../screens/local/side-panel.tsx";
@@ -1075,6 +1075,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
   useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
   const side = useSidePane();
+  const newSessionDraft = useState<NewSessionDraft | null>(null);
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
   const offlineData = deps.offlineData;
@@ -1137,7 +1138,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                     <ContextExtension deps={deps} state={state} />
                                     <WatchMachineContext value={watch}>
                                       <WatchedContext value={watched}>
-                                        <RouterProvider router={router} />
+                                        <NewSessionDraftContext value={newSessionDraft}>
+                                          <RouterProvider router={router} />
+                                        </NewSessionDraftContext>
                                       </WatchedContext>
                                     </WatchMachineContext>
                                   </SystemMessagesContext>

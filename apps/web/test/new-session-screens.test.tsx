@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NewSessionDialog, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
+import { NewSessionDialog, type NewSessionDraft, NewSessionDraftContext, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { type SessionCleanup, SessionCleanupContext } from "../src/screens/local/session-cleanup.tsx";
 import { SessionStartPanel } from "../src/screens/local/session-start.tsx";
@@ -87,7 +87,7 @@ describe("新しいセッションのダイアログ", () => {
   });
   // auths はマシンの ID から認証の状態。null は読めない
   // authsRead は、NDF の認証の答えを返すまで待たせる
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => [], owned: readonly { team_id: string }[] = [{ team_id: TEAM }]) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => [], owned: readonly { team_id: string }[] = [{ team_id: TEAM }], draft?: NewSessionDraft) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
       if (name === "ndf_auths.get") await authsRead;
       if (name === "session_handoffs.list") {
@@ -112,14 +112,17 @@ describe("新しいセッションのダイアログ", () => {
     // 途中で一覧が届くところを確かめるため、feed を差し替えられるようにする
     let setFeed: (next: SessionFeed) => void = () => {};
     const writer = { client: { call }, io: IO } as never;
+    const keep = vi.fn<(next: NewSessionDraft | null) => void>();
     function Shown() {
       const [shown, set] = useState(feed);
       setFeed = set;
-      return <NewSessionDialog open onClose={() => {}} feed={shown} teamId={TEAM} owned={owned} />;
+      return <NewSessionDialog open onClose={() => {}} feed={shown} teamId={TEAM} owned={owned} {...(draft === undefined ? {} : { draft })} />;
     }
     const { host } = render(
       <NewSessionWriterContext value={writer}>
-        <Shown />
+        <NewSessionDraftContext value={[null, keep]}>
+          <Shown />
+        </NewSessionDraftContext>
         <Where />
       </NewSessionWriterContext>,
     );
@@ -133,7 +136,7 @@ describe("新しいセッションのダイアログ", () => {
       });
       return call.mock.calls.filter(([name]) => name === "session_containers.create").map(([, items]) => items[0]);
     };
-    return { host, field, start, arrive };
+    return { host, field, start, arrive, keep };
   };
   const pick = (select: Element, value: string) =>
     act(async () => {
@@ -374,8 +377,8 @@ describe("新しいセッションのダイアログ", () => {
     const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e403";
     const OTHER_MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
     const handoff = (over: Record<string, unknown> = {}) => ({ machine_id: MACHINE, session_id: BEFORE, short_id: 12, session_name: "ログインの改善", session_state: "stopped", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z", ...over });
-    const open = (rows: () => unknown[] | null, over: object = {}, machines: unknown[] = []) =>
-      show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, ...over }), ...machines] as never }), () => READY, () => [], () => true, Promise.resolve(), () => [], rows);
+    const open = (rows: () => unknown[] | null, over: object = {}, machines: unknown[] = [], draft?: NewSessionDraft) =>
+      show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, ...over }), ...machines] as never }), () => READY, () => [], () => true, Promise.resolve(), () => [], rows, undefined, draft);
     const choose = (host: HTMLElement, name: string) => click(host.querySelector(`[data-handoff="${name}"] input`));
 
     it("選んだリポジトリの引継ぎ文書を、最後に書いた時刻の新しい順に、名前・短いセッション ID・目的・マシンと並べる。既定は選ばずに始める", async () => {
@@ -389,6 +392,15 @@ describe("新しいセッションのダイアログ", () => {
     it("選ぶと、前のセッションと文書の名前を送る", async () => {
       const { host, start } = await open(() => [handoff()]);
       choose(host, "organizer-acme");
+      expect(await start()).toEqual([expect.objectContaining({ continue_from: { session_id: BEFORE, name: "organizer-acme" } })]);
+    });
+
+    it("「このプロジェクトの設定」を開くと選んだ文書も残し、残した書きかけで開き直すと選んだままになる（#2319）", async () => {
+      const before = await open(() => [handoff()]);
+      choose(before.host, "organizer-acme");
+      click(before.host.querySelector('[data-part="project-settings"]'));
+      const kept = before.keep.mock.lastCall![0]!;
+      const { start } = await open(() => [handoff()], {}, [], kept);
       expect(await start()).toEqual([expect.objectContaining({ continue_from: { session_id: BEFORE, name: "organizer-acme" } })]);
     });
 
