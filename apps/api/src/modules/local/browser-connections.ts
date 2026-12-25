@@ -44,6 +44,9 @@ const NOT_FOUND = refuse(404, "not_found");
 /** 本人・AI・API が終わらせたのではなく、途切れただけの切れ方。フロントが自動でつなぎ直せる */
 const INTERRUPTIONS: ReadonlySet<BrowserEndReason | null> = new Set(["lost", "unreachable"]);
 
+/** 本人が終わらせた切れ方。通信が途切れている間に押すと、API が途切れたと書いた後に届く */
+const STOPS: ReadonlySet<BrowserEndReason> = new Set(["refused", "page", "icon", "banner"]);
+
 const isOpen = (row: BrowserConnectionRow): row is OpenRow => row.state === "open" && row.link !== null;
 const editorIdOf = (link: Link): Id<"edt"> => link.editor_id as Id<"edt">;
 
@@ -207,7 +210,11 @@ const closeHandler =
     if (read === null) return NOT_FOUND;
     const { row } = read;
     const result = { ok: true as const, item: { connection_id: row.connection_id } };
-    if (row.state === "closed") return { result, writes: [] };
+    if (row.state === "closed") {
+      if (!INTERRUPTIONS.has(row.end_reason) || !STOPS.has(item.reason)) return { result, writes: [] };
+      // 切れた時刻と残す長さは変えず、自動でつなぎ直せないよう、理由だけを替える
+      return { result, writes: [replaceRead({ table: "local", codec: browserConnectionCodec, read, next: { ...row, end_reason: item.reason }, onConflict: "rebuild" })] };
+    }
     // 中継を先に切る。確定が外れても、接続は残らない
     if (isOpen(row) && deps.editors !== undefined) await cutLink(deps.editors, editorIdOf(row.link));
     return { result, writes: [change(read, { state: "closed", end_reason: item.reason }, ctx.clock.epochMs(), "rebuild")], ...(isOpen(row) ? { auditBrowser: disconnected(row, item.reason) } : {}) };
