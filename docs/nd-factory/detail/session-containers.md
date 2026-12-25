@@ -49,7 +49,7 @@ flowchart LR
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
+| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`src/project-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | ミッションの証明の決まり | `modules/local/missions.ts` | [ミッションの証明](../mission-freedom.md#受ける側でできていること) で呼ぶ操作のうち、要素ごとに断るものと、送る文に付ける送り元の印 |
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
