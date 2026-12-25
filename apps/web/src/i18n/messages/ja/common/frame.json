@@ -65,17 +65,17 @@
       "waiting_other": "回答や対処を待っているもの {{count}} 件",
       "unread": "読み込めていません",
       "unreadList": "一覧を読み込めていません。オンラインになると表示できます",
-      "where": "{{session}} ・ {{machine}}",
       "kinds": {
         "approval": "承認",
         "question": "質問",
         "verification": "検証依頼",
         "failure": "失敗",
         "login": "再ログイン",
-        "permission": "ツールの許可",
+        "permission": "ターミナルでの選択",
         "browser": "ブラウザーでの承認",
         "interrupted": "中断",
-        "resume": "再開"
+        "resume": "再開",
+        "toolPermission": "ツールの許可"
       }
     },
     "account": {

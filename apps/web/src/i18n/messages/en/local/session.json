@@ -7,7 +7,7 @@
       "lastReceived": "Last received",
       "lastRead": "Last read",
       "readOnly": "An issue run conversation is read-only",
-      "devContainerReadOnly": "Conversations in this container are view only. To also send messages and answer questions from the screen, run this command once in a terminal on the machine ({{machine}})",
+      "devContainerReadOnly": "Conversations in this container are view only. To also send messages and answer questions from the screen, run this command once in a terminal on the machine",
       "empty": "No messages yet",
       "older": "Read older messages",
       "olderFailed": "Could not read older messages",

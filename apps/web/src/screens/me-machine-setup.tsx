@@ -17,6 +17,7 @@ import { SetupContext } from "./setup/setup-feed.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
+import { OS_LABEL } from "./shared/run-on-machine.tsx";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // R20 マシンの登録（machine-setup.md の「コマンド 1 つの登録」）。開くと登録コードを作り、OS ごとのコマンドを 1 つ出す。
@@ -233,7 +234,6 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
   );
 }
 
-const OS_LABEL: Record<Os, MessageKey> = { macos: "screens.me.setup.os.macos", linux: "screens.me.setup.os.linux", wsl: "screens.me.setup.os.wsl" };
 const OS_HINT: Record<Os, MessageKey> = { macos: "screens.me.setup.osHint.macos", linux: "screens.me.setup.osHint.linux", wsl: "screens.me.setup.osHint.wsl" };
 const DOCKER_FIX: Record<Os, MessageKey> = { macos: "screens.me.setup.dockerFix.macos", linux: "screens.me.setup.dockerFix.linux", wsl: "screens.me.setup.dockerFix.wsl" };
 

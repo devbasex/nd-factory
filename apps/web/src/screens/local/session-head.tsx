@@ -4,15 +4,14 @@ import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
-import type { MessageKey } from "../../i18n/translate.ts";
 import { projectSettingsPath } from "../../routes/route-table.ts";
 import { FormDialog } from "../../ui/form-dialog.tsx";
-import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { MissionScenarioDialog } from "../mission/mission-scenarios.tsx";
+import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
@@ -66,25 +65,14 @@ function nameLabel(data: SessionData, format: FormatOpts): string {
   return data.nameIsStartedAt ? formatDateTime(data.name, format) : data.name;
 }
 
-// コマンド 1 つと、そのコピーのボタン。コマンドは長いので、枠の幅を越えず中で送る
-function CommandBlock({ command, copyKey }: { command: string; copyKey: MessageKey }) {
-  return (
-    <>
-      <div className="nd-scroll nd-code" tabIndex={0}>
-        <pre>{command}</pre>
-      </div>
-      <CopyButton text={command} labelKey={copyKey} />
-    </>
-  );
-}
-
 // 「ターミナルに接続」のダイアログ。フロントが作ったコンテナでは、シェルを開くコマンドを、会話に入るコマンドの前に並べる
-function TerminalDialog({ session, container, onClose }: { session: SessionRow; container: ContainerRow | null; onClose: () => void }) {
+function TerminalDialog({ machine, session, container, onClose }: { machine: MachineRow | null; session: SessionRow; container: ContainerRow | null; onClose: () => void }) {
   const { t } = useI18n();
   const { command, attach } = connectCommand(session);
   const shell = shellCommand(session.container_id, container);
   return (
     <FormDialog open title={t("local.session.terminal")} body={t(shell !== null ? "local.session.terminalChoose" : attach ? "local.session.terminalAttach" : "local.session.terminalResume")} closeLabel={t("common.close")} onClose={onClose}>
+      {machine === null ? null : <RunOnMachine machine={machine} />}
       {shell === null ? null : (
         <section data-part="terminal-shell">
           <h3>{t("local.session.terminalOpenShell")}</h3>
@@ -272,7 +260,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
         </div>
       </div>
       {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
-      {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
+      {terminal ? <TerminalDialog machine={machine} session={session} container={container} onClose={() => setTerminal(false)} /> : null}
       {scenarios && sendScenario !== null ? <MissionScenarioDialog online={io.online()} busy={sending} onSend={sendScenario} onClose={() => setScenarios(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
       <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />

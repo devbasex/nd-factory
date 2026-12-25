@@ -398,6 +398,7 @@ describe("LocalSession", () => {
     click(buttonNamed(host, "ターミナルに接続"));
     const dialog = host.querySelector("dialog")!;
     expect(text(dialog)).toContain("claude --resume organizer-1");
+    expect(dialog.querySelector('[data-part="run-on-machine"]')?.textContent).toContain("acme-pc");
     // フロントが作ったものでないコンテナの会話には、シェルを開くコマンドも見出しも出さない（#1518）
     expect(dialog.querySelectorAll("pre")).toHaveLength(1);
     expect(dialog.querySelector("h3")).toBeNull();
@@ -852,6 +853,7 @@ describe("手元の問いにフロントから答える（#400）", () => {
     const { host } = await openWith(world);
     expect(host.textContent).toContain("どちらにしますか");
     expect(host.querySelector('[data-part="dev-container-input"]')!.textContent).toContain("dev-containers input on");
+    expect(host.querySelector('[data-part="dev-container-input"] [data-part="run-on-machine"]')?.textContent).toContain("acme-pc");
     expect(host.querySelector(".nd-composer")).toBeNull();
     expect(option(host, "案 A")).toBeFalsy();
     expect(buttonNamed(host, "回答を送信")).toBeUndefined();
