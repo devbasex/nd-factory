@@ -759,6 +759,11 @@ textarea {
   border-radius: var(--radius-base);
   white-space: pre;
 }
+/* 打つコマンド。横に送らず折り返し、最後まで見せる */
+.nd-code-wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .nd-code[data-error="true"] pre {
   border-color: var(--color-tone-failed-text);
   background: var(--color-tone-failed-bg);
@@ -2243,6 +2248,11 @@ div.nd-settings-head::after {
 /* 「承認待ち・問い合わせ」。640 px 以上では一覧をサイドバーに出し、640 px 未満では一覧と、選んだ行の材料と答えの欄を入れ替える */
 .nd-waiting-blocks {
   flex-basis: 100%;
+}
+/* PC の名前は途中で折らず、入らなければ次の行へ送る。行より長い名前だけを折り返す */
+.nd-machine-name {
+  display: inline-block;
+  max-inline-size: 100%;
 }
 .nd-queue-row[aria-current="true"] {
   background: var(--color-hover);

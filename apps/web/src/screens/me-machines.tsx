@@ -307,7 +307,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         }
         items={items}
       />
-      {updating ? <UpdateMachineDialog client={client} io={io} onClose={() => setUpdating(false)} /> : null}
+      {updating && machine != null ? <UpdateMachineDialog machine={machine} client={client} io={io} onClose={() => setUpdating(false)} /> : null}
       <ConfirmDialog
         reason="lost"
         open={removing !== null}
