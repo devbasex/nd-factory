@@ -46,13 +46,17 @@ main { padding: 16px; display: grid; gap: 14px; align-content: start; max-width:
 .items { list-style: none; padding: 0; display: grid; gap: 10px }
 .items li, .items label { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start }
 .note { padding: 10px 14px; border-radius: 12px; background: var(--warnbg) }
+/* 途中で切れたことのトースト。PC は右下、狭い幅は上に出す */
+.toast { position: fixed; right: 16px; bottom: 16px; width: 340px; display: flex; gap: 8px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: 0 8px 24px #0003 }
+#frame[data-view=phone] .toast { position: static; width: auto }
+.toast .grow { flex-basis: 0 }
 .ok { color: var(--ok); font-weight: 600 }
-@media (max-width: 639px) { #frame { grid-template-columns: minmax(0, 1fr) } nav { display: none } button { min-height: 44px } .acts button { flex: 1 1 auto } }
+@media (max-width: 639px) { .toast { inset: 8px 8px auto; width: auto } #frame { grid-template-columns: minmax(0, 1fr) } nav { display: none } button { min-height: 44px } .acts button { flex: 1 1 auto } }
 </style>
 </head>
 <body>
 <div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
-<label>場面 <select id="scene"><option value="first">初めて</option><option value="pick">範囲を選ぶ窓</option><option value="saved">保存した Chrome</option><option value="on">つないでいる間</option><option value="settings">設定</option><option value="admin">SaaS 管理</option></select></label>
+<label>場面 <select id="scene"><option value="first">初めて</option><option value="pick">範囲を選ぶ窓</option><option value="saved">保存した Chrome</option><option value="on">つないでいる間</option><option value="lost">途中で切れた</option><option value="settings">設定</option><option value="admin">SaaS 管理</option></select></label>
 <label>開発者モード <select id="dev"><option value="off">Off</option><option value="on">On</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
@@ -81,7 +85,7 @@ const chromes = [
 ];
 const projects = [{ id: 'nd', name: 'nd-factory', on: dev }, { id: 'web', name: 'acme-web', on: false }];
 const history = [];
-const S = { step: { first: 'install', pick: 'pick', saved: 'saved', on: 'on' }[scene], origins: ['staging.example.com'], tabs: 1, log: [], paused: false };
+const S = { step: { first: 'install', pick: 'pick', saved: 'saved', on: 'on', lost: 'lost' }[scene], origins: ['staging.example.com'], tabs: 1, log: [], paused: false };
 
 const draw = () => { main.innerHTML = VIEWS[scene === 'settings' || scene === 'admin' ? scene : 'chat'](); main.querySelectorAll('[data-act]').forEach((el) => { el.onclick = () => { ACTS[el.dataset.act](el.dataset.id); draw(); }; }); };
 const go = (step, text) => () => { S.step = step; if (text) S.log.push(text); };
@@ -108,8 +112,9 @@ const CARDS = {
     <ul class="items">${chromes.map((c) => `<li><span class="grow">${c.name}<small>${c.state}</small></span><button ${c.off ? 'disabled' : 'class="pri"'} data-act="connect" data-id="${c.id}">つなぐ</button></li>`).join('')}</ul>
     <div class="acts"><button data-act="choose">範囲を変える</button><button data-act="refuse">つながない</button></div></section>`,
   on: () => '<p class="msg">注文の一覧を開きました。表の見出しがずれているので、直す所を調べます。</p>',
-  off: () => '<section class="card" aria-label="Chrome への接続"><h2>Chrome から切断しました</h2><div class="acts"><button class="pri" data-act="again">つなぎ直す</button></div></section>',
-  refused: () => '<section class="card" aria-label="Chrome への接続"><h2>つなぎませんでした</h2><p>AI には、つながないことを伝えました。</p></section>',
+  // 本人か AI が終わりにした後は、何も出さない
+  off: () => '',
+  lost: () => '<section class="toast" aria-label="お知らせ"><b class="grow">Chrome との接続が切れました</b><button class="pri" data-act="again">再接続</button><button data-act="dismiss" aria-label="閉じる">×</button></section>',
 };
 const bar = () => `<div class="bar" role="status"${dev ? ' data-dev' : ''}><span class="grow"><b>${S.paused ? 'あなたが操作中です。AI の操作を止めています' : `AI が Chrome を操作できます${dev ? '（開発者モード）' : ''}`}</b><small>${S.origins.join('・')} / タブ ${S.tabs}</small></span>
   <button data-act="pause">${S.paused ? 'AI に戻す' : '自分で操作する'}</button><button class="pri" data-act="cut">切断</button></div>${dev ? '<p class="note">nd-factory のページも操作できます。AI の操作は「開発者モードの AI の操作」と記録します。</p>' : ''}`;
@@ -124,13 +129,15 @@ const VIEWS = {
 };
 const connected = () => { S.step = 'on'; S.paused = false; S.log = ['Chrome につなぎました']; };
 const ACTS = {
-  store: go('ask'), manual: go('manual'), back: go('install'), choose: go('pick'), refuse: go('refused'), again: connected, connect: connected, cut: () => { S.step = 'off'; S.log = []; },
+  store: go('ask'), manual: go('manual'), back: go('install'), choose: go('pick'), refuse: go('off'), dismiss: go('off'), again: connected, connect: connected, cut: () => { S.step = 'off'; S.log = []; },
   allow: () => { const chosen = [...main.querySelectorAll('input:checked')].map((el) => TABS.find((tab) => tab.id === el.value)); S.origins = [...new Set(['staging.example.com', ...chosen.map((tab) => new URL(tab.origin).host)])]; S.tabs = 1 + chosen.length; connected(); },
   pause: () => { S.paused = !S.paused; },
   remove: (id) => chromes.splice(chromes.findIndex((c) => c.id === id), 1),
   toggle: (id) => { const p = projects.find((one) => one.id === id); p.on = !p.on; history.unshift(`あなた: ${p.name} の開発者モード ${p.on ? 'Off → On' : 'On → Off'}`); },
 };
 draw();
+// トーストは 8 秒で消える
+if (S.step === 'lost') setTimeout(() => { if (S.step === 'lost') { S.step = 'off'; draw(); } }, 8000);
 </script>
 </body>
 </html>

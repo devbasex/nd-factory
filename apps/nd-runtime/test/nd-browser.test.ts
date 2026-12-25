@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import type { BrowserReply, BrowserRequest } from "@nd-factory/contracts/browser-extension";
+import type { BrowserReply, RelayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { browserConnectionsCreateRequest, type SessionInstruction, sessionInstructionsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { EDITOR_TICKET_HEADER } from "@nd-factory/core/editor-relay";
 import { chromium, type Browser } from "playwright-core";
@@ -69,7 +69,7 @@ function fakeExtension(): Peer {
   };
 }
 
-const commandsOf = (requests: readonly BrowserRequest[]): string[] => requests.flatMap((request) => (request.op === "command" ? [request.method] : []));
+const commandsOf = (requests: readonly RelayedBrowserRequest[]): string[] => requests.flatMap((request) => (request.op === "command" ? [request.method] : []));
 
 /** 口へ WebSocket でつなぎ、開けたら 101、断られたらその状態を返す */
 async function upgrade(url: string): Promise<{ status: number; socket: WebSocket }> {
@@ -248,6 +248,8 @@ describe("コンテナの中の nd-browser", () => {
 
     expect(await command(["close"])).toMatchObject({ code: 0, err: "" });
     await vi.waitFor(() => expect(world.links.size()).toBe(0));
+    // 途中で切れたのではないと分かるよう、切る前に使い終わったことを知らせる
+    expect(world.requests.at(-1)).toEqual({ op: "finish" });
     await vi.waitFor(async () => expect(await world.state()).toBeNull());
     expect(await command(["status"])).toMatchObject({ code: 1, err: "接続していません" });
     expect((await command(["close"])).code).toBe(1);

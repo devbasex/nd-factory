@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex, PassThrough } from "node:stream";
-import { type BrowserEvent, type BrowserReply, type BrowserRequest, browserRequest } from "@nd-factory/contracts/browser-extension";
+import { type BrowserEvent, type BrowserReply, type BrowserRequest, type RelayedBrowserRequest, relayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import type { BrowserConnectionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { BROWSER_EVENT_CHANNEL, browserBody, browserItem } from "@nd-factory/core/browser-relay";
 import { createRelayEndpoint, type RelayEndpoint } from "@nd-factory/core/editor-relay";
@@ -30,7 +30,7 @@ export type BrowserWorld = {
   readonly frames: string[];
   readonly execs: (readonly string[])[];
   /** 相手が受けた頼み */
-  readonly requests: BrowserRequest[];
+  readonly requests: RelayedBrowserRequest[];
   /** 中継が受けた nd ランタイムの接続 */
   readonly upgrades: IncomingMessage[];
   /** 本人が「つなぐ」を押した後と同じに、接続の指示を渡し、つながるのを待つ */
@@ -47,7 +47,7 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
   const logs: string[] = [];
   const frames: string[] = [];
   const execs: (readonly string[])[] = [];
-  const requests: BrowserRequest[] = [];
+  const requests: RelayedBrowserRequest[] = [];
   const upgrades: IncomingMessage[] = [];
   const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await new Promise<void>((resolve) => relay.on("listening", resolve));
@@ -65,9 +65,11 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
     };
     void createRelayEndpoint("browser", { send }, (items) => {
       for (const item of items) {
-        const request = browserBody(item, browserRequest);
+        const request = browserBody(item, relayedBrowserRequest);
         if (request === null) continue;
         requests.push(request);
+        // 本物のフロントは、使い終わった知らせで自分から切る
+        if (request.op === "finish") return runtime.close();
         const emit = (event: BrowserEvent): void => endpoint?.send(browserItem(BROWSER_EVENT_CHANNEL, event));
         void Promise.resolve(peer(request, emit)).then((reply) => endpoint?.send(browserItem(item.channel, reply)));
       }

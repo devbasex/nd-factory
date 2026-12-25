@@ -18,7 +18,8 @@ export type SystemMessage = {
   mark: string;
   style: MessageStyle;
   title: string;
-  text: string;
+  /** 題だけで足りるなら渡さない */
+  text?: string;
   /** 手順へのリンク・ボタン・進み具合。無ければ文だけを出す */
   detail?: ReactNode;
   /** 期限のある問いとその結果。どの出し方のものより先に出す */

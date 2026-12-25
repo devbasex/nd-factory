@@ -28,7 +28,7 @@ const bar = page.getByRole("status");
 for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
   await page.setViewportSize({ width, height });
   for (const color of ["light", "dark"]) {
-    for (const scene of ["first", "pick", "saved", "on", "settings", "admin"]) {
+    for (const scene of ["first", "pick", "saved", "on", "lost", "settings", "admin"]) {
       for (const dev of ["off", "on"]) {
         await open(`scene=${scene}&dev=${dev}&color=${color}`);
         const over = await page.evaluate(() => {
@@ -68,9 +68,17 @@ check("1 回でつながり、印が出る", (await bar.innerText()).includes("A
 await press("自分で操作する");
 check("自分で操作する間は、AI の操作を止める", (await bar.innerText()).includes("AI の操作を止めています"));
 await press("切断");
-check("1 回で切れ、印が消える", (await bar.count()) === 0 && (await text()).includes("切断しました"));
-await press("つなぎ直す");
-check("1 回でつなぎ直せる", (await bar.count()) === 1);
+check("1 回で切れ、印もカードもトーストも残らない", (await bar.count()) === 0 && (await page.locator(".card, .toast").count()) === 0);
+await open("scene=lost");
+check("途中で切れたら、カードでなくトーストを出す", (await page.locator(".toast").innerText()).includes("接続が切れました") && (await page.locator(".card").count()) === 0);
+await press("再接続");
+check("1 回でつなぎ直せる", (await bar.count()) === 1 && (await page.locator(".toast").count()) === 0);
+await open("scene=lost");
+await press("閉じる");
+check("トーストは「×」で消える", (await page.locator(".toast").count()) === 0);
+await open("scene=lost");
+await page.locator(".toast").waitFor({ state: "detached", timeout: 10_000 });
+check("トーストは自動で消える", (await bar.count()) === 0);
 await open("scene=on&dev=on");
 check("つないでいる間の印に、開発者モードと出す", (await bar.innerText()).includes("開発者モード"));
 
