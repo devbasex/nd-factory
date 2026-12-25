@@ -1665,7 +1665,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    * ミッションのセッションは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）。
    * ミッションのセッションには、本人のアカウントのシークレットを開発のセッションと同じ道で置き、動いている間の変更も届ける
    */
-  const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
+  const startConsultation = async (i: SessionInstruction, { theme_id, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
     const mission = missionBranchOf(i);
     await script(await execIn(names, ["clone", i.repository, ...(mission === null ? [i.branch ?? ""] : ["", mission])], LONG_MS), "clone_failed");
     const unread = await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
@@ -1675,16 +1675,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await refreshContainer(i, names.container);
     await noteMaterials(i, names.container, unread);
     // Claude Code の起動の前に置く。置けなければ始めない
-    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
+    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings"]);
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
     // 証明は、始めたと知らせた後に届く。案内に載せる呼び方だけを、会話の前に置く
     if (mission !== null && (deps.missionApi?.() ?? null) !== null && !(await placeMissionToken(i.session_id, "")) && signal?.aborted !== true) deps.onProblem("mission_token_not_placed");
-    // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
+    // ミッションのセッションは、6 番目にセッションのブランチを渡す（フォルダは空）
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await mustBeGranted(i);
-    await startClaude(i, names, [theme_id, web ? "yes" : "no", ...missionArgs]);
+    await startClaude(i, names, [theme_id, ...missionArgs]);
     await refreshHook(i.session_id);
     const live = i.secrets === true && (await readsLiveSecrets(names.container));
     return { session_id: i.session_id, generation: i.generation, kind: "running", ...(live ? { live_secrets: true as const } : {}) };
