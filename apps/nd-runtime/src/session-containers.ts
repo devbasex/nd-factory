@@ -90,6 +90,8 @@ const IMAGE_DIR = "session-image";
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 /** オンボーディングのシナリオの定義と上限を置くファイル（session.sh の onboarding）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
 const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
+/** 前の版が相談のコンテナに root で置いた、MCP・コネクタ・claude.ai の道具を断つ Claude Code の管理の設定。今は置かず、残っていれば消す（#2416） */
+const OLD_MANAGED_SETTINGS_FILE = "/etc/claude-code/managed-settings.json";
 /** セッションの利用者（イメージの USER）。作業場所の持ち主 */
 const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
@@ -1654,8 +1656,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("claude");
     await refreshContainer(i, names.container);
     await noteMaterials(i, names.container, unread);
-    // Claude Code の起動の前に置く。置けなければ始めない
-    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
+    // Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
+    if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);

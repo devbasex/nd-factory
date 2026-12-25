@@ -1242,15 +1242,6 @@ if rows:
         f.write("\n".join(["# 材料の写し", "", given["read_at"] + " に読んだ写しである。相談を再開すると読み直す。", "", *rows]) + "\n")' "$work/.nd/materials" || fail 1 "材料の案内を書けません"
   ;;
 
-# root で打つ。相談の Claude Code に、Claude のアカウントに付いた外部の接続（MCP）とほかの MCP を読み込ませず、アカウントを通して外へ書く道具
-# （claude.ai のページと Design・外で動かすエージェント）も渡さない。会話の利用者（node）には変えられない。$2 が no なら、Web の検索と閲覧の道具も渡さない
-consult-settings)
-  managed=${ND_MANAGED_SETTINGS:-/etc/claude-code}
-  install -d -m 755 "$managed"
-  jq -n --arg web "$2" '{disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: {deny: (["Artifact", "DesignSync", "RemoteTrigger"] + if $web == "yes" then [] else ["WebSearch", "WebFetch"] end)}}' > "$managed/managed-settings.json.new"
-  chmod 644 "$managed/managed-settings.json.new" && mv -f "$managed/managed-settings.json.new" "$managed/managed-settings.json"
-  ;;
-
 # root で打つ。標準入力の {パス: 中身} をミッションシナリオのプラグインとして置き直す。空の {} なら消すだけ。先に前のものを消すので、置けなければ
 # ミッションシナリオの無いまま始まる。root も権限の制限（--cap-drop ALL）を受けるので、消す前に、書けなくしたフォルダを書けるように戻す。
 # docker exec の umask は 0 のことがあるので、書いている途中のフォルダにも中の利用者を書かせないよう、先に絞る
