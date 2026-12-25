@@ -55,9 +55,9 @@ describe("渡し始めた後の文の止め方（#2375）", () => {
     expect(kindOf([sent("withdrawn"), stopFor("delivered")], landed, waiting(0))).toBeNull();
   });
 
-  it("結果は、文だけを取り消したか、止めるものが無かったかを分けて出す", () => {
+  it("結果は、文だけを取り消したか、応答がもう終わっていて取り消せなかったかを分けて出す", () => {
     expect(responseStopOf([sent("withdrawn"), stopFor("delivered")], NOW)).toBe("local.message.withdrawn");
     expect(responseStopOf([sent("delivered"), stopFor("delivered")], NOW)).toBe("local.message.responseStopped");
-    expect(responseStopOf([sent("delivered"), stopFor("failed")], NOW)).toBe("local.message.nothingToStop");
+    expect(responseStopOf([sent("delivered"), stopFor("failed")], NOW)).toBe("local.message.alreadyAnswered");
   });
 });
