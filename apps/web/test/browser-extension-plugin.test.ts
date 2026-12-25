@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { SECRET_SHAPES } from "@nd-factory/contracts/data";
 import { strFromU8, unzipSync } from "fflate";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { packExtension } from "../scripts/browser-extension-plugin.ts";
 
@@ -46,3 +50,14 @@ describe("配布する zip", () => {
     expect([again.url, again.version]).toEqual([packed.url, packed.version]);
   }, 60_000);
 });
+
+it("`npm run extension:pack` が、フロントが配るものと同じ zip を、ストアに出すファイルとして 1 つ作る", () => {
+  const out = mkdtempSync(join(tmpdir(), "nd-extension-store-"));
+  try {
+    execFileSync("npm", ["run", "--silent", "extension:pack", "--", out], { cwd: join(import.meta.dirname, "../../..") });
+    expect(readdirSync(out)).toEqual([`nd-factory-chrome-${packed.version}.zip`]);
+    expect(readFileSync(join(out, `nd-factory-chrome-${packed.version}.zip`)).equals(packed.zip)).toBe(true);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}, 60_000);

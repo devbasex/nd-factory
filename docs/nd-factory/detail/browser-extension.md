@@ -5,6 +5,7 @@ covers:
   - "apps/browser-extension/scripts/**"
   - "apps/browser-extension/src/**"
   - "apps/web/scripts/browser-extension-plugin.ts"
+  - "apps/web/scripts/pack-browser-extension.ts"
   - "apps/web/src/app/browser-extension-package.d.ts"
   - "apps/web/src/app/extension-folder.ts"
 ---
@@ -33,7 +34,7 @@ covers:
 | --- | --- |
 | `npm run build -w apps/browser-extension` が、Chrome にフォルダのまま読み込める形を `dist/` に作る。CI の `check` も毎回束ねる | 束ねられない変更を、マージの前に止める |
 | アイコンの窓に「この nd-factory を使う」を出す。足してあるオリジンでは「追加済み」と出し、`https://` でも `localhost` でもないページでは押せない | 足せるかと足したかが、窓を開くだけで分かる |
-| 入れたときに求める権限は、アイコンを押したタブの URL を読む `activeTab`・差し込む `scripting`・タブを操作する `debugger`・通信を止める `declarativeNetRequest`・開いたタブと移ったタブを知る `webNavigation`。オリジンは `optional_host_permissions` で後から足す | 使う権限は、使う機能と一緒に足す。`debugger` は、後から足す形にできない |
+| 入れたときに求める権限は、今の機能が使うものだけにする。オリジンは、本人が後から足す（[権限の一覧](#ストアに出すときの権限)） | 入れただけで、使わない力を持たせない |
 | 足したオリジンは Chrome の許可だけが持ち、写しを作らない。Chrome の設定で許可を外すと、次に開くページから差し込まない | 同じ事実を 2 か所に持たない（Value 10） |
 | 許可はポートまで書く（`https://nd.example.com:443/*`）。1 つのオリジンに当たらない広い許可が Chrome の設定で付いても、差し込む先に入れない | Chrome の許可は、ポートを省くとすべてのポートに当たる |
 | 差し込みは `background.ts` が行う。もう開いているページにも、足したときと、拡張機能が新しくなったときに差し込む | Chrome の許可の窓が開くと、アイコンの窓は閉じる。拡張機能を読み込み直すと、前に差し込んだスクリプトは Chrome と話せなくなる |
@@ -54,6 +55,37 @@ covers:
 | zip の名前に中身の要約値を入れ、前の版のファイルも配信に残す。取るときの名前は `nd-factory-chrome.zip` にする | 開いたままの前の版のフロントからも取れ、配信のキャッシュを消さなくてよい |
 | zip の根にマニフェストを置く。ソースマップと環境の URL は入れない（単体テストが確認する） | 展開したフォルダーを、そのまま Chrome で選べる。同じ zip を、どの環境の nd-factory でも使える |
 | zip は `fflate` で作り、フロントもフォルダーに書くときに `fflate` で展開する | Node.js にもブラウザーにも、zip の形を読み書きする組み込みが無い。`fflate` は依存を持たず、両方で動く。フォルダーに書く分も zip の手順も、同じ配布物で足りる |
+
+[ストアに出す zip](../../operations/browser-extension-store.md) は、`npm run extension:pack` が `dist/store/` に作る。束ね方を分けず、中身もバージョンもフロントが配るものと同じにする。
+
+| 決まり | 理由 |
+| --- | --- |
+| ストアに出すときも、バージョンを手で上げない。`main` の最新から作る | ストアは、前より大きいバージョンだけを受ける。初めの 3 つの数は、`main` で拡張機能が変わるたびに大きくなる |
+| 載せる図は、`npm run extension:store-images` が、束ねた本物の窓を作り物のオリジンで開いて写す | 窓の文言が変わっても、同じ形で作り直せる。実際の環境の値が写らない |
+
+### ストアに出すときの権限
+
+[警告の出る権限](https://developer.chrome.com/docs/extensions/develop/concepts/permission-warnings) を後から足すと、使っている人の拡張機能は、本人が受け入れるまで止まりうる。そのため、すべてのサイトとタブを操作するのに要る権限は、最初の提出から入れる。
+
+| 権限 | 使い道 | 入れるときの警告 | 扱い |
+| --- | --- | --- | --- |
+| `debugger` | タブを操作する | 出る | 最初から入れる。後から許しを得る形（`optional_permissions`）にできない |
+| `declarativeNetRequest` | nd-factory への通信を止める | 出る | 最初から入れる |
+| `webNavigation` | 開いたタブと移ったタブを知り、守りを掛ける | 出る | 最初から入れる |
+| `activeTab` | アイコンを押したタブの URL を読む | 出ない | 最初から入れる |
+| `scripting` | 足したオリジンのページにスクリプトを差し込む | 出ない | 最初から入れる |
+| nd-factory のオリジン（`optional_host_permissions`） | 差し込む先を決める | 出ない | 本人が足すときに、Chrome の窓で許しを得る |
+| `cookies`・`tabs`・`downloads`・`<all_urls>` など | — | — | 入れない。Cookie もタブの操作も `debugger` で足りる |
+| `unlimitedStorage` | ディスクが足りないときに、鍵が消えるのを防ぐ | 出ない | [要ると分かったとき](../local-browser.md#確かめていないこと) に足す。警告が出ないので、後から足しても止まらない |
+
+使っていない権限を、先のために入れておくことはしない。[ストアの決まり](https://developer.chrome.com/docs/webstore/program-policies/permissions) が禁じている。警告の出る権限が後から要るときは、できるものは `optional_permissions` にして、使うときに許しを得る。
+
+権限を変えたら、[審査に出す理由](../../operations/browser-extension-store/listing.md#権限の理由) も直す。
+
+| テスト | 壊したら落ちること |
+| --- | --- |
+| `apps/browser-extension/test/store.test.ts` | 理由の無い権限か、要らなくなった理由がある。短い説明がストアの上限の 132 字を超える。図の大きさがストアの決まりと違う |
+| `apps/web/test/browser-extension-plugin.test.ts` | ストアに出す zip が、フロントの配るものと違う |
 
 ## フォルダーに書いて更新する
 
