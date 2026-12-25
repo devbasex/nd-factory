@@ -180,6 +180,14 @@ export function MissionNote({ workProjectId, onClose }: { workProjectId: string 
   );
 }
 
+/** 選べるプロジェクトが無いときの知らせ。一覧を読み終えるまでは、無いと書かない */
+function ProjectsNote({ read }: { read: SessionFeed["projectsRead"] }) {
+  const { t } = useI18n();
+  if (read === "reading") return <p className="nd-note" role="status" data-part="projects-reading">{t("local.start.projectsReading")}</p>;
+  if (read === "failed") return <p className="nd-note" role="alert" data-part="projects-unread">{t("local.start.projectsUnread")}</p>;
+  return <p className="nd-note" data-part="no-projects">{t("local.start.noProjects")}</p>;
+}
+
 export type NewSessionDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -205,9 +213,9 @@ function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewS
 
   const workProjectId = useWorkProject(client, io);
   const projects = useMemo(() => feed.projects.filter((p) => teamId === null || p.team_id === teamId), [feed.projects, teamId]);
-  // 切り替えるまでは、プロジェクトがあれば開発、無ければミッションモード（一覧を読み終える前に開いても、届いたら開発にする）
+  // 切り替えるまでは開発。一覧を読み終えて、プロジェクトが 1 つも無いと分かったときだけミッションモードにする
   const [chosenKind, setChosenKind] = useState<SessionKind | null>(null);
-  const kind = chosenKind ?? (projects.length === 0 ? "mission" : "project");
+  const kind = chosenKind ?? (feed.projectsRead === "read" && projects.length === 0 ? "mission" : "project");
   const mission = kind === "mission";
   // 選ぶまでは最初のプロジェクト。ミッションモードの間も持ち続け、戻したときに選んだものを残す
   const [projectId, setProjectId] = useState(from?.project_id ?? "");
@@ -274,12 +282,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewS
         {mission ? (
           <MissionNote workProjectId={workProjectId} onClose={onClose} />
         ) : project === undefined ? (
-          // 枠の一覧が届くまでは、無いと書かない
-          feed.teams === null ? null : (
-            <p className="nd-note" data-part="no-projects">
-              {t("local.start.noProjects")}
-            </p>
-          )
+          <ProjectsNote read={feed.projectsRead} />
         ) : (
           <>
             <SelectField

@@ -49,6 +49,8 @@ export type SessionFeed = {
   withoutSession: readonly ListedSession[];
   // 席のあるチーム。読めていなければ null
   teams: readonly TeamRow[] | null;
+  // プロジェクトの一覧を読み終えたか。failed は読めなかったときと、つながらず読めないとき。read でない間も、projects に端末の写しが入ることがある
+  projectsRead: "reading" | "failed" | "read";
   // 見えるプロジェクトと、そのリポジトリ
   projects: readonly ProjectRow[];
   repositories: readonly RepositoryRow[];
@@ -75,7 +77,7 @@ export type SessionFeed = {
   reloadApprovals: () => void;
 };
 
-export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
+export const NO_FEED: SessionFeed = { kind: "loading", machines: [], rows: [], movedAway: [], followsMoves: false, withoutSession: [], teams: null, projectsRead: "reading", projects: [], repositories: [], containers: [], interrupted: new Set(), failedAt: null, facts: null, bell: null, approvalsMark: null, past: "idle", watchPast: () => () => {}, queues: null, reload: () => {}, reloadApprovals: () => {} };
 
 /** Ready が読んだ一覧を、枠と最初のページ（R2）へ渡す */
 export const SessionFeedContext = createContext<SessionFeed>(NO_FEED);
@@ -134,11 +136,13 @@ type FeedSource = {
   online: boolean;
   teams: readonly TeamRow[] | null;
   projects: readonly ProjectRow[] | null;
+  // teams か projects を読めなかった
+  failed?: boolean;
   followsMoves?: boolean;
 };
 
 // チームと、その下のリポジトリ。つながらないときは、最後に読めたものを端末から出す
-function useTeamPlaces({ client, io, online, teams, projects }: Omit<FeedSource, "followsMoves">, tick: number): TeamPlaces | null {
+function useTeamPlaces({ client, io, online, teams, projects }: Omit<FeedSource, "followsMoves" | "failed">, tick: number): TeamPlaces | null {
   const { device } = io;
   const [repositories, setRepositories] = useState<readonly RepositoryRow[] | null>(null);
   const [stored, setStored] = useState<TeamPlaces | null>(null);
@@ -287,7 +291,7 @@ function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
   return marks.length === 0 ? null : marks.sort().join();
 }
 
-export function useSessionFeed({ client, io, online, teams, projects, followsMoves = false }: FeedSource): SessionFeed {
+export function useSessionFeed({ client, io, online, teams, projects, failed: frameFailed = false, followsMoves = false }: FeedSource): SessionFeed {
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
   const counted = useMemo(
@@ -343,6 +347,8 @@ export function useSessionFeed({ client, io, online, teams, projects, followsMov
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
+  // チームを読めていない間は、読めたプロジェクトも places に入らない
+  const projectsRead = teams !== null && projects !== null ? "read" : frameFailed || !online ? "failed" : "reading";
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null), approvalsMark);
@@ -385,6 +391,7 @@ export function useSessionFeed({ client, io, online, teams, projects, followsMov
       followsMoves,
       withoutSession,
       teams: places?.teams ?? null,
+      projectsRead,
       projects: places?.projects ?? [],
       repositories: places?.repositories ?? [],
       containers,
@@ -399,5 +406,5 @@ export function useSessionFeed({ client, io, online, teams, projects, followsMov
       reload: reloadAll,
       reloadApprovals,
     };
-  }, [kind, value, machines, sessions, containers, held, followsMoves, names, branches, teamOf, places, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
+  }, [kind, value, machines, sessions, containers, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
 }

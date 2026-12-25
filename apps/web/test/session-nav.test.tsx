@@ -146,6 +146,25 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
+describe("プロジェクトの一覧を読み終えたか（#2391）", () => {
+  const TEAMS = [{ team_id: "team_a", name: "acme" }];
+  it.each([
+    ["まだ届いていなければ、読んでいる途中", { teams: TEAMS, projects: null }, "reading"],
+    ["チームだけがまだでも、読んでいる途中", { teams: null, projects: [] }, "reading"],
+    ["読めなければ、読めなかった", { teams: TEAMS, projects: null, failed: true }, "failed"],
+    ["つながらなければ、読めなかった", { teams: null, projects: null, online: false }, "failed"],
+    ["両方が届けば、0 件でも読み終えた", { teams: TEAMS, projects: [] }, "read"],
+  ])("%s", async (_name, given, expected) => {
+    const source = { client: clientOf([], [], []).client as unknown as RouteClient<"R2">, io: io(), online: true, ...given };
+    function Shown() {
+      return <output>{useSessionFeed(source as never).projectsRead}</output>;
+    }
+    const { host } = render(<Shown />);
+    await act(async () => {});
+    expect(host.querySelector("output")?.textContent).toBe(expected);
+  });
+});
+
 describe("枠のセッションの一覧", () => {
   it("会話をフォルダの名前で見分け、長い名前は省略しても全文を読める", async () => {
     const long = `acme-${"a".repeat(120)}`;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createHash } from "node:crypto";
-import { act } from "react";
+import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NewSessionDialog, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -52,6 +52,7 @@ const whereIn = (host: HTMLElement) => host.querySelector("[data-where]")?.getAt
 const feedOf = (over: Partial<SessionFeed> = {}): SessionFeed => ({
   ...NO_FEED,
   kind: "ready",
+  projectsRead: "read",
   projects: [{ project_id: PROJECT, team_id: TEAM, name: "acme-web" }],
   repositories: [{ project_id: PROJECT, github_repo: "acme/web", primary: true }],
   ...over,
@@ -108,12 +109,21 @@ describe("新しいセッションのダイアログ", () => {
       const statuses = name === "ndf_auths.get" ? auths(String(items[0]?.["machine_id"])) : null;
       return statuses === null ? { kind: "network" } : { kind: "response", result: { ok: true, results: [{ ok: true, item: { statuses, reported_at: null, logins: [] } }] } };
     });
+    // 途中で一覧が届くところを確かめるため、feed を差し替えられるようにする
+    let setFeed: (next: SessionFeed) => void = () => {};
+    const writer = { client: { call }, io: IO } as never;
+    function Shown() {
+      const [shown, set] = useState(feed);
+      setFeed = set;
+      return <NewSessionDialog open onClose={() => {}} feed={shown} teamId={TEAM} owned={owned} />;
+    }
     const { host } = render(
-      <NewSessionWriterContext value={{ client: { call }, io: IO } as never}>
-        <NewSessionDialog open onClose={() => {}} feed={feed} teamId={TEAM} owned={owned} />
+      <NewSessionWriterContext value={writer}>
+        <Shown />
         <Where />
       </NewSessionWriterContext>,
     );
+    const arrive = (next: SessionFeed) => act(async () => setFeed(next));
     await act(async () => {});
     const field = (label: string) => host.querySelector<HTMLInputElement>(`#${CSS.escape([...host.querySelectorAll("label")].find((l) => l.textContent === label)?.htmlFor ?? "")}`)!;
     const start = async () => {
@@ -123,7 +133,7 @@ describe("新しいセッションのダイアログ", () => {
       });
       return call.mock.calls.filter(([name]) => name === "session_containers.create").map(([, items]) => items[0]);
     };
-    return { host, field, start };
+    return { host, field, start, arrive };
   };
   const pick = (select: Element, value: string) =>
     act(async () => {
@@ -186,6 +196,39 @@ describe("新しいセッションのダイアログ", () => {
       expect(kinds(host)).toEqual(["true", "false"]);
       expect(host.querySelector('[data-part="no-projects"]')).not.toBeNull();
       expect(createLink(host)).not.toBeNull();
+      expect(buttonNamed(host, "開始")?.disabled).toBe(true);
+    });
+
+    const emptyFeed = (projectsRead: SessionFeed["projectsRead"]) => feedOf({ projectsRead, projects: [], repositories: [], machines: [machine("acme-pc")] as never });
+    const toMission = (host: HTMLElement) => click(host.querySelector('[data-part="session-kind"] button:last-child'));
+
+    it("一覧を読んでいる途中は「プロジェクト」のまま読んでいることを出して始めさせず、読み終えて 1 つも無ければ「ミッションモード」にする（#2391）", async () => {
+      const { host, arrive } = await show(emptyFeed("reading"));
+      expect(kinds(host)).toEqual(["true", "false"]);
+      expect(host.querySelector('[data-part="projects-reading"]')).not.toBeNull();
+      expect(host.querySelector('[data-part="no-projects"]')).toBeNull();
+      expect(buttonNamed(host, "開始")?.disabled).toBe(true);
+      await arrive(emptyFeed("read"));
+      expect(kinds(host)).toEqual(["false", "true"]);
+    });
+
+    it("読み終える前に切り替えていたら、選んだ方を変えない（#2391）", async () => {
+      const project = await show(emptyFeed("reading"));
+      toProject(project.host);
+      await project.arrive(emptyFeed("read"));
+      expect(kinds(project.host)).toEqual(["true", "false"]);
+
+      const mission = await show(emptyFeed("reading"));
+      toMission(mission.host);
+      await mission.arrive(feedOf());
+      expect(kinds(mission.host)).toEqual(["false", "true"]);
+    });
+
+    it("一覧を読めなかったら「プロジェクト」のまま、読めないことを出して始めさせない（#2391）", async () => {
+      const { host } = await show(emptyFeed("failed"));
+      expect(kinds(host)).toEqual(["true", "false"]);
+      expect(host.querySelector('[data-part="projects-unread"][role="alert"]')).not.toBeNull();
+      expect(host.querySelector('[data-part="no-projects"]')).toBeNull();
       expect(buttonNamed(host, "開始")?.disabled).toBe(true);
     });
 

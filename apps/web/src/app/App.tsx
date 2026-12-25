@@ -720,7 +720,7 @@ const seatedTeam = (feed: SessionFeed, teamId: string | null): string | null => 
 function SessionFeedReader({ deps, state, source, online, followsMoves, onFeed }: { deps: AppDeps; state: ReadyState; source: FrameSource; online: boolean; followsMoves: boolean; onFeed: (feed: SessionFeed) => void }) {
   const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const io = useScreenIo(deps, state);
-  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, followsMoves });
+  const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, failed: source.failed === true, followsMoves });
   useEffect(() => onFeed(feed), [feed, onFeed]);
   return null;
 }
