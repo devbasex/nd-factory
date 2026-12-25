@@ -187,7 +187,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; assignees?:
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds, conversationRole: by, itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
-  const answers = () => approvalMachineRoutes.answers(machineDb, MCH, log);
+  const answers = (withAnsweredAt = false) => approvalMachineRoutes.answers(machineDb, MCH, withAnsweredAt, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
   // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行

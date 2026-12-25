@@ -13,6 +13,7 @@
         "paths": [
           "packages/contracts/generated/**",
           "packages/contracts/schema/settings.schema.json",
+          "packages/contracts/schema/approval-evidence.schema.json",
           "infra/settings.example.json",
           "apps/web/src/ui/tokens.generated.css",
           "apps/web/src/routes/route-operations.generated.ts",

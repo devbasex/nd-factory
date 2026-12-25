@@ -1,13 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import type { ApprovalAnswer, ApprovalAnswerResult } from "@nd-factory/contracts/machine-endpoint";
 import { z } from "zod";
+import { evidenceOf, isHumanOnly } from "./approval-evidence.ts";
 import type { CommandRunner } from "./command.ts";
 import type { Approval, SupervisorApproval } from "./approvals.ts";
 import { answerSupervisor, type NdfCommandResult, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "./ndf-runs.ts";
 import { createSerialResults, type SerialResults } from "./serial-results.ts";
 import { cloneFor, type SessionPlace } from "./session-approvals.ts";
-import { answerAsk } from "./session-asks.ts";
+import { answerAsk, readAsks } from "./session-asks.ts";
 import { isErrno, writeFileAtomic } from "./state.ts";
 
 // フロントからの答えを、セッションのコンテナの中の `ndf run`・`ndf supervisor`・`ndf ask` へ渡す（docs/nd-factory/detail/runner.md）。
@@ -16,6 +18,8 @@ import { isErrno, writeFileAtomic } from "./state.ts";
 /** 打った答えの記録（状態ディレクトリの中） */
 export const APPROVAL_ANSWERS_FILE = "approval-answers.json";
 const RECORDS_MAX = 200;
+/** 証拠を書けずに承認を渡さなかったとき、人へ見せる理由 */
+const NO_EVIDENCE = "承認の証拠をセッションのコンテナに書けなかったので、承認を渡していない";
 /** 答えを打った後、まだ打ち直さない間と、打つ回数の上限 */
 type Retry = { readonly waitMs: number; readonly tries: number };
 /** 同じ承認か質問をまだ待っているときは、60 秒ごとに 3 回まで打つ */
@@ -36,6 +40,10 @@ export type AnswerRunnerDeps = {
   nowMs: () => number;
   /** 動いているセッションのコンテナ。無ければ null */
   sessionPlace: (containerId: string) => Promise<SessionPlace | null>;
+  /** 本人の答えの証拠を置くセッション（ミッションのセッション）か。調べられなければ投げる */
+  takesEvidence: (containerId: string) => Promise<boolean>;
+  /** 証拠を、中の利用者が書けない所に置く。置けたら真 */
+  placeEvidence: (containerId: string, evidence: ApprovalEvidence) => Promise<boolean>;
   signal?: AbortSignal | undefined;
   /** 答えを 1 つ打ち終えた（送る結果ができたか、待っている承認を読み直すとよい） */
   onDone: () => void;
@@ -98,6 +106,15 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     return ran;
   };
 
+  /** `ndf` を打つ前に、本人の答えの証拠を置く。置けないか、証拠を組めなければ偽で、答えを打たない */
+  const evidenced = async (i: ApprovalAnswer, waiting: Parameters<typeof evidenceOf>[1]): Promise<boolean> => {
+    if (!isHumanOnly(waiting) || !(await deps.takesEvidence(i.container_id))) return true;
+    const evidence = evidenceOf(i, waiting);
+    if (evidence !== null && (await deps.placeEvidence(i.container_id, evidence))) return true;
+    deps.onProblem("evidence_not_placed");
+    return false;
+  };
+
   /** スーパーバイザーが待つもの（`reply` を持つ）と、`ndf run` が待つ Issue の承認で、答えの渡し方が違うところ */
   type AnswerRoute = {
     readonly retry: Retry;
@@ -144,6 +161,7 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     if (next === "wait") return null;
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
     if (!(await route.usable())) return failed(i, "answer_unavailable", null);
+    if (!(await evidenced(i, waiting))) return failed(i, "launch_failed", NO_EVIDENCE);
     const ran = await recorded(i, before, route.run);
     // 人が読んだ後に待ちが変わった（先頭が進んだなど）と NDF が断れば、その理由を添えて、答えの前の待ちへ戻す
     if (ran.state === "refused") return failed(i, "approval_changed", ran.text);
@@ -162,6 +180,14 @@ export function createAnswerRunner(deps: AnswerRunnerDeps): AnswerRunner {
     if (next === "spent") return failed(i, "launch_failed", before?.text ?? null);
     const place = await placeOf(i);
     if (typeof place === "string") return failed(i, "launch_failed", place);
+    // ミッションのセッションでは、質問を読み直して、人が読んだものと同じかと、人だけが答える承認かを確かめる
+    if (await deps.takesEvidence(i.container_id)) {
+      const asks = await readAsks(place.ndf, place.path, signal);
+      if (asks === null) return null;
+      const waiting = asks.waiting.find((a) => a.digest === i.digest);
+      if (waiting === undefined) return before === undefined ? failed(i, "approval_changed", null) : null;
+      if (!(await evidenced(i, waiting))) return failed(i, "launch_failed", NO_EVIDENCE);
+    }
     const ran = await recorded(i, before, () => answerAsk(place.ndf, place.path, i, signal));
     // 取り下げたか、違う回答が先に効いた質問には、もう渡せない
     return ran.state === "closed" ? failed(i, "approval_changed", ran.text) : null;
