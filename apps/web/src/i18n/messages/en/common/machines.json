@@ -64,6 +64,13 @@
         "invalid": "Choose again whether to update automatically"
       }
     },
+    "machine_session_carry_update": {
+      "enabled": {
+        "label": "Make sessions resumable on another PC when they stop",
+        "required": "Choose whether to make sessions resumable on another PC",
+        "invalid": "Choose again whether to make sessions resumable on another PC"
+      }
+    },
     "dev_containers_update": {
       "show": {
         "label": "Show conversations",

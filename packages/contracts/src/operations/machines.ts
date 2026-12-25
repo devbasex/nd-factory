@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
@@ -17,6 +18,7 @@ const { read, human } = ownedBy("#7");
 const { human: humanTeams } = ownedBy("#620");
 const { human: humanConcurrency } = ownedBy("#628");
 const { human: humanUpdate } = ownedBy("#700");
+const { human: humanCarry } = ownedBy("#2251");
 const { write: writeStorage } = ownedBy("#1763");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
@@ -55,6 +57,8 @@ const machineRow = z.strictObject({
   handoff: z.boolean(),
   // 最後のハートビートの nd ランタイムが、別の PC から移したセッションを受け取れるか（docs/nd-factory/session-move.md）。偽のマシンは、移す先に選べない
   session_move: z.boolean(),
+  // 停止したときに、別の PC で再開するためのコピーを作るか（持ち主が決めていなければ真）
+  session_carry: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
   // 30 日の窓の中に保存した量と、その上限（決定 28）
   stored_bytes_30d: z.int().min(0),
@@ -128,6 +132,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   cloud_tokens: true,
   handoff: true,
   session_move: true,
+  session_carry: true,
   quota_state: "none",
   stored_bytes_30d: 1_048_576,
   max_stored_bytes: 1_073_741_824,
@@ -193,6 +198,8 @@ const CONCURRENCY_FIELDS = z.strictObject({
 const NO_FIELDS = z.strictObject({});
 // 自動の更新を使うか
 const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
+// 停止したときに、再開用のコピーを作るか
+const SESSION_CARRY_FIELDS = z.strictObject({ enabled: z.boolean() });
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -265,6 +272,16 @@ export const MACHINE_OPERATIONS = [
     item: itemWith(AUTO_UPDATE_FIELDS, { machine_id: idOf("mch") }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
+  }),
+  // 停止したときの再開用のコピーを、この PC で作るか（docs/nd-factory/session-move.md の「コピーを作る時」）。切ると、置いてあるこの PC のコピーも消す。
+  // 反映先を持たない。フロントは確定の後に読み直す。フィーチャートグル session_move が Off の間は 404 feature_disabled で断る
+  humanCarry("machine_session_carry.update", ["F18"], "machines.list", {}, {
+    fields: SESSION_CARRY_FIELDS,
+    item: itemWith(SESSION_CARRY_FIELDS, { machine_id: idOf("mch") }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), enabled: z.boolean() })),
+    reasons: [FEATURE_DISABLED],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, enabled: false } }], edge: [] },
   }),
   // ストレージの通知を確認する（disk-space.md の「知らせ方」）。今の知らせと途絶えの知らせの両方に確認の時刻を書き、繰り返しを止める。

@@ -454,3 +454,73 @@ test("英語でも、引継ぎ文書から始める案内を出す", async ({ pa
   await expect(offer(page).getByRole("button", { name: "Start from the previous session's handoff document" })).toBeVisible({ timeout: 10_000 });
   await expect(offer(page).getByRole("definition").nth(1)).toContainText("unpushed changes");
 });
+
+// ---- 所有PC のページの、コピーの切り替え（#2251） ----
+
+const carrySwitch = (page: Page) => page.locator('[data-item="session-carry"]');
+async function openMachine(page: Page, { on = true, locale = "ja" }: { on?: boolean; locale?: string } = {}): Promise<LocalWorld> {
+  if (isPhone(page)) await page.setViewportSize({ width: 390, height: 780 });
+  const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, place_state: "stopped", session_id: "claude-1" }) });
+  let enabled = true;
+  world.replies = {
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "session_move", on }] } },
+    "users.get": { ok: true, item: { ...SELF, locale } },
+    "teams.list": listOf([{ team_id: TEAM, name: "acme", my_role: "owner" }]),
+    "projects.list": listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]),
+    "session_queues.list": listOf([]),
+    "issue_candidates.list": listOf([]),
+    "ndf_auths.get": ({ machine_id }: Row) => ({ ok: true, item: { machine_id, statuses: ["claude", "github"].map((kind) => ({ kind, name: null, state: "ready", ndf_state: "ok", checked_at: new Date().toISOString() })), reported_at: new Date().toISOString(), unused: [], running_sessions: 0, logins: [] } }),
+    "machines.list": () => listOf([office({ session_carry: enabled }), home()]),
+    // 切ると、API が置いてあるコピーも消す
+    "session_containers.list": () => listOf([container(enabled ? {} : { carry: undefined })]),
+    "machine_session_carry.update": (item: Row) => {
+      enabled = item["enabled"] === true;
+      return { ok: true, item: { machine_id: item["machine_id"], enabled } };
+    },
+  };
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await signIn(page, `/me/machines?machine=${OFFICE}&item=session-carry`);
+  await expect(page.locator('[data-item="limits"]')).toBeVisible({ timeout: 10_000 });
+  return world;
+}
+
+test("所有PC のページで切ると、確認を出さずに保存し、置いてあったコピーも消えて、別の PC を選べなくなる", async ({ page }) => {
+  const world = await openMachine(page);
+  const item = carrySwitch(page);
+  const box = item.getByRole("checkbox", { name: "停止したとき、別の PC で再開できるようにする" });
+  await expect(box).toBeChecked();
+  await expect(item).toContainText("このPCから置いたコピーもすぐに消えます");
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="session-carry"]').analyze()).violations).toEqual([]);
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(item).toContainText("コピーを作成しない");
+  expect(world.calls.filter((c) => c.name === "machine_session_carry.update").map((c) => c.item)).toEqual([{ machine_id: OFFICE, enabled: false }]);
+  await page.goto(TALK);
+  await expect(select(page).locator(`option[value="${HOME}"]`)).toBeDisabled({ timeout: 10_000 });
+  await expect(select(page).locator(`option[value="${HOME}"]`)).toContainText("再開用のコピーがまだ無いか、期限が切れています");
+});
+
+test("切った後も、もう一度押すとコピーを作る設定に戻せる", async ({ page }) => {
+  const world = await openMachine(page);
+  const box = carrySwitch(page).getByRole("checkbox");
+  await box.click();
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
+  expect(world.calls.filter((c) => c.name === "machine_session_carry.update").map((c) => c.item["enabled"])).toEqual([false, true]);
+});
+
+test("コピーの切り替えを英語でも出す", async ({ page }) => {
+  await openMachine(page, { locale: "en" });
+  await expect(carrySwitch(page).getByRole("checkbox", { name: "Make sessions resumable on another PC when they stop" })).toBeChecked({ timeout: 10_000 });
+});
+
+test("フィーチャートグルが Off の間は、所有PC のページに切り替えを出さない", async ({ page }) => {
+  const world = await openMachine(page, { on: false });
+  await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
+  await expect(carrySwitch(page)).toHaveCount(0);
+});

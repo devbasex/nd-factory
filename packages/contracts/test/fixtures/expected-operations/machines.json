@@ -10,6 +10,7 @@
     "machine_concurrency.update": { "sameTarget": ["machine_id"] },
     "machine_runtime.update": { "sameTarget": ["machine_id"] },
     "machine_auto_update.update": { "sameTarget": ["machine_id"] },
+    "machine_session_carry.update": { "sameTarget": ["machine_id"] },
     "machine_storage_alerts.acknowledge": { "sameTarget": ["machine_id"] },
     "machine.heartbeats.create": { "pending": true },
     "machine.runtime_updates.create": { "pending": true }

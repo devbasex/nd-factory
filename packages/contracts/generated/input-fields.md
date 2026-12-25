@@ -226,6 +226,12 @@
 | --- | --- | --- | --- | --- |
 | — | `enabled` | 真偽 | 必須 | — |
 
+## `machine_session_carry.update`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `enabled` | 真偽 | 必須 | — |
+
 ## `machine_registrations.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |

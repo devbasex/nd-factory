@@ -64,6 +64,13 @@
         "invalid": "自動で更新するかを選び直してください"
       }
     },
+    "machine_session_carry_update": {
+      "enabled": {
+        "label": "停止したとき、別の PC で再開できるようにする",
+        "required": "再開できるようにするかを選んでください",
+        "invalid": "再開できるようにするかを選び直してください"
+      }
+    },
     "dev_containers_update": {
       "show": {
         "label": "会話を表示する",
