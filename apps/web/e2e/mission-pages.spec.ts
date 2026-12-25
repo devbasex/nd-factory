@@ -261,14 +261,17 @@ test("テーマのページは文書を読む所だけで、「このテーマ�
   await expect(page.getByRole("complementary", { name: "AI と相談" })).toHaveCount(0);
   for (const name of ["文書に書く", "既存のプロジェクトへ伝える", "新しいプロジェクトにする", "説明の資料にする"]) await expect(main.getByText(name, { exact: true })).toHaveCount(0);
   await expect(main.getByText("材料を追加")).toHaveCount(0);
+  // Web はいつも使えるので、使うかを選ばせない（#2415）
+  await expect(main.getByText(/Web/)).toHaveCount(0);
 
   w.replies["session_containers.list"] = listOf([mission({ state: "preparing", step: "image", name: DETAIL.name })]);
   await main.getByRole("button", { name: "このテーマで続ける" }).click();
   await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${SESSION}/sessions/${SESSION}`));
   const calls = w.calls.filter((c) => c.name === "consultations.create").map((c) => c.item);
-  expect(calls).toEqual([expect.objectContaining({ project_id: WORK, machine_id: MACHINE, web: false, name: DETAIL.name })]);
+  expect(calls).toEqual([expect.objectContaining({ project_id: WORK, machine_id: MACHINE, name: DETAIL.name })]);
   // テーマを指さずに、新しいミッションのセッションを始める
   expect(calls[0]).not.toHaveProperty("theme_id");
+  expect(calls[0]).not.toHaveProperty("web");
 
   // 会話ができたら、続きを頼む文が入力欄に入る。送らない
   opened(w);

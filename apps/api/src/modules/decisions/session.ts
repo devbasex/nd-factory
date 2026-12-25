@@ -10,6 +10,7 @@ import {
   type ApprovalGate,
   type ApprovalMaterial,
   type ApprovalRow,
+  gateOf,
   openApprovalCodec,
   openApprovalKey,
   type OpenApprovalRow,
@@ -29,7 +30,7 @@ import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
-import { approvalItems, gateOf, returnedRow } from "./items.ts";
+import { approvalItems, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
@@ -308,10 +309,10 @@ async function answeredOf(db: Db, row: ApprovalRow): Promise<Answered | null> {
   return question === undefined ? null : { answer, word, questionId: question.question_id };
 }
 
-/** 答えを、マシンへ渡す指示にする。利用者のテーブルは読まない（マシンの API の関数に権限が無い）。呼び名の無い行は、利用者の ID で渡す */
-function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, answered: Answered): ApprovalAnswer {
+/** 答えを、マシンへ渡す指示にする。`withAnsweredAt` なら、答えた時刻を付ける。利用者のテーブルは読まない（マシンの API の関数に権限が無い）。呼び名の無い行は、利用者の ID で渡す */
+function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, answered: Answered, withAnsweredAt: boolean): ApprovalAnswer {
   const { answer_id = "", issue, material_digest: digest } = row;
-  const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest };
+  const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest, ...(withAnsweredAt ? { answered_at: answered.answer.row.answered_at } : {}) };
   if (answered.questionId === null) return { ...place, kind: "approval", word: answered.word, reason: answered.answer.row.reason ?? null };
   const { answer, word, questionId } = answered;
   const { answered_by, answered_by_name: by = answered_by.user_id, step } = answer.row;
@@ -321,7 +322,7 @@ function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin
 }
 
 /** 1 件の依頼の答え。渡す答えが無ければ null。渡すときは、渡し中にしてから返す。承認の答えは、NDF がマージへ進む前に、PR のチェックを付け直す */
-async function deliverAnswer(github: Github, db: Db, open: OpenApprovalRow, log: Logger): Promise<ApprovalAnswer | null> {
+async function deliverAnswer(github: Github, db: Db, open: OpenApprovalRow, withAnsweredAt: boolean, log: Logger): Promise<ApprovalAnswer | null> {
   const approval = await loadApproval(db, open.project_id, open.approval_id);
   const origin = approval?.row.origin;
   if (approval === null || origin === undefined || !undelivered(approval.row)) return null;
@@ -333,16 +334,16 @@ async function deliverAnswer(github: Github, db: Db, open: OpenApprovalRow, log:
   }
   // 付けられなければ、届くまで答えを返すたびに付け直す
   if (answered.word === "approved") await syncMergeCheckOf(github, db, approval.row, log);
-  return instructionOf(approval.row, origin, answered);
+  return instructionOf(approval.row, origin, answered, withAnsweredAt);
 }
 
 /** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す。作れない答えは飛ばし、ほかの答えを止めない（次のハートビートがまた知らせる） */
-async function approvalAnswers(github: Github, db: Db, machineId: string, log: Logger): Promise<ApprovalAnswer[]> {
+async function approvalAnswers(github: Github, db: Db, machineId: string, withAnsweredAt: boolean, log: Logger): Promise<ApprovalAnswer[]> {
   const out: ApprovalAnswer[] = [];
   const failures: { approval_id: string; error: string }[] = [];
   for (const { row } of await openRows(db, machineId)) {
     try {
-      const answer = await deliverAnswer(github, db, row, log);
+      const answer = await deliverAnswer(github, db, row, withAnsweredAt, log);
       if (answer !== null) out.push(answer);
     } catch (error) {
       failures.push({ approval_id: row.approval_id, error: error instanceof Error ? error.name : "unknown" });
@@ -387,7 +388,7 @@ export async function closeMachineApprovals(db: Db, machineId: string, log: Logg
 export const createApprovalMachineRoutes = ({ github }: { readonly github: Github }) => ({
   heartbeat: approvalsHeartbeat,
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit) => createApproval(github, db, machine, request, clock, log, resent),
-  answers: (db: Db, machineId: string, log: Logger) => approvalAnswers(github, db, machineId, log),
+  answers: (db: Db, machineId: string, withAnsweredAt: boolean, log: Logger) => approvalAnswers(github, db, machineId, withAnsweredAt, log),
   answerFailed,
   // バトラーかオーガナイザーの返し（#1385・#1445）
   triages: triagesNoticed,

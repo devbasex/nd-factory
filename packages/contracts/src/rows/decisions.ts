@@ -16,6 +16,10 @@ export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", 
 // （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
 export const approvalGate = z.enum(["design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
+// 区分は止まった工程の名前で決める。本文を読んで推し量らない
+const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
+/** 止まった工程の名前の区分 */
+export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
 // 承認の区分。人が承認するのは、設計の承認（実装を始めてよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけで、
 // ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
 export type ApprovalCategory = "design" | "release";

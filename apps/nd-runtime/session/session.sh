@@ -369,8 +369,8 @@ EOF
     echo '- Google Cloud は、環境変数 GOOGLE_APPLICATION_CREDENTIALS があれば、gcloud と SDK の両方がその ADC で認証される。gcloud auth login は要らない。'
   fi
 }
-# 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、$2 は Web を使うか（yes か no）、
-# $3 は theme.md がまだ無いテーマで theme.md の案を置くフォルダ（「.」は根。今あるテーマなら空）
+# 仕事のリポジトリの相談への案内（docs/nd-factory/mission-work.md の「相談のコンテナ」）。$1 はテーマの ID、
+# $2 は theme.md がまだ無いテーマで theme.md の案を置くフォルダ（「.」は根。今あるテーマなら空）
 consult_guide() {
   if [ -s "$mission" ]; then
     cat << EOF
@@ -393,19 +393,15 @@ EOF
 EOF
   fi
   if [ -s "$mission" ] && [ -s "$onboarding" ]; then onboarding_guide; fi
-  if [ -n "${3-}" ]; then
-    local file="$3/theme.md"
-    [ "$3" != . ] || file=theme.md
-    echo "- theme.md はまだ無い。フォルダ $3 の文書を読み、$file に ID $1 の theme.md の案を書いて commit する。形は NDF の theme.md の決まりに従う。今あるファイルは動かさない。"
+  if [ -n "${2-}" ]; then
+    local file="$2/theme.md"
+    [ "$2" != . ] || file=theme.md
+    echo "- theme.md はまだ無い。フォルダ $2 の文書を読み、$file に ID $1 の theme.md の案を書いて commit する。形は NDF の theme.md の決まりに従う。今あるファイルは動かさない。"
   fi
   if [ -s "$work/.nd/materials/README.md" ]; then
     echo "- 利用者が「材料を足す」で選んだプロジェクトの写しが $work/.nd/materials/ にある。$(sed -n 3p "$work/.nd/materials/README.md") 先に README.md を読む。写しは読むだけにし、選ばれていないプロジェクトの Issue やリポジトリを調べに行かない。"
   fi
-  if [ "$2" = yes ]; then
-    echo '- 検索の語と開いた URL は外へ出る。人の名前・社内の名前・金額を入れない。'
-  else
-    echo '- この相談では Web を使わない。curl などのほかのコマンドでも、検索や閲覧をしない。'
-  fi
+  echo '- Web の検索（WebSearch）と閲覧（WebFetch）を使える。検索の語と開いた URL は外へ出る。'
 }
 # オンボーディングのシナリオの定義と上限（docs/nd-factory/onboarding.md の「NDF との分担」）。nd ランタイムがミッションのセッションにだけ root で置き、中の利用者は読むだけ
 onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
@@ -425,7 +421,7 @@ onboarding_guide() {
 - 答えを渡すたびに commit する。テーマの続きを頼まれ、そのフォルダに state が asking の requirements.md があれば、onboarding next で答えていない問いから続ける。
 EOF
 }
-# 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は Web を使うか、$3 は theme.md の案を置くフォルダ
+# 会話に渡す案内の全体。$1 はテーマの ID（相談でなければ空）、$2 は theme.md の案を置くフォルダ
 # プロジェクトの Dockerfile の案内（docs/nd-factory/detail/project-images.md の「編集のしかた」）。相談には足さない
 dockerfile_guide='- このセッションに OS の道具（apt のパッケージなど）を足すときは、主リポジトリの .ndf/session.Dockerfile（プロジェクトの Dockerfile）を Issue から ndf run で変える。FROM は ${ND_SESSION_IMAGE}（共通のイメージ）か前の段の名前に限り、秘密の値を書かない。Pull Request の前に node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile で、組み立ての前と同じ守りの検査を打つ。宛て先のブランチに入ると、新しいセッションと次の再開から効く。'
 # プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。nd ランタイムが始めるたびに root で置き、用意できれば消す
@@ -450,7 +446,7 @@ moved_guide() {
 session_guide() {
   echo "$guide"
   moved_guide
-  if [ -z "$1" ]; then printf '%s\n' "$document_guide" "$restart_guide" "$assignee_guide" "$browser_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "$2" "${3-}"; fi
+  if [ -z "$1" ]; then printf '%s\n' "$document_guide" "$restart_guide" "$assignee_guide" "$browser_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "${2-}"; fi
   if [ -z "$1" ] || [ -s "$mission" ]; then echo "$message_guide"; fi
   mission_token_guide
   cloud_guide
@@ -470,9 +466,10 @@ butler_guide='この会話はバトラーで、このセッションの承認待
 butler_head=${butler_guide%%$'\n'*}
 # バトラーを、オーガナイザーと同じ clone（$1）・入口・許可のモード・シークレットの置き場で立てる。動いていれば何もしない（--if-absent は --replace と --seat を要する）
 start_butler() {
-  with_secrets ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide '' '')"$'\n'"$butler_guide" > "$work/.nd/butler.log" 2>&1
+  with_secrets ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide '')"$'\n'"$butler_guide" > "$work/.nd/butler.log" 2>&1
 }
-# 相談のテーマの ID と Web を使うかと、theme.md の案を置くフォルダ。相談でなければ空の行。`start` が書き、`claude` の手順が案内を作り直すときに読む
+# 相談のテーマの ID と、使わない 1 語と、theme.md の案を置くフォルダ。相談でなければ空の行。2 つ目の語は、Web を使うかを控えていた前の版のファイルも
+# 同じ手順で読むために残す。`start` が書き、`claude` の手順が案内を作り直すときに読む
 consultation=$work/.nd/consultation
 # ミッションのセッションのブランチ。ミッションのセッションでなければ無い。`start` が書き、相談の案内が読む
 mission=$work/.nd/mission
@@ -1249,11 +1246,11 @@ if rows:
   ;;
 
 # root で打つ。相談の Claude Code に、Claude のアカウントに付いた外部の接続（MCP）とほかの MCP を読み込ませず、アカウントを通して外へ書く道具
-# （claude.ai のページと Design・外で動かすエージェント）も渡さない。会話の利用者（node）には変えられない。$2 が no なら、Web の検索と閲覧の道具も渡さない
+# （claude.ai のページと Design・外で動かすエージェント）も渡さない。会話の利用者（node）には変えられない
 consult-settings)
   managed=${ND_MANAGED_SETTINGS:-/etc/claude-code}
   install -d -m 755 "$managed"
-  jq -n --arg web "$2" '{disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: {deny: (["Artifact", "DesignSync", "RemoteTrigger"] + if $web == "yes" then [] else ["WebSearch", "WebFetch"] end)}}' > "$managed/managed-settings.json.new"
+  jq -n '{disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: {deny: ["Artifact", "DesignSync", "RemoteTrigger"]}}' > "$managed/managed-settings.json.new"
   chmod 644 "$managed/managed-settings.json.new" && mv -f "$managed/managed-settings.json.new" "$managed/managed-settings.json"
   ;;
 
@@ -1433,7 +1430,7 @@ EOF
 claude)
   entry=$2
   shift 2
-  args=("$@") head=${guide%%$'\n'*} theme='' web='' talk='' mode_at='' tools=''
+  args=("$@") head=${guide%%$'\n'*} theme='' folder='' talk='' mode_at='' tools=''
   for ((i = 0; i + 1 < $#; i++)); do
     case "${args[i]}" in
     --permission-mode) mode_at=$((i + 1)) ;;
@@ -1452,15 +1449,15 @@ claude)
   for ((i = 0; i + 1 < $#; i++)); do
     [ "${args[i]}" = --append-system-prompt ] && [[ "${args[i + 1]}" = "$head"* ]] || continue
     if [ -e "$consultation" ]; then
-      read -r theme web folder < "$consultation" || true
+      read -r theme _ folder < "$consultation" || true
     elif [[ "${args[i + 1]}" = *の相談である。* ]]; then
       # テーマを控える前の版で始めた相談は、相談の決まりを落とさないよう、渡された案内のまま始める
       break
     fi
     if [[ "${args[i + 1]}" = *"$butler_head"* ]]; then
-      args[i + 1]=$(session_guide '' '')$'\n'$butler_guide
+      args[i + 1]=$(session_guide '')$'\n'$butler_guide
     else
-      args[i + 1]=$(session_guide "$theme" "$web" "${folder-}")
+      args[i + 1]=$(session_guide "$theme" "$folder")
     fi
   done
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
@@ -1636,13 +1633,13 @@ else:
             os.remove(root + "/" + name)' "$secrets" "$2" || fail 1 "ミッションの証明の置き場に書けません"
   ;;
 
-# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、$5 は Web を使うか、
-# $6 は theme.md の案を置くフォルダ（今あるテーマなら空）、$7 はミッションのセッションのブランチ（テーマの相談なら無い）
+# Claude Code を tmux で起動し（前の会話があれば続け）、中断したキューを続ける。$4 があれば相談で、$4 はテーマの ID、
+# $5 は theme.md の案を置くフォルダ（今あるテーマなら空）、$6 はミッションのセッションのブランチ（テーマの相談なら無い）
 start)
   id=$2 dir=$(clone_dir "$3") theme=${4-}
   cd "$dir"
-  echo "$theme ${5-} ${6-}" > "$consultation"
-  if [ -n "${7-}" ]; then echo "$7" > "$mission"; else rm -f "$mission"; fi
+  echo "${theme:+$theme - ${5-}}" > "$consultation"
+  if [ -n "${6-}" ]; then echo "$6" > "$mission"; else rm -f "$mission"; fi
   # 移ってきて初めて起こす。印を消すと、この後は今の作業場所を使い続ける。移ってきたことの案内は、次の再開からは出さない
   if [ -e "$work/.nd/carry-arriving" ]; then rm -f "$work/.nd/carry-arriving"; else rm -f "$carried"; fi
   # 相談の作業場所には、依存を入れる worktree が無い

@@ -16963,7 +16963,6 @@
                           },
                           "required": [
                             "theme_id",
-                            "web",
                             "push"
                           ],
                           "additionalProperties": false

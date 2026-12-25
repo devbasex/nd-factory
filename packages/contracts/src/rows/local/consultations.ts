@@ -7,13 +7,13 @@ import { sessionProblem } from "./session-problems.ts";
 
 // 相談の、既存のプロジェクトへ伝えることと、push していない差分の行
 
-// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すか。
+// 仕事のリポジトリの相談のセッションの印（docs/nd-factory/mission-work.md の「相談のコンテナ」）。web は、Web の検索を許すかを選んでいた前の行に残る値で、使わない（Web はいつも使える）。
 // folder は、theme.md がまだ無いテーマ（「テーマにする」「新しく考えはじめる」）で、AI が theme.md の案を置くフォルダ。今あるテーマの相談には無い。
 // materials は、人が「材料を足す」で選んだプロジェクト（docs/nd-factory/mission-work.md の「材料を足す」）。選んでいなければ無い。
 // mission は、「新しいセッション」で始めたミッションのセッション（docs/nd-factory/mission-work.md の「セッションとしてのミッションモード」）。
 // 1 人がいくつでも持て、ブランチ mission/<セッションの ID> を既定のブランチから起こし、区切りのコミットを Pull Request でマージする。theme_id は始めたときに付けた新しい ID
 export const CONSULTATION_MATERIALS_MAX = 5;
-export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), mission: z.literal(true).optional() });
+export const consultation = z.strictObject({ theme_id: idOf("thm"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), mission: z.literal(true).optional() });
 /** ミッションのセッションのブランチ。セッションごとに 1 つで、既定のブランチから起こす */
 export const missionBranch = (sessionId: string): string => `mission/${sessionId}`;
 export type Consultation = z.infer<typeof consultation>;
