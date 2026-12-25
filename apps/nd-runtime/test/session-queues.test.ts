@@ -849,8 +849,46 @@ describe("readSessionQueue", () => {
         ["acme-app", 12, "stopped"],
         ["acme-tools", 13, "stopped_by_user"],
       ]);
-      // 停止の記録は主リポジトリの実行だけのものなので、サブリポジトリの同じ番号には中断の印を付けない
+      // 場所の無い停止の記録は主リポジトリのものなので、サブリポジトリの同じ番号には中断の印を付けない
       expect(queue?.runs.find((r) => r.repo === "acme-tools" && r.issue === 13)?.interrupted).toBeUndefined();
+    });
+
+    describe("停止の記録（#2450）", () => {
+      const LATEST = "2026-12-14T09:59:00+00:00";
+      const mark = (over: object) => JSON.stringify({ updated_at: LATEST, ...over });
+      const marked = (...lines: string[]) => (_place: string | null, command: readonly string[]): CommandResult | null =>
+        command.some((part) => part.includes("runs-interrupted")) ? { code: 0, stdout: [JSON.stringify({ main: "/work/acme-app" }), ...lines].join("\n"), stderr: "" } : null;
+      const problems = (queue: Awaited<ReturnType<typeof readSessionQueue>>) => queue?.runs.filter((r) => r.issue === 12).map((r) => [r.repo, r.continue_problem]);
+
+      it("中断の印と、続きを始められなかった理由を、記録の clone の場所のリポジトリにだけ付ける。同じ番号を取り違えない", async () => {
+        const { docker } = subDocker(marked(mark({ name: "#13", repo: "/work/acme-tools" }), mark({ name: "#12", repo: "/work/acme-tools", problem: "tmux がない" })));
+        const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+        expect(queue?.runs.find((r) => r.repo === "acme-tools" && r.issue === 13)?.interrupted).toBe(true);
+        expect(problems(queue)).toEqual([["acme-tools", "tmux がない"], ["acme-app", undefined]]);
+      });
+
+      it.each([
+        ["場所の無い行（前の版が残したもの）", {}],
+        ["主リポジトリの場所の行", { repo: "/work/acme-app" }],
+      ])("%sは、主リポジトリの実行のものとして読む", async (_name, where) => {
+        const { docker } = subDocker(marked(mark({ name: "#12", problem: "tmux がない", ...where })));
+        expect(problems(await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))).toEqual([["acme-tools", undefined], ["acme-app", "tmux がない"]]);
+      });
+
+      it("計画に無いサブリポジトリも、停止で止めた実行があれば読んで中断を出す。計画に入った印は置かない", async () => {
+        const answer = marked(mark({ name: "#13", repo: "/work/acme-tools" }));
+        const { docker, calls } = subDocker((place, command) => (isQueue(command) ? ok({ metrics: { ...SUB_QUEUE.metrics, repos: [{ repo: "/work/acme-app", priority: 1 }] }, items: [SUB_QUEUE.items[0]] }) : answer(place, command)));
+        const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+        expect(queue?.runs.filter((r) => r.interrupted === true).map((r) => [r.repo, r.issue])).toEqual([["acme-tools", 13]]);
+        expect(queue?.runs.find((r) => r.issue === 11 && r.result === "running")?.repo).toBe("acme-app");
+        expect(calls.some((command) => command.some((part) => part.includes("/.nd/planned-")))).toBe(false);
+      });
+
+      it("移したときに記録を戻せなかったサブリポジトリの実行も、そのリポジトリの止まった実行として出す", async () => {
+        const { docker } = subDocker(marked(mark({ name: "#99", repo: "/work/acme-tools", problem: "始め直しが必要です", restart: true })));
+        const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+        expect(queue?.runs.filter((r) => r.issue === 99).map((r) => [r.repo, r.result, r.continue_problem])).toEqual([["acme-tools", "stopped", "始め直しが必要です"]]);
+      });
     });
 
     it("サブリポジトリの Issue の題と状態は、そのリポジトリの中の gh で読み、主リポジトリの同じ番号と取り違えない", async () => {

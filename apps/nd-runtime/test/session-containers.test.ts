@@ -1826,6 +1826,7 @@ describe("止める前の支度で済まなかったもの（#1494）", () => {
   it.each([
     ["止める手順が出した残りを、止まった知らせに添える", ok(`left: ${JSON.stringify(LEFT)}\n`), { left: LEFT }],
     ["中断しなかったスーパーバイザーだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], queue: true })}\n`), { left: { unpushed: [], runs: [], queue: true } }],
+    ["区切れなかったサブリポジトリの実行だけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], sub_runs: [{ repository: "tools", issue: 7 }] })}\n`), { left: { unpushed: [], runs: [], sub_runs: [{ repository: "tools", issue: 7 }] } }],
     ["引継ぎ文書を直さなかった会話だけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], handoff_missed: ["organizer"] })}\n`), { left: { unpushed: [], runs: [], handoff_missed: ["organizer"] } }],
     ["引継ぎ文書の支度ができなかったことだけでも添える", ok(`left: ${JSON.stringify({ unpushed: [], runs: [], handoff_skipped: "unsupported" })}\n`), { left: { unpushed: [], runs: [], handoff_skipped: "unsupported" } }],
     ["残りが空なら何も添えない", ok(`left: ${JSON.stringify({ unpushed: [], runs: [] })}\n`), {}],
@@ -4332,9 +4333,9 @@ esac
     // 工程の AI の運用上限も、オーガナイザーと同じ（#1900）
     expect(await readFile(join(root, "run-limit"), "utf8")).toBe("450000");
     // 先に人が止めていた #9 は残さない
-    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
+    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe(`${JSON.stringify({ name: "#567", updated_at: "2026-12-16T12:28:00+00:00", repo: join(root, "web") })}\n`);
     // 止める前に番号を書いてあり、印を残した後に消す（#886）
-    expect(await readFile(join(root, "seen"), "utf8")).toBe('{"name":"#567"}\n');
+    expect(await readFile(join(root, "seen"), "utf8")).toBe(`${JSON.stringify({ name: "#567", repo: join(root, "web") })}\n`);
     await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
   });
 
@@ -4347,10 +4348,10 @@ esac
     const ndf = (result: string) => writeFile(join(bin, "ndf"), `#!/bin/bash\ncase "$*" in "run --status") echo '${runs(result)}' ;; *) echo '{"items":[]}' ;; esac\n`, { mode: 0o755 });
     await ndf("running");
     expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
-    expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe('{"name":"#567"}\n');
+    expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe(`${JSON.stringify({ name: "#567", repo: join(root, "web") })}\n`);
     await ndf("stopped_by_user");
     expect(await run(["stop", "acme/web", "0"], "")).toBe(0);
-    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe('{"name":"#567","updated_at":"2026-12-16T12:28:00+00:00"}\n');
+    expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe(`${JSON.stringify({ name: "#567", updated_at: "2026-12-16T12:28:00+00:00", repo: join(root, "web") })}\n`);
     await expect(readFile(join(root, ".nd", "runs-stopping"), "utf8")).rejects.toThrow();
   });
 
@@ -4404,7 +4405,7 @@ esac
       await step("stop", "acme/web", "1", "force");
       const log = (await readFile(join(root, "ndf.log"), "utf8")).trim().split("\n");
       expect(log.filter((line) => line.startsWith("run --stop") || line.includes("--pause"))).toEqual([]);
-      expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe('{"name":"#7"}\n');
+      expect(await readFile(join(root, ".nd", "runs-stopping"), "utf8")).toBe(`${JSON.stringify({ name: "#7", repo: join(root, "web") })}\n`);
       // コンテナと一緒に落ちた実行は lost になる
       await status("status.json", { 7: ["lost"] });
       await step("start", SES, "acme/web");
@@ -4431,7 +4432,7 @@ esac
       await step("start", SES, "acme/web");
       expect((await ran()).sort()).toEqual(["run 7 --detach", "run 8 --detach"]);
       const marks = (await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as object);
-      expect(marks.filter((mark) => "problem" in mark)).toEqual([{ name: "#8", updated_at: AT, problem: "tmux がない" }]);
+      expect(marks.filter((mark) => "problem" in mark)).toEqual([{ name: "#8", updated_at: AT, repo: join(root, "web"), problem: "tmux がない" }]);
     });
 
     describe("スロットの空きを待っていた実行（#946）", () => {
@@ -4468,7 +4469,7 @@ esac
         await status("after-fail.json", { 8: ["stopped", LATER] });
         await step("start", SES, "acme/web");
         expect(await ran()).toEqual(["run 8 --detach"]);
-        expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe(`${JSON.stringify({ name: "#8", updated_at: LATER, problem: "tmux がない" })}\n`);
+        expect(await readFile(join(root, ".nd", "runs-interrupted"), "utf8")).toBe(`${JSON.stringify({ name: "#8", updated_at: LATER, repo: join(root, "web"), problem: "tmux がない" })}\n`);
       });
     });
   });

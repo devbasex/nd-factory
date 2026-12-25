@@ -55,12 +55,17 @@ const isFinished = (result: string): boolean => !UNFINISHED_RESULTS.has(result);
  */
 const IN_REPO = 'cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; exec ndf --output-format=json "$@"';
 
+/** サブリポジトリの作業場所（$1）で `ndf` を打つスクリプト。before は打つ前に行うこと */
+const inSubRepo = (before: string): string => `cd "$1" || exit 1; if [ "$1" -ef "/work/$ND_RELAY_CONTAINER_NAME" ]; then echo '{"items":[],"main":true}'; exit 0; fi; ${before}shift; exec ndf --output-format=json "$@"`;
+
 /**
  * サブリポジトリ（同じセッションの `ndf supervisor` が流すほかのリポジトリ。#1147）の作業場所（$1）で `ndf` を打つ。
  * 主リポジトリと同じ場所なら打たず、主リポジトリだという印を返す。主リポジトリの分は IN_REPO で読むので重ねない。
  * 計画にある場所だけを読むので、計画に入ったことのある印を clone の隣の .nd に置く。session.sh の join_plan が、人が外したものを見分けるのに使う（#2191）
  */
-export const IN_SUB_REPO = 'cd "$1" || exit 1; if [ "$1" -ef "/work/$ND_RELAY_CONTAINER_NAME" ]; then echo \'{"items":[],"main":true}\'; exit 0; fi; touch "${1%/*}/.nd/planned-${1##*/}" 2> /dev/null; shift; exec ndf --output-format=json "$@"';
+export const IN_SUB_REPO = inSubRepo('touch "${1%/*}/.nd/planned-${1##*/}" 2> /dev/null; ');
+/** 計画の外で、セッションの停止が止めた実行を持つサブリポジトリの作業場所（$1）で `ndf` を打つ。計画に入ったことのある印は置かない（#2450） */
+const IN_STOPPED_REPO = inSubRepo("");
 /** クローン（$1）の中で、実行の状態を読む。主リポジトリも同じ形で読む */
 const RUNS_IN_CLONE = 'cd "$1" || exit 1; exec ndf --output-format=json run --status';
 /** `metrics.repos` のうち、実行を読むリポジトリの数の上限（主リポジトリを含む）。1 つごとに `ndf` を 1 回打つため */
@@ -94,10 +99,10 @@ const PLAN_WAIT_LABELS = ["ndf: waiting", "ndf: watch"];
 /** 止まった実行の Issue の状態と、見つからなかった Issue を読み直すまでの長さ（ミリ秒） */
 const STATES_EVERY_MS = 5 * 60_000;
 /**
- * セッションの停止で止めている途中の実行と、止めた実行の記録（session.sh が書く）の末尾。途中の記録は、止めた記録を書いた後に消えるので、先に読む。
+ * 主リポジトリの clone の場所の 1 行と、セッションの停止で止めている途中の実行と、止めた実行の記録（session.sh が書く）の末尾。途中の記録は、止めた記録を書いた後に消えるので、先に読む。
  * 記録が無くても 0 で終わるので、0 でなければコンテナの中で打てていない
  */
-const INTERRUPTED = "cat /work/.nd/runs-stopping 2> /dev/null; tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
+const INTERRUPTED = "printf '{\"main\":\"/work/%s\"}\\n' \"$ND_RELAY_CONTAINER_NAME\"; cat /work/.nd/runs-stopping 2> /dev/null; tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
 
 /**
  * リポジトリの clone の origin を 1 行ずつ出す。読めなければ空の行。パスはセッションのリポジトリの作業場所から読む（NDF の repo は絶対パスだが、
@@ -119,11 +124,11 @@ type RepoFacts = { source: "github" | "redmine"; readonly titles: Map<number, st
 /**
  * セッションごとに覚えておく、Issue の値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
  * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない。
- * restarts は、別の PC から移したときに記録を戻せず、NDF の一覧に無い主リポジトリの実行（Issue の番号）で、次の回に題と状態を読む。
+ * restarts は、別の PC から移したときに記録を戻せず、NDF の一覧に無い実行（リポジトリと Issue の番号）で、次の回に題と状態を読む。
  * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; restarts: readonly number[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; restarts: readonly Pick<Restart, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
 
 /** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null。source は題の管理先で、無いもの（前の版が書いた題を含む）は GitHub */
 const savedTitles = z.array(z.object({ path: z.string().nullable(), source: z.literal("redmine").optional(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
@@ -146,7 +151,8 @@ export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
 const TALK_PATHS_MAX = 256;
 
 /** 実行を読むリポジトリ。path が null なら主リポジトリ（セッションのリポジトリ）で、name は送るディレクトリの名前（主リポジトリで分からなければ `-`） */
-type Repo = { readonly path: string | null; readonly name: string };
+/** unplanned は、計画に無く、停止の記録があるので読むサブリポジトリ */
+type Repo = { readonly path: string | null; readonly name: string; readonly unplanned?: boolean };
 const MAIN: Repo = { path: null, name: "-" };
 /** リポジトリの中で sh のスクリプトを打つ引数。主リポジトリは main、サブリポジトリは sub に、作業場所を先頭の引数で渡す */
 const shIn = (repo: Repo, main: string, sub: string, ...args: readonly string[]): string[] => (repo.path === null ? ["sh", "-c", main, "sh", ...args] : ["sh", "-c", sub, "sh", repo.path, ...args]);
@@ -425,8 +431,9 @@ async function readJson(exec: Pick<Exec, "run" | "mask">, args: readonly string[
 }
 
 /** セッションのリポジトリの中で `ndf` を打つ */
+const ndfIn = (repo: Repo, ...args: readonly string[]): string[] => shIn(repo, IN_REPO, repo.unplanned === true ? IN_STOPPED_REPO : IN_SUB_REPO, ...args);
 const readNdf = (exec: Exec, ...args: readonly string[]): Promise<Read> => readNdfIn(exec, MAIN, ...args);
-const readNdfIn = (exec: Exec, repo: Repo, ...args: readonly string[]): Promise<Read> => readJson(exec, shIn(repo, IN_REPO, IN_SUB_REPO, ...args));
+const readNdfIn = (exec: Exec, repo: Repo, ...args: readonly string[]): Promise<Read> => readJson(exec, ndfIn(repo, ...args));
 
 /** 計画の無いキュー */
 const NO_PLAN = { status_version: "none", state: null, concurrency: null, running: null, items: [] } satisfies Partial<SessionQueue>;
@@ -712,7 +719,7 @@ type Ticket = { readonly title: string; readonly closed: boolean; readonly held:
 
 /** Redmine のチケット 1 件。資格情報はコンテナの中の redmine-cli が持つ。読めなければ理由の種類（NDF の文は載せない） */
 async function readTicket(exec: Exec, repo: Repo, issue: number): Promise<Found<Ticket>> {
-  const result = await exec.run(shIn(repo, IN_REPO, IN_SUB_REPO, "tickets", "show", String(issue)));
+  const result = await exec.run(ndfIn(repo, "tickets", "show", String(issue)));
   if (result === null) return { unread: "no_reply" };
   let json: unknown;
   try {
@@ -777,35 +784,47 @@ const settledOf = (state: { readonly settled: boolean | null; readonly held: boo
 });
 
 /** 別の PC から移したときに記録を戻せず、始め直しが要る実行（session-carry-restore.ts の記録） */
-type Restart = { readonly issue: number; readonly updated_at: string; readonly problem: string };
-type StopMarks = { readonly interrupted: (run: QueueRun) => boolean; readonly continueProblem: (run: QueueRun) => string | undefined; readonly restarts: readonly Restart[] };
+type Restart = { readonly repo: Repo; readonly issue: number; readonly updated_at: string; readonly problem: string };
+type StopMarks = { readonly interrupted: (one: RepoRun) => boolean; readonly continueProblem: (one: RepoRun) => string | undefined; readonly restarts: readonly Restart[]; readonly paths: readonly string[] };
+/** 停止の記録にあるサブリポジトリの作業場所 */
+const stoppedRepo = (path: string): Repo => ({ path, name: repoName(path), unplanned: true });
+/** 番号の同じ Issue が 2 つのリポジトリにあるので、作業場所も合わせて同じ実行かを見る */
+const isSameRun = (a: { readonly repo: Repo; readonly issue: number }, b: RepoRun): boolean => a.repo.path === b.repo.path && a.issue === b.run.issue;
 
 /**
  * interrupted は、セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
  * 止めている途中の実行（最終更新がまだ無い）は、いつの最終更新でも止めたものとする。
- * continueProblem は、セッションの再開で続きを始められなかった理由。どちらも、コンテナの中で打てなければ null
+ * continueProblem は、セッションの再開で続きを始められなかった理由。paths は、記録にあるサブリポジトリの作業場所で、新しい記録のものから並べる。
+ * 記録の clone の場所（repo）が無い行は前の版の session.sh が残したもので、主リポジトリのものとして読む。コンテナの中で打てなければ null
  */
 async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
   const result = await exec.run(["sh", "-c", INTERRUPTED]);
   if (result?.code !== 0) return null;
-  const line = z.looseObject({ name: z.string(), updated_at: z.iso.datetime({ offset: true }).optional(), problem: z.string().optional(), restart: z.literal(true).optional() });
-  const marks = result.stdout.split("\n").flatMap((text) => {
+  const line = z.looseObject({ name: z.string(), repo: z.string().optional(), updated_at: z.iso.datetime({ offset: true }).optional(), problem: z.string().optional(), restart: z.literal(true).optional() });
+  const lines = result.stdout.split("\n").flatMap((text): unknown[] => {
     try {
-      const { name, updated_at, problem, restart } = line.parse(JSON.parse(text));
-      return [{ name, until: updated_at === undefined ? null : new Date(updated_at).toISOString(), problem, restart }];
+      return [JSON.parse(text)];
     } catch {
       return [];
     }
   });
-  const marksOf = (run: QueueRun) => marks.filter(({ name, until }) => name === `#${run.issue}` && (until === null || run.updated_at <= until));
+  const main = lines.flatMap((one) => z.looseObject({ main: z.string() }).safeParse(one).data?.main ?? [])[0];
+  const marks = lines.flatMap((one) => {
+    const mark = line.safeParse(one).data;
+    if (mark === undefined) return [];
+    const { name, repo, updated_at, problem, restart } = mark;
+    return [{ name, path: repo === undefined || repo === main ? null : repo, until: updated_at === undefined ? null : new Date(updated_at).toISOString(), problem, restart }];
+  });
+  const marksOf = ({ repo, run }: RepoRun) => marks.filter(({ name, path, until }) => path === repo.path && name === `#${run.issue}` && (until === null || run.updated_at <= until));
   const restarts = new Map(
-    marks.flatMap(({ name, until, problem, restart }) => (restart === true && until !== null && problem !== undefined && /^#[1-9]\d*$/.test(name) ? [[name, { issue: Number(name.slice(1)), updated_at: until, problem: safeText(exec.mask(problem), QUEUE_REASON_MAX) }] as const] : [])),
+    marks.flatMap(({ name, path, until, problem, restart }) => (restart === true && until !== null && problem !== undefined && /^#[1-9]\d*$/.test(name) ? [[`${path ?? ""}${name}`, { repo: path === null ? MAIN : stoppedRepo(path), issue: Number(name.slice(1)), updated_at: until, problem: safeText(exec.mask(problem), QUEUE_REASON_MAX) }] as const] : [])),
   );
   return {
     restarts: [...restarts.values()],
-    interrupted: (run) => run.result === "stopped_by_user" && marksOf(run).length > 0,
-    continueProblem: (run) => {
-      const problem = NDF_UNFINISHED_RESULTS.has(run.result) ? marksOf(run).findLast((mark) => mark.problem !== undefined)?.problem : undefined;
+    paths: [...new Set(marks.flatMap(({ path }) => path ?? []).reverse())],
+    interrupted: (one) => one.run.result === "stopped_by_user" && marksOf(one).length > 0,
+    continueProblem: (one) => {
+      const problem = NDF_UNFINISHED_RESULTS.has(one.run.result) ? marksOf(one).findLast((mark) => mark.problem !== undefined)?.problem : undefined;
       return problem === undefined ? undefined : safeText(exec.mask(problem), QUEUE_REASON_MAX);
     },
   };
@@ -840,12 +859,14 @@ export async function readSessionQueue(
   const clones = "value" in planRead ? planRead.value.clones : new Map<string, string>();
   const issuesIn = (has: (repo: string) => boolean): Set<number> =>
     new Set((plan?.items ?? []).flatMap((item) => (item.kind === "issue" && /^#\d+$/.test(item.name) && has(item.repo) ? [Number(item.name.slice(1))] : [])));
-  // サブリポジトリを先に読み、どれが主リポジトリの作業場所かを知る
+  // 計画に無いサブリポジトリでも、停止で止めた実行があれば読む。人が直に流した実行の中断と、続けられなかった理由を出すため（#2450）
+  const plannedRepos = ("value" in planRead ? planRead.value.paths : []).map((path): Repo => ({ path, name: repoName(path) }));
+  const stoppedRepos = ((await readStopMarks(exec))?.paths ?? []).map(stoppedRepo).filter((repo, index, all) => ![...plannedRepos, ...all.slice(0, index)].some(({ name }) => name === repo.name));
+  // サブリポジトリを先に読み、どれが主リポジトリの作業場所かを知る。計画の作業場所には、2 つ以上のときだけ主リポジトリが入っている
   const subReads = await Promise.all(
-    ("value" in planRead ? planRead.value.paths : []).map(async (path) => {
-      const repo: Repo = { path, name: repoName(path) };
-      return { repo, read: await readRuns(exec, repo, issuesIn((name) => name === repo.name), nowMs) };
-    }),
+    [...plannedRepos, ...stoppedRepos]
+      .slice(0, plannedRepos.length === 0 ? REPOS_MAX - 1 : REPOS_MAX)
+      .map(async (repo) => ({ repo, read: await readRuns(exec, repo, issuesIn((name) => name === repo.name), nowMs) })),
   );
   const mainName = subReads.find(({ read }) => "value" in read && read.value.main)?.repo.name ?? null;
   const subs = subReads.filter(({ repo }) => repo.name !== mainName);
@@ -897,7 +918,7 @@ export async function readSessionQueue(
   const wanted: WantedIssue[] = [
     ...found.map((one) => ({ repo: one.repo, issue: one.run.issue, pr: one.run.pr, stopped: unfinished.includes(one) })),
     ...planned.filter(({ repo, issue }) => !found.some((one) => one.repo.path === repo.path && one.run.issue === issue)).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: false })),
-    ...facts.restarts.filter((issue) => !found.some(({ repo, run }) => repo.path === null && run.issue === issue)).map((issue) => ({ repo: MAIN, issue, pr: null, stopped: true })),
+    ...facts.restarts.filter((one) => !found.some((run) => isSameRun(one, run))).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: true })),
   ];
   noteUnread([...logged, ...(await readIssues(exec, wanted, facts, nowMs))]);
   // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
@@ -913,28 +934,28 @@ export async function readSessionQueue(
   if (marks === null) return null;
   const runs = found.map((one): QueueRun => {
     const { repo, run } = one;
-    // 停止と再開の記録は、主リポジトリの実行だけを持つ（session.sh）
-    const main = repo.path === null;
-    const problem = main ? marks.continueProblem(run) : undefined;
+    const problem = marks.continueProblem(one);
     const known = factsOf(facts, repo);
     return {
       ...run,
       ...placeOf(run.repo),
       title: known.titles.get(run.issue) ?? null,
       ...detailOf(details.get(one)),
-      ...(main && marks.interrupted(run) ? { interrupted: true as const } : {}),
+      ...(marks.interrupted(one) ? { interrupted: true as const } : {}),
       ...(problem === undefined ? {} : { continue_problem: problem }),
       // 読めていない実行には付けない。API は、付いていない止まりと、計画が待たせている止まりを会話へ頼まない（#1307・#1864）
       ...settledOf(unfinished.includes(one) ? known.states.get(run.issue) : undefined),
     };
   });
   // 記録を戻せなかった実行は NDF の一覧に出ないので、止まった実行として足す。始め直すと一覧に出るので、足さなくなる
-  const restarts = mainRuns === null ? [] : marks.restarts.filter(({ issue }) => !found.some(({ repo, run }) => repo.path === null && run.issue === issue));
-  facts.restarts = restarts.map(({ issue }) => issue);
+  const isRead = ({ path }: Repo): boolean => (path === null ? mainRuns !== null : subs.some(({ repo, read }) => repo.path === path && "value" in read));
+  const restarts = marks.restarts.filter((one) => isRead(one.repo) && !found.some((run) => isSameRun(one, run)));
+  facts.restarts = restarts.map(({ repo, issue }) => ({ repo, issue }));
   runs.push(
-    ...restarts.slice(0, Math.max(0, QUEUE_RUNS_MAX - runs.length)).map(({ issue, updated_at, problem }): QueueRun => {
-      const repo = repoOf(issue);
-      return { repo, ...placeOf(repo), issue, title: facts.titles.get(issue) ?? null, result: "stopped", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(facts.states.get(issue)) };
+    ...restarts.slice(0, Math.max(0, QUEUE_RUNS_MAX - runs.length)).map(({ repo: at, issue, updated_at, problem }): QueueRun => {
+      const repo = at.path === null ? repoOf(issue) : at.name;
+      const known = factsOf(facts, at);
+      return { repo, ...placeOf(repo), issue, title: known.titles.get(issue) ?? null, result: "stopped", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(known.states.get(issue)) };
     }),
   );
   const items = (plan ?? NO_PLAN).items.map((item) => {

@@ -492,6 +492,16 @@ describe("hook: フロントから会話へ送る文", () => {
     expect((await boundary()).out).toHaveLength(1);
   });
 
+  it("再開した会話が続きを始める文の作業をしている間に、止まっている間に送った文が 1 回だけ渡り、作業の終わりにもう一度は渡らない（#2450）", async () => {
+    await run("hook", { stdin: event("SessionStart", { source: "resume" }), env: CLI });
+    await run("hook", { stdin: event("UserPromptSubmit", { prompt: "nd-factory からの自動の連絡" }), env: CLI });
+    await put();
+    const boundary = async () => (await run("hook", { stdin: event("PostToolBatch", { tool_calls: [] }), env: CLI })).out.map((line) => JSON.parse(line) as unknown);
+    expect(await boundary()).toEqual([{ hookSpecificOutput: { hookEventName: "PostToolBatch", additionalContext: MESSAGE.text } }]);
+    expect(await boundary()).toEqual([]);
+    expect(await put()).toMatchObject({ message: null, handed: MESSAGE.input_id });
+  });
+
   it("次の hook が待ち始めると前の hook は終わり、文は 1 回だけ渡る", async () => {
     const first = waitHook();
     const token = await idle();

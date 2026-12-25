@@ -44,7 +44,8 @@ export const branchName = z.string().max(200).regex(BRANCH_NAME_SHAPE);
 
 // 止める前の支度で済まなかったもの（#1494。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）。unsaved は push できなかったブランチで、
 // コミットはボリュームに残る。repository は作業場所の中のリポジトリのフォルダの名前、reason は protected 保護されたブランチ（develop・main・既定のブランチ）で
-// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった実行の Issue の番号。
+// push しない・rejected GitHub が断った（先へ進んでいた・保護の決まり）・failed ほかの失敗か上限の時間を過ぎた。runs は上限の時間までに区切れなかった、主リポジトリの実行の Issue の番号。
+// sub_runs は同じくサブリポジトリの実行で、番号が主リポジトリと重なるので、リポジトリのフォルダの名前を添える（#2450）。無ければ無い。
 // queue は、上限の時間までに中断しなかったスーパーバイザー（ndf supervisor）があったときだけ true。無ければ無い（前の版の nd ランタイムも出さない）。
 // handoff_missed は、上限の時間までに引継ぎ文書を直さなかった対話の会話（ndf relay の名前つきのラッパーの名前）。handoff_skipped は、引継ぎ文書の支度ができなかったわけで、
 // unsupported はコンテナの NDF が口（ndf relay handoff）を持たない、failed は結果を読めなかった。どちらも、無ければ無い
@@ -54,6 +55,7 @@ export const handoffSkipped = z.enum(["unsupported", "failed"]);
 export const stopLeft = z.strictObject({
   unpushed: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), branch: branchName, reason: unpushedReason })).max(STOP_LEFT_MAX),
   runs: z.array(z.int().min(1)).max(STOP_LEFT_MAX),
+  sub_runs: z.array(z.strictObject({ repository: z.string().regex(/^[\w.-]{1,100}$/), issue: z.int().min(1) })).min(1).max(STOP_LEFT_MAX).optional(),
   queue: z.literal(true).optional(),
   handoff_missed: z.array(z.string().regex(/^[\w.-]{1,100}$/)).min(1).max(STOP_LEFT_MAX).optional(),
   handoff_skipped: handoffSkipped.optional(),
