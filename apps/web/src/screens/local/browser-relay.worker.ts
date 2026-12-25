@@ -1,4 +1,4 @@
-import { type BrowserEvent, type BrowserReply, browserRequest, type BrowserRequest } from "@nd-factory/contracts/browser-extension";
+import { type BrowserEvent, type BrowserReply, relayedBrowserRequest, type RelayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { browserBody, browserItem } from "@nd-factory/core/browser-relay";
 import { connectRelay, type RelaySocket } from "./relay-socket.ts";
 
@@ -9,7 +9,7 @@ import { connectRelay, type RelaySocket } from "./relay-socket.ts";
 /** ページから Worker へ。relay は初めに 1 回だけ送る */
 export type RelayWorkerInput = { type: "relay"; relayUrl: string; ticket: string } | { type: "send"; channel: number; body: BrowserReply | BrowserEvent };
 /** Worker からページへ。closed の後は何も届かない */
-export type RelayWorkerOutput = { type: "request"; channel: number; request: BrowserRequest } | { type: "closed" };
+export type RelayWorkerOutput = { type: "request"; channel: number; request: RelayedBrowserRequest } | { type: "closed" };
 
 type WorkerScope = {
   onmessage: ((event: MessageEvent<RelayWorkerInput>) => void) | null;
@@ -28,7 +28,7 @@ scope.onmessage = ({ data }) => {
     connect: (url, protocols) => new WebSocket(url, protocols),
     onItems: (items) => {
       for (const item of items) {
-        const request = browserBody(item, browserRequest);
+        const request = browserBody(item, relayedBrowserRequest);
         // 新しい nd ランタイムの、知らない頼み。答えないと、頼んだ側が待ち続ける
         if (request === null) send(item.channel, { ok: false, error: "invalid" });
         else scope.postMessage({ type: "request", channel: item.channel, request });

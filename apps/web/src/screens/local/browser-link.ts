@@ -31,8 +31,14 @@ export type BrowserLink = {
 /** 操作があるたびに API を呼ばないよう、期限を延ばす間隔を空ける。期限は 15 分なので、最後の操作から 14 分より早くは切れない */
 const EXTEND_EVERY_MS = 60_000;
 
-type Live = { link: BrowserLink; ask(origins: readonly string[]): void; end(reason: Disconnected | "lost"): void };
+/** つなぐ先の接続 */
+export type ConnectionPlace = Pick<BrowserConnection, "machine_id" | "session_id" | "connection_id">;
+type EndReason = Extract<BrowserEndReason, Disconnected | "lost">;
+type Live = { link: BrowserLink; ask(origins: readonly string[]): void; end(reason: EndReason): void };
 let live: Live | null = null;
+/** このページで切れた接続と、その理由。API の一覧に理由が載る前から、終わりにしたのか途中で切れたのかを見分ける */
+export type BrowserEnd = ConnectionPlace & { readonly reason: EndReason };
+let lastEnd: BrowserEnd | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
@@ -49,6 +55,9 @@ const update = (of: Live, change: Partial<BrowserLink>): void => {
 
 /** このページが持つ接続。無ければ null */
 export const useBrowserLink = (): BrowserLink | null => useSyncExternalStore(subscribe, () => live?.link ?? null);
+
+/** このページで最後に切れた接続。無ければ null */
+export const useLastEnd = (): BrowserEnd | null => useSyncExternalStore(subscribe, () => lastEnd);
 
 /** 切る。確認は挟まない */
 export const disconnectBrowser = (reason: Disconnected): void => live?.end(reason);
@@ -93,7 +102,7 @@ export async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: stri
 }
 
 /** 本人が押したときに、この Chrome とつなぐ。つなぎ終えるのは、拡張機能が範囲を知らせたとき（scope）。つなげなければ ConnectError を投げる */
-export async function connectBrowser(client: Client, io: ScreenIo, { machine_id, session_id, connection_id }: BrowserConnection, nameOf: (os: string) => string): Promise<void> {
+export async function connectBrowser(client: Client, io: ScreenIo, { machine_id, session_id, connection_id }: ConnectionPlace, nameOf: (os: string) => string): Promise<void> {
   const place = { machine_id, session_id, connection_id };
   const local_browser_id = await ownBrowser(client, io, nameOf);
   // 1 回だけの値は、つなぐたびに替わる。カードが読んだ値は古いことがある
@@ -108,7 +117,7 @@ export async function connectBrowser(client: Client, io: ScreenIo, { machine_id,
   announceWritten("browser_connections.open");
 }
 
-function start(client: Client, io: ScreenIo, place: Pick<BrowserConnection, "machine_id" | "session_id" | "connection_id">, opened: Opened): void {
+function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Opened): void {
   const { session_id, connection_id } = place;
   const worker = new Worker(new URL("./browser-relay.worker.ts", import.meta.url), { type: "module" });
   const toRelay = (message: RelayWorkerInput) => worker.postMessage(message);
@@ -164,12 +173,13 @@ function start(client: Client, io: ScreenIo, place: Pick<BrowserConnection, "mac
       update(mine, { asked: [...mine.link.asked, ...origins] });
       extension.send({ type: "nd-extension:connect", origins: [...origins] });
     },
-    end(reason: Extract<BrowserEndReason, Disconnected | "lost">) {
+    end(reason) {
       if (live !== mine) return;
       extension.send({ type: "nd-extension:disconnect" });
       extension.stop();
       worker.terminate();
       rest();
+      lastEnd = { ...place, reason };
       show(null);
       // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、つなぎ直したときに 8 時間を数え直してしまう
       const closing = reason === "lost" ? Promise.resolve() : call(client, "browser_connections.close", { ...place, reason });
@@ -178,9 +188,11 @@ function start(client: Client, io: ScreenIo, place: Pick<BrowserConnection, "mac
     },
   };
   worker.onmessage = ({ data }: MessageEvent<RelayWorkerOutput>) => {
-    if (data.type === "closed") mine.end("lost");
-    else if (mine.link.scope === null) early.push(data);
-    else pass(data);
+    if (data.type === "closed") return mine.end("lost");
+    const { channel, request } = data;
+    if (request.op === "finish") return mine.end("page");
+    if (mine.link.scope === null) early.push({ channel, request });
+    else pass({ channel, request });
   };
   worker.onerror = () => mine.end("failed");
   show(mine);
