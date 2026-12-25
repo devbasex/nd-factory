@@ -106,7 +106,7 @@ describe("停止・再開・削除のボタン", () => {
 
   it.each([
     ["ふつうのセッションは、渡るシークレットとクラウドを読んでから再開する", null, [["session_secrets.list", "session_clouds.list"], 0]],
-    ["相談は、シークレットも証明も渡さないので読まずに再開する", {}, [[], 1]],
+    ["ミッションのセッションは、アカウントのシークレットがすべて渡り選ぶものが無いので、読まずに再開する（#2413）", {}, [[], 1]],
   ])("再開: %s", (_name, consultation, expected) => {
     const call = vi.fn((_name: string) => new Promise<never>(() => {}));
     const send = vi.fn();

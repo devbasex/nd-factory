@@ -220,7 +220,7 @@ type Resume = {
   readonly dialog: ReactNode;
 };
 
-/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出し、前に渡したものを選んだ状態で選ばせる。無いか、どちらも渡さない相談なら、そのまま再開する */
+/** 再開の口。選ぶもの（「開始時に選んだ回だけ渡す」もの）があるときだけ、渡るものを出し、前に渡したものを選んだ状態で選ばせる。無いか、アカウントのシークレットがすべて渡り選ぶものの無いミッションのセッションなら、そのまま再開する */
 export function useResume(client: SecretsClient, send: (values: Values) => void): Resume {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);

@@ -7,8 +7,11 @@ import type { CommandResult } from "./command.ts";
 // 値はメモリにだけ持ち、状態ディレクトリ・ログ・コマンドの引数に出さない
 
 const SECRETS_DIR = "/run/nd-secrets";
-/** コンテナの中の、メモリの上の置き場。`docker create` の引数の守りは、この形の `--tmpfs` だけを通す */
-export const SECRETS_TMPFS = `${SECRETS_DIR}:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev`;
+/**
+ * コンテナの中の、メモリの上の置き場。`docker create` の引数の守りは、この形の `--tmpfs` だけを通す。
+ * 大きさは上限で、メモリは置いた分だけ使う。アカウントの全部を渡すミッションのセッションでも、入れ替えの前後の 2 つの版と env.sh が収まるようにする
+ */
+export const SECRETS_TMPFS = `${SECRETS_DIR}:size=64m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev`;
 /** 受け取った一覧を、session.sh が置くファイル */
 export const SECRETS_FILE = `${SECRETS_DIR}/secrets.json`;
 /** シェルが始まるたびに置き場を読む、読み込みのスクリプト（session.sh の `secrets-entry` が置く）。あれば、後から渡した値を次のシェルから読める */
@@ -21,7 +24,8 @@ const RECEIVE_TRIES = 3;
 type Session = Pick<SessionInstruction, "session_id" | "generation">;
 /** 受け取った組と、その版（セッションの行の secrets_revision。後から足していなければ 0、版を返さない前の API なら null） */
 export type ReceivedSecrets = { readonly secrets: SessionSecrets; readonly revision: number | null };
-type Waiting = { readonly session: Session; tries: number; readonly resolve: (received: ReceivedSecrets) => void; readonly reject: (error: Error) => void };
+// after は次の要求で求める続き、received は分けて届く組のうち、もう受け取った分
+type Waiting = { readonly session: Session; tries: number; after?: string; received?: ReceivedSecrets; readonly resolve: (received: ReceivedSecrets) => void; readonly reject: (error: Error) => void };
 
 /** 受け取りの待ちの列。サーバーへの要求は 1 つの列に並べて送るので、送る側（run.ts）が順に引き取る */
 export function createSecretReceiver(onDue: () => void) {
@@ -39,17 +43,21 @@ export function createSecretReceiver(onDue: () => void) {
         waiting.push({ session, tries: 0, resolve, reject });
         onDue();
       }),
-    /** 待ちの 1 つを、受け取り 1 回だけのキーペアで送る。`send` は、渡さないと返ったら sealed が null、送れなかったら null */
-    exchange: async (send: (request: Session & { public_key: string }) => Promise<{ sealed: SealedSecrets | null; revision?: number | undefined } | null>): Promise<void> => {
+    /** 待ちの 1 つを、受け取り 1 回だけのキーペアで送る。続きがあれば待ちに戻し、全部そろってから返す（一部だけの組を置かない）。`send` は、渡さないと返ったら sealed が null、送れなかったら null */
+    exchange: async (send: (request: Session & { public_key: string; after?: string }) => Promise<{ sealed: SealedSecrets | null; revision?: number | undefined; next_after?: string | undefined } | null>): Promise<void> => {
       const item = waiting.shift();
       if (item === undefined) return;
       const key = await createOpeningKey("session-secrets");
-      const answer = await send({ ...item.session, public_key: key.publicKey });
+      const answer = await send({ ...item.session, public_key: key.publicKey, ...(item.after === undefined ? {} : { after: item.after }) });
       // 渡さないと決めたサーバーの答えは、送り直しても変わらない
       if (answer !== null && answer.sealed === null) return item.reject(new Error("シークレットを渡されない"));
       try {
         if (answer?.sealed == null) return retry(item);
-        item.resolve({ secrets: sessionSecrets.parse(JSON.parse(await key.open(answer.sealed))), revision: answer.revision ?? null });
+        const secrets = sessionSecrets.parse(JSON.parse(await key.open(answer.sealed)));
+        // 版は初めの回のものにする。受け取る間に組が変わっていれば、置けた知らせが受けられず、次のハートビートで届け直される
+        const received: ReceivedSecrets = { secrets: [...(item.received?.secrets ?? []), ...secrets], revision: item.received === undefined ? (answer.revision ?? null) : item.received.revision };
+        if (answer.next_after === undefined) return item.resolve(received);
+        waiting.push({ ...item, tries: 0, after: answer.next_after, received });
       } catch {
         retry(item);
       }

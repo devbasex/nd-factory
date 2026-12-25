@@ -31,6 +31,9 @@ export function createPrivateRepositoryCheck(github: GithubApp | null, log: Logg
 /** 置き場 1 つのシークレットの行。値は読まない */
 export const secretRowsOf = async (db: Db, holderId: string): Promise<SecretRow[]> => (await loadAll(db, secretCodec, secretKey({ holder_id: holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row);
 
+/** ミッションのセッションに渡す、本人のアカウントの値のある行のすべて（ID の順）。渡し方と渡すプロジェクトは見ない（docs/nd-factory/mission-freedom.md の「アカウントのシークレットをすべて渡す」） */
+export const accountSecretRows = async (db: Db, userId: string): Promise<SecretRow[]> => (await secretRowsOf(db, userId)).filter((row) => row.has_value).sort((a, b) => (a.secret_id < b.secret_id ? -1 : 1));
+
 /** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行と、前のチームが登録した行は含めない */
 export async function readSessionSecrets(db: Db, { userId, projectId, teamId }: SessionOwner): Promise<SessionSecret[]> {
   const [user, project, team] = await Promise.all([userId === null ? [] : secretRowsOf(db, userId), secretRowsOf(db, projectId), secretRowsOf(db, teamId)]);

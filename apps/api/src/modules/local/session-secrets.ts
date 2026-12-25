@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
-import { SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { type SecretRow, SESSION_SECRET_VALUES_MAX_BYTES, secretValueCodec, secretValueKey } from "@nd-factory/contracts/rows/secrets";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
@@ -12,8 +13,9 @@ import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/co
 import type { Db } from "@nd-factory/core/db";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { z } from "zod";
+import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
-import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
+import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { clisForClouds } from "./session-clouds.ts";
 import { sessionOfRequest, stillSeated } from "./session-givable.ts";
@@ -38,23 +40,44 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
   return ids.length > SESSION_SECRETS_MAX ? { ok: false, reason: "too_many_secrets" } : { ok: true, ids };
 }
 
-/** 渡すと決めたシークレットと、証明を渡すクラウドを使うのに要る、クラウドの CLI。要らなければ空 */
-export async function clisFor(db: Db, owner: SessionOwner, ids: readonly string[], clouds: readonly CloudName[] = []): Promise<SessionCli[]> {
-  const ofSecrets = ids.length === 0 ? [] : clisOfSecretNames((await readSessionSecrets(db, owner)).flatMap(({ row }) => (ids.includes(row.secret_id) ? [row.name] : [])));
+type Runtime = Pick<MachineRow, "runtime_version" | "runtime_features">;
+const isMission = (row: Pick<SessionContainerRow, "consultation">): boolean => row.consultation?.mission === true;
+
+/**
+ * 本人のアカウントのシークレットをすべて渡すセッションか（ミッションのセッション。docs/nd-factory/detail/secrets.md の「ミッションのセッションへ渡す」）。
+ * 受け取れない版の nd ランタイムと、その版で始めて動いているセッションには渡さない。次の再開で渡る
+ */
+export const takesAccountSecrets = (row: SessionContainerRow, machine: Runtime): boolean => isMission(row) && supportsFeature(machine, "account_secrets") && (row.instruction === "start" || row.live_secrets === true);
+
+/** このセッションに渡すシークレット。ミッションのセッションには本人のアカウントの全部、ほかは行に残した ID のうち今も渡せるものを、ID の並びのまま返す */
+export async function givenSecrets(db: Db, machine: Runtime & Pick<MachineRow, "user_id">, session: SessionContainerRow): Promise<SessionSecret[]> {
+  if (isMission(session)) return takesAccountSecrets(session, machine) ? (await accountSecretRows(db, machine.user_id)).map((row) => ({ holder: "user", row })) : [];
+  const ids = session.secret_ids ?? [];
+  if (ids.length === 0) return [];
+  const candidates = await readSessionSecrets(db, { userId: machine.user_id, projectId: session.project_id, teamId: session.team_id });
+  return ids.flatMap((id) => candidates.filter(({ row }) => row.secret_id === id));
+}
+
+/** アカウントのシークレットの一覧の要約値。登録・値の変更・削除のどれでも変わる。時刻の前後で比べないので、並んだ書き込みを見落とさない */
+export const accountDigest = (rows: readonly SecretRow[]): string => createHash("sha256").update(JSON.stringify(rows.map((row) => [row.secret_id, row.value_updated_at ?? row.updated_at]))).digest("hex");
+
+/** 渡すシークレットと、証明を渡すクラウドを使うのに要る、クラウドの CLI。要らなければ空 */
+export function clisFor(given: readonly SessionSecret[], clouds: readonly CloudName[] = []): SessionCli[] {
+  const ofSecrets = clisOfSecretNames(given.map(({ row }) => row.name));
   const needed = new Set([...ofSecrets, ...clisForClouds(clouds)]);
   return sessionCli.options.filter((cli) => needed.has(cli));
 }
 
 type Request = z.infer<typeof sessionSecretsRequest>;
-// secretIds と writes は、渡した記録（操作の記録の対象と、渡したことのあるシークレットの行）。revision は包んだ組の版。refusal はログにだけ出す理由
+// secretIds と writes は、渡した記録（操作の記録の対象と、渡したことのあるシークレットの行）。revision は包んだ組の版。nextAfter は、続きがあるときの次の要求の after。refusal はログにだけ出す理由
 export type DeliveredSecrets =
-  | { readonly ok: true; readonly sealed: SealedSecrets; readonly revision: number; readonly secretIds: readonly string[]; readonly writes: readonly TransactItem[] }
+  | { readonly ok: true; readonly sealed: SealedSecrets; readonly revision: number; readonly nextAfter?: string | undefined; readonly secretIds: readonly string[]; readonly writes: readonly TransactItem[] }
   | { readonly ok: false; readonly refusal: string };
 
 const refused = (refusal: string): DeliveredSecrets => ({ ok: false, refusal });
 
 /** 動いている間にシークレットを届けられるセッションか。読み込みの仕組みの無いセッションには届けない（次の再開で渡る） */
-export const takesLiveSecrets = (row: SessionContainerRow): boolean => row.state === "running" && row.instruction !== "start" && row.consultation === undefined && row.live_secrets === true;
+export const takesLiveSecrets = (row: SessionContainerRow): boolean => row.state === "running" && row.instruction !== "start" && row.live_secrets === true;
 
 /** 動いているセッションのうち、今の組をまだ置いていないもの（secrets.md の「届ける道」） */
 export const wantsSecrets = (row: SessionContainerRow): boolean => takesLiveSecrets(row) && (row.secrets_revision ?? 0) > (row.secrets_placed?.revision ?? 0);
@@ -79,37 +102,54 @@ export async function secretsAfterChange(db: Db, userId: string, session: Sessio
   return given.every((id) => held.some((row) => row.secret_id === id)) ? null : left;
 }
 
-/** このマシンで始める途中のセッションか、今の組を待つ動いているセッション 1 つに渡す値を復号し、要求の公開鍵で包む。1 つでも渡せなければ、どれも渡さない */
+/** 続きから順に、1 回に届ける量に収まる件数。1 つの値は量の上限より小さいので、必ず 1 件は進む */
+function fitting(values: readonly { readonly value: string }[]): number {
+  let bytes = 0;
+  const over = values.findIndex(({ value }) => (bytes += Buffer.byteLength(value)) > SESSION_SECRET_VALUES_MAX_BYTES);
+  return over === -1 ? values.length : over;
+}
+
+/**
+ * このマシンで始める途中のセッションか、今の組を待つ動いているセッション 1 つに渡す値を復号し、要求の公開鍵で包む。選んで渡すものは、1 つでも渡せなければ、どれも渡さない。
+ * アカウントの全部を渡すミッションのセッションには、量と件数の上限で分けて ID の順に渡す。読む間に消えたものは飛ばす（次のハートビートで組が変わったと分かり、届け直す）
+ */
 export async function deliverSecrets(db: Db, machine: MachineRow, request: Request, nowMs: number, decrypt: SecretDecryptor | undefined): Promise<DeliveredSecrets> {
   if (decrypt === undefined) return refused("not_configured");
   const session = await sessionOfRequest(db, machine, request);
   if (session === null || (session.instruction !== "start" && !wantsSecrets(session))) return refused("not_starting");
+  const account = takesAccountSecrets(session, machine);
   const ids = session.secret_ids ?? [];
-  // 動いているセッションの組がすべて消えたら、空の組を届けて、置き場の前の値を消す
-  if (ids.length === 0 && !wantsSecrets(session)) return refused("nothing_chosen");
+  // 動いているセッションの組がすべて消えたら、空の組を届けて、置き場の前の値を消す。アカウントに 1 件も無いミッションのセッションも、空の組で始める
+  if (!account && ids.length === 0 && !wantsSecrets(session)) return refused("nothing_chosen");
   const seated = await stillSeated(db, machine, session);
   if (!seated.ok) return refused(seated.refusal);
   const { teamId } = seated;
 
-  const candidates = await readSessionSecrets(db, { userId: machine.user_id, projectId: session.project_id, teamId });
-  const chosen = ids.flatMap((id) => candidates.filter(({ row }) => row.secret_id === id));
-  const values = await Promise.all(chosen.map(({ row }) => load(db, secretValueCodec, secretValueKey(row), "secrets")));
-  if (chosen.length !== ids.length || values.includes(null)) return refused("secret_gone");
+  const left = (await givenSecrets(db, machine, session)).filter(({ row }) => request.after === undefined || row.secret_id > request.after);
+  const loaded = await Promise.all((account ? left.slice(0, SESSION_SECRETS_MAX) : left).map(async (secret) => ({ secret, value: await load(db, secretValueCodec, secretValueKey(secret.row), "secrets") })));
+  const found = loaded.flatMap(({ secret, value }) => (value === null ? [] : [{ secret, stored: value.row }]));
+  if (!account && found.length !== ids.length) return refused("secret_gone");
 
-  const plain: SessionSecrets = await Promise.all(
-    chosen.map(async ({ row }, k) => {
-      const value = await decrypt(values[k]!.row, row);
+  const opened: SessionSecrets = await Promise.all(
+    found.map(async ({ secret: { row }, stored }) => {
+      const value = await decrypt(stored, row);
       // リージョンのある行の暗号文は開始 URL なので、ここで設定ファイルにする。登録を受ける関数は復号できず、1 つを変えたときに組み立て直せない
       return { name: row.name, kind: row.kind, value: row.sso_region === undefined ? value : awsSsoConfig({ start_url: value, region: row.sso_region }) };
     }),
   );
-  // 合計の上限は、値を読んで初めて分かる。超えたら、どれも渡さない（docs/nd-factory/secret-transfer.md の「上限」）
-  if (plain.reduce((sum, { value }) => sum + Buffer.byteLength(value), 0) > SESSION_SECRET_VALUES_MAX_BYTES) return refused("secrets_too_large");
+  // 合計の上限は、値を読んで初めて分かる。選んで渡すものは、超えたら、どれも渡さない（docs/nd-factory/secret-transfer.md の「上限」）
+  const count = fitting(opened);
+  if (!account && count < opened.length) return refused("secrets_too_large");
+  const chosen = found.slice(0, count).map(({ secret }) => secret);
+  // 収まらなかったものがあれば渡した最後から、無ければ読んだ最後から続ける
+  const last = count < opened.length ? chosen.at(-1) : loaded.at(-1)?.secret;
+  const nextAfter = last !== undefined && last !== left.at(-1) ? last.row.secret_id : undefined;
   return {
     ok: true,
-    sealed: await sealCode(request.public_key, JSON.stringify(plain), "session-secrets"),
+    sealed: await sealCode(request.public_key, JSON.stringify(opened.slice(0, count)), "session-secrets"),
     revision: session.secrets_revision ?? 0,
-    secretIds: ids,
+    nextAfter,
+    secretIds: chosen.map(({ row }) => row.secret_id),
     writes: givenWrites(chosen, teamId, machine.user_id, nowMs),
   };
 }
@@ -124,12 +164,26 @@ const givenWrites = (chosen: readonly SessionSecret[], teamId: string, userId: s
     });
 
 /**
+ * 今の版で足したシークレットの行。選んで渡すものは、前に置いた組に無かった ID で見る。アカウントの全部を渡すミッションのセッションは ID を持たないので、
+ * 前に置けた版（無ければ、始めたか再開した時刻）の後、今の版に上げた時刻までに登録したもので見る。値の変更は、どちらでも足したことにしない
+ */
+export async function addedSecrets(db: Db, userId: string, row: SessionContainerRow): Promise<SecretRow[]> {
+  if (isMission(row)) {
+    const since = Math.max(...[row.created_at, row.resumed_at, row.secrets_placed?.at].flatMap((at) => (at === undefined ? [] : [Date.parse(at)])));
+    const until = Date.parse(row.secrets_revised_at ?? row.created_at);
+    const isAdded = ({ created_at: at }: SecretRow): boolean => at !== undefined && Date.parse(at) > since && Date.parse(at) <= until;
+    return (await accountSecretRows(db, userId)).filter(isAdded).slice(-SESSION_SECRETS_MAX);
+  }
+  const before = row.secrets_placed?.secret_ids ?? [];
+  const added = (row.secret_ids ?? []).filter((id) => !before.includes(id));
+  if (added.length === 0) return [];
+  return (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id })).flatMap(({ row: secret }) => (added.includes(secret.secret_id) ? [secret] : []));
+}
+
+/**
  * 動いているセッションへ後から渡したシークレットを、オーガナイザーとバトラーの会話へ知らせる文（secrets.md の「会話への知らせ」）。
  * 名前・ツールと何の値か・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
  * noticed は前に知らせた ID、missing は要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）
  */
-export async function secretsGivenText(db: Db, owner: SessionOwner, added: readonly string[], noticed: readonly string[], missing: readonly SessionCli[] = []): Promise<string | null> {
-  if (added.length === 0) return null;
-  const rows = (await readSessionSecrets(db, owner)).filter(({ row }) => added.includes(row.secret_id));
-  return rows.length === 0 ? null : secretsNoticeText(rows.map(({ row }) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing);
-}
+export const secretsGivenText = (added: readonly SecretRow[], noticed: readonly string[], missing: readonly SessionCli[] = []): string | null =>
+  added.length === 0 ? null : secretsNoticeText(added.map((row) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing);
