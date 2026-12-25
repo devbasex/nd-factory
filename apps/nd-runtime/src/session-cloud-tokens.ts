@@ -1,6 +1,7 @@
 import { type CloudTokens, cloudTokens, type SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
+import type { z } from "zod";
 
 // セッションに渡すクラウドの 1 時間の証明の受け取りと入れ替え（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // 始めるときに受け取って置き場へ書き、期限の 15 分前に次の分を受け取って書き替える。失敗したら 1 分ごとに試し直し、期限が過ぎたら置き場の証明を空にする。
@@ -12,6 +13,15 @@ export const REFRESH_BEFORE_MS = 15 * 60_000;
 export const RETRY_MS = 60_000;
 /** 始めるときに受け取りを試す回数（シークレットの受け取りと同じ） */
 const START_TRIES = 3;
+
+/** 包まれた証明を開いて読む。開けないか、形が違えば null */
+export async function openSealed<T>(key: Awaited<ReturnType<typeof createOpeningKey>>, sealed: SealedSecrets, shape: z.ZodType<T>): Promise<T | null> {
+  try {
+    return shape.parse(JSON.parse(await key.open(sealed)));
+  } catch {
+    return null;
+  }
+}
 
 type Session = Pick<SessionInstruction, "session_id" | "generation">;
 /** 状態ディレクトリへ残す、入れ替える相手。nd ランタイムを起こし直しても入れ替えを続けるために使う。証明は残さない */
@@ -118,18 +128,11 @@ export function createCloudTokenKeeper(deps: CloudTokenKeeperDeps, restored: rea
       const entry = [...entries.values()].find((e) => at >= e.nextAtMs);
       if (entry === undefined) return;
       const key = await createOpeningKey("cloud-tokens");
-      const opened = async (sealed: SealedSecrets): Promise<CloudTokens | null> => {
-        try {
-          return cloudTokens.parse(JSON.parse(await key.open(sealed)));
-        } catch {
-          return null;
-        }
-      };
       const answer = await send({ ...entry.session, public_key: key.publicKey });
       // 待っている間に忘れたか、始め直した
       if (entries.get(entry.session.session_id) !== entry) return;
       if (answer !== null && answer.sealed === null) return refused(entry);
-      const tokens = answer?.sealed == null ? null : await opened(answer.sealed);
+      const tokens = answer?.sealed == null ? null : await openSealed(key, answer.sealed, cloudTokens);
       if (tokens !== null && (await deps.place(entry.session.session_id, tokens)) && entries.get(entry.session.session_id) === entry) return placed(entry, tokens, at);
       failed(entry, at);
     },
