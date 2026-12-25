@@ -292,7 +292,17 @@ test("プロジェクトの設定はメンバーに操作を出さず、読む�
   await expect(project.locator('[data-section="name"]')).toContainText("acme-web");
   await expect(project.locator('[data-section="repositories"] [data-repository]')).toHaveCount(2);
   await expect(assignment(page)).toContainText("移管していません");
-  await expect(project.locator("[data-section]").locator("button, select, input, textarea")).toHaveCount(0);
+  // シークレットの行のボタンは、詳細を読むために開くだけで、何も変えない（docs/nd-factory/secrets-page.md の「一覧」）。ほかの操作は 1 つも出さない
+  await expect(project.locator("[data-section]").locator("button:not([data-secret] [data-open]), select, input, textarea")).toHaveCount(0);
+  const rows = project.locator('[data-section="secrets"] [data-secret] [data-open]');
+  await expect(rows).toHaveCount(2);
+  // 詳細を開いても、押せるのは行のボタンだけで、チェックは変えられない
+  for (const row of await rows.all()) {
+    await row.click();
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+    await expect(project.locator('[data-part="secret-detail"]')).toHaveCount(1);
+    await expect(project.locator("[data-section]").locator("button:not([data-secret] [data-open]), select, input:enabled, textarea")).toHaveCount(0);
+  }
 });
 
 test("プロジェクトを作る欄で主のリポジトリを選ばずに作ると理由を出し、選んで作るとプロジェクトの設定へ移る", async ({ page }) => {

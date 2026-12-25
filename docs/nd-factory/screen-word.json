@@ -1071,6 +1071,12 @@
         "physical"
       ]
     },
+    "docs/operations/setup-manual.md": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "docs/operations/setup.md": {
       "lines": 1,
       "reasons": [
