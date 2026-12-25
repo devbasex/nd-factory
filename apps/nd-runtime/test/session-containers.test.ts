@@ -1935,8 +1935,8 @@ describe("コンテナに渡すもの（I29）", () => {
     [["--publish", "80:80"]],
     [["--device", "/dev/sda"]],
     [["--tmpfs", "/tmp"]],
-    [["--tmpfs", "/run/nd-secrets:size=1m,mode=0777"]],
-    [["--tmpfs=/run/nd-secrets:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]],
+    [["--tmpfs", "/run/nd-secrets:size=64m,mode=0777"]],
+    [["--tmpfs=/run/nd-secrets:size=64m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]],
   ])("%j を含む引数では起動しない", (args) => {
     expect(() => refuseUnsafeArgs(["create", ...args, "image"])).toThrow("コンテナに渡せない引数");
   });
@@ -2001,7 +2001,7 @@ describe("シークレット", () => {
     expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "secrets", "claude"]);
     expect(placed(docker)).toEqual([GIVEN]);
     expect(docker.calls.flat().join(" ")).not.toContain(VALUE);
-    expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs", "/run/nd-secrets:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]));
+    expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs", "/run/nd-secrets:size=64m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]));
   });
 
   it("渡す値の無いセッションは、受け取らずに段階を飛ばす", async () => {
@@ -2255,6 +2255,23 @@ describe("シークレットの受け取り", () => {
     const got = receiver.receive(session);
     await receiver.exchange(async (r) => ({ ...(await seal(r)), revision: 2 }));
     expect(await got).toEqual({ secrets: value, revision: 2 });
+  });
+
+  it("分けて届く組は、続きを毎回違う公開鍵で求め、全部そろってから 1 つの組として返す。版は初めの回のもの（#2413）", async () => {
+    const receiver = createSecretReceiver(() => undefined);
+    const asked: { public_key: string; after?: string }[] = [];
+    const got = receiver.receive(session);
+    const page = (name: string, more: object) => async (r: { public_key: string; after?: string }) => {
+      asked.push(r);
+      return { sealed: await sealCode(r.public_key, JSON.stringify([{ name, kind: "env", value: "acme-secret-value-1" }]), "session-secrets"), ...more };
+    };
+    await receiver.exchange(page("ACME_A", { revision: 1, next_after: "sec_a" }));
+    // 続きの途中で 1 回届かなくても、受け取った分を残して続きから試し直す
+    await receiver.exchange(async () => null);
+    await receiver.exchange(page("ACME_B", { revision: 2 }));
+    expect(await got).toMatchObject({ secrets: [{ name: "ACME_A" }, { name: "ACME_B" }], revision: 1 });
+    expect(asked.map(({ after }) => after)).toEqual([undefined, "sec_a"]);
+    expect([new Set(asked.map((r) => r.public_key)).size, receiver.due()]).toEqual([2, false]);
   });
 
   it("渡さないと返ったら試し直さない。別の用途で包んだ値は開かない", async () => {
@@ -2928,6 +2945,34 @@ describe("ndf-home のリポジトリの相談（#818・I39）", () => {
     await process(m, consulting());
     await process(m, consulting({ kind: "push", generation: 2, commit: COMMIT, base }));
     expect(docker.calls.find((c) => c.includes("consult-push"))?.slice(-4)).toEqual(["acme/notes", COMMIT, "", given]);
+  });
+
+  const MISSION: Partial<SessionInstruction> = { branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } };
+  it("アカウントのシークレットを Claude の前に置き、動いている間に届く組も受け取れると知らせる。値は引数に載せない（#2413）", async () => {
+    const VALUE = "acme-account-value-1";
+    const many: SessionSecrets = Array.from({ length: 65 }, (_, k) => ({ name: `ACME_KEY_${k}`, kind: "env", value: `${VALUE}-${k}` }));
+    const placed = () => docker.inputs.filter((c) => c.args.at(-1) === "secrets").map((c) => JSON.parse(c.input) as unknown);
+    const docker = fakeDocker();
+    docker.loader = true;
+    const m = manager(docker, { receiveSecrets: async () => many, receiveGivenSecrets: async () => ({ secrets: many.slice(1), revision: 1 }) });
+    expect(await process(m, consulting({ ...MISSION, secrets: true }))).toEqual([{ ...DONE, kind: "running", live_secrets: true }]);
+    expect(placed()).toEqual([many]);
+    expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs"]));
+    const order = docker.calls.map((c) => (c.at(-1) === "secrets" ? "secrets" : c.includes("start") && c.includes(SES) ? "claude" : "")).filter((name) => name !== "");
+    expect(order).toEqual(["secrets", "claude"]);
+    m.giveSecrets([{ session_id: SES, generation: 1, revision: 1 }], [{ session_id: SES, state: "running" }]);
+    await vi.waitFor(() => expect(m.reports()).toContainEqual({ ...DONE, kind: "secrets_placed", revision: 1 }));
+    expect(placed()).toEqual([many, many.slice(1)]);
+    expect(docker.calls.flat().join(" ")).not.toContain(VALUE);
+  });
+
+  it("渡すと言われないミッションのセッションには、置き場を付けず、値も受け取らない（前の版の API。#2413）", async () => {
+    const docker = fakeDocker();
+    docker.loader = true;
+    const receiveSecrets = vi.fn(async () => []);
+    expect(await process(manager(docker, { receiveSecrets }), consulting(MISSION))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(receiveSecrets).not.toHaveBeenCalled();
+    expect(sessionCreates(docker)[0]).not.toContain("--tmpfs");
   });
 
   it("ミッションのセッション（#1596）は、既定のブランチを取得してセッションのブランチを起こし、区切りのコミットをセッションのブランチから Pull Request でマージする", async () => {
@@ -3759,6 +3804,15 @@ esac
       const { code, stdout } = await exec("bash", ["--norc", join(root, "parent.sh"), root], { more: { BASH_ENV: loader() } });
       expect(code).toBe(0);
       expect(stdout).toBe(`acme-old-value|\n|${VALUE}\n${VALUE}\n`);
+    });
+
+    it("64 件と 256 KiB を超える組も、次に打つコマンドが全部読み、消した 1 件だけが読めなくなる（#2413）", async () => {
+      const all = Array.from({ length: 65 }, (_, k) => ({ name: `ACME_KEY_${k}`, kind: "env", value: `${k}-${"x".repeat(5_000)}` }));
+      await place(all);
+      const count = async () => (await exec("bash", ["--norc", "-c", "env | grep -c '^ACME_KEY_[0-9]*=[0-9]*-x*$'; printenv ACME_KEY_7 | cut -c1-3"], { more: { BASH_ENV: loader() } })).stdout;
+      expect(await count()).toBe("65\n7-x\n");
+      await place(all.filter(({ name }) => name !== "ACME_KEY_7"));
+      expect(await count()).toBe("64\n");
     });
 
     it("開いたままの対話のシェルは、次のプロンプトから読む", async () => {

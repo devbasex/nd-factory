@@ -356,7 +356,7 @@ async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
 // 渡せないときは、理由を返さずに null を返す。本文はログに出さない
 type Sealed = { readonly ok: true; readonly sealed: SealedSecrets; readonly auditIds: Readonly<Record<string, unknown>>; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
 
-async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed; readonly revision?: number } | null> {
+async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed; readonly revision?: number; readonly nextAfter?: string | undefined } | null> {
   if (operation === CLOUD_TOKENS_OPERATION) {
     const request = cloudTokensRequest.safeParse(json);
     if (!request.success) return null;
@@ -366,7 +366,7 @@ async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange):
   const request = sessionSecretsRequest.safeParse(json);
   if (!request.success) return null;
   const delivered = await local.deliverSecrets(deps.db, auth.row, request.data, nowMs);
-  return { sessionId: request.data.session_id, sealed: delivered.ok ? { ...delivered, auditIds: { secret_ids: delivered.secretIds } } : delivered, ...(delivered.ok ? { revision: delivered.revision } : {}) };
+  return { sessionId: request.data.session_id, sealed: delivered.ok ? { ...delivered, auditIds: { secret_ids: delivered.secretIds } } : delivered, ...(delivered.ok ? { revision: delivered.revision, nextAfter: delivered.nextAfter } : {}) };
 }
 
 async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
@@ -378,7 +378,7 @@ async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
   const audit = auditOf(sealed.ok ? { targetIds: { session_id, ...sealed.auditIds } } : { targetIds: { session_id }, reasons: [isCloud ? "cloud_tokens_unavailable" : "secrets_unavailable"] });
   return commitAndReply(exchange, [...(sealed.ok ? sealed.writes : []), audit], async () => {
     if (!sealed.ok) log.warn(isCloud ? "クラウドの証明を渡さない" : "シークレットを渡さない", { machine_id: auth.machineId, session_id, reason: sealed.refusal });
-    return { sealed: sealed.ok ? sealed.sealed : null, ...(answer.revision === undefined ? {} : { revision: answer.revision }) };
+    return { sealed: sealed.ok ? sealed.sealed : null, ...(answer.revision === undefined ? {} : { revision: answer.revision }), ...(answer.nextAfter === undefined ? {} : { next_after: answer.nextAfter }) };
   });
 }
 

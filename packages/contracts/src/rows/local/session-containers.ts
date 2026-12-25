@@ -73,7 +73,7 @@ export const REPOSITORY_BRANCHES_MAX = 30;
 export const repositoryFacts = z.strictObject({ ndf: z.boolean(), branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX), github_login: githubLogin.optional() });
 export type RepositoryFacts = z.infer<typeof repositoryFacts>;
 
-// 1 つのセッションに渡せるシークレットの数
+// 1 つのセッションに選んで渡せるシークレットの数。アカウントの全部を渡すミッションのセッションでは、1 回に届ける数
 export const SESSION_SECRETS_MAX = 64;
 
 export const sessionContainerRow = overwriteRow(1, {
@@ -93,11 +93,15 @@ export const sessionContainerRow = overwriteRow(1, {
   secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 渡す組の版。動いているセッションへ後から足すか、渡した値の変更か削除を見つけるたびに 1 上げる。どちらも無ければ無い。nd ランタイムが置けた版より新しければ、今の組を届け直す
   secrets_revision: z.int().min(1).optional(),
+  // ミッションのセッションだけ: 最後に照らした、アカウントのシークレットの一覧の要約値。渡す ID は並べず、今の一覧の要約値と違えば、登録・変更・削除があったとして版を上げる。
+  // 再起動の後など、古いままでも無くても、届け直すだけである
+  account_secrets_seen: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   // 渡す組の版を最後に上げた時刻。始めた時刻と再開した時刻も合わせた最も新しいものより後に変わった値を、届け直す。版を上げていなければ無い
   secrets_revised_at: utcDateTime.optional(),
   // nd ランタイムがコンテナの置き場へ置けた組の版（secrets_revision。後から足していなければ 0）と、その組の ID。始めるか再開して動いたときと、後から渡した組を置けたときに書く。
   // 次に置けたときに、ここに無い ID を「足した」として会話へ知らせる。この欄を書く前に始めたセッションには無い
-  secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX) }).optional(),
+  // ミッションのセッションでは ID を持たず、at（置けた版に上げた時刻）より後に登録したものを「足した」とする
+  secrets_placed: z.strictObject({ revision: z.int().min(0), secret_ids: z.array(idOf("sec")).max(SESSION_SECRETS_MAX), at: utcDateTime.optional() }).optional(),
   // 会話へ知らせたことのあるシークレットの ID（新しい SESSION_SECRETS_MAX 件）。渡す組から外れても残し、渡し直したときの知らせを人に見せない。知らせたことが無ければ無い
   secrets_noticed: z.array(idOf("sec")).max(SESSION_SECRETS_MAX).optional(),
   // 後から渡した値を、シェルが始まるたびに読む仕組み（読み込みのスクリプト）を、始めるか再開したときに置けた。無ければ、後から渡すと 1 回の再開が要る

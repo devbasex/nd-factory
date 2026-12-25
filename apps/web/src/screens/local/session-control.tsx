@@ -67,7 +67,7 @@ const STOP_FAILED_KINDS: readonly ControlKind[] = ["stop", "delete"];
 /** 今の状態で出す操作 */
 function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "restarting" | "consultation">): readonly ControlKind[] {
   const kinds = isRestarting(container) ? RESTARTING_KINDS : container.state === "failed" && container.problem?.code === "stop_failed" ? STOP_FAILED_KINDS : KINDS[container.state];
-  // 相談のセッションにはシークレットを渡さない
+  // ミッションのセッションには、アカウントのシークレットがすべて渡る。選んで渡す口は出さない
   return kinds.filter((kind) => kind !== "give" || container.consultation === null);
 }
 
