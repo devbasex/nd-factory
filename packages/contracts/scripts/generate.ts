@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { approvalEvidence } from "../src/approval-evidence.ts";
 import { EXIT_CODES } from "../src/exit-codes.ts";
 import type { OperationDef } from "../src/operation.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
@@ -10,9 +11,10 @@ import type * as Artifacts from "./artifacts.ts";
 import { GenerateError } from "./generate-error.ts";
 import { missionScenarioList, readPluginFiles } from "./mission-scenarios.ts";
 
-// 形の正本から生成物を作る（設定の 3 つと、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
+// 形の正本から生成物を作る（設定の 3 つと、承認の証拠の JSON Schema と、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
 
 export const SCHEMA_PATH = "packages/contracts/schema/settings.schema.json";
+export const EVIDENCE_SCHEMA_PATH = "packages/contracts/schema/approval-evidence.schema.json";
 export const EXAMPLE_PATH = "infra/settings.example.json";
 export const SETUP_DOC_PATH = "docs/operations/setup.md";
 
@@ -61,8 +63,8 @@ export function json(value: unknown): string {
   return `${spaced(JSON.parse(JSON.stringify(value)), "")}\n`;
 }
 
-function schemaText(): string {
-  return json(z.toJSONSchema(settingsSchema));
+function schemaText(schema: z.ZodType): string {
+  return json(z.toJSONSchema(schema));
 }
 
 function exampleText(): string {
@@ -188,9 +190,10 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     else throw e;
   }
   const wanted: Array<[string, string | null]> = [
-    [SCHEMA_PATH, schemaText()],
+    [SCHEMA_PATH, schemaText(settingsSchema)],
     [EXAMPLE_PATH, exampleText()],
     [SETUP_DOC_PATH, setupWanted],
+    [EVIDENCE_SCHEMA_PATH, schemaText(approvalEvidence)],
     ...(await missionScenarioFiles()),
     ...(await operationFiles(ops)),
   ];

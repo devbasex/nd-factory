@@ -277,14 +277,16 @@ test("ミッションモードを選ぶと、リポジトリとブランチの�
   await expect(dialog.getByLabel("ブランチ")).toHaveCount(0);
   await expect(dialog.locator('[data-part="handoffs"]')).toHaveCount(0);
   await expect(dialog.locator('[data-part="secrets"]')).toHaveCount(0);
+  await expect(dialog.getByText(/Web/)).toHaveCount(0);
   await expect(dialog.getByLabel("PC")).toHaveValue(MACHINE);
   await dialog.getByLabel("セッションの名前").fill("来期の方針");
   w.replies["session_containers.list"] = listOf([mission(FIRST, "来期の方針")]);
   await dialog.getByRole("button", { name: "開始" }).click();
   await expect(page).toHaveURL(new RegExp(`/m/${MACHINE}/c/${FIRST}/sessions/${FIRST}`));
   const calls = () => w.calls.filter((c) => c.name === "consultations.create").map((c) => c.item);
-  expect(calls()).toEqual([expect.objectContaining({ project_id: WORK, machine_id: MACHINE, web: false, name: "来期の方針" })]);
+  expect(calls()).toEqual([expect.objectContaining({ project_id: WORK, machine_id: MACHINE, name: "来期の方針" })]);
   expect(calls()[0]).not.toHaveProperty("theme_id");
+  expect(calls()[0]).not.toHaveProperty("web");
   expect(w.calls.filter((c) => c.name === "session_containers.create")).toEqual([]);
 
   // 1 つ目が動いていても、同じリポジトリのセッションの知らせを出さずに 2 つ目を始められる

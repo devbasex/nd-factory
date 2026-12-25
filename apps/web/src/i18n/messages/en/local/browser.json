@@ -28,6 +28,7 @@
       "guideLast": "Press \"Connect\" shown here",
       "on": "The AI can control Chrome",
       "scope": "{{origins}} / {{tabs}} tabs",
+      "tabs": "{{tabs}} tabs",
       "disconnect": "Disconnect",
       "disconnectFailed": "Could not disconnect Chrome. Try again",
       "openPage": "Open in browser",

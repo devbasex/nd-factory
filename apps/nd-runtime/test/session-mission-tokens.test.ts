@@ -14,7 +14,7 @@ import { createMissionTokenKeeper, REFUSED_RETRY_MS } from "../src/session-missi
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
-// ミッションの証明の受け取りと差し替え（docs/nd-factory/mission-freedom.md の「証明の受け取りと差し替え」）
+// ミッションの証明の受け取りと差し替え（docs/nd-factory/detail/mission-tokens.md）
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
 const TEAM = "team_01890a5d-ac96-774b-bcce-0000000000b1";

@@ -12192,7 +12192,6 @@
         "required": [
           "project_id",
           "machine_id",
-          "web",
           "idempotency_key"
         ],
         "additionalProperties": false
@@ -12540,6 +12539,7 @@
               "refused",
               "busy",
               "page",
+              "finished",
               "icon",
               "banner",
               "failed"
@@ -45157,7 +45157,6 @@
                           },
                           "required": [
                             "theme_id",
-                            "web",
                             "push"
                           ],
                           "additionalProperties": false
@@ -53679,6 +53678,7 @@
                             "refused",
                             "busy",
                             "page",
+                            "finished",
                             "icon",
                             "banner",
                             "failed",

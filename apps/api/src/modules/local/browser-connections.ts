@@ -4,7 +4,7 @@ import { BROWSER_CONNECTIONS_MAX, type BrowserConnectionInstruction, type Browse
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
-import { localBrowserCodec, localBrowserOrigins } from "@nd-factory/contracts/rows/users";
+import { LOCAL_BROWSER_ORIGINS_MAX, localBrowserCodec } from "@nd-factory/contracts/rows/users";
 import { isSelf } from "@nd-factory/core/auth";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -31,8 +31,6 @@ import { wakeMachines } from "./wake.ts";
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md）の、API の側。中継・チケットの表・切る条件は、セッションのエディター（editors.ts）と同じものを使う。
 // 接続の行は AI が頼んだときに作り、つなぐたびにチケットの表のエディターを 1 つ作って結ぶ。目的の文・オリジン・チケット・署名は、ログに出さない
 
-/** つないでからこの長さで切る */
-export const BROWSER_CONNECTION_MAX_MS = 8 * 60 * 60_000;
 /** 頼みと接続の行を残す長さ（秒）。最後に変わってから 7 日 */
 const ROW_TTL_SECONDS = 7 * 86_400;
 
@@ -43,12 +41,11 @@ type OpenRow = BrowserConnectionRow & { readonly state: "open"; readonly link: L
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 
-/** 本人・AI・API が終わらせたのではなく、途切れただけの切れ方。8 時間を数え続け、フロントが自動でつなぎ直せる */
+/** 本人・AI・API が終わらせたのではなく、途切れただけの切れ方。フロントが自動でつなぎ直せる */
 const INTERRUPTIONS: ReadonlySet<BrowserEndReason | null> = new Set(["lost", "unreachable"]);
 
 const isOpen = (row: BrowserConnectionRow): row is OpenRow => row.state === "open" && row.link !== null;
 const editorIdOf = (link: Link): Id<"edt"> => link.editor_id as Id<"edt">;
-const endsAt = (link: Pick<Link, "opened_at">): number => Date.parse(link.opened_at) + BROWSER_CONNECTION_MAX_MS;
 
 const readConnections = async (db: Db, machineId: string, nowMs: number): Promise<Connection[]> =>
   (await loadAll<BrowserConnectionRow>(db, browserConnectionCodec, `MACHINE#${machineId}`, BROWSER_CONNECTION_PREFIX, "local")).filter(({ row }) => !isExpired(row.expire_at, nowMs));
@@ -68,9 +65,8 @@ const disconnectAudit = (row: BrowserConnectionRow, reason: BrowserEndReason, cl
 
 /** 開いている接続がもう終わっているなら、その理由。editor はチケットの表の今の値 */
 function endedReason({ link }: OpenRow, editor: EditorLink | null, nowMs: number): BrowserEndReason | null {
-  if (nowMs >= endsAt(link)) return "max_duration";
-  if (editor === null) return "lost";
-  if (nowMs >= editor.linkExpiresAtMs) return "idle";
+  // 期限が過ぎるのは、フロントが動いていないか、通信が途切れて延ばせなかったとき。時間で終わらせたのではないので、途切れたのと同じに扱う
+  if (editor === null || nowMs >= editor.linkExpiresAtMs) return "lost";
   // フロントのチケットが切れた後は、nd ランタイムだけがつないでも結べない
   if (nowMs - Date.parse(link.linked_at) < EDITOR_TICKET_TTL_MS) return null;
   if (link.runtime_ticket === "pending") return "unreachable";
@@ -133,9 +129,9 @@ async function isSignedBy(publicKey: string, text: string, signature: string): P
   }
 }
 
-/** 8 時間を数え始めた時刻。途切れただけのつなぎ直しでは、前の時刻から数え続ける */
+/** 初めにつないだ時刻。途切れただけのつなぎ直しでは、前の時刻を引き継ぐ */
 function openedAt({ state, link, end_reason }: BrowserConnectionRow, nowMs: number): string {
-  const isContinued = link !== null && (state === "open" || INTERRUPTIONS.has(end_reason)) && nowMs < endsAt(link);
+  const isContinued = link !== null && (state === "open" || INTERRUPTIONS.has(end_reason));
   return isContinued ? link.opened_at : new Date(nowMs).toISOString();
 }
 
@@ -165,7 +161,7 @@ function openHandler(deps: LocalDeps): Handler {
     const replaced = isOpen(row) ? (ended ?? "replaced") : null;
     if (isOpen(row)) await cutLink(access, editorIdOf(row.link));
     const opened_at = openedAt(row, nowMs);
-    const linkExpiresAtMs = Math.min(nowMs + EDITOR_LINK_TTL_MS, endsAt({ opened_at }));
+    const linkExpiresAtMs = nowMs + EDITOR_LINK_TTL_MS;
     const editorId = newId("edt", ctx.clock);
     const ticket = newEditorTicket(nowMs);
     // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
@@ -198,8 +194,8 @@ const extendHandler =
     if (!isOpen(row) || deps.editors === undefined) return closed;
     // 登録を消した後に切りそこねた接続を、延ばして使わせない
     if ((await findOwnBrowser(ctx.db, row.user_id, row.link.local_browser_id)) === undefined) return closed;
-    const untilMs = Math.min(nowMs + EDITOR_LINK_TTL_MS, endsAt(row.link));
-    if (untilMs <= nowMs || !(await deps.editors.store.extend(editorIdOf(row.link), nowMs, untilMs))) return closed;
+    const untilMs = nowMs + EDITOR_LINK_TTL_MS;
+    if (!(await deps.editors.store.extend(editorIdOf(row.link), nowMs, untilMs))) return closed;
     return { result: { ok: true, item: { connection_id: row.connection_id, link_expires_at: new Date(untilMs).toISOString() } }, writes: [] };
   };
 
@@ -272,9 +268,9 @@ export async function browserConnectionsCreate(deps: LocalDeps, db: Db, machine:
   const { purpose } = request;
   for (const read of await readConnections(db, machine.machine_id, nowMs)) {
     if (read.row.session_id !== request.session_id || read.row.state === "closed" || (await endOf(deps.editors, read.row, nowMs)) !== null) continue;
-    const origins = localBrowserOrigins.safeParse([...new Set([...read.row.origins, ...request.origins])]);
-    if (!origins.success) return refused(409, "browser_origins_limit");
-    return { ok: true, connectionId: read.row.connection_id, writes: [change(read, { purpose, origins: origins.data }, nowMs, "fail")] };
+    // オリジンは見せるだけで、操作できる範囲を決めない。上限を超えたら、頼みを断らずに古いものから外す
+    const origins = [...new Set([...read.row.origins, ...request.origins])].slice(-LOCAL_BROWSER_ORIGINS_MAX);
+    return { ok: true, connectionId: read.row.connection_id, writes: [change(read, { purpose, origins }, nowMs, "fail")] };
   }
   const now = clock.iso();
   const row: Omit<BrowserConnectionRow, "incarnation" | "schema_version"> = {
@@ -297,13 +293,16 @@ export async function browserConnectionsCreate(deps: LocalDeps, db: Db, machine:
   return { ok: true, connectionId: row.connection_id, writes: [putIfAbsent({ table: "local", item: rowToCreate(browserConnectionCodec, row), onConflict: "fail" })] };
 }
 
-/** セッションの、直前の接続が切れた理由と時刻と、許可を待つ頼みの有無。フィーチャートグルが Off なら null。行には書かない（書くのはハートビート） */
-export async function browserConnectionStatus(deps: LocalDeps, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string, nowMs: number): Promise<BrowserConnectionStatus | null> {
+/**
+ * セッションの、直前の接続が切れた理由と時刻と、許可を待つ頼みの有無。フィーチャートグルが Off なら null。行には書かない（書くのはハートビート）。
+ * readsFinished が偽の前の版の nd ランタイムは、理由 finished を読めないので、前と同じ page で返す
+ */
+export async function browserConnectionStatus(deps: LocalDeps, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string, nowMs: number, readsFinished: boolean): Promise<BrowserConnectionStatus | null> {
   if (!((await deps.flags?.isOn("local_browser", machine.user_id as Id<"usr">)) ?? false)) return null;
   const rows = (await readConnections(db, machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === sessionId);
   const ends = await Promise.all(
     rows.map(async (row) => {
-      if (row.end_reason !== null) return { reason: row.end_reason, ended_at: row.updated_at };
+      if (row.end_reason !== null) return { reason: row.end_reason === "finished" && !readsFinished ? ("page" as const) : row.end_reason, ended_at: row.updated_at };
       const reason = await endOf(deps.editors, row, nowMs);
       return reason === null ? null : { reason, ended_at: new Date(nowMs).toISOString() };
     }),
@@ -312,7 +311,7 @@ export async function browserConnectionStatus(deps: LocalDeps, db: Db, machine: 
   return { ended, waiting: rows.some((row) => row.state === "requested") };
 }
 
-/** 終わった接続（15 分の操作なし・8 時間・中継の切断・受け取られないチケット）を片付け、nd ランタイムへ渡すチケットが残っているかを返す（ハートビート） */
+/** 終わった接続（中継の切断・延ばされなかった期限・受け取られないチケット）を片付け、nd ランタイムへ渡すチケットが残っているかを返す（ハートビート） */
 export async function settleBrowserConnections(access: EditorAccess | undefined, db: Db, machineId: string, nowMs: number): Promise<boolean> {
   if (access === undefined) return false;
   let isPending = false;

@@ -1,5 +1,5 @@
 import type { ApprovalAnswerResult, ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
-import { approvalCodec, type ApprovalGate, approvalRefCodec, type ApprovalRow, materialPartCodec } from "@nd-factory/contracts/rows/decisions";
+import { approvalCodec, approvalRefCodec, type ApprovalRow, gateOf, materialPartCodec } from "@nd-factory/contracts/rows/decisions";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { redact } from "@nd-factory/core/redact";
 import { cleanMaterial, fitted, materialParts } from "./material.ts";
@@ -7,12 +7,7 @@ import { cleanText } from "./urls.ts";
 
 // 承認の依頼の行の組み立て
 
-// 区分は止まった工程の名前で決める。本文を読んで推し量らない
-const GATES: Readonly<Record<string, ApprovalGate>> = { approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
 const TITLE_MAX = 200;
-
-/** 止まった工程の名前の区分 */
-export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
 
 /**
  * 依頼・引き当て・資料の行を作る書き込み。answer_id があれば、答えを持って作る（同じ問いへの前の答えを送り直す依頼。待ちに載せず、送達を待つ）。

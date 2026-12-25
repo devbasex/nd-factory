@@ -55,9 +55,11 @@ const DISCONNECTED: MessageKey = "local.browser.ended.disconnected";
 const ENDED_KEYS: Partial<Record<BrowserEndReason, MessageKey>> = {
   refused: DISCONNECTED,
   page: DISCONNECTED,
+  finished: DISCONNECTED,
   icon: DISCONNECTED,
   banner: DISCONNECTED,
   busy: "local.browser.ended.busy",
+  // idle と max_duration は、前の版の API が切った接続の行にだけ残る
   idle: "local.browser.ended.idle",
   max_duration: "local.browser.ended.maxDuration",
 };

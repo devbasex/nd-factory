@@ -74,6 +74,8 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
     dir,
     nowMs: now,
     sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
+    takesEvidence: sessions.manager.takesApprovalEvidence,
+    placeEvidence: sessions.manager.placeApprovalEvidence,
     signal,
     // 答えを渡した後は、次の間隔を待たずに待っている承認を読む
     onDone: readSoon,

@@ -47,7 +47,7 @@
 | 24 | NDF の設定の取り込み（`ndf_setting_pulls`）を断る・設定の一覧から外す | `ndf-setting-pulls.ts`・`ndf-settings-view.ts` | 分岐を外す。api: `ndf-setting-pulls`、web: `ndf-settings-view` |
 | 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | 本人が書けるすべてにする。確定の 1 回も 9 と同じく無くす。api: `secret-scans` |
 | 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | ミッションでは案内も断りも外す。ログと操作の記録に値を書かない決まりは、nd-factory の側の守りなので変えない。nd: `onboarding-command`、api: `setting-plans-create` |
-| 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | ミッションの接続では、セッションが動いている間は切らない。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections` |
+| 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | 外した。どのセッションの接続も、[動いている間は時間で切らない](detail/browser-connections.md#期限と切れた理由)。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections`、web: `browser-connection` |
 | 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | [シナリオへの当たり](mission-freedom.md#ミッションシナリオへの当たり) に書く。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |
 | 29 | Google の中継を、相談のセッションでは使わない（設計だけで、まだ無い） | [Google アカウント](google-account.md) | 作るときに、アカウントの連携ならミッションでも使えるようにする |
 | 30 | テーマの相談（`theme_id` を付ける形）と、相談だけの使える機能・断る理由 | `consultations.create`・`runtime_outdated` の相談の分岐 | フロントから始める所はもう無い。最後の Issue で消す。api: `consultations`・`containers` |
@@ -61,4 +61,4 @@
 | I46 | 変えない（K2） |
 | I47 | 「割り当てと見られる範囲を変える操作と、消すと戻せない操作の確定は、フロントの本人の操作だけで起きる」に直す（K6・K7） |
 | I48 | 「別のセッションから入る文は、送り元か送り先がミッションのセッションである、同じ持ち主の動いているセッションの間だけで届き、答え・命令・承認にならない」に直す |
-| 新しい 1 つ | 「開発の承認の答えは、本人の操作だけで起き、AI の要求からは起きない」を、承認の守りの Issue で足す |
+| I49（足した） | 「nd-factory の API とミッションのセッションの `ndf` は、AI からの開発の承認の答えを受けない」。API は守っている。`ndf` は、順 5 で証拠と照らすようになると守る |

@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import { askPublicKey, askSignature, talkToExtension, thisOs } from "../../app/browser-extension.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { holdSwitch, READING_LOCK } from "../../ui/draft.ts";
+import { startEvery } from "../shared/poll.ts";
 import { announceWritten } from "../shared/stale-reads.ts";
 import { classifyDirect } from "../shared/write.ts";
 import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker.ts";
@@ -32,10 +33,8 @@ export type BrowserLink = {
   readonly asked: readonly string[];
 };
 
-/** 操作があるたびに API を呼ばないよう、期限を延ばす間隔を空ける。期限は 15 分なので、最後の操作から 14 分より早くは切れない */
-const EXTEND_EVERY_MS = 60_000;
-/** 操作が無いと切れる長さ。API の期限と同じで、これより長く使っていない接続は、途切れてもつなぎ直さない */
-const IDLE_MS = 15 * 60_000;
+/** つないでいる間、操作が無くても期限（15 分）を延ばす間隔。1 回か 2 回の失敗では切れない */
+const EXTEND_EVERY_MS = 5 * 60_000;
 /** 途切れてから、つなぎ直しを試すまでの間隔。最後の値を繰り返す。初めの 1 回も、API が切れた理由を書く間を空ける */
 const RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const;
 /** 中継の 1 本の上限（2 時間）の前に、操作の合間でつなぎ替え始める時 */
@@ -137,7 +136,7 @@ export async function connectBrowser(client: Client, io: ScreenIo, { machine_id,
   const { item } = await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...proof });
   // 途切れたら、同じ Chrome のまま、新しいチケットを受ける。登録はし直さない
   const reopen = async (): Promise<Opened> => (await call<{ item: Opened }>(client, "browser_connections.open", { ...place, local_browser_id, ...(await signed(client, place)), resume: true })).item;
-  start(client, io, place, item, reopen);
+  start(client, place, item, reopen);
   announceWritten("browser_connections.open");
 }
 
@@ -235,14 +234,12 @@ function createResuming({ relink, isBusy, canResume, giveUp }: ResumeUse): Resum
   };
 }
 
-function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Opened, reopen: () => Promise<Opened>): void {
+function start(client: Client, place: ConnectionPlace, opened: Opened, reopen: () => Promise<Opened>): void {
   const { session_id, connection_id } = place;
   const worker = new Worker(new URL("./browser-relay.worker.ts", import.meta.url), { type: "module" });
   const toRelay = (message: RelayWorkerInput) => worker.postMessage(message);
   /** 範囲が決まる前に届いた頼み。先に渡すと拡張機能が断り、コンテナの中の口は、本人が許す前につながったと知らせる */
   const early: { channel: number; request: BrowserRequest }[] = [];
-  let extendedAt = io.clock.epochMs();
-  let usedAt = extendedAt;
   /** 拡張機能へ渡し、答えを待っている命令の番号 */
   const waiting = new Set<number>();
   /** 操作が続いている間だけ持つ、新しい版への切り替えを待たせる印。読み直すと接続が切れる */
@@ -259,39 +256,36 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
     inUse.timer = window.setTimeout(rest, BROWSER_IN_USE_MS);
   };
 
+  /** 終わらせた理由。つなぎ直しを頼んでいる間に終わらせたら、開いた接続も同じ理由で切る */
+  let closingReason: Disconnected | null = null;
   const extend = async () => {
-    const now = io.clock.epochMs();
-    if (now - extendedAt < EXTEND_EVERY_MS) return;
-    extendedAt = now;
     try {
       await call(client, "browser_connections.extend", place);
     } catch (error) {
-      // 通信の失敗なら、次の操作でもう一度延ばす
+      // 通信の失敗なら、次の回にもう一度延ばす
       if (!(error instanceof ConnectError) || error.reason === null || live !== mine) return;
       // もう切れている。途切れただけかは、つなぎ直すときに API が決める。ほかは、フィーチャートグルが Off になったなど
       if (error.reason === "browser_connection_closed") resuming.lost();
       else mine.end("lost");
     }
   };
+  const stopExtending = startEvery(() => void extend(), EXTEND_EVERY_MS);
   const relay = ({ relay_url, ticket }: Opened) => toRelay({ type: "relay", relayUrl: relay_url, ticket });
   const resuming = createResuming({
     relink: async () => {
       const next = await reopen();
       // 待つ間に終わらせていたら、開いた接続を残さない
-      if (live !== mine) return void (await call(client, "browser_connections.close", { ...place, reason: "page" }).catch(() => undefined));
-      extendedAt = io.clock.epochMs();
+      if (live !== mine) return void (await call(client, "browser_connections.close", { ...place, reason: closingReason ?? "failed" }).catch(() => undefined));
       relay(next);
     },
     isBusy: () => waiting.size > 0,
-    canResume: () => mine.link.scope !== null && io.clock.epochMs() - usedAt < IDLE_MS,
+    canResume: () => mine.link.scope !== null,
     giveUp: () => mine.end("lost"),
   });
   const pass = ({ channel, request }: { channel: number; request: BrowserRequest }) => {
     waiting.add(channel);
-    usedAt = io.clock.epochMs();
     extension.send({ type: "nd-extension:command", channel, request });
     if (isBrowserOperation(request)) operated();
-    void extend();
   };
   const extension = talkToExtension(connection_id, (answer) => {
     switch (answer.type) {
@@ -318,6 +312,8 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
       if (live !== mine) return;
       const isLinked = resuming.isLinked();
       resuming.stop();
+      stopExtending();
+      closingReason = reason === "lost" ? null : reason;
       extension.send({ type: "nd-extension:disconnect" });
       extension.stop();
       rest();
@@ -336,7 +332,7 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
   };
   const leave = (reason: EndReason): void => {
     worker.terminate();
-    // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、つなぎ直したときに 8 時間を数え直してしまう
+    // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、途切れただけと分からず、つなぎ直せなくなる
     const closing = reason === "lost" ? Promise.resolve() : call(client, "browser_connections.close", { ...place, reason });
     // 知らせが届かなくても、中継が切れたことを API が次のハートビートで片付ける
     void closing.catch(() => undefined).then(() => announceWritten("browser_connections.close"));
@@ -347,7 +343,7 @@ function start(client: Client, io: ScreenIo, place: ConnectionPlace, opened: Ope
     // nd ランタイムかコンテナの中の口が替わり、続きを運べない
     if (data.type === "replaced") return mine.end("lost");
     const { channel, request } = data;
-    if (request.op === "finish") return mine.end("page");
+    if (request.op === "finish") return mine.end("finished");
     if (mine.link.scope === null) early.push({ channel, request });
     else pass({ channel, request });
   };

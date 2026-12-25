@@ -16963,7 +16963,6 @@
                           },
                           "required": [
                             "theme_id",
-                            "web",
                             "push"
                           ],
                           "additionalProperties": false
@@ -19940,6 +19939,7 @@
                             "refused",
                             "busy",
                             "page",
+                            "finished",
                             "icon",
                             "banner",
                             "failed",

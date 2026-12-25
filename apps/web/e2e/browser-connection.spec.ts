@@ -322,7 +322,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     // `nd-browser close` と同じく、口の URL へ DELETE を送る
     expect((await fetch((await api.container!.url).replace(/^ws:/, "http:"), { method: "DELETE" })).status).toBe(204);
     await api.container!.ended;
-    await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "page" })]);
+    await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "finished" })]);
     await staysQuiet(page);
   });
 
@@ -533,6 +533,8 @@ test.describe("拡張機能を入れた Chromium", () => {
 
     // 続けて 2 回つながっていると読めた会話だけが、切れたことを出す
     for (let i = 0; i < 2; i += 1) await nextRead(plain);
+    // ここからは時計を進めた分だけ読み直す。本物の時間で読み直しが増えたり、出たトーストが確かめる前に消えたりしない
+    await plain.clock.pauseAt((await plain.evaluate(() => Date.now())) + READ_EVERY);
 
     // 最後のページを閉じると Chromium ごと終わるので、空のページを残す
     await context.newPage();
@@ -541,8 +543,9 @@ test.describe("拡張機能を入れた Chromium", () => {
     // つないだページがつなぎ直すのを待つ 2 分は、出さない
     for (let i = 0; i < 24; i += 1) await nextRead(plain);
     expect(await toast(plain).count()).toBe(0);
-    for (let i = 0; i < 2; i += 1) await nextRead(plain);
-    await expect(toast(plain)).toContainText(LOST, { timeout: 2 * NEXT_READ });
+    // 描く前に次の読み直しが始まった回は、ページが結果を捨てて数えない。回数を決めずに、出るまで進める
+    for (let i = 0; i < 24 && (await toast(plain).count()) === 0; i += 1) await nextRead(plain);
+    await expect(toast(plain)).toContainText(LOST);
     await expect(toast(plain).getByRole("button")).toHaveCount(1);
     await expect(guide).toHaveCount(0);
     await expect(bar(plain)).toHaveCount(0);

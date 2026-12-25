@@ -1,10 +1,11 @@
 import { type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { KMS_DIRECT_MAX_BYTES, SECRET_VALUE_MAX_BYTES, SESSION_SECRET_VALUES_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { readSecretsNotice } from "@nd-factory/contracts/secrets-notice";
+import type { Id } from "@nd-factory/core/ids";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionProjects, sessionReportsCreate, sessionSecretsWanted } from "../../src/modules/local/containers.ts";
@@ -34,7 +35,7 @@ const setup = () => {
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
   const machine = (over: Partial<MachineRow> = {}) => w.machine(MCH, OWNER, { containers: "ready", runtime_version: "0.20.0", runtime_features: ["consultation", "consultation_diff", "mission"], ...over });
   machine();
-  const start = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, machine_id: MCH, web: false, ...over });
+  const start = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, machine_id: MCH, ...over });
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
   const instructions = async () => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withMaterials: false, nowMs: w.now.ms })).instructions;
   const report = async (session_id: string, over: object) => {
@@ -63,13 +64,22 @@ describe("ミッションのセッションを始める", () => {
     // 文書を読むブランチ（notes）でなく、セッションのブランチ
     expect(await at.instructions()).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ session_id: first, kind: "start", repository: "acme/ndf-home", branch: `mission/${first}`, consultation: { theme_id: expect.stringMatching(/^thm_/), web: false, mission: true } }),
+        expect.objectContaining({ session_id: first, kind: "start", repository: "acme/ndf-home", branch: `mission/${first}`, consultation: { theme_id: expect.stringMatching(/^thm_/), web: true, mission: true } }),
         expect.objectContaining({ session_id: second, kind: "start", branch: `mission/${second}`, consultation: expect.objectContaining({ mission: true }) }),
       ]),
     );
     // セッションごとに別のテーマの ID を付ける（テーマの相談を、ほかのセッションが再開しない）
     const themes = sessions.map((s) => (s["consultation"] as { theme_id: string }).theme_id);
     expect(new Set(themes).size).toBe(2);
+  });
+
+  it("Web を使わない値の残る前のセッションも、再開すると Web を使える指示を渡す（#2415）", async () => {
+    const at = setup();
+    const session_id = `ses_${uuid(0x61)}` as Id<"ses">;
+    at.session({ session_id, project_id: WORK, team_id: TEAM, repository: "acme/ndf-home", branch: `mission/${session_id}`, state: "stopped", consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, mission: true } } as Partial<SessionContainerRow>);
+    expect(await at.list()).toMatchObject([{ session_id, consultation: { web: false } }]);
+    expect(await at.read(ME, "session_containers.resume", { machine_id: MCH, session_id })).toMatchObject({ ok: true });
+    expect(await at.instructions()).toMatchObject([{ session_id, kind: "start", consultation: { web: true, mission: true } }]);
   });
 
   it("決めた名前で始める。決めなければ、リポジトリの名前と始めた時刻", async () => {

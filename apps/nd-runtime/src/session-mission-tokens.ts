@@ -3,7 +3,7 @@ import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { openSealed, REFRESH_BEFORE_MS, RETRY_MS } from "./session-cloud-tokens.ts";
 
-// 動いているミッションのセッションに渡す、ミッションの証明の受け取りと差し替え（docs/nd-factory/mission-freedom.md の「証明の受け取りと差し替え」）。
+// 動いているミッションのセッションに渡す、ミッションの証明の受け取りと差し替え（docs/nd-factory/detail/mission-tokens.md）。
 // サーバーは動いているセッションにだけ発行するので、始めたと知らせた後に受け取る。期限の 15 分前に次の分を受け取る。
 // 証明はセッションのコンテナの置き場にだけ書き、状態ディレクトリとログに出さない
 
