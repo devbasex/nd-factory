@@ -6,7 +6,6 @@ import { awsClient } from "./outbound.ts";
 // Db のポートと、DynamoDB の文書のクライアントで満たす実装。条件式は conditional-write の expressionsOf だけが書き出す
 
 // 表の用途（docs/nd-factory/detail/database.md の「サービスのテーブル」）。実際の名前は起点が環境変数から TableNames で渡す
-// connectors は、まだスタックに無い（#2539 が足す）。名前が空なので、触れる操作だけが断られる
 export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas", "connectors"] as const;
 
 export type TableName = (typeof TABLE_PURPOSES)[number];

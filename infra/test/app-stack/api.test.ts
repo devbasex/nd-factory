@@ -33,8 +33,8 @@ describe("AppStack の API の関数", () => {
   it("api-fn は表の名前と Cognito・フロントの値と、表 local と手元のマシンの値を環境変数で受け、古い表を受けない（#4 の受け入れ条件 42）", () => {
     const fn = apiFunction(built.template);
     const vars = (fn.props.Environment as { Variables: Record<string, unknown> }).Variables;
-    expect(Object.keys(vars).sort()).toEqual([...API_FN_ENV, ...EXPECTED_TABLES.map((t) => t.apiFnEnv)].sort());
-    for (const { table, apiFnEnv } of EXPECTED_TABLES) expect(vars[apiFnEnv], apiFnEnv).toEqual({ Ref: tableNamed(built.template, table).id });
+    expect(Object.keys(vars).sort()).toEqual([...API_FN_ENV, ...EXPECTED_TABLES.flatMap((t) => t.apiFnEnv ?? [])].sort());
+    for (const { table, apiFnEnv } of EXPECTED_TABLES) if (apiFnEnv !== undefined) expect(vars[apiFnEnv], apiFnEnv).toEqual({ Ref: tableNamed(built.template, table).id });
     expect(vars.COGNITO_USER_POOL_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPool").id });
     expect(vars.COGNITO_APP_CLIENT_ID).toEqual({ Ref: onlyResource(built.template, "AWS::Cognito::UserPoolClient").id });
     expect(vars.COGNITO_AUTHORIZE_URL).toBe(`https://${LOGIN_DOMAIN}.auth.us-west-2.amazoncognito.com/oauth2/authorize`);

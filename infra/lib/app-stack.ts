@@ -55,6 +55,7 @@ import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
+import { addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
 import {
   type AppResourceNames,
@@ -212,6 +213,7 @@ export class AppStack extends Stack {
     // フィーチャートグルの環境の値の表（#1750）。関数はまだ読むだけで、書き手は SaaS 管理ページが足す
     const saas = new ServiceTable(this, "DbSaas", { purpose: "saas", names: s });
     const secrets = addSecretStore(this, s);
+    const connectors = addConnectorStore(this, s);
 
     const { webBucket, distribution } = this.addWeb(names, s.domain);
     // フロントの出所。domain を書いた設置は独自のドメイン、無ければ CloudFront の既定の名前
@@ -279,8 +281,9 @@ export class AppStack extends Stack {
     const { machineApi, local, localKey } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
+    grantConnectorProofs(machineApi, connectors);
 
-    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas], localKey });
+    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors], localKey });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
