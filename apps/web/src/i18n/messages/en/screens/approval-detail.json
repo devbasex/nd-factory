@@ -122,6 +122,18 @@
         "changed": "Changes",
         "unchanged": "No change",
         "unchecked": "Not checked"
+      },
+      "requirement": {
+        "purpose": "Purpose",
+        "unchanged": "What stays the same",
+        "decisions": "Choices to approve",
+        "recommendation": "Recommended",
+        "reason": "Reason",
+        "changes": "Changes since the last approval",
+        "noChanges": "No changes",
+        "added": "Added",
+        "removed": "Removed",
+        "changed": "Changed"
       }
     }
   }

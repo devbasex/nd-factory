@@ -194,6 +194,59 @@ afterEach(unmountAll);
 
 const ready = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());
 
+describe("要求の承認の資料（#2559）", () => {
+  const [FIRST, AGAIN] = samplesOf(approvalsGetDoc).filter((row) => row["gate"] === "requirement") as [Row, Row];
+  const RELAY = samplesOf(approvalsGetDoc).find((row) => row["relay"] !== null)!["relay"] as Row;
+  const shown = async (row: Row) => {
+    const { host } = screen({ rows: [row] });
+    await ready(host);
+    return host;
+  };
+  const part = (host: HTMLElement, name: string) => host.querySelector(`[data-requirement="${name}"]`);
+  const parts = (host: HTMLElement) => [...host.querySelectorAll("[data-requirement]")].map((e) => e.getAttribute("data-requirement"));
+
+  it("何のために作るか・受け入れ条件・変えないこと・「決めること」（推す案と理由）を、その場に出す", async () => {
+    const host = await shown(FIRST);
+    expect(parts(host)).toEqual(["purpose", "criteria", "unchanged", "decisions"]);
+    expect(part(host, "purpose")?.textContent).toContain("目当ての月の請求を探すのに時間がかかっている");
+    expect([...part(host, "criteria")!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["月を選ぶと、その月の請求だけが並ぶ", "選んだ月が URL に残り、開き直しても同じ一覧が出る"]);
+    expect(part(host, "unchanged")?.textContent).toContain("請求の並び順");
+    for (const text of ["月をどう選ぶか", "一覧の上に月の選択欄を置く", "操作が 1 回で済み"]) expect(part(host, "decisions")?.textContent).toContain(text);
+  });
+
+  it("取り直しは、前に承認した受け入れ条件から、変えた・足した・消した条件を見分けて出す", async () => {
+    const host = await shown(AGAIN);
+    const lines = [...part(host, "changes")!.querySelectorAll("[data-change]")].map((li) => [li.getAttribute("data-change"), li.querySelector(".nd-badge-text")?.textContent, li.lastElementChild?.textContent]);
+    expect(lines).toEqual([
+      ["changed", "変更した条件", "変更前1 回に 100 件まで書き出せる変更後1 回に 1,000 件まで書き出せる"],
+      ["added", "追加した条件", "書き出した人と時刻が操作の記録に残る"],
+      ["removed", "削除した条件", "書き出しの終わりをメールで知らせる"],
+    ]);
+  });
+
+  it("取り次ぎの資料があっても、受け入れ条件を折り畳みに入れない", async () => {
+    const host = await shown({ ...FIRST, relay: RELAY });
+    expect(part(host, "criteria")).not.toBeNull();
+    expect(part(host, "criteria")?.closest("details")).toBeNull();
+  });
+
+  it("項目を持たない資料は、ある項目だけを出し、無い項目の節も「対応していません」も出さない", async () => {
+    const { purpose: _p, unchanged: _u, decisions: _d, ...rest } = FIRST["material"] as Row;
+    const some = await shown({ ...FIRST, material: { ...rest, rollback: { state: "known", steps: "設定を戻す", minutes: 5, data_change: false } } });
+    expect(parts(some)).toEqual(["criteria"]);
+    expect(some.textContent).toContain("設定を戻す");
+    expect(some.querySelector("[data-told='unsupported']")).toBeNull();
+    const { acceptance_criteria: _a, ...none } = rest;
+    // 今の受け入れ条件が届かなければ、前の条件だけでは比べない
+    for (const material of [none, { ...none, approved_criteria: ["絞れる"] }, null]) {
+      const host = await shown({ ...FIRST, material });
+      expect(parts(host)).toEqual([]);
+      expect(host.querySelector("[data-told='unsupported']")).toBeNull();
+      expect(answerButtons(host)).toEqual(["承認", "却下"]);
+    }
+  });
+});
+
 describe("承認の詳細（R6）", () => {
   it("承認資料のハッシュ値を人が読む所に出さず（#1488）、「承認」は確認のダイアログなしの 1 手で確定する", async () => {
     const { host, answers } = screen({ rows: [DESIGN] });
@@ -273,6 +326,17 @@ describe("承認の詳細（R6）", () => {
     click(buttonNamed(host, "確認結果"));
     expect(host.querySelector("[data-review]")?.textContent).toContain("戻り先の決まりを引く節が古い");
     expect(host.querySelector("[data-review]")?.textContent).toContain("docs/design.md:12");
+  });
+
+  it("古い NDF が出す設計の承認は、設計の要約とタブを出し、要求の承認の節を混ぜず、承認できる（#2559）", async () => {
+    const { host, answers } = screen({ rows: [DESIGN] });
+    await ready(host);
+    expect([...host.querySelectorAll(".nd-tabs button")].map((b) => b.textContent)).toEqual(["概要", "差分", "確認結果"]);
+    expect(host.querySelector("[data-material]")?.textContent).toContain("設計の要約");
+    expect(host.querySelector("[data-requirement]")).toBeNull();
+    click(buttonNamed(host, "承認"));
+    await until(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({ answer: "approved", approval_id: DESIGN["approval_id"] });
   });
 
   it("差分の中の文字は、HTML として解釈しない", async () => {

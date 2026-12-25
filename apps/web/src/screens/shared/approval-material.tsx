@@ -1,7 +1,7 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { ApprovalCategory } from "@nd-factory/contracts/rows/decisions";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { documentsPath } from "../../routes/route-table.ts";
@@ -10,6 +10,7 @@ import { DocumentBody } from "../../ui/document-body.tsx";
 import { GithubRef, type RefRepo, RefRepoContext, RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { AskMaterial } from "./ask-material.tsx";
+import { RequirementMaterial } from "./requirement-material.tsx";
 import { VerifyMaterial } from "./verify-material.tsx";
 import { DiffText } from "./diff-text.tsx";
 import { diffFileTargets } from "../local/editor-open.tsx";
@@ -145,14 +146,29 @@ function useMissing(): (told: Told | undefined) => { kind: "unsupported" | "none
   };
 }
 
+// 知らせの無い項目を、省くか。要求の承認は作る前の依頼で、変わる動作や確認結果を持たないのが普通なので、「対応していません」を並べない（#2559）
+const OnlyToldContext = createContext(false);
+
 type Known<T> = Extract<NonNullable<T>, { state: "known" }>;
 
 function ToldItem<T extends Told>({ name, told, children }: { name: string; told: T | undefined; children: (known: Known<T>) => ReactNode }) {
   const missing = useMissing()(told);
+  if (useContext(OnlyToldContext) && told === undefined) return null;
   return (
     <div data-item={name} data-told={missing?.kind ?? "known"}>
       {missing === null ? children(told as Known<T>) : <p className="nd-note">{missing.text}</p>}
     </div>
+  );
+}
+
+/** 1 つの項目だけの節 */
+function ToldSection<T extends Told>({ title, ...item }: { title: string; name: string; told: T | undefined; children: (known: Known<T>) => ReactNode }) {
+  if (useContext(OnlyToldContext) && item.told === undefined) return null;
+  return (
+    <section>
+      <h3>{title}</h3>
+      <ToldItem {...item} />
+    </section>
   );
 }
 
@@ -166,6 +182,7 @@ function Unverified({ material }: { material: RunMaterial | null }) {
   const risks = material?.merge?.risks ?? [];
   // 取れなかったときも、NDF が見つけたものは出す
   const found = told === undefined || told.state === "none" ? [] : told.items;
+  if (useContext(OnlyToldContext) && told === undefined && risks.length === 0) return null;
   return (
     <section>
       <h3>{t("screens.approvalDetail.items.unverified")}</h3>
@@ -234,39 +251,33 @@ function ChangeReason({ material }: { material: RunMaterial | null }) {
   const { t } = useI18n();
   return (
     <>
-      <section>
-        <h3>{t("screens.approvalDetail.items.behaviorChange")}</h3>
-        <ToldItem name="behavior_change" told={material?.behavior_change}>
-          {(change) => (
+      <ToldSection title={t("screens.approvalDetail.items.behaviorChange")} name="behavior_change" told={material?.behavior_change}>
+        {(change) => (
+          <DetailList
+            items={[
+              { name: t("screens.approvalDetail.items.before"), value: <RefText text={change.before} /> },
+              { name: t("screens.approvalDetail.items.after"), value: <RefText text={change.after} /> },
+            ]}
+          />
+        )}
+      </ToldSection>
+      <ToldSection title={t("screens.approvalDetail.items.impact")} name="impact" told={material?.impact}>
+        {(impact) => (
+          <>
+            <Lines lines={impact.changed} />
             <DetailList
-              items={[
-                { name: t("screens.approvalDetail.items.before"), value: <RefText text={change.before} /> },
-                { name: t("screens.approvalDetail.items.after"), value: <RefText text={change.after} /> },
-              ]}
+              items={AREAS.map((area) => ({
+                name: t(`screens.approvalDetail.impact.${area}`),
+                value: (
+                  <span data-impact={impact[area].result}>
+                    <strong>{t(`screens.approvalDetail.impact.${impact[area].result}`)}</strong> <RefText text={impact[area].detail} />
+                  </span>
+                ),
+              }))}
             />
-          )}
-        </ToldItem>
-      </section>
-      <section>
-        <h3>{t("screens.approvalDetail.items.impact")}</h3>
-        <ToldItem name="impact" told={material?.impact}>
-          {(impact) => (
-            <>
-              <Lines lines={impact.changed} />
-              <DetailList
-                items={AREAS.map((area) => ({
-                  name: t(`screens.approvalDetail.impact.${area}`),
-                  value: (
-                    <span data-impact={impact[area].result}>
-                      <strong>{t(`screens.approvalDetail.impact.${impact[area].result}`)}</strong> <RefText text={impact[area].detail} />
-                    </span>
-                  ),
-                }))}
-              />
-            </>
-          )}
-        </ToldItem>
-      </section>
+          </>
+        )}
+      </ToldSection>
     </>
   );
 }
@@ -339,6 +350,7 @@ function Overview({ approval }: { approval: Approval }) {
   ];
   return (
     <>
+      {gate === "requirement" && material !== null ? <RequirementMaterial material={material} /> : null}
       <MergeLine approval={approval} />
       {target.length === 0 ? null : (
         <section className="nd-decide">
@@ -362,22 +374,19 @@ function Overview({ approval }: { approval: Approval }) {
       {isRelease(gate) ? <ReleaseReason material={material} /> : <ChangeReason material={material} />}
       <Unverified material={material} />
       {isRelease(gate) ? <DeploysChecked material={material} /> : null}
-      <section>
-        <h3>{t("screens.approvalDetail.items.rollback")}</h3>
-        <ToldItem name="rollback" told={material?.rollback}>
-          {(rollback) => (
-            <>
-              <p className="nd-plain">
-                <RefText text={rollback.steps} />
-              </p>
-              <p>
-                {t("screens.approvalDetail.items.rollbackMinutes", { minutes: String(rollback.minutes) })}{" "}
-                {t(rollback.data_change ? "screens.approvalDetail.items.dataChanged" : "screens.approvalDetail.items.dataUnchanged")}
-              </p>
-            </>
-          )}
-        </ToldItem>
-      </section>
+      <ToldSection title={t("screens.approvalDetail.items.rollback")} name="rollback" told={material?.rollback}>
+        {(rollback) => (
+          <>
+            <p className="nd-plain">
+              <RefText text={rollback.steps} />
+            </p>
+            <p>
+              {t("screens.approvalDetail.items.rollbackMinutes", { minutes: String(rollback.minutes) })}{" "}
+              {t(rollback.data_change ? "screens.approvalDetail.items.dataChanged" : "screens.approvalDetail.items.dataUnchanged")}
+            </p>
+          </>
+        )}
+      </ToldSection>
       <Related approval={approval} />
     </>
   );
@@ -494,62 +503,59 @@ function DeploysChecked({ material }: { material: RunMaterial | null }) {
 
 function Checks({ approval }: { approval: Approval }) {
   const { t } = useI18n();
+  const only = useContext(OnlyToldContext);
   const { material, pull_request: pr } = approval;
   return (
     <>
-      <section>
-        <h3>{t("screens.approvalDetail.items.criteria")}</h3>
-        <ToldItem name="criteria" told={material?.criteria}>
-          {(criteria) => (
-            <ul className="nd-checks">
-              {criteria.items.map((item, index) => (
-                <li key={index}>
-                  <StatusBadge tone={item.met ? "done" : "failed"} labelKey={item.met ? "screens.approvalDetail.items.met" : "screens.approvalDetail.items.unmet"} />
-                  <span>
-                    <RefText text={item.criterion} />
-                    <br />
-                    <span className="nd-note">
-                      <RefText text={item.test} />
-                    </span>
+      <ToldSection title={t("screens.approvalDetail.items.criteria")} name="criteria" told={material?.criteria}>
+        {(criteria) => (
+          <ul className="nd-checks">
+            {criteria.items.map((item, index) => (
+              <li key={index}>
+                <StatusBadge tone={item.met ? "done" : "failed"} labelKey={item.met ? "screens.approvalDetail.items.met" : "screens.approvalDetail.items.unmet"} />
+                <span>
+                  <RefText text={item.criterion} />
+                  <br />
+                  <span className="nd-note">
+                    <RefText text={item.test} />
                   </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </ToldItem>
-      </section>
-      <section>
-        <h3>{t("screens.approvalDetail.items.ci")}</h3>
-        <ToldItem name="ci" told={material?.ci}>
-          {(ci) => (
-            <>
-              <p>
-                {t(TOLD_CI_KEYS[ci.result])} {t("screens.approvalDetail.items.ciAt", { head: ci.head.slice(0, 8), passed: String(ci.passed) })}
-              </p>
-              {ci.failed.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciFailed", { names: ci.failed.join(" ") })}</p>}
-              {ci.running.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciRunning", { names: ci.running.join(" ") })}</p>}
-            </>
-          )}
-        </ToldItem>
-        {pr === null ? null : pr.github === null ? (
-          <p>{t("screens.approvalDetail.items.githubUnread")}</p>
-        ) : (
-          <p>
-            {t("screens.approvalDetail.items.githubNow")} {t("screens.approvalDetail.items.diff", { files: pr.github.changed_files, lines: pr.github.changed_lines })} {t(CI_KEYS[pr.github.ci])}
-          </p>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
-      </section>
-      <section>
-        <h3>{t("screens.approvalDetail.items.review")}</h3>
-        <ToldItem name="review" told={material?.review}>
-          {(review) => (
-            <>
-              <p>{t("screens.approvalDetail.items.codeReviewed", { rounds: String(review.rounds), fixes: String(review.fixes), count: String(review.findings.length) })}</p>
-              <Findings findings={review.findings} />
-            </>
+      </ToldSection>
+      {only && material?.ci === undefined && pr === null ? null : (
+        <section>
+          <h3>{t("screens.approvalDetail.items.ci")}</h3>
+          <ToldItem name="ci" told={material?.ci}>
+            {(ci) => (
+              <>
+                <p>
+                  {t(TOLD_CI_KEYS[ci.result])} {t("screens.approvalDetail.items.ciAt", { head: ci.head.slice(0, 8), passed: String(ci.passed) })}
+                </p>
+                {ci.failed.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciFailed", { names: ci.failed.join(" ") })}</p>}
+                {ci.running.length === 0 ? null : <p>{t("screens.approvalDetail.items.ciRunning", { names: ci.running.join(" ") })}</p>}
+              </>
+            )}
+          </ToldItem>
+          {pr === null ? null : pr.github === null ? (
+            <p>{t("screens.approvalDetail.items.githubUnread")}</p>
+          ) : (
+            <p>
+              {t("screens.approvalDetail.items.githubNow")} {t("screens.approvalDetail.items.diff", { files: pr.github.changed_files, lines: pr.github.changed_lines })} {t(CI_KEYS[pr.github.ci])}
+            </p>
           )}
-        </ToldItem>
-      </section>
+        </section>
+      )}
+      <ToldSection title={t("screens.approvalDetail.items.review")} name="review" told={material?.review}>
+        {(review) => (
+          <>
+            <p>{t("screens.approvalDetail.items.codeReviewed", { rounds: String(review.rounds), fixes: String(review.fixes), count: String(review.findings.length) })}</p>
+            <Findings findings={review.findings} />
+          </>
+        )}
+      </ToldSection>
       {material === null || material.design_review === null ? null : <DesignReview review={material.design_review} />}
       <DeploysChecked material={material} />
     </>
@@ -565,13 +571,15 @@ function Tabs({ tabs }: { tabs: readonly Tab[] }) {
   const [chosen, setChosen] = useState("overview");
   return (
     <>
-      <div className="nd-modes nd-tabs" role="group" aria-label={t("screens.approvalDetail.tabs.label")}>
-        {tabs.map((tab) => (
-          <button key={tab.id} type="button" aria-pressed={tab.id === chosen} onClick={() => setChosen(tab.id)}>
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {tabs.length === 1 ? null : (
+        <div className="nd-modes nd-tabs" role="group" aria-label={t("screens.approvalDetail.tabs.label")}>
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" aria-pressed={tab.id === chosen} onClick={() => setChosen(tab.id)}>
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div data-tab={chosen}>{tabs.find((tab) => tab.id === chosen)?.body}</div>
     </>
   );
@@ -586,17 +594,21 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
   // NDF が「見つからなかった」と書いた行は数えない
   const pulls = material?.merge?.pulls.filter((line) => /^https:/.test(line)).length;
   const counted = (label: string, count: number | undefined) => (count === undefined ? label : `${label} ${count}`);
+  // 作る前の依頼（要求の承認）は、中身のある見出しだけを並べる
+  const only = gate === "requirement";
+  const hasDiff = pr !== null || size !== undefined || (material?.diff ?? null) !== null;
+  const hasChecks = pr !== null || [material?.criteria, material?.ci, material?.review].some((told) => told !== undefined) || (material?.design_review ?? null) !== null;
   const overview = { id: "overview", label: t("screens.approvalDetail.tabs.overview"), body: <Overview approval={approval} /> };
   return (
-    <>
+    <OnlyToldContext value={only}>
       <Tabs
         tabs={
           isRelease(gate)
             ? [overview, { id: "pulls", label: counted(t("screens.approvalDetail.tabs.pulls"), included?.state === "known" ? included.items.length : pulls), body: <IncludedPulls approval={approval} /> }]
             : [
                 overview,
-                { id: "diff", label: counted(t("screens.approvalDetail.tabs.diff"), files), body: <Diff approval={approval} /> },
-                { id: "checks", label: t("screens.approvalDetail.tabs.checks"), body: <Checks approval={approval} /> },
+                ...(only && !hasDiff ? [] : [{ id: "diff", label: counted(t("screens.approvalDetail.tabs.diff"), files), body: <Diff approval={approval} /> }]),
+                ...(only && !hasChecks ? [] : [{ id: "checks", label: t("screens.approvalDetail.tabs.checks"), body: <Checks approval={approval} /> }]),
               ]
         }
       />
@@ -606,7 +618,7 @@ function RunApprovalMaterial({ approval }: { approval: Approval }) {
       {material === null || material.unknown_fields.length === 0 ? null : (
         <p className="nd-note">{t("screens.approvalDetail.items.unknownFields", { names: material.unknown_fields.join(" ") })}</p>
       )}
-    </>
+    </OnlyToldContext>
   );
 }
 
