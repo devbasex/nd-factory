@@ -716,6 +716,7 @@ describe("ミッションのセッションに置く承認の証拠（#2418）",
   });
 
   it.each([
+    ["要求の承認", item(12, "waiting", { step: "approve_requirement", approval: { what: "これを作ってよいか", acceptance_criteria: ["絞れる"] } }), { kind: "requirement", issue: 12, pull_request: null, head: null }],
     ["設計の承認", item(12, "waiting", { step: "approve_design", approval: { what: "設計の方針" } }), { kind: "design", issue: 12, pull_request: null, head: null }],
     ["知らない工程の承認", item(12, "waiting", { step: "approve_new", approval: { what: "新しい承認" } }), { kind: "other", issue: 12 }],
   ])("承認の種類を工程の名前から決める: %s", async (_name, waiting, expected) => {
@@ -772,6 +773,7 @@ describe("ミッションのセッションに置く承認の証拠（#2418）",
 
     it.each([
       ["取り返しのつかない操作", question(), { kind: "irreversible", pull_request: null }],
+      ["要求の承認", question({ evidence: [evidence("https://github.com/acme/web/issues/8", "decide: 要求の承認")] }), { kind: "requirement", pull_request: null }],
       ["設計の承認", question({ evidence: [evidence("https://github.com/acme/web/issues/8", `decide: 設計の承認: ${DESIGN}`), evidence(DESIGN, "設計の PR")] }), { kind: "design", pull_request: DESIGN }],
     ])("人だけが答える質問では、質問の ID で証拠を置いてから打つ: %s", async (_name, asked, expected) => {
       const m = await mission([], { asks: [asked] });

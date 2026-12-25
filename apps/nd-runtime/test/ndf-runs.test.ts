@@ -104,6 +104,31 @@ describe("承認資料", () => {
     expect((await approvalsOf({ approval: { ...DESIGN, design_review: { skipped: "モードを選んだ理由" } } })).approval?.material.design_review).toEqual({ skipped: "モードを選んだ理由", rounds: null, findings: [] });
   });
 
+  describe("要求の承認（#1960）", () => {
+    const REQUIREMENT = {
+      what: "絞り込みを作ってよいか",
+      purpose: "探すのに時間がかかる",
+      acceptance_criteria: ["月で絞れる"],
+      unchanged: ["並び順"],
+      decisions: [{ decide: "選び方", recommendation: "選択欄", reason: "1 回で済む" }],
+      approved_criteria: ["年で絞れる"],
+    };
+    const materialOf = async (approval: object) => (await approvalsOf({ step: "approve_requirement", approval })).approval?.material;
+
+    it("目的・受け入れ条件・変えないこと・決めること・前に承認した受け入れ条件を、資料の項目にする", async () => {
+      const { what: _what, ...fields } = REQUIREMENT;
+      expect(await materialOf(REQUIREMENT)).toEqual({ summary: null, diff: null, design_review: null, merge: null, ...fields, unknown_fields: [], truncated: [] });
+    });
+
+    it("項目の無い資料では項目ごと無いまま送り、形の違う項目は名前だけを、長い並びは切ったことを送る", async () => {
+      expect(Object.keys((await materialOf({ what: "作ってよいか" })) ?? {})).toEqual(["summary", "design_review", "diff", "merge", "unknown_fields", "truncated"]);
+      const material = await materialOf({ ...REQUIREMENT, decisions: [{ decide: "選び方" }], acceptance_criteria: Array.from({ length: 101 }, () => "x") });
+      expect(material).toMatchObject({ unknown_fields: ["decisions"], truncated: ["acceptance_criteria"] });
+      expect(material).not.toHaveProperty("decisions");
+      expect(material?.acceptance_criteria).toHaveLength(100);
+    });
+  });
+
   it("要約値に費用と CI の結果を入れない。承認の中身・工程・課題が変われば変わる（I5）", async () => {
     const { digest } = await approvalsOf({});
     expect(digest).toMatch(/^[0-9a-f]{64}$/);

@@ -43,6 +43,7 @@
         "unavailableNoLink": "The content could not be loaded"
       },
       "decideBy": {
+        "requirement": "Build this with these acceptance criteria?",
         "design": "Start implementing with this design?",
         "merge": "Merge this change into production?",
         "release": "Release this version?",
@@ -52,6 +53,8 @@
         "verify": "Follow the steps and answer whether it works as expected"
       },
       "effects": {
+        "requirementApprove": "Work starts with these acceptance criteria",
+        "requirementReject": "Rejects it with a reason. You are asked again after the acceptance criteria are fixed",
         "designApprove": "Implementation starts",
         "designReject": "Rejects it with a reason. You are asked again after the design is fixed",
         "mergeApprove": "It is merged into main and may reach production",

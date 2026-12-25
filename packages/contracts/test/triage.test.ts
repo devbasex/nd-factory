@@ -11,7 +11,7 @@ const until = new Date(T0 + WINDOW).toISOString();
 const ask = (reversible: string | null) => ({ ask: { reversible } as AskMaterial });
 
 describe("オーガナイザーが答えてよいか", () => {
-  it.each<[ApprovalGate]>([["design"], ["merge"], ["release"], ["release_pull"], ["other"]])("設計の承認・リリースの承認・何を問うか分からない承認は答えられない: %s", (gate) => {
+  it.each<[ApprovalGate]>([["requirement"], ["design"], ["merge"], ["release"], ["release_pull"], ["other"]])("要求の承認・設計の承認・リリースの承認・何を問うか分からない承認は答えられない: %s", (gate) => {
     expect(organizerMayAnswer(gate, null)).toBe(false);
   });
 
