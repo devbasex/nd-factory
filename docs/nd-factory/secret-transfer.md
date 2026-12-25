@@ -194,7 +194,7 @@ flowchart LR
 
 | ログイン | 送るもの | セッションでの手順 |
 | --- | --- | --- |
-| AWS の SSO | `AWS_CONFIG_FILE`（SSO の設定） | `aws sso login --use-device-code --profile <プロファイル名>`。URL とコードは会話に出てよい（[AWS と Google Cloud](detail/secrets.md#aws-と-google-cloud)） |
+| AWS の SSO | `AWS_CONFIG_FILE`（SSO の設定） | `aws sso login --use-device-code --profile <プロファイル名>`。プロファイルの無い設定なら、`--profile` の代わりに `--sso-session <名前>` を付け、ログインの後に [アカウントとロールを選ぶ](detail/secrets.md#アカウントとロールを選ぶ)。URL とコードは会話に出てよい（[AWS と Google Cloud](detail/secrets.md#aws-と-google-cloud)） |
 | Google（本人のログイン） | `GOOGLE_APPLICATION_CREDENTIALS`（本人の ADC） | ログインは要らない。切れたら `gcloud auth application-default login --no-browser` |
 | SAML の会社のログインの CLI（`saml2aws` など） | CLI の設定のファイル（パスワードを含まないもの） | [セッションのエディター](detail/session-editor.md) のターミナルを開き、そこでパスワードと確認コードを打つ |
 
