@@ -15,7 +15,7 @@ import { type RecordState, confirmationStage, refusalReason } from "./confirmati
 
 // 反映の段で cdk deploy の直前に打つ検査。パイプラインのスタックの合成のときに束ねて反映の手順へ埋め込むので、
 // 起点のブランチの変更からは変えられない。1 つでも満たさないか確かめられなければ反映しない。
-// 既にある db-users を作り直す反映は、利用者の行が無いときだけ通す（#4 の決定 6）。ほかのデータを持つ資源を置き換えるか消す反映は通さない（#187）。
+// 既にある db-users を作り直す反映は、利用者の行が無いときだけ通す（#4 の決定 6）。ほかのデータを持つ資源を置き換えるか消す反映は、設定に期限の内の承認がある資源だけを通す（#187・#1982）。
 // 反映の段に node_modules が無いため、node: の組み込みと AWS CLI だけを使う
 
 export type AwsCli = (args: string[], env?: Record<string, string>) => Promise<{ status: number; stdout: string; stderr: string }>;
@@ -406,10 +406,15 @@ function usersTablesOf(deployed: unknown, next: unknown, usersTable: { logicalId
 // 反映済み（今 AWS にある）のテンプレートの db-users のうち、次のテンプレートで置き換えか削除になる表の、反映済みの名前。
 // usersTable の値は次のテンプレートの側の新しい値なので、論理 ID か名前のどちらか一方で反映済みの表を探す。
 // 両方を変える反映ではどちらでも見つからないので、次のテンプレートの db-users と型と鍵が同じで、置き換えか削除になる表を db-users とする。
-// 数えるのは新しい名前でなく、反映済みの名前の表（置き換える前の、利用者の行がある表）
-export function recreatedUsersTables(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
+// 数えるのは新しい名前でなく、反映済みの名前の表（置き換える前の、利用者の行がある表）。持ち主が承認した表は数えない
+export function recreatedUsersTables(
+  deployed: unknown,
+  next: unknown,
+  usersTable: { logicalId: string; tableName: string },
+  approved: readonly DataResource[] = [],
+): string[] {
   return usersTablesOf(deployed, next, usersTable)
-    .filter((t) => t.replaced)
+    .filter((t) => t.replaced && !includesResource(approved, { id: t.id, type: t.table.type }))
     .map(({ id, table }) => {
       if (typeof table.props.TableName !== "string" || table.props.TableName === "") {
         throw new Error(`反映済みのテンプレートの表 ${id} に名前が無い`);
@@ -418,21 +423,44 @@ export function recreatedUsersTables(deployed: unknown, next: unknown, usersTabl
     });
 }
 
+type DataResource = { id: string; type: string };
+
+const includesResource = (list: readonly DataResource[], { id, type }: DataResource) => list.some((r) => r.id === id && r.type === type);
+
+// 承認の期限の上限。遠い期限を書いて、承認を残し続けられないようにする
+const MAX_APPROVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+// 設定の pipeline.approved_data_loss のうち、期限が今より後で、7 日以内のもの。形の違うものは承認に数えない
+export function approvedDataLoss(settings: unknown, now: number): DataResource[] {
+  const pipeline = isJson(settings) ? settings.pipeline : undefined;
+  const list = isJson(pipeline) && Array.isArray(pipeline.approved_data_loss) ? (pipeline.approved_data_loss as unknown[]) : [];
+  return list.flatMap((a) => {
+    if (!isJson(a) || typeof a.id !== "string" || typeof a.type !== "string" || typeof a.until !== "string") return [];
+    const left = Date.parse(a.until) - now;
+    return left > 0 && left <= MAX_APPROVAL_MS ? [{ id: a.id, type: a.type }] : [];
+  });
+}
+
 // 前のテンプレートのデータを持つ資源のうち、次のテンプレートで置き換えか削除になるもの。db-users も除かない。
 // Pull Request の検査（bin/data-loss-check.ts）も同じ判定を使う（#1931）
-export function lostDataResources(deployed: unknown, next: unknown): Array<{ id: string; type: string }> {
+export function lostDataResources(deployed: unknown, next: unknown): DataResource[] {
   const after = dataResourcesOf(next, "次の反映");
   return [...dataResourcesOf(deployed, "反映済み")].filter(([id, r]) => replaced(r, after.get(id))).map(([id, r]) => ({ id, type: r.type }));
 }
 
-// 反映済みのデータを持つ資源のうち、次の反映で置き換えか削除になるもの（論理 ID と種類）。自動の反映では 1 つでもあれば止める（#187）。
+// 反映済みのデータを持つ資源のうち、次の反映で置き換えか削除になるもの（論理 ID と種類）。承認（approved）の無いものが 1 つでもあれば止める（#187）。
 // db-users と見分けた表のうち置き換えになるものが 1 つだけなら、その表は利用者の行を数える検査（#4 の決定 6）に任せて除く。
 // 2 つ以上なら、どれが db-users か決められないので、どれも除かない
-export function replacedDataResources(deployed: unknown, next: unknown, usersTable: { logicalId: string; tableName: string }): string[] {
+export function replacedDataResources(
+  deployed: unknown,
+  next: unknown,
+  usersTable: { logicalId: string; tableName: string },
+  approved: readonly DataResource[] = [],
+): string[] {
   const users = usersTablesOf(deployed, next, usersTable).filter((t) => t.replaced);
   const counted = users.length === 1 ? users[0]!.id : undefined;
   return lostDataResources(deployed, next)
-    .filter(({ id }) => id !== counted)
+    .filter((r) => r.id !== counted && !includesResource(approved, r))
     .map(({ id, type }) => `${id}（${type}）`);
 }
 
@@ -518,7 +546,7 @@ export function guardConfigFrom(text: string): GuardConfig {
   }
 }
 
-export async function runDeployGuard(dir: string, env: Record<string, string | undefined>, aws: AwsCli): Promise<void> {
+export async function runDeployGuard(dir: string, env: Record<string, string | undefined>, aws: AwsCli, now = Date.now()): Promise<void> {
   const config = guardConfigFrom(required(env, "ND_GUARD_CONFIG"));
   const executionId = required(env, "PIPELINE_EXECUTION_ID");
   const expected = { version: required(env, "SETTINGS_VERSION"), sha256: required(env, "SETTINGS_SHA256") };
@@ -554,19 +582,25 @@ export async function runDeployGuard(dir: string, env: Record<string, string | u
   await checkTemplateObject(config, { file: templateFile, key: assembly.templateKey }, aws);
   passed("S3 のテンプレートの中身");
 
-  // データを持つ資源を置き換えるか消す反映は、自動では反映しない。人が承認して、承認を受ける操作 A7 の経路で反映する。
+  // データを持つ資源を置き換えるか消す反映は、持ち主が承認（承認を受ける操作 A7）し、設定に期限の内の承認がある資源だけを通す。
   // db-users を作り直す反映だけは、利用者の行で止める。作り直さない通常の反映は止めない
   const deployed = await deployedTemplate(config, aws);
-  const lost = deployed === null ? [] : replacedDataResources(deployed, template, config.usersTable);
+  const approved = approvedDataLoss(settings, now);
+  const lost = deployed === null ? [] : replacedDataResources(deployed, template, config.usersTable, approved);
   if (lost.length > 0) {
     throw new Error(
-      `データを持つ資源を置き換えるか消す反映は、自動では反映しない（${lost.join("、")}）。持ち主の承認を受けて、人の反映の経路で反映する`,
+      `データを持つ資源を置き換えるか消す反映は、自動では反映しない（${lost.join("、")}）。持ち主の承認（A7）を受け、設定の pipeline.approved_data_loss に 7 日以内の期限で足す。手順は docs/operations/pipeline-approval.md の「データを持つ資源を置き換えるか消す反映」`,
     );
   }
-  passed("データを持つ資源を置き換えず、消さない（db-users は次で見る）");
-  const recreated = deployed === null ? [] : recreatedUsersTables(deployed, template, config.usersTable);
+  const used = deployed === null ? [] : lostDataResources(deployed, template).filter((r) => includesResource(approved, r));
+  passed(
+    used.length > 0
+      ? `承認の無い、データを持つ資源の置き換えと削除は無い（承認で通すもの: ${used.map(({ id, type }) => `${id}（${type}）`).join("、")}）`
+      : "データを持つ資源を置き換えず、消さない（db-users は次で見る）",
+  );
+  const recreated = deployed === null ? [] : recreatedUsersTables(deployed, template, config.usersTable, approved);
   for (const tableName of recreated) await checkUsersTableEmpty(config, tableName, aws);
-  if (recreated.length === 0) passed("db-users を作り直さない");
+  if (recreated.length === 0) passed("db-users を承認なしに作り直さない");
 }
 
 // シェルを通さずに打つ

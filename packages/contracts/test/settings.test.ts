@@ -129,6 +129,13 @@ describe("parseSettings", () => {
     for (const name of ["", "arn:aws:secretsmanager:us-west-2:123456789012:secret:acme/test/progress-db-admin-AbCdEf", "example/*", "a".repeat(513), { username: "example", token: "example" }]) expect(ok(name), JSON.stringify(name)).toBe(false);
   });
 
+  it("データを持つ資源を消す承認は、論理 ID・種類・UTC の期限の組だけを受ける（#1982）", () => {
+    const ok = (approval: unknown) => parseSettings({ ...base(), pipeline: { repository: "example-org/example-app", branch: "main", approved_data_loss: [approval] } }).ok;
+    const good = { id: "OldBucket", type: "AWS::S3::Bucket", until: "2026-01-31T00:00:00Z" };
+    expect(ok(good)).toBe(true);
+    for (const wrong of [{ id: "*" }, { type: "S3" }, { until: "2026-01-31" }, { until: undefined }]) expect(ok({ ...good, ...wrong }), JSON.stringify(wrong)).toBe(false);
+  });
+
   it("オブジェクトでない入力を最上位の誤りにする", () => {
     expect(parseSettings([])).toEqual({ ok: false, issues: [expect.stringMatching(/^\(最上位\): /)] });
   });

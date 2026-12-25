@@ -777,12 +777,13 @@ export class AppStack extends Stack {
     const stage = new WebSocketStage(this, "EditorRelayStage", { webSocketApi: api, stageName: names.machineSocketStage, autoDeploy: true });
     stage.grantManagementApiAccess(fn);
 
-    // 前のエディターのオリジンの置き場。空で、だれも使わない。データを持つ種類の資源を消す反映は直前の検査が止めるので、消す経路ができるまで残す（#1982）
+    // 前のエディターのオリジンの置き場。空で、だれも使わない。CloudFormation は反映済みの側の方針で消すかを決めるので、
+    // 定義を外す前に DESTROY で反映しておく。外すのは、承認を受けて消す手順（docs/operations/pipeline-approval.md）で行う（#1982）
     new Bucket(this, "EditorBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN,
+      removalPolicy: RemovalPolicy.DESTROY,
     });
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
