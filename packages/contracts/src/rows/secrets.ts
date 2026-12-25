@@ -40,6 +40,8 @@ export const secretHolderId = z.union([idOf("usr"), idOf("prj"), idOf("team")]);
 export type SecretRef = { readonly holder_id: string; readonly secret_id: string };
 const holderPk = (row: Pick<SecretRef, "holder_id">) => `HOLDER#${row.holder_id}`;
 
+// 1 つのシークレットを渡すプロジェクトの数の上限
+export const SECRET_PROJECTS_MAX = 100;
 // env は環境変数に値を入れ、file は中身をファイルに置いて、環境変数にそのパスを入れる
 export const secretKind = z.enum(["env", "file"]);
 // いつも渡すか、始めるときに選んだ回だけ渡すか

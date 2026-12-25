@@ -16414,6 +16414,7 @@
                         "secret_transfer_plan",
                         "github_request",
                         "machine_added",
+                        "secret_entry",
                         "session_message"
                       ]
                     },
@@ -25433,6 +25434,123 @@
                                   "kind",
                                   "machine_id",
                                   "session_id"
+                                ],
+                                "additionalProperties": false
+                              },
+
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "secret_entry"
+                                  },
+                                  "place": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "holder": {
+                                            "type": "string",
+                                            "const": "user"
+                                          },
+                                          "project_ids": {
+                                            "maxItems": 100,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "holder",
+                                          "project_ids"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "holder": {
+                                            "type": "string",
+                                            "const": "project"
+                                          },
+                                          "project_id": {
+                                            "type": "string",
+                                            "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                          }
+                                        },
+                                        "required": [
+                                          "holder",
+                                          "project_id"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "holder": {
+                                            "type": "string",
+                                            "const": "team"
+                                          },
+                                          "team_id": {
+                                            "type": "string",
+                                            "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                          },
+                                          "project_ids": {
+                                            "maxItems": 100,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "holder",
+                                          "team_id",
+                                          "project_ids"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "maxLength": 128,
+                                    "pattern": "^[A-Z_][A-Z0-9_]*$"
+                                  },
+                                  "secret_kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "env",
+                                      "file"
+                                    ]
+                                  },
+                                  "delivery": {
+                                    "type": "string",
+                                    "enum": [
+                                      "always",
+                                      "ask"
+                                    ]
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9_]*$"
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "place",
+                                  "name",
+                                  "secret_kind",
+                                  "delivery"
                                 ],
                                 "additionalProperties": false
                               },

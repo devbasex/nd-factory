@@ -181,10 +181,11 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
     const session = ["team_create", "team_rename", "project_create", "project_rename", "account", "machine_team", "machine_concurrency", "session_create"];
     // 割り当てと見られる範囲を変える種類と、消すと戻せない種類
     const human = ["project_transfer", "project_transfer_accept", "project_archive", "invitation_create", "shared_document_place", "work_repository_create", "work_repository_update", "work_repository_delete", "account_delete", "team_delete", "machine_delete", "session_delete"];
-    expect(sessionSettingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, ...human]);
+    // シークレットは、値の欄の無い secret_entry だけがある（packages/contracts/test/secret-entry.test.ts）
+    expect(sessionSettingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, ...human, "secret_entry"]);
     // 行にはこのほかに PC から転送の案と、設定の控えから取り込むときだけの種類があるが、設定の案の経路では受けない
     const imported = ["ndf_user_setting", "notification_target", "solo_team_create", "repository_add"];
-    expect(settingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, ...human, "secret_transfer", ...imported]);
+    expect(settingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, ...human, "secret_entry", "secret_transfer", ...imported]);
     // 取り込みの案は、PC とセッションを指す種類と PC から転送を持たない
     expect(importSettingChange.options.map((option) => option.shape.kind.value)).toEqual(["team_create", "team_rename", "project_create", "project_rename", "account", ...imported, "shared_document_place"]);
   });
