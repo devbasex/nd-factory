@@ -19,7 +19,7 @@ import { deliverSecrets } from "../../src/modules/local/session-secrets.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createSecretDecryptor } from "../../src/modules/secrets/encrypt.ts";
-import { bodyOf, newEnv, register, send } from "./machine-harness.ts";
+import { bodyOf, heartbeatBody, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, id, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // セッションへのシークレットの受け渡し（#754）。登録・始める操作と受け渡しを、偽の表と、平文をそのまま持つ偽の暗号化の上で動かす
@@ -659,6 +659,31 @@ describe("HTTP の経路", () => {
     expect((await w.read(ME, "given_secrets.list", given)).items).toMatchObject([{ secret_id: secret, name: "ACME_TOKEN" }]);
     expect(await w.read(HIM, "given_secrets.list", given)).toMatchObject({ ok: false, status: 403 });
     expect(await w.read(OUT, "given_secrets.list", given)).toEqual(refusal(404, "not_found"));
+  });
+
+  it("ミッションのセッションには、1 回に収まらない分を next_after で知らせ、after で続きを返す（#2413）", async () => {
+    const w = setup();
+    for (let k = 0; k < 65; k += 1) await w.secret("user", `ACME_KEY_${k}`, `value-${k}`, { project_ids: [] });
+    w.session({ instruction: "start", state: "preparing", consultation: { theme_id: `thm_${uuid(1)}` as never, web: false, mission: true } });
+    const e = await newEnv();
+    for (const name of ["teams", "projects", "secrets"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
+    e.table.seed("local", w.table.rows("local").find((r) => String(r["sk"]).startsWith("CONTAINER#"))!);
+    const handler = createMachineHandler(e.deps, createLocalMachineRoutes({ decrypt }), createApprovalMachineRoutes({ github: null }));
+    const features = "mission,account_secrets";
+    const first = await send({ ...e, handler }, { body: heartbeatBody({}, e.key), features });
+    const key = await createOpeningKey("session-secrets");
+    const token = String(bodyOf(first)["token"]);
+    let nonce = serverNonceOf(first);
+    const ask = async (more: object) => {
+      const response = await send({ ...e, handler }, { path: PATH, body: { session_id: SES, generation: 1, public_key: key.publicKey, ...more }, token, nonce, features });
+      expect(response.statusCode).toBe(200);
+      nonce = serverNonceOf(response);
+      const { sealed, next_after } = sessionSecretsResponse.parse(bodyOf(response));
+      return { next_after, count: sessionSecrets.parse(JSON.parse(await key.open(sealed!))).length };
+    };
+    const { next_after, count } = await ask({});
+    expect([count, next_after]).toEqual([64, expect.stringMatching(/^sec_/)]);
+    expect(await ask({ after: next_after })).toEqual({ count: 1, next_after: undefined });
   });
 
   it("渡せなければ、値も名前も理由も返さない", async () => {

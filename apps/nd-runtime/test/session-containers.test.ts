@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
+import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
 import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -1934,8 +1935,8 @@ describe("コンテナに渡すもの（I29）", () => {
     [["--publish", "80:80"]],
     [["--device", "/dev/sda"]],
     [["--tmpfs", "/tmp"]],
-    [["--tmpfs", "/run/nd-secrets:size=1m,mode=0777"]],
-    [["--tmpfs=/run/nd-secrets:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]],
+    [["--tmpfs", "/run/nd-secrets:size=64m,mode=0777"]],
+    [["--tmpfs=/run/nd-secrets:size=64m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]],
   ])("%j を含む引数では起動しない", (args) => {
     expect(() => refuseUnsafeArgs(["create", ...args, "image"])).toThrow("コンテナに渡せない引数");
   });
@@ -2000,7 +2001,7 @@ describe("シークレット", () => {
     expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "secrets", "claude"]);
     expect(placed(docker)).toEqual([GIVEN]);
     expect(docker.calls.flat().join(" ")).not.toContain(VALUE);
-    expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs", "/run/nd-secrets:size=1m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]));
+    expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs", "/run/nd-secrets:size=64m,mode=0700,uid=1000,gid=1000,noexec,nosuid,nodev"]));
   });
 
   it("渡す値の無いセッションは、受け取らずに段階を飛ばす", async () => {
@@ -2254,6 +2255,23 @@ describe("シークレットの受け取り", () => {
     const got = receiver.receive(session);
     await receiver.exchange(async (r) => ({ ...(await seal(r)), revision: 2 }));
     expect(await got).toEqual({ secrets: value, revision: 2 });
+  });
+
+  it("分けて届く組は、続きを毎回違う公開鍵で求め、全部そろってから 1 つの組として返す。版は初めの回のもの（#2413）", async () => {
+    const receiver = createSecretReceiver(() => undefined);
+    const asked: { public_key: string; after?: string }[] = [];
+    const got = receiver.receive(session);
+    const page = (name: string, more: object) => async (r: { public_key: string; after?: string }) => {
+      asked.push(r);
+      return { sealed: await sealCode(r.public_key, JSON.stringify([{ name, kind: "env", value: "acme-secret-value-1" }]), "session-secrets"), ...more };
+    };
+    await receiver.exchange(page("ACME_A", { revision: 1, next_after: "sec_a" }));
+    // 続きの途中で 1 回届かなくても、受け取った分を残して続きから試し直す
+    await receiver.exchange(async () => null);
+    await receiver.exchange(page("ACME_B", { revision: 2 }));
+    expect(await got).toMatchObject({ secrets: [{ name: "ACME_A" }, { name: "ACME_B" }], revision: 1 });
+    expect(asked.map(({ after }) => after)).toEqual([undefined, "sec_a"]);
+    expect([new Set(asked.map((r) => r.public_key)).size, receiver.due()]).toEqual([2, false]);
   });
 
   it("渡さないと返ったら試し直さない。別の用途で包んだ値は開かない", async () => {
@@ -2902,6 +2920,34 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     const cloned = inside.findIndex((c) => c.endsWith(`session.sh clone acme/notes  ${BRANCH}`));
     expect(cloned).toBeGreaterThan(-1);
     expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2 no  ${BRANCH}`))).toBeGreaterThan(cloned);
+  });
+
+  const MISSION: Partial<SessionInstruction> = { branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } };
+  it("アカウントのシークレットを Claude の前に置き、動いている間に届く組も受け取れると知らせる。値は引数に載せない（#2413）", async () => {
+    const VALUE = "acme-account-value-1";
+    const many: SessionSecrets = Array.from({ length: 65 }, (_, k) => ({ name: `ACME_KEY_${k}`, kind: "env", value: `${VALUE}-${k}` }));
+    const placed = () => docker.inputs.filter((c) => c.args.at(-1) === "secrets").map((c) => JSON.parse(c.input) as unknown);
+    const docker = fakeDocker();
+    docker.loader = true;
+    const m = manager(docker, { receiveSecrets: async () => many, receiveGivenSecrets: async () => ({ secrets: many.slice(1), revision: 1 }) });
+    expect(await process(m, consulting({ ...MISSION, secrets: true }))).toEqual([{ ...DONE, kind: "running", live_secrets: true }]);
+    expect(placed()).toEqual([many]);
+    expect(sessionCreates(docker)[0]).toEqual(expect.arrayContaining(["--tmpfs"]));
+    const order = docker.calls.map((c) => (c.at(-1) === "secrets" ? "secrets" : c.includes("start") && c.includes(SES) ? "claude" : "")).filter((name) => name !== "");
+    expect(order).toEqual(["secrets", "claude"]);
+    m.giveSecrets([{ session_id: SES, generation: 1, revision: 1 }], [{ session_id: SES, state: "running" }]);
+    await vi.waitFor(() => expect(m.reports()).toContainEqual({ ...DONE, kind: "secrets_placed", revision: 1 }));
+    expect(placed()).toEqual([many, many.slice(1)]);
+    expect(docker.calls.flat().join(" ")).not.toContain(VALUE);
+  });
+
+  it("渡すと言われないミッションのセッションには、置き場を付けず、値も受け取らない（前の版の API。#2413）", async () => {
+    const docker = fakeDocker();
+    docker.loader = true;
+    const receiveSecrets = vi.fn(async () => []);
+    expect(await process(manager(docker, { receiveSecrets }), consulting(MISSION))).toEqual([{ ...DONE, kind: "running" }]);
+    expect(receiveSecrets).not.toHaveBeenCalled();
+    expect(sessionCreates(docker)[0]).not.toContain("--tmpfs");
   });
 
   it("リポジトリを取得できなければ、会話を起こさずに理由を知らせる", async () => {
@@ -3707,6 +3753,15 @@ esac
       expect(stdout).toBe(`acme-old-value|\n|${VALUE}\n${VALUE}\n`);
     });
 
+    it("64 件と 256 KiB を超える組も、次に打つコマンドが全部読み、消した 1 件だけが読めなくなる（#2413）", async () => {
+      const all = Array.from({ length: 65 }, (_, k) => ({ name: `ACME_KEY_${k}`, kind: "env", value: `${k}-${"x".repeat(5_000)}` }));
+      await place(all);
+      const count = async () => (await exec("bash", ["--norc", "-c", "env | grep -c '^ACME_KEY_[0-9]*=[0-9]*-x*$'; printenv ACME_KEY_7 | cut -c1-3"], { more: { BASH_ENV: loader() } })).stdout;
+      expect(await count()).toBe("65\n7-x\n");
+      await place(all.filter(({ name }) => name !== "ACME_KEY_7"));
+      expect(await count()).toBe("64\n");
+    });
+
     it("開いたままの対話のシェルは、次のプロンプトから読む", async () => {
       await writeFile(join(root, "next.json"), JSON.stringify([{ name: "ACME_TOKEN", kind: "env", value: VALUE }]));
       const input = `echo "[\${ACME_TOKEN-}]"\nbash ${script} secrets < ${join(root, "next.json")}\necho "[\${ACME_TOKEN-}]"\nexit\n`;
@@ -3974,11 +4029,111 @@ esac
     expect(environment["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"]).toBe(read);
   });
 
-  it("start: 入っているクラウドの CLI の使い方だけを案内する（#872）", async () => {
-    await mkdir(join(root, "cli"));
-    await writeFile(join(root, "cli", "aws"), "#!/bin/sh\n", { mode: 0o755 });
-    const { args } = await spawned({ path: join(root, "cli") });
-    expect(args[args.indexOf("--append-system-prompt") + 1]).toMatch(/aws sso login --use-device-code --profile .*URL とコード/);
+  describe("AWS のログインの案内とプロファイル（#872・#2452）", () => {
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const SSO = awsSsoConfig({ start_url: "https://acme.awsapps.com/start", region: "us-west-2" });
+    const OLD = "[default]\nregion = us-west-2\n[profile acme]\nsso_session = acme\n[sso-session acme]\nsso_region = us-west-2\n";
+    const PROFILE = "ReadOnly-123456789012";
+    const CHOICE = ["--sso-session", "nd-factory", "--account", "123456789012", "--role", "ReadOnly"];
+    const secrets = () => join(root, "secrets");
+    const session = (args: readonly string[], input = "") => spawnSync("bash", [script, ...args], { encoding: "utf8", input, env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: secrets() } });
+    const place = (config: string) => expect(session(["secrets"], JSON.stringify([{ name: "AWS_CONFIG_FILE", kind: "file", value: config }])).status).toBe(0);
+    const add = (...args: string[]) => session(["aws-profile", ...args]);
+    const configOf = async (revision: number) => await readFile(join(secrets(), `files.${revision}`, "AWS_CONFIG_FILE"), "utf8");
+    const guide = async () => {
+      await mkdir(join(root, "cli"), { recursive: true });
+      await writeFile(join(root, "cli", "aws"), "#!/bin/sh\n", { mode: 0o755 });
+      const { args } = await spawned({ path: join(root, "cli"), vars: { ND_SECRETS: secrets() } });
+      return args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+
+    beforeEach(async () => {
+      await mkdir(secrets());
+      await mkdir(join(root, ".nd"), { recursive: true });
+    });
+
+    it.each([
+      ["設定が渡っていない", null],
+      ["プロファイルのある古い設定", OLD],
+      ["[default] だけの古い設定", "[default]\nsso_start_url = https://acme.awsapps.com/start\n"],
+    ])("start: %s なら、--profile の形を案内する", async (_name, config) => {
+      if (config !== null) place(config);
+      const text = await guide();
+      expect(text).toMatch(/aws sso login --use-device-code --profile .*URL とコード/);
+      expect(text).not.toContain("--sso-session");
+    });
+
+    it.each([
+      ["nd-factory", SSO],
+      ["acme.dev", '[sso-session "acme.dev"]\r\nsso_region = us-west-2\r\n'],
+    ])("start: プロファイルが無ければ、設定から読んだ名前 %s でログインし、アカウントとロールを選んで足す流れを案内する", async (name, config) => {
+      place(config);
+      const text = await guide();
+      for (const part of [`aws sso login --use-device-code --sso-session ${name} `, "aws sso list-accounts", "aws sso list-account-roles", "1 つだけならそのまま使う。2 つ以上なら、名前を会話に出して利用者に選んでもらう", `nd-aws-profile --sso-session ${name} `]) expect(text).toContain(part);
+      expect(text).not.toContain("--use-device-code --profile");
+    });
+
+    it("start: コマンドでプロファイルを足した後も、ほかのアカウントを足せるよう --sso-session の形を案内する", async () => {
+      place(SSO);
+      expect(add(...CHOICE).status).toBe(0);
+      expect(await guide()).toContain("aws sso login --use-device-code --sso-session nd-factory ");
+    });
+
+    it("aws-profile: 選んだものを設定の後ろに足す。2 回足しても 1 つのままで、登録した値は変えない", async () => {
+      place(SSO);
+      const registered = await readFile(join(secrets(), "secrets.json"), "utf8");
+      const added = add(...CHOICE);
+      expect([added.status, added.stdout]).toEqual([0, expect.stringContaining(`--profile ${PROFILE}`)]);
+      const once = await configOf(1);
+      expect(once).toBe(`${SSO}# nd-aws-profile\n[profile ${PROFILE}]\nsso_session = nd-factory\nsso_account_id = 123456789012\nsso_role_name = ReadOnly\n`);
+      expect(add(...CHOICE).status).toBe(0);
+      expect(await configOf(1)).toBe(once);
+      expect(await readFile(join(secrets(), "secrets.json"), "utf8")).toBe(registered);
+    });
+
+    it("aws-profile: 同じアカウントとロールでリージョンを変えれば置き換え、別のロールなら並べる", async () => {
+      place(SSO);
+      for (const args of [CHOICE, [...CHOICE, "--region", "us-west-2"], [...CHOICE.slice(0, -1), "Admin"]]) expect(add(...args).status).toBe(0);
+      const config = await configOf(1);
+      expect(config.match(/^\[profile .*$/gm)).toEqual([`[profile ${PROFILE}]`, "[profile Admin-123456789012]"]);
+      expect(config.match(/^region = .*$/gm)).toEqual(["region = us-west-2"]);
+    });
+
+    it("secrets: 届き直しても、止めて置き場が消えても、足したプロファイルが残る", async () => {
+      place(SSO);
+      expect(add(...CHOICE).status).toBe(0);
+      const added = await configOf(1);
+      place(SSO);
+      expect(await configOf(2)).toBe(added);
+      await rm(secrets(), { recursive: true });
+      await mkdir(secrets());
+      place(SSO);
+      expect(await configOf(1)).toBe(added);
+    });
+
+    it.each([
+      ["元の [sso-session] が無い", OLD],
+      ["同じ名前のプロファイルがある", `${SSO}[profile ${PROFILE}]\nregion = us-west-2\n`],
+    ])("secrets: 届き直した設定に%sなら、足さずに登録した値のまま置く", async (_name, config) => {
+      place(SSO);
+      expect(add(...CHOICE).status).toBe(0);
+      place(config);
+      expect(await configOf(2)).toBe(config);
+    });
+
+    it("secrets: 控えが壊れていても、登録した値を置く", async () => {
+      await writeFile(join(root, ".nd", "aws-profiles.json"), '[{"account":1},');
+      place(SSO);
+      expect(await configOf(1)).toBe(SSO);
+    });
+
+    it("aws-profile: 形の違う引数・設定に無い sso-session・設定の無いセッションは断り、設定を変えない", async () => {
+      expect([add(...CHOICE).status, add(...CHOICE).stderr]).toEqual([1, expect.stringContaining("渡されていません")]);
+      place(SSO);
+      expect(add(...CHOICE.slice(0, -1), "x]\n[default").status).toBe(2);
+      expect(add("--sso-session", "other", ...CHOICE.slice(2)).status).toBe(1);
+      expect(await configOf(1)).toBe(SSO);
+    });
   });
 
   it("start: 相談では、テーマと、本人のログインで push することを案内し、Web を止めた相談では使わないよう案内する（#818）", async () => {
@@ -4269,6 +4424,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("copy nd-session-message S12 --no-name\n");
     // PC の Chrome へつなぐ nd-browser も、同じ場所に置く（#2263）
     expect(await sh([join(root, "nd-browser"), "status"], join(root, "elsewhere"))).toBe("copy nd-browser status\n");
+    // AWS のプロファイルを足す nd-aws-profile は、nd ランタイムでなく session.sh の手順を打つ（#2452）
+    expect(await sh([join(root, "nd-aws-profile"), "--help"], join(root, "elsewhere"))).toContain("usage: nd-aws-profile");
   });
 
   describe("入口のコマンドの切り替え（#2104）", () => {

@@ -303,7 +303,7 @@ sequenceDiagram
 | 同じファイル: つないだ後に、SaaS オーナーを外す・開発者モードを切る | 中継の接続が残る |
 | `apps/api/test/saas-developer-modes.test.ts`: SaaS オーナーでない人・委任・つないだタブの印のある要求・設定の案から入れる | 値が変わる |
 | `packages/contracts/test/cdp-commands.test.ts`（作った）: 命令の一覧に、載せない命令を足す | 載せない命令を、一覧か中継の頼みの形が受ける |
-| `apps/nd-runtime/test/nd-browser.test.ts`（作った）: 偽の中継と偽の相手で、Playwright の `connectOverCDP` から開く・クリック・スクリーンショットを通す。違う合言葉・ほかの宛先でつなぎ、ログと中継の通を読み、API に 404 を返させる | 命令が往復しない。合言葉が違ってもつながるか、`127.0.0.1` の外で待つ。ログにチケット・命令・URL・ページの中身が出る。使えないときに `connect` が終わらない |
+| `apps/nd-runtime/test/nd-browser.test.ts` ほか（作った）: コンテナの中の口・定期の通・`status` を通す（[内訳](detail/nd-browser.md#どのテストで確かめるか)） | 命令が往復しない。操作しない間に中継が切れる。切れた理由が出ない |
 | `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`（作った）: 接続の ID の無い通・余分な項目・一覧に無い命令を読ませる | 受ける |
 | `infra/test/app-stack/web.test.ts`・`infra/test/web-rewrite.test.ts`・`apps/api/test/api-fn.test.ts`（作った）: 配信の関数と、API の成功・断り・失敗の応答を見る | 印のヘッダーが無い |
 
@@ -362,7 +362,7 @@ sequenceDiagram
 
 ### 接続の API
 
-操作は `machine.browser_connections.create` と `browser_connections.list`・`open`・`extend`・`close` で、作った。決まり・期限・切れた理由は [手元の Chrome への接続の API](detail/browser-connections.md) にある。
+操作は `machine.browser_connections.create`・`get` と `browser_connections.list`・`open`・`extend`・`close` で、作った。決まり・期限・切れた理由は [手元の Chrome への接続の API](detail/browser-connections.md) にある。
 
 ## つないでいる間の印
 

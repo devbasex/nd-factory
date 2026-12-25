@@ -48,7 +48,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
     await open(`color=${color}`, "#new");
     await overflow(`${width} ${color} new`);
     await open(`color=${color}`, "#chat");
-    for (const name of ["設定の案を書いた", "確定なしで変えた", "権限の無い依頼", "書き込み先を頼んだ", "公開へ出す文を書いた", "PC の追加を案内"]) await press(name);
+    for (const name of ["設定の案を書いた", "確定なしで変えた", "権限の無い依頼", "ほかのリポジトリに書いた", "PC の追加を案内"]) await press(name);
     await overflow(`${width} ${color} chat`);
   }
 }
@@ -92,18 +92,10 @@ await has("戻せる変更は元に戻せる", "日本語に戻しました");
 await press("権限の無い依頼");
 await has("権限の無いものは変えない", "権限がありません");
 
-// 6. ほかのリポジトリへの書き込みは許可が要り、公開の宛先へは読んだ文だけを出す
-await press("書き込み先を頼んだ");
-await press("許可する");
-await has("書き込み先を許可できる", "許可しました");
-await press("公開へ出す文を書いた");
-check("読む前は出せない", await page.getByRole("button", { name: "この文で出す" }).isDisabled());
-await page.locator("#read").check();
-await page.locator("#ptext").fill("直した文");
-check("文を直すと読んだ印が外れる", await page.getByRole("button", { name: "この文で出す" }).isDisabled());
-await page.locator("#read").check();
-await press("この文で出す");
-await has("読んだ文を出せる", "出しました");
+// 6. ほかのリポジトリへも、許可を求めるカードを出さずに直に書く
+await press("ほかのリポジトリに書いた");
+await has("ほかのリポジトリへ直に書ける", "マージしました");
+check("書き込みの許可を求めない", (await page.getByRole("button", { name: "許可する" }).count()) === 0);
 
 // 7. PC の追加を 1 手ずつ案内し、つながったら次へ進む
 await press("PC の追加を案内");

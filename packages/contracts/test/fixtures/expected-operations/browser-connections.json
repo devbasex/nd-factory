@@ -4,6 +4,7 @@
     "browser_connections.open": { "sameTarget": ["connection_id"] },
     "browser_connections.extend": { "sameTarget": ["connection_id"] },
     "browser_connections.close": { "sameTarget": ["connection_id"] },
-    "machine.browser_connections.create": { "pending": true }
+    "machine.browser_connections.create": { "pending": true },
+    "machine.browser_connections.get": { "pending": true }
   }
 }

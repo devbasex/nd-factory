@@ -32,6 +32,7 @@ async function open(page: Page, { role = "owner", missing = false, locale = "ja"
     "ndf_setting_changes.get": changesOf([], { pulls: missing ? [] : [pull({ changes: [], dockerfile: "write", state: "open", number: 42 })] }),
     "github_installations.list": listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web", "acme/api", "acme/docs", "acme/reports"], private_repositories: ["acme/docs", "acme/reports"], readers: null }]),
     "projects.update": { ok: true, item: { project_id: PROJECT, version: 2 } },
+    "shared_document_places.update": { ok: true, item: { project_id: PROJECT, version: 2 } },
     "project_transfers.list": listOf([]),
   });
   await signIn(page, path);
@@ -45,6 +46,7 @@ const head = (page: Page, id: string) => row(page, id).locator(".nd-settings-hea
 const value = (page: Page, id: string) => row(page, id).locator(".nd-settings-name small");
 const quick = (page: Page, id: string) => row(page, id).locator('[data-part="quick"] button');
 const below = (page: Page, id: string) => row(page, id).locator('[data-part="below"]');
+const result = (page: Page, id: string) => below(page, id).locator("[data-save-result]");
 const itemIds = (page: Page) => projectsPane(page).locator("[data-item]").evaluateAll((all) => all.map((el) => el.getAttribute("data-item")));
 const buttonIn = (at: Locator, name: string) => at.getByRole("button", { name, exact: true });
 
@@ -114,14 +116,49 @@ test("オーナーには、「項目の表」のどれもが、決めた所に�
   // 18: 結果は、変えた項目の行のすぐ下にだけ出る
   await quick(page, "name").click();
   await row(page, "name").getByRole("textbox").fill("acme-web-2");
-  await buttonIn(row(page, "name"), "名前を変更").click();
+  await buttonIn(row(page, "name"), "保存").click();
   await expect(below(page, "name").getByRole("status")).toHaveText("名前を変更しました");
+  await expect(buttonIn(below(page, "name"), "元に戻す")).toBeVisible();
+  await expect(row(page, "name").getByRole("textbox")).toHaveCount(0);
+  await expect(projectsPane(page).locator('[data-part="below"]')).toHaveCount(1);
+  await buttonIn(await openItem(page, "shared-documents"), "設定を削除").click();
+  await expect(below(page, "shared-documents").getByRole("status")).toHaveText("共有文書の置き場の設定を削除しました");
+  await expect(buttonIn(below(page, "shared-documents"), "元に戻す")).toBeVisible();
   await expect(projectsPane(page).locator('[data-part="below"]')).toHaveCount(1);
 
   // 19・20: 一覧と作成
   await projectsPane(page).locator('[data-part="back-to-list"]').click();
   await expect(projectsPane(page).locator("li[data-project]")).toHaveCount(1);
   await expect(projectsPane(page).getByRole("link", { name: "プロジェクトを作成", exact: true })).toBeVisible();
+});
+
+test("名前と共有文書の置き場は、結果の「元に戻す」で前の値を、保存した後の版で送る（#2448）", async ({ page }) => {
+  const world = await open(page);
+  const sent = (name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item);
+  await quick(page, "name").click();
+  await row(page, "name").getByRole("textbox").fill("acme-web-2");
+  await buttonIn(row(page, "name"), "保存").click();
+  await expect(result(page, "name")).toContainText("名前を変更しました");
+  await expect(value(page, "name")).toHaveText("acme-web-2");
+  world.replies["projects.update"] = { ok: true, item: { project_id: PROJECT, version: 3 } };
+  await buttonIn(below(page, "name"), "元に戻す").click();
+  await expect(below(page, "name").getByRole("status")).toHaveText("名前を元に戻しました");
+  await expect(value(page, "name")).toHaveText("acme-web");
+  await expect(quick(page, "name")).toBeFocused();
+  expect(sent("projects.update")).toEqual([{ project_id: PROJECT, name: "acme-web-2", version: 1 }, { project_id: PROJECT, name: "acme-web", version: 2 }]);
+
+  world.replies["shared_document_places.update"] = { ok: true, item: { project_id: PROJECT, version: 4 } };
+  await quick(page, "shared-documents").click();
+  await below(page, "shared-documents").getByRole("radio", { name: "acme/docs" }).check();
+  await expect(below(page, "shared-documents").locator('[data-part="readers"]')).toBeVisible();
+  await buttonIn(below(page, "shared-documents"), "このリポジトリを使用").click();
+  await expect(result(page, "shared-documents")).toContainText("前のリポジトリへ移りません");
+  await expect(value(page, "shared-documents")).toHaveText("acme/docs");
+  world.replies["shared_document_places.update"] = { ok: true, item: { project_id: PROJECT, version: 5 } };
+  await buttonIn(below(page, "shared-documents"), "元に戻す").click();
+  await expect(result(page, "shared-documents")).toContainText("共有文書の置き場を元に戻しました");
+  await expect(value(page, "shared-documents")).toHaveText("acme/reports");
+  expect(sent("shared_document_places.update")).toEqual([{ project_id: PROJECT, github_repo: "acme/docs", version: 3 }, { project_id: PROJECT, github_repo: "acme/reports", version: 4 }]);
 });
 
 test("移管の受け入れ待ちは、受け取るチームのオーナーにだけ、一覧の先頭に出る（21）", async ({ page }) => {
@@ -230,15 +267,20 @@ for (const locale of ["ja", "en"] as const) {
       await quick(page, "shared-documents").click();
       await expect(below(page, "shared-documents").getByRole("radio").first()).toBeVisible();
       await sound("place");
+      await below(page, "shared-documents").getByRole("radio", { name: "acme/docs" }).check();
+      await below(page, "shared-documents").locator('button[data-variant="primary"]').click();
+      await expect(result(page, "shared-documents").locator("button")).toBeVisible();
+      await sound("place-result");
       for (const id of await itemIds(page)) {
         await openItem(page, id!);
         await sound(id!);
       }
       await quick(page, "name").click();
       await row(page, "name").locator("input").fill("acme-web-2");
-      await row(page, "name").locator(".nd-settings-body button").click();
-      await expect(below(page, "name").getByRole("status")).toBeVisible();
-      await sound("result");
+      await sound("name-field");
+      await row(page, "name").locator('[data-save-field] button[data-variant="primary"]').click();
+      await expect(result(page, "name").locator("button")).toBeVisible();
+      await sound("name-result");
     });
   }
 }

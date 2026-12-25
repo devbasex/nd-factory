@@ -1195,6 +1195,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   // ---- 始める・再開する ----
 
   type Step = (step: SessionStep) => void;
+  /** running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
+  type BroughtUp = { readonly running: boolean; readonly keepsValues: boolean };
   type Names = ReturnType<typeof sessionNames>;
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
@@ -1566,8 +1568,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       "--env",
       `NDF_HOST_DISK_FILE=${hostDiskFile(i.session_id)}`,
       // `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
-      // 相談では、会話のほかに写しを残さないよう渡さない。シークレットも渡さないので、置き場も付けない
-      ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1", "--tmpfs", SECRETS_TMPFS] : []),
+      // 相談では、会話のほかに写しを残さないよう渡さない。シークレットの置き場は、アカウントのものを受け取るミッションのセッションには付ける
+      ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1"] : []),
+      ...(i.consultation === undefined || i.secrets === true ? ["--tmpfs", SECRETS_TMPFS] : []),
       ...volume(names.work, WORK),
       ...authMounts(names.auth),
       ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
@@ -1639,14 +1642,16 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * 相談のセッション。開発のセッションと同じに、コンテナの中で本人のログインで取得する。サイドカーもシークレットも付けない。
-   * ミッションのセッションは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）
+   * 相談のセッション。開発のセッションと同じに、コンテナの中で本人のログインで取得する。サイドカーは付けない。
+   * ミッションのセッションは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）。
+   * ミッションのセッションには、本人のアカウントのシークレットを開発のセッションと同じ道で置き、動いている間の変更も届ける
    */
-  const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, step: Step): Promise<SessionReport> => {
+  const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
     const mission = missionBranchOf(i);
     await script(await execIn(names, ["clone", i.repository, ...(mission === null ? [i.branch ?? ""] : ["", mission])], LONG_MS), "clone_failed");
     const unread = await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
     await restoreCarry(i, names.container, step);
+    await placeValues(i, names.container, running, keepsValues, step);
     step("claude");
     await refreshContainer(i, names.container);
     await noteMaterials(i, names.container, unread);
@@ -1660,7 +1665,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await mustBeGranted(i);
     await startClaude(i, names, [theme_id, web ? "yes" : "no", ...missionArgs]);
     await refreshHook(i.session_id);
-    return { session_id: i.session_id, generation: i.generation, kind: "running" };
+    const live = i.secrets === true && (await readsLiveSecrets(names.container));
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(live ? { live_secrets: true as const } : {}) };
   };
 
   /**
@@ -1674,8 +1680,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     else if (left > 0) deps.onTmpNotCleared?.(sessionId, left, kilobytes);
   };
 
-  /** 使えるコンテナを作るか見つけて起こす。running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
-  const bringUpContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<{ running: boolean; keepsValues: boolean }> => {
+  /** 使えるコンテナを作るか見つけて起こす */
+  const bringUpContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<BroughtUp> => {
     const found = await usableContainer(i, names, chosen);
     if (found === null) await createContainer(i, names, chosen);
     const running = found?.running === true;
@@ -1746,7 +1752,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("repository");
     await placeReceivedProject(i.session_id);
-    if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, step);
+    if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, { running, keepsValues }, step);
     // 移ってきたときは既定のブランチを取る。元のブランチは、GitHub に無いことがある。戻す処理が、元のブランチにする
     const cloned = await script(await execIn(names, ["clone", i.repository, i.carry === true ? "" : (i.branch ?? "")], LONG_MS), "clone_failed");
     await restoreCarry(i, names.container, step);

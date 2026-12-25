@@ -91,7 +91,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `cloud_tokens` | [クラウドの 1 時間の証明](secrets.md#渡し方) の受け取りと入れ替え。知らせないマシンには、始めるページが更新を案内する | なし |
 | `images` | [会話の文に添えた画像](machine-messages.md#会話の文に画像を添える) の受け取り | なし |
 | `editor` | [セッションのエディター](session-editor.md) の、nd ランタイム用の接続チケットの受け取りと中継への接続。知らせないマシンでは、開く操作が `runtime_outdated` で断る | なし |
-| `consultation_diff` | 相談の [書く前の差分](work-repository.md#書く前の差分) の送信と、読んだ差分の元を照らす push。知らせないマシンでは、相談を始めず `runtime_outdated` で断る | なし |
+| `consultation_diff` | 相談の [書く前の差分](work-repository.md#書く前の差分) の送信。`direct_github` を知らせない版では、読んだ差分の元を照らす push も含む。知らせないマシンでは、相談を始めず `runtime_outdated` で断る | なし |
 | `consultation_materials` | 相談の [材料](work-repository.md#材料を足す) の写し。知らせないマシンでは、材料を選んだ相談を始めず `runtime_outdated` で断る | なし |
 | `handover` | 相談から [既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`。知らせないマシンでは、渡さず `runtime_outdated` で断る | なし |
 | `handoff` | [前のセッションから続ける](session-handoffs.md) の、引継ぎ文書の写しと、始める段階 `handoff`。知らせないマシンでは、ダイアログが更新を案内する | なし |
@@ -106,6 +106,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `context_extension` | [会話の量の上限の延長](../context-extension.md) の、待ちの送信と答えの受け取り。知らせないマシンには、始める指示に名乗りの印を付けず、待ちも受けない | なし |
 | `carry_list` | [移動済みのセッションの接続](session-editor.md#移動済みのセッションの接続) の、引き継がなかったものの一覧だけの答え。知らせないマシンでは、移動済みのセッションの接続を開く操作が `runtime_outdated` で断り、開く指示も渡さない | なし |
 | `message_cancel` | [渡し始めた後の文の取り消し](machine-inputs.md#渡し始めた後の文を取り消す) の受け取り。知らせないマシンには渡さず、フロントも出さない | なし |
+| `account_secrets` | ミッションのセッションへの、[アカウントのシークレットの全部](secrets.md#ミッションのセッションへ渡す) の受け取り。知らせないマシンでは、渡さずに始める | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
 - 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす

@@ -32,7 +32,7 @@
         "withdrawn": "取り消した後の片づけ中"
       },
       "actions": {
-        "rename": "名前を変更",
+        "saveName": "保存",
         "remove": "プロジェクトから削除",
         "transfer": "移管",
         "withdraw": "移管を取り消す",
@@ -64,6 +64,7 @@
       },
       "states": {
         "renamed": "名前を変更しました",
+        "renameUndone": "名前を元に戻しました",
         "added": "リポジトリを追加しました",
         "removed": "リポジトリをプロジェクトから削除しました。GitHub のリポジトリは残ります",
         "transferred": "移管を始めました",
