@@ -1,9 +1,10 @@
 import { INPUT_ANSWER_MAX, SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
-import type { SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
+import type { SecretEntryChange, SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { ColorTheme, ConversationLanguage } from "@nd-factory/contracts/values";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link } from "react-router";
-import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
+import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import type { Locale } from "../../i18n/locales.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -20,6 +21,7 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
+import { hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // ミッションのセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
@@ -28,7 +30,7 @@ import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
-type Change = Extract<PlanChange["change"], { kind: SessionSettingChange["kind"] }>;
+type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] }>;
 /** 案の変更 1 件と、案の中の番号 */
 type Entry = PlanChange & { readonly index: number; readonly change: Change };
 type Values = PlanChange["before"];
@@ -36,9 +38,10 @@ type Values = PlanChange["before"];
 /** 案を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 
-/** カードで確定しない種類。PC から転送は件数だけを出す。ほかは設定の控えの取り込みの案の種類で、このカードには出さない */
-const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "hidden">> = {
+/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。ほかは設定の控えの取り込みの案の種類で、このカードには出さない */
+const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "hidden">> = {
   secret_transfer: "count",
+  secret_entry: "entry",
   ndf_user_setting: "hidden",
   notification_target: "hidden",
   solo_team_create: "hidden",
@@ -61,6 +64,7 @@ function accountValuesOf({ change, before, state }: PlanChange): Values | null {
 type Props = {
   client: RouteClient<"R17">;
   io: ScreenIo;
+  frame: FrameState;
   machineId: string;
   sessionId: string;
   // 端末のデータを開き終えたか。GitHub からの戻りは、その後に送る
@@ -89,7 +93,7 @@ function leavingLast(chosen: readonly Pick<Entry, "index" | "change">[]) {
 }
 
 /** 会話の末尾の、設定の案のカード */
-export function SettingPlans({ client, io, machineId, sessionId, ready, kept, onShown, onSettings, onDeleted }: Props) {
+export function SettingPlans({ client, io, frame, machineId, sessionId, ready, kept, onShown, onSettings, onDeleted }: Props) {
   const i18n = useI18n();
   const { t } = i18n;
   const { pathname } = usePlace();
@@ -111,6 +115,9 @@ export function SettingPlans({ client, io, machineId, sessionId, ready, kept, on
   // 確定を待つ案と、最後に確定なしで変えたもの（新しい順に返る）
   const open = (plans ?? []).filter(isOpen);
   const direct = (plans ?? []).find((plan) => plan.direct);
+  // シークレットの入力のカード。入れ終えた後も、次の案が出るまでは「登録済み」を出す
+  const entriesOn = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
+  const secretPlans = entriesOn ? (plans ?? []).filter((plan, at) => hasSecretEntry(plan) && (at === 0 || plan.changes.some(({ change, state }) => change.kind === "secret_entry" && state === "open"))) : [];
   const shown = [...open, ...(direct !== undefined && isRevertible(direct) ? [direct] : [])];
   // チームごとの、導入で許したリポジトリ。読めるまでは無い
   const [linked, setLinked] = useState<LinkedRepositories>(new Map());
@@ -123,43 +130,55 @@ export function SettingPlans({ client, io, machineId, sessionId, ready, kept, on
     });
   }, []);
   // 導入を読み終えて接続の欄が増えたときも、末尾へ送る
-  const shownKey = [...shown.map((plan) => plan.plan_id), ...linked.keys()].join(" ");
+  const shownKey = [...shown.map((plan) => plan.plan_id), ...secretPlans.map((plan) => `secret:${plan.plan_id}`), ...linked.keys()].join(" ");
   useEffect(() => onShown(shownKey), [shownKey, onShown]);
-  if (shown.length === 0 && action.note === null) return null;
+  if (shown.length + secretPlans.length === 0 && action.note === null) return null;
 
+  // 入力のカードは、ほかの案の有無によらず同じ所に置く。置く所が変わると、書きかけの値が消える
   return (
-    <section className="nd-setting-plans" data-part="setting-plans" aria-labelledby="setting-plans-title">
-      <h2 id="setting-plans-title">{t("local.settingPlans.title")}</h2>
-      <ActionNotes action={action} online={online} />
-      <AskDialog action={action} />
-      {shown.map((plan) =>
-        plan.direct ? (
-          <div key={plan.plan_id} data-plan="direct">
-            <p>{t("local.settingPlans.direct")}</p>
-            {entriesOf(plan).map((entry) => (
-              <ChangedValues key={entry.index} entry={entry} />
-            ))}
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("setting_plans.revert", {}, { ids: { plan_id: plan.plan_id } }, "local.settingPlans.reverted")}>
-              {t("local.settingPlans.revert")}
-            </Button>
-          </div>
-        ) : (
-          <OpenPlan
-            key={plan.plan_id}
-            plan={plan}
-            online={online}
-            busy={action.busy}
-            linked={linked}
-            kept={kept}
-            connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
-            onConfirm={(chosen) => {
-              const { ordered, leaves } = leavingLast(chosen);
-              applyInOrder(action, plan.plan_id, ordered, leaves ? onDeleted : undefined);
-            }}
-          />
-        ),
+    <>
+      {secretPlans.length === 0 ? null : (
+        <div className="nd-setting-plans" data-part="secret-entries">
+          {secretPlans.map((plan) => (
+            <SecretEntryCard key={plan.plan_id} client={client} io={io} frame={frame} plan={plan} kept={kept} returnTo={pathname} />
+          ))}
+        </div>
       )}
-    </section>
+      {shown.length === 0 && action.note === null ? null : (
+        <section className="nd-setting-plans" data-part="setting-plans" aria-labelledby="setting-plans-title">
+          <h2 id="setting-plans-title">{t("local.settingPlans.title")}</h2>
+          <ActionNotes action={action} online={online} />
+          <AskDialog action={action} />
+          {shown.map((plan) =>
+            plan.direct ? (
+              <div key={plan.plan_id} data-plan="direct">
+                <p>{t("local.settingPlans.direct")}</p>
+                {entriesOf(plan).map((entry) => (
+                  <ChangedValues key={entry.index} entry={entry} />
+                ))}
+                <Button needsConnection={!online} disabled={action.busy} onClick={() => action.run("setting_plans.revert", {}, { ids: { plan_id: plan.plan_id } }, "local.settingPlans.reverted")}>
+                  {t("local.settingPlans.revert")}
+                </Button>
+              </div>
+            ) : (
+              <OpenPlan
+                key={plan.plan_id}
+                plan={plan}
+                online={online}
+                busy={action.busy}
+                linked={linked}
+                kept={kept}
+                connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
+                onConfirm={(chosen) => {
+                  const { ordered, leaves } = leavingLast(chosen);
+                  applyInOrder(action, plan.plan_id, ordered, leaves ? onDeleted : undefined);
+                }}
+              />
+            ),
+          )}
+        </section>
+      )}
+    </>
   );
 }
 

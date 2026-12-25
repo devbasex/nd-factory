@@ -14,7 +14,7 @@ import {
 } from "../src/data.ts";
 
 describe("RETRY_POLICIES", () => {
-  it("7 つの方針が種類ごとの形と値を持つ", () => {
+  it("方針の一覧が種類ごとの形と値を持つ", () => {
     expect(RETRY_POLICIES).toEqual({
       dynamodb: { kind: "aws", retry_mode: "standard", max_attempts: 3, request_timeout_ms: 2000 },
       "aws-control": { kind: "aws", retry_mode: "standard", max_attempts: 3, request_timeout_ms: 5000 },
@@ -22,6 +22,7 @@ describe("RETRY_POLICIES", () => {
       "http-github": { kind: "http", limit: 3, timeout_ms: 10000, total_timeout_ms: 30000, backoff_limit_ms: 5000, max_retry_after_ms: 5000 },
       "http-notify": { kind: "http", limit: 3, timeout_ms: 5000, total_timeout_ms: 15000, backoff_limit_ms: 5000, max_retry_after_ms: 5000 },
       "http-github-read": { kind: "http", limit: 1, timeout_ms: 4000, total_timeout_ms: 7000, backoff_limit_ms: 1000, max_retry_after_ms: 1000 },
+      "http-connector-token": { kind: "http", limit: 1, timeout_ms: 10000, total_timeout_ms: 20000, backoff_limit_ms: 1000, max_retry_after_ms: 1000 },
       "runner-to-api": { kind: "http", limit: 5, timeout_ms: 10000, total_timeout_ms: 60000, backoff_limit_ms: 30000, max_retry_after_ms: 30000 },
       "http-idp-keys": { kind: "jwks", response_timeout_ms: 3000 },
     });

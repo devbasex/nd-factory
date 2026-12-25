@@ -18,6 +18,8 @@
     "@aws-sdk/lib-dynamodb": "3.1170.0",
     "@aws-sdk/s3-presigned-post": "3.1170.0",
     "@aws-sdk/s3-request-presigner": "3.1170.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
     "@openfeature/core": "1.12.0",

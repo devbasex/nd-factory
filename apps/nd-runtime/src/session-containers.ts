@@ -92,6 +92,8 @@ const IMAGE_DIR = "session-image";
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 /** オンボーディングのシナリオの定義と上限を置くファイル（session.sh の onboarding）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
 const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
+/** 前の版が相談のコンテナに root で置いた、MCP・コネクタ・claude.ai の道具を断つ Claude Code の管理の設定。今は置かず、残っていれば消す（#2416） */
+const OLD_MANAGED_SETTINGS_FILE = "/etc/claude-code/managed-settings.json";
 /** セッションの利用者（イメージの USER）。作業場所の持ち主 */
 const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
@@ -1693,8 +1695,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("claude");
     await refreshContainer(i, names.container);
     await noteMaterials(i, names.container, unread);
-    // Claude Code の起動の前に置く。置けなければ始めない
-    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings"]);
+    // Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
+    if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
     // NDF に承認の証拠との照合を求める印。無いまま始めると、中の AI が打った承認を NDF が受けるので、置けなければ始めない
     if (mission !== null && !(await writeApprovalFile(names.container, APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text))) {
       if (signal?.aborted === true) throw new Superseded();

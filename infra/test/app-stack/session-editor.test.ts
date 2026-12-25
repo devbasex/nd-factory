@@ -89,6 +89,11 @@ describe("AppStack のセッションのエディターの中継", () => {
     expect(deployments.filter(([, r]) => JSON.stringify(r.Properties).includes("EditorBucket"))).toEqual([]);
   });
 
+  it("空の置き場は、定義を外した反映で AWS からも消えるよう、消す方針を持つ（#1982）", () => {
+    const [bucket] = Object.entries(resources(built.template)).filter(([id, r]) => id.startsWith("EditorBucket") && r.Type === "AWS::S3::Bucket");
+    expect(bucket?.[1]).toMatchObject({ DeletionPolicy: "Delete", UpdateReplacePolicy: "Delete" });
+  });
+
   it("中継の関数は VPC の外で動き、決まりと費用の検査に当たらない", () => {
     expect(relay().props["VpcConfig"]).toBeUndefined();
     expect(hourlyCostResources(built.template)).toEqual([]);

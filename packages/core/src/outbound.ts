@@ -19,7 +19,7 @@ export type HttpPolicyName = PolicyNameOfKind<"http">;
 export type AwsPolicyName = PolicyNameOfKind<"aws">;
 
 // ログの相手の種類
-export type OutboundPeer = "github" | "idp" | "push" | "slack" | "api";
+export type OutboundPeer = "github" | "idp" | "push" | "slack" | "api" | "connector";
 
 export type OutboundRequest = {
   method: HttpMethod;
@@ -278,6 +278,13 @@ function failureResult(error: unknown): OutboundResult {
   }
   if (isTimeoutError(error) || isNetworkError(error)) return { status: 0, headers: {}, body: null, class: classifyFailure(error) };
   throw error;
+}
+
+// 応答の本文を流れのまま読む呼び手（コネクタの中継が MCP の SDK へ渡す）のための fetch。callHttp と違い、期限と再試行は呼び手が持つ。
+// https: のほかへは送らず、転送に従わない（3xx はそのまま返す）
+export async function fetchStream(url: string | URL, init?: RequestInit): Promise<Response> {
+  if (new URL(url).protocol !== "https:") throw new InsecureUrlError("https: でない宛先へは送らない");
+  return globalThis.fetch(url, { ...init, redirect: "manual" });
 }
 
 type HandleArgs = Parameters<NodeHttpHandler["handle"]>;
