@@ -113,7 +113,7 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
   const leaveField = () => {
     if (field === null || openId === null) return;
     const secret = list?.find((one) => one.secret_id === openId);
-    const first = field.part === "value" ? "" : (secret?.description ?? "");
+    const first = { value: "", start_url: "", region: secret?.sso_region ?? "", use: secret?.description ?? "" }[field.part];
     if (field.text !== first && field.text !== "") setKeptField({ secretId: openId, field });
     setField(null);
   };
@@ -144,7 +144,7 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
     setKeptField((now) => (now?.secretId === id && now.field.part === next.part ? null : now));
     setFocusAt({ at: FIELD, lost: false });
   };
-  const replace = (secret: Secret) => openRow(secret.secret_id, { part: "value", text: "", kind: secret.kind });
+  const replace = (secret: Secret) => openRow(secret.secret_id, { part: secret.sso_region === null ? "value" : "start_url", text: "", kind: secret.kind });
   useEffect(() => {
     if (ask === null) return;
     const secret = list?.find((one) => one.secret_id === ask.secretId);

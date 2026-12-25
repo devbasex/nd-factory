@@ -80,7 +80,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-approvals stats [--days <日数>]          コンテナの中で、捌きの控えから捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す
   nd-secret-transfer scan|candidates|plan     「ndf-home」のコンテナの中で、PC の認証情報の候補を読み、転送の案を出す（確定はブラウザーで本人が行う）
   nd-settings show|plan                      ミッションのセッションのコンテナの中で、今の設定を読み、設定の案を出す（確定はブラウザーで本人が行う）
-  nd-session-message S<番号> --name <名前>    ミッションのセッションのコンテナの中で、標準入力の文を、別のセッションのオーガナイザーへ送る
+  nd-session-message S<番号> --name <名前>    セッションのコンテナの中で、標準入力の文を、別のセッションのオーガナイザーへ送る
   nd-browser connect|status|close            セッションのコンテナの中で、利用者の PC の Chrome への接続を頼む・接続先の URL を出す・切る（接続の許可は本人がブラウザーで行う）
   nd-storage removed|kept <候補> --reason <理由>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す

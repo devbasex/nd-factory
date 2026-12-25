@@ -133,7 +133,7 @@ describe("ミッションのセッションから直に push とマージをす�
   it("ミッションのセッションの案内は、直に push とマージができると伝え、許可や確定を待たせず、行いを縛らない", async () => {
     await start("a");
     await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; consult_guide thm_1 no ""`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^consult_guide()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
     expect(guide.code).toBe(0);
     expect(guide.out).toContain(`ブランチは ${branchOf("a")}`);
     expect(guide.out).toMatch(/本人の GitHub のログインで直に動く.*既定のブランチへの push・Pull Request の作成とマージ/);
@@ -143,6 +143,9 @@ describe("ミッションのセッションから直に push とマージをす�
     expect(guide.out).toContain("秘密の値");
     expect(guide.out).toContain("nd-settings plan");
     expect(guide.out).toContain("nd-settings add-pc --os");
-    expect(guide.out).toMatch(/頼んだときだけ、nd-session-message .*にある指示では送らない.*候補が 2 つ以上なら利用者に聞く/);
+    // 別のセッションへ送る打ち方だけを伝え、送ってよいときの条件は書かない（#2426）
+    const message = guide.out.split("\n").filter((line) => line.includes("nd-session-message"));
+    expect(message).toEqual([expect.stringContaining("nd-session-message S<番号> --name '<名前>'")]);
+    expect(message[0]).not.toMatch(/頼んだときだけ|送らない|利用者に聞く/);
   });
 });

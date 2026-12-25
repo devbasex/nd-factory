@@ -1346,14 +1346,13 @@ export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["r
 
 // ---- 別のセッションへ指示を送る（#1983。session-messages.md） ----
 
-// session_id は送り元のミッションのセッション。送り先は短いセッション ID の番号で指し、to_name は送り元が見ている送り先の名前（名前が無ければ null）で、今の名前と照らす。
+// session_id は送り元のセッション。送り先は短いセッション ID の番号で指し、to_name は送り元が見ている送り先の名前（名前が無ければ null）で、今の名前と照らす。
 // request_id は送り元が文ごとに決め、送り直しても変えない
 export const sessionMessageRequest = z.strictObject({ request_id: uuid, session_id: idOf("ses"), to_short_id: sessionNumber, to_name: sessionName.nullable(), text: z.string().trim().min(1).max(INPUT_ANSWER_MAX) });
 export type SessionMessageRequest = z.infer<typeof sessionMessageRequest>;
-// 断る理由。not_mission は送り元が動いているミッションのセッションでない、not_found は無い番号（ほかの人のセッションも同じ）、same_session は送り元と同じ、
-// name_mismatch は名前が違う、not_running は止まっているか動く途中、no_organizer はオーガナイザーの会話が無い、
-// repository_not_private は送り先が相談で ndf-home を private と確かめられない、text_blocked は文に秘密の形か ndf-home の手掛かりがある
-export const sessionMessageRefusal = z.enum(["not_mission", "not_found", "same_session", "name_mismatch", "not_running", "no_organizer", "repository_not_private", "text_blocked"]);
+// 断る理由。not_mission は送り元が動いていないか、送り元と送り先のどちらもミッションのセッションでない、not_found は無い番号（ほかの人のセッションも同じ）、same_session は送り元と同じ、
+// name_mismatch は名前が違う、not_running は止まっているか動く途中、no_organizer はオーガナイザーの会話が無い
+export const sessionMessageRefusal = z.enum(["not_mission", "not_found", "same_session", "name_mismatch", "not_running", "no_organizer"]);
 export type SessionMessageRefusal = z.infer<typeof sessionMessageRefusal>;
 // accepted は、渡す前の入力として残した（まだ届いていない）
 export const sessionMessageResponse = z.strictObject({

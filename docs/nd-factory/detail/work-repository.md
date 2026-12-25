@@ -120,7 +120,7 @@ sequenceDiagram
 | --- | --- |
 | [受け持つ不変条件](#受け持つ不変条件) | I39 を消し、I38 と I47 を絞る |
 | [private でなければ止める](#private-でなければ止める) | 止めずに知らせる |
-| [渡すものと渡さないもの](#渡すものと渡さないもの) | アカウントのシークレットのすべて・外部の接続・Docker・スーパーバイザーも渡す |
+| [渡すものと渡さないもの](#渡すものと渡さないもの) | 外部の接続・Docker・スーパーバイザーも渡す |
 | [書く前の差分](#書く前の差分) | 消す |
 | [ミッションのセッション](#ミッションのセッション) | Web を使い、案内を場所と道具の説明だけにする |
 | [GitHub の仲立ち](#github-の仲立ち) | 残っている API の依頼とフロントのカードも消す |
@@ -200,7 +200,7 @@ sequenceDiagram
 | --- | --- |
 | もう作業場所があれば取得しない。GitHub の新しいコミットも取り込まない | 移ったブランチ・push していないコミット・書きかけを変えない。取り込みは AI が `git fetch` で行う |
 | 前の版が作業場所の Git の設定に残した、宛先を仲立ちへ向ける `insteadOf` を、始めるたびに消す | 残すと、`git` が無くなった口へつなぎに行く |
-| 止めるときは、push していない自分のブランチを [支度の手順](session-restarts.md#止める前の支度と強制) が push する | 開発のセッションと同じ手順で、ログインがあるので動く |
+| 止めるときは、push していない自分のブランチを [支度の手順](session-restarts.md#止める前の支度と強制) が push する。既定のブランチに置いたままのコミットは push せず、済まなかったものとして出す | 開発のセッションと同じ手順を使う。既定のブランチへ書くかは、AI が会話の中で決める |
 
 ### ミッションのセッション
 
@@ -214,7 +214,7 @@ sequenceDiagram
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（`clone` の 3 つ目の引数）。その後は AI がどのブランチへも移れ、再開しても戻さない |
 | push とマージ | AI が直に行う。Pull Request を作ってマージしても、既定のブランチへ直に push してもよい。止めるのは GitHub のブランチの保護だけである。前の版の nd ランタイム（`direct_github` を知らせないもの）には、差分のコミットが前に指示したものと違えば、API が今までどおり `push` を指示する |
 | 同時に進めたとき | セッションごとに clone とブランチが別なので、作業中はぶつからない。GitHub の側でぶつかれば、マージか push が断られ、AI が取り込み直す |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、始まりのブランチ、push とマージは自分で行うこと、`git`・`gh`・`codex`・`kiro-cli` が本人のログインで使えること、`gh issue create` で本人を担当者に付ける打ち方、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方と送ってよいときを案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、始まりのブランチ、push とマージは自分で行うこと、`git`・`gh`・`codex`・`kiro-cli` が本人のログインで使えること、`gh issue create` で本人を担当者に付ける打ち方、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方を案内する。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談では消す）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | ミッションシナリオ | フィーチャートグル `mission_scenarios` が On なら、設定の手順書を root で `/opt/nd-session/mission-scenarios/` に置き、`claude` の入口が `--plugin-dir` で渡す（[配り方](../mission-scenarios.md#配り方)） |
@@ -265,7 +265,7 @@ API の依頼と答え・フロントのカードは、前の版の nd ランタ
 
 ### private でなければ止める
 
-相談の開始・再開・文と答えの送信と、前の版のための `consultations.push` のたびに、API が GitHub App で公開の範囲を聞く。`private` と答えが返らなければ 409 `repository_not_private` にする。応答の停止・セッションの停止・削除は、いつでも受ける。nd ランタイムも、始める直前に、マシンの GitHub のログインで聞き直す（`repo_not_private`）。動いているセッションの AI が本人のログインで直に行う push は、nd-factory を通らないので止めない。
+相談の開始・再開・フロントからの文と答えの送信と、前の版のための `consultations.push` のたびに、API が GitHub App で公開の範囲を聞く。`private` と答えが返らなければ 409 `repository_not_private` にする。応答の停止・セッションの停止・削除は、いつでも受ける。[別のセッションから届く文](session-messages.md#文の中身の扱い) では聞かない。nd ランタイムも、始める直前に、マシンの GitHub のログインで聞き直す（`repo_not_private`）。動いているセッションの AI が本人のログインで直に行う push は、nd-factory を通らないので止めない。
 
 ### 会話を残す長さ
 

@@ -1,4 +1,4 @@
-import { act, type ComponentProps, useState } from "react";
+import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version as latest } from "virtual:nd-browser-extension";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
@@ -6,17 +6,22 @@ import { createI18n } from "../src/i18n/context.ts";
 import { BrowserBar, BrowserCard } from "../src/screens/local/browser-connection.tsx";
 import { disconnectBrowser } from "../src/screens/local/browser-link.ts";
 import type { RelayWorkerInput, RelayWorkerOutput } from "../src/screens/local/browser-relay.worker.ts";
+import { announceWritten } from "../src/screens/shared/stale-reads.ts";
+import { createSystemMessages, SystemMessagesContext } from "../src/ui/system-messages.ts";
+import { ToastStack } from "../src/ui/toast-stack.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
 
-// 会話のカードと帯（#2265。docs/nd-factory/detail/browser-card.md）。拡張機能と中継の端の Worker は作り物で、
+// 会話のカードと帯と、途中で切れたことのトースト（#2265・#2468。docs/nd-factory/detail/browser-card.md）。拡張機能と中継の端の Worker は作り物で、
 // 本物との通しは e2e/browser-connection.spec.ts が見る
 
 type Row = Record<string, unknown>;
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e265";
-const CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01";
 const OTHER_CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc02";
+// 頼みごとに新しい ID になる。フロントは切れた接続を覚えているので、テストごとに替える
+let CONNECTION = "";
+let asked = 0;
 const BROWSER = "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801";
 const KEY = `B${"1".repeat(86)}`;
 const CHALLENGE = "c".repeat(43);
@@ -27,7 +32,7 @@ const SITE = "https://staging.example.com";
 const MORE = "https://admin.example.com";
 const MARK = "data-nd-browser-extension";
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
-const PLACE = { machine_id: MACHINE, session_id: SES, connection_id: CONNECTION };
+let PLACE = { machine_id: MACHINE, session_id: SES, connection_id: CONNECTION };
 const TABS = { op: "tabs" } as const;
 
 /** 中継の端の Worker の代わり */
@@ -68,6 +73,9 @@ const got = (type: string) => toExtension.filter((one) => one["type"] === `nd-ex
 const scoped = (over: Row = {}, source?: Window) => say({ type: "nd-extension:scope", connection_id: CONNECTION, origins: [SITE], tab_count: 2, ...over }, source);
 
 beforeEach(() => {
+  asked += 1;
+  CONNECTION = `bcn_01935b4e-7c2a-7d10-8f3e-${String(asked).padStart(12, "0")}`;
+  PLACE = { ...PLACE, connection_id: CONNECTION };
   installLocks();
   FakeWorker.all = [];
   toExtension = [];
@@ -91,11 +99,12 @@ const until = (check: () => void) =>
     check();
   });
 
-function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }: { locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string> } = {}) {
+function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string> }: { locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string> } = {}) {
   const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, ...over };
   const browsers: Row[] = registered ? [{ local_browser_id: BROWSER, public_key: KEY }] : [];
   const calls: { name: string; item: Row }[] = [];
   const time = { now: NOW };
+  let opened = 0;
   const answer = (name: string, item: Row): unknown => {
     if (refuse[name] !== undefined) return { ok: false, status: 409, reason: refuse[name] };
     switch (name) {
@@ -107,7 +116,8 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }:
         browsers.push({ ...item, local_browser_id: BROWSER });
         return { ok: true, item: browsers[0] };
       case "browser_connections.open":
-        Object.assign(row, { state: "open", challenge: "d".repeat(43), end_reason: null });
+        opened += 1;
+        Object.assign(row, { state: "open", challenge: String(opened).padStart(43, "d"), end_reason: null });
         return { ok: true, item: { connection_id: CONNECTION, session_id: SES, origins: row["origins"], relay_url: RELAY_URL, ticket: TICKET } };
       case "browser_connections.close":
         Object.assign(row, { state: "closed", end_reason: item["reason"] });
@@ -138,14 +148,18 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }:
     clock: { epochMs: () => time.now },
   } as unknown as ScreenIo;
   const place = { client, io, machineId: MACHINE, sessionId: SES, returnTo: "/" };
+  // 閉じた印を、テストの間で持ち越さない
+  const kept = new Map<string, string>();
+  const store = createSystemMessages(() => ({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }));
   function Session() {
-    const [elsewhere, setElsewhere] = useState<ComponentProps<typeof BrowserBar>["elsewhere"]>(null);
+    const [elsewhere, setElsewhere] = useState<string | null>(null);
     return (
-      <>
-        <BrowserBar {...place} elsewhere={elsewhere} />
+      <SystemMessagesContext value={store}>
+        <BrowserBar {...place} elsewhere={elsewhere as never} />
         <BrowserBar {...place} sessionId="ses_01935b4e-7c2a-7d10-8f3e-00000000e266" elsewhere={null} />
         <BrowserCard {...place} onShown={() => {}} onElsewhere={setElsewhere} />
-      </>
+        <ToastStack />
+      </SystemMessagesContext>
     );
   }
   const { host } = render(
@@ -155,6 +169,15 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }:
   const sent = (name: string) => calls.filter((call) => call.name === name).map(({ item }) => item);
   const card = () => host.querySelector('[data-part="browser-card"]');
   const bars = () => host.querySelectorAll('[data-part="browser-bar"]');
+  const toasts = () => [...host.querySelectorAll(".nd-toast")];
+  const reads = () => sent("browser_connections.list").length;
+  /** 一覧を 1 回読み直し、結果を描くまで待つ */
+  const reread = async () => {
+    const before = reads();
+    act(() => announceWritten("browser_connections.close"));
+    await until(() => expect(reads()).toBeGreaterThan(before));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  };
   /** 押して、拡張機能へ範囲を頼むまで進める */
   const press = async (name = "接続") => {
     await until(() => expect(buttonNamed(host, name)).toBeDefined());
@@ -166,7 +189,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }:
     scoped();
     await until(() => expect(bars()).toHaveLength(1));
   };
-  return { host, row, calls, time, sent, card, bars, press, connect };
+  return { host, row, calls, time, refuse, sent, card, bars, toasts, reread, press, connect };
 }
 
 describe("カードから接続する", () => {
@@ -228,18 +251,24 @@ describe("カードから接続する", () => {
     expect(buttonNamed(host, "接続")!.disabled).toBe(false);
   });
 
-  it("拡張機能が配布中のものより古ければ、「接続」と一緒に更新の手順を出す", async () => {
+  it("拡張機能が配布中のものより古ければ、「接続」と一緒に「拡張機能の更新」を出し、押すと更新の手順を開く", async () => {
     const { host, card } = open();
-    await until(() => expect(card()?.querySelector('[data-part="update-guide"]')?.textContent).toContain("chrome://extensions"));
+    const guide = () => card()?.querySelector('[data-part="update-guide"]') ?? null;
+    await until(() => expect(buttonNamed(host, "拡張機能の更新")).toBeTruthy());
+    expect(guide()).toBeNull();
     expect(buttonNamed(host, "接続")!.disabled).toBe(false);
+    click(buttonNamed(host, "拡張機能の更新"));
+    expect(guide()!.textContent).toContain("chrome://extensions");
     act(() => document.documentElement.setAttribute(MARK, latest));
-    await until(() => expect(card()?.querySelector('[data-part="update-guide"]')).toBeNull());
+    await until(() => expect(guide()).toBeNull());
+    expect(card()!.textContent).not.toContain("拡張機能の更新");
   });
 
-  it("「接続しない」は、断ったことを API へ伝える", async () => {
-    const { sent, card, press } = open();
+  it("「接続しない」は、断ったことを API へ伝え、カードも帯も残さない", async () => {
+    const { sent, card, bars, press } = open();
     await press("接続しない");
-    await until(() => expect(card()?.textContent).toContain("Chrome に接続しませんでした"));
+    await until(() => expect(card()).toBeNull());
+    expect(bars()).toHaveLength(0);
     expect(sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "refused" }]);
   });
 });
@@ -264,27 +293,52 @@ describe("接続している間", () => {
   });
 
   it("帯の「切断」の 1 回で、拡張機能・中継・API のすべてを切り、遅れて届いた頼みを渡さない", async () => {
-    const { host, sent, card, bars, connect } = open();
+    const { host, sent, card, bars, toasts, connect } = open();
     await connect();
     click(buttonNamed(host, "切断"));
     expect(bars()).toHaveLength(0);
     expect(got("disconnect")).toHaveLength(1);
     expect(worker().terminated).toBe(true);
-    await until(() => expect(card()?.textContent).toContain("再接続"));
+    // API の一覧に理由が載る前も、途中で切れたとは出さない
+    expect(card()).toBeNull();
+    await until(() => expect(sent("browser_connections.list").length).toBeGreaterThan(2));
+    expect(card()).toBeNull();
+    expect(toasts()).toEqual([]);
     expect(sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "page" }]);
     scoped();
     expect(bars()).toHaveLength(0);
   });
 
-  it("中継が切れたら切断し、自動では接続し直さず、API の記録を書き替えない", async () => {
-    const { host, sent, bars, connect } = open();
+  it("AI が使い終わった知らせで切り、カードも帯もトーストも出さず、拡張機能へは頼みとして渡さない", async () => {
+    const { sent, card, bars, toasts, connect } = open();
     await connect();
-    worker().say({ type: "closed" });
-    // API がまだ「つながっている」と返す間も、別のページの接続とは出さない
-    await until(() => expect(sent("browser_connections.list").length).toBeGreaterThan(2));
-    await until(() => expect(buttonNamed(host, "再接続")).toBeDefined());
-    expect(host.textContent).toContain("Chrome との接続が切れました");
+    worker().say({ type: "request", channel: 9, request: { op: "finish" } });
     expect(bars()).toHaveLength(0);
+    expect(worker().terminated).toBe(true);
+    await until(() => expect(got("disconnect")).toHaveLength(1));
+    expect(got("command")).toEqual([]);
+    await until(() => expect(sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "page" }]));
+    await until(() => expect(sent("browser_connections.list").length).toBeGreaterThan(2));
+    expect([card(), bars().length, toasts().length]).toEqual([null, 0, 0]);
+  });
+
+  it("中継が切れたら切断し、自動では接続し直さず、API の記録を書き替えない", async () => {
+    const { host, row, sent, card, bars, toasts, reread, connect } = open();
+    await connect();
+    await reread();
+    worker().say({ type: "closed" });
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]!.querySelector("strong")!.textContent).toBe("Chrome との接続が切れました");
+    expect(toasts()[0]!.textContent).not.toContain(SITE);
+    expect(buttonNamed(host, "再接続")).toBeDefined();
+    // API がまだ「つながっている」と返す間も、別のページの接続とは出さない
+    await reread();
+    expect([card(), bars().length]).toEqual([null, 0]);
+    // 閉じた後に、一覧が切れたと返しても、2 度は出さない
+    click(toasts()[0]!.querySelector('[data-part="toast-close"]'));
+    Object.assign(row, { state: "closed", end_reason: "lost" });
+    for (let i = 0; i < 3; i++) await reread();
+    expect([card(), bars().length, toasts().length]).toEqual([null, 0, 0]);
     expect(got("disconnect")).toHaveLength(1);
     expect(sent("browser_connections.close")).toEqual([]);
     expect(sent("browser_connections.open")).toHaveLength(1);
@@ -331,11 +385,11 @@ describe("接続している間", () => {
   });
 
   it("延長を断られたら（期限切れか、フィーチャートグルの Off）、切断する", async () => {
-    const { time, bars, connect } = open({}, { refuse: { "browser_connections.extend": "feature_disabled" } });
+    const { time, toasts, connect } = open({}, { refuse: { "browser_connections.extend": "feature_disabled" } });
     await connect();
     time.now += 61_000;
     worker().say({ type: "request", channel: 1, request: TABS });
-    await until(() => expect(bars()).toHaveLength(0));
+    await until(() => expect(toasts()[0]?.textContent).toContain("Chrome との接続が切れました"));
     expect(worker().terminated).toBe(true);
   });
 
@@ -384,10 +438,9 @@ describe("別のページでつながっている間", () => {
     expect(bars()[0]!.querySelector("p")!.textContent).toBe("別のページで Chrome に接続しています");
     expect(card()).toBeNull();
     click(buttonNamed(host, "切断"));
-    await until(() => expect(card()?.textContent).toContain("Chrome との接続が切れました"));
-    expect(bars()).toHaveLength(0);
+    await until(() => expect(bars()).toHaveLength(0));
+    expect(card()).toBeNull();
     expect(sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "page" }]);
-    expect(host.querySelector('[data-part="install-guide"]') === null).toBe(talks);
   });
 
   it("「切断」を断られたら、帯に理由を出し、つながったままと分かる", async () => {
@@ -399,31 +452,99 @@ describe("別のページでつながっている間", () => {
   });
 });
 
-describe("切れた後のカード", () => {
-  it.each([
-    { end_reason: "busy", text: "別の nd-factory のページ" },
-    { end_reason: "idle", text: "15 分" },
-    { end_reason: "max_duration", text: "8 時間" },
-    { end_reason: "lost", text: "Chrome との接続が切れました" },
-  ])("理由（$end_reason）と「再接続」を出す", async ({ end_reason, text }) => {
-    const { host, card } = open({ state: "closed", end_reason });
-    await until(() => expect(card()?.textContent).toContain(text));
-    expect(buttonNamed(host, "再接続")).toBeDefined();
+describe("途中で切れたことのトースト", () => {
+  it.each(["idle", "max_duration", "lost", "refused", "page"])("切れた後に開いた会話には（%s）、カードも帯もトーストも出さない", async (end_reason) => {
+    const { card, bars, toasts, reread } = open({ state: "closed", end_reason });
+    for (let i = 0; i < 3; i++) await reread();
+    expect([card(), bars().length, toasts().length]).toEqual([null, 0, 0]);
   });
 
-  it("切れて 1 時間を過ぎたら出さない", async () => {
-    const { sent, card } = open({ state: "closed", end_reason: "idle", updated_at: new Date(NOW - 3_600_001).toISOString() });
-    await until(() => expect(sent("browser_connections.list").length).toBeGreaterThan(0));
-    await until(() => expect(card()).toBeNull());
+  it("「再接続」でつなぎ直せて、トーストが消える", async () => {
+    const { bars, toasts, press, connect } = open();
+    await connect();
+    worker().say({ type: "closed" });
+    await press("再接続");
+    await until(() => expect(got("connect")).toHaveLength(2));
+    scoped();
+    await until(() => expect(bars()[0]?.textContent).toContain("AI が Chrome を操作できます"));
+    expect(toasts()).toEqual([]);
+  });
+
+  it("「再接続」を断られたら、理由をトーストに出し、もう一度押せる", async () => {
+    const { host, refuse, toasts, press, connect } = open();
+    await connect();
+    worker().say({ type: "closed" });
+    refuse["browser_connections.open"] = "browser_challenge_used";
+    await press("再接続");
+    await until(() => expect(toasts()[0]?.textContent).not.toContain("Chrome との接続が切れました"));
+    expect(toasts()).toHaveLength(1);
+    expect(buttonNamed(host, "再接続")!.disabled).toBe(false);
+  });
+
+  it("別のページがこの Chrome を使っていてつなげなければ、そのページで切断するよう出す", async () => {
+    const { card, toasts, press } = open();
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    say({ type: "nd-extension:disconnected", connection_id: CONNECTION, reason: "busy" });
+    expect(card()).toBeNull();
+    expect(toasts()[0]!.textContent).toContain("別の nd-factory のページ");
+  });
+
+  it("別のページの接続が途中で切れたら 1 回だけ出し、拡張機能と話せなければ「再接続」を出さない", async () => {
+    document.documentElement.removeAttribute(MARK);
+    const { host, row, card, bars, toasts, reread } = open({ state: "open" });
+    await until(() => expect(bars()).toHaveLength(1));
+    await reread();
+    Object.assign(row, { state: "closed", end_reason: "lost" });
+    for (let i = 0; i < 3; i++) await reread();
+    expect(toasts()).toHaveLength(1);
+    expect([card(), bars().length]).toEqual([null, 0]);
+    expect(buttonNamed(host, "再接続")).toBeUndefined();
+    expect(host.querySelector('[data-part="install-guide"]')).toBeNull();
+    click(toasts()[0]!.querySelector('[data-part="toast-close"]'));
+    await reread();
+    expect(toasts()).toEqual([]);
+  });
+
+  it("別のページの接続を終わりにしたら、理由が書かれる前の一覧を 1 回読んでも、出さない", async () => {
+    const { row, bars, toasts, reread } = open({ state: "open" });
+    await until(() => expect(bars()).toHaveLength(1));
+    await reread();
+    Object.assign(row, { state: "closed", end_reason: "lost" });
+    await reread();
+    Object.assign(row, { end_reason: "page" });
+    for (let i = 0; i < 2; i++) await reread();
+    expect(toasts()).toEqual([]);
+  });
+
+  it("読み直した直後に、切れた接続を開いていると 1 回返されても、出さない", async () => {
+    const { row, bars, toasts, reread } = open({ state: "open" });
+    await until(() => expect(bars()).toHaveLength(1));
+    Object.assign(row, { state: "closed", end_reason: "lost" });
+    for (let i = 0; i < 3; i++) await reread();
+    expect(toasts()).toEqual([]);
   });
 });
 
-it("英語でも、カードと帯の文を出す", async () => {
-  const { host, card, bars, press } = open({}, { locale: "en" });
+it("拡張機能と話せないページのカードは、手順を「接続の準備」に畳み、押すと開く", async () => {
+  document.documentElement.removeAttribute(MARK);
+  const { host, card } = open();
+  await until(() => expect(card()).not.toBeNull());
+  expect(buttonNamed(host, "接続の準備")).toBeDefined();
+  expect(host.querySelector('[data-part="install-guide"]')).toBeNull();
+  click(buttonNamed(host, "接続の準備"));
+  expect(host.querySelector('[data-part="install-guide"]')).not.toBeNull();
+});
+
+it("英語でも、カードと帯とトーストの文を出す", async () => {
+  const { host, card, bars, toasts, press } = open({}, { locale: "en" });
   await until(() => expect(card()?.textContent).toContain("The AI is asking to control Chrome"));
   await press("Connect");
   await until(() => expect(got("connect")).toHaveLength(1));
   scoped();
   await until(() => expect(bars()[0]?.textContent).toContain("The AI can control Chrome"));
   expect(buttonNamed(host, "Disconnect")).toBeDefined();
+  worker().say({ type: "closed" });
+  expect(toasts()[0]!.textContent).toContain("The Chrome connection was lost");
+  expect(buttonNamed(host, "Reconnect")).toBeDefined();
 });

@@ -970,9 +970,12 @@ export async function sessionSecretsWanted(db: Db, { row: machine }: { readonly 
 // 一覧の組。相談のセッションは持ち主だけのリポジトリなので、チームのセッションとは混ぜない
 const numberGroupOf = (row: SessionContainerRow): string => (row.consultation === undefined ? `team:${row.team_id}` : "consultation");
 
+/** ミッションのセッションの行か。状態は見ない */
+export const isMissionRow = (row: SessionContainerRow): boolean => row.consultation?.mission === true;
+
 // 始めるか動いているセッションごとの、自分の短いセッション ID と、同じ組の持ち主のセッション（ほかのマシンの分も含む）の一覧（session-claude.md の「短いセッション ID」）。
 // 持ち主の席が無いチームのセッションと、番号の無いセッションは返さず、一覧にも載せない。
-// ミッションのセッションには、指示を送る先を選べるように、持ち主の席のあるチームのセッションの全部を載せる（session-messages.md）
+// 指示を送る先を選べるように、ミッションのセッションには持ち主の席のあるチームのセッションの全部を、ほかのセッションには組によらずミッションのセッションを載せる（session-messages.md）
 export async function sessionNumberLists(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionNumbersOf[]> {
   const machines = (await readOwnerMachines(db, userId)).filter((m) => m.state !== "deleted");
   const all = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id))))
@@ -980,12 +983,11 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
     .flatMap((row) => (row.short_id === undefined || row.state === "deleting" || row.state === "moved" || row.moving_to !== undefined ? [] : [{ row, shortId: row.short_id }]))
     .sort((a, b) => b.shortId - a.shortId);
   const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
-  const isMissionRow = (row: SessionContainerRow): boolean => row.consultation?.mission === true;
-  const seatless = await seatlessOf(db, userId, (own.some(({ row }) => isMissionRow(row)) ? all : own).map(({ row }) => row));
+  const seatless = await seatlessOf(db, userId, (own.some(({ row }) => isMissionRow(row)) ? all : all.filter((one) => own.includes(one) || isMissionRow(one.row))).map(({ row }) => row));
   return own.flatMap(({ row, shortId }) => {
     if (seatless.has(row.session_id)) return [];
     const sessions = all
-      .filter((other) => other.row.session_id !== row.session_id && (isMissionRow(row) ? !seatless.has(other.row.session_id) : numberGroupOf(other.row) === numberGroupOf(row)))
+      .filter((other) => other.row.session_id !== row.session_id && !seatless.has(other.row.session_id) && (isMissionRow(row) || isMissionRow(other.row) || numberGroupOf(other.row) === numberGroupOf(row)))
       .slice(0, SESSION_NUMBER_ENTRIES_MAX)
       .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state }));
     return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions } }];

@@ -4168,8 +4168,8 @@ esac
     // 別のセッションから届いた文は、持ち主の依頼として進めるが、許しにはしない（#2080）。印は nd ランタイムが付ける形と同じ
     expect(guide).toContain(inputMark(null, "session_message", 12).split("。")[0]!.replace("S12", "S<番号>"));
     expect(guide).toMatch(/から届いた依頼。」で始まるなら.*利用者が書いた文ではない.*作業を進めてよい.*承認・質問への答え・取り返しのつかない操作の許しとしては扱わず/);
-    // 送るコマンドの案内は、ミッションのセッションにだけ足す
-    expect(guide).not.toContain("nd-session-message");
+    // 送るコマンドの打ち方は、開発のセッションにも伝える（#2426）。テーマの相談には足さない
+    expect(guide?.includes("nd-session-message S<番号> --name '<名前>'")).toBe(more.length === 0);
   });
 
   /** 改名の前の版は queue、後の版は supervisor と queue の両方を受ける。打った引数を残し、中断を求められたら中断済みにする */
@@ -4420,7 +4420,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("copy nd-settings show\n");
     // ストレージの片付けの依頼に返す nd-storage も、同じ場所に置く（#1764）
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
-    // ミッションのセッションから別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）
+    // 別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）
     expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("copy nd-session-message S12 --no-name\n");
     // PC の Chrome へつなぐ nd-browser も、同じ場所に置く（#2263）
     expect(await sh([join(root, "nd-browser"), "status"], join(root, "elsewhere"))).toBe("copy nd-browser status\n");
