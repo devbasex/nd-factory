@@ -7,6 +7,7 @@
 | したいこと | 文書 |
 | --- | --- |
 | nd-factory を使い始める | [セットアップマニュアル](docs/operations/setup-manual.md) |
+| nd-factory で開発を進める | [開発の流れ](docs/operations/development-flow.md) |
 | 自分の AWS に設置する | [設置の手順](docs/operations/setup.md) |
 | 何ができ、どう作られているかを知る | [文書サイト](https://devbasex.github.io/nd-factory/) |
 | このリポジトリを変更する | [AGENTS.md](AGENTS.md) |
