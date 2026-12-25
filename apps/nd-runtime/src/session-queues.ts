@@ -127,12 +127,12 @@ type RepoFacts = { source: "github" | "redmine"; halted: string | null; readonly
 /**
  * セッションごとに覚えておく、Issue の値と、前の回に読めなかった理由。titles と states は主リポジトリの分で、subs はサブリポジトリの作業場所ごとの分。
  * origins は、clone のパスごとの GitHub の owner/name（GitHub でなければ null）。origin は変わらないので、1 度読めたら読み直さない。
- * restarts は、別の PC から移したときに記録を戻せず、NDF の一覧に無い実行（リポジトリと Issue の番号）で、次の回に題と状態を読む。
+ * unlisted は、続きを始められず、NDF の一覧に無い実行（リポジトリと Issue の番号）で、次の回に題と状態を読む。
  * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
  * secretsAt は、シークレットを渡し直した時刻（ミリ秒）。それより前に読めなかったものは、間を空けずに読み直す。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; restarts: readonly Pick<Restart, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
 
 /** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null。source は題の管理先で、無いもの（前の版が書いた題を含む）は GitHub */
 const savedTitles = z.array(z.object({ path: z.string().nullable(), source: z.literal("redmine").optional(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
@@ -149,7 +149,7 @@ export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
     return { source: found?.source ?? "github", halted: null, titles: new Map(found?.titles), states: new Map() };
   };
   const subs = new Map(saved.flatMap(({ path }) => (path === null ? [] : [[path, factsFrom(path)] as const])));
-  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, restarts: [], talkPaths: new Map(), talksOutside: new Set() };
+  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set() };
 }
 /** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
 const TALK_PATHS_MAX = 256;
@@ -567,20 +567,16 @@ type RepoRun = { readonly repo: Repo; readonly run: QueueRun };
 
 /**
  * 1 つのリポジトリの実行。キューにある Issue と、動いている・止まったもの・最近終わったものを、動いているものから新しい順に。
- * main は、サブリポジトリとして読んだ作業場所が主リポジトリだったか（そのときは実行を読んでいない）
+ * main は、サブリポジトリとして読んだ作業場所が主リポジトリだったか（そのときは実行を読んでいない）。listed は、送らないものも含めて NDF の一覧にある Issue の番号
  */
-async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, nowMs: number): Promise<Found<{ runs: RepoRun[]; main: boolean }>> {
+async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, nowMs: number): Promise<Found<{ runs: RepoRun[]; main: boolean; listed: ReadonlySet<number> }>> {
   const read = await readNdfIn(exec, repo, "run", "--status");
-  if (!read.ok) return read.refused ? { value: { runs: [], main: false } } : { unread: read.reason };
+  if (!read.ok) return read.refused ? { value: { runs: [], main: false, listed: new Set() } } : { unread: read.reason };
   const output = z.looseObject({ items: z.array(z.unknown()), main: z.literal(true).optional().catch(undefined) }).safeParse(read.json).data;
   if (output === undefined) return { unread: "shape" };
-  const runs = output.items.flatMap((raw) => {
-    const run = queueRunOf(repo.name, raw);
-    if (run === null) return [];
-    const keep = issues.has(run.issue) || !isFinished(run.result) || nowMs - Date.parse(run.updated_at) <= DONE_KEEP_MS;
-    return keep ? [{ repo, run }] : [];
-  });
-  return { value: { runs: newestFirst(runs), main: output.main === true } };
+  const all = output.items.flatMap((raw) => queueRunOf(repo.name, raw) ?? []);
+  const kept = all.filter((run) => issues.has(run.issue) || !isFinished(run.result) || nowMs - Date.parse(run.updated_at) <= DONE_KEEP_MS);
+  return { value: { runs: newestFirst(kept.map((run) => ({ repo, run }))), main: output.main === true, listed: new Set(all.map(({ issue }) => issue)) } };
 }
 
 /** `ndf run` が流している実行の状態。CI かほかの Issue のマージの順番を待つ実行も `running` である */
@@ -811,18 +807,19 @@ const settledOf = (state: { readonly settled: boolean | null; readonly held: boo
   ...(state?.held === true ? { held: true as const } : {}),
 });
 
-/** 別の PC から移したときに記録を戻せず、始め直しが要る実行（session-carry-restore.ts の記録） */
-type Restart = { readonly repo: Repo; readonly issue: number; readonly updated_at: string; readonly problem: string };
-type StopMarks = { readonly interrupted: (one: RepoRun) => boolean; readonly continueProblem: (one: RepoRun) => string | undefined; readonly restarts: readonly Restart[]; readonly paths: readonly string[] };
+/**
+ * 続きを始められなかった実行。restart は、別の PC から移したときに記録を戻せず、始め直しが要るもの（session-carry-restore.ts の記録）で、
+ * ほかは、再開で始められなかったもの（session.sh の記録）
+ */
+type Unstarted = { readonly repo: Repo; readonly issue: number; readonly updated_at: string; readonly problem: string; readonly restart: boolean };
+type StopMarks = { readonly interrupted: (one: RepoRun) => boolean; readonly continueProblem: (one: RepoRun) => string | undefined; readonly unstarted: readonly Unstarted[]; readonly paths: readonly string[] };
 /** 停止の記録にあるサブリポジトリの作業場所 */
 const stoppedRepo = (path: string): Repo => ({ path, name: repoName(path), unplanned: true });
-/** 番号の同じ Issue が 2 つのリポジトリにあるので、作業場所も合わせて同じ実行かを見る */
-const isSameRun = (a: { readonly repo: Repo; readonly issue: number }, b: RepoRun): boolean => a.repo.path === b.repo.path && a.issue === b.run.issue;
 
 /**
  * interrupted は、セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
  * 止めている途中の実行（最終更新がまだ無い）は、いつの最終更新でも止めたものとする。
- * continueProblem は、セッションの再開で続きを始められなかった理由。paths は、記録にあるサブリポジトリの作業場所で、新しい記録のものから並べる。
+ * continueProblem は、セッションの再開で続きを始められなかった理由。unstarted は、その理由のある実行（同じ実行は新しい記録だけ）。paths は、記録にあるサブリポジトリの作業場所で、新しい記録のものから並べる。
  * 記録の clone の場所（repo）が無い行は前の版の session.sh が残したもので、主リポジトリのものとして読む。コンテナの中で打てなければ null
  */
 async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
@@ -844,11 +841,11 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
     return [{ name, path: repo === undefined || repo === main ? null : repo, until: updated_at === undefined ? null : new Date(updated_at).toISOString(), problem, restart }];
   });
   const marksOf = ({ repo, run }: RepoRun) => marks.filter(({ name, path, until }) => path === repo.path && name === `#${run.issue}` && (until === null || run.updated_at <= until));
-  const restarts = new Map(
-    marks.flatMap(({ name, path, until, problem, restart }) => (restart === true && until !== null && problem !== undefined && /^#[1-9]\d*$/.test(name) ? [[`${path ?? ""}${name}`, { repo: path === null ? MAIN : stoppedRepo(path), issue: Number(name.slice(1)), updated_at: until, problem: safeText(exec.mask(problem), QUEUE_REASON_MAX) }] as const] : [])),
+  const unstarted = new Map(
+    marks.flatMap(({ name, path, until, problem, restart }) => (until !== null && problem !== undefined && /^#[1-9]\d*$/.test(name) ? [[`${path ?? ""}${name}`, { repo: path === null ? MAIN : stoppedRepo(path), issue: Number(name.slice(1)), updated_at: until, problem: safeText(exec.mask(problem), QUEUE_REASON_MAX), restart: restart === true }] as const] : [])),
   );
   return {
-    restarts: [...restarts.values()],
+    unstarted: [...unstarted.values()],
     paths: [...new Set(marks.flatMap(({ path }) => path ?? []).reverse())],
     interrupted: (one) => one.run.result === "stopped_by_user" && marksOf(one).length > 0,
     continueProblem: (one) => {
@@ -942,11 +939,16 @@ export async function readSessionQueue(
   });
   // 計画にある間に題を覚え、計画から消えた後も読み直さずに使う
   for (const { item, repo, issue } of planned) if (item.title !== null) remember(factsOf(facts, repo).titles, issue, item.title, TITLES_MAX);
+  // 読めたリポジトリで、NDF の一覧に無い実行か。番号の同じ Issue が 2 つのリポジトリにあるので、作業場所も合わせて見る
+  const isUnlisted = ({ repo: { path }, issue }: Pick<Unstarted, "repo" | "issue">): boolean => {
+    const read = path === null ? runsRead : subs.find(({ repo }) => repo.path === path)?.read;
+    return read !== undefined && "value" in read && !read.value.listed.has(issue);
+  };
   const unfinished = found.filter(({ run }) => NDF_UNFINISHED_RESULTS.has(run.result));
   const wanted: WantedIssue[] = [
     ...found.map((one) => ({ repo: one.repo, issue: one.run.issue, pr: one.run.pr, stopped: unfinished.includes(one) })),
     ...planned.filter(({ repo, issue }) => !found.some((one) => one.repo.path === repo.path && one.run.issue === issue)).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: false })),
-    ...facts.restarts.filter((one) => !found.some((run) => isSameRun(one, run))).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: true })),
+    ...facts.unlisted.filter(isUnlisted).map(({ repo, issue }) => ({ repo, issue, pr: null, stopped: true })),
   ];
   noteUnread([...logged, ...(await readIssues(exec, wanted, facts, nowMs))]);
   // 詳細を開いている実行を、状態によらず先に数え、次に動いている実行を数える。止めた実行が多くても、今の進みを読めるようにする。打つ数は合わせて上限まで
@@ -975,17 +977,16 @@ export async function readSessionQueue(
       ...settledOf(unfinished.includes(one) ? known.states.get(run.issue) : undefined),
     };
   });
-  // 記録を戻せなかった実行は NDF の一覧に出ないので、止まった実行として足す。始め直すと一覧に出るので、足さなくなる
-  const isRead = ({ path }: Repo): boolean => (path === null ? mainRuns !== null : subs.some(({ repo, read }) => repo.path === path && "value" in read));
-  const restarts = marks.restarts.filter((one) => isRead(one.repo) && !found.some((run) => isSameRun(one, run)));
-  facts.restarts = restarts.map(({ repo, issue }) => ({ repo, issue }));
-  runs.push(
-    ...restarts.slice(0, Math.max(0, QUEUE_RUNS_MAX - runs.length)).map(({ repo: at, issue, updated_at, problem }): QueueRun => {
-      const repo = at.path === null ? repoOf(issue) : at.name;
-      const known = factsOf(facts, at);
-      return { repo, ...placeOf(repo), issue, ...titleOf(known, issue), result: "stopped", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(known.states.get(issue)) };
-    }),
-  );
+  // 始められず NDF の一覧に無い実行は、記録から止まった実行として足す。始まると一覧に出るので、足さなくなる。上限を超えたら、並びの終わりの実行を外す
+  const unlisted = marks.unstarted.filter(isUnlisted);
+  facts.unlisted = unlisted.map(({ repo, issue }) => ({ repo, issue }));
+  const added = unlisted.slice(-QUEUE_RUNS_MAX).map(({ repo: at, issue, updated_at, problem, restart }): QueueRun => {
+    const repo = at.path === null ? repoOf(issue) : at.name;
+    const known = factsOf(facts, at);
+    const stop = restart ? { result: "stopped" } : { result: "stopped_by_user", interrupted: true as const };
+    return { repo, ...placeOf(repo), issue, ...titleOf(known, issue), ...stop, step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at, ...detailOf(null), continue_problem: problem, ...settledOf(known.states.get(issue)) };
+  });
+  runs.splice(QUEUE_RUNS_MAX - added.length, Infinity, ...added);
   const items = (plan ?? NO_PLAN).items.map((item) => {
     const at = planned.find((one) => one.item === item);
     return { ...item, ...(item.title !== null || at === undefined ? {} : titleOf(factsOf(facts, at.repo), at.issue)), ...placeOf(item.repo) };

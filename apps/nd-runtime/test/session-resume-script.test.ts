@@ -201,6 +201,31 @@ describe("サブリポジトリの ndf run", { timeout: RUN_TIMEOUT_MS }, () => 
     expect((await recordsOf("runs-interrupted")).at(-1)).toEqual({ name: "#7", updated_at: AT, repo: at("work/tools"), problem: "tmux がない" });
   });
 
+  it("順番待ちに戻せず一覧にも無い実行の理由を、clone の場所を添えて残し、後で始まったら、その clone の分だけを消す（#2471）", async () => {
+    for (const clone of ["web", "tools"] as const) {
+      await runs(clone, { 9: ["queued"] });
+      await writeFile(at(`refuse-${clone}`), "");
+    }
+    await stop();
+    for (const clone of ["web", "tools"] as const) await runs(clone, {});
+    await start();
+    const [web, tools] = ["web", "tools"].map((clone) => ({ name: "#9", updated_at: AT, repo: at("work", clone), problem: "tmux がない" }));
+    expect(await recordsOf("runs-interrupted")).toEqual(expect.arrayContaining([web, tools]));
+    // 「続きから実行」も始められなければ残り、始まれば消える
+    await expect(script("run", "acme/web", "9")).rejects.toThrow("tmux がない");
+    expect(await recordsOf("runs-interrupted")).toHaveLength(2);
+    await rm(at("refuse-web"));
+    await script("run", "acme/web", "9");
+    expect(await recordsOf("runs-interrupted")).toEqual([tools]);
+    // 次の再開で待ちに戻せたときも消える
+    await rm(at("refuse-tools"));
+    await runs("tools", { 9: ["queued"] });
+    await stop();
+    await runs("tools", {});
+    await start();
+    expect(await recordsOf("runs-interrupted")).toEqual([]);
+  });
+
   it("主とサブのどちらの一覧も、会話と同じシークレットを渡して読む（#2440）", async () => {
     await mkdir(at("secrets"));
     await writeFile(at("secrets/env.sh"), "export TRACKER_KEY=given\n");

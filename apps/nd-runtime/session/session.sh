@@ -205,14 +205,22 @@ settle_in() {
   jq -c --arg repo "$1" --argjson names "$names" '.items[] | select(.result == "stopped_by_user" and (.name | IN($names[]))) | {name, updated_at, repo: $repo}' <<< "$status" >> "$work/.nd/runs-interrupted" || return 1
   ! jq -e --argjson names "$names" 'any(.items[]; .result == "running" and (.name | IN($names[])))' <<< "$status" > /dev/null
 }
+# clone $1 の実行 $2（Issue の番号）が始まったので、前に始められなかった理由（runs-interrupted の problem の行）を外す。
+# 残すと、始めた後に取り消されて NDF の一覧から消えたときに、フロントが理由からまた行を作る（session-queues.ts）
+forget_problem() {
+  local file="$work/.nd/runs-interrupted"
+  [ -s "$file" ] || return 0
+  if jq -c --arg main "$dir" --arg clone "$1" --arg name "#$2" 'select((.problem != null and .name == $name and (.repo // $main) == $clone) | not)' "$file" > "$file.new"; then mv -f "$file.new" "$file"; else rm -f "$file.new"; fi
+}
 # clone $1 の実行 $2（1 行に {name, updated_at, repo}）を 1 件ずつ `ndf run <番号> --detach` で始める。始められなければ、理由を runs-interrupted に残す。
-# 印の最終更新は、始められなかった後の行の最終更新が新しければそれにし、フロントがその行に理由を添えられるようにする
+# 印の最終更新は、始められなかった後の行の最終更新が新しければそれにし、フロントがその行に理由を添えられるようにする。
+# 行が無ければ、フロントに出す「中断」の行を、nd ランタイムが印から作る（session-queues.ts）
 start_recorded() {
   local run number problem now
   while IFS= read -r run; do
     [ -n "$run" ] || continue
     number=$(jq -r '.name | ltrimstr("#")' <<< "$run")
-    (cd "$1" && with_secrets ndf run "$number" --detach) > "$work/.nd/run.log" 2>&1 < /dev/null && continue
+    (cd "$1" && with_secrets ndf run "$number" --detach) > "$work/.nd/run.log" 2>&1 < /dev/null && { forget_problem "$1" "$number"; continue; }
     problem=$(tail -n 1 "$work/.nd/run.log" | jq -r '.cause.detail // empty' 2> /dev/null || true)
     [ -n "$problem" ] || problem=$(tail -c 800 "$work/.nd/run.log")
     now=$(runs_in "$1" 2> /dev/null || echo '{"items":[]}')
@@ -1766,8 +1774,10 @@ handoff)
 
 # 止まった実行 $3（Issue の番号）の続きを、止まった工程から流す
 run)
-  cd "$(clone_dir "$2")"
+  dir=$(clone_dir "$2")
+  cd "$dir"
   with_secrets ndf run "$3" --detach > "$work/.nd/run.log" 2>&1 || fail 1 "$(tail -c 800 "$work/.nd/run.log")"
+  forget_problem "$dir" "$3"
   ;;
 
 # 流している作業を工程の境目で区切り、会話の ID を残してから Claude Code を止める。$3 は区切りを待つ秒。
