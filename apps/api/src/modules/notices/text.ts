@@ -1,6 +1,6 @@
 import { APPROVAL_CATEGORIES } from "@nd-factory/contracts/rows/decisions";
 import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
-import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
+import type { DestinationRow, NoticeRow, StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 
 // 通知の文（docs/nd-factory/detail/decisions.md の「通知先」）。1 行目は、何を決めるか・課題の番号・今できるかで、どの通知先でも同じにする。
 // 2 行目のプロジェクトの名前と課題の題と変わる動作の 1 文は、詳しい内容を出す通知先だけに付ける
@@ -19,7 +19,7 @@ export type Message = {
   // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、どの通知先でも載せる。仕事のリポジトリの依頼では持たない
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined; readonly subject?: string | undefined };
   // 所有PC のストレージの通知の、文の材料（storage だけが持つ）
-  readonly storage?: NoticeRow["storage"];
+  readonly storage?: StorageNoticeFacts | undefined;
   // まとめた通知の件数（digest だけが持つ）
   readonly count?: number;
 };

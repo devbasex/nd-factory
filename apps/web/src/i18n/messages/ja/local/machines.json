@@ -10,7 +10,6 @@
       "dockerUnavailable": "Docker が止まっています。PC で Docker を起動すると続きます",
       "responseUnverified": "{{at}} に、PC が署名を検証できない応答を受け、使わずに破棄しました。続くときは、サービスの運用者に知らせてください。偽の応答が届いた疑いがあります",
       "storageUnmeasured": "PC のディスクの空きを測れていません。空きが減っても、知らせと片付けが始まりません。PC に許可を求める表示が出ていれば回答し、Docker が動いているかを確認してください",
-      "dockerSettingsBlocked": "{{name}} で「許可」を押してください。Mac に、「node」がほかのアプリのデータへのアクセスを求める窓が出ています。nd-factory が Docker Desktop のデータの保存場所を調べ、ディスクの空きを正しく測るために使います。許可しない場合は、既定の保存場所の空きを測ります。窓を閉じたか「許可しない」を押した場合は、Mac の「システム設定」の「プライバシーとセキュリティ」にある「フルディスクアクセス」で「node」をオンにし、ターミナルで `\"$HOME/Library/Application Support/nd-runtime/bin/nd-runtime\" restart` を実行してください",
       "nodeSwitch": {
         "fetch_failed": "nd ランタイムを同梱の Node.js に切り替えられず、前の Node.js のまま動いています。Node.js を取得できませんでした。PC のネットワークを確認してください。自動でもう一度切り替えます",
         "digest_mismatch": "nd ランタイムを同梱の Node.js に切り替えられず、前の Node.js のまま動いています。取得した Node.js の中身が、決められた値（SHA-256）と違いました。次の手順で、PC でインストールし直してください。続くときは、サービスの運用者に知らせてください",

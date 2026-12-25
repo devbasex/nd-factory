@@ -32,8 +32,7 @@
       "clean_outside": "nd-factory の外のファイルやコンテナを片付けてください",
       "delete_sessions": "使い終わったセッションを削除してください",
       "clean_docker": "使わない Docker のイメージとコンテナを片付けてください",
-      "check_pc": "PC の電源と通信と、ディスクの空きを確認してください",
-      "allow_access": "PC に出ている許可の窓で「許可」を押してください"
+      "check_pc": "PC の電源と通信と、ディスクの空きを確認してください"
     },
     "acknowledge": "確認した",
     "acknowledgedDone": "確認しました。同じ段階の知らせは繰り返しません",

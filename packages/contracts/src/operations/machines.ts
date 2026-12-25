@@ -83,8 +83,6 @@ const machineRow = z.strictObject({
   storage_silence: z.strictObject({ since: at, ended_at: at.nullable(), cause: storageSilenceCause, acknowledged_at: at.nullable() }).nullable(),
   // 最後のハートビートの値。PC 本体のストレージの空きを、決めた時間を過ぎても測れていないか（#1902）
   storage_unmeasured: z.boolean(),
-  // 最後に知らせた、macOS の許可が無く Docker Desktop の設定を読めていないか（#1907）
-  docker_settings_blocked: z.boolean(),
   // 同時実行の上限（#628）。持ち主がまだ決めていなければ null（コンテナごとは 5、マシン全体はメモリから決める既定）
   container_concurrency: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX).nullable(),
   machine_concurrency: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable(),
@@ -158,7 +156,6 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   storage_alert: null,
   storage_silence: null,
   storage_unmeasured: false,
-  docker_settings_blocked: false,
   container_concurrency: null,
   machine_concurrency: null,
   dev_container_input: false,
