@@ -3758,6 +3758,10 @@
       {
         "code": "browser_signature_invalid",
         "status": 409
+      },
+      {
+        "code": "browser_connection_closed",
+        "status": 409
       }
     ],
 

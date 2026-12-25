@@ -12,6 +12,8 @@ export type RelaySocketOptions = {
   readonly onLinked: () => void;
   /** 中継が切れた（自分で閉じたときは呼ばない） */
   readonly onClosed: () => void;
+  /** この間隔で中身の無い通を送り、相手から何も届かない間が続けば、切れたとみなす。省くと、WebSocket が閉じるまで待つ */
+  readonly probeMs?: number;
 };
 
 export type RelaySocket = {
@@ -21,13 +23,13 @@ export type RelaySocket = {
   close(): void;
 };
 
-export function connectRelay({ relayUrl, ticket, connect, onItems, onLinked, onClosed }: RelaySocketOptions): RelaySocket {
+export function connectRelay({ relayUrl, ticket, connect, onItems, onLinked, onClosed, probeMs }: RelaySocketOptions): RelaySocket {
   let closed = false;
   const socket = connect(relayUrl, [EDITOR_PROTOCOL, `${EDITOR_TICKET_PROTOCOL_PREFIX}${ticket}`]);
 
   // 鍵を作り、中継へつながったら最初の通（公開鍵）を送る。つながる前の要求は、つながってから送る。
   // 出来事は鍵を作り終える前に届きうるので、受け取りは先に付け、鍵ができてから順に渡す
-  const made = createRelayEndpoint("browser", { send: (text) => (socket.readyState === WebSocket.OPEN ? socket.send(text) : undefined) }, onItems);
+  const made = createRelayEndpoint("browser", { send: (text) => (socket.readyState === WebSocket.OPEN ? socket.send(text) : undefined) }, onItems, probeMs === undefined ? {} : { keepAliveMs: probeMs, onSilent: () => silent() });
   const opened = new Promise<void>((resolve) => {
     if (socket.readyState !== WebSocket.CONNECTING) resolve();
     else {
@@ -44,6 +46,11 @@ export function connectRelay({ relayUrl, ticket, connect, onItems, onLinked, onC
     if (closed) return;
     closed = true;
     onClosed();
+  };
+  // 回線が替わると、WebSocket は切れたと知らせないまま通を運ばなくなることがある
+  const silent = (): void => {
+    socket.close();
+    void made.then(ended);
   };
   const ready = Promise.all([made, opened]).then(([endpoint]) => {
     if (socket.readyState === WebSocket.OPEN && !closed) {

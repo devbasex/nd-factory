@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { Duplex, PassThrough } from "node:stream";
 import { type BrowserEvent, type BrowserReply, type BrowserRequest, type RelayedBrowserRequest, relayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import type { BrowserConnectionInstruction } from "@nd-factory/contracts/machine-endpoint";
-import { BROWSER_EVENT_CHANNEL, browserBody, browserItem } from "@nd-factory/core/browser-relay";
-import { createRelayEndpoint, type RelayEndpoint } from "@nd-factory/core/editor-relay";
+import { BROWSER_EVENT_CHANNEL, type BrowserStream, browserBody, browserItem, createBrowserStream } from "@nd-factory/core/browser-relay";
+import { createRelayEndpoint, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
 import { vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { type BrowserLinks, createBrowserLinks } from "../../src/browser-links.ts";
@@ -35,13 +35,20 @@ export type BrowserWorld = {
   readonly upgrades: IncomingMessage[];
   /** 本人が「つなぐ」を押した後と同じに、接続の指示を渡し、つながるのを待つ */
   connect(id: string): Promise<BrowserState>;
+  /** フロントが新しいチケットでつなぎ直した後と同じに、同じ接続の指示をもう一度渡す。つながるのは待たない */
+  reconnect(id: string): void;
+  /** 本人が「切断」を押したときと同じに、終わらせたことを知らせる */
+  finish(): void;
+  /** ページを読み直した後と同じに、前の続きを知らない相手に替える */
+  reload(): void;
   state(): Promise<BrowserState | null>;
   /** 中継の側から切る */
   cut(): void;
   close(): Promise<void>;
 };
 
-export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
+/** `resumable` は、途切れをまたげるフロント。偽なら、名乗りを知らない前の版 */
+export async function createBrowserWorld(peer: Peer, { resumable = false } = {}): Promise<BrowserWorld> {
   const root = await mkdtemp(join(tmpdir(), "nd-browser-"));
   const statePath = join(root, "run", "nd-browser.json");
   const logs: string[] = [];
@@ -49,7 +56,23 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
   const execs: (readonly string[])[] = [];
   const requests: RelayedBrowserRequest[] = [];
   const upgrades: IncomingMessage[] = [];
+  /** ページが 1 つだけ持つ、途切れをまたぐ流れ */
+  const newPage = (): BrowserStream => {
+    const page = createBrowserStream((item) => {
+      const request = browserBody(item, relayedBrowserRequest);
+      if (request === null) return;
+      requests.push(request);
+      if (request.op === "finish") return page.finish();
+      const emit = (event: BrowserEvent): void => page.send(browserItem(BROWSER_EVENT_CHANNEL, event));
+      void Promise.resolve(peer(request, emit)).then((reply) => page.send(browserItem(item.channel, reply)));
+    });
+    return page;
+  };
+  let page = newPage();
   const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  const cut = (): void => {
+    for (const client of relay.clients) client.terminate();
+  };
   await new Promise<void>((resolve) => relay.on("listening", resolve));
   relay.on("connection", (runtime, upgrade) => {
     upgrades.push(upgrade);
@@ -63,7 +86,9 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
     const send = (text: string): void => {
       if (runtime.readyState === WebSocket.OPEN) runtime.send(text);
     };
+    let receive: ((item: RelayItem) => void) | null = null;
     void createRelayEndpoint("browser", { send }, (items) => {
+      if (receive !== null) return items.forEach(receive);
       for (const item of items) {
         const request = browserBody(item, relayedBrowserRequest);
         if (request === null) continue;
@@ -75,6 +100,11 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
       }
     }).then((created) => {
       endpoint = created;
+      if (resumable) {
+        const linked = page;
+        receive = linked.link((item) => created.send(item));
+        runtime.on("close", () => linked.unlink());
+      }
       created.start();
       for (const text of early) void created.receive(text);
       runtime.on("close", () => created.close());
@@ -93,6 +123,7 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
   });
   const relayUrl = `ws://127.0.0.1:${(relay.address() as { port: number }).port}/acme-test-ws`;
   const state = async (): Promise<BrowserState | null> => await readBrowserState(statePath);
+  const accept = (id: string): void => links.accept([{ session_id: SESSION, connection_id: id, relay_url: relayUrl, ticket: TICKET } as BrowserConnectionInstruction]);
   return {
     links,
     statePath,
@@ -103,7 +134,7 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
     upgrades,
     connect: async (id) => {
       const before = await state();
-      links.accept([{ session_id: SESSION, connection_id: id, relay_url: relayUrl, ticket: TICKET } as BrowserConnectionInstruction]);
+      accept(id);
       return await vi.waitFor(
         async () => {
           const now = await state();
@@ -113,10 +144,13 @@ export async function createBrowserWorld(peer: Peer): Promise<BrowserWorld> {
         { timeout: 10_000, interval: 5 },
       );
     },
-    state,
-    cut: () => {
-      for (const client of relay.clients) client.terminate();
+    reconnect: accept,
+    finish: () => page.finish(),
+    reload: () => {
+      page = newPage();
     },
+    state,
+    cut,
     close: async () => {
       links.closeAll();
       for (const client of relay.clients) client.terminate();

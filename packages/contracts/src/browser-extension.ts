@@ -60,6 +60,13 @@ export const browserEvent = z.discriminatedUnion("event", [
 ]);
 export type BrowserEvent = z.infer<typeof browserEvent>;
 
+/**
+ * 中継の両端が、途切れをまたいで続きを合わせる通（docs/nd-factory/detail/nd-browser.md の「途切れをまたぐ流れ」）。received は、相手から受けた頼み・答え・知らせの数。
+ * stream のあるものは名乗りで、つなぐたびに初めに送る。over のあるものは、途切れたのでなく終わらせる知らせ。どちらも無いものは、受け取った数の知らせ
+ */
+export const browserStreamNote = z.strictObject({ stream: z.string().min(1).max(64).optional(), over: z.literal(true).optional(), received: z.int().min(0) });
+export type BrowserStreamNote = z.infer<typeof browserStreamNote>;
+
 // ---- つなぐときのやり取り。どの通も接続の ID を持ち、違う接続の通を捨てられる ----
 
 const connection = { connection_id: idOf("bcn") };

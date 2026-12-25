@@ -516,6 +516,73 @@ describe("期限", () => {
   });
 });
 
+describe("自動のつなぎ直し（resume）", () => {
+  const RESUME = { resume: true };
+  const closed = refusal(409, "browser_connection_closed");
+
+  it("途切れた接続と、つながっている接続を、8 時間を数え直さずにつなぎ、nd ランタイムへ新しいチケットを渡す", async () => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    const opened_at = new Date(at.now.ms).toISOString();
+    // 上限の前のつなぎ替え・途切れたすぐ後・ハートビートが lost と書いた後
+    for (const interrupt of [async () => undefined, at.drop, async () => void (await at.drop(), await at.settle())]) {
+      at.now.ms += 60_000;
+      await interrupt();
+      const opened = await at.open(connection_id, RESUME);
+      const [handed] = await at.deliver();
+      forgetLinkedForTest();
+      expect(await at.link(String(opened.item["ticket"]), handed!.ticket)).toEqual([200, 200]);
+      expect(await at.shown(connection_id)).toMatchObject({ state: "open", opened_at });
+    }
+  });
+
+  it("nd ランタイムが受け取れずに切れた接続も、つなぎ直せる", async () => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    const opened_at = new Date(at.now.ms).toISOString();
+    await at.drop();
+    await at.open(connection_id, RESUME);
+    at.now.ms += EDITOR_TICKET_TTL_MS;
+    await at.settle();
+    expect(await at.shown(connection_id)).toMatchObject({ end_reason: "unreachable" });
+    expect(await at.open(connection_id, RESUME)).toMatchObject({ ok: true });
+    expect(await at.shown(connection_id)).toMatchObject({ opened_at });
+  });
+
+  it.each(["page", "icon", "banner"])("終わらせた接続（%s）は、つなぎ直さない", async (reason) => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    await at.close(connection_id, reason);
+    expect(await at.open(connection_id, RESUME)).toEqual(closed);
+  });
+
+  it("本人がまだ許していない頼みは、つながない", async () => {
+    const at = await setup();
+    expect(await at.open(await at.asked(), RESUME)).toEqual(closed);
+  });
+
+  it.each([
+    ["操作の無い 15 分", EDITOR_LINK_TTL_MS],
+    ["つないでから 8 時間", BROWSER_CONNECTION_MAX_MS],
+  ])("%sで切れた接続は、つなぎ直さない", async (_name, ms) => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    at.now.ms += ms;
+    at.machine(MCH, OWNER, { containers: "ready", last_heartbeat_at: new Date(at.now.ms).toISOString() });
+    expect(await at.open(connection_id, RESUME)).toEqual(closed);
+  });
+
+  it.each(CUTS)("%s の後は、つなぎ直さない", async (_name, _reason, cut) => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    // フロントは、切られる前に読んだ値でも試せる
+    const item = await at.openItem(connection_id, RESUME);
+    await cut(at);
+    expect(await at.send(item)).toMatchObject({ ok: false });
+    expect(await at.deliver()).toEqual([]);
+  });
+});
+
 describe("直前に切れた理由", () => {
   it("一度も切れていなければ null で、許可を待つ頼みがあることを添える", async () => {
     const at = await setup();

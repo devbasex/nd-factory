@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { BrowserReply, RelayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { browserConnectionsCreateRequest, type SessionInstruction, sessionInstructionsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { BROWSER_RESUME_MS } from "@nd-factory/core/browser-relay";
 import { EDITOR_TICKET_HEADER, RELAY_LIMITS } from "@nd-factory/core/editor-relay";
 import { chromium, type Browser } from "playwright-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -223,6 +224,147 @@ describe("コンテナの中の CDP の口", () => {
     expect(await world.state()).toEqual(after);
     expect(world.links.size()).toBe(1);
     expect(world.execs.map((args) => args.slice(-2))).toEqual([["browser-port", connectionId(1)], ["browser-port", connectionId(2)]]);
+  });
+});
+
+describe("中継が途切れたとき", () => {
+  let world: BrowserWorld;
+  let browser: Browser | undefined;
+  /** 答えを止めている頼み。放すと、拡張機能が答えたことになる */
+  let held: { readonly method: string; readonly release: () => void } | null = null;
+  let holds: string | null = null;
+  let emit: Parameters<Peer>[1] = () => undefined;
+  beforeEach(async () => {
+    const fake = fakeExtension();
+    world = await createBrowserWorld(
+      async (request, send) => {
+        emit = send;
+        if (request.op === "command" && request.method === holds) {
+          const { method } = request;
+          holds = null;
+          await new Promise<void>((release) => (held = { method, release }));
+        }
+        return await fake(request, send);
+      },
+      { resumable: true },
+    );
+  });
+  afterEach(async () => {
+    held = holds = null;
+    await browser?.close();
+    browser = undefined;
+    await world.close();
+  });
+  const openPage = async () => {
+    const { url } = await world.connect(connectionId(1));
+    browser = await chromium.connectOverCDP(url, { timeout: 10_000 });
+    const page = await browser.contexts()[0]!.newPage();
+    await page.goto(PAGE);
+    return { url, page };
+  };
+  const unlinked = (times = 1) => vi.waitFor(() => expect(world.logs.filter((line) => line.includes("browser_unlinked"))).toHaveLength(times));
+  const pressed = () => world.requests.filter((request) => request.op === "command" && request.method === "Input.dispatchMouseEvent" && request.params["type"] === "mousePressed").length;
+
+  it("つなぎ直すと、Playwright の接続が同じ URL のまま続き、途切れている間の命令は待ってから 1 回だけ届く", async () => {
+    const { url, page } = await openPage();
+    for (let round = 1; round <= 2; round += 1) {
+      world.cut();
+      await unlinked(round);
+      const clicking = page.mouse.click(30, 40);
+      world.reconnect(connectionId(1));
+      await clicking;
+      expect(pressed()).toBe(round);
+    }
+    expect(await page.screenshot({ type: "jpeg" })).toEqual(SHOT);
+    expect((await world.state())?.url).toBe(url);
+    expect(world.execs).toHaveLength(1);
+    expect(world.links.size()).toBe(1);
+  });
+
+  it("実行中に途切れた命令は、もう一度実行せず、途切れている間に出た答えを返す", async () => {
+    const { page } = await openPage();
+    holds = "Input.dispatchMouseEvent";
+    const moving = page.mouse.move(30, 40);
+    await vi.waitFor(() => expect(held).not.toBeNull());
+    const sent = world.requests.length;
+    world.cut();
+    await unlinked();
+    held!.release();
+    world.reconnect(connectionId(1));
+    await moving;
+    expect(world.requests).toHaveLength(sent);
+  });
+
+  it("途切れている間の知らせも、つなぎ直した後に届く", async () => {
+    const { page } = await openPage();
+    world.cut();
+    await unlinked();
+    const next = `${ORIGIN}/next`;
+    emit({ event: "cdp", tab: 1, session: null, method: "Page.navigatedWithinDocument", params: { frameId: "frame-1", url: next } });
+    world.reconnect(connectionId(1));
+    await vi.waitFor(() => expect(page.url()).toBe(next));
+  });
+
+  it("前の続きを知らないページがつなぐと、前の命令を渡さずに、実行されたか分からない誤りを返し、口から作り直す", async () => {
+    const { url, page } = await openPage();
+    holds = "Input.dispatchMouseEvent";
+    const moving = page.mouse.move(30, 40).catch((error: unknown) => String(error));
+    await vi.waitFor(() => expect(held).not.toBeNull());
+    world.cut();
+    await unlinked();
+    world.reload();
+    const sent = world.requests.length;
+    const next = await world.connect(connectionId(1));
+    expect(next.url).not.toBe(url);
+    expect(await moving).toContain("実行されたかは分かりません");
+    expect(world.requests.slice(sent)).toEqual([{ op: "tabs" }]);
+    expect(world.links.size()).toBe(1);
+  });
+
+  it("フロントが終わらせたら、つなぎ直しを待たずに、口と中継を止める", async () => {
+    await openPage();
+    world.finish();
+    await vi.waitFor(() => expect(world.links.size()).toBe(0));
+    await vi.waitFor(async () => expect(await world.state()).toBeNull());
+    await unlinked();
+  });
+
+  it("決めた時間のうちに戻らなければ、口を止め、待っている命令に、実行されたか分からない誤りを返す", async () => {
+    const { page } = await openPage();
+    holds = "Input.dispatchMouseEvent";
+    const moving = page.mouse.move(30, 40).catch((error: unknown) => String(error));
+    await vi.waitFor(() => expect(held).not.toBeNull());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      world.cut();
+      await unlinked();
+      vi.advanceTimersByTime(BROWSER_RESUME_MS);
+      expect(world.links.size()).toBe(1);
+      vi.advanceTimersByTime(BROWSER_RESUME_MS);
+      expect(world.links.size()).toBe(0);
+      expect(await moving).toContain("実行されたかは分かりません");
+      await vi.waitFor(async () => expect(await world.state()).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("途切れている間に close を打つと、つなぎ直したフロントへ使い終わったことを知らせ、口を起こし直さない", async () => {
+    const { url } = await world.connect(connectionId(1));
+    world.cut();
+    await unlinked();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      expect((await fetch(url.replace(/^ws:/, "http:"), { method: "DELETE" })).status).toBe(204);
+      vi.advanceTimersByTime(3_000);
+      await vi.waitFor(async () => expect(await world.state()).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+    world.reconnect(connectionId(1));
+    await vi.waitFor(() => expect(world.requests.at(-1)).toEqual({ op: "finish" }));
+    await vi.waitFor(() => expect(world.links.size()).toBe(0));
+    expect(world.execs).toHaveLength(1);
   });
 });
 
