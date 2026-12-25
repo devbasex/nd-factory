@@ -1,9 +1,9 @@
 import { imageLineOf } from "@nd-factory/contracts/image-lines";
-import { INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
+import { INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { commandLineOf, type ParsedCommand, parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
-import { answerOnce, type CollectorContext, imageOnce, messageOnce } from "../collect.ts";
+import { answerOnce, cancelOnce, type CollectorContext, imageOnce, messageOnce } from "../collect.ts";
 import { keyOf } from "../conversations.ts";
 import { createMessageImages } from "../message-images.ts";
 import { planMessages } from "../messages.ts";
@@ -50,6 +50,8 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   const placedInputs = new Set<string>();
   /** 応答を止めた結果（入力の ID ごと。メモリ）。結果を送り直す間に、もう一度止めない */
   const interrupted = new Map<string, "delivered" | "failed">();
+  /** 会話に渡る前に外した文（入力の ID。メモリ）。結果を返すまでの間に、もう一度置かない */
+  const cancelledMessages = new Set<string>();
   /** 許す命令の入力（入力の ID ごと。メモリ）。この nd ランタイムが claimed を記したもの・打った会話と命令・まだ返していない結果 */
   const claimedCommands = new Set<string>();
   const typedCommands = new Map<string, TypedCommand & { readonly sessionId: string }>();
@@ -67,10 +69,11 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     const readNow = ({ container_id }: MachineInput): boolean => (dev.relay.knows(container_id) ? !readings.devUnread.has(container_id) : readings.collectorOk);
     const known = inputs.filter(readNow);
     const answers = planAnswers(known, readings.questions);
-    const messages = planMessages(known, readings.messageStates, { ...relayed.view(now()), lost: (inputId) => lostMessages.has(inputId) });
+    const messages = planMessages(known.filter(({ input_id }) => !cancelledMessages.has(input_id)), readings.messageStates, { ...relayed.view(now()), lost: (inputId) => lostMessages.has(inputId) });
     // 添えた画像を渡せないと決まった文は、文だけを渡さずに、届いていないと返す
     const imageless = messages.place.filter(({ input_id }) => messageImages.failed(input_id));
-    const results = [...answers.results, ...messages.results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))];
+    const cancelled = inputs.filter(({ input_id }) => cancelledMessages.has(input_id)).map(({ input_id }): InputResult => ({ input_id, state: "withdrawn" }));
+    const results = [...cancelled, ...answers.results, ...messages.results, ...imageless.map(({ input_id }): InputResult => ({ input_id, state: "failed", failure: "not_delivered" }))];
     // 許していない開発コンテナの会話へは、何も置かずに断る。許しを取り消す前に渡ったものは、渡したと返す
     const refused = inputs.flatMap((input): InputResult[] => {
       if (!isRefused(input) || input.interrupt === true || (input.state !== "pending" && !readNow(input))) return [];
@@ -103,11 +106,14 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   };
   const putAnswerAt = (input: AnswerInput, answer: QuestionAnswer | null): Promise<boolean> =>
     dev.relay.knows(input.container_id) ? dev.relay.answer(dev.added(), input, answer) : answerOnce(collector, input, answer);
+  const noteMessageState = (container_id: string, state: MessageState): void => {
+    readings.messageStates = [...readings.messageStates.filter((known) => known.container_id !== container_id || known.session_id !== state.session_id), { container_id, ...state }];
+  };
   const putMessageAt = async (input: MachineInput, message: SessionMessage | null): Promise<boolean> => {
-    const { container_id, session_id } = input;
+    const { container_id } = input;
     const state = await (dev.relay.knows(container_id) ? dev.relay.message(dev.added(), input, message) : messageOnce(collector, input, message));
     if (state === null) return false;
-    readings.messageStates = [...readings.messageStates.filter((known) => known.container_id !== container_id || known.session_id !== session_id), { container_id, ...state }];
+    noteMessageState(container_id, state);
     // 一覧を読んだ後に会話が閉じていたら、続きを待ち始める。次に読み直すまで待つと、その前に渡せなかったと返してしまう（#2043）
     if (state.phase === "closed") relayed.update(reportedAll(), readings.messageStates, now());
     return true;
@@ -139,11 +145,41 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     }
   };
 
+  /** 応答の停止が添えた文を、会話に渡る前なら外す。外せば withdrawn、会話に渡っていれば、渡った会話の ID。確かめられなければ null */
+  const cancelMessageOf = async (stop: MachineInput, messageId: string): Promise<"withdrawn" | { readonly handedTo: string } | null> => {
+    const message = inputs.find((i) => i.input_id === messageId);
+    // もう結果を返し終えた文は、会話に渡っている
+    if (message === undefined) return { handedTo: stop.session_id };
+    if (cancelledMessages.has(messageId)) return "withdrawn";
+    const { container_id } = message;
+    if (message.command === true) {
+      if (message.state === "claimed" && !claimedCommands.has(messageId)) return { handedTo: typedCommands.get(messageId)?.sessionId ?? stop.session_id };
+      claimedCommands.delete(messageId);
+      reportCommand(messageId, { state: "withdrawn" });
+      return "withdrawn";
+    }
+    const holder = readings.messageStates.find((s) => s.container_id === container_id && (s.handed === messageId || s.message === messageId));
+    const state = await cancelOnce(collector, { container_id, session_id: holder?.session_id ?? relayed.view(now()).currentOf(message) }, messageId);
+    if (state === null) return null;
+    noteMessageState(container_id, state);
+    if (state.handed === messageId) return { handedTo: state.session_id };
+    cancelledMessages.add(messageId);
+    return "withdrawn";
+  };
+  /** 応答の停止 1 つを行い、返す結果を決める。文だけを外したときは、応答を止めない */
+  const interruptOne = async (input: MachineInput): Promise<"delivered" | "failed" | null> => {
+    if (status.paused || !isSessionContainer(input.container_id)) return null;
+    const message = input.message_id === undefined ? undefined : await cancelMessageOf(input, input.message_id);
+    if (message === null) return null;
+    if (message === "withdrawn") return "delivered";
+    const notice = reportedAll().find((n) => n.containerId === input.container_id && n.sessionId === (message?.handedTo ?? input.session_id));
+    return notice === undefined ? null : await interruptResponse(sessionContainers.runnerOf(notice.containerId, "sh"), notice, message !== undefined);
+  };
+
   /** 受け取った応答の停止を、すぐに行う。行えなかったものは手元で捨てる（持ち続けると後の応答を止める。渡せる間は、サーバーがまた渡す） */
   const interruptResponses = async (): Promise<void> => {
     for (const input of inputs.filter((i) => i.interrupt === true && !interrupted.has(i.input_id))) {
-      const notice = reportedAll().find((n) => n.containerId === input.container_id && n.sessionId === input.session_id);
-      const state = status.paused || notice === undefined || !isSessionContainer(notice.containerId) ? null : await interruptResponse(sessionContainers.runnerOf(notice.containerId, "sh"), notice);
+      const state = await interruptOne(input);
       if (state !== null) interrupted.set(input.input_id, state);
       else {
         inputs = inputs.filter((i) => i !== input);
@@ -255,6 +291,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
       if (question_id === null) {
         if (failedIds.has(input.input_id)) logUndelivered(input);
         lostMessages.delete(input.input_id);
+        cancelledMessages.delete(input.input_id);
         handedSince.delete(input.input_id);
         messageImages.forget(input.input_id);
         // 中継が切り替えた会話への文は、続きの会話へ渡している

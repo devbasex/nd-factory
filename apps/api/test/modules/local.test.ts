@@ -12,7 +12,7 @@ import { createLocalHandlers, localTargetOf } from "../../src/modules/local/inde
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "../../src/modules/local/quota.ts";
 import { judgeOffset } from "../../src/modules/local/accept.ts";
 import { readSession, readSessions, readStatuses, readSubagentSessions, requestIntervalOf } from "../../src/modules/local/rows.ts";
-import { inputResultsCreate } from "../../src/modules/local/inputs.ts";
+import { inputResultsCreate, inputsList } from "../../src/modules/local/inputs.ts";
 import { touchReadMark } from "../../src/modules/local/reads.ts";
 import { localReadAllowed } from "../../src/modules/local/visibility.ts";
 import { fakeTable, type FakeTable } from "../../../../packages/core/test/fakes/table.ts";
@@ -1623,6 +1623,55 @@ describe("手元の入力（local_inputs.*）", () => {
     });
   });
 
+  describe("渡し始めた後の文の取り消し（#2375）", () => {
+    const SES = id("ses", 1);
+    const item = { ...sessionItem({ container_id: SES }), idempotency_key: "0190a0b0-0000-7000-8000-00000000fffc" };
+    /** 文を 1 つ送り、状態を移した会話 */
+    const sentIn = async (state: string, features: string[] = ["message_cancel"]) => {
+      const e = opened({ container_id: SES });
+      e.table.seed("local", { ...machineAt(e), dev_container_input: true, runtime_version: "2026.1225.1", runtime_features: features } as never);
+      const { item: made } = (await create(e, { ...sessionItem({ container_id: SES }), question_id: null, answers: ["間違えた文"] })) as { item: { input_id: string } };
+      setState(e, made.input_id, state);
+      return { e, inputId: made.input_id, cancel: () => call(e, "local_inputs.interrupt", { ...item, message_id: made.input_id }) };
+    };
+
+    it.each(["claimed", "delivered"])("%s の文には、その文を指す応答の停止を作り、一覧に出す", async (state) => {
+      const { e, inputId, cancel } = await sentIn(state);
+      const { item: stop } = (await cancel()) as { item: { input_id: string } };
+      expect(stop.input_id).not.toBe(inputId);
+      expect(await call(e, "local_inputs.list", sessionItem({ container_id: SES }))).toMatchObject({ items: [{ input_id: inputId, state }, { input_id: stop.input_id, interrupt: true, message_id: inputId, state: "pending" }] });
+    });
+
+    it("渡す前の文は、その場で取り下げる", async () => {
+      const { e, inputId, cancel } = await sentIn("pending");
+      expect(await cancel()).toEqual({ ok: true, item: { input_id: inputId } });
+      expect(inputRows(e)).toMatchObject([{ state: "withdrawn" }]);
+    });
+
+    it("終わった文は 409、無い文は 404、受け取れない版の nd ランタイムのマシンは 409 already_delivered で断り、何も作らない", async () => {
+      for (const state of ["failed", "withdrawn"]) expect(await (await sentIn(state)).cancel()).toMatchObject({ status: 409, reason: "input_closed" });
+      const old = await sentIn("claimed", []);
+      expect(await old.cancel()).toMatchObject({ status: 409, reason: "already_delivered" });
+      expect(await call(old.e, "local_inputs.interrupt", { ...item, idempotency_key: "0190a0b0-0000-7000-8000-00000000fffb", message_id: "inp_0190a0b0-0000-7000-8000-00000000fff0" })).toMatchObject({ status: 404 });
+      expect(inputRows(old.e)).toHaveLength(1);
+    });
+
+    it("停止は読める版の nd ランタイムにだけ渡し、外したと返された文は取り消したものになる。問いへの答えと停止は、外したことにできない", async () => {
+      const { e, inputId, cancel } = await sentIn("claimed");
+      const { item: stop } = (await cancel()) as { item: { input_id: string } };
+      const given = async (cancels: boolean) => (await inputsList(e.table.db, MCH, { messages: true, interrupts: true }, NOW, null, cancels))!.inputs.map((i) => [i.input_id, i.message_id]);
+      expect(await given(false)).toEqual([[inputId, undefined]]);
+      expect(await given(true)).toEqual([[inputId, undefined], [stop.input_id, inputId]]);
+      const { item: { input_id: answer } } = (await create(e, { ...sessionItem({ container_id: SES }) })) as { item: { input_id: string } };
+      setState(e, answer, "claimed");
+      const recorded = await inputResultsCreate(e.table.db, MCH, { results: [{ input_id: inputId, state: "withdrawn" }, { input_id: answer, state: "withdrawn" }, { input_id: stop.input_id, state: "withdrawn" }] }, NOW);
+      expect(recorded!.results).toEqual(["recorded", "closed", "closed"]);
+      expect(recorded!.ended.map((row) => row.input_id)).toEqual([inputId]);
+      expect(await writeAtomically(e.table.db, recorded!.writes)).toMatchObject({ ok: true });
+      expect(inputRow(e, inputId)).toMatchObject({ state: "withdrawn" });
+    });
+  });
+
   describe("許す命令の印（#1492）", () => {
     const SES = id("ses", 1);
     const commands = { skills: [{ name: "ndf:release", description: "Release." }], builtins: ["compact", "clear"] as ("compact" | "clear")[] };
@@ -1957,7 +2006,7 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     seedInput(s.e, 1);
     expect((await s.step(INPUTS_PATH, { machine_id: mh.MCH })).status).toBe(400);
     const twice = { input_id: inputId(1), state: "claimed" };
-    for (const body of [{ results: [] }, { results: [{ ...twice, state: "withdrawn" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
+    for (const body of [{ results: [] }, { results: [{ ...twice, state: "unknown" }] }, { results: [twice, twice] }]) expect((await s.step(RESULTS_PATH, body)).status).toBe(400);
     expect(stateOf(s.e, 1)).toBe("pending");
   });
 

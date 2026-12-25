@@ -11469,6 +11469,10 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
           },
+          "message_id": {
+            "type": "string",
+            "pattern": "^inp_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
           "idempotency_key": {
             "type": "string",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -38717,6 +38721,10 @@
                       "type": "boolean"
                     },
 
+                    "input_cancel": {
+                      "type": "boolean"
+                    },
+
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -38883,6 +38891,7 @@
                     "machine_concurrency",
                     "dev_container_input",
                     "input_images",
+                    "input_cancel",
                     "response_unverified_at",
                     "runtime_update",
                     "node_switch_problem"
@@ -42353,6 +42362,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "message_id": {
+                      "type": "string",
+                      "pattern": "^inp_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
                     "origin": {
                       "type": "string",
                       "enum": [
@@ -43811,6 +43824,64 @@
                   "reason": {
                     "type": "string",
                     "const": "local_readonly"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "already_delivered"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "input_closed"
                   },
                   "fields": {
                     "type": "array",

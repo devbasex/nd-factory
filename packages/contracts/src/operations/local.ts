@@ -140,6 +140,7 @@ const SESSION_IDS = { machine_id: idOf("mch"), container_id: containerId, sessio
 // failure は渡せなかった会話の文にだけ付く。届いていないと確かか、届いたか確かめられないか。無ければ、確かめられないとみなす。
 // images は画像を添えた会話の文にだけ付く（中身は、渡した後に会話ログから読む）。interrupt は応答の停止にだけ付く。その state は、delivered が止めた、failed がもう終わっていた、withdrawn が時間内に PC で止められなかった
 // origin は、人でなく nd-factory の仕組み（エージェント）が組んだ会話の文にだけ付く（#1085）
+// message_id は、文の取り消しを兼ねた応答の停止にだけ付く、取り消す文の入力の ID
 // from_short_id は、別のセッションから届いた文（origin が session_message）にだけ付く、送り元の短いセッション ID の番号
 const sentImage = z.strictObject({ image_id: idOf("img"), type: inputImageFacts.type, bytes: inputImageFacts.bytes });
 const localInput = z.strictObject({
@@ -148,6 +149,7 @@ const localInput = z.strictObject({
   answers: inputAnswers,
   images: z.array(sentImage).max(INPUT_IMAGES_MAX).optional(),
   interrupt: z.literal(true).optional(),
+  message_id: idOf("inp").optional(),
   origin: inputOrigin.optional(),
   from_short_id: sessionNumber.optional(),
   state: localInputState,
@@ -266,13 +268,19 @@ export const LOCAL_OPERATIONS = [
     ],
     examples: { normal: [one({ input_id: input(2, {}).input_id })], edge: [] },
   }),
-  // 今の応答を止める（端末の Esc と同じ）。裏の作業は止めない。止められるのは、フロントから始めたセッションのコンテナの会話だけ
+  // 今の応答を止める（端末の Esc と同じ）。裏の作業は止めない。止められるのは、フロントから始めたセッションのコンテナの会話だけ。
+  // message_id を添えると、その文がまだ会話に渡っていなければ文だけを取り消し、渡っていれば、その文を読んだ応答を止める。渡す前の文なら、その場で取り下げてその文の ID を返す
   human("local_inputs.interrupt", ["F28"], "local_inputs.list", IDEMPOTENT, {
     fields: NO_FIELDS,
-    item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), idempotency_key: uuidValue }),
+    item: itemWith(NO_FIELDS, { ...SESSION_IDS, container_id: idOf("ses"), message_id: idOf("inp").optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ input_id: idOf("inp") })),
-    reasons: [READONLY],
+    reasons: [
+      READONLY,
+      // 渡し始めた後の取り消しを受け取れない版の nd ランタイムか、取り下げる間に渡し始めた
+      { code: "already_delivered", status: 409, when: "always" },
+      { code: "input_closed", status: 409, when: "always" },
+    ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ input_id: input(0x20 + k, {}).input_id })), edge: [] },
   }),
 ] as const;

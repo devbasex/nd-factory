@@ -88,6 +88,8 @@ const machineRow = z.strictObject({
   dev_container_input: z.boolean(),
   // 会話の文に添えた画像を受け取れる版の nd ランタイムか
   input_images: z.boolean(),
+  // 渡し始めた後の会話の文も取り消せる版の nd ランタイムか
+  input_cancel: z.boolean(),
   // nd ランタイムが、署名を検証できない応答を受けたと 7 日以内に報告した時刻。無ければ null
   response_unverified_at: at.nullable(),
   // nd ランタイムの更新（#700）。available_version は、この PC の版より新しい配っている版。無ければ null。
@@ -156,6 +158,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   machine_concurrency: null,
   dev_container_input: false,
   input_images: true,
+  input_cancel: true,
   response_unverified_at: null,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   node_switch_problem: null,

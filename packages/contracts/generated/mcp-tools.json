@@ -14352,6 +14352,10 @@
                       "type": "boolean"
                     },
 
+                    "input_cancel": {
+                      "type": "boolean"
+                    },
+
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -14518,6 +14522,7 @@
                     "machine_concurrency",
                     "dev_container_input",
                     "input_images",
+                    "input_cancel",
                     "response_unverified_at",
                     "runtime_update",
                     "node_switch_problem"
@@ -16362,6 +16367,10 @@
                     "interrupt": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "message_id": {
+                      "type": "string",
+                      "pattern": "^inp_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                     },
                     "origin": {
                       "type": "string",

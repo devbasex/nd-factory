@@ -74,6 +74,16 @@
       "ok": false,
       "status": 403,
       "reason": "local_readonly"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "already_delivered"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "input_closed"
     }
   ],
   "byRole": null,

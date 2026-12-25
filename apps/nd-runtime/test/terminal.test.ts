@@ -188,8 +188,8 @@ describe("許す命令を端末へ打ち込む（#1492）", () => {
 // NOTE: 現状固定（#1822 のリファクタリングの前に、端末へ打つシェルの手順の振る舞いを固定する）。
 // 偽の tmux を PATH に置き、本物の sh で手順を動かす。会話のプロセスはこのテストのプロセス、端末のプロセスはその親にする
 describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順（現状固定）", () => {
-  /** 偽の tmux。端末のプロセスは pane、Escape を受けたら印のファイルを消す */
-  async function runScript(call: (sh: CommandRunner, marker: string, pid: number) => Promise<unknown>, opts: { pane: number; marker: boolean }): Promise<{ result: unknown; keys: string[] }> {
+  /** 偽の tmux。端末のプロセスは pane、Escape を受けたら印のファイルを消す。sleep も偽物で待たず、startsAfter 回目に印を置く（応答の始まりの代わり） */
+  async function runScript(call: (sh: CommandRunner, marker: string, pid: number) => Promise<unknown>, opts: { pane: number; marker: boolean; startsAfter?: number }): Promise<{ result: unknown; keys: string[] }> {
     const dir = await mkdtemp(join(tmpdir(), "nd-terminal-"));
     try {
       const log = join(dir, "keys.log");
@@ -200,6 +200,8 @@ describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順
         `#!/bin/sh\nshift 2\ncase "$1" in display-message) echo ${opts.pane} ;; send-keys) echo "$*" >> "${log}"; case "$*" in *Escape*) rm -f "${marker}" ;; esac ;; esac\n`,
       );
       await chmod(join(dir, "tmux"), 0o755);
+      await writeFile(join(dir, "sleep"), `#!/bin/sh\necho . >> "${dir}/sleeps"\n[ "$(wc -l < "${dir}/sleeps")" -ne ${opts.startsAfter ?? 0} ] || echo 2 > "${marker}"\n`);
+      await chmod(join(dir, "sleep"), 0o755);
       const sh: CommandRunner = (args) =>
         new Promise((resolve) => {
           const replaced = args.map((a) => (a.endsWith(".working") ? marker : a));
@@ -224,6 +226,12 @@ describe.skipIf(process.platform !== "linux")("端末へ打つシェルの手順
   it("応答を止める手順は、会話のプロセスが端末の下に無ければ何も送らず、印が無ければもう終わっていたとする", async () => {
     expect(await runScript((sh) => interruptResponse(sh, notice), { pane: 999_999_999, marker: true })).toEqual({ result: null, keys: [] });
     expect(await runScript((sh) => interruptResponse(sh, notice), { pane: process.ppid, marker: false })).toEqual({ result: "failed", keys: [] });
+  });
+
+  it("渡ったばかりの文の応答は、始まる印を待ってから止める。上限を過ぎても始まらなければ、何も打たずに、止めるものが無かったとする（#2375）", async () => {
+    const stopStarting = (sh: CommandRunner) => interruptResponse(sh, notice, true);
+    expect(await runScript(stopStarting, { pane: process.ppid, marker: false, startsAfter: 3 })).toEqual({ result: "delivered", keys: ["send-keys -t session -X cancel", "send-keys -t session Escape"] });
+    expect(await runScript(stopStarting, { pane: process.ppid, marker: false })).toEqual({ result: "failed", keys: [] });
   });
 
   it("命令を打つ手順は、会話のプロセスが端末の下にあり印が無ければ、さかのぼりを抜けて文字のまま打ってから Enter を打つ", async () => {
