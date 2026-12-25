@@ -48,12 +48,12 @@ import { usePanelWidth } from "./panel-width.ts";
 import { conversationKey, keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
-import { matchDelivered, sentTexts } from "./message-history.ts";
+import { isMessage, matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
 import { arrangeFlow, placeSent, type Sending, type SentMark, type SentRow } from "./sent-rows.ts";
 import type { ImageLoader } from "./image-view.tsx";
 import { SentState } from "./sent-state.tsx";
-import { responseStopOf } from "./response-stop.ts";
+import { handedStopOf, responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { openDocks, shownRun, talkDocks } from "../frame/dock-places.ts";
 import { FileSearchContext } from "../frame/panel-dock.ts";
@@ -179,6 +179,12 @@ const SETTLED_NOTES: ReadonlySet<MessageKey> = new Set<MessageKey>([
   "local.message.removed",
   "result.confirmed",
 ]);
+
+/** 取り消した後に欄へ戻す、送った文と画像の枚数 */
+type SentText = { text: string; images: number };
+/** 会話の文でなければ undefined。別のセッションから届いた文は人の文でないので、欄へ戻さない */
+const sentTextOf = (input: LocalInput | undefined): SentText | undefined =>
+  input === undefined || !isMessage(input) ? undefined : { text: input.origin === "session_message" ? "" : input.answers.join("\n"), images: input.images?.length ?? 0 };
 
 /** 会話 1 つを指す要求の値 */
 const requestOf = ({ machine_id, container_id, session_id }: TalkPlace) => ({ machine_id: machine_id as never, container_id, session_id });
@@ -665,11 +671,24 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 取り下げが確定した入力。一覧を読み直すまでの間に、送信中の行へ戻したり、もう一度取り下げたりしない
   const [withdrawnIds, setWithdrawnIds] = useState<ReadonlySet<string>>(new Set());
   const inputs = useMemo(() => s.inputs.map((input) => (withdrawnIds.has(input.input_id) ? { ...input, state: "withdrawn" as const } : input)), [s.inputs, withdrawnIds]);
-  const withdrawInput = (inputId: string, done: MessageKey, onWithdrawn?: () => void) =>
-    action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, () => {
-      setWithdrawnIds((last) => new Set([...last, inputId]));
-      onWithdrawn?.();
-    });
+  const withdrawInput = (inputId: string, done: MessageKey, onWithdrawn?: () => void, sent?: SentText) =>
+    action.run(
+      "local_inputs.withdraw",
+      {},
+      { ids: { machine_id: machineId, input_id: inputId } },
+      done,
+      () => {
+        setWithdrawnIds((last) => new Set([...last, inputId]));
+        onWithdrawn?.();
+      },
+      (reason) => {
+        // 取り下げる前に PC が渡し始めていた。続けて、PC の側で取り消す
+        if (reason !== "already_delivered" || sent === undefined || !cancelsHanded) return false;
+        cancelHanded(inputId, sent);
+        return true;
+      },
+    );
+  const withdrawMessage = (inputId: string, done: MessageKey, onWithdrawn?: () => void) => withdrawInput(inputId, done, onWithdrawn, sentTextOf(inputs.find((input) => input.input_id === inputId)));
   const online = io.online();
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const container = session === null ? null : containerOfRow(session, feed.containers);
@@ -683,10 +702,35 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (stopListed) setStopId(null);
   }, [stopListed]);
+  // 渡し始めた後の文も取り消せるか。端末を動かしている会話で、受け取れる版の nd ランタイムだけ
+  const cancelsHanded = isSession && machine?.input_cancel === true;
+  // 取り消しを頼んだ、渡し始めた後の文と、その停止の入力の ID
+  const [cancelling, setCancelling] = useState<(SentText & { messageId: string; stopId: string }) | null>(null);
+  const cancelHanded = (messageId: string, sent: SentText) => {
+    // 欄へ戻すのは、PC の結果が届いてから 1 回だけにする
+    if (flight.current !== null) flight.current.putBack = () => {};
+    action.run("local_inputs.interrupt", {}, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId, message_id: messageId } }, "local.message.stopping", (item) => {
+      const inputId = String(item["input_id"]);
+      setStopId(inputId);
+      setCancelling({ ...sent, messageId, stopId: inputId });
+      action.setNote(null);
+    });
+  };
   // 開始のページで選び直したら、前に選んだ指示の文と入れ替える
   const onFill = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "replace" })), []);
   // 質問のカードと承認資料の「質問する」の下書きは、書きかけの後ろへ足す
   const appendDraft = useCallback((text: string) => setPreset((last) => ({ text, count: (last?.count ?? 0) + 1, mode: "append" })), []);
+  // 取り消せたか、応答を止めたら、直して送れるよう、文を書きかけの後ろへ足す。止めるものが無かったときは足さない
+  useEffect(() => {
+    if (cancelling === null) return;
+    const stateOf = (id: string) => inputs.find((input) => input.input_id === id)?.state;
+    const [message, stop] = [stateOf(cancelling.messageId), stateOf(cancelling.stopId)];
+    if (message !== "withdrawn" && (stop === undefined || stop === "pending")) return;
+    setCancelling(null);
+    if (message !== "withdrawn" && stop !== "delivered") return;
+    if (cancelling.text.trim() !== "") appendDraft(cancelling.text);
+    if (cancelling.images > 0) action.setNote({ key: "local.message.image.notReturned", alert: false });
+  }, [cancelling, inputs, appendDraft, action]);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
   const kept = useMemo(() => keptDrafts(window.sessionStorage, self, conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId })), [self, machineId, containerId, sessionId]);
   const answers = useMemo<QuestionAnswers | null>(() => {
@@ -721,7 +765,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const hasOlder = transcript.hasOlder || s.olderMore;
   // 移した先の会話ログはコピーの続きから始まるので、いつも前がある。元の PC の会話とつながる前に頼んでも何も返らず、自動の読み足しが同じ並びではもう頼まないので、読める分があると分かってから頼む
   const loadsOlder = movedFrom === undefined ? hasOlder : s.olderMore || transcript.trimmedBefore !== null;
-  const landed = useMemo(() => matchDelivered(transcript.units, inputs, hasOlder).landed, [transcript.units, inputs, hasOlder]);
+  const { landed, landedAt } = useMemo(() => {
+    const { landed, byUnit } = matchDelivered(transcript.units, inputs, hasOlder);
+    const landedAt = new Map(transcript.units.flatMap((unit) => {
+      const input = byUnit.get(unit.key);
+      return input === undefined ? [] : [[input.input_id, "at" in unit ? unit.at : null] as const];
+    }));
+    return { landed, landedAt };
+  }, [transcript.units, inputs, hasOlder]);
   // 押してから一覧に出るまでの、送った文。確定しなかったら、putBack で欄へ戻す。確定する前に取り消すと canceller を止め、分かり次第取り下げる
   const [sending, setSending] = useState<Sending | null>(null);
   const flight = useRef<{ text: string; images: readonly File[]; putBack: () => void; canceller: AbortController } | null>(null);
@@ -762,7 +813,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         withdrawInput(inputId, "local.message.withdrawn", () => {
           current.putBack();
           setSending(null);
-        });
+        }, { text, images: images.length });
       });
     if (images.length === 0) return create([]);
     // 画像の要約値 → 送り先 → 直の送信 → 文の作成と続ける。どこかで止まるか取り消せば、文を作らずに、文と画像を欄へ戻す
@@ -803,7 +854,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     withdrawInput(sending.inputId, sending.images === 0 ? "local.message.withdrawn" : "local.message.image.notReturned", () => {
       putBack(current.text, []);
       setSending(null);
-    });
+    }, { text: current.text, images: sending.images });
   };
   const readImages = useMemo(() => readImagesOf(transcript.units), [transcript.units]);
   const repo = useMemo(() => sessionRepoOf(session?.status), [session?.status]);
@@ -1033,6 +1084,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 応答を止められるのは、nd ランタイムが端末を動かしている会話だけ
   const canStop = isSession && (activity?.kind === "thinking" || activity?.kind === "tool");
   const stopRequested = stopId !== null && !stopListed;
+  // 渡し始めた後の文があれば、その文の止め方を先にする。回答を待っている間と、つながっていない間は、応答を止めない
+  const handed = cancelsHanded ? handedStopOf(inputs, landedAt, session.state, io.clock.epochMs()) : null;
+  const cancelLast = handed === null ? null : () => cancelHanded(handed.input.input_id, sentTextOf(handed.input) ?? { text: "", images: 0 });
+  const stopsHanded = handed?.kind === "stop" && activity?.kind !== "asking" && activity?.kind !== "disconnected";
   const stopResponse = () =>
     action.run("local_inputs.interrupt", {}, { ids: { machine_id: machineId, container_id: containerId, session_id: currentId } }, "local.message.stopping", (item) => {
       setStopId(String(item["input_id"]));
@@ -1086,9 +1141,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       takesImages={machine?.input_images === true}
       send={sendMessage}
       sending={sending === null || listedSending !== undefined ? null : { created: sending.inputId !== null, cancel: cancelSending }}
-      withdraw={withdrawInput}
+      withdraw={withdrawMessage}
+      cancelHanded={handed?.kind === "cancel" ? cancelLast : null}
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
-      stop={canStop ? stopResponse : null}
+      stop={stopsHanded ? cancelLast : canStop ? stopResponse : null}
       stopState={stopRequested ? "stopping" : responseStopOf(inputs, io.clock.epochMs())}
       covered={(panel !== null && covering) || !shownTab}
       statusLine={statusLine}

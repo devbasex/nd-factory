@@ -100,12 +100,20 @@ t send-keys -t session -X cancel 2> /dev/null`;
 
 /** 会話の作業の印が無いときの、下の手順の終了コード */
 const IDLE = 3;
+/** 渡ったばかりの文の応答が始まる印を待つ、下の手順の回数（1 回 0.2 秒）。印は、文が会話に載るのとほぼ同時（1 秒のうち）に置かれる */
+const START_WAIT_TRIES = 25;
 /**
  * 会話の作業の印（$1）があるときだけ、端末に Esc を 1 回送り、印が消えるか替わるまで待つ。会話のプロセス（$2）がその端末の下に無ければ送らない
- * （同じコンテナの別の端末で始めた会話）。端末をさかのぼって読んでいる間は Esc が届かないので、先に抜ける
+ * （同じコンテナの別の端末で始めた会話）。端末をさかのぼって読んでいる間は Esc が届かないので、先に抜ける。
+ * 印が無ければ、待つ回数（$3。無ければ待たない）だけ待つ。過ぎたら何も打たずに終え、後の応答を止めない
  */
 const INTERRUPT = `
-was=$(cat "$1" 2> /dev/null) || exit ${IDLE}
+left=\${3:-0}
+until was=$(cat "$1" 2> /dev/null); do
+  [ "$left" -gt 0 ] || exit ${IDLE}
+  left=$((left - 1))
+  sleep 0.2
+done
 ${UNDER_SESSION_PANE}
 t send-keys -t session Escape || exit 1
 for _ in 1 2 3 4 5 6; do
@@ -115,11 +123,11 @@ done
 exit 1`;
 const INTERRUPT_TIMEOUT_MS = 15_000;
 
-/** 会話の今の応答を止める。止めたら delivered、もう終わっていれば failed。端末に届かないか、止まったと確かめられなければ null */
-export async function interruptResponse(sh: CommandRunner, notice: Pick<SessionNotice, "containerId" | "sessionId" | "process">): Promise<"delivered" | "failed" | null> {
+/** 会話の今の応答を止める。止めたら delivered、もう終わっていれば failed。端末に届かないか、止まったと確かめられなければ null。`starting` なら、渡ったばかりの文の応答が始まるのを短い間だけ待ち、始まらなければ failed */
+export async function interruptResponse(sh: CommandRunner, notice: Pick<SessionNotice, "containerId" | "sessionId" | "process">, starting = false): Promise<"delivered" | "failed" | null> {
   if (notice.process === undefined) return null;
   const marker = workingPath(join(RELAY_ROOT, notice.containerId), notice.sessionId);
-  const result = await sh(["-c", INTERRUPT, "sh", marker, String(notice.process.pid)], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
+  const result = await sh(["-c", INTERRUPT, "sh", marker, String(notice.process.pid), ...(starting ? [String(START_WAIT_TRIES)] : [])], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
   if (result?.code === IDLE) return "failed";
   return result?.code === 0 ? "delivered" : null;
 }

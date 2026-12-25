@@ -10,6 +10,7 @@
       "stopping": "応答を止めています",
       "responseStopped": "応答を止めました",
       "responseEnded": "応答はもう終わっていました",
+      "nothingToStop": "止める応答はありませんでした",
       "notStopped": "応答を止められませんでした。PC の接続と nd ランタイムのバージョンを確認するか、PC のターミナルで Esc を押してください",
       "note": "ここに入力しても許可や承認にはなりません。",
       "notApproval": "ここでは承認になりません。",

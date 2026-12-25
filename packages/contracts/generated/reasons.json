@@ -2863,6 +2863,14 @@
       {
         "code": "local_readonly",
         "status": 403
+      },
+      {
+        "code": "already_delivered",
+        "status": 409
+      },
+      {
+        "code": "input_closed",
+        "status": 409
       }
     ],
 

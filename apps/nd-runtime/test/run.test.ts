@@ -2572,6 +2572,70 @@ describe("runCommand: 会話の状態", () => {
     expect(h.server.invalid).toBe(0);
   });
 
+  describe("渡し始めた後の文の取り消し（#2375）", () => {
+    const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+    const inputOf = (n: number, over: Partial<MachineInput> = {}): MachineInput => ({ input_id: `inp_0190a0b0-0000-7000-8000-00000000000${n}`, container_id: id, session_id: "w-org", question_id: null, answers: [`文 ${n}`], state: "pending", ...over });
+    const stopOf = (n: number, message?: MachineInput): MachineInput => inputOf(n, { answers: [], interrupt: true, ...(message === undefined ? {} : { message_id: message.input_id }) });
+    /** 応答の途中の会話に文を 1 つ置いた所まで進める。stopCode は、端末の応答を止める手順の終了コード */
+    const placedIn = async (stopCode = 0) => {
+      h = await createHarness();
+      const root = await relayRoot(h);
+      const place = await makeContainer(root, id, { dockerId: "d9" });
+      await addContainerSession(place, "w-org", { content: jsonlLine(1), process: CLAUDE });
+      const file = (kind: string): string => join(place.dir, "messages", `w-org.${kind}`);
+      await mkdir(join(place.dir, "messages"), { recursive: true });
+      await writeFile(file("busy"), "1");
+      const stops: string[][] = [];
+      const sessionDocker: CommandRunner = async (args) => {
+        if (args[0] === "version") return { code: 0, stdout: "29.0.0", stderr: "" };
+        if (args[0] === "ps") return { code: 0, stdout: `${id} running`, stderr: "" };
+        if (!args.some((arg) => arg.includes("send-keys"))) return { code: 1, stdout: "", stderr: "" };
+        stops.push([...args]);
+        return { code: stopCode, stdout: "", stderr: "" };
+      };
+      h.server.inputs = [inputOf(1)];
+      h.start({ collector: createCollectorContext(fakeDocker(root, { ps: ["d9 running"] }).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+      await h.runUntil(() => existsSync(file("message")));
+      h.server.inputResults = [];
+      return { h, stops, file };
+    };
+
+    it("切れ目を待っている文を取り消すと、その文だけを外し、応答は止めない。取り消していない次の文は、応答を止めても置いたまま残る", async () => {
+      const { h, stops, file } = await placedIn();
+      h.server.inputs = [...h.server.inputs, stopOf(2, inputOf(1))];
+      await h.runUntil(() => h.server.inputs.length === 0);
+      expect(h.server.inputResults).toEqual([{ input_id: inputOf(2).input_id, state: "delivered" }, { input_id: inputOf(1).input_id, state: "withdrawn" }]);
+      expect(stops).toEqual([]);
+      expect([existsSync(file("message")), existsSync(file("handed"))]).toEqual([false, false]);
+
+      h.server.inputs = [inputOf(3)];
+      await h.runUntil(() => existsSync(file("message")));
+      h.server.inputs = [...h.server.inputs, stopOf(4)];
+      await h.runUntil(() => h.server.inputs.length === 1);
+      await h.runFor(10_000);
+      expect(stops).toHaveLength(1);
+      expect(JSON.parse(await readFile(file("message"), "utf8"))).toMatchObject({ input_id: inputOf(3).input_id });
+      expect(h.server.invalid).toBe(0);
+    });
+
+    it.each([
+      ["始まった応答を止め", 0, "delivered"],
+      ["上限までに始まらなければ、止めるものが無かったとし", 3, "failed"],
+    ])("hook が受け取った後の文を取り消すと、%s、文は渡したまま、後の応答は止めない", async (_name, code, state) => {
+      const { h, stops, file } = await placedIn(code);
+      // 一覧を読んだ後に、hook が受け取った
+      await rename(file("message"), file("handed"));
+      h.server.inputs = [...h.server.inputs, stopOf(2, inputOf(1))];
+      await h.runUntil(() => h.server.inputResults.some((r) => r.input_id === inputOf(2).input_id));
+      await h.runFor(20_000);
+      expect(h.server.inputResults.filter((r) => r.input_id === inputOf(2).input_id)).toEqual([{ input_id: inputOf(2).input_id, state }]);
+      expect(h.server.inputResults.some((r) => r.state === "withdrawn")).toBe(false);
+      expect(stops).toHaveLength(1);
+      // 応答の始まりを待つ回数を渡す
+      expect(stops[0]!.at(-1)).toBe("25");
+    });
+  });
+
   it("許す命令は claimed を記してから端末へ 1 度だけ打ち、要約の区切りが載ったら delivered を返す。印があっても許す命令の形でない文は打たない（#1492）", async () => {
     h = await createHarness();
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";

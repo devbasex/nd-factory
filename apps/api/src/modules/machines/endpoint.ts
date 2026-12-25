@@ -271,7 +271,7 @@ async function runTalkChunkCreate(exchange: Exchange): Promise<HttpResponse> {
 // 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
 async function inputsList(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
-  const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs, supportsFeature(runtime, "images"));
+  const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs, supportsFeature(runtime, "images"), supportsFeature(runtime, "message_cancel"));
   return listed === null ? problem(400, "body_invalid") : commitAndReply(exchange, [auditOf()], async () => listed);
 }
 
