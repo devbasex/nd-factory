@@ -81,7 +81,7 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
   const connect = (origin: string, name = "") => {
     const [message, closed] = [fakeEvent(), fakeEvent()];
     const received: Record<string, unknown>[] = [];
-    events.connected.fire({ name, sender: { origin }, onMessage: message, onDisconnect: closed, postMessage: (body: Record<string, unknown>) => void received.push(body), disconnect: () => undefined });
+    events.connected.fire({ name, sender: { origin, tab: { id: 1 } }, onMessage: message, onDisconnect: closed, postMessage: (body: Record<string, unknown>) => void received.push(body), disconnect: () => undefined });
     return { received, send: (body: unknown) => void message.fire(body), close: () => void closed.fire() };
   };
   vi.stubGlobal("chrome", chrome);

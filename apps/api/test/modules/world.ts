@@ -54,6 +54,8 @@ const REPOS = ["acme/Web", "acme/api", "acme/docs"];
 export const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "session-1", boundAuthTime: AT, authTime: 1 });
 export const delegation = (userId: Id<"usr">): Principal => ({ kind: "delegation", userId, delegationId: `dlg_${uuid(9)}` as Id<"dlg">, scope: { projectIds: [PRJ], operations: "manage" }, clientName: "acme-agent" });
 
+export const mission = (userId: Id<"usr">): Principal => ({ kind: "mission", userId, sessionId: SES });
+
 export type Result = { ok: boolean; status?: number; reason?: string; item: Record<string, unknown>; items: Record<string, unknown>[]; next_cursor: string | null };
 
 export const issue = (number: number, over: Partial<GithubIssue> = {}): GithubIssue => ({ number, title: `作業 ${number}`, url: `https://github.com/acme/web/issues/${number}`, author: "acme-dev", milestone: null, updated_at: AT, ...over });
@@ -129,6 +131,9 @@ export function world(options: { plan?: string; issues?: FakeIssues; assignees?:
     ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log }),
     "users.update": usersUpdateHandler({ log } as never),
+    "sessions.create": users["sessions.create"],
+    "login_links.create": users["login_links.create"],
+    "logins.create": users["logins.create"],
     "sessions.delete": users["sessions.delete"],
     "logins.delete": users["logins.delete"],
     "machines.delete": machinesDeleteHandler(options.editors === undefined ? {} : { editors: options.editors }),
@@ -143,6 +148,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; assignees?:
     operations: OPERATIONS,
     handlers,
     scope,
+    webOrigin: "https://app.example.com",
     auth: {} as AuthSetup,
     db,
     clock,

@@ -4,7 +4,7 @@ import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { colorTheme, conversationLanguage, environmentKind, timeZone } from "../values.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { LAST_SAAS_OWNER } from "./saas.ts";
 import { SAMPLE_SELF_ID } from "./organizers.ts";
 
@@ -115,7 +115,7 @@ const LOGIN_DELETE_ITEM = z.strictObject({
 export const USER_OPERATIONS = [
   // IdP から戻った token（Authorization）で、初回・既存・付け替えを同じ操作で受け、サインインした本人の利用者の ID を返す
   // 初めて見るログインは、start_new が真のときだけ利用者を作る。無ければ何も書かずに 409 first_signin を返し、フロントが案内を出す（#720）
-  human("sessions.create", ["F1"], "users.get", IDEMPOTENT, {
+  human("sessions.create", ["F1"], "users.get", { ...IDEMPOTENT, ...missionClosed("/signin") }, {
     item: z.strictObject({ idempotency_key: uuidValue, start_new: z.literal(true).optional() }),
     sameTarget: "item",
     reasons: [{ code: "first_signin", status: 409, when: "always" }],
@@ -150,7 +150,7 @@ export const USER_OPERATIONS = [
     examples: { normal: [{ ok: true, item: { version: 2 } }], edge: [] },
   }),
   // つなぐ IdP を選び、Cognito の認可の URL と流れの ID を返す。設定で連携を有効にするまでは 409 link_invalid
-  human("login_links.create", ["F1"], "users.get", IDEMPOTENT, {
+  human("login_links.create", ["F1"], "users.get", { ...IDEMPOTENT, ...missionClosed("/me?item=logins") }, {
     item: z.strictObject({ idp, idempotency_key: uuidValue }),
     sameTarget: "item",
     reasons: [LINK_INVALID],
@@ -161,7 +161,7 @@ export const USER_OPERATIONS = [
     },
   }),
   // 交換のアイテムが認可コードを含む
-  human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true }, {
+  human("logins.create", ["F1"], "users.get", { ...IDEMPOTENT, secretInput: true, ...missionClosed("/me?item=logins") }, {
     item: z.union([LOGIN_EXCHANGE_ITEM, LOGIN_CONFIRM_ITEM]),
     sameTarget: "item",
     // account_unidentifiable: IdP がメールアドレスを返さず、利用者がどのアカウントかを確かめられない。already_linked: 選んだ IdP で既につないだアカウントが返った。
@@ -204,7 +204,7 @@ export const USER_OPERATIONS = [
   }),
   // 退会（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。利用者の行・ログイン・席を消し、削除待ちの行を書く。
   // 残りの行は定期ジョブが消す。要求の中で Cognito の利用者を消す（外へ働きかける）。users.get で読んだ版で照らす
-  human("users.delete", ["F2"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND }, {
+  human("users.delete", ["F2"], "users.get", { ...IDEMPOTENT, ...SYNC_OUTBOUND, ...missionClosed("/me?item=delete") }, {
     item: z.strictObject({ version, idempotency_key: uuidValue }),
     sameTarget: ["version"],
     // last_owner: ほかに持ち主のいないチームがある（先に持ち主を譲るか、チームを消す）。too_many_teams: 1 回の書き込みで外せない数の席がある（先に抜ける）。

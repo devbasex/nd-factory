@@ -1,9 +1,11 @@
 import { type ReactNode, useContext, useState } from "react";
+import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { projectSettingsPath } from "../../routes/route-table.ts";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
@@ -110,6 +112,8 @@ function TerminalDialog({ session, container, onClose }: { session: SessionRow; 
 }
 
 type HeadProps = {
+  // セッションのプロジェクト。分からなければ null で、名前を出さない
+  project?: { project_id: string; name?: string } | null;
   client: LocalClient;
   io: ScreenIo;
   machine: MachineRow | null;
@@ -145,14 +149,22 @@ function workspaceOf(session: SessionRow, branch: string | null, now: number): s
   return session.status?.workspace?.branch ? workspace?.text : [workspace?.text, branch].filter(Boolean).join("・");
 }
 
-// 見出しの置き場の行。マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
-function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
+// 見出しの置き場の行。プロジェクトの名前（押すとその設定を開く）・マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻
+function PlaceLine({ project = null, machine, session, branch, folder, now }: Pick<HeadProps, "project" | "machine" | "session" | "branch"> & { folder: string | null; now: number }) {
   const { t } = useI18n();
   const where = workspaceOf(session, branch, now);
   const place = placementLabel(session.container_id, session.place.name);
   const asOf = machine === null ? null : stateAsOf(machine, session, now);
   return (
     <p className="nd-note">
+      {project?.name === undefined ? null : (
+        <>
+          <Link className="nd-inline" to={projectSettingsPath(project.project_id)} title={t("local.session.projectSettings")} data-part="project">
+            {project.name}
+          </Link>
+          {" ・ "}
+        </>
+      )}
       {machine === null ? place : t("local.session.place", { machine: machine.name, place })}
       {folder === null || where?.includes(folder) ? null : ` ・ ${folder}`}
       {where ? ` ・ ${where}` : null}
@@ -172,7 +184,7 @@ function PlaceLine({ machine, session, branch, folder, now }: Pick<HeadProps, "m
   );
 }
 
-export function LocalSessionHead({ client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onSend, sending }: HeadProps) {
+export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onSend, sending }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
@@ -263,7 +275,7 @@ export function LocalSessionHead({ client, io, machine, session, branch, state, 
       {terminal ? <TerminalDialog session={session} container={container} onClose={() => setTerminal(false)} /> : null}
       {scenarios && sendScenario !== null ? <MissionScenarioDialog online={io.online()} busy={sending} onSend={sendScenario} onClose={() => setScenarios(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
-      <PlaceLine machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
+      <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>
   );
 }

@@ -333,7 +333,7 @@ describe("接続している間", () => {
     expect([card(), bars().length, toasts().length]).toEqual([null, 0, 0]);
   });
 
-  it("中継が切れたら切断し、自動では接続し直さず、API の記録を書き替えない", async () => {
+  it("途切れをまたげない前の版の nd ランタイムでは、中継が切れたら切断し、自動では接続し直さず、API の記録を書き替えない", async () => {
     const { host, row, sent, card, bars, toasts, reread, connect } = open();
     await connect();
     await reread();
@@ -414,6 +414,186 @@ describe("接続している間", () => {
     click(buttonNamed(host, "切断"));
     const left = [JSON.stringify(logs.flatMap((spy) => spy.mock.calls)), location.href, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].join("\n");
     for (const value of [secret, TICKET, SIGNATURE, RELAY_URL]) expect(left).not.toContain(value);
+  });
+});
+
+describe("中継が途切れたとき", () => {
+  /** 時計を刻んで進める。拡張機能の答えは窓の通で届くので、刻むたびに届くのを待つ */
+  const pass = (ms: number, step = Math.max(1_000, ms / 200)) =>
+    act(async () => {
+      for (let at = 0; at < ms; at += step) {
+        await vi.advanceTimersByTimeAsync(Math.min(step, ms - at));
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    });
+  /** 前のテストの後始末の通が、遅れて届くことがある */
+  const released = () => got("disconnect").filter((one) => one["connection_id"] === CONNECTION).length;
+  const relays = () => worker().got.filter(({ type }) => type === "relay");
+  /** 途切れをまたげる nd ランタイムとつなぎ、時計を差し替える */
+  async function linked(options: Parameters<typeof open>[1] = {}) {
+    const at = open({}, options);
+    await at.connect();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    worker().say({ type: "linked" });
+    return at;
+  }
+  const quiet = ({ card, bars, toasts }: Awaited<ReturnType<typeof linked>>) => expect([card(), bars().length, toasts().length]).toEqual([null, 1, 0]);
+  afterEach(() => void vi.useRealTimers());
+
+  it("拡張機能の接続を保ったまま、新しい署名とチケットでつなぎ直し、フロントには何も出さない", async () => {
+    const at = await linked();
+    worker().say({ type: "closed" });
+    await pass(1_000);
+    expect(relays()).toHaveLength(2);
+    expect(at.sent("browser_connections.open")[1]).toEqual({ ...PLACE, local_browser_id: BROWSER, challenge: "1".padStart(43, "d"), signature: SIGNATURE, resume: true });
+    worker().say({ type: "linked" });
+    await pass(5 * 60_000);
+    quiet(at);
+    expect(relays()).toHaveLength(2);
+    expect([got("connect").length, released(), FakeWorker.all.length]).toEqual([1, 0, 1]);
+    // 途切れている間に出た答えも、同じ Worker に渡す
+    say({ type: "nd-extension:reply", connection_id: CONNECTION, channel: 3, reply: { ok: true } });
+    expect(worker().got.at(-1)).toEqual({ type: "send", channel: 3, body: { ok: true } });
+  });
+
+  it("通らない間は間隔を空けて試し、戻れば何も出さない", async () => {
+    const at = await linked();
+    at.refuse["browser_connections.open"] = "containers_unavailable";
+    worker().say({ type: "closed" });
+    await pass(60_000);
+    const tries = at.sent("browser_connections.open").length - 1;
+    expect(tries).toBeGreaterThan(3);
+    expect(tries).toBeLessThan(10);
+    delete at.refuse["browser_connections.open"];
+    await pass(15_000);
+    expect(relays()).toHaveLength(2);
+    worker().say({ type: "linked" });
+    await pass(3 * 60_000);
+    quiet(at);
+  });
+
+  it("2 分のうちに戻らなければ、切れた扱いにして、トーストを 1 回だけ出す", async () => {
+    const at = await linked();
+    at.refuse["browser_connections.open"] = "containers_unavailable";
+    worker().say({ type: "closed" });
+    await pass(119_000);
+    quiet(at);
+    await pass(1_000);
+    expect(at.toasts()).toHaveLength(1);
+    expect(at.toasts()[0]!.textContent).toContain("Chrome との接続が切れました");
+    expect([worker().terminated, released(), at.bars().length]).toEqual([true, 1, 0]);
+    const tries = at.sent("browser_connections.open").length;
+    await pass(3 * 60_000);
+    expect(at.sent("browser_connections.open")).toHaveLength(tries);
+    // トーストは自分で消え、もう一度は出ない
+    expect(at.toasts()).toEqual([]);
+  });
+
+  it.each(["browser_connection_closed", "state_mismatch", "local_browser_not_registered", "feature_disabled"])("API が断れば（%s）、試し続けずに切断する", async (reason) => {
+    const at = await linked();
+    at.refuse["browser_connections.open"] = reason;
+    worker().say({ type: "closed" });
+    await pass(1_000);
+    expect(worker().terminated).toBe(true);
+    await pass(60_000);
+    expect(at.sent("browser_connections.open")).toHaveLength(2);
+    expect(at.sent("local_browsers.create")).toEqual([]);
+  });
+
+  it("つなぎ直した相手が前と違えば、切断する", async () => {
+    const at = await linked();
+    worker().say({ type: "closed" });
+    await pass(1_000);
+    worker().say({ type: "replaced" });
+    expect(worker().terminated).toBe(true);
+    expect(at.toasts()).toHaveLength(1);
+  });
+
+  it.each([
+    ["帯の「切断」", (at: Awaited<ReturnType<typeof linked>>) => click(buttonNamed(at.host, "切断"))],
+    ["アイコンの「切断」", () => say({ type: "nd-extension:disconnected", connection_id: CONNECTION, reason: "icon" })],
+    ["AI の close", () => worker().say({ type: "request", channel: 9, request: { op: "finish" } })],
+  ])("途切れている間も、%sで終わらせたら、つなぎ直さない", async (_name, finish) => {
+    const at = await linked();
+    worker().say({ type: "closed" });
+    finish(at);
+    await pass(3 * 60_000);
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+    expect([at.card(), at.bars().length, at.toasts().length]).toEqual([null, 0, 0]);
+  });
+
+  it("つなぎ直しを頼んでいる間に終わらせたら、開いた接続を API からも切る", async () => {
+    const at = await linked();
+    worker().say({ type: "closed" });
+    signs = false;
+    await pass(1_000);
+    click(buttonNamed(at.host, "切断"));
+    say({ type: "nd-extension:signature", connection_id: CONNECTION, signature: SIGNATURE });
+    await pass(1_000);
+    expect(at.sent("browser_connections.open")).toHaveLength(2);
+    expect(at.sent("browser_connections.close")).toHaveLength(2);
+    expect(relays()).toHaveLength(1);
+  });
+
+  it("つながっている間に終わらせたら、相手に知らせ、相手が中継を切ってから、中継と API を切る", async () => {
+    const at = await linked();
+    click(buttonNamed(at.host, "切断"));
+    expect([at.bars().length, worker().got.at(-1)]).toEqual([0, { type: "end" }]);
+    await pass(500);
+    expect([worker().terminated, at.sent("browser_connections.close")]).toEqual([false, []]);
+    worker().say({ type: "closed" });
+    expect(worker().terminated).toBe(true);
+    await pass(3 * 60_000);
+    expect(at.sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "page" }]);
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+  });
+
+  it("終わらせる知らせに答えが無くても、1 秒で中継と API を切る", async () => {
+    const at = await linked();
+    click(buttonNamed(at.host, "切断"));
+    await pass(1_000);
+    expect(worker().terminated).toBe(true);
+    expect(at.sent("browser_connections.close")).toHaveLength(1);
+  });
+
+  it("操作の無い時間が 15 分続いた後に途切れたら、つなぎ直さない", async () => {
+    const at = await linked();
+    at.time.now += 15 * 60_000;
+    worker().say({ type: "closed" });
+    await pass(3 * 60_000);
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+  });
+
+  it("中継の 1 本の上限の 2 時間より前に、答えを待つ命令が無くなってから、つなぎ替える", async () => {
+    const at = await linked();
+    const operate = (channel: number) => worker().say({ type: "request", channel, request: { op: "open", url: SITE } });
+    const answer = (channel: number) => say({ type: "nd-extension:reply", connection_id: CONNECTION, channel, reply: { ok: true } });
+    for (let channel = 1; channel <= 3; channel += 1) {
+      at.time.now += 110 * 60_000;
+      operate(channel);
+      await pass(110 * 60_000);
+      expect(relays()).toHaveLength(channel);
+      answer(channel);
+      await pass(1_000);
+      expect(relays()).toHaveLength(channel + 1);
+      // API は、新しいチケットを渡す前に、前の両端を切る
+      worker().say({ type: "closed" });
+      worker().say({ type: "linked" });
+      quiet(at);
+    }
+    await pass(60_000);
+    expect(relays()).toHaveLength(4);
+  });
+
+  it("上限の前のつなぎ替えが通らなくても、今の接続は切らず、後でもう一度試す", async () => {
+    const at = await linked();
+    at.refuse["browser_connections.open"] = "browser_relay_unavailable";
+    await pass(110 * 60_000);
+    quiet(at);
+    delete at.refuse["browser_connections.open"];
+    await pass(60_000);
+    expect(relays()).toHaveLength(2);
+    quiet(at);
   });
 });
 
@@ -506,8 +686,12 @@ describe("途中で切れたことのトースト", () => {
     const { host, row, card, bars, toasts, reread } = open({ state: "open" });
     await until(() => expect(bars()).toHaveLength(1));
     await reread();
+    // つないだページがつなぎ直すのを待つ間（5 秒ごとの読み直しで 2 分）は、出さない
     Object.assign(row, { state: "closed", end_reason: "lost" });
-    for (let i = 0; i < 3; i++) await reread();
+    // 本物の時計の読み直しも混ざるので、境目ちょうどは見ない
+    for (let i = 0; i < 15; i++) await reread();
+    expect(toasts()).toEqual([]);
+    for (let i = 0; i < 15; i++) await reread();
     expect(toasts()).toHaveLength(1);
     expect([card(), bars().length]).toEqual([null, 0]);
     expect(buttonNamed(host, "再接続")).toBeUndefined();
@@ -594,7 +778,8 @@ describe("アプリの窓（display-mode: standalone）の会話", () => {
     await until(() => expect(bars()).toHaveLength(1));
     await reread();
     Object.assign(row, { state: "closed", end_reason: "lost" });
-    for (let i = 0; i < 3; i++) await reread();
+    // つないだページがつなぎ直すのを待つ間（5 秒ごとの読み直しで 2 分）を過ぎるまで読む
+    for (let i = 0; i < 30; i++) await reread();
     expect(toasts()).toHaveLength(1);
     expect(buttonNamed(host, "再接続")).toBeUndefined();
   });

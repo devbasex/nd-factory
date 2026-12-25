@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { machineSettingsPath, myWorkPath, projectsPath, routePath } from "../../routes/route-table.ts";
+import { machineSettingsPath, myWorkPath, projectSettingsPath, projectsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
@@ -20,7 +20,7 @@ import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth,
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
 import { type HandoffStart, useHandoffChoice } from "./session-handoffs.tsx";
-import { useSecretChoice } from "./session-secrets.tsx";
+import { type AskedSecrets, useSecretChoice } from "./session-secrets.tsx";
 
 // 「新しいセッション」のダイアログ（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）。
 // プロジェクト・リポジトリ・ブランチ・マシンを選んで始め、準備の段階を出す会話の場所（R17）へ移る。
@@ -49,6 +49,21 @@ export function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string 
 
 /** 枠の書き込みの口。枠の一覧と同じ R2 の操作で送る */
 export const NewSessionWriterContext = createContext<{ client: RouteClient<"R2">; io: ScreenIo } | null>(null);
+
+/** 「このプロジェクトの設定」を開いて離れたときの書きかけ。teamId は、ダイアログを開いたときに選んでいたチーム */
+export type NewSessionDraft = {
+  readonly teamId: string | null;
+  readonly projectId: string;
+  readonly repository: string;
+  readonly branch: string;
+  readonly name: string;
+  readonly machineId: string;
+  readonly asked: AskedSecrets;
+  readonly from: HandoffStart | undefined;
+};
+
+/** 残した書きかけ。ページを移っても残るよう、ログインの間に 1 つだけ置く。端末には保存しない */
+export const NewSessionDraftContext = createContext<readonly [NewSessionDraft | null, (next: NewSessionDraft | null) => void]>([null, () => {}]);
 
 /** 準備の段階を出す会話の場所。会話がまだ無いので、置き場と会話の ID の両方にセッションのコンテナの ID を入れる */
 export const preparingPath = (machineId: string, sessionId: string): string => generatePath(routePath("R17"), { machineId, containerId: sessionId, sessionId });
@@ -198,6 +213,8 @@ export type NewSessionDialogProps = {
   owned: readonly { team_id: string }[];
   // 「前のセッションから続ける」を選んだ状態で開くときの、続ける元
   from?: HandoffStart;
+  // 「入力に戻る」で開くときの、残した書きかけ
+  draft?: NewSessionDraft;
 };
 
 export function NewSessionDialog(props: NewSessionDialogProps) {
@@ -205,10 +222,12 @@ export function NewSessionDialog(props: NewSessionDialogProps) {
   return props.open && writer !== null ? <OpenNewSession {...props} client={writer.client} io={writer.io} /> : null;
 }
 
-function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewSessionDialogProps & { client: RouteClient<"R2">; io: ScreenIo }) {
+function OpenNewSession({ onClose, feed, teamId, owned, from: given, draft, client, io }: NewSessionDialogProps & { client: RouteClient<"R2">; io: ScreenIo }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const online = io.online();
+  const from = draft === undefined ? given : draft.from;
+  const [, keep] = useContext(NewSessionDraftContext);
   const action = useSettingsAction(client, io, { returnTo: "/", failed: "local.answer.actionFailed", reload: feed.reload });
 
   const workProjectId = useWorkProject(client, io);
@@ -218,14 +237,14 @@ function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewS
   const kind = chosenKind ?? (feed.projectsRead === "read" && projects.length === 0 ? "mission" : "project");
   const mission = kind === "mission";
   // 選ぶまでは最初のプロジェクト。ミッションモードの間も持ち続け、戻したときに選んだものを残す
-  const [projectId, setProjectId] = useState(from?.project_id ?? "");
+  const [projectId, setProjectId] = useState(draft?.projectId ?? from?.project_id ?? "");
   const project = projects.find((p) => p.project_id === projectId) ?? projects[0];
   // 主のリポジトリを先に出す
   const repositories = feed.repositories.filter((r) => r.project_id === project?.project_id).sort((a, b) => Number(b.primary ?? false) - Number(a.primary ?? false));
-  const [repository, setRepository] = useState(from?.repository ?? "");
+  const [repository, setRepository] = useState(draft?.repository ?? from?.repository ?? "");
   const repo = repositories.find((r) => r.github_repo === repository)?.github_repo ?? repositories[0]?.github_repo ?? "";
-  const [branch, setBranch] = useState("");
-  const [name, setName] = useState("");
+  const [branch, setBranch] = useState(draft?.branch ?? "");
+  const [name, setName] = useState(draft?.name ?? "");
   const known = knownRepository(feed.containers, repo);
   // 一覧に並ぶのは自分のセッションだけなので、ほかの人のものは当たらない。ミッションのセッションはいくつでも持てるので知らせない
   // 続ける元のセッションは、開くように勧めない
@@ -234,7 +253,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewS
   const authOf = useMachineAuths(client, feed.machines.map((m) => m.machine_id), online);
   const teamOfChoice = mission ? (feed.projects.find((p) => p.project_id === workProjectId)?.team_id ?? null) : (project?.team_id ?? null);
   const choices = machineChoices(feed.machines, teamOfChoice, authOf);
-  const [machineId, setMachineId] = useState("");
+  const [machineId, setMachineId] = useState(draft?.machineId ?? "");
   // 選んだマシンが選べなくなったら、空きの多いマシンへ戻す
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
   // 選べるマシンがまだ無く、NDF の認証を読んでいる途中のマシンがあれば、読み終えるまで「開始」を押せなくする（押しても何も起きないため）
@@ -243,8 +262,17 @@ function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewS
   const canCreate = createTeam !== null && owned.some((team) => team.team_id === createTeam);
 
   const publicRepository = usePublicRepository(client, project?.project_id, repo, online);
-  const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true);
+  const secrets = useSecretChoice(client, project?.project_id, repo, online, machine?.machine.cloud_tokens ?? true, draft?.asked);
   const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine?.machine, feed.machines, from?.continue_from);
+
+  // 設定を開いて離れる前に、書きかけを残す。何も選ばず、書いていなければ残さない
+  const leaveForSettings = (selected: string) => {
+    const picked = handoff.values.continue_from;
+    const written = [projectId, repository, branch.trim(), name.trim(), machineId].some((value) => value !== "") || secrets.asked.ids.size > 0 || picked !== undefined;
+    const start = picked === undefined ? undefined : { project_id: selected, repository: repo, continue_from: picked };
+    keep(written ? { teamId, projectId: selected, repository: repo, branch, name, machineId, asked: secrets.asked, from: start } : null);
+    onClose();
+  };
 
   const openExisting = ({ kind, container }: NonNullable<typeof existing>) => {
     onClose();
@@ -285,15 +313,20 @@ function OpenNewSession({ onClose, feed, teamId, owned, from, client, io }: NewS
           <ProjectsNote read={feed.projectsRead} />
         ) : (
           <>
-            <SelectField
-              label={t("local.start.project")}
-              value={project.project_id}
-              options={projects.map((p) => ({ value: p.project_id, label: p.name ?? p.project_id }))}
-              onChange={(value) => {
-                setProjectId(value);
-                setRepository("");
-              }}
-            />
+            <div className="nd-field-row">
+              <SelectField
+                label={t("local.start.project")}
+                value={project.project_id}
+                options={projects.map((p) => ({ value: p.project_id, label: p.name ?? p.project_id }))}
+                onChange={(value) => {
+                  setProjectId(value);
+                  setRepository("");
+                }}
+              />
+              <Link className="nd-link-block" to={projectSettingsPath(project.project_id)} onClick={() => leaveForSettings(project.project_id)} data-part="project-settings">
+                {t("local.start.projectSettings")}
+              </Link>
+            </div>
             {repositories.length > 1 ? (
               <SelectField label={t("local.start.repository")} value={repo} options={repositories.map((r) => ({ value: r.github_repo, label: r.github_repo }))} onChange={setRepository} />
             ) : (

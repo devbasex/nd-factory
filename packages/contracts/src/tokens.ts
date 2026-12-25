@@ -11,9 +11,10 @@ export const ACCESS_TOKEN_LIFETIME_MS = 900_000; // 15 分
 
 const SECRET_PART = "[A-Za-z0-9_-]{43}";
 
-// 委任と登録の token の頭。token を見分ける側（core の authenticate など）もこの値を使う
+// 委任・登録・ミッションの証明の token の頭。token を見分ける側（core の authenticate など）もこの値を使う
 export const DELEGATION_TOKEN_PREFIX = "ndfd_";
 export const MACHINE_TOKEN_PREFIX = "ndfm_";
+export const MISSION_TOKEN_PREFIX = "ndfs_";
 
 function tokenPattern(prefix: string, first: IdKind, second: IdKind): RegExp {
   return new RegExp(`^${prefix}${first}_${UUID_V7_PATTERN}\\.${second}_${UUID_V7_PATTERN}\\.${SECRET_PART}$`);
@@ -24,6 +25,9 @@ export const delegationToken = z.string().regex(tokenPattern(DELEGATION_TOKEN_PR
 
 // ndfm_<利用者の ID>.<マシンの ID>.<秘密の部分>（マシンは持ち主の利用者に登録する。チームの ID は持たない）
 export const machineToken = z.string().regex(tokenPattern(MACHINE_TOKEN_PREFIX, "usr", "mch"));
+
+// ndfs_<利用者の ID>.<セッションの ID>.<秘密の部分>（ミッションの証明。docs/nd-factory/mission-freedom.md の「ミッションの証明」）
+export const missionToken = z.string().regex(tokenPattern(MISSION_TOKEN_PREFIX, "usr", "ses"));
 
 // ndfr_<利用者の ID>.<マシンの ID>.<秘密の部分>（コマンド 1 つの登録の登録コード。フロントが作り、10 分で 1 回だけ使える）
 export const registrationCode = z.string().regex(tokenPattern("ndfr_", "usr", "mch"));

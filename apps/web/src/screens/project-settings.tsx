@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { githubSettingsPath } from "../app/github-flow.ts";
 import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
@@ -17,6 +17,8 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
+import { NewSessionDialog, type NewSessionDraft, NewSessionDraftContext } from "./local/new-session-dialog.tsx";
+import { SessionFeedContext } from "./local/session-feed.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
 import { CloudFederationSection } from "./cloud-federation.tsx";
 import type { Project, ProjectDetail, ProjectItemProps, Repository } from "./project-item.ts";
@@ -34,7 +36,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { SecretNames } from "./shared/secret-names.tsx";
-import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { ActionNotes, AskDialog, KeptNote } from "./shared/settings-parts.tsx";
 
 // プロジェクトの設定（R28）。8 つの項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」）。項目は 1 つだけ開き、よくする操作は行のボタンから始める。
 // オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
@@ -372,6 +374,25 @@ function DangerSection({ read, project, action, locked }: { read: LostSecrets; p
   );
 }
 
+// 「新しいセッション」からこの設定を開いたときに残した書きかけへ戻る知らせ。押すと、このページの上で同じ入力のダイアログを開き直す
+function KeptNewSession({ projectId, frame }: { projectId: string; frame: FrameState }) {
+  const [kept, setKept] = useContext(NewSessionDraftContext);
+  const feed = useContext(SessionFeedContext);
+  const [restoring, setRestoring] = useState<NewSessionDraft | null>(null);
+  const restore = () => {
+    setRestoring(kept);
+    setKept(null);
+  };
+  return (
+    <>
+      {kept?.projectId === projectId ? <KeptNote bodyKey="settings.kept.newSession" onRestore={restore} /> : null}
+      {restoring === null ? null : (
+        <NewSessionDialog open onClose={() => setRestoring(null)} feed={feed} teamId={restoring.teamId} owned={(frame.teams ?? []).filter((team) => team.my_role === "owner")} draft={restoring} />
+      )}
+    </>
+  );
+}
+
 // 行のボタンが、項目を開かずに行のすぐ下に出す欄
 type Choice = "repositories" | "shared-documents";
 // 次に描いたらフォーカスを移す所。opened は、その項目が開くのを待つとき。無ければ、押した所が消えてフォーカスを失ったときだけ移す
@@ -613,6 +634,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
                 </p>
               )}
             </div>
+            <KeptNewSession projectId={projectId} frame={frame} />
             {notice}
           </>
         }

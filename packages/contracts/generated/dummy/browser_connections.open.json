@@ -83,6 +83,11 @@
       "ok": false,
       "status": 409,
       "reason": "browser_signature_invalid"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "browser_connection_closed"
     }
   ],
   "byRole": null,

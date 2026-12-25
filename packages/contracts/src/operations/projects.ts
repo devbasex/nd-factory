@@ -7,7 +7,7 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { secretDelivery } from "../rows/secrets.ts";
 import { githubIssueRef, githubRepo, issueAssignee } from "../values.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
-import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
@@ -373,7 +373,7 @@ export const PROJECT_OPERATIONS = [
       },
     },
   }),
-  human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS } }, {
+  human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS }, ...missionClosed("/projects?team={team_id}&new=1") }, {
     fields: CREATE_FIELDS,
     reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
     item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
@@ -396,7 +396,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
   }),
   // 共有文書の置き場を決める・外す。見られる範囲を決めるので人だけ（P2）。projects.update に足さないのは、委任から呼べる操作と印を分けるため
-  human("shared_document_places.update", ["F4"], "projects.get", OWNER_ONLY, {
+  human("shared_document_places.update", ["F4"], "projects.get", { ...OWNER_ONLY, ...missionClosed("/p/{project_id}/settings?item=shared-documents") }, {
     fields: SHARED_DOCUMENT_PLACE_FIELDS,
     item: itemWith(SHARED_DOCUMENT_PLACE_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
@@ -592,7 +592,7 @@ export const PROJECT_OPERATIONS = [
     },
   }),
   // 確定待ちに置くとき、移す先のチームの ID と対象のバージョンを保存する（web-data.md の「操作の 3 つの扱い」）
-  human("project_transfers.create", ["F6"], "project_transfers.list", OWNER_ONLY_IDEMPOTENT, {
+  human("project_transfers.create", ["F6"], "project_transfers.list", { ...OWNER_ONLY_IDEMPOTENT, ...missionClosed("/p/{project_id}/settings?item=assignment") }, {
     fields: TRANSFER_FIELDS,
     item: itemWith(TRANSFER_FIELDS, { project_id: idOf("prj"), version, idempotency_key: uuidValue }),
     sameTarget: ["project_id"],
@@ -603,7 +603,7 @@ export const PROJECT_OPERATIONS = [
   }),
   // 確定待ちに置くとき、対象のバージョン・移行の ID・受け入れ先のチームの ID を保存する（web-data.md の「操作の 3 つの扱い」）。
   // 受け入れ先のチームはまだこのプロジェクトを見られないので、アイテムにプロジェクトの ID を持たせない
-  human("project_transfers.accept", ["F6"], "project_transfers.list", OWNER_ONLY, {
+  human("project_transfers.accept", ["F6"], "project_transfers.list", { ...OWNER_ONLY, ...missionClosed("/projects?team={team_id}") }, {
     item: z.strictObject({ transfer_id: idOf("trf"), team_id: idOf("team"), version }),
     sameTarget: ["transfer_id"],
     reasons: [PRIMARY_TAKEN, TEAM_SOLO],
@@ -620,7 +620,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: [one({ transfer_id: TRANSFER_A, project_id: PROJECT_A })], edge: [] },
   }),
   // 永久にアーカイブした後のプロジェクトはどのチームからも見えない（読み出しは not_found）ので、反映先を持たない。確定待ちに置くとき、対象のバージョンを保存する
-  human("projects.archive", ["F6"], "projects.get", OWNER_ONLY, {
+  human("projects.archive", ["F6"], "projects.get", { ...OWNER_ONLY, ...missionClosed("/p/{project_id}/settings?item=danger") }, {
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],

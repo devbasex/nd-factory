@@ -26,7 +26,8 @@
     "kept": {
       "cancelled": "You canceled your input. You can return to what you entered until you leave this page",
       "switched": "You switched teams. You can return to what you entered in the previous team until you leave this page",
-      "back": "Back to input"
+      "back": "Back to input",
+      "newSession": "Your input for the new session is kept. You can go back to it until you reload the page"
     },
     "secrets": {
       "title": "Secrets",

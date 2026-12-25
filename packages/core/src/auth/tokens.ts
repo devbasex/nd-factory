@@ -1,5 +1,5 @@
 import { RETRY_POLICIES } from "@nd-factory/contracts/data";
-import { DELEGATION_TOKEN_PREFIX, delegationToken, MACHINE_TOKEN_PREFIX, machineToken } from "@nd-factory/contracts/tokens";
+import { DELEGATION_TOKEN_PREFIX, delegationToken, MACHINE_TOKEN_PREFIX, machineToken, MISSION_TOKEN_PREFIX, missionToken } from "@nd-factory/contracts/tokens";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import {
   CognitoJwtInvalidClientIdError,
@@ -39,7 +39,7 @@ export function isJwtShape(token: string): boolean {
   return JWT_SHAPE.test(token);
 }
 
-// 不透明な token（委任・登録）。形の正本の形に合えば、頭の後の 2 つの ID と秘密の部分を返す
+// 不透明な token（委任・登録・ミッションの証明）。形の正本の形に合えば、頭の後の 2 つの ID と秘密の部分を返す
 export type OpaqueToken = { readonly first: string; readonly second: string; readonly secret: string };
 
 function splitOpaque(token: string, head: string): OpaqueToken | null {
@@ -54,6 +54,10 @@ export function parseDelegationToken(token: string): OpaqueToken | null {
 
 export function parseMachineToken(token: string): OpaqueToken | null {
   return machineToken.safeParse(token).success ? splitOpaque(token, MACHINE_TOKEN_PREFIX) : null;
+}
+
+export function parseMissionToken(token: string): OpaqueToken | null {
+  return missionToken.safeParse(token).success ? splitOpaque(token, MISSION_TOKEN_PREFIX) : null;
 }
 
 // SHA-256 の 16 進（64 字）の形

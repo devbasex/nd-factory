@@ -80,6 +80,7 @@ describe("defineOperation", () => {
       "features",
       "access",
       "humanOnly",
+      "missionClosed",
       "mcpRead",
       "delegationKind",
       "ownerOnly",

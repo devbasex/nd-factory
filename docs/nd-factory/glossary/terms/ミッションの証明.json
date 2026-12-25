@@ -1,6 +1,6 @@
 {
   "term": "ミッションの証明",
   "context": "local",
-  "meaning": "ミッションのセッションの AI が、本人の権限で nd-factory の API と MCP を呼ぶための 1 時間の token。承認には答えられない。設計だけがあり、作っていない",
+  "meaning": "ミッションのセッションの AI が、本人の権限で nd-factory の API と MCP を呼ぶための 1 時間の token。承認には答えられない。受ける側の認証と認可だけがあり、発行はまだ無い",
   "source": "docs/nd-factory/mission-freedom.md"
 }

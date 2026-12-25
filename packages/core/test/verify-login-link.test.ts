@@ -71,6 +71,9 @@ function setup(world: World = {}, opts: { fetcher?: Fetcher; cognito?: "none" } 
     async delegation() {
       return null;
     },
+    async mission() {
+      return null;
+    },
     async machine() {
       return null;
     },

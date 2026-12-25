@@ -81,6 +81,7 @@ describe("SECRET_SHAPES", () => {
   const hits: Record<string, string> = {
     delegation_token: fake("ndfd_", "usr_x.dlg_y.EXAMPLE"),
     machine_token: fake("ndfm_", "team_x.mch_y.EXAMPLE"),
+    mission_token: fake("ndfs_", "usr_x.ses_y.EXAMPLE"),
     jwt: fake("eyJ", "hbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2ln"),
     github_app_token: fake("ghs_", "EXAMPLE"),
     github_personal_token: fake("ghp_", "EXAMPLE"),
@@ -94,6 +95,7 @@ describe("SECRET_SHAPES", () => {
   const misses: Record<string, string> = {
     delegation_token: "ndf_usr_x",
     machine_token: "ndfx_team_x",
+    mission_token: "ndfs-usr_x",
     jwt: "eyJonly.one",
     github_app_token: "ghs-EXAMPLE",
     github_personal_token: "ghp-EXAMPLE",

@@ -50,6 +50,8 @@ export type ScopeReader = {
   transferTargetOf(op: OperationDef, item: unknown): Promise<TransferTarget | null>;
   // 要素だけ人だけか（レッドラインに当たる問いなど）
   isHumanOnlyItem(op: OperationDef, item: unknown): Promise<boolean>;
+  // 要素ごとに決める操作（missionClosed の when が per_item）の要素を、ミッションの証明に閉じるか
+  isMissionClosedItem(op: OperationDef, item: unknown): Promise<boolean>;
 };
 
 export type ItemDenyReason = "not_found" | "role_insufficient" | "human_only";
@@ -101,6 +103,7 @@ async function laneProjects(principal: MachinePrincipal, scope: ScopeReader): Pr
 export async function visibleProjectIds(principal: Principal, scope: ScopeReader): Promise<readonly ProjectId[]> {
   switch (principal.kind) {
     case "human":
+    case "mission":
       return [...(await humanView(principal.userId, scope)).visible];
     case "delegation": {
       // 委任した人の今の集まりと委任の範囲の重なり。要求をまたいで控えない
@@ -118,11 +121,15 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
   }
 }
 
-// 要求全体の拒み。主体ごとに呼べる受け口と、委任の人だけ・種類の照らし
+// 要求全体の拒み。主体ごとに呼べる受け口と、委任の人だけ・種類の照らしと、ミッションの証明に閉じる操作
 function requestReject(principal: Principal, op: OperationDef, stage: ConfirmationStage): "human_only" | "scope_insufficient" | null {
   switch (principal.kind) {
     case "human":
       return op.endpoint === "user" ? null : "scope_insufficient";
+    case "mission":
+      // 閉じる操作だけを断る。後から足した操作は、印を付けなければ初めから本人と同じに呼べる（docs/nd-factory/mission-freedom.md の「ミッションの証明」）
+      if (op.endpoint !== "user") return "scope_insufficient";
+      return op.missionClosed?.when === "always" ? "human_only" : null;
     case "delegation":
       if (op.endpoint !== "user") return "scope_insufficient";
       // 範囲の並びが空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む操作の外を、種類によらず断る（決定 6）。
@@ -147,11 +154,11 @@ function requestReject(principal: Principal, op: OperationDef, stage: Confirmati
 }
 
 type View =
-  | { readonly kind: "person"; readonly principal: Extract<Principal, { kind: "human" } | { kind: "delegation" }>; readonly seats: Map<TeamId, SeatRole>; readonly visible: Set<ProjectId> }
+  | { readonly kind: "person"; readonly principal: Extract<Principal, { kind: "human" } | { kind: "mission" } | { kind: "delegation" }>; readonly seats: Map<TeamId, SeatRole>; readonly visible: Set<ProjectId> }
   | { readonly kind: "bound"; readonly visible: Set<ProjectId> };
 
 async function viewOf(principal: Principal, scope: ScopeReader): Promise<View> {
-  if (principal.kind === "human" || principal.kind === "delegation") {
+  if (principal.kind === "human" || principal.kind === "mission" || principal.kind === "delegation") {
     const { seats, visible } = await humanView(principal.userId, scope);
     const inScope = principal.kind === "delegation" ? new Set(principal.scope.projectIds) : null;
     return { kind: "person", principal, seats, visible: inScope === null ? visible : new Set([...visible].filter((id) => inScope.has(id))) };
@@ -172,7 +179,7 @@ async function visibility(view: View, op: OperationDef, item: unknown, target: T
       if (view.visible.has(target.projectId) && role !== undefined) return { projectId: target.projectId, role };
       // I2 の例外: 割り当てを移す途中のプロジェクトの名前だけを読む要素は、移す先のチームの持ち主の本人にだけ通す。
       // 持ち主の委任には通さない（受け入れの前のプロジェクトは、まだ割り当てたチームの中身ではない。Value 9）
-      if (view.principal.kind !== "human") return null;
+      if (view.principal.kind === "delegation") return null;
       const transfer = await scope.transferTargetOf(op, item);
       if (transfer !== null && transfer.projectId === target.projectId && view.seats.get(transfer.toTeamId) === "owner") {
         return { projectId: target.projectId, role: "owner" };
@@ -208,6 +215,7 @@ async function itemAuthz(principal: Principal, view: View, op: OperationDef, ite
   const seen = await visibility(view, op, item, target, scope);
   if (seen === null) return NOT_FOUND;
   if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
+  if (op.missionClosed?.when === "per_item" && principal.kind === "mission" && (await scope.isMissionClosedItem(op, item))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;
   return { decision: "allow", projectId: seen.projectId, role: seen.role };
 }

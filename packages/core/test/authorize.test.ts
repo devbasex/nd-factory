@@ -1,4 +1,5 @@
 import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS, OPERATIONS, operationByName } from "@nd-factory/contracts/operations";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Principal } from "../src/auth/authenticate.ts";
 import { authorize, confirmationStageOf, visibleProjectIds, type AuthzDecision, type ItemAuthz } from "../src/authorize.ts";
@@ -300,6 +301,62 @@ describe("authorize: 範囲の並びが 1 件以上ある委任の判定（リ�
 });
 
 // 受け入れ条件 5（決定 6）: 範囲が空の委任（自分の手元のマシンだけを選んだ委任）は、手元の会話を読む 3 操作の外を呼べない
+describe("authorize: ミッションの証明", () => {
+  const mission = (userId: `usr_${string}`): Principal => ({ kind: "mission", userId, sessionId: id("ses", 60) });
+  const REJECTED = { reject: "human_only" };
+  const DENIED = { decision: "deny", status: 403, reason: "human_only" };
+  // 期待は、人が読む操作の表から引く（操作の定義の印からは引かない）
+  const table = readFileSync(new URL("../../contracts/test/fixtures/operations-table.md", import.meta.url), "utf8");
+  const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
+  const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
+
+  it("期待の表は、設計の閉じる 24 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(23);
+    expect([...CLOSED].filter(([, how]) => how === "要素ごと")).toEqual([["session_containers.delete", "要素ごと"]]);
+    expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
+  });
+
+  it.each(HUMAN_ONLY.map((op) => [op.name, CLOSED.get(op.name) ?? "開く", op] as const))("人に限る操作 %s は %s", async (_name, how, op) => {
+    const scope = fakeScope(world());
+    const decision = await authorize(mission(OWNER), op, [{}], scope);
+    if (how === "閉じる") {
+      expect(decision).toEqual(REJECTED);
+      expect(scope.calls).toEqual([]);
+    } else if (how === "要素ごと") expect(decision).toEqual({ items: [DENIED] });
+    else expect(decision).toEqual(await authorize(human(OWNER), op, [{}], scope));
+  });
+
+  it.each([...CLOSED.keys()])("%s は、印を外すと本人と同じに通る（断っているのは印だけ）", async (name) => {
+    const op = { ...operationByName(name)!, missionClosed: null };
+    const item = { project_id: P_A };
+    const decision = await authorize(mission(OWNER), op, [item], fakeScope(world()));
+    expect(items(decision)).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
+  });
+
+  it("人に限らない利用者向けの操作は、委任に見せない操作も含めて本人と同じ判定になる", async () => {
+    const scope = fakeScope(world());
+    for (const op of OPERATIONS.filter((o) => o.endpoint === "user" && o.humanOnly === "never")) {
+      expect(await authorize(mission(OWNER), op, [{}, { project_id: P_B }], scope), op.name).toEqual(await authorize(human(OWNER), op, [{}, { project_id: P_B }], scope));
+    }
+  });
+
+  it("要素ごとに決める操作は、閉じる要素だけを断り、見えない要素は 404 のまま", async () => {
+    const scope = fakeScope(world(), { missionClosedItem: (item) => (item as { closed?: true }).closed === true });
+    const op = operationByName("session_containers.delete")!;
+    const targets = [{ project_id: P_A, closed: true }, { project_id: P_A }, { project_id: P_B, closed: true }];
+    expect(items(await authorize(mission(OWNER), op, targets, scope))).toEqual([DENIED, { decision: "allow", projectId: P_A, role: "owner" }, NOT_FOUND]);
+    expect(items(await authorize(human(OWNER), op, targets.slice(0, 1), scope))).toEqual([{ decision: "allow", projectId: P_A, role: "owner" }]);
+  });
+
+  it("見えるプロジェクトと役割は本人と同じで、手元のマシン向けの経路は呼べない", async () => {
+    const scope = fakeScope(world());
+    expect(await visibleProjectIds(mission(OWNER), scope)).toEqual([P_A]);
+    expect(items(await authorize(mission(OUTSIDER), projectsGet, [{ project_id: P_A }], scope))).toEqual([NOT_FOUND]);
+    expect(items(await authorize(mission(MEMBER), projectsRename, [{ project_id: P_A }], scope))).toEqual([{ decision: "deny", status: 403, reason: "role_insufficient" }]);
+    expect(await authorize(mission(OWNER), machineRunsPull, [{}], scope)).toEqual({ reject: "scope_insufficient" });
+  });
+});
+
 describe("authorize: 範囲が空の委任は LOCAL_READ_OPERATIONS の外を呼べない", () => {
   const emptyScope = (operations: "read" | "run" | "manage"): Principal => ({
     kind: "delegation",

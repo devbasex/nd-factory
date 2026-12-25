@@ -12457,6 +12457,10 @@
           "signature": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{86}$"
+          },
+          "resume": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -15631,6 +15635,10 @@
               "audit_unavailable",
               "too_many_requests"
             ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
           }
         },
         "required": [
@@ -23078,6 +23086,10 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
                   }
                 },
                 "required": [
@@ -49261,6 +49273,39 @@
                   },
                   "status": {
                     "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "human_only"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
                     "const": 409
                   },
                   "reason": {
@@ -53957,6 +54002,35 @@
                   "reason": {
                     "type": "string",
                     "const": "browser_signature_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 409
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "browser_connection_closed"
                   },
                   "fields": {
                     "type": "array",

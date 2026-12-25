@@ -58,33 +58,38 @@ function offerValues({ secrets, clouds }: Offer, asked: ReadonlySet<string>): Va
 /** 渡すシークレットに、そのクラウドの連携と同じ名前があるか。あれば、シークレットを優先して証明を渡さない */
 const preferredSecret = (cloud: CloudName, given: readonly Pick<SecretRow, "name">[]): boolean => given.some((s) => CLOUD_ENV_NAMES[cloud].includes(s.name));
 
+/** 選んだシークレットとクラウド。key は、選んだときのプロジェクトとリポジトリ */
+export type AskedSecrets = { readonly key: string; readonly ids: ReadonlySet<string> };
+
 type Choice = {
   /** まだ読んでいる */
   readonly reading: boolean;
   readonly values: Values;
+  readonly asked: AskedSecrets;
   readonly part: ReactNode;
 };
 
-/** 選んだプロジェクトとリポジトリに渡るシークレットとクラウドを読み、選ぶ欄を作る。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか */
-export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean, cloudTokens = true): Choice {
+/** 選んだプロジェクトとリポジトリに渡るシークレットとクラウドを読み、選ぶ欄を作る。cloudTokens は、選んだマシンの nd ランタイムが証明を受け取れるか。initial は、同じプロジェクトとリポジトリで初めに選んでおくもの */
+export function useSecretChoice(client: SecretsClient, projectId: string | undefined, repository: string, online: boolean, cloudTokens = true, initial?: AskedSecrets): Choice {
   const key = projectId === undefined || repository === "" || !online ? "" : `${projectId} ${repository}`;
   const [read, setRead] = useState<{ key: string; offer: Offer }>({ key: "", offer: NOTHING });
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     if (key === "") return;
     let alive = true;
-    setAsked(new Set());
+    setAsked(initial?.key === key ? initial.ids : new Set());
     const [project_id = "", repo = ""] = key.split(" ");
     void readOffer(client, { project_id, repository: repo }).then((offer) => alive && setRead({ key, offer }));
     return () => {
       alive = false;
     };
-  }, [client, key]);
+  }, [client, key, initial]);
   const reading = key !== "" && read.key !== key;
   const offer = read.key === key ? read.offer : NOTHING;
   return {
     reading,
     values: offerValues(offer, asked),
+    asked: { key, ids: asked },
     part: (
       <>
         <SecretChoices secrets={offer.secrets} asked={asked} onAsk={setAsked} />

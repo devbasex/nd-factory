@@ -526,7 +526,7 @@ describe("認証との組み合わせ（条件 4）", () => {
     return {
       cognito: async () => ({ ok: true, value: claims }),
       webhookSecret: null,
-      readers: { ...createAuthReaders(table.db, admin, IDPS), delegation: async () => null, machine: async () => null },
+      readers: { ...createAuthReaders(table.db, admin, IDPS), delegation: async () => null, machine: async () => null, mission: async () => null },
       db: table.db,
       seatsOf: async () => [],
       clock,
@@ -1573,7 +1573,7 @@ describe("連携の解除の組み立てと判定", () => {
         sessionRevocation: async () => null,
         cognitoIdentity: async () => null,
         delegation: async () => null,
-        machine: async () => null,
+        machine: async () => null, mission: async () => null,
       },
     };
 
@@ -1655,7 +1655,7 @@ describe("連携の解除の組み立てと判定", () => {
       const authDeps: AuthDeps = {
         ...authSetup,
         cognito: async () => ({ ok: true, value: { sub: GOOGLE.sub, username: GOOGLE.username, authTime: AUTH_SEC, originJti: "acme-jti-a" } }),
-        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null },
+        readers: { ...createAuthReaders(w.table.db, { ...noCognito, getUser: async () => null }, IDPS), delegation: async () => null, machine: async () => null, mission: async () => null },
         db: w.table.db,
         seatsOf: async () => [],
       };

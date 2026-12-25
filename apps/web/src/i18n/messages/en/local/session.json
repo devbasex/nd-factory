@@ -41,7 +41,8 @@
       "terminalEnter": "Enter the conversation",
       "copyShell": "Copy the command to open a shell",
       "copyAttach": "Copy the command to enter the conversation",
-      "stopped": "Stopped"
+      "stopped": "Stopped",
+      "projectSettings": "Open the settings of this project"
     }
   }
 }

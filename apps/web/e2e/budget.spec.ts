@@ -8,7 +8,7 @@ import { assertBudget, countActions, type NetworkSetting, recordTiming, throttle
 import { CONFIRM_CODE, firstSetupWorld } from "./support/first-setup.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { changesOf, MACHINE as NDF_MACHINE, PROJECT as NDF_PROJECT, SES as NDF_SESSION, serveNdfSettings, TURNS } from "./support/ndf-settings-world.ts";
-import { SECRETS_PROJECT, secretsWorld } from "./support/secrets-world.ts";
+import { SECRETS_PROJECT, secretsWorld, TALK_PATH, talkOfProject } from "./support/secrets-world.ts";
 import { waitingList } from "./support/panel.ts";
 
 // 手数の目標の 9 場面（web-routes.md の「手数の目標」。#28 の受け入れ条件 22）。BUDGET_SCENES から場面ごとのテストを作り、
@@ -269,21 +269,29 @@ async function openTalkToStart(page: Page): Promise<LocalWorld> {
   return world;
 }
 
-// シークレットの作業（A1〜A3・A8・A9・T5）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
+// シークレットの作業（A1〜A3・A8・A9）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
 // registered なら、自分のシークレットを 1 件、projects へ渡すように登録してある
 const SECRET_NAME = "ACME_API_KEY";
 const SECRET_VALUE = "example-secret-value";
 
-async function openWithSecrets(page: Page, registered = false, projects: readonly string[] = [SECRETS_PROJECT]): Promise<LocalWorld> {
-  const world = secretsWorld();
+async function openWithSecrets(page: Page, registered = false, projects: readonly string[] = [SECRETS_PROJECT], world = secretsWorld(), path = "/"): Promise<LocalWorld> {
   // 移管の受け入れ待ちが無いので、アカウントのメニューの「プロジェクト」は 1 件だけのプロジェクトの設定を開く
   world.replies["project_transfers.list"] = listOf([]);
   if (registered) world.calls.push({ name: "secrets.create", item: { holder: "user", name: SECRET_NAME, kind: "env", delivery: "always", value: SECRET_VALUE, project_ids: projects } });
   // チームとプロジェクトの設定が読むもの（teams.get・projects.get など）は、同じ ID の見本で答える
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  await signIn(page, `${PROD}/`);
+  await signIn(page, `${PROD}${path}`);
   await expect(page.locator(".nd-account:visible")).toBeVisible({ timeout: 10_000 });
+  return world;
+}
+
+// プロジェクトの作業（T4〜T8）は、そのプロジェクトのセッションの会話を開いている所から、見出しのプロジェクトの名前で設定を開いて始める
+async function openProjectFromTalk(page: Page, user: ActionCounter): Promise<LocalWorld> {
+  const world = talkOfProject(SECRETS_PROJECT);
+  await openWithSecrets(page, false, [], world, TALK_PATH);
+  await user.press(page.locator('.nd-local-head [data-part="project"]'));
+  await expect(page).toHaveURL(`${PROD}/p/${SECRETS_PROJECT}/settings`);
   return world;
 }
 
@@ -606,13 +614,9 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(item.getByRole("button", { name: "作成", exact: true }));
     await expect(main(page).locator('[data-item="danger"]')).toBeVisible();
   },
-  // プロジェクトが 1 つなので、アカウントのメニューの「プロジェクト」がその設定を開く。登録の欄は A1 と同じ
+  // 登録の欄は A1 と同じ
   "T5 プロジェクトのシークレットを 1 件登録する": async (page, user) => {
-    const world = await openWithSecrets(page);
-    const account = page.locator(".nd-account:visible");
-    await user.press(account.getByRole("button").first());
-    await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
-    await user.press(account.locator('[data-account="projects"]'));
+    const world = await openProjectFromTalk(page, user);
     const secrets = main(page).locator('[data-section="secrets"] [data-part="secrets"]');
     // 行のボタンが、項目と登録の欄をまとめて開く
     await user.press(main(page).locator('[data-item="secrets"] [data-part="quick"] button'));
@@ -623,14 +627,10 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
   },
-  // プロジェクトが 1 つなので、アカウントのメニューの「プロジェクト」がその設定を開く。選んだら足し、「追加」は押さない
+  // 選んだら足し、「追加」は押さない
   "T4 プロジェクトにリポジトリを追加する": async (page, user) => {
-    const world = await openWithSecrets(page);
+    const world = await openProjectFromTalk(page, user);
     world.replies["repositories.add"] = { ok: true, item: { repo_id: "repo_01935b4e-7c2a-7d10-8f3e-00000000a110", project_id: SECRETS_PROJECT } };
-    const account = page.locator(".nd-account:visible");
-    await user.press(account.getByRole("button").first());
-    await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
-    await user.press(account.locator('[data-account="projects"]'));
     const add = main(page).locator('[data-item="repositories"] [data-part="add"]');
     await user.press(main(page).getByRole("button", { name: "リポジトリを追加", exact: true }));
     await user.select(add.getByLabel("追加するリポジトリ"), "acme/docs");
@@ -639,18 +639,36 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
   },
   // まだ設定していないので、準備の手順は開いている。ロールの ARN は AWS のコンソールから写す（数えない）
   "T6 プロジェクトに AWS の連携を設定する": async (page, user) => {
-    const world = await openWithSecrets(page);
+    const world = await openProjectFromTalk(page, user);
     world.replies["cloud_federations.update"] = { ok: true, item: { project_id: SECRETS_PROJECT, version: 2 } };
-    const account = page.locator(".nd-account:visible");
-    await user.press(account.getByRole("button").first());
-    await expect(account.locator('[data-account="projects"]')).toHaveAttribute("href", `/p/${SECRETS_PROJECT}/settings`);
-    await user.press(account.locator('[data-account="projects"]'));
     await user.press(main(page).locator('[data-item="cloud-federation"] .nd-settings-head'));
     const aws = main(page).locator('[data-section="cloud-federation"] [data-cloud="aws"]');
     await expect(aws.locator('[data-part="cloud-guide"]')).toBeVisible();
     await user.fill(aws.getByLabel("ロールの ARN"), "arn:aws:iam::123456789012:role/acme-deploy");
     await user.press(aws.getByRole("button", { name: "保存", exact: true }));
     await expect.poll(() => sentItems(world, "cloud_federations.update")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT, cloud: "aws", role_arn: "arn:aws:iam::123456789012:role/acme-deploy" })]);
+  },
+  // 候補を選んでもすぐ保存せず、読める人の数を見てから決める
+  "T7 プロジェクトの共有文書の置き場を決める": async (page, user) => {
+    const world = await openProjectFromTalk(page, user);
+    world.replies["shared_document_places.update"] = { ok: true, item: { project_id: SECRETS_PROJECT, version: 2 } };
+    const item = main(page).locator('[data-item="shared-documents"]');
+    await user.press(item.locator('[data-part="quick"] button'));
+    const place = item.locator('[data-part="below"]').getByRole("radio").and(page.locator(":enabled")).first();
+    await user.press(place);
+    await user.press(item.getByRole("button", { name: "このリポジトリを使用", exact: true }));
+    await expect.poll(() => sentItems(world, "shared_document_places.update")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT })]);
+  },
+  // 用途は初めから入っている
+  "T8 プロジェクトのシークレットをツールから 1 件登録する": async (page, user) => {
+    const world = await openProjectFromTalk(page, user);
+    const item = main(page).locator('[data-item="secrets"]');
+    await user.press(item.locator('[data-part="quick"] button'));
+    await user.press(item.locator('[data-tool="openai"]'));
+    await user.fill(item.getByLabel("API キー", { exact: true }), SECRET_VALUE);
+    await user.press(item.getByRole("button", { name: "登録", exact: true }).last());
+    await expect(item.locator('[data-secret="OPENAI_API_KEY"]')).toBeVisible();
+    expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: "OPENAI_API_KEY", tool: "openai" })]);
   },
   "N1 ndf 設定の値を自分のすべての PC で変える（ユーザー）": async (page, user) => {
     const world = await serveNdfSettings(page);

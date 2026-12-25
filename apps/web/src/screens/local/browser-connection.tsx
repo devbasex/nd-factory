@@ -1,3 +1,4 @@
+import { BROWSER_RESUME_MS } from "@nd-factory/core/browser-relay";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { APP_WINDOW_MEDIA, openInBrowserTab } from "../../app/app-window.ts";
@@ -63,6 +64,9 @@ function shownOf(row: BrowserConnection | undefined, link: BrowserLink | null, i
 type Watched = { readonly challenge: string; readonly opens: number; readonly losts: number };
 /** 続けて何回読めたら、つながっている・途中で切れたとみなすか。読み直した直後の一覧は、切れた接続をまだ開いていると返し、終わりにした直後の一覧は、理由が書かれるまで途中で切れたと返すことがある */
 const SURE_READS = 2;
+/** 中継が途切れただけなら、つないだページがつなぎ直すのを待ってから、切れたとみなす */
+const RESUME_READS = Math.ceil(BROWSER_RESUME_MS / POLL_MS) + SURE_READS;
+const RESUMABLE_REASONS: ReadonlySet<BrowserConnection["end_reason"]> = new Set(["lost", "unreachable"]);
 function watchNext(before: Watched | null, row: BrowserConnection): Watched | null {
   const same = before?.challenge === row.challenge ? before : { challenge: row.challenge, opens: 0, losts: 0 };
   if (row.state === "open") return { ...same, opens: same.opens + 1, losts: 0 };
@@ -177,7 +181,11 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const watched = useRef<Watched | null>(null);
   useEffect(() => {
     watched.current = latest === undefined || isOwn ? null : watchNext(watched.current, latest);
-    if (latest !== undefined && watched.current?.losts === SURE_READS) raise(latest, "local.browser.ended.lost");
+    const sure = RESUMABLE_REASONS.has(latest?.end_reason ?? null) ? RESUME_READS : SURE_READS;
+    if (latest !== undefined && watched.current !== null && watched.current.losts >= sure) {
+      watched.current = null;
+      raise(latest, "local.browser.ended.lost");
+    }
     // 読み直すたびに行の実体が替わるので、1 回の読み直しで 1 回だけ数える
   }, [latest]);
   if (shown === null || shown.kind === "elsewhere") return null;

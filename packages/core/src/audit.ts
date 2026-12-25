@@ -106,6 +106,8 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
   switch (p.kind) {
     case "human":
       return { kind: p.kind, user_id: p.userId, ...mcp };
+    case "mission":
+      return { kind: p.kind, user_id: p.userId, session_id: p.sessionId, ...mcp };
     case "delegation":
       return { kind: p.kind, user_id: p.userId, delegation_id: p.delegationId, ...mcp };
     case "machine":
