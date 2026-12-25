@@ -236,16 +236,23 @@ const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-000000000001";
 type FakeTeam = { team_id: string; name: string; my_role: "owner" | "member"; solo?: true };
 const ownerOf = (team_id: string, name: string): FakeTeam => ({ team_id, name, my_role: "owner" });
 
-// linked は、GitHub App をつないだチーム
-function projectWorld(teams: FakeTeam[], linked: string[]) {
-  const projects: { project_id: string; team_id: string; name: string; github_repo: string }[] = [];
+type FakeProject = { project_id: string; team_id: string; name: string; github_repo: string };
+const repoOf = (team_id: string) => `acme/${team_id.slice(-1)}`;
+// そのチームのリポジトリをメインにしている、確かめの前からあるプロジェクト
+const HELD = "prj_01935b4e-7c2a-7d10-8f3e-000000000009";
+const holding = (team_id: string, name: string): FakeProject => ({ project_id: HELD, team_id, name, github_repo: repoOf(team_id) });
+const LEFTOVER = "ndf-verify-970-20260101000000000";
+
+// linked は、GitHub App をつないだチーム。bare は、そのうち使えるリポジトリの無いチーム
+function projectWorld(teams: FakeTeam[], linked: string[], held: FakeProject[] = [], bare: string[] = []) {
+  const projects = [...held];
   const created: unknown[] = [];
   const archived: unknown[] = [];
   const listOf = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
   const answers: Fake["answers"] = {
     "teams.list": () => listOf(teams),
     "github_installations.list": ({ team_id }) =>
-      listOf(linked.filter((id) => id === team_id).map((id) => ({ installation_id: 1001, team_id: id, account: "acme", state: "active", repositories: [`acme/${id.slice(-1)}`], private_repositories: [], readers: null }))),
+      listOf(linked.filter((id) => id === team_id).map((id) => ({ installation_id: 1001, team_id: id, account: "acme", state: "active", repositories: bare.includes(id) ? [] : [repoOf(id)], private_repositories: [], readers: null }))),
     "projects.list": () => listOf(projects.map(({ project_id, team_id, name }) => ({ project_id, team_id, name, shared_document_repository: null }))),
     "projects.get": ({ project_id }) => {
       const found = projects.find((p) => p.project_id === project_id);
@@ -253,7 +260,7 @@ function projectWorld(teams: FakeTeam[], linked: string[]) {
       return { ok: true, item: { project_id, team_id: found.team_id, name: found.name, version: 1, transfer: null, running_sessions: 0, shared_document_repository: null, cloud_federation: null } };
     },
     "repositories.list": ({ project_id }) =>
-      listOf(projects.filter((p) => p.project_id === project_id).map(({ github_repo }) => ({ repo_id: PROJECT.replace("prj", "repo"), project_id, github_repo, primary: true, added_at: CREATED_AT, doc_branch: null, doc_paths: ["docs"] }))),
+      listOf(projects.filter((p) => p.project_id === project_id).map(({ github_repo }) => ({ repo_id: String(project_id).replace("prj", "repo"), project_id, github_repo, primary: true, added_at: CREATED_AT, doc_branch: null, doc_paths: ["docs"] }))),
     "project_transfers.list": () => listOf([]),
     "projects.create": (item) => {
       created.push(item["team_id"]);
@@ -262,7 +269,7 @@ function projectWorld(teams: FakeTeam[], linked: string[]) {
     },
     "projects.archive": ({ project_id }) => {
       archived.push(project_id);
-      projects.length = 0;
+      projects.splice(projects.findIndex((p) => p.project_id === project_id), 1);
       return { ok: true, item: { project_id } };
     },
   };
@@ -290,13 +297,39 @@ for (const [name, other, linked] of [
   });
 }
 
-for (const [name, teams, linked, message] of [
-  ["オーナーでないチームが 1 つでも見える", [ownerOf(TEAM_A, "acme"), { ...ownerOf(TEAM_B, "acme-lab"), my_role: "member" }], [TEAM_A], "オーナーでないチーム"],
-  ["プロジェクトを作れるチームが 2 つある", [ownerOf(TEAM_A, "acme"), ownerOf(TEAM_B, "acme-lab")], [TEAM_A, TEAM_B], "1 つに決められない"],
-  ["プロジェクトを作れるチームが無い", [ownerOf(TEAM_A, "acme"), ownerOf(TEAM_B, "acme-lab")], [], "1 つに決められない"],
+test("使うチームを 1 つに決められなければ、チームごとの理由を見えた順の番号で止まりの文に出し、チームとリポジトリの名前を出さない（#2356）", async () => {
+  const [solo, unlinked, taken, bare] = [1, 2, 3, 4].map((n) => `team_01935b4e-7c2a-7d10-8f3e-00000000000${n}`) as [string, string, string, string];
+  const teams = [{ ...ownerOf(solo, "acme-home"), solo: true as const }, ownerOf(unlinked, "acme-lab"), ownerOf(taken, "acme"), ownerOf(bare, "acme-bare")];
+  // 接頭辞の付かないプロジェクトが使っているので、アーカイブもしない
+  const world = projectWorld(teams, [solo, taken, bare], [holding(taken, "acme-app")], [bare]);
+  const { deps } = setup({ answers: world.answers });
+  const error = await withVerifySession(LOGIN, (session) => checkProjectList(session), deps).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(VerifyStop);
+  const { message } = error as Error;
+  for (const part of ["1 番目: 1 人だけのチーム", "2 番目: リポジトリの未連携", "3 番目: ほかのプロジェクトのメインで使用中", "4 番目: 連携はあるが候補が無い"]) expect(message).toContain(part);
+  // 偽のチーム・リポジトリ・プロジェクトの名前は、どれも acme を含む
+  expect(message).not.toMatch(/acme|team_|prj_/);
+  expect(world.archived).toEqual([]);
+  expect(world.created).toEqual([]);
+});
+
+test("前の確かめの残りがリポジトリを使っていて作れなければ、始めにそれだけをアーカイブし、作成からアーカイブまで通る（#2356）", async () => {
+  const other = { ...holding(TEAM_B, "acme-app"), project_id: "prj_01935b4e-7c2a-7d10-8f3e-000000000008", github_repo: "acme/other" };
+  const world = projectWorld([ownerOf(TEAM_A, "acme-lab"), ownerOf(TEAM_B, "acme")], [TEAM_B], [other, holding(TEAM_B, LEFTOVER)]);
+  const { deps } = setup({ answers: world.answers });
+  await withVerifySession(LOGIN, (session) => checkProjectList(session), deps);
+  expect(world.archived).toEqual([HELD, PROJECT]);
+  expect(world.created).toEqual([TEAM_B]);
+});
+
+for (const [name, teams, linked, message, held] of [
+  ["オーナーでないチームが 1 つでも見える", [ownerOf(TEAM_A, "acme"), { ...ownerOf(TEAM_B, "acme-lab"), my_role: "member" }], [TEAM_A], "オーナーでないチーム", []],
+  ["前の確かめの残りがあっても、オーナーでないチームが見える", [ownerOf(TEAM_A, "acme"), { ...ownerOf(TEAM_B, "acme-lab"), my_role: "member" }], [TEAM_A], "オーナーでないチーム", [holding(TEAM_A, LEFTOVER)]],
+  ["プロジェクトを作れるチームが 2 つある", [ownerOf(TEAM_A, "acme"), ownerOf(TEAM_B, "acme-lab")], [TEAM_A, TEAM_B], "1 つに決められない", []],
+  ["プロジェクトを作れるチームが無い", [ownerOf(TEAM_A, "acme"), ownerOf(TEAM_B, "acme-lab")], [], "1 つに決められない", []],
 ] as const) {
   test(`${name}なら、プロジェクトの作成を送る前に止める（#2337）`, async () => {
-    const world = projectWorld([...teams], [...linked]);
+    const world = projectWorld([...teams], [...linked], [...held]);
     const { deps, ops } = setup({ answers: world.answers });
     const error = await withVerifySession(LOGIN, (session) => checkProjectList(session), deps).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(VerifyStop);

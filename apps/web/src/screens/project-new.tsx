@@ -144,7 +144,7 @@ export function ProjectNewScreen({ client, io, role, frame, params, list, initia
     const reason = installations.length === 0 ? "unlinked" : candidates.length === 0 ? "repositories" : taken;
     const otherTeams = (frame.teams ?? []).filter((team) => team.team_id !== teamId && team.my_role === "owner");
     body = (
-      <section className="nd-empty" data-state="empty">
+      <section className="nd-empty" data-state="empty" data-reason={reason}>
         <p>{t(`screens.projectNew.empty.${reason}`, { team: teamName })}</p>
         {placed.length === 0 ? null : <PlaceList repositories={placed} places={places} />}
         <Link className="nd-link-block" to={githubSettingsPath(teamId)}>
