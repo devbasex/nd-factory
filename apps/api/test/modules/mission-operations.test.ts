@@ -1,13 +1,12 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { registrationCodec } from "@nd-factory/contracts/rows/local";
-import { globalFlagCodec, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
-import { invitationCodec } from "@nd-factory/contracts/rows/teams";
-import { cognitoSubjectCodec, loginCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { candidateOf } from "@nd-factory/contracts/secret-sources";
 import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
-import { human, id, INC, MCH, MEMBER, MEMBER_MCH, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, RELEASE, T0, TEAM, uuid, world } from "./world.ts";
+import { human, id, INC, MCH, MEMBER, MEMBER_MCH, mission, OTHER_TEAM, OWNER, PRJ, refusal, RELEASE, T0, TEAM } from "./world.ts";
+import { INV, setupAccount } from "./mission-world.ts";
 
 // ミッションの証明の主体が、アカウント・チーム・プロジェクト・通知・マシン・シークレット・運用の開く操作を、本人と同じに通せること
 // （docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。
@@ -17,35 +16,9 @@ const AT = "2026-12-01T00:00:00.000Z";
 const base = { schema_version: 1, version: 1, incarnation: INC } as const;
 const ME = mission(OWNER);
 const REG = id("mch", 0x40);
-const INV = `inv_${uuid(0x41)}` as const;
 const SLACK_URL = ["https://hooks.slack.com", "services", "TACME", "BACME", "acme".repeat(5)].join("/");
 
-function setup() {
-  const secrets = new Map<string, string>();
-  const w = world({
-    cloudIssuer: "https://api.example.com/oidc/cloud",
-    encrypt: async () => ({ ciphertext: new Uint8Array([1]) }),
-    notices: { send: async () => "sent", secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
-  });
-  // 本人はログインを 2 つ持ち、別のチームに招かれている
-  w.table.seed("users", writeRow(userCodec, { ...base, user_id: OWNER, login_count: 2, display_name: "acme-dev", created_at: AT }));
-  for (const [idp, subject, cognito_sub] of [["google", OWNER, `sub-${OWNER}`], ["github", "acme-github", "sub-github"]] as const) {
-    w.table.seed("users", writeRow(loginCodec, { ...base, user_id: OWNER, idp, subject, cognito_sub, bound_auth_time: AT, linked_at: AT, account_label: "ops@example.com", email_verified: true }));
-    w.table.seed("users", writeRow(loginSubjectCodec, { ...base, user_id: OWNER, idp, subject, cognito_sub, bound_auth_time: AT }));
-    w.table.seed("users", writeRow(cognitoSubjectCodec, { ...base, cognito_sub, cognito_username: `${idp}_${cognito_sub}`, idp, subject, user_id: OWNER, bound_auth_time: AT }));
-  }
-  for (const [team_id, invitation_id] of [[OTHER_TEAM, INV], [TEAM, INV]] as const) {
-    w.table.seed("teams", writeRow(invitationCodec, { ...base, invitation_id, team_id, email: "ops@example.com", role: "member", created_by: OUTSIDER, created_at: AT, expires_at: new Date(T0 + 86_400_000).toISOString() }));
-  }
-  w.table.seed("saas", writeRow(saasOwnerCodec, { ...base, user_id: OWNER, added_at: AT }));
-  w.table.seed("saas", writeRow(saasOwnerMarkCodec, { ...base, owners: 1, assigned_at: AT }));
-  for (const name of ["local_browser", "session_move"]) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
-  w.machine(MCH, OWNER, { runtime_version: "2026.1201.1200", runtime_features: ["runtime_update", "secret_transfer"] });
-  const row = (table: Parameters<typeof w.table.row>[0], pk: string, sk: string) => w.table.row(table, { pk, sk });
-  const machine = () => row("local", `USER#${OWNER}`, `MACHINE#${MCH}`);
-  const project = () => row("projects", `PROJECT#${PRJ}`, "PROJECT");
-  return { ...w, secrets, row, machine, project };
-}
+const setup = setupAccount;
 type World = ReturnType<typeof setup>;
 const ok = (item: object) => ({ ok: true, item: expect.objectContaining(item) });
 

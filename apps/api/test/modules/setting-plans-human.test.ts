@@ -20,6 +20,7 @@ import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 import { usersDeleteHandler } from "../../src/modules/users/delete.ts";
 import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { human, id, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { issued } from "./mission-world.ts";
 
 // 割り当てと見られる範囲を変える操作（K6）と、消すと戻せない操作（K7）の、設定の案と確定（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
 
@@ -108,10 +109,21 @@ const connected = (w: World) => {
   w.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, active: 2 }));
 };
 
-type Case = { readonly change: SettingChange; readonly before?: object; readonly names: object; readonly given?: (w: World) => void; readonly check: (w: World) => unknown | Promise<unknown> };
-// K6 の 9 個のうち、前からある project_create は setting-plans-create.test.ts が見る
+type Case = { readonly operation: string; readonly change: SettingChange; readonly before?: object; readonly names: object; readonly given?: (w: World) => void; readonly check: (w: World) => unknown | Promise<unknown> };
+// 設計の「案まで作り、本人が確定」の全部。K6 の 9 個と K7 の 4 個
+const PLANNED = [
+  ["projects.create", "project_transfers.create", "project_transfers.accept", "projects.archive", "invitations.create", "shared_document_places.update", "work_repositories.create", "work_repositories.update", "work_repositories.delete"],
+  ["users.delete", "teams.delete", "machines.delete", "session_containers.delete"],
+].flat();
 const CASES: readonly Case[] = [
   {
+    operation: "projects.create",
+    change: { kind: "project_create", team_id: TEAM, name: "新しいサイト", primary_repository: "acme/new-site" },
+    names: { team: "acme" },
+    check: (w) => expect(w.table.rows("projects")).toContainEqual(expect.objectContaining({ sk: "PROJECT", name: "新しいサイト", current_team_id: TEAM })),
+  },
+  {
+    operation: "project_transfers.create",
     change: { kind: "project_transfer", project_id: PRJ, to_team_id: EMPTY },
     before: { name: "acme-web" },
     names: { project: "acme-web", team: "acme-lab" },
@@ -119,6 +131,7 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.projectRow(PRJ)).toMatchObject({ transfer_to_team_id: EMPTY, current_team_id: TEAM }),
   },
   {
+    operation: "project_transfers.accept",
     change: { kind: "project_transfer_accept", transfer_id: INCOMING, team_id: TEAM },
     before: { name: "acme-api" },
     names: { project: "acme-api", team: "acme" },
@@ -129,6 +142,7 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.projectRow(OTHER_PRJ)).toMatchObject({ current_team_id: TEAM }),
   },
   {
+    operation: "projects.archive",
     change: { kind: "project_archive", project_id: PRJ },
     before: { name: "acme-web" },
     names: { project: "acme-web" },
@@ -140,22 +154,26 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.projectRow(PRJ)).not.toHaveProperty("current_team_id"),
   },
   {
+    operation: "invitations.create",
     change: { kind: "invitation_create", team_id: TEAM, email: "ops@example.com", role: "member" },
     names: { team: "acme" },
     check: async (w) => expect((await w.read(ME, "invitations.list", { team_id: TEAM })).items).toEqual([expect.objectContaining({ email: "ops@example.com", role: "member", state: "pending" })]),
   },
   {
+    operation: "shared_document_places.update",
     change: { kind: "shared_document_place", project_id: PRJ, github_repo: "acme/shared" },
     before: { github_repo: null },
     names: { project: "acme-web" },
     check: (w) => expect(w.projectRow(PRJ)["shared_documents"]).toEqual({ github_repo: "acme/shared", installation_id: 1001 }),
   },
   {
+    operation: "work_repositories.create",
     change: { kind: "work_repository_create", team_id: SOLO, github_repo: "acme/ndf-home" },
     names: { team: "home" },
     check: (w) => expect(w.projectRow(String(w.user()["work_project_id"]))).toMatchObject({ current_team_id: SOLO }),
   },
   {
+    operation: "work_repositories.update",
     change: { kind: "work_repository_update", project_id: HOME, github_repo: "acme/home-next" },
     before: { github_repo: "acme/ndf-home" },
     names: { project: "ndf-home" },
@@ -166,6 +184,7 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    operation: "work_repositories.delete",
     change: { kind: "work_repository_delete", project_id: HOME },
     before: { github_repo: "acme/ndf-home" },
     names: { project: "ndf-home" },
@@ -173,6 +192,7 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.projectRow(HOME)).not.toHaveProperty("current_team_id"),
   },
   {
+    operation: "users.delete",
     change: LEAVE,
     before: { display_name: "acme-dev" },
     names: {},
@@ -184,12 +204,14 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    operation: "teams.delete",
     change: { kind: "team_delete", team_id: EMPTY },
     before: { name: "acme-lab" },
     names: { team: "acme-lab" },
     check: (w) => expect(w.table.row("teams", { pk: `TEAM#${EMPTY}`, sk: "TEAM" })).toBeUndefined(),
   },
   {
+    operation: "machines.delete",
     change: REMOVE_PC,
     before: { name: "acme-pc" },
     names: { machine: "acme-pc" },
@@ -198,6 +220,7 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH2}` })).toMatchObject({ state: "deleted", removal_kind: "no_longer_used" }),
   },
   {
+    operation: "session_containers.delete",
     change: { kind: "session_delete", machine_id: MCH, session_id: OLD_SES },
     before: { unsaved: UNSAVED },
     names: { machine: "acme-pc", session: "古い作業" },
@@ -208,14 +231,21 @@ const CASES: readonly Case[] = [
 ];
 
 describe("人が確定する操作（K6 と K7）の案", () => {
-  it.each(CASES.map((one) => [one.change.kind, one] as const))("%s は、案を受けても、本人が確定するまで何も変わらず、確定すると変わる", async (_kind, { change, before = {}, names, given, check }) => {
+  it("設計で案にする操作の全部に、案の種類がある", () => {
+    expect(CASES.map(({ operation }) => operation)).toEqual(PLANNED);
+  });
+
+  it.each(CASES.map((one) => [one.change.kind, one] as const))("%s は、案を受けても、本人が確定するまで何も変わらず、確定すると変わる", async (_kind, { operation, change, before = {}, names, given, check }) => {
     const w = setup();
     given?.(w);
+    const ai = await issued(w);
     const rows = w.rows();
     const plan = await w.planned(change);
     expect(await w.listed()).toEqual([{ change, before, names: { team: null, project: null, machine: null, ...names }, state: "open" }]);
-    // AI は案を読めるが、確定できない
-    expect(await w.apply(plan, change, mission(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    // AI は、発行した証明で案を読めるが、元の操作を直に呼ぶことも、確定することもできない
+    expect((await ai("setting_plans.list", { machine_id: MCH, session_id: SES })).items).toMatchObject([{ plan_id: plan, changes: [{ change, state: "open" }] }]);
+    const { kind: _kindOf, ...target } = change;
+    for (const answer of [await ai(operation, target), await ai("setting_plans.apply", { plan_id: plan, index: 0, change })]) expect(answer).toMatchObject({ status: 403, reason: "human_only", url: expect.stringContaining("https://app.example.com/") });
     expect(w.rows()).toBe(rows);
     expect(w.outside).toEqual([]);
 
