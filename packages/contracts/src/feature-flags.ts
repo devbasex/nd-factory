@@ -10,8 +10,9 @@ export type FlagKind = "release" | "ops";
 type FlagDefinitionBase = {
   // フロントの翻訳のファイルのキー。文言そのものは定義に持たない
   readonly descriptionKey: string;
-  // 値の無い環境・読めないとき・定義に無い名前の値。どのフラグも Off
-  readonly defaultValue: false;
+  // どの段でも値を決めていないときの値。原則 On。作りが複数の PR に分かれ、まだ通して使えない間だけ Off にし、使えるようになる PR で On にする。
+  // Off のままにする例外は、理由を定義の横に書く。値を読めない・届いていないときと定義に無い名前は、この値によらず Off
+  readonly defaultValue: boolean;
   // 受け持つ Issue
   readonly issue: `#${number}`;
 };
@@ -32,21 +33,21 @@ export const isNdfFlagName = (name: string): boolean => name.startsWith(NDF_FLAG
 
 export const FEATURE_FLAGS = {
   // Web Push の通知
-  "notice.web_push": { descriptionKey: "feature_flag.notice_web_push", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
+  "notice.web_push": { descriptionKey: "feature_flag.notice_web_push", defaultValue: true, kind: "ops", removeBy: null, issue: "#1686" },
   // Slack の通知
-  "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: false, kind: "ops", removeBy: null, issue: "#1686" },
+  "notice.slack": { descriptionKey: "feature_flag.notice_slack", defaultValue: true, kind: "ops", removeBy: null, issue: "#1686" },
   // オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの開始のページの「新しく作る」とシナリオ
-  onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: false, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
+  onboarding: { descriptionKey: "feature_flag.onboarding", defaultValue: true, kind: "release", removeBy: "2027-03-21", issue: "#1813" },
   // ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「費用とトグル」）。設定の手順書を、ミッションのセッションのコンテナへ置くことと、フロントの「設定を進める」の一覧
-  mission_scenarios: { descriptionKey: "feature_flag.mission_scenarios", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2199" },
+  mission_scenarios: { descriptionKey: "feature_flag.mission_scenarios", defaultValue: true, kind: "release", removeBy: "2027-03-23", issue: "#2199" },
   // 手元の Chrome（docs/nd-factory/local-browser.md）。登録の一覧・追加・変更・削除の操作
-  local_browser: { descriptionKey: "feature_flag.local_browser", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2206" },
+  local_browser: { descriptionKey: "feature_flag.local_browser", defaultValue: true, kind: "release", removeBy: "2027-03-23", issue: "#2206" },
   // 停止中のセッションを別の PC で再開する（docs/nd-factory/session-move.md）。再開用のコピーを作ることと、移す先の PC の指定と選択
-  session_move: { descriptionKey: "feature_flag.session_move", defaultValue: false, kind: "release", removeBy: "2027-03-24", issue: "#2247" },
+  session_move: { descriptionKey: "feature_flag.session_move", defaultValue: true, kind: "release", removeBy: "2027-03-24", issue: "#2247" },
   // 会話の量の上限の延長（docs/nd-factory/context-extension.md）。始める指示の名乗りの印・待ちの受け取りと一覧・答えの操作
-  context_extension: { descriptionKey: "feature_flag.context_extension", defaultValue: false, kind: "release", removeBy: "2027-03-24", issue: "#2333" },
+  context_extension: { descriptionKey: "feature_flag.context_extension", defaultValue: true, kind: "release", removeBy: "2027-03-24", issue: "#2333" },
   // 共有文書の要素を選んで会話の指示に添える（docs/nd-factory/element-pick.md）。共有文書の「要素を選ぶ」
-  element_pick: { descriptionKey: "feature_flag.element_pick", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2362" },
+  element_pick: { descriptionKey: "feature_flag.element_pick", defaultValue: true, kind: "release", removeBy: "2027-03-25", issue: "#2362" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

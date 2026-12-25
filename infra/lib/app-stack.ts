@@ -610,7 +610,7 @@ export class AppStack extends Stack {
     const arnsOf = (list: readonly ServiceTable[]) => list.map((t) => t.table.tableArn);
     // 記録の表は追記だけなので、移しも書き直さない（migrate.ts が append_only で拒む）
     const rewritable = tables.filter((t) => t.spec.purpose !== "audit");
-    // 記録の表へは、導入の時の移行（最初の SaaS オーナーと通知のトグル）の記録を、無いことを条件に足すだけ（migrateSaas）
+    // 記録の表へは、導入の時の移行（最初の SaaS オーナー）の記録を、無いことを条件に足すだけ（migrateSaas）
     const audit = tables.filter((t) => t.spec.purpose === "audit");
     const functions = [
       // 移しは、強整合で読み、読んだ時のままであることを条件に行全体を書き直す

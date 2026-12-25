@@ -15,7 +15,7 @@ const keyOf = (n: number): string => `B${String(n).padStart(86, "A")}`;
 
 const setup = ({ isOn = true } = {}) => {
   const w = world();
-  if (isOn) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "local_browser", on: true, updated_at: AT }));
+  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "local_browser", on: isOn, updated_at: AT }));
   const create = (n = 1, who: Who = ME, over: object = {}) => w.call(who, "local_browsers.create", { name: "macOS の Chrome", os: "macos", public_key: keyOf(n), ...over });
   return {
     w,

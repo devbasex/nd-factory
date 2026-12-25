@@ -115,12 +115,12 @@ document.documentElement.dataset.color = color;
 const PEOPLE = { usr_me: "あなた（山田）", usr_alice: "Alice", usr_bob: "Bob" };
 const EMAIL = { "alice@example.com": "usr_alice", "bob@example.com": "usr_bob" };
 const flags = [
-  { name: "notice.web_push", text: "Web Push の通知を送る", kind: "運用", global: false, users: { usr_me: true } },
-  { name: "notice.slack", text: "Slack の通知を送る", kind: "運用", global: false, users: {} },
-  { name: "voice_input", text: "会話の入力欄の音声入力", kind: "リリース", global: false, users: {}, until: "2027-03-20" },
+  { name: "notice.web_push", text: "Web Push の通知を送る", kind: "運用", global: true, users: { usr_me: false } },
+  { name: "notice.slack", text: "Slack の通知を送る", kind: "運用", global: true, users: {} },
+  { name: "voice_input", text: "会話の入力欄の音声入力", kind: "リリース", global: true, users: {}, until: "2027-03-20" },
 ];
 const owners = ["usr_me", "usr_bob"];
-const records = [{ who: "移行", what: "notice.web_push: 利用者 あなた（山田） を On にした", at: "2026-12-21 09:00" }];
+const records = [{ who: PEOPLE.usr_me, what: "notice.web_push: 利用者 あなた（山田） を Off にした", at: "2026-12-21 09:00" }];
 let open = null;
 let message = "";
 

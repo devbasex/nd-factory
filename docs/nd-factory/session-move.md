@@ -447,7 +447,7 @@ worktree は、すべて最初の分で戻す。戻すのに掛かるのは 8 �
 | 一覧の値 | `session_containers.list` に、`moving_to`・`moved_to`・`moved_from` と、今使えるコピーの期限・宛先の PC・外した数（`carry`）、移した先の行が受け取ったコピーの作った時刻・外した数・後の分を受け取っている途中か（`carried`）を足した。コピーの行は受け取り終えると消えるので、`carried` の時刻と数は、移し始めるときに移した先の行へ写し、受け取り終えたときに後の分を足した数へ書き直す。コピーの行がある間は、その行の数を返す。元の PC の移動済みの行には、残る分を削除できるか（`carry_settled`）を付ける。`machines.list` には、使える機能を知らせているか（`session_move`）を足した。フロントは、この 2 つの一覧と [NDF の認証](detail/machine-auth.md) の状態から、選べる PC と理由を決める |
 | マシンの経路 | `session_carries/create`（送り先を受け取る）・`complete`（置き終えた）・`get`（受け取り先を受け取る）・`settle`（受け取り終えた）は [コピーの受け渡し](#コピーの受け渡し) のとおり。`claim`（起こしてよいか）は、セッションの ID と世代を受け、`granted`（起こしてよい）か `closed` を返す。移していないセッションの始める指示にも同じ答え方をする。その PC に無いセッションは 404 |
 | 使える機能 | `session_move`。コピーを送って受け取れる nd ランタイムが [知らせる](detail/runtime-update.md#使える機能の知らせ) |
-| フィーチャートグル | `session_move`。既定は Off（[フィーチャートグル](feature-toggles.md)）。Off の間は、送り先を渡さないのでコピーを作れず、`to_machine_id` も 404 `feature_disabled` で断る。PC の選択も出さない |
+| フィーチャートグル | `session_move`。既定は On（[フィーチャートグル](feature-toggles.md)）。Off の間は、送り先を渡さないのでコピーを作れず、`to_machine_id` も 404 `feature_disabled` で断る。PC の選択も出さない |
 
 移す先に選べるのは、使える機能 `session_move` を知らせる PC だけである。知らせない版には、移す準備の始める指示も渡さず、確かめずに「動いた」と知らせてきても受けない。
 

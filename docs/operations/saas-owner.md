@@ -48,12 +48,11 @@ SaaS オーナーが、設定の「SaaS 管理」の「SaaS オーナー」で�
    aws logs tail /aws/lambda/<prefix>-<environment>-row-migrate --profile <profile> --since 3h
    ```
 
-2. 結果を読む。2 つの行が、どちらも「済んだ」になればよい
+2. 結果を読む。次の行が「済んだ」になればよい
 
    | ログの行（`msg`） | 済んだ（`result`） | 済んでいない（`result`） |
    | --- | --- | --- |
    | `saas_first_owner` | `assigned`（付けた）・`opened`（利用者が居ないので、最初にサインインする人に付くようにした）・`already`（前に済んでいる） | `scan_incomplete`（時間内に利用者を読み終えられなかった） |
-   | `notice_flags_introduced`（[通知のトグルの導入](../nd-factory/detail/saas-admin.md#通知のトグルの導入)） | `introduced`・`already` | `scan_incomplete`・`grant_incomplete`（時間内に終わらなかった） |
 
    ログの置き場が無ければ、関数は 1 度も起きていない。アプリのスタックの反映が成功しているかと、スケジュールが有効かを確かめる。
 

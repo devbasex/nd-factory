@@ -16,14 +16,14 @@ const WAIT_MS = 180_000;
 const session = SES as Id<"ses">;
 const WAIT = { wait_id: "a1".repeat(32), until: new Date(T0 + WAIT_MS).toISOString() };
 const NEXT_WAIT = { wait_id: "b2".repeat(32), until: new Date(T0 + 2 * WAIT_MS).toISOString() };
-const FLAG_ON = writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "context_extension", on: true, updated_at: AT });
+const flagRow = (on: boolean) => writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "context_extension", on, updated_at: AT });
 type Who = Parameters<ReturnType<typeof world>["read"]>[0];
 type Wait = typeof WAIT;
 
 const setup = ({ isOn = true } = {}) => {
   const connections = fakeConnections();
   const w = world({ connections });
-  if (isOn) w.table.seed("saas", FLAG_ON);
+  w.table.seed("saas", flagRow(isOn));
   w.machine(MCH, OWNER, { containers: "ready" });
   w.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn=", connected_at: AT, expire_at: Math.floor(T0 / 1000) + 7200 }));
   w.session();
@@ -197,7 +197,7 @@ describe("ハートビートと始める指示での受け渡し", () => {
   const key = { pk: `MACHINE#${ENDPOINT_MCH}`, sk: `CONTAINER#${SES}` };
   const start = async ({ isOn = true, features = "context_extension", row = {} }: { isOn?: boolean; features?: string; row?: Partial<SessionContainerRow> } = {}) => {
     const e = await newEnv();
-    if (isOn) e.table.seed("saas", FLAG_ON);
+    e.table.seed("saas", flagRow(isOn));
     e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: ENDPOINT_OWNER, role: "owner", added_at: AT }));
     let { token, nonce } = await register(e);
     e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, session_id: session, project_id: PRJ, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...row }));

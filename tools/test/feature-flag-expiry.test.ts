@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 const today = (): string => new Date().toISOString().slice(0, 10);
 const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
-const release = (removeBy: string): FlagDefinition => ({ descriptionKey: "feature_flag.example", defaultValue: false, kind: "release", removeBy, issue: "#1750" });
-const ops: FlagDefinition = { descriptionKey: "feature_flag.example", defaultValue: false, kind: "ops", removeBy: null, issue: "#1750" };
+const release = (removeBy: string): FlagDefinition => ({ descriptionKey: "feature_flag.example", defaultValue: true, kind: "release", removeBy, issue: "#1750" });
+const ops: FlagDefinition = { descriptionKey: "feature_flag.example", defaultValue: true, kind: "ops", removeBy: null, issue: "#1750" };
 
 describe("フィーチャートグルの片付けの期限", () => {
   it("定義のリリースのフラグに、片付けの期限を過ぎたものが無い", () => {
