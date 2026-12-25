@@ -176,6 +176,8 @@ const GENERATED = [
   `${DUMMY_DIR}/secret_scans.create.json`,
   `${DUMMY_DIR}/secret_transfers.list.json`,
   `${DUMMY_DIR}/secret_transfers.create.json`,
+  `${DUMMY_DIR}/secret_checks.list.json`,
+  `${DUMMY_DIR}/secret_checks.create.json`,
   `${DUMMY_DIR}/setting_plans.list.json`,
   `${DUMMY_DIR}/setting_plans.apply.json`,
   `${DUMMY_DIR}/setting_plans.import.json`,

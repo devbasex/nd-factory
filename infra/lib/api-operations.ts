@@ -76,6 +76,8 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "secret_scans.create",
   "secret_transfers.list",
   "secret_transfers.create",
+  "secret_checks.list",
+  "secret_checks.create",
   "setting_plans.list",
   "setting_plans.apply",
   "setting_plans.import",

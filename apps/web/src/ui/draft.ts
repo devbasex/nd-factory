@@ -14,15 +14,18 @@ let draftsHere = 0;
 /** このタブに書きかけの欄があるか */
 export const writingHere = (): boolean => draftsHere > 0;
 
-/** 新しい版への切り替えを止める。返す関数で放す。READING_LOCK を渡すと、自動の切り替えだけを上限まで待たせる */
-export function holdSwitch(lock: typeof DRAFT_LOCK | typeof READING_LOCK = DRAFT_LOCK): () => void {
+/** ロックを取り、返す関数で放すまで持つ。空いていなければ、空くのを待って取る */
+export function holdLock(name: string, mode: LockMode): () => void {
   const locks = (navigator as Partial<Navigator>).locks;
   if (locks === undefined) return () => {};
   let release = () => {};
   const done = new Promise<void>((resolve) => (release = resolve));
-  locks.request(lock, { mode: "shared" }, () => done).catch(() => {});
+  locks.request(name, { mode }, () => done).catch(() => {});
   return release;
 }
+
+/** 新しい版への切り替えを止める。返す関数で放す。READING_LOCK を渡すと、自動の切り替えだけを上限まで待たせる */
+export const holdSwitch = (lock: typeof DRAFT_LOCK | typeof READING_LOCK = DRAFT_LOCK): (() => void) => holdLock(lock, "shared");
 
 /** 送っている間、新しい版への切り替えを止める */
 export async function holdingSwitch<T>(send: () => Promise<T>): Promise<T> {

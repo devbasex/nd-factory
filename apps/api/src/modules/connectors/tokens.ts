@@ -1,0 +1,133 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Connector } from "@nd-factory/contracts/connectors";
+import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import { callHttp } from "@nd-factory/core/outbound";
+import { z } from "zod";
+import type { ConnectorTokens } from "./cipher.ts";
+import { endpointOf } from "./endpoints.ts";
+import type { ConnectorRelayDeps } from "./ports.ts";
+
+// 相手の token を読み、要れば更新する（docs/nd-factory/connectors.md の「保管と更新」）。更新するのは、行に「更新中」の印を条件つきで
+// 書けた 1 つだけで、ほかは待って読み直す。新しい token は、保存してから返す
+
+/** 本人がつなぎ直すまで使えない */
+export class ReauthRequiredError extends Error {
+  override name = "ReauthRequiredError";
+}
+/** 相手が更新に答えない。時を置けば通りうる */
+class RefreshUnavailableError extends Error {
+  override name = "RefreshUnavailableError";
+}
+
+const REFRESH_BEFORE_MS = 5 * 60_000;
+// 印がこれより古ければ、更新の途中で落ちたとみなす。更新の要求の全体の期限（http-connector-token の 20 秒）より長くする
+const ABANDONED_AFTER_MS = 30_000;
+const WAIT_MS = 250;
+
+type TokenDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "clock" | "log" | "fetch" | "wait">;
+
+const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional() });
+
+type RefreshOutcome =
+  | { readonly kind: "refreshed"; readonly response: z.infer<typeof tokenResponse> }
+  // 相手が断った。同じ token では通らない
+  | { readonly kind: "rejected" }
+  // 呼びすぎで、相手は token を使っていない
+  | { readonly kind: "untouched" }
+  // 相手が token を使ったか分からない
+  | { readonly kind: "uncertain" };
+
+async function requestRefresh({ log, clock, fetch }: TokenDeps, connector: Connector, clientId: string, refreshToken: string): Promise<RefreshOutcome> {
+  const { status, body } = await callHttp(
+    {
+      method: "post",
+      url: endpointOf(connector, "token"),
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId }).toString(),
+      // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうる
+      idempotent: false,
+      peer: "connector",
+    },
+    "http-connector-token",
+    { log, clock, ...(fetch === undefined ? {} : { fetch: async (request: Request) => fetch(request.url, { method: request.method, headers: request.headers, body: await request.text(), redirect: "manual", signal: request.signal }) }) },
+  );
+  if (status === 429) return { kind: "untouched" };
+  if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
+  const response = tokenResponse.safeParse(body);
+  return status === 200 && response.success ? { kind: "refreshed", response: response.data } : { kind: "uncertain" };
+}
+
+// seen には、読んだ token と替えた token をすべて足す。呼び手は、相手の応答からこれを伏せる
+export type ConnectorTokenSource = {
+  /** 使える token。期限の 5 分前を過ぎていれば、更新してから返す */
+  current(connector: Connector, connection: ConnectorConnectionRow, seen: ConnectorTokens[]): Promise<ConnectorTokens>;
+  /** 相手が 401 で断った access token の代わり。ほかの呼び出しが先に更新していれば、それを返す */
+  replace(connector: Connector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string): Promise<ConnectorTokens>;
+  /** 接続を「再認証が要る」にする。先に変わった接続（つなぎ直した・切断した）には触らない */
+  requireReauth(connection: ConnectorConnectionRow): Promise<ReauthRequiredError>;
+};
+
+export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
+  const { store, cipher, clock, wait = sleep } = deps;
+
+  async function requireReauth(connection: ConnectorConnectionRow): Promise<ReauthRequiredError> {
+    await store.replaceConnection(connection, { ...connection, state: "reauth_required", updated_at: clock.iso() });
+    return new ReauthRequiredError("つなぎ直しが要る");
+  }
+
+  // 「更新中」の印を書けた後の更新。保存した token を返す。ほかの書き手が行を替えていれば null
+  async function refresh(connector: Connector, connection: ConnectorConnectionRow, before: ConnectorValueRow, claimed: ConnectorValueRow, old: ConnectorTokens & { refresh_token: string }): Promise<ConnectorTokens | null> {
+    // チームが登録したアプリの秘密を添える更新は、チームの登録を作るとき（設計書の順 5）に足す
+    if (connection.app.kind !== "auto") throw new Error("チームのアプリで結んだ接続の更新は、まだ作っていない");
+    const outcome = await requestRefresh(deps, connector, connection.app.client_id, old.refresh_token);
+    if (outcome.kind === "rejected" || (outcome.kind === "uncertain" && claimed.refresh_retried)) throw await requireReauth(connection);
+    if (outcome.kind === "untouched") await store.replaceValue(claimed, before);
+    // uncertain は印を残す。落ちたときと同じく、印が古くなった後の呼び出しが 1 回だけ試し直す
+    if (outcome.kind !== "refreshed") throw new RefreshUnavailableError("相手が token の更新に答えない");
+    const { access_token, refresh_token = old.refresh_token, expires_in } = outcome.response;
+    const tokens = { access_token, refresh_token };
+    const { refresh_started_at: _started, refresh_retried: _retried, token_expires_at: _expires, ...rest } = claimed;
+    const saved = await store.replaceValue(claimed, {
+      ...rest,
+      ciphertext: await cipher.seal(tokens, { ...rest, connector: connector.id }),
+      ...(expires_in === undefined ? {} : { token_expires_at: new Date(clock.epochMs() + expires_in * 1000).toISOString() }),
+      updated_at: clock.iso(),
+    });
+    return saved === null ? null : tokens;
+  }
+
+  async function usable(connector: Connector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string | null): Promise<ConnectorTokens> {
+    for (;;) {
+      const value = await store.value(connection);
+      if (value === null) throw new ReauthRequiredError("相手の token が無い");
+      const tokens = await cipher.open(value.ciphertext, { ...value, connector: connector.id });
+      seen.push(tokens);
+      const leftMs = value.token_expires_at === undefined ? Number.POSITIVE_INFINITY : Date.parse(value.token_expires_at) - clock.epochMs();
+      if (rejected === null ? leftMs > REFRESH_BEFORE_MS : tokens.access_token !== rejected) return tokens;
+      const { refresh_token } = tokens;
+      if (refresh_token === undefined && rejected === null && leftMs > 0) return tokens;
+
+      // 印を見る前に接続を読み直す。先に更新して断られた呼び出しがあれば、同じ token をもう送らない
+      const latest = await store.connection(connection);
+      if (latest === null || latest.state === "reauth_required") throw new ReauthRequiredError("つなぎ直しが要る");
+      if (refresh_token === undefined) throw await requireReauth(latest);
+      const { refresh_started_at: startedAt } = value;
+      if (startedAt !== undefined && clock.epochMs() - Date.parse(startedAt) < ABANDONED_AFTER_MS) {
+        await wait(WAIT_MS);
+        continue;
+      }
+      if (startedAt !== undefined && value.refresh_retried) throw await requireReauth(latest);
+      const claimed = await store.replaceValue(value, { ...value, refresh_started_at: clock.iso(), ...(startedAt === undefined ? {} : { refresh_retried: true }) });
+      const refreshed = claimed === null ? null : await refresh(connector, latest, value, claimed, { ...tokens, refresh_token });
+      if (refreshed === null) continue;
+      seen.push(refreshed);
+      return refreshed;
+    }
+  }
+
+  return {
+    current: (connector, connection, seen) => usable(connector, connection, seen, null),
+    replace: usable,
+    requireReauth,
+  };
+}

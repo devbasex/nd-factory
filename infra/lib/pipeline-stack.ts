@@ -83,8 +83,11 @@ const IMAGE_ENVIRONMENTS = {
   amd64: { buildImage: LinuxBuildImage.STANDARD_7_0, computeType: ComputeType.SMALL, privileged: true },
 } as const;
 type ImageArch = keyof typeof IMAGE_ENVIRONMENTS;
+type ImageStep = ImageArch | "publish" | "prune";
 // 置き場の名前を受ける環境変数。手順に値を書かない
 const IMAGE_REPOSITORY_ENV = "SESSION_IMAGE_REPOSITORY";
+// 置いたイメージの名前（ダイジェストつき）の変数。まとめ（publish）が出し、片付け（prune）が環境変数で受ける
+const SESSION_IMAGE_ENV = "SESSION_IMAGE";
 const SESSION_IMAGE_SCRIPT = "apps/nd-runtime/scripts/session-image.ts";
 
 // Docker Hub へのログイン。printf はシェルの組み込みなので、token はどのコマンドの引数にも入らない
@@ -104,16 +107,19 @@ function ecrPublicRepositoryName(repository: string): string {
   return repository.split("/").slice(2).join("/");
 }
 
-// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出す（publish）。
+// セッションのイメージの段の手順。CPU ごとのイメージを組み立てて置くか（arch）、2 つを 1 つのタグにまとめてダイジェストを出すか（publish）、
+// 反映の後に古いイメージを消す（prune）。
 // dockerHub が真なら、土台のイメージを取る前に Docker Hub へログインする
-function sessionImageBuildSpec(step: ImageArch | "publish", dockerHub: boolean): BuildSpec {
-  const command =
-    step === "publish"
-      ? `SESSION_IMAGE="$(node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}")"`
-      : `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" ${step}`;
+function sessionImageBuildSpec(step: ImageStep, dockerHub: boolean): BuildSpec {
+  const commands: Record<ImageStep, string> = {
+    arm64: `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" arm64`,
+    amd64: `node ${SESSION_IMAGE_SCRIPT} build "$${IMAGE_REPOSITORY_ENV}" amd64`,
+    publish: `${SESSION_IMAGE_ENV}="$(node ${SESSION_IMAGE_SCRIPT} publish "$${IMAGE_REPOSITORY_ENV}")"`,
+    prune: `node ${SESSION_IMAGE_SCRIPT} prune "$${IMAGE_REPOSITORY_ENV}" "$${SESSION_IMAGE_ENV}"`,
+  };
   return BuildSpec.fromObject({
     version: "0.2",
-    env: { shell: "bash", ...(step === "publish" ? { "exported-variables": ["SESSION_IMAGE"] } : {}) },
+    env: { shell: "bash", ...(step === "publish" ? { "exported-variables": [SESSION_IMAGE_ENV] } : {}) },
     phases: {
       install: {
         "runtime-versions": { nodejs: 22 },
@@ -124,8 +130,8 @@ function sessionImageBuildSpec(step: ImageArch | "publish", dockerHub: boolean):
         commands: [
           `aws ecr-public get-login-password --region ${ECR_PUBLIC_REGION} | docker login --username AWS --password-stdin public.ecr.aws`,
           ...(dockerHub ? [DOCKERHUB_LOGIN] : []),
-          command,
-          ...(step === "publish" ? ['echo "セッションのイメージ $SESSION_IMAGE"'] : []),
+          commands[step],
+          ...(step === "publish" ? [`echo "セッションのイメージ $${SESSION_IMAGE_ENV}"`] : []),
         ],
       },
     },
@@ -358,7 +364,7 @@ export class PipelineStack extends Stack {
       outputs: [assembly],
       variablesNamespace: PREPARE_NAMESPACE,
       // 束ねる nd ランタイムに、置いたセッションのイメージを入れる。PC はそれを取り、組み立てない
-      ...(imageActions ? { environmentVariables: { ND_SESSION_IMAGE: { value: imageActions.publish.variable("SESSION_IMAGE") } } } : {}),
+      ...(imageActions ? { environmentVariables: { ND_SESSION_IMAGE: { value: imageActions.published } } } : {}),
     });
 
     // 反映の直前の検査は始まり方が push のトリガーの実行だけを通すため、ソースの変更の検知は使わない
@@ -386,7 +392,7 @@ export class PipelineStack extends Stack {
       ],
       stages: [
         { stageName: "Source", actions: [sourceAction] },
-        ...(imageActions ? [{ stageName: "SessionImage", actions: imageActions.all }] : []),
+        ...(imageActions ? [{ stageName: "SessionImage", actions: imageActions.build }] : []),
         { stageName: "Prepare", actions: [prepareAction] },
         {
           stageName: "Deploy",
@@ -404,6 +410,8 @@ export class PipelineStack extends Stack {
             }),
           ],
         },
+        // 反映が済んでから消す。前の段で止まった実行は何も消さないので、配っている nd ランタイムが指すイメージが残る
+        ...(imageActions ? [{ stageName: "SessionImagePrune", actions: [imageActions.prune] }] : []),
       ],
     });
 
@@ -431,17 +439,18 @@ export class PipelineStack extends Stack {
   }
 
   // セッションのイメージの段（docs/nd-factory/detail/pipeline.md の「セッションのイメージ」）。CPU ごとに組み立てて置き、
-  // 両方が済んだら 1 つのタグにまとめる。権限は、この置き場へ置くことだけにする
-  private createSessionImageActions(s: Settings, repository: string, source: Artifact): { all: CodeBuildAction[]; publish: CodeBuildAction } {
+  // 両方が済んだら 1 つのタグにまとめる。反映の後の段で古いイメージを消す。権限は、この置き場 1 つを読むことと、置く（組み立てとまとめ）か消す（片付け）ことだけにする
+  private createSessionImageActions(s: Settings, repository: string, source: Artifact): { build: CodeBuildAction[]; prune: CodeBuildAction; published: string } {
     const names = pipelineResourceNames(s);
     const repositoryArn = `arn:${this.partition}:ecr-public::${this.account}:repository/${ecrPublicRepositoryName(repository)}`;
-    const project = (step: ImageArch | "publish", id: string): PipelineProject => {
-      // まとめ（publish）は Docker Hub を読まないので、認証情報を渡さない
-      const dockerHub = step === "publish" ? {} : dockerHubVariables(s);
+    const project = (step: ImageStep, id: string): PipelineProject => {
+      // まとめ（publish）と片付け（prune）は Docker Hub を読まないので、認証情報を渡さない
+      const builds = step === "arm64" || step === "amd64";
+      const dockerHub = builds ? dockerHubVariables(s) : {};
       const made = new PipelineProject(this, id, {
         projectName: names.imageProjects[step],
         buildSpec: sessionImageBuildSpec(step, Object.keys(dockerHub).length > 0),
-        environment: step === "publish" ? { ...BUILD_ENVIRONMENT, privileged: true } : IMAGE_ENVIRONMENTS[step],
+        environment: builds ? IMAGE_ENVIRONMENTS[step] : { ...BUILD_ENVIRONMENT, privileged: true },
         environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository }, ...dockerHub },
         timeout: Duration.minutes(60),
       });
@@ -456,11 +465,16 @@ export class PipelineStack extends Stack {
       made.addToRolePolicy(
         new PolicyStatement({
           actions: [
-            "ecr-public:BatchCheckLayerAvailability",
-            "ecr-public:InitiateLayerUpload",
-            "ecr-public:UploadLayerPart",
-            "ecr-public:CompleteLayerUpload",
-            "ecr-public:PutImage",
+            "ecr-public:DescribeImages",
+            ...(step === "prune"
+              ? ["ecr-public:BatchDeleteImage"]
+              : [
+                  "ecr-public:BatchCheckLayerAvailability",
+                  "ecr-public:InitiateLayerUpload",
+                  "ecr-public:UploadLayerPart",
+                  "ecr-public:CompleteLayerUpload",
+                  "ecr-public:PutImage",
+                ]),
           ],
           resources: [repositoryArn],
         }),
@@ -478,7 +492,14 @@ export class PipelineStack extends Stack {
       runOrder: 2,
       variablesNamespace: SESSION_IMAGE_NAMESPACE,
     });
-    return { all: [...builds, publish], publish };
+    const published = publish.variable(SESSION_IMAGE_ENV);
+    const prune = new CodeBuildAction({
+      actionName: "Prune",
+      project: project("prune", "SessionImagePruneProject"),
+      input: source,
+      environmentVariables: { [SESSION_IMAGE_ENV]: { value: published } },
+    });
+    return { build: [...builds, publish], prune, published };
   }
 
   // 準備のプロジェクトと、その権限

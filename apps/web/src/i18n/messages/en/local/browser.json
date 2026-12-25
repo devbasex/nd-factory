@@ -10,8 +10,8 @@
         "idle": "Chrome was disconnected after 15 minutes without activity",
         "maxDuration": "Chrome was disconnected because 8 hours have passed since it was connected"
       },
+      "connecting": "Connecting to Chrome",
       "waiting": "Connecting to Chrome. If the extension window opens, allow access there",
-      "widen": "The AI is asking to control more sites",
       "purpose": "Purpose: {{purpose}}",
       "sites": "Sites: {{origins}}",
       "power": "On the sites you allow, the AI can do everything you can do while signed in",
@@ -19,8 +19,6 @@
       "connect": "Connect",
       "reconnect": "Reconnect",
       "refuse": "Don't connect",
-      "add": "Add",
-      "skip": "Don't add",
       "setup": "Set up the connection",
       "update": "Update the extension",
       "failed": "Could not connect to Chrome. Try again",

@@ -1,5 +1,6 @@
 ---
 covers:
+  - "apps/nd-runtime/src/project-image.ts"
   - "apps/nd-runtime/src/session-dockerfile-check.ts"
   - "packages/core/src/session-dockerfile.ts"
   - "apps/web/src/screens/project-session-image.tsx"

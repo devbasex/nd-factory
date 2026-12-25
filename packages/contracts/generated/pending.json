@@ -152,6 +152,14 @@
     "owner": "#1505"
   },
   {
+    "operation": "machine.secret_checks.list",
+    "owner": "#2186"
+  },
+  {
+    "operation": "machine.secret_checks.update",
+    "owner": "#2186"
+  },
+  {
     "operation": "machine.setting_plans.create",
     "owner": "#1598"
   },

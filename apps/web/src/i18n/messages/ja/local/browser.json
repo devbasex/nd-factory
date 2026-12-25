@@ -10,8 +10,8 @@
         "idle": "操作が 15 分無かったので、Chrome から切断しました",
         "maxDuration": "接続してから 8 時間たったので、Chrome から切断しました"
       },
+      "connecting": "Chrome に接続しています",
       "waiting": "Chrome に接続しています。拡張機能のウィンドウが開いたら許可してください",
-      "widen": "AI が操作するサイトの追加を求めています",
       "purpose": "目的: {{purpose}}",
       "sites": "サイト: {{origins}}",
       "power": "許可したサイトでは、ログイン中のあなたができることを、AI がすべて操作できます",
@@ -19,8 +19,6 @@
       "connect": "接続",
       "reconnect": "再接続",
       "refuse": "接続しない",
-      "add": "追加",
-      "skip": "追加しない",
       "setup": "接続の準備",
       "update": "拡張機能の更新",
       "failed": "Chrome に接続できませんでした。もう一度実行してください",
