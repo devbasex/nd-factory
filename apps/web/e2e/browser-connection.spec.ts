@@ -20,8 +20,10 @@ const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e265";
 const CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01";
 const NEXT_CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc02";
 const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
-/** 5 秒ごとの読み直しの、次の 1 回を待つ長さ（ミリ秒） */
-const NEXT_READ = 10_000;
+/** 一覧を読み直す間隔（ミリ秒） */
+const READ_EVERY = 5_000;
+/** 読み直しの、次の 1 回を待つ長さ（ミリ秒） */
+const NEXT_READ = 2 * READ_EVERY;
 const PURPOSE = "注文の一覧の表示を確認する";
 
 // 枠のチームで絞っても残るよう、枠が読むプロジェクトの見本にあるものにする
@@ -104,14 +106,24 @@ const LOST = "Chrome との接続が切れました";
 const ASKED = "AI が Chrome の操作を求めています";
 const sent = ({ world }: Api, name: string) => world.calls.filter((call) => call.name === name).map(({ item }) => item);
 
+/** ページの時計を次の読み直しまで進め、このページが一覧を読み終えるのを待つ。時計は、ページを開く前に `clock.install` で差し替えておく */
+async function nextRead(page: Page): Promise<void> {
+  const read = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/v1/browser_connections/list"), { timeout: 2 * NEXT_READ });
+  await page.clock.fastForward(READ_EVERY);
+  await read;
+}
+
 /** 一覧を続けて読んだ後も、カードも帯もトーストも出ていない。トーストを出すのは、2 回続けて切れたと読めたとき */
-async function staysQuiet(page: Page, api: Api): Promise<void> {
-  const reads = sent(api, "browser_connections.list").length;
-  await expect.poll(() => sent(api, "browser_connections.list").length, { timeout: 2 * NEXT_READ }).toBeGreaterThan(reads + 2);
+async function staysQuiet(page: Page): Promise<void> {
   await expect(page.locator(".nd-composer")).toBeVisible({ timeout: 15_000 });
+  for (let i = 0; i < 3; i += 1) {
+    await nextRead(page);
+    // トーストは自分で消えるので、消えるのを待たずに、読むたびに見る
+    expect(await toast(page).count()).toBe(0);
+  }
   await expect(card(page)).toHaveCount(0);
   await expect(bar(page)).toHaveCount(0);
-  await expect(toast(page)).toHaveCount(0);
+  expect(await toast(page).count()).toBe(0);
 }
 
 /** 横にはみ出さず、ボタンが押せる大きさで、1280 px の幅ではカードが 96 px 以下である */
@@ -149,6 +161,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     sites = await Promise.all([serveSite("staging.localhost"), serveSite("other.localhost")]);
     relay = await serveBrowserRelay();
     context = await openExtensionChrome({ baseURL, viewport, locale, args: ["--ignore-certificate-errors"] });
+    await context.clock.install();
   });
   test.afterEach(async () => {
     await inContainer?.close();
@@ -217,12 +230,14 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(bar(page)).toHaveCount(0);
     await api.container!.ended;
-    expect(sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "page" }]);
-    await staysQuiet(page, api);
+    // ページは中継を切ってから API へ知らせるので、届くのを待つ
+    await expect.poll(() => sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "page" }]);
+    await staysQuiet(page);
 
     // AI がもう一度頼めば、カードは出る
     api.askAgain();
-    await expect(card(page)).toContainText(ASKED, { timeout: NEXT_READ });
+    await nextRead(page);
+    await expect(card(page)).toContainText(ASKED);
   });
 
   test("AI が nd-browser close を打つと、切れて、カードも帯もトーストも残らない", async ({ baseURL }) => {
@@ -234,7 +249,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     expect((await fetch((await api.container!.url).replace(/^ws:/, "http:"), { method: "DELETE" })).status).toBe(204);
     await api.container!.ended;
     await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "page" })]);
-    await staysQuiet(page, api);
+    await staysQuiet(page);
   });
 
   test("途中で切れるとトーストが 1 回出て、「×」で消え、読み直しても後から別の端末で開いても出ず、AI の新しい頼みのカードは出る", async ({ baseURL, browser }) => {
@@ -258,21 +273,23 @@ test.describe("拡張機能を入れた Chromium", () => {
     await toast(page).getByRole("button", { name: "閉じる" }).click();
     await expect(toast(page)).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await staysQuiet(page, api);
+    await staysQuiet(page);
 
     const device = await browser.newContext({ baseURL: baseURL! });
     try {
+      await device.clock.install();
       const other = await device.newPage();
       await openSession(other, api);
-      await staysQuiet(other, api);
+      await staysQuiet(other);
     } finally {
       await device.close();
     }
     await page.reload();
-    await staysQuiet(page, api);
+    await staysQuiet(page);
 
     api.askAgain();
-    await expect(card(page)).toContainText(ASKED, { timeout: NEXT_READ });
+    await nextRead(page);
+    await expect(card(page)).toContainText(ASKED);
   });
 
   test("途中で切れたことのトーストは自動で消え、その後も AI の新しい頼みのカードは出る", async ({ baseURL }) => {
@@ -287,9 +304,10 @@ test.describe("拡張機能を入れた Chromium", () => {
     // 触れている間は消えないので、ポインターを離す
     await page.mouse.move(0, 0);
     await expect(toast(page)).toHaveCount(0, { timeout: 15_000 });
-    await staysQuiet(page, api);
+    await staysQuiet(page);
     api.askAgain();
-    await expect(card(page)).toContainText(ASKED, { timeout: NEXT_READ });
+    await nextRead(page);
+    await expect(card(page)).toContainText(ASKED);
   });
 
   test("途中で切れたことのトーストの「再接続」でつなげる", async ({ baseURL }) => {
@@ -324,7 +342,7 @@ test.describe("拡張機能を入れた Chromium", () => {
 
     await page.reload();
     await api.container!.ended;
-    await staysQuiet(page, api);
+    await staysQuiet(page);
   });
 
   test("別のページで接続すると、カードが消えて帯が 1 つ出て、その「切断」で切れる", async ({ baseURL }) => {
@@ -346,10 +364,10 @@ test.describe("拡張機能を入れた Chromium", () => {
 
     await bar(other).getByRole("button", { name: "切断" }).click();
     await api.container!.ended;
-    await staysQuiet(other, api);
+    await staysQuiet(other);
     expect(sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "page" }]);
     await page.bringToFront();
-    await staysQuiet(page, api);
+    await staysQuiet(page);
   });
 
   test("拡張機能と話せないページは、つながっている間はインストールの手順を出さず、つないだページを閉じると「再接続」の無いトーストを出す", async ({ page: plain, baseURL }) => {
@@ -357,6 +375,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     test.slow();
     const page = context.pages()[0]!;
     const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
+    await plain.clock.install();
     await openSession(plain, api);
     const guide = plain.locator('[data-part="install-guide"]');
     await expect(card(plain)).toBeVisible();
@@ -368,9 +387,8 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect(guide).toHaveCount(0);
     await expect(card(plain)).toHaveCount(0);
 
-    // 続けて 2 回つながっていると読めた会話だけが、切れたことを出す。2 つのページが順に読むので、4 回待つ
-    const reads = sent(api, "browser_connections.list").length;
-    await expect.poll(() => sent(api, "browser_connections.list").length, { timeout: 2 * NEXT_READ }).toBeGreaterThan(reads + 3);
+    // 続けて 2 回つながっていると読めた会話だけが、切れたことを出す
+    for (let i = 0; i < 2; i += 1) await nextRead(plain);
 
     // 最後のページを閉じると Chromium ごと終わるので、空のページを残す
     await context.newPage();
@@ -422,7 +440,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect.poll(() => marked().catch(() => true), { timeout: 20_000 }).toBe(false);
     await api.container!.ended;
     // 切り替えの読み直しで切れたことは、読み直した後のページには出さない
-    await staysQuiet(page, api);
+    await staysQuiet(page);
   });
 
   test("拡張機能の窓で断ると、つながらず、断ったことを API へ伝える", async ({ baseURL }) => {
@@ -436,7 +454,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect.poll(() => relay.frames.length).toBeGreaterThan(2);
     await pressScope(scopeWindow, "refuse");
     await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "refused" })]);
-    await staysQuiet(page, api);
+    await staysQuiet(page);
     await api.container!.ended;
     expect(api.container!.hasUrl()).toBe(false);
   });
@@ -476,6 +494,7 @@ test("カードの案内から取得した zip を Chromium に読み込み、�
 for (const colorScheme of ["light", "dark"] as const) {
   test(`拡張機能が無ければ、「接続」の代わりに「接続の準備」を出し、押すと手順が開き、崩れない（${colorScheme}）`, async ({ page, baseURL }) => {
     await page.emulateMedia({ colorScheme });
+    await page.clock.install();
     const api = apiOf(true, ["https://staging.example.com", "https://a-very-long-host-name.for-the-narrow-screen.staging.example.com"], null, baseURL!);
     api.connection["purpose"] = PURPOSE.repeat(12);
     await openSession(page, api);
@@ -490,7 +509,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(card(page).getByRole("button", { name: "接続", exact: true })).toHaveCount(0);
     await sound(page, "browser-card");
     await card(page).getByRole("button", { name: "接続しない" }).click();
-    await staysQuiet(page, api);
+    await staysQuiet(page);
     expect(sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "refused" }]);
   });
 }
