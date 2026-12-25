@@ -1,1 +1,1 @@
-[]
+[{ "id": "EditorBucketC79EB8DA", "type": "AWS::S3::Bucket", "approval": "https://github.com/devbasex/nd-factory/issues/1740" }]
