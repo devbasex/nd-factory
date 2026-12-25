@@ -358,7 +358,7 @@ async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
 // 渡せないときは、理由を返さずに null を返す。本文はログに出さない
 type Sealed = { readonly ok: true; readonly sealed: SealedSecrets; readonly auditIds: Readonly<Record<string, unknown>>; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
 
-async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed; readonly revision?: number; readonly nextAfter?: string | undefined } | null> {
+async function sealFor({ operation, auth, json, deps, local, runtime, nowMs }: Exchange): Promise<{ readonly sessionId: string; readonly sealed: Sealed; readonly revision?: number; readonly nextAfter?: string | undefined } | null> {
   if (operation === CLOUD_TOKENS_OPERATION) {
     const request = cloudTokensRequest.safeParse(json);
     if (!request.success) return null;
@@ -368,6 +368,7 @@ async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange):
   if (operation === MISSION_TOKENS_OPERATION) {
     const request = missionTokensRequest.safeParse(json);
     if (!request.success) return null;
+    if (!supportsFeature(runtime, "mission_token")) return { sessionId: request.data.session_id, sealed: { ok: false, refusal: "runtime_unsupported" } };
     const issued = await local.issueMissionToken(deps.db, auth.row, request.data, nowMs);
     return { sessionId: request.data.session_id, sealed: issued.ok ? { ...issued, auditIds: {} } : issued };
   }

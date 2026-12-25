@@ -6,9 +6,8 @@ import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { activeSessions } from "../local/project-sessions.ts";
 import { cloudFederationView } from "./cloud-federation.ts";
 import { failed, pageOf } from "../teams/rules.ts";
-import { isPlanning } from "../operate.ts";
 import type { ProjectModuleDeps } from "./index.ts";
-import { type AllowedRepository, allowedRepositories } from "./installations.ts";
+import { type AllowedRepository, allowedRepositories, defersRepositories } from "./installations.ts";
 import { primaryClaim } from "./primary-repository.ts";
 import { distinctNamesOf, loadProject, ownedProject, ownedTeam, reservedReasonOf } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
@@ -40,8 +39,12 @@ export const projectsGetHandler =
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
 
+// 文書の場所のうち、リポジトリの行に書く列。既定のブランチ（null）と、渡していないものは書かない
+export type DocumentPlaces = { readonly doc_branch?: string | null | undefined; readonly doc_paths?: readonly string[] | undefined };
+export const documentPlaceColumns = ({ doc_branch, doc_paths }: DocumentPlaces) => ({ ...(doc_branch == null ? {} : { doc_branch }), ...(doc_paths === undefined ? {} : { doc_paths: [...doc_paths] }) });
+
 // GitHub の数の ID も書く。ndf-home のリポジトリは、名前を変えても今の名前を ID から引く
-export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps, docPaths?: readonly string[]) => {
+export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps, places: DocumentPlaces = {}) => {
   const repoId = newId("repo", deps.clock);
   const item = rowToCreate(repositoryCodec, {
     repo_id: repoId,
@@ -50,7 +53,7 @@ export const repositoryToCreate = (projectId: string, found: AllowedRepository, 
     installation_id: found.installationId,
     primary,
     added_at: deps.clock.iso(),
-    ...(docPaths === undefined ? {} : { doc_paths: [...docPaths] }),
+    ...documentPlaceColumns(places),
     github_id: found.repositoryId,
     version: 1,
   });
@@ -84,7 +87,7 @@ export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerConte
     version: 1,
   });
   const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: teamId, confirmed_by: person, confirmed_at: now });
-  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, docPaths));
+  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, { doc_paths: docPaths }));
   return { projectId, primaryRepoId: added[0]!.repoId, writes: [create(project), create(assignment), claim, ...added.map(({ write }) => write)] };
 }
 
@@ -97,8 +100,7 @@ export const projectsCreateHandler =
     if (item.primary_repository === undefined) return refuse(409, "primary_repository_missing");
     const names = distinctNamesOf(item.primary_repository, item.sub_repositories);
     if (names === null) return refuse(409, "repository_already_added");
-    // 設定の案を受けるマシンの API の関数は、GitHub App の秘密を持たない。そこでは導入もリポジトリの名前も確かめず、確定のときにこの操作が確かめる
-    const deferred = deps.github === null && isPlanning(ctx);
+    const deferred = defersRepositories(deps, ctx);
     const allowed = await allowedRepositories(deps, ctx, item.team_id, owned.person);
     const found = names.flatMap((name) => allowed.get(name) ?? []);
     if (!deferred && found.length !== names.length) return refuse(409, "repository_not_allowed");

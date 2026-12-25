@@ -92,7 +92,7 @@ export const STALE_READS = {
   "secret_scans.create": ["secret_scans.list"],
   "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   // 確定した変更の種類ごとに、同じ操作をふだんのページで書いた後と同じ読み出し
-  "setting_plans.apply": ["setting_plans.list", "settings_backups.get", "notification_targets.list", "ndf_setting_changes.get", "ndf_settings.list", "teams.list", "teams.get", "projects.list", "projects.get", "repositories.list", "machines.list", "users.get", "secret_scans.list", "secret_transfers.list", "secrets.list", "session_containers.list", "local_sessions.list"],
+  "setting_plans.apply": ["setting_plans.list", "invitations.list", "project_transfers.list", "seats.list", "ndf_auths.get", "dev_containers.list", "settings_backups.get", "notification_targets.list", "ndf_setting_changes.get", "ndf_settings.list", "teams.list", "teams.get", "projects.list", "projects.get", "repositories.list", "machines.list", "users.get", "secret_scans.list", "secret_transfers.list", "secrets.list", "session_containers.list", "local_sessions.list"],
   // 控えが進んでいて断られたときも、差分とコミットを読み直す
   "setting_plans.import": ["setting_plans.list", "settings_backups.get"],
   "setting_plans.revert": ["setting_plans.list", "users.get"],

@@ -18,6 +18,7 @@ import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts
 import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { type Operate, planningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
+import { incomingTransferOf } from "../projects/transfers.ts";
 import { secretRowsOf } from "../secrets/delivery.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
@@ -25,7 +26,7 @@ import { profileOf } from "../users/profile.ts";
 import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownerMachine, readInputs } from "./inputs.ts";
+import { readInputs } from "./inputs.ts";
 import { readStates } from "./ndf-auths.ts";
 import { readUserSettings } from "./ndf-setting-changes.ts";
 import { conversationOf } from "./queue-asks.ts";
@@ -169,6 +170,72 @@ async function projectRepositoryCall(db: Db, clock: Clock, { kind, ...item }: Ch
     : { operation: "shared_document_places.update", item: { ...item, version: project.row.version }, before: { github_repo: project.row.shared_documents?.github_repo ?? null }, names };
 }
 
+/** プロジェクトの移しと、永久のアーカイブ */
+async function projectCall(db: Db, clock: Clock, change: ChangeOf<"project_transfer" | "project_archive">): Promise<Call | null> {
+  const project = await loadProject(db, change.project_id);
+  if (project === null) return null;
+  const { project_id } = change;
+  const { name, version } = project.row;
+  const at = { before: { name }, names: { ...NO_NAMES, project: name } };
+  if (change.kind === "project_archive") return { operation: "projects.archive", item: { project_id, version }, ...at };
+  const team = await readTeam(db, change.to_team_id as Id<"team">);
+  return team === null ? null : { operation: "project_transfers.create", item: { project_id, to_team_id: change.to_team_id, version, idempotency_key: newIdempotencyKey(clock) }, before: at.before, names: { ...at.names, team: team.row.name } };
+}
+
+/** 届いた移しの受け入れ */
+async function transferAcceptCall(db: Db, { kind: _, ...item }: ChangeOf<"project_transfer_accept">): Promise<Call | null> {
+  const teamId = item.team_id as Id<"team">;
+  const [project, team] = await Promise.all([incomingTransferOf(db, teamId, item.transfer_id), readTeam(db, teamId)]);
+  if (project === null || team === null) return null;
+  const { name, version } = project.row;
+  return { operation: "project_transfers.accept", item: { ...item, version }, before: { name }, names: { ...NO_NAMES, project: name, team: team.row.name } };
+}
+
+/** ndf-home のリポジトリの変更と登録の解除。今のリポジトリを読み、案の後に変わっていれば確定しないようにする */
+async function workRepositoryCall(db: Db, change: ChangeOf<"work_repository_update" | "work_repository_delete">): Promise<Call | null> {
+  const { project_id } = change;
+  const [project, repositories] = await Promise.all([loadProject(db, project_id), repositoriesOf(db, project_id)]);
+  const current = repositories.find(({ row }) => row.primary)?.row;
+  if (project === null || current === undefined) return null;
+  const item = { project_id, repo_id: current.repo_id };
+  const at = { before: { github_repo: current.github_repo }, names: { ...NO_NAMES, project: project.row.name } };
+  return change.kind === "work_repository_delete" ? { operation: "work_repositories.delete", item, ...at } : { operation: "work_repositories.update", item: { ...item, github_repo: change.github_repo }, ...at };
+}
+
+/** チームへの招待と、ndf-home のリポジトリの登録 */
+async function teamCall(db: Db, clock: Clock, { kind, ...item }: ChangeOf<"invitation_create" | "work_repository_create">): Promise<Call | null> {
+  const team = await readTeam(db, item.team_id as Id<"team">);
+  return team === null ? null : { operation: kind === "invitation_create" ? "invitations.create" : "work_repositories.create", item: { ...item, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: { ...NO_NAMES, team: team.row.name } };
+}
+
+/** 消すと戻せない操作（docs/nd-factory/mission-freedom.md の K7）。対象の呼び名を、案の後に変わっていれば確定しない */
+async function deleteCall(db: Db, clock: Clock, userId: Id<"usr">, change: ChangeOf<"account_delete" | "team_delete" | "machine_delete" | "session_delete">): Promise<Call | null> {
+  switch (change.kind) {
+    case "account_delete": {
+      const profile = await readProfile(db, userId);
+      return profile === null ? null : { operation: "users.delete", item: { version: profile.row.version, idempotency_key: newIdempotencyKey(clock) }, before: { display_name: profile.values.display_name }, names: NO_NAMES };
+    }
+    case "team_delete": {
+      const team = await readTeam(db, change.team_id as Id<"team">);
+      return team === null ? null : { operation: "teams.delete", item: { team_id: change.team_id, version: team.row.version }, before: { name: team.row.name }, names: { ...NO_NAMES, team: team.row.name } };
+    }
+    case "machine_delete": {
+      const machine = await readMachine(db, userId, change.machine_id as Id<"mch">);
+      const { kind: _, ...item } = change;
+      return machine === null ? null : { operation: "machines.delete", item: { ...item, idempotency_key: newIdempotencyKey(clock) }, before: { name: machine.name }, names: { ...NO_NAMES, machine: machine.name } };
+    }
+    case "session_delete": {
+      const { machine_id, session_id } = change;
+      const machine = await readMachine(db, userId, machine_id as Id<"mch">);
+      const session = machine === null ? null : await readContainer(db, machine_id, session_id);
+      if (machine === null || session === null) return null;
+      const { unsaved } = session;
+      // 本人がカードで読んだ数を、確かめたものとして渡す。違っていれば、PC が消さずに残す
+      return { operation: "session_containers.delete", item: { machine_id, session_id, ...(unsaved === null ? {} : { confirmed: unsaved }) }, before: { unsaved }, names: { ...NO_NAMES, machine: machine.name, session: session.name ?? null } };
+    }
+  }
+}
+
 /** プロジェクトのセッションの開始。番号で指すプロジェクトは、まだ無い */
 async function sessionCall(db: Db, clock: Clock, userId: Id<"usr">, { kind: _, ...fields }: ChangeOf<"session_create">): Promise<Call | null> {
   if (fields.project_id === undefined) return null;
@@ -212,6 +279,22 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: AppliedSe
       return await machineCall(db, userId, change);
     case "session_create":
       return await sessionCall(db, clock, userId, change);
+    case "project_transfer":
+    case "project_archive":
+      return await projectCall(db, clock, change);
+    case "project_transfer_accept":
+      return await transferAcceptCall(db, change);
+    case "invitation_create":
+    case "work_repository_create":
+      return await teamCall(db, clock, change);
+    case "work_repository_update":
+    case "work_repository_delete":
+      return await workRepositoryCall(db, change);
+    case "account_delete":
+    case "team_delete":
+    case "machine_delete":
+    case "session_delete":
+      return await deleteCall(db, clock, userId, change);
     case "secret_transfer": {
       const { kind: _, entries, ...target } = change;
       return { operation: "secret_transfers.create", item: { ...target, entries: entries.map(({ note: _note, ...entry }) => entry), idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
@@ -244,10 +327,14 @@ function planView(row: SettingPlanRow) {
 }
 
 const listHandler: Handler = async (raw, ctx) => {
-  const { machine_id, session_id } = raw as { readonly machine_id?: string; readonly session_id?: string };
+  const { machine_id, session_id } = raw as { readonly machine_id?: Id<"mch">; readonly session_id?: string };
+  const { principal } = ctx;
+  // ミッションの証明は、本人と同じに読める。確定は、操作の表の印（missionClosed）が断る
+  if (principal.kind !== "human" && principal.kind !== "mission") return failedWith("not_found");
+  const { userId } = principal;
   // セッションを指さなければ、どのセッションにも結ばない案
-  const userId = machine_id !== undefined ? (await ownerMachine(ctx, machine_id))?.user_id : ctx.principal.kind === "human" ? ctx.principal.userId : undefined;
-  if (userId === undefined) return failedWith("not_found");
+  const machine = machine_id === undefined ? undefined : await readMachine(ctx.db, userId, machine_id);
+  if (machine === null || machine?.state === "deleted") return failedWith("not_found");
   const plans = (await openPlansOf(ctx.db, userId, ctx.clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
   return { result: { ok: true, items: plans.map(planView), next_cursor: null }, writes: [] };
 };
@@ -261,7 +348,7 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
 }
 
 // 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
-const SUBJECT_KEYS = ["kind", "team_id", "team_change", "project_id", "project_change", "machine_id", "repository", "branch", "scan_id"] as const;
+const SUBJECT_KEYS = ["kind", "team_id", "team_change", "project_id", "project_change", "machine_id", "repository", "branch", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id"] as const;
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
@@ -300,7 +387,9 @@ const applyHandler =
     // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
     if (!isDeepStrictEqual(call.before, planned.before)) return failedWith("state_mismatch");
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
-    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id"] as const).flatMap((key) => (made[key] === undefined ? [] : [[key, made[key]]])));
+    // 前のリポジトリは、呼んだ操作の要素だけが持つ
+    const targets: Readonly<Record<string, unknown>> = { repo_id: call.item["repo_id"], ...made };
+    const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id"] as const).flatMap((key) => (targets[key] === undefined ? [] : [[key, targets[key]]])));
     const applied = withState(read.row, item.index, "applied", storedChange(item.change));
     const next = { ...applied, changes: applied.changes.map((entry) => pointingToMade(entry, item.index, item.change, made)) };
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };

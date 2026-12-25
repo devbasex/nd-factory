@@ -235,14 +235,13 @@ for (const [reason, text] of [
 test("プロジェクトの設定のリポジトリは、GitHub に残ることを押す前に示し、外した後も残ることを知らせ、文言がはみ出さない（#736）", async ({ page }) => {
   await page.goto(settingsAt("repositories"));
   const repositories = page.locator('main [data-section="repositories"]');
-  const remove = repositories.getByRole("button", { name: "プロジェクトから削除", exact: true }).first();
-  await expect(remove).toBeVisible();
   await expect(repositories).toContainText("プロジェクトから削除しても、GitHub のリポジトリは残ります");
   await expect(repositories).toContainText("サブリポジトリで進めるのは、依頼した開発と、メインリポジトリの開発・運用に必要な開発だけです");
   expect(await overflowingLabels(page)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await remove.click();
-  await expect(note(page)).toHaveText("リポジトリをプロジェクトから削除しました。GitHub のリポジトリは残ります");
+  await repositories.getByRole("button", { name: "acme/ui のその他の操作", exact: true }).click();
+  await repositories.getByRole("button", { name: "プロジェクトから削除", exact: true }).click();
+  await expect(page.locator("main [data-save-result]").getByRole("status")).toHaveText("acme/ui: リポジトリをプロジェクトから削除しました。GitHub のリポジトリは残ります");
 });
 
 test("プロジェクトの設定で割り当てを移すと、移す先と状態を出し、取り下げるを出す", async ({ page }) => {
@@ -973,7 +972,7 @@ test("共有文書の置き場は、作成とサブの追加で選べず、断�
   await alert.getByRole("link").click();
   const add = main(page).locator('[data-item="repositories"] [data-part="add"]');
   await main(page).getByRole("button", { name: "リポジトリを追加", exact: true }).click();
-  await expect(add.locator(`option[value="${long}"]`)).toBeDisabled();
+  await expect(add.locator(`[data-candidate="${long}"]`)).toHaveAttribute("aria-disabled", "true");
   await fits();
 });
 

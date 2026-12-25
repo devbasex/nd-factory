@@ -6,7 +6,7 @@ import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { allowedRepositories } from "./installations.ts";
-import { repositoryToCreate } from "./projects.ts";
+import { type DocumentPlaces, documentPlaceColumns, repositoryToCreate } from "./projects.ts";
 import { claims, load, ownedProject, projectPk, projectUnchanged, repositoriesOf, reservedReasonOf } from "./rows.ts";
 
 // repositories.list・repositories.get・repositories.add・repositories.update・repositories.remove
@@ -42,7 +42,7 @@ export const repositoriesGetHandler =
 export const repositoriesAddHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
-    const item = raw as { readonly project_id: string; readonly github_repo: string; readonly primary?: boolean };
+    const item = raw as { readonly project_id: string; readonly github_repo: string; readonly primary?: boolean } & DocumentPlaces;
     const owned = await ownedProject(ctx, item.project_id);
     if (!owned.ok) return owned.refused;
     const { project } = owned;
@@ -55,7 +55,7 @@ export const repositoriesAddHandler =
     if (added.some((r) => r.row.github_repo.toLowerCase() === name) || !claims(ctx, `${item.project_id}/${name}`)) return refuse(409, "repository_already_added");
     const reserved = await reservedReasonOf(ctx.db, owned.person, () => deps.visibleProjects(ctx.principal), [name]);
     if (reserved !== null) return refuse(409, reserved);
-    const { repoId, write } = repositoryToCreate(item.project_id, found, false, deps);
+    const { repoId, write } = repositoryToCreate(item.project_id, found, false, deps, item);
     // プロジェクトの行の版を上げ、並んだ登録を片方ずつ通す（同じリポジトリを 2 つ登録しない）。
     // 1 つの要求で同じ行を 2 回書けないため、上げるのは同じプロジェクトの最初の要素だけで、ほかは照らすだけにする
     const projectWrite = claims(ctx, item.project_id)
@@ -71,7 +71,7 @@ export const repositoriesUpdateHandler: Handler = async (raw, ctx) => {
   const repository = await load(ctx.db, repositoryCodec, { pk: projectPk(item.project_id), sk: `REPO#${item.repo_id}` });
   if (repository === null) return refuse(404, "not_found");
   const { doc_branch: _branch, ...kept } = repository.row;
-  const next = { ...kept, ...(item.doc_branch === null ? {} : { doc_branch: item.doc_branch }), doc_paths: item.doc_paths };
+  const next = { ...kept, ...documentPlaceColumns(item) };
   return {
     result: { ok: true, item: { repo_id: item.repo_id, project_id: item.project_id } },
     writes: [replaceRead({ table: "projects", codec: repositoryCodec, read: repository, next, onConflict: "rebuild" }), projectUnchanged(owned.project), owned.seatCheck],

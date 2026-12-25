@@ -239,7 +239,7 @@ describe("切るとき", () => {
     const at = setup();
     await linked(at);
     const handler = machinesDeleteHandler({ editors: at.access });
-    const ctx = { principal: human(OWNER), db: at.db, clock: at.clock } as unknown as Parameters<typeof handler>[1];
+    const ctx = { principal: human(OWNER), db: at.db, clock: at.clock, requestScope: new Map() } as unknown as Parameters<typeof handler>[1];
     expect((await handler({ machine_id: MCH, removal_kind: "uninstalled" }, ctx)).result).toMatchObject({ ok: true });
     expect(at.relay.deleted.sort()).toEqual([...cut].sort());
   });

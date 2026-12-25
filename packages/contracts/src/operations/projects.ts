@@ -554,8 +554,9 @@ export const PROJECT_OPERATIONS = [
   }),
   write("repositories.add", ["F5"], "manage", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: REPOSITORIES_ADD_MAX_ITEMS } }, {
     fields: ADD_FIELDS,
-    // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ
-    item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), primary: z.boolean().optional(), idempotency_key: uuidValue }),
+    // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ。
+    // doc_branch と doc_paths は、外したリポジトリを元に戻すときに、文書の場所も 1 回で戻すための項目。無ければ既定にする
+    item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), primary: z.boolean().optional(), doc_branch: docBranch.optional(), doc_paths: docPaths.optional(), idempotency_key: uuidValue }),
     reasons: [{ code: "primary_repository_exists", status: 409, when: "always" }, ...REPOSITORY_REASONS],
     sameTarget: "item",
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),

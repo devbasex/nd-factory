@@ -107,6 +107,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `carry_list` | [移動済みのセッションの接続](session-editor.md#移動済みのセッションの接続) の、引き継がなかったものの一覧だけの答え。知らせないマシンでは、移動済みのセッションの接続を開く操作が `runtime_outdated` で断り、開く指示も渡さない | なし |
 | `message_cancel` | [渡し始めた後の文の取り消し](machine-inputs.md#渡し始めた後の文を取り消す) の受け取り。知らせないマシンには渡さず、フロントも出さない | なし |
 | `account_secrets` | ミッションのセッションへの、[アカウントのシークレットの全部](secrets.md#ミッションのセッションへ渡す) の受け取り。知らせないマシンでは、渡さずに始める | なし |
+| `mission_token` | [ミッションの証明](mission-tokens.md) の受け取りと差し替え。知らせないマシンには発行しない | なし |
 | `browser_finished` | 手元の Chrome への接続が切れた [理由 `finished`](browser-connections.md#期限と切れた理由) の読み取り。知らせないマシンには、`page` にして返す | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
