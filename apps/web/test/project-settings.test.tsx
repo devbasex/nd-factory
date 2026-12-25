@@ -771,9 +771,9 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
     });
 
     it.each([
-      ["置き場だけ", [], "どれも共有文書の置き場のため、登録できません"],
-      ["置き場とほかのプロジェクトのメインだけ", ["acme/web"], "どれも既にほかのプロジェクトのメインか、共有文書の置き場です"],
-    ])("使えるリポジトリが%sなら、理由と、どのプロジェクトの置き場かと、次に開く所を出す", async (_name, primaries, reason) => {
+      ["置き場だけ", [], "places", "どれも共有文書の置き場のため、登録できません"],
+      ["置き場とほかのプロジェクトのメインだけ", ["acme/web"], "primaryOrPlaces", "どれも既にほかのプロジェクトのメインか、共有文書の置き場です"],
+    ])("使えるリポジトリが%sなら、理由と、どのプロジェクトの置き場かと、次に開く所を出す", async (_name, primaries, code, reason) => {
       const repositories = ["acme/docs", ...primaries];
       const { host } = newScreen(
         handlerOf({ "github_installations.list": () => list([{ ...INSTALLATIONS[0]!, repositories }]), "projects.list": () => list([placeOf("acme/docs", "prj_a", "acme-web")]) }),
@@ -783,6 +783,7 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       );
       const empty = () => host.querySelector('[data-state="empty"]');
       await until(() => expect(empty()?.textContent).toContain(reason));
+      expect(empty()?.getAttribute("data-reason")).toBe(code);
       expect(empty()?.querySelector('[data-place="acme/docs"]')?.textContent).toContain("acme-web の共有文書の置き場");
       expect(hrefs(empty())).toEqual([settingsOf("prj_a"), `/t/${TEAM_A}?item=github`]);
     });
