@@ -182,7 +182,7 @@ const requirementMaterial = {
   unchanged: lineList.optional(),
   // 「決めること」と、推す案と理由
   decisions: z.array(z.strictObject({ decide: materialLine, recommendation: materialLine, reason: materialLine })).max(MATERIAL_ITEMS_MAX).optional(),
-  // 前に承認した受け入れ条件。承認を取り直すときだけ持つ
+  // 前に承認した受け入れ条件。承認を取り直すときだけ持つ。前に人が承認した依頼があれば API が入れ（#2560）、無ければ NDF が知らせた値のまま
   approved_criteria: lineList.optional(),
 } as const;
 
@@ -333,7 +333,7 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
-// no_mock は、設計の承認にモックが無い理由（#1698）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
+// no_mock は、要求の承認か設計の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),

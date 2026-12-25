@@ -1,5 +1,5 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
-import { designMockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
+import { mockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
 import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
@@ -214,8 +214,8 @@ async function applyEscalate({ db, log, found, recorded, applied }: Held, item: 
   // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
   const askLabels = row.gate === "ask" ? ((await readMaterial(db, row.approval_id)).ask?.options.map((o) => o.label) ?? null) : null;
   if (!relayFits(row.gate, item.relay, askLabels)) return plain(refused(400, "item_invalid"));
-  // 設計の承認は、描かれたモックを開くリンクか、モックが無い理由を持つ。モックは同じプロジェクトの共有文書だけを指す（#1698）
-  if (row.gate === "design" && designMockProblem(item.relay, (await readMaterial(db, row.approval_id)).diff) !== null) return plain(refused(400, "item_invalid"));
+  // 要求の承認と設計の承認は、描かれたモックを開くリンクか、モックが無い理由を持つ。モックは同じプロジェクトの共有文書だけを指す（#1698・#2560）
+  if (mockProblem(row.gate, item.relay, (await readMaterial(db, row.approval_id)).diff) !== null) return plain(refused(400, "item_invalid"));
   if (item.relay.evidence.some((e) => e.kind === "mock" && mockTargetOf(e.ref)?.project_id !== row.project_id)) return plain(refused(400, "item_invalid"));
   const language = await conversationLanguageOfUser(db, userId);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));

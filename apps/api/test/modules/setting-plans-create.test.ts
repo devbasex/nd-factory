@@ -10,6 +10,7 @@ import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { secretTransferPlansCreate } from "../../src/modules/local/secret-scans.ts";
 import { containersHeartbeat, firstMessagesHeartbeat, sessionContainersHandlers, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { settingPlansCreate } from "../../src/modules/local/setting-plans.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
@@ -133,26 +134,26 @@ describe("設定の案を書いて確定する", () => {
     expect(await w.apply(second, 0, change)).toEqual(NOT_FOUND);
   });
 
-  it("PC から転送の案とほかの設定の案は、同じセッションでも互いに置き換えず、同じ種類の前の案だけを置き換える", async () => {
+  it("前に書いた PC から転送の案は、ミッションのセッションの新しい転送にも、ほかの設定の案にも置き換えられず、期限まで残る。新しい転送は案を作らない", async () => {
     const w = setup();
     const solo = (await w.call(ME, "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as typeof TEAM;
     w.session({ team_id: solo, consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, mission: true } });
     const candidates = [candidateOf({ name: "ACME_API_TOKEN", kind: "env", location: "~/.zshrc", bytes: null, reason: "secret_suffix" })];
     const entry = { candidate: 0, holder: "user" as const, team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask" as const, replace: false, note: "作業に使う" };
-    const transfer = () => secretTransferPlansCreate(w.machineDb, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates, entries: [entry] }, w.now.ms, { clock: w.clock, audit: (targetIds) => w.audit({ targetIds }), webOrigin: null });
+    w.machine(MCH, OWNER, { runtime_features: ["secret_transfer"] });
+    const operate = createOperate({ scope: createApiScope(w.machineDb), handlers: () => createLocalHandlers({}) });
+    // direct が偽なら、始めた転送の結果を読めない前の版の nd ランタイムで、案を残す
+    const transfer = (direct: boolean) => secretTransferPlansCreate({ operate, checkTransfer: async () => null }, w.machineDb, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates, entries: [entry] }, w.now.ms, { clock: w.clock, audit: w.audit, webOrigin: null, direct });
     const kinds = async () => (await w.list()).items.map((plan) => [plan["plan_id"], (plan["changes"] as { change: { kind: string } }[])[0]!.change.kind]);
 
     const settings = await w.planned({ kind: "team_create", name: "acme-sales" });
-    await transfer();
+    expect(await transfer(false)).toMatchObject({ result: "recorded" });
     const [[first]] = (await kinds()) as [[string]];
     expect(await kinds()).toEqual([[first, "secret_transfer"], [settings, "team_create"]]);
     const settingsAgain = await w.planned({ kind: "team_create", name: "acme-lab" });
     expect(await kinds()).toEqual([[settingsAgain, "team_create"], [first, "secret_transfer"]]);
-    await transfer();
-    const after = await kinds();
-    expect(after.map(([, kind]) => kind)).toEqual(["secret_transfer", "team_create"]);
-    expect(after[0]![0]).not.toBe(first);
-    expect(after[1]![0]).toBe(settingsAgain);
+    expect(await transfer(true)).toMatchObject({ result: "transferred" });
+    expect(await kinds()).toEqual([[settingsAgain, "team_create"], [first, "secret_transfer"]]);
   });
 
   it("変更の無い要求には、本人が見られる今の設定だけを返す", async () => {

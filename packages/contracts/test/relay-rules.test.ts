@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { designMockProblem, documentTargetOf, documentUrl, mockPathsOf, mockTargetOf, type RelayDraft, relayProblems, sentenceCount } from "../src/relay-rules.ts";
+import { documentTargetOf, documentUrl, mockPathsOf, mockProblem, mockTargetOf, type RelayDraft, relayProblems, sentenceCount } from "../src/relay-rules.ts";
 import { clipRelayExcerpt, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX, relayMaterial } from "../src/rows/decisions.ts";
 
 // 取り次ぎの資料の書き方の決まりと、読む資料の指す先（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）
@@ -113,13 +113,21 @@ describe("設計の承認のモック（#1698）", () => {
   });
 
   it("モックを先頭に置いた資料と、モックの無い設計で理由を書いた資料は通り、どちらも無い資料は落ちる", () => {
-    expect(designMockProblem({ evidence: [doc("mock"), doc("issue")] }, DIFF)).toBeNull();
-    expect(designMockProblem({ evidence: [doc("issue")], no_mock: "見た目を変えない設計" }, "+++ b/docs/design.md")).toBeNull();
-    expect(designMockProblem({ evidence: [doc("issue")] }, null)).toContain("no_mock");
+    expect(mockProblem("design", { evidence: [doc("mock"), doc("issue")] }, DIFF)).toBeNull();
+    expect(mockProblem("design", { evidence: [doc("issue")], no_mock: "見た目を変えない設計" }, "+++ b/docs/design.md")).toBeNull();
+    expect(mockProblem("design", { evidence: [doc("issue")] }, null)).toContain("no_mock");
   });
 
   it("差分がモックを変えていれば、無い理由を書いても、そのモックを挙げて落とす", () => {
-    expect(designMockProblem({ evidence: [doc("issue")], no_mock: "無い" }, DIFF)).toContain("モック（docs/mock/panels/index.html）を開くリンクがありません");
+    expect(mockProblem("design", { evidence: [doc("issue")], no_mock: "無い" }, DIFF)).toContain("モック（docs/mock/panels/index.html）を開くリンクがありません");
+  });
+
+  it("要求の承認も、モックも無い理由も無い資料は落ち、差分とは照らさない。ほかの区分は確かめない（#2560）", () => {
+    const bare = { evidence: [doc("issue")] };
+    expect(mockProblem("requirement", bare, null)).toContain("no_mock");
+    expect(mockProblem("requirement", { evidence: [doc("mock")] }, null)).toBeNull();
+    expect(mockProblem("requirement", { ...bare, no_mock: "見た目を変えない" }, DIFF)).toBeNull();
+    for (const gate of ["merge", "release", "ask", "verify", "other"] as const) expect(mockProblem(gate, bare, DIFF)).toBeNull();
   });
 
   it("モックはほかの資料より先に置き、モックがあれば無い理由は書けない", () => {

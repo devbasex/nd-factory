@@ -47,7 +47,7 @@ export function triageAskText(ask: TriageAsk): string {
   const where = ask.issue ?? ask.repository;
   const name = ISSUER_NAMES[ask.triager];
   const choices = [
-    ask.answerable ? `- 自分で回答する: nd-approvals answer ${ask.digest} --word <回答の語> [--text <文>]` : `- この依頼は、設計の承認・リリースの承認・取り返しのつかない操作などで、${name}は回答できません`,
+    ask.answerable ? `- 自分で回答する: nd-approvals answer ${ask.digest} --word <回答の語> [--text <文>]` : `- この依頼は、要求の承認・設計の承認・リリースの承認・取り返しのつかない操作などで、${name}は回答できません`,
     `- 人へ出す: nd-approvals escalate ${ask.digest} --file <取り次ぎの資料の JSON>（利用者の言語で、決めること・推す選択肢と理由・要点・選択肢 2〜4 個・読む資料を付ける）`,
     ...(ask.withdrawable ? [`- 取り下げる: nd-approvals withdraw ${ask.digest} --reason <文>`] : []),
   ];

@@ -33,6 +33,7 @@ import { awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
+import { withApprovedCriteria } from "./requirement.ts";
 import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
 import { cleanText } from "./urls.ts";
 import { loadApproval, type Open, openApprovals, openRows, waitingApprovals } from "./waiting.ts";
@@ -253,8 +254,11 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const now = clock.iso();
   const approval_id = newId("apr", clock);
   const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
-  const material = cleanMaterial(request.material);
-  const about = { project_id, approval_id, gate: gateOf(request.step), ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }) };
+  const gate = gateOf(request.step);
+  // 要求の承認を取り直す依頼には、前に人が承認した受け入れ条件を入れる（#2560）
+  const asked = gate === "requirement" && issue !== undefined ? { ...request, material: await withApprovedCriteria(db, project_id, issue, request.material) } : request;
+  const material = cleanMaterial(asked.material);
+  const about = { project_id, approval_id, gate, ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }) };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
   const origin = { owner_id, machine_id, container_id, repository };
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());
@@ -265,7 +269,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
     const answer = resentAnswer(previous, newIdempotencyKey(clock), owner_id, now);
     writes = [
       openItem,
-      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), ...(request.issuer === undefined ? {} : { issuer: request.issuer }), answer_id: answer.answer_id }, request, now),
+      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), ...(request.issuer === undefined ? {} : { issuer: request.issuer }), answer_id: answer.answer_id }, asked, now),
       putIfAbsent({ table: "decisions", item: rowToCreate(answerCodec, { ...answer, project_id, parent_id: approval_id }), onConflict: "rebuild" }),
       resent({ approvalId: approval_id, projectId: project_id as Id<"prj">, reasons: [REPEATED_QUESTION] }),
     ];
@@ -276,7 +280,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
     const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
     writes = [
       openItem,
-      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), notice_pending: true, ...triage, ...repeated }, request, now),
+      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), notice_pending: true, ...triage, ...repeated }, asked, now),
     ];
   }
   const written = await writeAtomically(db, writes, log);

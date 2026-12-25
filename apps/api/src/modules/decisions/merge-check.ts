@@ -1,11 +1,11 @@
 import { sameHead } from "@nd-factory/contracts/answerable";
-import { answerCodec, answerKey, approvalCodec, type ApprovalGate, type ApprovalRow } from "@nd-factory/contracts/rows/decisions";
-import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { ApprovalGate, ApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import type { CommitStatus, GithubApp } from "../projects/github-app.ts";
-import { load, parsed, projectPk } from "../projects/rows.ts";
 import { registeredOf, repositoryOf } from "./answerable.ts";
 import { readMaterial } from "./material.ts";
+import { approvalsOf, humanApprovalOf } from "./waiting.ts";
 
 // 承認のないマージを GitHub で止める（docs/nd-factory/detail/decisions.md の「承認のないマージを GitHub で止める」、#258）。
 // Pull Request の今の先頭に、承認のチェックを付ける。承認が要るかは、その PR の本番へのマージの依頼（人を待った記録）の有無で決め、
@@ -30,25 +30,10 @@ function mergeCheckOf(requests: readonly MergeRequest[], head: string): MergeChe
   return { state: "pending", reason: "waiting", description: "人の承認を待っている" };
 }
 
-/** 依頼の行だけを読む。同じ区切りの答えの行（APPROVAL#<依頼>#ANSWER#…）は飛ばす */
-async function approvalsOf(db: Db, projectId: string): Promise<ApprovalRow[]> {
-  const out: ApprovalRow[] = [];
-  let startKey: StoredRow | null = null;
-  do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("decisions", { partition: { column: "pk", value: projectPk(projectId) }, sort: { column: "sk", op: "begins_with", value: "APPROVAL#" } }, { consistent: true, startKey });
-    out.push(...page.items.filter((raw) => !String(raw["sk"]).slice("APPROVAL#".length).includes("#")).map((raw) => parsed(approvalCodec, raw).row));
-    startKey = page.lastKey;
-  } while (startKey !== null);
-  return out;
-}
-
 /** 依頼を、チェックの材料にする。人が承認と答えた依頼だけが、資料の先頭を承認した先頭として持つ */
 async function mergeRequestOf(db: Db, row: ApprovalRow): Promise<MergeRequest> {
-  const { project_id, approval_id, answer_id } = row;
-  if (row.state !== "answered" || answer_id === undefined) return { gate: row.gate, approved_head: null };
-  const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
-  if (answer?.row.word !== "approved" || answer.row.answered_by.kind !== "human") return { gate: row.gate, approved_head: null };
-  return { gate: row.gate, approved_head: (await readMaterial(db, approval_id)).merge?.head ?? null };
+  if ((await humanApprovalOf(db, row)) === null) return { gate: row.gate, approved_head: null };
+  return { gate: row.gate, approved_head: (await readMaterial(db, row.approval_id)).merge?.head ?? null };
 }
 
 /**

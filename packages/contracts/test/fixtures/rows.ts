@@ -87,6 +87,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
+import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
@@ -130,7 +131,7 @@ export const AT = "2026-11-17T03:04:05.123Z";
 const SHA = "a".repeat(64);
 const UUID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 // 行の世代（putIfAbsent が入れる UUID v4 の作り物の値）
-export const INC = "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a";
+const INC = "3d2c1b0a-9f8e-4d7c-8b6a-5f4e3d2c1b0a";
 
 export const USR = id("usr", 1);
 const TEAM = id("team", 2);
@@ -1073,6 +1074,32 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 2, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
   secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
   secret_deleted: { schema: secretDeletedRow, keyOf: secretDeletedKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", deleted_by: USR, deleted_at: AT, expire_at: 1795000000 } },
+  connector_connection: {
+    schema: connectorConnectionRow,
+    keyOf: connectorConnectionKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", tools: [{ name: "notion-search", description: "Search", input_schema: { type: "object" }, changed: { description: "New", input_schema: {} } }], tools_read_at: AT, connected_at: AT, updated_at: AT },
+  },
+  connector_value: {
+    schema: connectorValueRow,
+    keyOf: connectorValueKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, target_id: id("cnn", 1), holder_id: USR, ciphertext: new Uint8Array([1, 2, 3]), token_expires_at: AT, refresh_started_at: AT, refresh_retried: true, updated_at: AT },
+  },
+  connector_app: { schema: connectorAppRow, keyOf: connectorAppKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, app_id: id("cap", 1), holder_id: TEAM, connector: "slack", client_id: "client-1", updated_by: USR, updated_at: AT } },
+  connector_limit: { schema: connectorLimitRow, keyOf: connectorLimitKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: TEAM, connector: "slack", limit: "read_only", updated_by: USR, updated_at: AT } },
+  connector_confirmation: {
+    schema: connectorConfirmationRow,
+    keyOf: connectorConfirmationKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, confirmation_id: id("cnf", 1), holder_id: USR, connection_id: id("cnn", 1), session_id: id("ses", 1), tool: "notion-update-page", arguments_ciphertext: new Uint8Array([1, 2, 3]), state: "waiting", created_at: AT, expires_at: AT, expire_at: 1_900_000_000 },
+  },
+  connector_proof: {
+    schema: connectorProofRow,
+    keyOf: connectorProofKey,
+    overwrite: false,
+    sample: { schema_version: 1, incarnation: INC, proof_sha256: "a".repeat(64), user_id: USR, session_id: id("ses", 1), machine_id: id("mch", 1), session_started_at: AT, expires_at: AT, expire_at: 1_900_000_000 },
+  },
   approval_material: {
     schema: materialPartRow,
     keyOf: materialPartKey,

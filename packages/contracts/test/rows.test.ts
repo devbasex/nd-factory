@@ -54,6 +54,8 @@ const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "an
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
 // フィーチャートグルの値（#1750）と SaaS オーナー（#1751）
 const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner"];
+// コネクタ（#2412）
+const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_value", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -83,7 +85,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SAAS_ROWS].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -419,7 +421,7 @@ describe("行の形（受け入れ条件 8）", () => {
 });
 
 describe("TABLES", () => {
-  it("13 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
+  it("14 の表の名前の末尾・鍵・TTL の列が詳細設計と一致する", () => {
     expect(Object.keys(TABLES)).toEqual([...TABLE_PURPOSES]);
     for (const spec of Object.values(TABLES)) {
       expect(spec.suffix).toBe(`db-${spec.purpose}`);
@@ -427,7 +429,7 @@ describe("TABLES", () => {
       expect(spec.sortKey).toBe(spec.purpose === "idempotency" ? null : "sk");
     }
     const ttl = Object.values(TABLES).filter((t) => t.ttlAttribute === "expire_at").map((t) => t.purpose);
-    expect(ttl.sort()).toEqual(["audit", "idempotency", "local", "projects", "secrets", "users"]);
+    expect(ttl.sort()).toEqual(["audit", "connectors", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
   it("10 の索引の鍵と写す列が詳細設計と一致する", () => {
@@ -468,7 +470,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_editor", "session_handoff", "session_queue", "session_revocation", "setting_plan", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
+    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_proof", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_editor", "session_handoff", "session_queue", "session_revocation", "setting_plan", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
   });
 
   const base = Object.values(TABLES);

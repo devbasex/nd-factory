@@ -15,7 +15,7 @@ import { readConnectorCaller, readUsableConnector } from "../../src/modules/loca
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
-import { bodyOf, HEARTBEAT_PATH, heartbeatBody, machineRowNow, NOW, newEnv, register, send } from "./machine-harness.ts";
+import { bodyOf, machineRowNow, NOW, newEnv, register, send } from "./machine-harness.ts";
 import { INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
 
 // コネクタの証明の発行と、呼び出しごとの確かめ（docs/nd-factory/connectors.md の「コネクタの証明」）。
@@ -27,7 +27,7 @@ const CNN = `cnn_${uuid(0x61)}` as const;
 const CAP = `cap_${uuid(0x62)}` as const;
 const base = { schema_version: 1, version: 1, incarnation: INC } as const;
 
-async function setup({ on = ["connectors", "connectors.notion"], hasTable = true }: { on?: readonly string[]; hasTable?: boolean } = {}) {
+async function setup({ on = ["connectors", "connectors.notion"], canTouchTable = true }: { on?: readonly string[]; canTouchTable?: boolean } = {}) {
   const w = world();
   const e = await newEnv();
   for (const name of ["teams", "projects"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
@@ -43,7 +43,7 @@ async function setup({ on = ["connectors", "connectors.notion"], hasTable = true
   const limit = (value: ConnectorLimitRow["limit"], team: string = TEAM) => e.table.seed("connectors", writeRow(connectorLimitCodec, { ...base, holder_id: team, connector: "notion", limit: value, updated_by: OWNER, updated_at: AT }));
 
   const lines: string[] = [];
-  const db = hasTable ? e.deps.db : grantedDb(e.table.db, { ...MACHINE_API_GRANTS, connectors: [] });
+  const db = canTouchTable ? e.deps.db : grantedDb(e.table.db, { ...MACHINE_API_GRANTS, connectors: [] });
   const handler = createMachineHandler({ ...e.deps, db, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null }));
   const { token, nonce: first } = await register(e);
   let nonce = first;
@@ -108,19 +108,13 @@ describe("コネクタの証明の発行", () => {
     await expect(key.open(sealed!)).rejects.toThrow();
   });
 
-  it("全体のトグルが Off なら 404 で、コネクタの表が無くても断り、何も書かない", async () => {
+  it("全体のトグルが Off なら、コネクタの表に触れずに 404 で断り、何も書かない", async () => {
     for (const on of [[], ["connectors.notion"]]) {
-      const t = await setup({ on, hasTable: false });
+      const t = await setup({ on, canTouchTable: false });
       const response = await t.ask();
       expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([404, "feature_disabled"]);
       expect([t.proofs(), t.audits()]).toEqual([[], []]);
     }
-  });
-
-  it("コネクタの表が無い設置でトグルを On にしても、証明の発行だけが 503 になり、ほかの操作は動く", async () => {
-    const t = await setup({ hasTable: false });
-    expect((await t.ask()).statusCode).toBe(503);
-    expect((await t.post(HEARTBEAT_PATH, heartbeatBody())).statusCode).toBe(200);
   });
 
   it("始める・再開する途中のセッションにも発行し、動き出した後も同じ証明が通る", async () => {
