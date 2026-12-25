@@ -46,7 +46,7 @@ const openScope: ScopeReader = {
   projectOfTarget: async () => ({ kind: "none" }),
   laneOf: async () => [],
   transferTargetOf: async () => null,
-  isHumanOnlyItem: async () => false,
+  isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true,
 };
 
 function setup(handler: Handler = echo) {
@@ -63,7 +63,7 @@ function setup(handler: Handler = echo) {
       sessionRevocation: async () => null,
       cognitoIdentity: async () => null,
       delegation: async () => null,
-      machine: async () => null,
+      machine: async () => null, mission: async () => null,
     },
   };
   const deps: ApiDeps = {

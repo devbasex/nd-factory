@@ -5,7 +5,7 @@ import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
 import { pageItem } from "./paging.ts";
 import { list, uuid } from "./samples.ts";
@@ -237,7 +237,7 @@ export const MACHINE_OPERATIONS = [
     },
   }),
   // 外したマシンは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
-  human("machines.delete", ["F18"], "machines.list", IDEMPOTENT, {
+  human("machines.delete", ["F18"], "machines.list", { ...IDEMPOTENT, ...missionClosed("/me/machines?machine={machine_id}") }, {
     fields: DELETE_FIELDS,
     item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],

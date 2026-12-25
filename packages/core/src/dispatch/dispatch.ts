@@ -1,5 +1,5 @@
 import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-nothing";
-import { isPending, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
+import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
 import { actorOfCreatedUser, appendAudit, auditItem, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
@@ -491,10 +491,19 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
   }
 }
 
+// ミッションの証明に閉じる操作を断った答えに付ける、本人が押すページの URL。ほかの主体と操作には付けない
+function confirmUrlOf({ op, deps }: Request, principal: Principal, item: unknown): { readonly url?: string } {
+  if (principal.kind !== "mission" || op === null || op.missionClosed === null || !deps.webOrigin) return {};
+  return { url: `${deps.webOrigin}${missionClosedPath(op.missionClosed, item)}` };
+}
+
 // 1 つの要素の、形 → 見えない・人だけの要素・役割（authorize が決めた）→ 冪等の鍵（結果の照会はここで終わる）→ ハンドラー
 async function prepare(c: Ctx, index: number, parsed: ParsedItem, authz: ItemAuthz | undefined): Promise<ItemResult | Handled> {
   if (!parsed.ok) return failure(400, "item_invalid", parsed.fields);
-  if (authz === undefined || authz.decision === "deny") return failure(authz?.status ?? 404, authz?.reason ?? "not_found");
+  if (authz === undefined || authz.decision === "deny") {
+    const denied = failure(authz?.status ?? 404, authz?.reason ?? "not_found");
+    return authz?.reason === "human_only" ? { ...denied, ...confirmUrlOf(c.req, c.principal, parsed.value) } : denied;
+  }
   const claimed = await claimItem(c, index, parsed.value);
   if (claimed.kind === "done") return claimed.result;
   // 実行の ID はアイテムごとにここで 1 つ作り、組み直しの呼び直しは Handled に持たせた同じ値で呼ぶ
@@ -707,7 +716,7 @@ async function allOrNothingOnce(c: Ctx, parsed: readonly ParsedItem[], authz: re
 
 // logins.delete の認可の対象は、要素が指すログインの組の行でなく認証した主体の利用者自身（読み手に外すログインの行を引かせない）
 function authzItemOf(op: OperationDef, principal: Principal, item: unknown): unknown {
-  return op.name === LOGINS_DELETE && principal.kind === "human" ? { user_id: principal.userId } : item;
+  return op.name === LOGINS_DELETE && (principal.kind === "human" || principal.kind === "mission") ? { user_id: principal.userId } : item;
 }
 
 async function run(req: Request): Promise<DispatchResult> {
@@ -752,7 +761,8 @@ async function run(req: Request): Promise<DispatchResult> {
     req.log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
     return finish(req, problem(503, "unavailable"));
   }
-  if ("reject" in decision) return finish(req, problem(403, decision.reject));
+  // 要求全体を断るときの URL は、最初の要素の場所にする
+  if ("reject" in decision) return finish(req, { ...problem(403, decision.reject), ...(decision.reject === "human_only" ? confirmUrlOf(req, principal, valid[0]?.value) : {}) });
   const authz: (ItemAuthz | undefined)[] = parsed.map(() => undefined);
   valid.forEach((v, i) => (authz[v.index] = decision.items[i]));
   req.seen.authz = authz;

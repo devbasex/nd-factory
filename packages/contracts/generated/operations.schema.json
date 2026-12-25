@@ -8474,6 +8474,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
                 }
               },
               "required": [
@@ -37124,6 +37128,39 @@
                   "items": {
                     "type": "string"
                   }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "human_only"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
                 }
               },
               "required": [

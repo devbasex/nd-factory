@@ -5,6 +5,7 @@ const fake = (head: string, body: string): string => `${head}${body}`;
 export const SECRET_SAMPLES: Record<string, string> = {
   delegation_token: fake("ndfd_", "usr_x.dlg_y.EXAMPLE"),
   machine_token: fake("ndfm_", "team_x.mch_y.EXAMPLE"),
+  mission_token: fake("ndfs_", "usr_x.ses_y.EXAMPLE"),
   jwt: fake("eyJ", "hbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2ln"),
   github_app_token: fake("ghs_", "EXAMPLE"),
   github_personal_token: fake("ghp_", "EXAMPLE"),

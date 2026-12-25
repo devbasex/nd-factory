@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, MAX_ITEMS, okList, OperationDefinitionError, type OperationInput, type ResultShape, type Shape } from "../src/operation.ts";
+import { defineOperation, MAX_ITEMS, missionClosedPath, okList, OperationDefinitionError, type OperationInput, type ResultShape, type Shape } from "../src/operation.ts";
 import { reportsGetInput } from "./fixtures/report-input.ts";
 
 // defineOperation が直接照らす印（受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び）の今の振る舞いを固定する。
@@ -18,6 +18,8 @@ function write(over: Partial<Input> = {}): Input {
 function machine(over: Partial<Input> = {}): Input {
   return write({ name: "machine.events.create", endpoint: "machine", features: [], delegationKind: null, ...over });
 }
+
+const CLOSED = { humanOnly: "always", mcpRead: "reports.list", delegationKind: null } as const;
 
 // 投げた診断の文。投げなければ null
 function diagnosis(def: Input): string | null {
@@ -55,6 +57,8 @@ describe("defineOperation の印の検査の診断", () => {
     ["人だけの操作に委任の種類", write({ humanOnly: "always", mcpRead: "reports.list", delegationKind: "manage" }), "reports.create: 委任から呼べない操作は委任の種類を持たない"],
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
+    ["人だけでない操作にミッションの証明に閉じる印", write({ missionClosed: { when: "always", path: "/" } }), "reports.create: ミッションの証明に閉じる印は、人だけの操作が持つ"],
+    ["本人が押すページの path の項目がアイテムに無い", write({ ...CLOSED, missionClosed: { when: "always", path: "/t/{team_id}" } }), "reports.create: 本人が押すページの path の項目がアイテムに無い: team_id"],
     ["list でない読む操作に並び", reportsGetInput(report, { order: "created_at の古い順" }), "reports.get: 並びは list の操作だけが持つ"],
     ["list でない書く操作に並び", write({ order: "created_at の古い順" }), "reports.create: 並びは list の操作だけが持つ"],
     ["受け口 machine の list でない操作に並び", machine({ order: "seq の順" }), "machine.events.create: 並びは list の操作だけが持つ"],
@@ -164,5 +168,18 @@ describe("defineOperation の印の検査の順", () => {
     ],
   ])("%s", (_why, def, message) => {
     expect(diagnosis(def)).toBe(message);
+  });
+});
+
+describe("missionClosedPath", () => {
+  const closed = { when: "always", path: "/t/{team_id}?item={item}" } as const;
+
+  it("path の項目を、要素の値を URL の形にして埋める", () => {
+    expect(missionClosedPath(closed, { team_id: "team_a", item: "a&b=c" })).toBe("/t/team_a?item=a%26b%3Dc");
+  });
+
+  it("要素から項目を取れなければトップページにする", () => {
+    expect(missionClosedPath(closed, { team_id: "team_a" })).toBe("/");
+    expect(missionClosedPath(closed, undefined)).toBe("/");
   });
 });

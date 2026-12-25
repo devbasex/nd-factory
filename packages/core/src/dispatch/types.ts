@@ -28,7 +28,7 @@ export type RequestFault = { readonly status: 400; readonly reason: BodyFaultRea
 
 export type OperationCall = {
   readonly endpoint: CallEndpoint;
-  // 入口。人の token はフロント、委任の token は受け口 user で API・受け口 mcp で MCP
+  // 入口。人の token はフロント、委任の token とミッションの証明は受け口 user で API・受け口 mcp で MCP
   readonly channel: AuditChannel;
   readonly operation: string;
   readonly token: string | null;
@@ -42,8 +42,9 @@ export type OperationCall = {
   readonly fault?: RequestFault;
 };
 
-// 要求全体の誤り（application/problem+json）。reason は REQUEST_REASONS のコードで、404・405 は持たない
-export type Problem = { readonly kind: "problem"; readonly status: number; readonly reason: string | null };
+// 要求全体の誤り（application/problem+json）。reason は REQUEST_REASONS のコードで、404・405 は持たない。
+// url は、ミッションの証明に閉じる操作を断ったときの、本人が押すページ
+export type Problem = { readonly kind: "problem"; readonly status: number; readonly reason: string | null; readonly url?: string };
 
 export type DispatchResult = { readonly kind: "items"; readonly items: readonly ItemResult[] } | Problem;
 
@@ -136,6 +137,8 @@ export type DispatchDeps = {
   readonly log: Logger;
   // 人の確定の段階。無ければ human とみなす（API の起点が環境変数 ND_CONFIRMATION_STAGE から決める）
   readonly confirmationStage?: ConfirmationStage;
+  // フロントのオリジン。ミッションの証明を断った答えに、本人が押すページの URL を付けるのに使う。無ければ URL を付けない
+  readonly webOrigin?: string | null;
 };
 
 // HTTP API（ペイロードの形式 2.0）の要求のうち、振り分けが読む所

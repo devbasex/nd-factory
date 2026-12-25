@@ -6,7 +6,7 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { appliedSettingChange, importSettingChange, SETTING_IMPORT_ITEMS_MAX, SETTING_PLAN_CHANGES_MAX, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
 import { commitSha } from "../values.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 import { secretToRegister, settingsBackupFile, settingsBackupIndex } from "./settings-backups.ts";
 
@@ -79,7 +79,7 @@ export const SETTING_PLAN_OPERATIONS = [
     examples: { normal: [list([planOf(1, {})])], edge: [list([planOf(2, { direct: true, changes: [DIRECT] })]), list([{ plan_id: PLAN(3), direct: false, changes: IMPORTED, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-04T00:00:00.000Z" }]), list([])] },
   }),
   // 案の変更を 1 件確定する。選んだ変更の数だけ要素を並べる
-  human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id"] }, {
+  human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id"], ...missionClosed("/") }, {
     item: applyItem,
     sameTarget: ["plan_id", "index"],
     // 変更の種類ごとに呼ぶ操作（projects.create・session_containers.create・secret_transfers.create・ndf_setting_changes.create・repositories.add・shared_document_places.update など）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
@@ -95,7 +95,7 @@ export const SETTING_PLAN_OPERATIONS = [
   }),
   // 控えとの差分から選んだ項目を、どのセッションにも結ばない取り込みの案にする（#2165）。案の中身は、サーバーが控えを読み直して作る。
   // 読んだコミットが既定のブランチの先頭でなくなっていれば state_mismatch
-  ownedBy("#2165").human("setting_plans.import", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id"] }, {
+  ownedBy("#2165").human("setting_plans.import", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id"], ...missionClosed("/me?item=work") }, {
     item: z.strictObject({ commit: commitSha, items: z.array(backupRef).min(1).max(SETTING_IMPORT_ITEMS_MAX), idempotency_key: uuidValue }),
     // 新しい案は前の案を置き換えるので、1 つの要求では 1 件だけ
     sameTarget: ["commit"],
@@ -117,7 +117,7 @@ export const SETTING_PLAN_OPERATIONS = [
     },
   }),
   // 確定なしで変えたものを、変える前の値に戻す。その後に値が変わっていれば state_mismatch
-  human("setting_plans.revert", ["F43"], "setting_plans.list", IDEMPOTENT, {
+  human("setting_plans.revert", ["F43"], "setting_plans.list", { ...IDEMPOTENT, ...missionClosed("/") }, {
     item: z.strictObject({ plan_id: idOf("spl"), idempotency_key: uuidValue }),
     sameTarget: ["plan_id"],
     result: okItem(z.strictObject({ plan_id: idOf("spl") })),

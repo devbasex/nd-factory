@@ -18,6 +18,7 @@ import {
   type DelegationRecord,
   type InboundRequest,
   type MachineRecord,
+  type MissionRecord,
 } from "../src/auth/authenticate.ts";
 import { createClock } from "../src/clock.ts";
 import { createLogger } from "../src/log.ts";
@@ -62,6 +63,7 @@ const USER = id("usr", 1);
 const DELEGATION = id("dlg", 2);
 const TEAM = id("team", 3);
 const MACHINE = id("mch", 4);
+const SESSION = id("ses", 5);
 const PROJECT = id("prj", 6);
 const PREP = "prep-acme-1";
 
@@ -131,6 +133,7 @@ type World = {
   // 委任した人が今持つ席の数（既定は 1。0 にすると、委任した人が席を失ったことになる）
   seats?: number;
   machine?: MachineRecord | null;
+  mission?: MissionRecord | null;
   fail?: Error;
   // 結んだ主体（cognito-sub-1）の対応の行の bound_auth_time
   boundAuthTime?: string;
@@ -168,6 +171,10 @@ function readers(world: World): AuthReaders {
     async delegation() {
       guard();
       return world.delegation ?? null;
+    },
+    async mission() {
+      guard();
+      return world.mission ?? null;
     },
     async machine() {
       guard();
@@ -393,11 +400,12 @@ describe("authenticate: 人（Cognito の access token）", () => {
       idempotencyPrincipalKey({ kind: "human", userId: USER, cognitoSub: "c", sessionId: "s", boundAuthTime: iso(NOW), authTime: NOW_SEC }, "users.update"),
       idempotencyPrincipalKey({ kind: "delegation", userId: id("usr", 7), delegationId: DELEGATION, scope: { projectIds: [PROJECT], operations: "run" }, clientName: "acme-agent" }, "reports.create"),
       idempotencyPrincipalKey({ kind: "machine", userId: USER, machineId: MACHINE }, "machines.heartbeat"),
+      idempotencyPrincipalKey({ kind: "mission", userId: USER, sessionId: SESSION }, "teams.create"),
       idempotencyPrincipalKey({ kind: "db_prep", projectId: PROJECT, prepId: PREP }, "db_prep.record"),
       idempotencyPrincipalKey({ kind: "github" }, "github.webhooks.create"),
       idempotencyPrincipalKey({ kind: "patrol" }, "patrol.run"),
     ];
-    expect(keys).toEqual([USER, id("usr", 7), `MACHINE#${USER}#${MACHINE}`, `DBPREP#${PROJECT}#${PREP}`, "GITHUB", "PATROL"]);
+    expect(keys).toEqual([USER, id("usr", 7), `MACHINE#${USER}#${MACHINE}`, `MISSION#${USER}#${SESSION}`, `DBPREP#${PROJECT}#${PREP}`, "GITHUB", "PATROL"]);
     expect(new Set(keys).size).toBe(keys.length);
     const login = { cognitoSub: "c", username: "google_c", sessionId: "s", idp: "google", subject: "g", authTime: NOW_SEC, accountLabel: null, emailVerified: false } as const;
     expect(() => idempotencyPrincipalKey({ kind: "newcomer", login }, "users.get")).toThrow();
@@ -701,6 +709,35 @@ describe("authenticate: 手元のマシン", () => {
     ];
     for (const [request, record] of cases) {
       await expect(authenticate(request, setup({ machine: record }).deps)).resolves.toEqual(UNAUTHORIZED);
+    }
+  });
+});
+
+describe("authenticate: ミッションの証明", () => {
+  function missionFixture(over: Partial<MissionRecord> = {}) {
+    const secret = newSecret();
+    return { token: `ndfs_${USER}.${SESSION}.${secret}`, record: { secretSha256: sha256(secret), expiresAt: iso(NOW + 3_600_000), revokedAt: null, ...over } };
+  }
+
+  it("行と合えば、利用者向けの操作と MCP で、利用者とセッションの ID を持つ主体に決まる", async () => {
+    const f = missionFixture();
+    for (const endpoint of ["user", "mcp"] as const) {
+      await expect(authenticate(req(endpoint, f.token), setup({ mission: f.record }).deps)).resolves.toEqual({ ok: true, principal: { kind: "mission", userId: USER, sessionId: SESSION }, sessionRevokedAt: null });
+    }
+  });
+
+  it("行が無い・取り消し・期限切れ・秘密の違い・形の違い・マシンの経路は unauthorized", async () => {
+    const f = missionFixture();
+    const cases: [InboundRequest, MissionRecord | null][] = [
+      [req("user", f.token), null],
+      [req("user", f.token), { ...f.record, revokedAt: iso(NOW - 1) }],
+      [req("user", f.token), { ...f.record, expiresAt: iso(NOW) }],
+      [req("user", missionFixture().token), f.record],
+      [req("user", `ndfs_${USER}.${MACHINE}.${newSecret()}`), f.record],
+      [req("machine", f.token), f.record],
+    ];
+    for (const [request, record] of cases) {
+      await expect(authenticate(request, setup({ mission: record }).deps)).resolves.toEqual(UNAUTHORIZED);
     }
   });
 });

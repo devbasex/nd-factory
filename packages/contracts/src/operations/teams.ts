@@ -5,7 +5,7 @@ import { uuid as uuidValue } from "../rows/common.ts";
 import { seatRole } from "../rows/teams.ts";
 import { emailLabel } from "../rows/users.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
-import { IDEMPOTENT, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
 
@@ -254,7 +254,7 @@ export const TEAM_OPERATIONS = [
   }),
   // チームを消す（#131。docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。チームの行と席を消し、残りの行（招待など）は定期ジョブが消す。
   // 割り当てたプロジェクトが残る間は断る。消したチームは一覧から消えるが、書いた後の見本は行を消す形を持たないので、反映先を持たない（フロントは確定の後に読み直す）
-  human("teams.delete", ["F3"], "teams.get", OWNER_ONLY, {
+  human("teams.delete", ["F3"], "teams.get", { ...OWNER_ONLY, ...missionClosed("/t/{team_id}?item=delete") }, {
     item: z.strictObject({ team_id: idOf("team"), version }),
     sameTarget: ["team_id"],
     reasons: [{ code: "team_has_projects", status: 409, when: "always" }],
@@ -271,7 +271,7 @@ export const TEAM_OPERATIONS = [
       after: { "invitations.create": CREATED_INVITATIONS, "invitations.delete": WITHDRAWN },
     },
   }),
-  human("invitations.create", ["F3"], "invitations.list", OWNER_ONLY_IDEMPOTENT, {
+  human("invitations.create", ["F3"], "invitations.list", { ...OWNER_ONLY_IDEMPOTENT, ...missionClosed("/t/{team_id}?item=members") }, {
     fields: INVITE_FIELDS,
     item: itemWith(INVITE_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
     sameTarget: "item",

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { ID_KINDS, idOf } from "../src/ids.ts";
 import { ITEM_REASONS, REASON_CODE, REQUEST_REASONS } from "../src/reasons.ts";
-import { delegationToken, machineToken } from "../src/tokens.ts";
+import { delegationToken, machineToken, missionToken } from "../src/tokens.ts";
 import {
   calendarMonth,
   currencyCode,
@@ -245,7 +245,7 @@ describe("idOf", () => {
   });
 });
 
-describe("delegationToken・machineToken", () => {
+describe("delegationToken・machineToken・missionToken", () => {
   const secret = "A".repeat(42) + "_";
   const usr = `usr_${UUID_V7}`;
   const dlg = `dlg_${UUID_V7}`;
@@ -265,6 +265,13 @@ describe("delegationToken・machineToken", () => {
     expect(passes(machineToken, `ndfm_${usr}.${mch}.${secret}`)).toBe(true);
     expect(passes(machineToken, `ndfm_${team}.${mch}.${secret}`)).toBe(false);
     expect(passes(machineToken, `ndfd_${usr}.${mch}.${secret}`)).toBe(false);
+  });
+
+  it("ミッションの証明の形", () => {
+    const ses = `ses_${UUID_V7}`;
+    expect(passes(missionToken, `ndfs_${usr}.${ses}.${secret}`)).toBe(true);
+    expect(passes(missionToken, `ndfs_${usr}.${mch}.${secret}`)).toBe(false);
+    expect(passes(missionToken, `ndfd_${usr}.${ses}.${secret}`)).toBe(false);
   });
 });
 

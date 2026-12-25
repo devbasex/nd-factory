@@ -89,7 +89,7 @@ export async function serveLocalApi(page: Page): Promise<LocalApi> {
   const deps = {
     operations: OPERATIONS,
     handlers: local.createLocalHandlers({ images: store }),
-    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op: unknown) => local.localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false },
+    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op: unknown) => local.localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
     // 主体は呼び出しに載せて渡すので、token は照らさない
     auth: { cognito: null, signingKey: null, webhookSecret: null, clock, readers: { sessionRevocation: async () => null } },
     db: table.db,

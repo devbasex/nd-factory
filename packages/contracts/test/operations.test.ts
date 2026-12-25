@@ -112,6 +112,15 @@ describe("OPERATIONS", () => {
     expect(actual).toEqual(USER_ROWS);
   });
 
+  it("ミッションの証明に閉じる印が、期待の表と過不足なく一致する", () => {
+    const expected = section("ミッションの証明に閉じる操作").map((l) => {
+      const [name, how, path] = cells(l);
+      return [backticks(name ?? "")[0], how === "要素ごと" ? "per_item" : "always", backticks(path ?? "")[0]];
+    });
+    const actual = OPERATIONS.flatMap((op) => (op.missionClosed === null ? [] : [[op.name, op.missionClosed.when, op.missionClosed.path]]));
+    expect(actual.toSorted()).toEqual(expected.toSorted());
+  });
+
   it("自分向けの HTTP のルートは受け口が頭の名前を持ち、機能と委任の種類を持たない", () => {
     for (const op of selfOps) {
       expect(op.route).toBe(`/v1/${op.name.replaceAll(".", "/")}`);

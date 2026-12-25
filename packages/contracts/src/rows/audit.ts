@@ -18,6 +18,8 @@ export const auditActor = z.looseObject({
   user_id: idOf("usr").optional(),
   team_id: idOf("team").optional(),
   project_id: idOf("prj").optional(),
+  // ミッションの証明の主体の、ミッションのセッション
+  session_id: idOf("ses").optional(),
 });
 
 export const auditResult = z.strictObject({
@@ -93,7 +95,7 @@ function auditPartition(row: AuditRow): string {
   if (row.saas !== undefined) return SAAS_AUDIT_PK;
   if (row.project_id !== undefined) return `PROJECT#${row.project_id}`;
   const { actor } = row;
-  if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
+  if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "mission" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
   if ((actor.kind === "runner" || actor.kind === "db_prep") && actor.project_id !== undefined) return `PROJECT#${actor.project_id}`;
   return `ANON#${row.at.slice(0, 10)}`;
 }

@@ -1,3 +1,4 @@
+import { problemBody } from "@nd-factory/contracts/reasons";
 import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { bodyFaultOf } from "../src/dispatch/http.ts";
@@ -52,6 +53,7 @@ describe("readHttpCall", () => {
 
   it("委任の token の入口は API で、頭書きの名前の大小を問わない", () => {
     expect(read({ headers: { Authorization: "Bearer ndfd_x" } })).toMatchObject({ channel: "api", token: "ndfd_x" });
+    expect(read({ headers: { Authorization: "Bearer ndfs_x" } })).toMatchObject({ channel: "api", token: "ndfs_x" });
   });
 
   it("手元のマシンの経路は受け口 machine で、入口も machine。廃した /v1/runner/… は利用者向けの知らない経路", () => {
@@ -204,6 +206,12 @@ describe("writeHttpResponse", () => {
     expect(res.statusCode).toBe(400);
     expect(res.headers).toMatchObject({ "content-type": "application/problem+json", "cache-control": "no-store" });
     expect(JSON.parse(res.body)).toEqual({ type: "about:blank", status: 400, reason: "body_not_array" });
+  });
+
+  it("本人が押すページの URL を持つ誤りは、本文に url を載せ、形の正本に合う", () => {
+    const url = "https://app.example.com/signin";
+    const body: unknown = JSON.parse(writeHttpResponse({ kind: "problem", status: 403, reason: "human_only", url }).body);
+    expect(problemBody.parse(body)).toEqual({ type: "about:blank", status: 403, reason: "human_only", url });
   });
 
   it("理由のコードを持たない 404・405 は reason を書かない", () => {

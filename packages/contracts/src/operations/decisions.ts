@@ -6,7 +6,7 @@ import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, 
 import { containerId } from "../rows/local.ts";
 import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { pageItem, projectsItem } from "./paging.ts";
 import { APPROVAL_A, byProject, list, MACHINE, one, ORG_ACTIVE, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 
@@ -509,7 +509,7 @@ export const DECISION_OPERATIONS = [
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },
   }),
-  human("approvals.answer", ["F12"], "approvals.get", IDEMPOTENT, {
+  human("approvals.answer", ["F12"], "approvals.get", { ...IDEMPOTENT, ...missionClosed("/approvals?item=approval:{approval_id}") }, {
     fields: APPROVAL_FIELDS,
     item: itemWith(APPROVAL_FIELDS, { approval_id: idOf("apr"), version, material_digest: sha256Hex, idempotency_key: uuidValue }),
     sameTarget: ["approval_id"],

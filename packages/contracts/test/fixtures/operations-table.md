@@ -186,6 +186,37 @@
 | `organizer_messages.withdraw` | `/v1/organizer_messages/withdraw` | F25 | ツール | — | 書く（run） |
 | `issue_requests.create` | `/v1/issue_requests/create` | F25 | ツール | — | 書く（run） |
 
+## ミッションの証明に閉じる操作
+
+理由は `docs/nd-factory/mission-freedom.md` の「人に限る操作を 1 つずつ見た結果」にある。ここに無い人だけの操作は、ミッションのセッションの AI も本人と同じに呼べる。「要素ごと」は、要素の中身で閉じるかを決める。
+
+| 操作の名前 | 閉じ方 | 本人が押すページ |
+| --- | --- | --- |
+| `approvals.answer` | 閉じる | `/approvals?item=approval:{approval_id}` |
+| `sessions.create` | 閉じる | `/signin` |
+| `login_links.create` | 閉じる | `/me?item=logins` |
+| `logins.create` | 閉じる | `/me?item=logins` |
+| `projects.create` | 閉じる | `/projects?team={team_id}&new=1` |
+| `project_transfers.create` | 閉じる | `/p/{project_id}/settings?item=assignment` |
+| `project_transfers.accept` | 閉じる | `/projects?team={team_id}` |
+| `projects.archive` | 閉じる | `/p/{project_id}/settings?item=danger` |
+| `invitations.create` | 閉じる | `/t/{team_id}?item=members` |
+| `shared_document_places.update` | 閉じる | `/p/{project_id}/settings?item=shared-documents` |
+| `work_repositories.create` | 閉じる | `/me?item=work` |
+| `work_repositories.update` | 閉じる | `/me?item=work` |
+| `work_repositories.delete` | 閉じる | `/me?item=work` |
+| `users.delete` | 閉じる | `/me?item=delete` |
+| `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
+| `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
+| `session_containers.delete` | 要素ごと | `/sessions` |
+| `consultations.push` | 閉じる | `/` |
+| `consultations.hand` | 閉じる | `/` |
+| `github_requests.answer` | 閉じる | `/` |
+| `github_requests.dismiss` | 閉じる | `/` |
+| `setting_plans.apply` | 閉じる | `/` |
+| `setting_plans.import` | 閉じる | `/me?item=work` |
+| `setting_plans.revert` | 閉じる | `/` |
+
 ## 自分向けのルート
 
 | HTTP のルート |
