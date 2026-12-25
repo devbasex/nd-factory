@@ -110,6 +110,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `mission_token` | [ミッションの証明](mission-tokens.md) の受け取りと差し替え。知らせないマシンには発行しない | なし |
 | `approval_evidence` | 承認の答えに付けた、答えた時刻の受け取り。ミッションのセッションに置く [承認の証拠](ndf-contract.md#承認の証拠) に書く。知らせないマシンには付けない | なし |
 | `browser_finished` | 手元の Chrome への接続が切れた [理由 `finished`](browser-connections.md#期限と切れた理由) の読み取り。知らせないマシンには、`page` にして返す | なし |
+| `direct_transfer` | ミッションのセッションで、[確定を待たずに始めた転送](../secret-transfer.md#相談しながら送る) の結果と断られた理由の読み取り。知らせないマシンからの依頼は、転送を始めずに案として残す | なし |
 
 - 0.x の nd ランタイムは機能を知らせないので、番号から決める。この判定は `modules/machines/features.ts` の 1 か所だけにあり、新しい機能は足さない。最小の版を 0.x より上げたら消す
 - 日付のバージョンで知らせが無ければ、どの機能も使えないとみなす

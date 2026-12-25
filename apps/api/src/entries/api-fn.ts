@@ -49,7 +49,7 @@ import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projec
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
 import { createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
-import { createSecretEntryCheck, createSecretHandlers, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
+import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
@@ -469,13 +469,14 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const encrypt = createSecretEncryptor(secretsKeyId);
   // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
   const registerTransferred = createTransferRegister({ visibleProjects, encrypt, isPrivateRepository });
+  const checkTransfer = createTransferCheck({ visibleProjects, encrypt, isPrivateRepository });
   const checkSecretEntry = createSecretEntryCheck({ visibleProjects, encrypt, isPrivateRepository });
   // 人の確定の段階は環境変数だけから決め、無ければ human（docs/nd-factory/detail/api.md の「人の確定の段階」）
   const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
   const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
-  const localDeps = { flags, webOrigin: endpoint.webOrigin, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, checkSecretEntry, operate };
+  const localDeps = { flags, webOrigin: endpoint.webOrigin, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, checkTransfer, checkSecretEntry, operate };
   const notices = {
     flags,
     send: createSender({ secret, vapid: vapidOf(env), webOrigin: settings?.config.webOrigin ?? "", outbound }),

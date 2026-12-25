@@ -11,6 +11,7 @@
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](#外すものの一覧) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
 - 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグルで切ってあるので、まだ使えない
 - 順 10 のうち、K6 と K7 の操作を [設定の案](mission-setting-plans.md) として出し、本人が確定する所
+- PC から転送を、確定を待たずに、本人が書けるどのプロジェクトへも行う所。[外すものの一覧](#外すものの一覧) の 25 行目が当たる
 - 順 13 のうち、[手元の Chrome](#手元の-chrome-で外すこと) のサイトとタブの範囲と、接続を時間で切る期限を外す所。[外すものの一覧](#外すものの一覧) の 27 行目と、10 行目の一部が当たる
 
 ## 先に見てほしいこと
@@ -134,7 +135,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | 22 | バトラー・計画・キュー・中断した実行の続き・待機モード・止まった後の自動の再開を使わない | `session.sh` の `start`、API の `continueRun`・`orderQueue`、nd の `schedule.ts` と `polls.ts` | 相談の分岐を外す。api: `containers`・`local`、nd: `session-standby-script`・`schedule` |
 | 23 | 引継ぎの写しを受けない | `session-handoffs.ts`（API・nd） | 分岐を外す。中身は本人だけに見せる（I36）。api と nd: `session-handoffs` |
 | 24 | NDF の設定の取り込み（`ndf_setting_pulls`）を断る・設定の一覧から外す | `ndf-setting-pulls.ts`・`ndf-settings-view.ts` | 分岐を外す。api: `ndf-setting-pulls`、web: `ndf-settings-view` |
-| 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | 本人が書けるすべてにする。確定の 1 回も 9 と同じく無くす。api: `secret-scans` |
+| 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | できた。ミッションのセッションでは、本人が書けるすべてにし、確定を待たずに [その場で送る](secret-transfer.md#相談しながら送る)。ミッションでないセッションの案は、今のまま。api: `secret-transfers`・`setting-plans-create` |
 | 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | ミッションでは案内も断りも外す。ログと操作の記録に値を書かない決まりは、nd-factory の側の守りなので変えない。nd: `onboarding-command`、api: `setting-plans-create` |
 | 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | 外した。どのセッションの接続も、[動いている間は時間で切らない](detail/browser-connections.md#期限と切れた理由)。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections`、web: `browser-connection` |
 | 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | [シナリオへの当たり](#ミッションシナリオへの当たり) に書く。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |

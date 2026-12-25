@@ -523,16 +523,17 @@ async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse
 }
 
 // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案の受け取り（secret-transfer.md の「相談しながら送る」）。要求の照合と記録を先に確定させ、
-// 行はその後に書く。案を受けたら会話へ 1 行を送り、会話の文を作る操作として記録に残す。名前と場所はログにも操作の記録にも出さない
+// 行はその後に書く。ミッションのセッションでは、案を残さずにその場で転送を始め、転送の ID を同じ要求の 2 行目の記録に残す。ほかのセッションでは、案を受けたら会話へ 1 行を送り、
+// 会話の文を作る操作として記録に残す。名前と場所はログにも操作の記録にも出さない
 async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const { auth, json, deps, local, runtime, auditOf, log, nowMs } = exchange;
   const request = secretTransferPlanRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const { session_id } = request.data;
-  const notice = { clock: deps.clock, webOrigin: deps.webOrigin, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
+  const writing = { clock: deps.clock, webOrigin: deps.webOrigin, direct: supportsFeature(runtime, "direct_transfer"), audit: auditOf };
   return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => {
-    const result = await local.secretTransferPlansCreate(deps.db, auth.row, request.data, nowMs, notice);
-    log.info("PC の認証情報の転送の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, ...(result.result === "refused" ? { reason: result.reason } : { scan_id: result.scan_id }), candidates: request.data.candidates.length, entries: request.data.entries.length });
+    const result = await local.secretTransferPlansCreate(deps.db, auth.row, request.data, nowMs, writing);
+    log.info("PC の認証情報の転送の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, ...(result.result === "refused" ? { reason: result.reason } : { scan_id: result.scan_id }), ...(result.result === "transferred" ? { transfer_id: result.transfer_id } : {}), candidates: request.data.candidates.length, entries: request.data.entries.length });
     return { result };
   });
 }
