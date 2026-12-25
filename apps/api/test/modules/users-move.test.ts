@@ -161,6 +161,13 @@ describe("ログインの移し（#720）", () => {
     expect(await authenticate({ ...request, operation: "users.get" }, authDeps(GITHUB.authTime))).toEqual({ ok: false, reason: "session_ended" });
   });
 
+  it("期限で消えるミッションの証明の行だけが残っていても、移しを止めない", async () => {
+    const { table, google, empty } = await world();
+    table.seed("local", { pk: `USER#${empty}`, sk: "MISSION#ses_01890a5d-ac96-774b-bcce-000000000009" });
+    const { exchanged } = await exchange(table, google, empty);
+    expect(itemOf(exchanged)).toMatchObject({ move: { remaining: [] } });
+  });
+
   it("移しの元にチームの席と PC が残っていれば、交換はそれを返し、確定は 409 login_not_movable で何も書かない", async () => {
     const { table, google, empty } = await world();
     table.setIndex("teams", "user-seats", [{ user_id: empty, team_id: "team_01890a5d-ac96-774b-bcce-000000000009", role: "owner" }]);

@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -43,6 +43,7 @@ const SESSION_INSTRUCTIONS_OPERATION = "machine.session_instructions.list";
 const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
 const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
 const CLOUD_TOKENS_OPERATION = "machine.cloud_tokens.list";
+const MISSION_TOKENS_OPERATION = "machine.mission_tokens.create";
 const SESSION_HANDOFFS_OPERATION = "machine.session_handoffs.create";
 const CONSULTATION_DIFFS_OPERATION = "machine.consultation_diffs.create";
 const SESSION_HANDOFF_GET_OPERATION = "machine.session_handoffs.get";
@@ -353,7 +354,7 @@ async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log) }));
 }
 
-// セッションに渡すシークレットと、クラウドの 1 時間の証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
+// セッションに渡すシークレットと、クラウドの 1 時間の証明と、ミッションの証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
 // 渡せないときは、理由を返さずに null を返す。本文はログに出さない
 type Sealed = { readonly ok: true; readonly sealed: SealedSecrets; readonly auditIds: Readonly<Record<string, unknown>>; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
 
@@ -364,23 +365,43 @@ async function sealFor({ operation, auth, json, deps, local, nowMs }: Exchange):
     const issued = await local.issueCloudTokens(deps.db, auth.row, request.data, nowMs);
     return { sessionId: request.data.session_id, sealed: issued.ok ? { ...issued, writes: [] } : issued };
   }
+  if (operation === MISSION_TOKENS_OPERATION) {
+    const request = missionTokensRequest.safeParse(json);
+    if (!request.success) return null;
+    const issued = await local.issueMissionToken(deps.db, auth.row, request.data, nowMs);
+    return { sessionId: request.data.session_id, sealed: issued.ok ? { ...issued, auditIds: {} } : issued };
+  }
   const request = sessionSecretsRequest.safeParse(json);
   if (!request.success) return null;
   const delivered = await local.deliverSecrets(deps.db, auth.row, request.data, nowMs);
   return { sessionId: request.data.session_id, sealed: delivered.ok ? { ...delivered, auditIds: { secret_ids: delivered.secretIds } } : delivered, ...(delivered.ok ? { revision: delivered.revision, nextAfter: delivered.nextAfter } : {}) };
 }
 
+// 渡せなかったときの、操作の記録の理由とログの文
+const SEALED_REFUSALS: Readonly<Record<string, { readonly reason: string; readonly message: string }>> = {
+  [SESSION_SECRETS_OPERATION]: { reason: "secrets_unavailable", message: "シークレットを渡さない" },
+  [CLOUD_TOKENS_OPERATION]: { reason: "cloud_tokens_unavailable", message: "クラウドの証明を渡さない" },
+  [MISSION_TOKENS_OPERATION]: { reason: "mission_token_unavailable", message: "ミッションの証明を渡さない" },
+};
+
 async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
   const answer = await sealFor(exchange);
   if (answer === null) return problem(400, "body_invalid");
   const { auth, auditOf, log } = exchange;
   const { sessionId: session_id, sealed } = answer;
-  const isCloud = exchange.operation === CLOUD_TOKENS_OPERATION;
-  const audit = auditOf(sealed.ok ? { targetIds: { session_id, ...sealed.auditIds } } : { targetIds: { session_id }, reasons: [isCloud ? "cloud_tokens_unavailable" : "secrets_unavailable"] });
+  const refusal = SEALED_REFUSALS[exchange.operation];
+  if (refusal === undefined) throw new Error(`包んで渡す操作でない: ${exchange.operation}`);
+  const audit = auditOf(sealed.ok ? { targetIds: { session_id, ...sealed.auditIds } } : { targetIds: { session_id }, reasons: [refusal.reason] });
   return commitAndReply(exchange, [...(sealed.ok ? sealed.writes : []), audit], async () => {
-    if (!sealed.ok) log.warn(isCloud ? "クラウドの証明を渡さない" : "シークレットを渡さない", { machine_id: auth.machineId, session_id, reason: sealed.refusal });
+    if (!sealed.ok) log.warn(refusal.message, { machine_id: auth.machineId, session_id, reason: sealed.refusal });
     return { sealed: sealed.ok ? sealed.sealed : null, ...(answer.revision === undefined ? {} : { revision: answer.revision }), ...(answer.nextAfter === undefined ? {} : { next_after: answer.nextAfter }) };
   });
+}
+
+async function missionTokensCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, deps } = exchange;
+  if ((await deps.featureFlags?.isOn("mission_token", auth.userId)) !== true) return problem(404, "feature_disabled");
+  return sealedExchange(exchange);
 }
 
 // 引継ぎ文書の写しの受け取り（#1162）。要求の照合と記録を先に確定させ、写しはその後に 1 行ずつ書く。本文はログに出さない
@@ -695,6 +716,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_REPORTS_OPERATION, sessionReportsCreate],
   [SESSION_SECRETS_OPERATION, sealedExchange],
   [CLOUD_TOKENS_OPERATION, sealedExchange],
+  [MISSION_TOKENS_OPERATION, missionTokensCreate],
   [SESSION_HANDOFFS_OPERATION, sessionHandoffsCreate],
   [CONSULTATION_DIFFS_OPERATION, consultationDiffsCreate],
   [SESSION_HANDOFF_GET_OPERATION, sessionHandoffGet],

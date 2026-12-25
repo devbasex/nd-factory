@@ -63254,6 +63254,14 @@
       "not": {}
     },
 
+    "machine.mission_tokens.create.item": {
+      "not": {}
+    },
+
+    "machine.mission_tokens.create.result": {
+      "not": {}
+    },
+
     "machine.session_handoffs.create.item": {
       "not": {}
     },
