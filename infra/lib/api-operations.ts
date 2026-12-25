@@ -51,6 +51,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.close",
   "session_editors.extend",
   "browser_connections.list",
+  "browser_connections.get_session",
   "browser_connections.open",
   "browser_connections.extend",
   "browser_connections.close",

@@ -13,7 +13,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { sessionLabel } from "./from-session.tsx";
 import { sessionPath } from "./session-nav.tsx";
 
-// ミッションのセッションから別のセッションへ送った指示（docs/nd-factory/detail/session-messages.md）。送り元の会話の末尾に、全文・送り先・状態を出し、渡す前なら取り下げられる。
+// 別のセッションへ送った指示（docs/nd-factory/detail/session-messages.md）。送り元の会話の末尾に、全文・送り先・状態を出し、渡す前なら取り下げられる。
 // 1 つも無ければ何も出さない
 
 type Message = ListRow<"session_messages.list">;

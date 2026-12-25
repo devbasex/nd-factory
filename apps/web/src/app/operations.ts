@@ -146,6 +146,8 @@ export type ScreenIo = {
   deviceWaiting?: () => boolean;
   // API が出した期限付きの送り先へ、ファイルを直に送る。受け取られたら真。ダミーには無い
   postForm?: (url: string, form: FormData) => Promise<boolean>;
+  // フロントと一緒に配る配布物（/downloads/）を取る。ダミーには無い
+  download?: (path: string) => Promise<Uint8Array>;
   // 枠の一覧を読むクライアント。照合できない間の作る操作が、送る前に一覧を読み直す
   frame?: RouteClient<"frame">;
   auth: ScreenAuth;
@@ -161,6 +163,7 @@ export type ScreenIoDeps = {
   device: ScreenDevice | null;
   deviceWaiting?: () => boolean;
   postForm?: ScreenIo["postForm"];
+  download?: ScreenIo["download"];
   auth: ScreenAuth;
   clock: Clock;
   // 送り方と同じ単調な時計
@@ -176,6 +179,7 @@ export function createScreenIo(d: ScreenIoDeps): ScreenIo {
     device: d.device,
     ...(d.deviceWaiting === undefined ? {} : { deviceWaiting: d.deviceWaiting }),
     ...(d.postForm === undefined ? {} : { postForm: d.postForm }),
+    ...(d.download === undefined ? {} : { download: d.download }),
     ...(d.selfName === undefined ? {} : { selfName: d.selfName }),
     frame: frameClientOf(d.send),
     auth: d.auth,

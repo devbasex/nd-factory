@@ -36,7 +36,7 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
     i18n: { getMessage: (key: string) => key },
     runtime: { onInstalled: events.installed, onMessage: events.message, onConnect: events.connected, getPlatformInfo: () => Promise.resolve(void state.awake++) },
     permissions: { onAdded: events.added, onRemoved: events.removed, getAll: () => Promise.resolve({ origins: state.patterns }) },
-    scripting: { unregisterContentScripts: done, registerContentScripts: (scripts: { matches?: string[] }[]) => Promise.resolve(state.registered.push(...scripts)) },
+    scripting: { executeScript: done, unregisterContentScripts: done, registerContentScripts: (scripts: { matches?: string[] }[]) => Promise.resolve(state.registered.push(...scripts)) },
     declarativeNetRequest: {
       ResourceType: { MAIN_FRAME: "main_frame" },
       getSessionRules: () => Promise.resolve(state.rules),
@@ -58,6 +58,7 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
     },
     tabs: {
       TAB_ID_NONE: -1,
+      query: () => Promise.resolve([]),
       onRemoved: events.tabRemoved,
       onUpdated: events.tabUpdated,
       create: () => Promise.resolve({ id: state.nextTab++ }),

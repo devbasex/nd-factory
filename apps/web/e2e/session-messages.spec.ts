@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// ミッションのセッションから別のセッションへ送った指示（#1983。docs/nd-factory/detail/session-messages.md の「両方の会話での見え方」）。
+// 別のセッションへ送った指示（#1983・#2426。docs/nd-factory/detail/session-messages.md の「両方の会話での見え方」）。
 // 送り元の会話で全文・送り先・状態を読み、渡す前なら取り下げられる。送り先の会話では、人の文とも仕組みの文とも違う見出しで出る
 
 type Row = Record<string, unknown>;
@@ -95,6 +95,13 @@ test("送り先の会話では、届いた文を別の見出しで出し、送�
   await expect(received).toContainText(TEXT);
   await expect(received).not.toContainText("フロントから送信したメッセージ");
   await expect(received.getByRole("link", { name: "送り元のセッションを開く" })).toHaveAttribute("href", `/m/${MACHINE}/c/${FROM}/sessions/organizer-2`);
-  // 開発のセッションからは送れないので、送った指示を読まない
-  expect(w.calls.filter((call) => call.name === "session_messages.list")).toEqual([]);
+});
+
+test("開発のセッションからミッションのセッションへ送った指示も、送り元の会話に全文と送り先が出る", async ({ page }) => {
+  const w = world(TO, [{ ...sentRow(), container_id: FROM, to: { short_id: 12, name: "来期の方針" } }]);
+  await open(page, w, TO);
+
+  const sent = page.getByRole("region", { name: "別のセッションへ送った指示: S12「来期の方針」" });
+  await expect(sent).toContainText(TEXT);
+  await expect(sent.getByRole("button", { name: "取り下げる" })).toBeVisible();
 });

@@ -61,10 +61,10 @@ describe("コンテナの中の nd-session-message", () => {
     expect((await command(["S12", "--no-name"], { outcome: { result: "accepted" } })).seen).toMatchObject([{ to_name: null }]);
   });
 
-  it("ミッションのセッションでないセッションからは送れず、理由を返す", async () => {
+  it("どちらもミッションのセッションでなければ送れず、理由を返す", async () => {
     const sent = await command(["S12", "--name", "開発"], { outcome: { result: "refused", reason: "not_mission" } });
     expect([sent.code, sent.out]).toEqual([1, ""]);
-    expect(sent.err).toContain("ミッションのセッションではない");
+    expect(sent.err).toContain("どちらもミッションのセッションではない");
   });
 
   it("止まっているセッションへ送ると、始めずに止めた理由を返す", async () => {

@@ -118,6 +118,7 @@
   "session_editors.close": "session_editors.close.json",
   "session_editors.extend": "session_editors.extend.json",
   "browser_connections.list": "browser_connections.list.json",
+  "browser_connections.get_session": "browser_connections.get_session.json",
   "browser_connections.open": "browser_connections.open.json",
   "browser_connections.extend": "browser_connections.extend.json",
   "browser_connections.close": "browser_connections.close.json",

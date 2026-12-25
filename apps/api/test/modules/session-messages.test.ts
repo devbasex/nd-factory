@@ -8,7 +8,7 @@ import { sessionMessageCreate } from "../../src/modules/local/session-messages.t
 import { bodyOf, fakeConnections, INCARNATION, machineKeyOf, machineRowOf, makeKey, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import * as user from "./world.ts";
 
-// ミッションのセッションのオーガナイザーから、別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）
+// セッションのオーガナイザーから、同じ持ち主の別のセッションのオーガナイザーへ送る文（docs/nd-factory/detail/session-messages.md）
 
 const uuid = (n: number): string => `01890a5d-ac96-774b-bcce-${String(n).padStart(12, "0")}`;
 const ses = (n: number) => `ses_${uuid(n)}` as const;
@@ -62,6 +62,31 @@ describe("別のセッションへ指示を送る", () => {
     expect(at.inputs()).toEqual([expect.objectContaining({ machine_id: MCH, container_id: DEV, session_id: "organizer-1", answers: [TEXT], origin: "session_message", from_session: { session_id: MISSION, short_id: 1, request_id: uuid(100) }, state: "pending" })]);
   });
 
+  it("開発のセッションからミッションのセッションへも、送り元の付いた文を送れる。問いへの答えにも命令にもならない（#2426）", async () => {
+    const at = await setup();
+    expect(await at.post({ session_id: DEV, to_short_id: 1, to_name: "相談", text: "はい" })).toMatchObject({ result: "accepted" });
+    const [row] = at.inputs();
+    expect(row).toMatchObject({ container_id: MISSION, question_id: null, answers: ["はい"], origin: "session_message", from_session: { session_id: DEV, short_id: 2 } });
+    expect(row).not.toHaveProperty("command");
+  });
+
+  it("開発のセッションから、止まっているミッションのセッションとほかの人のミッションのセッションへは送れない（#2426）", async () => {
+    const at = await setup();
+    at.container({ ...at.mission, state: "stopped" });
+    at.container({ ...at.mission, machine_id: OTHER_MCH as never, session_id: THEIRS, short_id: 3, name: "ほかの人" });
+    expect(await at.post({ session_id: DEV, to_short_id: 1, to_name: "相談" })).toEqual(refused("not_running"));
+    expect(await at.post({ session_id: DEV, to_short_id: 3, to_name: "ほかの人" })).toEqual(refused("not_found"));
+    expect(at.inputs()).toEqual([]);
+  });
+
+  it("開発のセッションどうしでは送れない（#2426）", async () => {
+    const at = await setup();
+    at.container({ session_id: ses(4), short_id: 4, name: "別の開発" });
+    at.conversation(MCH, ses(4));
+    expect(await at.post({ session_id: DEV, to_short_id: 4, to_name: "別の開発" })).toEqual(refused("not_mission"));
+    expect(at.inputs()).toEqual([]);
+  });
+
   it("持ち主の別のマシンのセッションへも送れる", async () => {
     const at = await setup();
     at.container({ machine_id: MCH2 as never, session_id: ses(4), short_id: 4, name: "別の PC" });
@@ -82,7 +107,7 @@ describe("別のセッションへ指示を送る", () => {
     ["相談だがミッションでない", { consultation: { theme_id: `thm_${uuid(1)}`, web: true } }],
     ["開発のセッション", { consultation: undefined }],
     ["止まっているミッション", { state: "stopped" }],
-  ])("送り元が、動いているミッションのセッションでなければ断る: %s", async (_name, over) => {
+  ])("送り元がミッションのセッションでないか動いていなければ、開発のセッションへは送れない: %s", async (_name, over) => {
     const at = await setup();
     at.container({ ...at.mission, ...over } as Partial<SessionContainerRow>);
     expect(await at.post()).toEqual(refused("not_mission"));
@@ -127,20 +152,20 @@ describe("別のセッションへ指示を送る", () => {
     expect(at.inputs()).toEqual([]);
   });
 
-  it("送り先が相談で、ndf-home を private と確かめられなければ送らない（I38）", async () => {
+  it("送り先がミッションのセッションで、ndf-home を private と確かめられなくても送れる（#2426）", async () => {
     const at = await setup();
     at.container({ ...at.mission, session_id: DEV, short_id: 2, name: "開発" });
-    expect(await at.post()).toEqual(refused("repository_not_private"));
+    expect(await at.post()).toMatchObject({ result: "accepted" });
   });
 
   it.each([
     ["ndf-home のリポジトリの名前", "acme/ndf-home の memo を見て"],
     ["テーマの ID", `thm_${uuid(1)} の続き`],
     ["秘密の形", `鍵は ghp_${"a".repeat(36)} です`],
-  ])("ndf-home の手掛かりと秘密の形のある文は送らない: %s", async (_name, text) => {
+  ])("ndf-home の手掛かりと秘密の形のある文も断らない: %s（#2426）", async (_name, text) => {
     const at = await setup();
-    expect(await at.post({ text })).toEqual(refused("text_blocked"));
-    expect(at.inputs()).toEqual([]);
+    expect(await at.post({ text })).toMatchObject({ result: "accepted" });
+    expect(at.inputs()).toMatchObject([{ answers: [text] }]);
   });
 
   it("同じ依頼の送り直しは、送り先が止まった後でも前の文を返し、二重に残さない。別の依頼は別の文になる", async () => {
@@ -211,7 +236,7 @@ describe("送り元の会話と送り先の会話での読み方と取り下げ"
     w.session({ machine_id: user.MCH2, session_id: TO, short_id: 2, name: "開発" });
     w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: user.INC, machine_id: user.MCH2, container_id: TO, session_id: "organizer-1", name: "", role: "organizer", started_at: at, files: {}, next_seq: 1, expire_at: Math.floor(user.T0 / 1000) + 86_400 } as never));
     const post = async (n: number, text: string) => {
-      const { result, writes } = await sessionMessageCreate({} as never, w.db, { user_id: user.OWNER, machine_id: user.MCH } as MachineRow, request(n, text), w.clock as Clock);
+      const { result, writes } = await sessionMessageCreate(w.db, { user_id: user.OWNER, machine_id: user.MCH } as MachineRow, request(n, text), w.clock as Clock);
       expect(result.result).toBe("accepted");
       await w.db.transactWrite(writes as never);
       w.now.ms += 1_000;

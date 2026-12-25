@@ -11,7 +11,7 @@ import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 
-// 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。ミッションのセッションの中の `nd-session-message` が、nd-approvals の返しと同じく
+// 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。セッションの中の `nd-session-message` が、nd-approvals の返しと同じく
 // 共有の場所（`/nd-relay/<コンテナ>/session-messages/`）へ依頼を書き、nd ランタイムが API へ送って結果を書き戻す。
 // 送ってよいかは API が照らす。送り元のセッションは依頼に書かせず、依頼を読んだコンテナから nd ランタイムが決める
 
@@ -35,17 +35,15 @@ const USAGE = `使い方:
   EOF
       標準入力の文（${INPUT_ANSWER_MAX} 字まで）を、短いセッション ID で指したセッションのオーガナイザーへ送る。<名前> は送り先の今の名前で、違えば送らない。
       名前の無いセッションへは、--name の代わりに --no-name を付ける
-使えるのはミッションのセッションだけです。利用者がこの会話で頼んだときだけ送ってください`;
+送れるのは、このセッションか送り先がミッションのセッションのときだけです`;
 
 const REFUSAL_TEXTS: Readonly<Record<SessionMessageRefusal, string>> = {
-  not_mission: "このセッションは、動いているミッションのセッションではないので、別のセッションへ送れません",
+  not_mission: "このセッションが動いていないか、このセッションと送り先のどちらもミッションのセッションではないので、送れません",
   not_found: "その番号のセッションは見つかりません",
   same_session: "このセッション自身へは送れません",
-  name_mismatch: "送り先の今の名前が、指定した名前と違います。どのセッションへ送るかを利用者に確かめてください",
+  name_mismatch: "送り先の今の名前が、指定した名前と違います。今の名前は /opt/nd-session/session-numbers.json にあります",
   not_running: "送り先のセッションは動いていません。始めずに止めました。始めるかは利用者が決めます",
   no_organizer: "送り先のセッションに、オーガナイザーの会話がありません",
-  repository_not_private: "送り先のリポジトリが private だと確かめられません",
-  text_blocked: "文に、秘密の値の形か、ndf-home の名前・URL・テーマの手掛かりがあります。除いてから送ってください",
 };
 
 /** 結果を待てなかったとき。サーバーが受けた後に応答だけが届かないこともあるので、すぐに打ち直させない */
@@ -73,7 +71,7 @@ export async function ndSessionMessageCommand(args: readonly string[], io: Io, d
   if ((values.name === undefined) !== (values["no-name"] === true)) return usage("--name <名前> か --no-name のどちらか 1 つを付けてください");
   const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
   if (place === null) {
-    io.err("nd-session-message は、ミッションのセッションのコンテナの中で実行します");
+    io.err("nd-session-message は、セッションのコンテナの中で実行します");
     return 1;
   }
   const chunks: Buffer[] = [];

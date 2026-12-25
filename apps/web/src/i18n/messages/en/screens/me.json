@@ -188,14 +188,29 @@
           "title": "To register Chrome on the PC you are using:",
           "download": "Download the extension",
           "unzip": "Get this zip file and unzip it",
-          "load": "In Chrome, open chrome://extensions, turn on \"Developer mode\", click \"Load unpacked\", and select the unzipped folder",
-          "use": "On this page, click the icon of the \"nd-factory Chrome Connector\" extension, choose \"Use this nd-factory\", and allow access. This Chrome is then registered automatically"
+          "load": "In Chrome, open chrome://extensions, turn on \"Developer mode\", click \"Load unpacked\", and select the folder from step 1",
+          "use": "On this page, click the icon of the \"nd-factory Chrome Connector\" extension, choose \"Use this nd-factory\", and allow access. This Chrome is then registered automatically",
+          "folder": "Click \"Select folder\", then create and select a new folder for the extension. Chrome keeps reading it, so create it somewhere you will not delete",
+          "pick": "Select folder",
+          "written": "Wrote the extension to the folder",
+          "foreign": "The folder contains other files, so nothing was written. Select an empty folder",
+          "failed": "Could not write to the folder. Select it again, or use this zip file instead"
         },
         "update": {
-          "title": "A new version of the extension is available. Follow these steps to update it. Your registration stays as it is",
-          "replace": "Replace the contents of the folder you loaded into Chrome with the unzipped files",
-          "reload": "Open chrome://extensions and click \"Update\"",
-          "reopen": "Reload this page"
+          "title": "A new version of the extension is available. The current one keeps working, so there is no hurry to update. Your registration stays as it is",
+          "first": "Select the folder you loaded into Chrome to update it. Next time, just click \"Update\" once.",
+          "where": "To find the folder, open chrome://extensions, click \"Details\" on \"nd-factory Chrome Connector\", and see \"Loaded from\"",
+          "pick": "Select folder and update",
+          "run": "Update",
+          "repick": "Select another folder",
+          "foreign": "The folder does not belong to this extension, so nothing was changed",
+          "failed": "Could not update. The previous version keeps working. Try again, or follow these steps",
+          "reloading": "Switching to the new version",
+          "waiting": "The AI is operating Chrome. The new version starts automatically after it disconnects",
+          "otherFolder": "Chrome loaded the extension from another folder. Select that folder",
+          "manual": "Wrote the new version to the folder. The current extension is old, so just this once, open chrome://extensions and click \"Update\". If nothing changes, select another folder",
+          "replace": "Replace the contents of the folder you loaded into Chrome with the unzipped files.",
+          "reload": "Open chrome://extensions and click \"Update\""
         }
       },
       "machines": {

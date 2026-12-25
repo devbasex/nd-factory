@@ -101,7 +101,7 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
         )}
       </ReadList>
       {!ready ? (
-        <BrowserInstallGuide titleKey="screens.me.browsers.guide.title" />
+        <BrowserInstallGuide io={io} titleKey="screens.me.browsers.guide.title" />
       ) : browsers === null || browsers.some(({ public_key }) => public_key === ownKey) ? null : (
         <p>
           <Button variant="primary" needsConnection={!online} disabled={action.busy || asking} onClick={() => void register()}>
@@ -109,7 +109,7 @@ export function LocalBrowserList({ client, io, onCount }: Props) {
           </Button>
         </p>
       )}
-      <BrowserUpdateGuide />
+      <BrowserUpdateGuide io={io} />
       {renaming === null ? null : <RenameDialog browser={renaming} action={action} online={online} onClose={() => setRenaming(null)} />}
       <AskDialog action={action} />
     </section>

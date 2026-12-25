@@ -55,7 +55,7 @@ export type SendView = {
   secretPlansDue?: boolean;
   /** まだ送っていない、セッションの中の `nd-settings` の依頼がある。`secretPlansDue` と同じ扱いにする */
   settingPlansDue?: boolean;
-  /** まだ送っていない、ミッションのセッションの中の `nd-session-message` の依頼がある。コンテナの中のコマンドが結果を待っている。一時停止の間は偽にして渡す */
+  /** まだ送っていない、セッションの中の `nd-session-message` の依頼がある。コンテナの中のコマンドが結果を待っている。一時停止の間は偽にして渡す */
   sessionMessagesDue?: boolean;
   /** まだ送っていない、セッションの中の `nd-browser connect` の頼みがある。`sessionMessagesDue` と同じ扱いにする */
   browserConnectionsDue?: boolean;

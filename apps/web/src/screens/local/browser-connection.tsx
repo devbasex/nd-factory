@@ -212,8 +212,8 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   );
   return (
     <Card title="local.browser.asked" row={row} origins={row.origins} actions={actions}>
-      {guideOpen && !ready ? <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
-      {guideOpen ? <BrowserUpdateGuide /> : null}
+      {guideOpen && !ready ? <BrowserInstallGuide io={io} titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
+      {guideOpen ? <BrowserUpdateGuide io={io} /> : null}
       {failure === null ? null : (
         <p className="nd-error" role="alert">
           {t(failure)}
