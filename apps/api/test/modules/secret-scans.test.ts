@@ -119,7 +119,7 @@ describe("HTTP の経路", () => {
   });
 });
 
-// 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案（secret-transfer.md の「相談しながら送る」）
+// 「ndf-home」のミッションでないセッションの中のコマンドが探した候補と、AI が書いた案（secret-transfer.md の「相談しながら送る」）。ミッションのセッションの転送は secret-transfers.test.ts にある
 describe("相談しながら送る転送の案", () => {
   const SSO = candidateOf({ name: null, kind: "file", location: "~/.aws/sso/cache", bytes: null, reason: "session_login", tool: "aws_sso" });
   const GH = candidateOf({ name: "GH_TOKEN", kind: "env", location: "~/.zshrc", bytes: null, reason: "name_not_allowed" });
@@ -132,9 +132,9 @@ describe("相談しながら送る転送の案", () => {
     const team = over.solo === false ? TEAM : ((await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">);
     at.session({ team_id: team, ...(over.materials === undefined ? {} : { consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, materials: over.materials as Id<"prj">[] } }) });
     if (over.conversation !== false) at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
-    const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
+    const audit = (more: object) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.secret_transfer_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
     const plan = (entries: ReturnType<typeof planEntry>[], sessionId: string = SES) =>
-      secretTransferPlansCreate(at.db, { machine_id: MCH, user_id: OWNER }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com" });
+      secretTransferPlansCreate({}, at.db, { machine_id: MCH, user_id: OWNER }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com", direct: true });
     const inputs = () => at.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "secret_transfer_plan") as Record<string, unknown>[];
     // 案の付いた最新の探した結果と、その案の確定。人が確定した行は理由の文を持たない
     const latest = async () => (await at.list()).items[0] as { scan_id: string; plan: { plan_id: string | null } | null };

@@ -1,22 +1,25 @@
 import type { SecretScanResultsRequest, SecretTransferPlanOutcome, SecretTransferPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { SECRET_SCAN_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
-import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow, secretTransferPlan, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { SECRET_SCAN_TTL_SECONDS, secretScanCodec, secretScanKey, type SecretScanRow, secretTransferPlan, type SecretTransferRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import type { SecretCandidate } from "@nd-factory/contracts/secret-sources";
 import type { SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { toolOfName } from "@nd-factory/contracts/secret-tools";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
-import { type Id, newId } from "@nd-factory/core/ids";
+import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { humanContextOf } from "../operate.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import { isSolo } from "../teams/teams.ts";
 import { readContainer } from "./containers.ts";
-import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
+import { askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { readSessions } from "./rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownerMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
-import { NO_NAMES, openPlansOf, planWrites } from "./setting-plans.ts";
+import { NO_NAMES, openPlansOf, operateOf, type PlanAudit, planWrites } from "./setting-plans.ts";
 import { wakeMachines } from "./wake.ts";
 
 // PC の認証情報の候補を探す（#1505。docs/nd-factory/secret-transfer.md の「操作と行」）。持ち主の 2 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。
@@ -144,10 +147,14 @@ export async function secretScansUpdate(db: Db, machineId: Id<"mch">, request: S
   return results;
 }
 
-// ---- 相談しながら送る転送の案（secret-transfer.md の「相談しながら送る」） ----
+// ---- 相談しながら送る（secret-transfer.md の「相談しながら送る」） ----
 
-/** 案を受けたことを会話へ知らせるのに要るもの。clock は会話への文の ID と時刻、audit は知らせたことを残す操作の記録の行、webOrigin はフロントの URL（無ければリンクを添えない） */
-export type PlanNotice = { readonly clock: Clock; readonly audit: AskAudit; readonly webOrigin: string | null };
+/**
+ * 送るものを受けて書くのに要るもの。clock は ID と時刻、audit は操作の記録の行、webOrigin は会話への文に添えるフロントの URL（無ければリンクを添えない）。
+ * direct は、確定を待たずに始めた転送の結果を読める nd ランタイムか
+ */
+export type PlanWriting = { readonly clock: Clock; readonly audit: PlanAudit; readonly webOrigin: string | null; readonly direct: boolean };
+type PlanMachine = Pick<MachineRow, "machine_id" | "user_id">;
 
 /** 会話へ送る 1 行。名前・場所・値を含めず、フロントで案を読んで確定するよう頼み、「PC から転送」を開くリンクを添える */
 export const planNoticeText = (webOrigin: string | null): string =>
@@ -156,25 +163,26 @@ export const planNoticeText = (webOrigin: string | null): string =>
 /** 案の渡すプロジェクトに書けるのは、セッションのプロジェクトと、人が材料に選んだプロジェクトだけ。ほかは外し、フロントで人が選ぶ */
 const allowedProjects = (row: SessionContainerRow): ReadonlySet<string> => new Set([row.project_id, ...(row.consultation?.materials ?? [])]);
 
+/** 「写す」で名前のある候補。ほかは送れないので null */
+function copyableOf({ candidates }: SecretTransferPlanRequest, index: number): SecretCandidate | null {
+  const candidate = candidates[index];
+  return candidate !== undefined && candidate.advice === "copy" && candidate.name !== null ? candidate : null;
+}
+
 /**
- * 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を、探した結果の行として残す。案の行は「写す」で名前のある候補だけを指せる。
- * 案があれば、設定の案の行（種類は secret_transfer）を同じトランザクションで作り、そのセッションの会話へ、フロントで読んで確定するよう 1 行を送る。案は何も送らず、確定はフロントの本人の操作だけが行う
+ * 「ndf-home」のセッションの中のコマンドが探した候補を、探した結果の行として残し、AI が書いた送るものを受ける。送るものは「写す」で名前のある候補だけを指せる。
+ * ミッションのセッションでは、その場で転送を始める。ほかのセッションと、始めた結果を読めない nd ランタイムでは、確定を待つ案として残す
  */
-export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SecretTransferPlanRequest, nowMs: number, notice: PlanNotice): Promise<SecretTransferPlanOutcome> {
+export async function secretTransferPlansCreate(deps: LocalDeps, db: Db, machine: PlanMachine, request: SecretTransferPlanRequest, nowMs: number, writing: PlanWriting): Promise<SecretTransferPlanOutcome> {
   const row = await readContainer(db, machine.machine_id, request.session_id);
   if (row === null || row.state !== "running") return { result: "refused", reason: "not_found" };
   if (!(await isSolo(db, row.team_id as Id<"team">))) return { result: "refused", reason: "not_solo" };
-  const copyable = request.entries.every((entry) => {
-    const candidate = request.candidates[entry.candidate];
-    return candidate !== undefined && candidate.advice === "copy" && candidate.name !== null;
-  });
-  if (!copyable) return { result: "refused", reason: "not_copyable" };
-  const allowed = allowedProjects(row);
+  if (request.entries.some((entry) => copyableOf(request, entry.candidate) === null)) return { result: "refused", reason: "not_copyable" };
   const now = new Date(nowMs).toISOString();
   const scan: ScanFields = {
     version: 1,
     machine_id: machine.machine_id,
-    scan_id: newId("scn", notice.clock),
+    scan_id: newId("scn", writing.clock),
     state: "scanned",
     candidates: request.candidates,
     scanned_at: now,
@@ -182,14 +190,55 @@ export async function secretTransferPlansCreate(db: Db, machine: Pick<MachineRow
     updated_at: now,
     expire_at: Math.floor(nowMs / 1000) + SECRET_SCAN_TTL_SECONDS,
   };
-  const writes: TransactItem[] = [putIfAbsent({ table: "local", item: rowToCreate(secretScanCodec, scan), onConflict: "fail" })];
-  if (request.entries.length > 0) {
-    const entries = request.entries.map((entry) => ({ ...entry, project_ids: entry.project_ids.filter((id) => allowed.has(id)) }));
-    const planned = { change: { kind: "secret_transfer" as const, machine_id: machine.machine_id, scan_id: scan.scan_id, entries }, before: {}, names: NO_NAMES, state: "open" as const };
-    writes.push(...(await planWrites(db, notice.clock, { user_id: machine.user_id, machine_id: machine.machine_id, session_id: request.session_id, direct: false, changes: [planned] })).writes);
-  }
-  const conversation = request.entries.length === 0 ? null : conversationOf(row, await readSessions(db, machine.machine_id as Id<"mch">), nowMs);
-  if (conversation !== null) writes.push(...askConversationWrites({ machineId: machine.machine_id as Id<"mch">, conversation, text: planNoticeText(notice.webOrigin), origin: "secret_transfer_plan", clock: notice.clock, audit: notice.audit }));
-  if (!(await writeAtomically(db, writes)).ok) throw new Error("PC の認証情報の転送の案の行の書き込みが外れた");
+  if (request.entries.length > 0 && writing.direct && row.consultation?.mission === true) return await transferNow(deps, db, machine, request, scan, writing);
+  const planned = request.entries.length === 0 ? [] : await plannedWrites(db, machine, request, row, scan, nowMs, writing);
+  await writeOrThrow(db, [scanWrite(scan), ...planned]);
   return { result: "recorded", scan_id: scan.scan_id };
+}
+
+const scanWrite = (scan: ScanFields): TransactItem => putIfAbsent({ table: "local", item: rowToCreate(secretScanCodec, scan), onConflict: "fail" });
+
+async function writeOrThrow(db: Db, writes: readonly TransactItem[]): Promise<void> {
+  if (!(await writeAtomically(db, writes)).ok) throw new Error("PC の認証情報の転送の行の書き込みが外れた");
+}
+
+/** 確定を待つ案の行（種類は secret_transfer）と、そのセッションの会話へ、フロントで読んで確定するよう頼む 1 行。案は何も送らず、確定はフロントの本人の操作だけが行う */
+async function plannedWrites(db: Db, machine: PlanMachine, request: SecretTransferPlanRequest, row: SessionContainerRow, scan: ScanFields, nowMs: number, { clock, audit, webOrigin }: PlanWriting): Promise<TransactItem[]> {
+  const machineId = machine.machine_id as Id<"mch">;
+  const allowed = allowedProjects(row);
+  const entries = request.entries.map((entry) => ({ ...entry, project_ids: entry.project_ids.filter((id) => allowed.has(id)) }));
+  const change = { kind: "secret_transfer" as const, machine_id: machine.machine_id, scan_id: scan.scan_id, entries };
+  const { writes } = await planWrites(db, clock, { user_id: machine.user_id, machine_id: machine.machine_id, session_id: request.session_id, direct: false, changes: [{ change, before: {}, names: NO_NAMES, state: "open" }] });
+  const conversation = conversationOf(row, await readSessions(db, machineId), nowMs);
+  if (conversation === null) return writes;
+  const noticeAudit = (targetIds: Readonly<Record<string, unknown>>): TransactItem => audit({ itemIndex: 1, targetIds, operation: "local_inputs.create" });
+  return [...writes, ...askConversationWrites({ machineId, conversation, text: planNoticeText(webOrigin), origin: "secret_transfer_plan", clock, audit: noticeAudit })];
+}
+
+/**
+ * 確定を待たずに転送を始める。本人として secret_transfers.create を通し、転送の行を作って PC を起こす。渡すプロジェクトは、本人が登録で選べるものならどれでもよい。
+ * 登録で断られるもの（書けない置き場・見えないプロジェクト・断る名前・置き換えを選ばない同じ名前）は、値を読む前に断る。1 行でも断られたら何も送らない。
+ * 操作が探した結果の行を読むので、その行を先に書く。後で断られても、残るのは候補の一覧だけである
+ */
+async function transferNow(deps: LocalDeps, db: Db, machine: PlanMachine, request: SecretTransferPlanRequest, scan: ScanFields, { clock, audit }: PlanWriting): Promise<SecretTransferPlanOutcome> {
+  if (deps.checkTransfer === undefined) throw new Error("転送の登録先を確かめる部品が無い");
+  const ctx = humanContextOf(db, clock, machine.user_id as Id<"usr">);
+  const entries = [];
+  for (const [index, { note, ...target }] of request.entries.entries()) {
+    const candidate = copyableOf(request, target.candidate);
+    if (candidate === null) return { result: "refused", reason: "not_copyable", index };
+    // 用途が要るものにだけ、理由の文を用途として付ける。ツールのものは名前から分かり、置き換えは今の用途を残す
+    const description = target.replace || toolOfName(target.name) !== null ? null : note;
+    const reason = await deps.checkTransfer(ctx, { target, description, kind: candidate.kind });
+    if (reason !== null) return { result: "refused", reason, index };
+    entries.push({ ...target, ...(description === null ? {} : { description }) });
+  }
+  await writeOrThrow(db, [scanWrite(scan)]);
+  const { scan_id } = scan;
+  const output = await operateOf(deps)(ctx, "secret_transfers.create", { machine_id: machine.machine_id, scan_id, entries, idempotency_key: newIdempotencyKey(clock) });
+  if (!output.result.ok) return { result: "refused", reason: String(output.result["reason"]) };
+  const { transfer_id } = output.result["item"] as { readonly transfer_id: SecretTransferRow["transfer_id"] };
+  await writeOrThrow(db, [...output.writes, audit({ itemIndex: 1, targetIds: { session_id: request.session_id, scan_id, transfer_id } })]);
+  await output.afterCommit?.();
+  return { result: "transferred", scan_id, transfer_id };
 }

@@ -206,8 +206,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // 値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）である
   selfScan("machine", "machine.secret_transfers.list", "write", { auditKeys: ["machine_id", "transfer_ids"] }),
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
-  // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
-  selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
+  // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた送るものを出す。どのセッションのどの探した結果と転送かだけを操作の記録に残し、名前と場所は残さない
+  selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id", "transfer_id"] }),
   // シークレットの接続の確認の依頼を読み、結果の種類を返す。どの依頼かだけを操作の記録に残し、名前と結果は残さない
   selfCheck("machine", "machine.secret_checks.list", "write", { auditKeys: ["machine_id", "check_ids"] }),
   selfCheck("machine", "machine.secret_checks.update", "write", { auditKeys: ["machine_id", "check_id"] }),
@@ -295,10 +295,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // mission_token はミッションの証明の受け取りと差し替え（#2506。知らせない版のマシンには、発行しない）。
 // approval_evidence は、承認の答えに付けた答えた時刻の受け取り（#2418。知らせない版は answered_at を知らず、応答の全体を読めない）。
 // browser_finished は、手元の Chrome への接続が切れた理由 finished（AI が使い終わった）の読み取り（#2516。知らせない版は知らない理由で応答の全体を読めないので、page にして返す）。
+// direct_transfer は、確定を待たずに始めた転送の結果と断る理由の読み取り（#2540。知らせない版は応答の全体を読めないので、前と同じく案として受ける）。
 // secret_check はシークレットの接続の確認の依頼の受け取り（#2186。知らせない版には、印も依頼も渡さない）。確認を打つ nd ランタイムができるまで、どの版も知らせない。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -1239,11 +1240,15 @@ export const secretTransferPlanRequest = z.strictObject({
   entries: z.array(secretTransferPlanEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
 });
 export type SecretTransferPlanRequest = z.infer<typeof secretTransferPlanRequest>;
-// recorded は探した結果（と案）を残した。refused の理由は、not_solo「ndf-home」のセッションでない・not_found 動いているセッションが無い・
-// not_copyable「写す」でない候補か無い候補を指した
-export const SECRET_PLAN_REFUSALS = ["not_solo", "not_found", "not_copyable"] as const;
+// recorded は探した結果（と案）を残した。transferred はミッションのセッションで、確定を待たずに転送を始めた。refused の理由は、not_solo「ndf-home」のセッションでない・
+// not_found 動いているセッションが無い・not_copyable「写す」でない候補か無い候補を指した。転送を始めるときに断った理由は、操作の理由のコードのまま返し、
+// index はそれが当たる行の番号。transferred と、この 3 つのほかの理由と index は、機能 direct_transfer を知らせた nd ランタイムにだけ返す
 export const secretTransferPlanResponse = z.strictObject({
-  result: z.discriminatedUnion("result", [z.strictObject({ result: z.literal("recorded"), scan_id: idOf("scn") }), z.strictObject({ result: z.literal("refused"), reason: z.enum(SECRET_PLAN_REFUSALS) })]),
+  result: z.discriminatedUnion("result", [
+    z.strictObject({ result: z.literal("recorded"), scan_id: idOf("scn") }),
+    z.strictObject({ result: z.literal("transferred"), scan_id: idOf("scn"), transfer_id: idOf("stf") }),
+    z.strictObject({ result: z.literal("refused"), reason: z.string().regex(/^[a-z_]{1,64}$/), index: z.int().min(0).optional() }),
+  ]),
   request_interval_seconds: requestIntervalSeconds,
 });
 export type SecretTransferPlanResponse = z.infer<typeof secretTransferPlanResponse>;

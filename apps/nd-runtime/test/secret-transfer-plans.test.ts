@@ -89,6 +89,21 @@ describe("コンテナの中の nd-secret-transfer", () => {
     for (const value of VALUES) expect(written).not.toContain(value);
   });
 
+  it("ミッションのセッションでは、転送を始めたことを出す。断られたら、どの行がなぜ断られたかを出して 1 で終わる", async () => {
+    const candidates = await scanSecretCandidates(home);
+    await command(["scan"], fakeRuntime(() => ({ result: "scanned", candidates })).sleep);
+    await writeFile(join(home, "plan.json"), JSON.stringify({ entries: [{ candidate: candidates.findIndex((c) => c.name === "OPENAI_API_KEY"), note: "要約の作業に使う" }] }));
+    const plan = (outcome: object) => command(["plan", "--file", join(home, "plan.json")], fakeRuntime(() => outcome).sleep);
+    expect(await plan({ result: "transferred" })).toMatchObject({ code: 0, out: [expect.stringContaining("転送を始めました")] });
+    const refusals: [object, RegExp][] = [
+      [{ reason: "not_found", index: 0 }, /entries\[0\]: .*プロジェクト.*何も送っていません/],
+      [{ reason: "name_taken", index: 0 }, /entries\[0\]: .*replace/],
+      [{ reason: "runtime_outdated" }, /^この PC の nd ランタイムが転送を扱えません/],
+      [{ reason: "state_mismatch" }, /state_mismatch/],
+    ];
+    for (const [refusal, text] of refusals) expect(await plan({ result: "refused", ...refusal })).toMatchObject({ code: 1, out: [], err: [expect.stringMatching(text)] });
+  });
+
   it("探す前の plan と、「写す」でない候補を指す案は、依頼を書かずに断る", async () => {
     await writeFile(join(home, "plan.json"), JSON.stringify({ entries: [{ candidate: 0, note: "x" }] }));
     const before = await command(["plan", "--file", join(home, "plan.json")]);
@@ -151,6 +166,8 @@ describe("nd ランタイムが依頼を受け渡す", () => {
     const second = await queue.prepare(plan);
     expect(second).toEqual({ send: { session_id: SESSION, candidates: first.candidates, entries: plan.action === "plan" ? plan.entries : [] }, candidates: first.candidates });
     expect(queue.outcomeOf(plan, first.candidates, { result: "recorded", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000002" })).toEqual({ result: "planned" });
+    expect(queue.outcomeOf(plan, first.candidates, { result: "transferred", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000002", transfer_id: "stf_01890a5d-ac96-774b-bcce-000000000004" })).toEqual({ result: "transferred" });
+    expect(queue.outcomeOf(plan, first.candidates, { result: "refused", reason: "name_taken", index: 0 })).toEqual({ result: "refused", reason: "name_taken", index: 0 });
     const sent = JSON.stringify([first, second]);
     for (const value of VALUES) expect(sent).not.toContain(value);
   });

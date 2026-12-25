@@ -381,6 +381,8 @@ export async function enteredSecret(ctx: HandlerContext, holder: HolderRef, secr
 
 /** 転送で確定した候補 1 件の登録先・用途・値。kind は探した結果の候補の種類 */
 type TransferredSecret = { readonly target: SecretTransferTarget; readonly description: string | null; readonly kind: SecretRow["kind"]; readonly value: string };
+/** 転送の候補 1 件を、確定した本人の名で登録できるか。できなければ断る理由のコード、できれば null */
+export type TransferCheck = (ctx: HandlerContext, entry: Omit<TransferredSecret, "value">) => Promise<string | null>;
 /** 確定した本人として、候補 1 件を登録するか置き換える。書き込みまで済ませ、結果を返す */
 export type TransferRegister = (db: Db, clock: Clock, userId: Id<"usr">, entry: TransferredSecret) => Promise<SecretTransferResult>;
 
@@ -393,6 +395,29 @@ const TRANSFER_REASONS: Readonly<Record<string, SecretTransferProblem>> = {
   not_found: "not_found",
   role_insufficient: "not_found",
 };
+/** 転送の登録先の置き場。置き場の種類と team_id が食い違えば null */
+function transferHolderOf({ holder, team_id }: SecretTransferTarget): Extract<HolderRef, { holder: "user" | "team" }> | null {
+  if ((holder === "team") !== (team_id !== null)) return null;
+  return team_id === null ? { holder: "user" } : { holder: "team", team_id };
+}
+
+/** 転送の候補 1 件の、登録の中身。値は含まない。名前がツールのものなら tool を付ける */
+function transferredSecretOf(holder: NonNullable<ReturnType<typeof transferHolderOf>>, { target, description, kind }: Omit<TransferredSecret, "value">) {
+  const tool = toolOfName(target.name);
+  return { ...holder, name: target.name, ...(tool === null ? {} : { tool }), ...(description === null ? {} : { description }), kind, delivery: target.delivery, project_ids: target.project_ids };
+}
+
+/** 値を読む前に、候補を値の無い登録として登録と同じ処理に通し、その書き込みを捨てて、断る理由だけを見る。同じ名前は、置き換えを選んでいれば断らない */
+export function createTransferCheck(deps: SecretModuleDeps): TransferCheck {
+  const create = createSecret(deps);
+  return async (ctx, entry) => {
+    const holder = transferHolderOf(entry.target);
+    if (holder === null) return "not_found";
+    const { result } = await create(transferredSecretOf(holder, entry), ctx);
+    return result.ok || (result["reason"] === "name_taken" && entry.target.replace) ? null : String(result["reason"]);
+  };
+}
+
 const refusedAs = (reason: SecretTransferProblem): SecretTransferResult => ({ status: "refused", reason, secret_id: null });
 
 /**
@@ -402,21 +427,19 @@ const refusedAs = (reason: SecretTransferProblem): SecretTransferResult => ({ st
 export function createTransferRegister(deps: SecretModuleDeps): TransferRegister {
   const create = createSecret(deps);
   const update = updateSecret(deps);
-  return async (db, clock, userId, { target, description, kind, value }) => {
-    if ((target.holder === "team") !== (target.team_id !== null)) return refusedAs("not_found");
+  return async (db, clock, userId, { value, ...entry }) => {
+    const { target, kind } = entry;
+    const holder = transferHolderOf(target);
+    if (holder === null) return refusedAs("not_found");
     const ctx = humanContextOf(db, clock, userId);
-    const holder = target.team_id === null ? { holder: "user" as const } : { holder: "team" as const, team_id: target.team_id };
-    const settings = { kind, delivery: target.delivery, project_ids: target.project_ids, value };
-    const tool = toolOfName(target.name);
-    const purpose = { ...(tool === null ? {} : { tool }), ...(description === null ? {} : { description }) };
-    let output = await create({ ...holder, name: target.name, ...purpose, ...settings }, ctx);
+    let output = await create({ ...transferredSecretOf(holder, entry), value }, ctx);
     let status: "registered" | "replaced" = "registered";
     if (!output.result.ok && output.result["reason"] === "name_taken" && target.replace) {
       const place = holder.holder === "user" ? userId : holder.team_id;
       const named = await load(db, secretNameCodec, secretNameKey({ holder_id: place, name: target.name }), "secrets");
       const current = named === null ? null : await load(db, secretCodec, secretKey({ holder_id: place, secret_id: named.row.secret_id }), "secrets");
       if (current === null) return refusedAs("conflict");
-      output = await update({ ...holder, secret_id: current.row.secret_id, version: current.row.version, ...settings }, ctx);
+      output = await update({ ...holder, secret_id: current.row.secret_id, version: current.row.version, kind, delivery: target.delivery, project_ids: target.project_ids, value }, ctx);
       status = "replaced";
     }
     if (!output.result.ok) return refusedAs(TRANSFER_REASONS[String(output.result["reason"])] ?? "conflict");
