@@ -80,8 +80,8 @@ const TEAM = id("team", 1);
 const USR = id("usr", 1);
 const CIPHERTEXT = new Uint8Array([1, 2, 3]);
 const SAMPLES: Readonly<Record<string, Record<string, unknown>>> = {
-  connector_connection: { ...base, version: 1, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", connected_at: AT, updated_at: AT },
-  connector_value: { ...base, version: 1, target_id: id("cnn", 1), holder_id: USR, ciphertext: CIPHERTEXT, token_expires_at: AT, refresh_started_at: AT, updated_at: AT },
+  connector_connection: { ...base, version: 1, connection_id: id("cnn", 1), holder_id: USR, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", tools: [{ name: "notion-search", description: "Search", input_schema: { type: "object" }, changed: { description: "New", input_schema: {} } }], tools_read_at: AT, connected_at: AT, updated_at: AT },
+  connector_value: { ...base, version: 1, target_id: id("cnn", 1), holder_id: USR, ciphertext: CIPHERTEXT, token_expires_at: AT, refresh_started_at: AT, refresh_retried: true, updated_at: AT },
   connector_app: { ...base, version: 1, app_id: id("cap", 1), holder_id: TEAM, connector: "slack", client_id: "client-1", updated_by: USR, updated_at: AT },
   connector_limit: { ...base, version: 1, holder_id: TEAM, connector: "slack", limit: "read_only", updated_by: USR, updated_at: AT },
   connector_confirmation: { ...base, version: 1, confirmation_id: id("cnf", 1), holder_id: USR, connection_id: id("cnn", 1), session_id: id("ses", 1), tool: "notion-update-page", arguments_ciphertext: CIPHERTEXT, state: "waiting", created_at: AT, expires_at: AT, expire_at: 1_900_000_000 },
