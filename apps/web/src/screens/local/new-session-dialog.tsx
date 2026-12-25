@@ -282,7 +282,7 @@ function OpenNewSession({ onClose, feed, teamId, owned, from: given, draft, clie
 
   const startMission = () => {
     if (typeof workProjectId !== "string" || machine === undefined || !online || action.busy) return;
-    const values = { machine_id: machine.machine.machine_id, web: false, ...filled("name", name) };
+    const values = { machine_id: machine.machine.machine_id, ...filled("name", name) };
     action.run("consultations.create", { project_id: workProjectId, ...values }, { ids: { project_id: workProjectId } }, "local.start.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId !== "string") return;

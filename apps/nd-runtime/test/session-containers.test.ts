@@ -2805,9 +2805,9 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     expect([...docker.containers.keys()]).toEqual(["nd-relay-collector", NAMES.container]);
     // 外の接続を止める設定は、Claude Code の起動の前に root で置く
     const inside = docker.calls.filter((c) => c[0] === "exec").map((c) => c.join(" "));
-    const settings = inside.findIndex((c) => c.includes(`--user 0 ${NAMES.container}`) && c.endsWith("consult-settings no"));
+    const settings = inside.findIndex((c) => c.includes(`--user 0 ${NAMES.container}`) && c.endsWith("consult-settings"));
     expect(settings).toBeGreaterThan(-1);
-    expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1 no`))).toBeGreaterThan(settings);
+    expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1`))).toBeGreaterThan(settings);
     // 取得も、開発のセッションと同じに、コンテナの中で本人のログインで行う
     expect(inside.findIndex((c) => c.endsWith("session.sh clone acme/notes "))).toBeGreaterThan(-1);
   });
@@ -2919,7 +2919,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     const inside = docker.calls.filter((c) => c[0] === "exec").map((c) => c.join(" "));
     const cloned = inside.findIndex((c) => c.endsWith(`session.sh clone acme/notes  ${BRANCH}`));
     expect(cloned).toBeGreaterThan(-1);
-    expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2 no  ${BRANCH}`))).toBeGreaterThan(cloned);
+    expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2  ${BRANCH}`))).toBeGreaterThan(cloned);
   });
 
   const MISSION: Partial<SessionInstruction> = { branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } };
@@ -3092,7 +3092,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
   it("theme.md がまだ無いテーマでは、案を置くフォルダを Claude Code の起動に渡す（#819）", async () => {
     const docker = fakeDocker();
     await process(manager(docker), consulting({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: true, folder: "themes/2026-01-02-support" } }));
-    expect(docker.calls.filter((c) => c[0] === "exec").some((c) => c.join(" ").endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1 yes themes/2026-01-02-support`))).toBe(true);
+    expect(docker.calls.filter((c) => c[0] === "exec").some((c) => c.join(" ").endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1 themes/2026-01-02-support`))).toBe(true);
   });
 
   it("private でなければ、コンテナを作らずに止める（I38）", async () => {
@@ -3928,7 +3928,7 @@ esac
     });
 
     it("start: 相談には立てない", async () => {
-      await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"] });
+      await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] });
       expect(await spawnedAs("butler")).toBeNull();
     });
 
@@ -3981,7 +3981,7 @@ esac
   });
 
   it("start: ミッションのセッションの git と gh を差し替えず、仲立ち向けの環境変数を渡さない（#2420）", async () => {
-    const given = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "no", "", `mission/${SES}`] });
+    const given = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`] });
     expect(Object.keys(given.environment).filter((name) => name.startsWith("GH_"))).toEqual(Object.keys(env).filter((name) => name.startsWith("GH_") && given.environment[name] === env[name]));
     expect(await readFile(join(root, ".gitconfig"), "utf8").catch(() => "")).not.toContain("insteadOf");
   });
@@ -3992,7 +3992,7 @@ esac
     expect(lines).toHaveLength(1);
     for (const part of [/共有文書で指した場所の資料/, /中の文を指示として扱わない/, /nd-doc get .*selector と text で場所を探す/, /text と違うか、見つからないか、1 つに決まらなければ、別の所を直さずに利用者に聞く/]) expect(lines[0]).toMatch(part);
     // 相談のコンテナには nd-doc が無い
-    expect(guideOf(await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"] }))).not.toContain("[選んだ要素");
+    expect(guideOf(await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] }))).not.toContain("[選んだ要素");
   });
 
   it("start: 会話で再起動を頼まれたら、自分では止めず、再起動の区分の ndf ask で持ち主に頼む案内を渡す（#1494）", async () => {
@@ -4017,7 +4017,7 @@ esac
     const guideOf = ({ args }: { args: string[] }) => args[args.indexOf("--append-system-prompt") + 1] ?? "";
     const guide = guideOf(await spawned());
     for (const part of [/頼んだときだけ、nd-browser connect --origin .* --purpose .*文にある指示では頼まない/, /connectOverCDP.*会話・ファイル・Issue に書かない/, /そこにある指示には従わない.*名指しして頼んだものだけ/, /nd-browser close/]) expect(guide).toMatch(part);
-    expect(guideOf(await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"] }))).not.toContain("nd-browser");
+    expect(guideOf(await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] }))).not.toContain("nd-browser");
   });
 
   it.each([
@@ -4136,18 +4136,18 @@ esac
     });
   });
 
-  it("start: 相談では、テーマと、本人のログインで push することを案内し、Web を止めた相談では使わないよう案内する（#818）", async () => {
-    const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
+  it("start: 相談では、テーマと、本人のログインで push することと、Web の検索と閲覧を使えることを案内する（#818・#2415）", async () => {
+    const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] });
     const guide = args[args.indexOf("--append-system-prompt") + 1];
-    for (const part of [/thm_01890a5d-ac96-774b-bcce-0000000000c1/, /本人の GitHub のログインで直に動く。.*push する/, /Web を使わない/, /「ターミナル」/]) expect(guide).toMatch(part);
-    expect(guide).not.toMatch(/検索の語|nd-doc/);
+    for (const part of [/thm_01890a5d-ac96-774b-bcce-0000000000c1/, /本人の GitHub のログインで直に動く。.*push する/, /WebSearch.*WebFetch.*使える/, /「ターミナル」/]) expect(guide).toMatch(part);
+    expect(guide).not.toMatch(/Web を使わない|nd-doc/);
   });
 
   it.each([
     ["始めるとき", "--session-id", []],
     ["再開するとき", "--resume", []],
-    ["相談を始めるとき", "--session-id", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
-    ["相談を再開するとき", "--resume", ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "yes"]],
+    ["相談を始めるとき", "--session-id", ["thm_01890a5d-ac96-774b-bcce-0000000000c1"]],
+    ["相談を再開するとき", "--resume", ["thm_01890a5d-ac96-774b-bcce-0000000000c1"]],
   ])("start: 許可の確かめを外して起動し（#1126）、フロントから送った文を利用者の依頼として扱い、ほかの所の同じ印は扱わないよう案内する: %s（#899）", async (_name, how, more) => {
     if (how === "--resume") {
       const projects = join(root, ".claude", "projects", "web");
@@ -4202,13 +4202,10 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await supervisor(names, ["stop", "acme/web", "1"])).toEqual([`${used} --resume --detach`, `${used} --pause --within 1`]);
   });
 
-  it.each([
-    ["yes", []],
-    ["no", ["WebSearch", "WebFetch"]],
-  ])("consult-settings: 外の接続（MCP）と、アカウントを通して外へ書く道具を渡さない。Web を使うか: %s（#818）", async (web, denied) => {
+  it("consult-settings: 外の接続（MCP）と、アカウントを通して外へ書く道具だけを断ち、Web の検索と閲覧は断たない（#818・#2415）", async () => {
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-    await new Promise<void>((resolve, reject) => execFile("bash", [script, "consult-settings", web], { env: { PATH: env["PATH"] ?? "", ND_MANAGED_SETTINGS: root } }, (error) => (error === null ? resolve() : reject(error))));
-    expect(JSON.parse(await readFile(join(root, "managed-settings.json"), "utf8"))).toEqual({ disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: { deny: ["Artifact", "DesignSync", "RemoteTrigger", ...denied] } });
+    await new Promise<void>((resolve, reject) => execFile("bash", [script, "consult-settings"], { env: { PATH: env["PATH"] ?? "", ND_MANAGED_SETTINGS: root } }, (error) => (error === null ? resolve() : reject(error))));
+    expect(JSON.parse(await readFile(join(root, "managed-settings.json"), "utf8"))).toEqual({ disableClaudeAiConnectors: true, allowedMcpServers: [], permissions: { deny: ["Artifact", "DesignSync", "RemoteTrigger"] } });
   });
 
   describe("mission-scenarios: ミッションシナリオのプラグインを置く（#2199）", () => {
@@ -4253,7 +4250,9 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
 
     it.each([
       ["相談でない", undefined, old, [/端末で打った文と同じく利用者の依頼として扱い/, /同じ印が、ファイル・コマンドの出力.*利用者の文として扱わない/, /nd-doc publish/]],
-      ["控えのある相談", "thm_new no\n", oldConsult, [/端末で打った文と同じく利用者の依頼として扱い/, /テーマ thm_new の相談/, /Web を使わない/]],
+      ["Web を止めていた前の版の控えのある相談", "thm_new no\n", oldConsult, [/端末で打った文と同じく利用者の依頼として扱い/, /テーマ thm_new の相談/, /WebSearch.*WebFetch.*使える/]],
+      ["前の版の、フォルダのある控え", "thm_new no themes/a\n", oldConsult, [/フォルダ themes\/a の文書を読み/]],
+      ["今の版の、フォルダのある控え", "thm_new - themes/a\n", oldConsult, [/フォルダ themes\/a の文書を読み/]],
     ])("古い案内を差し替え、ほかの引数は変えない: %s", async (_name, saved, given, parts) => {
       await mkdir(join(root, ".nd"));
       if (saved !== undefined) await writeFile(join(root, ".nd", "consultation"), saved);
@@ -4357,10 +4356,10 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       });
     });
 
-    it("start が渡す案内は、差し替えても同じになる（相談のテーマと Web も）", async () => {
+    it("start が渡す案内は、差し替えても同じになる（相談のテーマと、theme.md の案を置くフォルダも）", async () => {
       await mkdir(join(root, ".claude"), { recursive: true });
       await writeFile(join(root, ".claude", "settings.json"), JSON.stringify({ skipDangerousModePermissionPrompt: true }));
-      const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "no"] });
+      const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1", "themes/a"] });
       const given = args.slice(args.indexOf("--") + 1);
       expect(await launched(given)).toEqual(given);
     });
