@@ -11,6 +11,13 @@ export const isLocked = (url: string, locked: readonly string[]): boolean => URL
 /** AI が開いてよい URL か。ブラウザーと拡張機能のページと、PC のファイルは開かない */
 export const canOpen = (url: unknown, locked: readonly string[]): boolean => typeof url === "string" && /^(https?|about|data|blob):/i.test(url) && !isLocked(url, locked);
 
+/** 引数の `url` へ通信を出す命令。移動のほかは、通信を止める規則に当たらない（e2e/guard.spec.ts で確かめた） */
+const URL_COMMANDS = new Set(["Page.navigate", "Target.createTarget", "Fetch.continueRequest", "Network.loadNetworkResource"]);
+/** 開いてはならない URL へ通信を出す命令か */
+export const opensRefused = (method: string, params: Record<string, unknown>, locked: readonly string[]): boolean => URL_COMMANDS.has(method) && "url" in params && !canOpen(params["url"], locked);
+/** 守りを外す命令。Chrome へは送らず、済んだとだけ答える */
+export const GUARD_REMOVERS: ReadonlySet<string> = new Set(["Network.disable", "Network.setBypassServiceWorker", "Page.disable", "Target.detachFromTarget"]);
+
 type FrameTree = { frame: { url: string }; childFrames?: FrameTree[] };
 /** タブか埋め込みの中に、操作させないページがあるか */
 export const holdsLocked = ({ frame, childFrames = [] }: FrameTree, locked: readonly string[]): boolean => isLocked(frame.url, locked) || childFrames.some((child) => holdsLocked(child, locked));

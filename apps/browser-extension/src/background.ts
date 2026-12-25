@@ -78,7 +78,7 @@ function servePage(port: chrome.runtime.Port, origin: string): void {
   port.onMessage.addListener((message: { connection_id?: unknown; channel?: unknown }) => {
     const read = connectionRequest.safeParse(message);
     if (!read.success) {
-      // 一覧に無い命令は、形が合わない。番号が読めれば、断ったことを返す
+      // 形の合わない頼み。番号が読めれば、断ったことを返す
       port.postMessage({ type: "nd-extension:reply", connection_id: message.connection_id, channel: message.channel, reply: { ok: false, error: "invalid" } });
       return;
     }

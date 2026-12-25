@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
 import { keptDrafts } from "../src/screens/local/kept-draft.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { SettingPlans } from "../src/screens/local/setting-plans.tsx";
 import { registeredTool } from "../src/screens/secret-parts.tsx";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
@@ -16,6 +17,8 @@ const VALUE = "example-secret-value-2184";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 const PLAN = "spl_01935b4e-7c2a-7d10-8f3e-00000000f601";
 const SECRET = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
+// カードを出したミッションのセッション
+const TALK = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e202", session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e421" };
 const NPM = { kind: "secret_entry", place: { holder: "user", project_ids: [PROJECT] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm" };
 // 案に用途が無ければ、登録のページと同じ、ツールの一覧の文が入る
 const PURPOSE = registeredTool("npm")!.description.ja;
@@ -24,14 +27,21 @@ const list = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
 const entry = (change: Row, state = "open"): Row => ({ change, before: {}, names: { team: null, project: null, machine: null }, state });
 const registered = (over: Row = {}): Row => ({ secret_id: SECRET, name: "NPM_TOKEN", kind: "env", has_value: true, version: 3, ...over });
 
-type Options = { changes?: Row[]; on?: boolean; secrets?: Row[]; create?: () => unknown };
-async function open({ changes = [entry(NPM)], on = true, secrets = [], create = () => ({ ok: true, item: registered() }) }: Options = {}) {
-  const world = { changes, secrets };
+type Options = { changes?: Row[]; on?: boolean; secrets?: Row[]; create?: () => unknown; feed?: SessionFeed; checks?: Row[]; give?: () => unknown };
+async function open({ changes = [entry(NPM)], on = true, secrets = [], create = () => ({ ok: true, item: registered() }), feed = NO_FEED, checks = [], give = () => ({ ok: true, item: {} }) }: Options = {}) {
+  const world = { changes, secrets, checks };
   const { client, calls } = clientOf({
-    "setting_plans.list": () => list([{ plan_id: PLAN, machine_id: "mch_example", session_id: "ses_example", direct: false, changes: world.changes, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2026-01-03T23:59:00.000Z" }]),
+    "setting_plans.list": () => list([{ plan_id: PLAN, ...TALK, direct: false, changes: world.changes, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2026-01-03T23:59:00.000Z" }]),
     "secrets.list": () => list(world.secrets),
-    "secrets.create": create,
+    "secrets.create": () => {
+      const reply = create() as { ok: boolean; item?: Row };
+      if (reply.ok) world.secrets = [...world.secrets, reply.item!];
+      return reply;
+    },
     "secrets.update": () => ({ ok: true, item: registered({ version: 4 }) }),
+    "session_secrets.give": give,
+    "secret_checks.list": () => list(world.checks),
+    "secret_checks.create": () => ({ ok: true, item: {} }),
     "setting_plans.apply": (item) => {
       world.changes = world.changes.map((one, index) => (index === item["index"] ? { ...one, state: "applied" } : one));
       return { ok: true, item: { plan_id: PLAN, index: item["index"], secret_id: SECRET } };
@@ -40,7 +50,9 @@ async function open({ changes = [entry(NPM)], on = true, secrets = [], create = 
   const show = async () => {
     const { host } = render(
       <FeatureFlagsContext value={new Map([["mission_scenarios", on]])}>
-        <SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={FRAME} machineId="mch_example" sessionId="ses_example" ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} />
+        <SessionFeedContext value={feed}>
+          <SettingPlans client={client as unknown as RouteClient<"R17">} io={io} frame={FRAME} machineId={TALK.machine_id} sessionId={TALK.session_id} ready kept={keptDrafts(sessionStorage, "usr_example-a", "talk")} onShown={() => {}} />
+        </SessionFeedContext>
       </FeatureFlagsContext>,
     );
     await settle();
@@ -165,7 +177,178 @@ describe("端末に残さない", () => {
   });
 });
 
+// 接続の確認（#2550。docs/nd-factory/detail/secrets.md の「カードでの接続の確認」）
+const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
+const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+const CHECK_BUTTON = "登録して接続を確認";
+const container = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SESSION, project_id: PROJECT, repository: "acme/web", name: "ログインの改善", state: "running", consultation: null, ...over });
+const feedOf = ({ capable = true, containers = [container()] }: { capable?: boolean; containers?: Row[] } = {}) =>
+  ({ ...NO_FEED, kind: "ready", machines: [{ machine_id: MACHINE, state: "online", secret_check: capable }], containers }) as unknown as SessionFeed;
+const checkOf = (over: Row = {}): Row => ({ check_id: "sck_example", project_id: PROJECT, secret_id: SECRET, name: "NPM_TOKEN", state: "done", session: { machine_id: MACHINE, session_id: SESSION }, result: "connected", created_at: "2026-01-03T00:01:00.000Z", updated_at: "2026-01-03T00:01:00.000Z", ...over });
+const buttonOf = (host: HTMLElement, name: string) => [...host.querySelectorAll("button")].find(({ textContent }) => textContent === name);
+const resultOf = (host: HTMLElement) => host.querySelector('[data-part="secret-check"]');
+/** 登録を終えたカード */
+const done = { changes: [entry(NPM, "applied")], secrets: [registered({ value_updated_at: "2026-01-03T00:00:00.000Z" })] };
+
+describe("登録に続く接続の確認", () => {
+  it("押すまで何も送らず、押すと登録・確定・渡す・確認の順に送る。値は secrets.create だけが運ぶ", async () => {
+    const { host, writes } = await open({ feed: feedOf() });
+    expect(host.querySelector('[data-part="check-note"]')?.textContent).toContain("ログインの改善");
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    await settle();
+    expect(writes()).toEqual([]);
+    click(buttonNamed(host, CHECK_BUTTON));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply", "session_secrets.give", "secret_checks.create"]);
+    expect(writes()[2]!.item).toEqual({ machine_id: MACHINE, session_id: SESSION, secret_ids: [SECRET] });
+    expect(writes()[3]!.item).toEqual({ project_id: PROJECT, secret_id: SECRET, notify: TALK });
+    expect(JSON.stringify(writes().slice(1))).not.toContain(VALUE);
+    expect(stored()).not.toContain(VALUE);
+  });
+
+  it("もう渡してあるセッションには、渡さずに確認だけを頼む", async () => {
+    const { host, writes } = await open({ feed: feedOf({ containers: [container({ secret_ids: [SECRET] })] }), secrets: [registered()] });
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(buttonNamed(host, CHECK_BUTTON));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.update", "setting_plans.apply", "secret_checks.create"]);
+  });
+
+  it("渡せなければ確認を頼まず、理由を出す。登録は済んだまま残り、確認をやり直せる", async () => {
+    const { host, writes } = await open({ feed: feedOf(), give: () => ({ ok: false, status: 409, reason: "too_many_secrets" }) });
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(buttonNamed(host, CHECK_BUTTON));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply", "session_secrets.give"]);
+    expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(buttonOf(host, "接続を確認")).toBeDefined();
+  });
+
+  it.each([
+    ["動いているセッションが無い", []],
+    ["ミッションのセッションしか動いていない", [container({ consultation: { mission: true } })]],
+    ["止まっている", [container({ state: "stopped" })]],
+  ])("%s なら、渡さずに頼み、「セッションを始めると確認します」と出す", async (_case, containers) => {
+    const { host, writes } = await open({ feed: feedOf({ containers }), checks: [checkOf({ state: "requested", session: null, result: null })] });
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(buttonNamed(host, CHECK_BUTTON));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply", "secret_checks.create"]);
+    expect(resultOf(host)?.textContent).toContain("セッションを始めると確認します");
+  });
+
+  it("PC が secret_check を知らせていなければ、「登録」のまま登録だけを行い、更新を案内する", async () => {
+    const { host, writes } = await open({ feed: feedOf({ capable: false }) });
+    expect(buttonOf(host, CHECK_BUTTON)).toBeUndefined();
+    expect(host.textContent).toContain("対応するバージョンに更新すると、接続を確認できます");
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(registerButton(host));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply"]);
+  });
+
+  it("値が 2 つ以上のツールは、一部だけの登録では確認せず、そろったときにまとめて渡して確認する", async () => {
+    const slack = (name: string) => entry({ ...NPM, tool: "slack", name });
+    const ids: Row = { SLACK_BOT_TOKEN: SECRET, SLACK_CHANNEL_ID: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402" };
+    const created = ["SLACK_BOT_TOKEN", "SLACK_CHANNEL_ID"];
+    const { host, writes } = await open({ feed: feedOf(), changes: [slack("SLACK_BOT_TOKEN"), slack("SLACK_CHANNEL_ID")], create: () => { const name = created.shift()!; return { ok: true, item: registered({ name, secret_id: ids[name] }) }; } });
+    typeInto(fieldOf(host, "Bot User OAuth Token"), VALUE);
+    click(registerButton(host));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply"]);
+    typeInto(fieldOf(host, "チャンネルの ID"), "C-example");
+    click(buttonNamed(host, CHECK_BUTTON));
+    await settle();
+    expect(writes().slice(4).map(({ name, item }) => [name, item["secret_ids"] ?? item["secret_id"]])).toEqual([["session_secrets.give", Object.values(ids)], ["secret_checks.create", SECRET]]);
+  });
+});
+
+describe("接続の確認の結果", () => {
+  const ACTIONS = ["値を入力し直す", "もう一度確認", "セッションを開いてログイン"];
+  it.each([
+    ["connected", "接続できました", []],
+    ["wrong_value", "値が違うか、無効になっています", ["値を入力し直す"]],
+    ["expired", "期限切れか、取り消されています", ["値を入力し直す"]],
+    ["forbidden", "権限が足りません", ["もう一度確認"]],
+    // ログインの後に確かめ直せるよう、2 つを出す
+    ["login_required", "ログインが必要です", ["もう一度確認", "セッションを開いてログイン"]],
+    ["unreachable", "接続先に届きませんでした", ["もう一度確認"]],
+    ["busy", "接続先が混んでいます", ["もう一度確認"]],
+    ["unverified", "接続は未確認です", []],
+  ])("%s は「%s」と、次にすることを出す。開いただけでは何も送らない", async (result, title, actions) => {
+    const { host, writes } = await open({ ...done, feed: feedOf(), checks: [checkOf({ result })] });
+    const shown = resultOf(host)!;
+    expect(shown.getAttribute("data-result")).toBe(result);
+    expect(shown.textContent).toContain(title);
+    expect(ACTIONS.filter((name) => [...shown.querySelectorAll("button, a")].some(({ textContent }) => textContent === name))).toEqual(actions);
+    expect(writes()).toEqual([]);
+  });
+
+  it("渡した後は確認中と出し、結果が届かなければ、もう一度確認できる", async () => {
+    const waiting = await open({ ...done, feed: feedOf(), checks: [checkOf({ state: "handed", result: null })] });
+    expect(resultOf(waiting.host)?.textContent).toContain("接続を確認しています");
+    unmountAll();
+    const { host, writes } = await open({ ...done, feed: feedOf({ containers: [container({ secret_ids: [SECRET] })] }), checks: [checkOf({ state: "expired", result: null })] });
+    click(buttonNamed(host, "もう一度確認"));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secret_checks.create"]);
+  });
+
+  it.each([
+    ["接続を確認", []],
+    ["もう一度確認", [checkOf({ state: "expired", result: null, session: { machine_id: MACHINE, session_id: "ses_stopped" } })]],
+    ["もう一度確認", [checkOf({ result: "login_required" })]],
+  ])("まだ渡していないセッションがあれば、「%s」を押す前に、渡す相手の名前を出す", async (button, checks) => {
+    const { host, writes } = await open({ ...done, feed: feedOf(), checks });
+    expect(host.querySelector('[data-part="check-note"]')?.textContent).toBe("押すと、動いているセッション「ログインの改善」に渡し、接続を確認します。");
+    expect(writes()).toEqual([]);
+    click(buttonNamed(host, button));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["session_secrets.give", "secret_checks.create"]);
+    expect(writes()[0]!.item).toEqual({ machine_id: MACHINE, session_id: SESSION, secret_ids: [SECRET] });
+  });
+
+  it("値が 2 つ以上のツールで、一部だけ渡してあるときも、渡す相手の名前を出す", async () => {
+    const slack = (name: string) => entry({ ...NPM, tool: "slack", name }, "applied");
+    const other = "sec_01935b4e-7c2a-7d10-8f3e-00000000f402";
+    const { host } = await open({ changes: [slack("SLACK_BOT_TOKEN"), slack("SLACK_CHANNEL_ID")], secrets: [registered({ name: "SLACK_BOT_TOKEN" }), registered({ name: "SLACK_CHANNEL_ID", secret_id: other })], feed: feedOf({ containers: [container({ secret_ids: [SECRET] })] }) });
+    expect(host.querySelector('[data-part="check-note"]')?.textContent).toContain("ログインの改善");
+  });
+
+  it.each([
+    ["もう渡してある", [container({ secret_ids: [SECRET] })]],
+    ["動いているセッションが無い", []],
+  ])("%s なら、渡さないので、渡す相手を出さない", async (_case, containers) => {
+    const { host, writes } = await open({ ...done, feed: feedOf({ containers }) });
+    expect(host.querySelector('[data-part="check-note"]')).toBeNull();
+    click(buttonNamed(host, "接続を確認"));
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secret_checks.create"]);
+  });
+
+  it("値を入れ替える前の結果と、ほかのシークレットの結果は出さない", async () => {
+    const { host } = await open({ ...done, feed: feedOf(), checks: [checkOf({ secret_id: "sec_other" }), checkOf({ result: "wrong_value", created_at: "2026-01-02T00:00:00.000Z" })] });
+    expect(resultOf(host)).toBeNull();
+    expect(buttonOf(host, "接続を確認")).toBeDefined();
+  });
+
+  it("値を入力し直すと、値だけを入れ替えてもう一度確認する。案は確定し直さず、値はどこにも残らない", async () => {
+    const { host, writes } = await open({ ...done, feed: feedOf({ containers: [container({ secret_ids: [SECRET] })] }), checks: [checkOf({ result: "wrong_value" })] });
+    click(buttonNamed(host, "値を入力し直す"));
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    await settle();
+    expect(stored()).not.toContain(VALUE);
+    click(buttonNamed(host, CHECK_BUTTON));
+    expect(fieldOf(host, "アクセストークン")).toBeNull();
+    await settle();
+    expect(writes().map(({ name }) => name)).toEqual(["secrets.update", "secret_checks.create"]);
+    expect(writes()[0]!.item).toMatchObject({ secret_id: SECRET, version: 3, value: VALUE });
+    expect(stored()).not.toContain(VALUE);
+  });
+});
+
 it("トグル mission_scenarios が Off なら、カードを出さない", async () => {
-  const { host } = await open({ on: false });
+  const { host, writes } = await open({ ...done, on: false, feed: feedOf(), checks: [checkOf()] });
   expect(host.textContent).toBe("");
+  expect(writes()).toEqual([]);
 });

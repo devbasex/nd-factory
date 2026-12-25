@@ -40,7 +40,7 @@ nd-factory が回す開発（B）のための機能で、[開発者モード](#�
 | GitHub のページ | ほかのサイトと同じに開ける | マージや設定の変更が本人としてできることは、受け入れる |
 | 開発者モード | SaaS オーナーが SaaS 管理ページでプロジェクトを選んで入れ、本人のセッションにだけ効く（[開発者モード](#開発者モード)） | オーナーの決定 |
 | 開発者モードでの人に限る操作 | 止めない。ただし、開発者モードを入れる操作と SaaS オーナーを足す操作だけは、つないだタブから受けない | オーナーの決定。例外が無いと、AI が自分の権限を広げられる |
-| Cookie などの取り出し | 「すべてのサイト」を許した時点で、AI は通信の知らせから Cookie の値を読める。どのセッションでも、Cookie だけの許しは求めない。直に読む命令は、まだ通さない（[Cookie](#cookie-の取り出し)） | 許しを分けても、AI は同じサイトを本人として操作でき、手数だけが増える。切った後もログインに使えることは、受け入れる |
+| Cookie などの取り出し | 「すべてのサイト」を許した時点で、AI は Cookie を直に読み書きできる。どのセッションでも、Cookie だけの許しは求めない（[Cookie](#cookie-の取り出し)） | 許しを分けても、AI は同じサイトを本人として操作でき、手数だけが増える。切った後もログインに使えることは、受け入れる |
 | 接続の保存 | アカウントの設定に「手元の Chrome」の一覧を置く（[保存するもの](#接続の保存)） | 次からは、何も押さずにつながる |
 | どの PC か | 会話を開いている Chrome を先頭に出す。別の PC は、そこでフロントが開いているときだけ選べる | スマートフォンからも、開いたままの PC を使える（Value 3） |
 | 配り方 | Chrome ウェブストアの「限定公開」で 1 つだけ配る。それまでは、利用者のフォルダーに書く（[配り方](#配り方)） | macOS と Windows では、ストアの外から入れる方法が企業の管理下に限られる |
@@ -68,7 +68,7 @@ nd-factory が回す開発（B）のための機能で、[開発者モード](#�
 **B を採る理由と限界**は、次のとおりである。
 
 - 開いているタブへ CDP の命令を送れる。同じ作りの前例に [Playwright の拡張機能](https://playwright.dev/mcp/configuration/browser-extension) がある。ただし、つなぐ相手は同じ PC で動く Playwright MCP で、移動先を絞る設定の説明も無いので、そのままは使わない
-- 使える CDP の領域は[決まっていて](https://developer.chrome.com/docs/extensions/reference/api/debugger)、`Browser` は無い。ブラウザー全体への命令には、コンテナの側の口が代わりに答える
+- 使える CDP の領域は[決まっていて](https://developer.chrome.com/docs/extensions/reference/api/debugger)、`Browser` は無い。ブラウザー全体への命令には、コンテナの側の口が代わりに答えるか、[タブへの命令に替える](detail/nd-browser.md#ブラウザー全体への命令)
 - つないでいる間、Chrome がすべてのウィンドウに警告の帯を出す。帯の「キャンセル」で利用者が切れる（同じ文書）
 - 入れるときに「すべてのウェブサイト上にある自分の全データの読み取りと変更」に当たる[警告](https://developer.chrome.com/docs/extensions/reference/permissions-list)が出る。[ストアで配るとき](#配り方) の案内では、先に理由を伝える
 
@@ -105,7 +105,7 @@ sequenceDiagram
     participant S as フロント
     participant E as 拡張機能
     participant N as nd ランタイム
-    C->>N: nd-browser connect --origin https://staging.example.com --purpose <目的>
+    C->>N: nd-browser connect --purpose <目的>
     N->>A: machine.browser_connections.create（目的とオリジンだけ）
     A-->>S: 会話にカードを出す
     Note over S: 初めてのときだけ、本人が「接続」を押す。1 回許した Chrome は押さずに進む
@@ -170,7 +170,7 @@ sequenceDiagram
 | 種類 | 形 |
 | --- | --- |
 | 頼み | 操作してよいタブの一覧（`tabs`）・新しいタブを開く（`open`）・タブを閉じる（`close`）・CDP の命令（`command`）・使い終わった知らせ（[`finish`](detail/nd-browser.md#コンテナの中の口)。拡張機能へは渡さない） |
-| 答え | 結果か、断った理由。`invalid` は形が違うか一覧に無い命令、`tab` は操作の外のタブ、`origin` は nd-factory のように開かないページ、`failed` は Chrome が返した誤り |
+| 答え | 結果か、断った理由。`invalid` は形が違うもの（前の版の拡張機能では、知らない命令も）、`tab` は操作の外のタブ、`origin` は nd-factory のように開かないページ、`failed` は Chrome が返した誤り |
 | 知らせ | タブが増えた・減った、CDP のイベント（[AI の側が頼んだものだけ](detail/browser-extension.md#拡張機能の中の接続)） |
 
 タブを開く・閉じるを CDP の命令と分けたのは、`Target` の命令を受けると、操作の外に置いたタブも選べるためである。`Target.createTarget` と `Target.closeTarget` には、口が `open` と `close` に替えて答える。
@@ -185,11 +185,11 @@ sequenceDiagram
 
 | 形 | 中身 |
 | --- | --- |
-| `machine.browser_connections.create` の要求 | セッションの ID と世代・目的（200 字まで）・オリジン（1 つ以上）。開発者モードかどうかの申告は受けない |
+| `machine.browser_connections.create` の要求 | セッションの ID と世代・目的（200 字まで）・オリジン（無ければ空）。開発者モードかどうかの申告は受けない |
 | 同じ操作の答え | 接続の ID（`bcn_…`）。本人が「接続」を押す前の、頼みを受けたときに作る |
 | 接続の指示 | セッションの ID・接続の ID・中継の URL・接続チケット。セッションの指示の応答の `browsers` に載せ、要求に `browsers` を付けた nd ランタイムにだけ渡す |
 
-つないだ後にオリジンを足すときも、`machine.browser_connections.create` で足す分だけを頼む。頼んだだけではつながらない。
+つないだ後に、見せるオリジンを足すときも、`machine.browser_connections.create` で足す分だけを頼む。頼んだだけではつながらない。
 
 世代は、nd ランタイムが最後に受けた [セッションの指示](detail/session-containers.md) から引く。世代を残さない前の版で始め、その後に指示を受けていないセッションでは分からないので、頼みを送らずに、セッションの再起動を求める。
 
@@ -200,25 +200,21 @@ sequenceDiagram
 本人が拡張機能の窓で「すべてのサイト」を 1 回許せば、どのサイトも、開いているどのタブも操作できる。中の作りと受け入れた危険は [拡張機能の設計](detail/browser-extension.md#拡張機能の中の接続) にある。絞るのは次だけである。
 
 - [nd-factory のページ](#nd-factory-のページを守る) と、ブラウザーと拡張機能のページと、PC のファイルは開かない
-- 命令は、[一覧](#命令の一覧) にあるものだけを通す
+- 上のページを開かせる命令と、その守りを外す命令は、[扱いを変える](#通す命令)。ほかの命令はすべて通す
 
 セッションが動いている間は、[時間では切らない](detail/browser-connections.md#期限と切れた理由)。
 
-### 命令の一覧
+### 通す命令
 
-一覧は `packages/contracts/src/cdp-commands.ts` にある。Playwright 1.65 の `connectOverCDP` で、開く・クリック・入力・構造を読む・スクリーンショットを流して記録した命令のほか、埋め込みの中の要素を探す `Runtime.getProperties`、ダイアログに答える・埋め込みの場所を調べる・ドラッグする命令と、[口](detail/nd-browser.md#コンテナの中の口) がクライアントの替わり目に送る `Runtime.disable` を載せる。[中継に載せる形](#中継に載せる形) は、一覧に無い命令を形の違うものとして断る。
+拡張機能の API `chrome.debugger` が受ける命令は、すべて通す（オーナーの決定）。Cookie・`Storage`・ファイルの選択・履歴・`Fetch` の命令も使え、Playwright の `context.cookies()` で Cookie を読める。命令の一覧は持たない。受けない命令（`Browser` の全部など）には、Chrome の誤りをそのまま返す。
 
-| 載せない命令 | 理由 |
-| --- | --- |
-| `Network.getCookies`・`Storage` の全部 | Cookie と、保存された中身を直に読む命令で、まだ足していない（[Cookie](#cookie-の取り出し)）。Cookie の値は、通信の知らせからはもう読める |
-| `Network.loadNetworkResource` | 操作の外に置いた nd-factory の中身を読める |
-| `DOM.setFileInputFiles` | PC のファイルをページに読ませる命令で、まだ足していない。ファイルは、ドラッグの命令ではもう渡せる（[受け入れた危険](detail/browser-extension.md#受け入れた危険)） |
-| `Target.setAutoAttach` のほかの `Target` と、`Browser` の全部 | 操作の外に置いたタブを選べる。`setAutoAttach` は、操作しているタブの中の、別のオリジンの埋め込みへつなぐのに要る |
-| `Page.getNavigationHistory`・`Page.navigateToHistoryEntry` | つなぐ前に開いた URL を読める。戻るときに Chrome が前のページを残していると、通信が出ず、nd-factory への移動を止める規則に当たらない見込みである。Playwright の `goBack` は使えなくなる |
-| `Fetch` の全部 | 記録に出なかった。Playwright の `route` は使えない |
+拡張機能が扱いを変えるのは、[nd-factory のページの守り](#nd-factory-のページを守る) に要る次のものだけである。
 
-`Target.setAutoAttach` は Chrome へ送らず、拡張機能が答える。埋め込みへは、守りを掛けるために拡張機能がいつもつなぎ、相手には、求められたときにだけ知らせる。
-
+| 命令 | 扱い | 理由 |
+| --- | --- | --- |
+| `Page.navigate`・`Target.createTarget`・`Fetch.continueRequest`・`Network.loadNetworkResource` | `url` が開かないページなら、`origin` で断る | 後の 3 つの通信は、通信を止める規則に当たらない（本物の Chromium で確かめた） |
+| `Network.disable`・`Network.setBypassServiceWorker`・`Page.disable`・`Target.detachFromTarget` | Chrome へ送らず、済んだと答える。`disable` では知らせも止める | 送ると、守りが外れる |
+| `Target.setAutoAttach` | Chrome へ送らず、拡張機能が答える | 埋め込みへは、守りを掛けるために拡張機能がいつもつなぎ、相手には、求められたときにだけ知らせる |
 
 ## nd-factory のページを守る
 
@@ -276,9 +272,8 @@ sequenceDiagram
 | 同じファイル: SaaS オーナーでない人・入れていないプロジェクト・別の SaaS オーナーが入れたプロジェクト・ほかのメンバー・委任で開く | 答えに開発者モードが付く。または、断る文から開発者モードがあることが分かる |
 | 同じファイル: つないだ後に、SaaS オーナーを外す・開発者モードを切る | 中継の接続が残る |
 | `apps/api/test/saas-developer-modes.test.ts`: SaaS オーナーでない人・委任・つないだタブの印のある要求・設定の案から入れる | 値が変わる |
-| `packages/contracts/test/cdp-commands.test.ts`（作った）: 命令の一覧に、載せない命令を足す | 載せない命令を、一覧か中継の頼みの形が受ける |
 | `apps/nd-runtime/test/nd-browser.test.ts` ほか（作った）: コンテナの中の口・定期の通・`status`・途切れを通す（[内訳](detail/nd-browser.md#どのテストで確かめるか)） | 命令が往復しない。操作しない間に中継が切れる。切れた理由が出ない。途切れると URL が変わるか、命令が 2 回届く |
-| `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`（作った）: 接続の ID の無い通・余分な項目・一覧に無い命令を読ませる。[途切れをまたぐ](#途切れをまたぐ) 両端を、届く前と後で切る | 受ける。項目が失われるか、2 回届くか、順が入れ替わる |
+| `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`（作った）: 接続の ID の無い通・余分な項目・形の違う命令を読ませる。[途切れをまたぐ](#途切れをまたぐ) 両端を、届く前と後で切る | 受ける。項目が失われるか、2 回届くか、順が入れ替わる |
 | `infra/test/app-stack/web.test.ts`・`infra/test/web-rewrite.test.ts`・`apps/api/test/api-fn.test.ts`（作った）: 配信の関数と、API の成功・断り・失敗の応答を見る | 印のヘッダーが無い |
 
 拡張機能の e2e は、Chrome の許可の窓のボタンと、帯の「キャンセル」を押せない。帯は、Chrome が出す知らせ（`chrome.debugger.onDetach` の `canceled_by_user`）を単体テストで起こす。足すオリジンは「前に許した」とプロファイルに書いておき、窓を出さずに足させる。`apps/web` の e2e は、ファイルから入れるテストのほかは、アイコンの窓も通さず、足した後と同じ許可をマニフェストに書いて入れる。窓で「許可」を押す所と本物の帯は、[実機の手順](#実機での確かめの手順と残り) の 1 と 6 で確かめる。
@@ -287,10 +282,7 @@ sequenceDiagram
 
 「すべてのサイト」を許した Chrome では、AI は Cookie を読める。拡張機能が、AI の側が `Network.enable` を頼んだタブの通信の知らせ（`Network.requestWillBeSentExtraInfo` など）を、Cookie の値が載ったまま渡すためである。GitHub を含むどのサイトの Cookie も、どのセッションでも、別の許しを求めない。拡張機能の窓には「Cookie も読めます」と出す。Cookie は切った後もログインに使え、この危険は [受け入れた](detail/browser-extension.md#受け入れた危険)。
 
-残るのは、Cookie を直に読む命令（`Network.getCookies` など）だけで、[作る順](#作る順) の 5 で足す。今の Skill は、対象のオリジンの Cookie を取り出し、コンテナの headless の Chromium で多くの操作を回す。通信を待たずに、要る分をまとめて取り出せるようにする。
-
-- `nd-browser cookies --origin <オリジン>` で、そのオリジンの Cookie を取り出す。オリジンは要る分を選ぶためのもので、許しのカードは出さない
-- 値は、暗号化した道でコンテナのファイル（所有者だけが読める）へ書く。操作の記録には、オリジンと件数だけを残す
+Cookie を直に読み書きする命令（`Storage.getCookies` など）も通す。開いていないサイトの分も読め、Playwright の `context.cookies()` でまとめて取り出せる。通信を待たずに、コンテナの headless の Chromium へ渡して多くの操作を回せる。専用のコマンドは作らない。
 
 ## 接続の保存
 
@@ -301,7 +293,7 @@ sequenceDiagram
 | 名前（初めは「macOS の Chrome」の形）・OS・拡張機能の公開鍵・許したオリジン・最後に使った日時 | Cookie・ページの中身・開いた URL・タブの題 |
 
 - 初めては、会話のカードの「接続」を押し、拡張機能の窓で「すべてのサイト」を許す。次からは、AI が頼むと [何も押さずにつながる](detail/browser-card.md#押さずにつなぐ)。切り替える設定は作らない
-- 本人が「切断」を押したセッションでは、本人が「接続」か「再接続」を押すまで、自動ではつながない
+- 本人が「切断」を押したセッションでは、本人が「接続」か「再接続」を押すまで、自動ではつながない。通信が途切れている間に押したときは、[届くまで送り直す](detail/browser-card.md#切断が届くまで)
 - 「削除」を押すと、API が行を消し、開いている接続を切る。同じ拡張機能でも、もう一度登録するまで使えない
 - 別の PC から選べるようにするのは、これからである（[作る順](#作る順) の 3）。選ぶと、その PC で開いているフロントがつなぐ。フロントが開いていない PC は、理由を添えて選べない形で出す
 
@@ -385,7 +377,6 @@ sequenceDiagram
 | 同じとき、Worker に置く | 27 ミリ秒。隠れて 15 秒後まで見た |
 | nd-factory のページへの移動・スクリプトからの移動・転送・`fetch`・埋め込み・`Fetch` の命令を挟んだ移動 | すべて止まり、サーバーに要求が届かなかった |
 | 応答のヘッダーで見分ける、別の環境の nd-factory | 要求は 1 回届き、中身は開かなかった |
-| 許していないオリジンへの移動・許していないタブへの命令・Cookie を読む命令 | 止まった |
 | 開発者モードの印のヘッダー | つないだタブの要求にだけ付いた |
 | フロントのページを閉じる | 以後の命令に答えが返らなかった |
 
@@ -413,8 +404,8 @@ sequenceDiagram
 
 | # | 脅威 | 主な守り | 残るもの |
 | --- | --- | --- | --- |
-| T12-1 | 読んだページや Issue に混ぜた指示に AI がだまされ、本人のログインで操作する | nd-factory のページは操作の外に置く。印と 1 回で切る操作。本人が「切断」を押したセッションには、自動ではつながない | 1 回許した後は、AI の頼みだけでつながり、つなぐたびに本人が目的を確かめる機会は無い。ほかのどのサイトでも、本人ができることをすべてできる。どちらも受け入れ、許す範囲は拡張機能の窓に書く |
-| T12-2 | セッションのコンテナを乗っ取り、通さない命令や、操作の外に置いたタブへの命令を送る | 判定は拡張機能だけで行い、コンテナからの申告を信じない。命令は一覧にあるものだけ | つないでいる間は、nd-factory のほかのどのサイトも操作できる |
+| T12-1 | 読んだページや Issue に混ぜた指示に AI がだまされ、本人のログインで操作する | nd-factory のページは操作の外に置く。印と 1 回で切る操作。本人が「切断」を押したセッションには、自動ではつながない。[AI への案内](detail/nd-browser.md#ai-への案内) で、ページの中の文を指示として扱わせない | 1 回許した後は、AI の頼みだけでつながり、つなぐたびに本人が目的を確かめる機会は無い。ほかのどのサイトでも、本人ができることをすべてできる。どちらも受け入れ、許す範囲は拡張機能の窓に書く |
+| T12-2 | セッションのコンテナを乗っ取り、守りを外す命令や、操作の外に置いたタブへの命令を送る | 判定は拡張機能だけで行い、コンテナからの申告を信じない。守りを外す命令は Chrome へ送らない | つないでいる間は、nd-factory のほかのどのサイトも操作できる |
 | T12-3 | 人に限る操作の守りを、つないだ Chrome で越える | [nd-factory のページを操作の外に置く](#nd-factory-のページを守る) | 開発者モードでは止めない |
 | T12-4 | 開発者モードを、AI やほかの人が入れる | SaaS オーナー本人だけが入れられ、つないだタブからは受けない。ふだんのセッションは SaaS 管理ページを開けない | SaaS オーナーのログインを盗まれたとき |
 | T12-5 | 開発者モードの AI が、ページから token を取り出して使い続ける | 接続中の要求に印を付ける。サインアウトで token を止める | 接続を切っても、取り出した token は止まらない。疑わしければサインアウトする。切断の後の案内に書く |
@@ -455,7 +446,7 @@ sequenceDiagram
 | 2 | つなぐところ一式（中継の種類 `browser`・`browser_connections.*`・`nd-browser`・カード・すべてのサイトを許す窓・nd-factory のページの守り・切る操作） | コンテナから開く・クリック・スクリーンショットが通り、[守りのテスト](#どのテストで確かめるか) が通る。検証環境で [実機の手順](#実機での確かめの手順と残り) を流す | 1 |
 | 3 | 別の PC とスマートフォンからの選択 | 別の PC で開いている Chrome を選んでつなげる（e2e） | 2 |
 | 4 | 開発者モード（SaaS 管理の項目・判定・印・記録） | [表](#どのテストで確かめるか) の API のテスト | 2 |
-| 5 | Cookie を直に読む命令 | どのセッションでも、頼んだオリジンの Cookie を、許しを求めずに取り出せる | 2 |
+| 5 | Cookie を直に読む命令（作った） | どのセッションでも、Cookie を、許しを求めずに取り出せる | 2 |
 | 6 | ストアでの配布・案内の行き先をストアへ替える・Edge の確かめ | ストアから入れた拡張機能でつながる | 2 と、[人の作業](#配り方) |
 | 7 | devbasex/ai-plugins の Skill `chrome-cdp` に、`nd-browser` を先に試す経路と、[AI が自分の判断で押さないもの](#記録の残り方) を足す | nd-factory のセッションで、Skill がこの経路を選ぶ | 2 |
 

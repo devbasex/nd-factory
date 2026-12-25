@@ -31,8 +31,10 @@ import {
   followRequest,
   ownBrowser,
   RESUMABLE_REASONS,
+  sendStops,
   STOPPED_REASONS,
   useBrowserLink,
+  useBrowserStops,
   useLastEnd,
 } from "./browser-link.ts";
 
@@ -160,9 +162,13 @@ function useAutomatic<R extends ConnectionRoute>(client: RouteClient<R>, io: Scr
   const [manual, setManual] = useState<ConnectionId | null>(null);
   if (link !== null && link.connection_id === manual) setManual(null);
 
+  const stops = useBrowserStops();
+  // 読み直す前のページや、閉じたページが送り終えていない「切断」を送る
+  useEffect(() => void sendStops(client), [client]);
+
   const latest = rows?.[0];
   const isMine = latest !== undefined && link?.connection_id === latest.connection_id;
-  const wanted = !canHold || allowed === false || rows === null || isMine ? null : automaticOf(rows, end);
+  const wanted = !canHold || allowed === false || rows === null || isMine ? null : automaticOf(rows, end, stops);
   useEffect(() => {
     if (wanted === null || allowed !== true) return;
     void connectAutomatically(client, io, wanted).then((ok) => {

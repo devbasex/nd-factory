@@ -53,7 +53,7 @@ export function ownedBy(owner: IssueNumber) {
         : defineOperation({ name, ...marks, ...shape, owner });
     return def as OperationRow<N, S>;
   };
-  const pending = <N extends string>(name: N, marks: Marks): PendingOperation<N> => row(name, marks, undefined);
+  const pending = <N extends string>(name: N, marks: Marks & Pick<OperationShape, "reasons">): PendingOperation<N> => row(name, marks, undefined);
 
   return {
     // 道具で、委任の read から呼べる読む操作
@@ -76,7 +76,7 @@ export function ownedBy(owner: IssueNumber) {
       shape?: S,
     ): OperationRow<N, S> => row(name, { features, access: "write", humanOnly: "always", mcpRead, ...extra }, shape as S),
     // ランナー・手元のマシン向けの HTTP のルート
-    self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access, extra: Pick<ExtraMarks, "auditKeys"> = {}): PendingOperation<N> =>
+    self: <const N extends string>(endpoint: Exclude<Endpoint, "user">, name: N, access: Access, extra: Pick<ExtraMarks, "auditKeys"> & Pick<OperationShape, "reasons"> = {}): PendingOperation<N> =>
       pending(name, { endpoint, access, ...extra }),
   };
 }

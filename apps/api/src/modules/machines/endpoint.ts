@@ -1,5 +1,6 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -44,6 +45,7 @@ const SESSION_REPORTS_OPERATION = "machine.session_reports.create";
 const SESSION_SECRETS_OPERATION = "machine.session_secrets.list";
 const CLOUD_TOKENS_OPERATION = "machine.cloud_tokens.list";
 const MISSION_TOKENS_OPERATION = "machine.mission_tokens.create";
+const CONNECTOR_PROOFS_OPERATION = "machine.connector_proofs.create";
 const SESSION_HANDOFFS_OPERATION = "machine.session_handoffs.create";
 const CONSULTATION_DIFFS_OPERATION = "machine.consultation_diffs.create";
 const SESSION_HANDOFF_GET_OPERATION = "machine.session_handoffs.get";
@@ -356,7 +358,7 @@ async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [auditOf()], async () => ({ results: await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log) }));
 }
 
-// セッションに渡すシークレットと、クラウドの 1 時間の証明と、ミッションの証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
+// セッションに渡すシークレットと、クラウドの 1 時間の証明と、ミッションの証明と、コネクタの証明。渡した記録と要求の照合を 1 回のトランザクションで確定させてから、包んだ値を返す。
 // 渡せないときは、理由を返さずに null を返す。本文はログに出さない
 type Sealed = { readonly ok: true; readonly sealed: SealedSecrets; readonly auditIds: Readonly<Record<string, unknown>>; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly refusal: string };
 
@@ -374,6 +376,12 @@ async function sealFor({ operation, auth, json, deps, local, runtime, nowMs }: E
     const issued = await local.issueMissionToken(deps.db, auth.row, request.data, nowMs);
     return { sessionId: request.data.session_id, sealed: issued.ok ? { ...issued, auditIds: {} } : issued };
   }
+  if (operation === CONNECTOR_PROOFS_OPERATION) {
+    const request = connectorProofsRequest.safeParse(json);
+    if (!request.success) return null;
+    const issued = await local.issueConnectorProof(deps.db, auth.row, request.data, nowMs);
+    return { sessionId: request.data.session_id, sealed: issued.ok ? { ...issued, auditIds: {} } : issued };
+  }
   const request = sessionSecretsRequest.safeParse(json);
   if (!request.success) return null;
   const delivered = await local.deliverSecrets(deps.db, auth.row, request.data, nowMs);
@@ -385,6 +393,7 @@ const SEALED_REFUSALS: Readonly<Record<string, { readonly reason: string; readon
   [SESSION_SECRETS_OPERATION]: { reason: "secrets_unavailable", message: "シークレットを渡さない" },
   [CLOUD_TOKENS_OPERATION]: { reason: "cloud_tokens_unavailable", message: "クラウドの証明を渡さない" },
   [MISSION_TOKENS_OPERATION]: { reason: "mission_token_unavailable", message: "ミッションの証明を渡さない" },
+  [CONNECTOR_PROOFS_OPERATION]: { reason: "connector_proof_unavailable", message: "コネクタの証明を渡さない" },
 };
 
 async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
@@ -401,11 +410,11 @@ async function sealedExchange(exchange: Exchange): Promise<HttpResponse> {
   });
 }
 
-async function missionTokensCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, deps } = exchange;
-  if ((await deps.featureFlags?.isOn("mission_token", auth.userId)) !== true) return problem(404, "feature_disabled");
-  return sealedExchange(exchange);
-}
+// 持ち主に効くトグルが On のときだけ渡す。Off なら、証明の行に触れる前に断る
+const sealedWhenOn =
+  (flag: FeatureFlagName) =>
+  async (exchange: Exchange): Promise<HttpResponse> =>
+    (await exchange.deps.featureFlags?.isOn(flag, exchange.auth.userId)) === true ? sealedExchange(exchange) : problem(404, "feature_disabled");
 
 // 引継ぎ文書の写しの受け取り（#1162）。要求の照合と記録を先に確定させ、写しはその後に 1 行ずつ書く。本文はログに出さない
 async function sessionHandoffsCreate(exchange: Exchange): Promise<HttpResponse> {
@@ -742,7 +751,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SESSION_REPORTS_OPERATION, sessionReportsCreate],
   [SESSION_SECRETS_OPERATION, sealedExchange],
   [CLOUD_TOKENS_OPERATION, sealedExchange],
-  [MISSION_TOKENS_OPERATION, missionTokensCreate],
+  [MISSION_TOKENS_OPERATION, sealedWhenOn("mission_token")],
+  [CONNECTOR_PROOFS_OPERATION, sealedWhenOn("connectors")],
   [SESSION_HANDOFFS_OPERATION, sessionHandoffsCreate],
   [CONSULTATION_DIFFS_OPERATION, consultationDiffsCreate],
   [SESSION_HANDOFF_GET_OPERATION, sessionHandoffGet],

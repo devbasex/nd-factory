@@ -34,6 +34,7 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
 // 何を承認するか。版はリリースの区分だけが使う。ask と verify は質問と検証依頼の通知になるので、ここに来ない
 const GATE: Record<Language, Record<Approval["gate"], (version: string) => string>> = {
   ja: {
+    requirement: () => "要求の承認",
     design: () => "設計の承認",
     merge: () => "本番へのマージの承認",
     release: (v) => `${v === "" ? "" : `${v} の`}リリースの確認`,
@@ -44,6 +45,7 @@ const GATE: Record<Language, Record<Approval["gate"], (version: string) => strin
     verify: () => "検証依頼",
   },
   en: {
+    requirement: () => "Requirement approval",
     design: () => "Design approval",
     merge: () => "Approval to merge to production",
     release: (v) => `Approval to release${v === "" ? "" : ` ${v}`}`,
@@ -60,7 +62,7 @@ const CI: Record<Language, Record<Approval["ci"], string>> = {
   ja: { passed: "CI は通過し、今承認できます", none: "CI の対象が無く、今承認できます" },
   en: { passed: "CI passed; you can approve now", none: "No CI to wait for; you can approve now" },
 };
-// 承認の区分（設計の承認・リリースの承認）に当たらない依頼は、承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+// 承認の区分（要求の承認・設計の承認・リリースの承認）に当たらない依頼は、承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
 const CI_ANSWER: Record<Language, Record<Approval["ci"], string>> = {
   ja: { passed: "CI は通過し、今回答できます", none: "CI の対象が無く、今回答できます" },
   en: { passed: "CI passed; you can answer now", none: "No CI to wait for; you can answer now" },

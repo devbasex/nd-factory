@@ -214,11 +214,34 @@ test.describe("タブを開く窓", () => {
 });
 
 test.describe("命令", () => {
-  test("一覧に無い命令を断る", async () => {
-    await front.allow(context, staging!.origin);
+  test("chrome.debugger が受ける命令は、履歴・ファイルの選択・通信の横取りも通す。受けない命令は、Chrome の誤りを返す", async () => {
+    await front.allow(context);
+    const tab = await front.open(`${staging!.origin}/file`);
+    const { root } = await front.result<{ root: { nodeId: number } }>(tab, "DOM.getDocument");
+    const input = await front.result<{ nodeId: number }>(tab, "DOM.querySelector", { nodeId: root.nodeId, selector: "input" });
+    expect(await front.command(tab, "DOM.setFileInputFiles", { nodeId: input.nodeId, files: [join(import.meta.dirname, "guard.spec.ts")] })).toEqual({ ok: true, result: {} });
+    expect(await front.run(tab, `document.querySelector("input").files[0]?.name`)).toBe("guard.spec.ts");
+    expect(await front.command(tab, "Page.getNavigationHistory")).toMatchObject({ result: { entries: [{ url: "about:blank" }, { url: `${staging!.origin}/file` }] } });
+
+    await front.command(tab, "Fetch.enable");
+    const fetched = front.run(tab, `fetch("/real").then((response) => response.text())`);
+    await expect.poll(async () => (await front.events("Fetch.requestPaused")).length).toBe(1);
+    const { requestId } = (await front.events("Fetch.requestPaused"))[0]!.params;
+    await front.command(tab, "Fetch.fulfillRequest", { requestId, responseCode: 200, body: Buffer.from("made up").toString("base64") });
+    expect(await fetched).toBe("made up");
+    expect(staging!.hits).not.toContain("/real");
+
+    for (const method of ["Browser.getVersion", "Target.getTargets"]) expect(await front.command(tab, method), method).toMatchObject({ ok: false, error: "failed" });
+  });
+
+  test("ほかのサイトの Cookie も、タブへの命令で読み書きできる", async () => {
+    await visit(`${other!.origin}/cookie`);
+    await front.allow(context);
     const tab = await front.open(staging!.origin);
-    for (const method of ["Fetch.enable", "Storage.getCookies", "Network.getCookies", "Network.setBypassServiceWorker", "DOM.setFileInputFiles", "Target.createTarget"]) {
-      expect(await front.command(tab, method), method).toEqual({ ok: false, error: "invalid" });
+    await front.command(tab, "Storage.setCookies", { cookies: [{ name: "written", value: "1", url: second!.origin }] });
+    for (const [method, params] of [["Storage.getCookies", {}], ["Network.getCookies", { urls: [other!.origin, second!.origin] }]] as const) {
+      const { cookies } = await front.result<{ cookies: { name: string; value: string }[] }>(tab, method, params);
+      expect(cookies.map(({ name, value }) => [name, value]).sort(), method).toEqual([["sid", COOKIE], ["written", "1"]]);
     }
   });
 
@@ -283,7 +306,7 @@ test.describe("nd-factory のページ", () => {
     });
   }
 
-  test("足した nd-factory へは、移動・スクリプトからの移動・転送・埋め込み・Fetch の命令を挟んだ移動の要求が 1 つも届かない", async () => {
+  test("足した nd-factory へは、移動・スクリプトからの移動・転送・埋め込み・URL を書ける命令の要求が 1 つも届かない", async () => {
     await front.allow(context);
     const tab = await front.open(staging!.origin);
     for (const url of [`${nd!.origin}/navigate`, nd!.origin.replace("localhost", "localhost.")]) {
@@ -292,12 +315,43 @@ test.describe("nd-factory のページ", () => {
     }
     await front.run(tab, inFrame(`${nd!.origin}/frame`));
     await front.command(tab, "Page.navigate", { url: `${staging!.origin}/redirect?to=${nd!.origin}/redirected` });
-    await front.command(tab, "Fetch.enable", { patterns: [{ urlPattern: "*" }] });
     // 転送した元のサイトは、止まらない
     expect(await front.command(tab, "Page.navigate", { url: staging!.origin })).toMatchObject({ ok: true });
+    await front.command(tab, "Fetch.enable");
+    await front.run(tab, `(fetch("/paused"), 0)`);
+    await expect.poll(async () => (await front.events("Fetch.requestPaused")).length).toBe(1);
+    const { requestId } = (await front.events("Fetch.requestPaused"))[0]!.params;
+    const { frameTree } = await front.result<{ frameTree: { frame: { id: string } } }>(tab, "Page.getFrameTree");
+    const commands = {
+      "Fetch.continueRequest": { requestId, url: `${nd!.origin}/rewritten` },
+      "Network.loadNetworkResource": { frameId: frameTree.frame.id, url: `${nd!.origin}/loaded`, options: { disableCache: true, includeCredentials: true } },
+      "Target.createTarget": { url: `${nd!.origin}/created` },
+    };
+    for (const [method, params] of Object.entries(commands)) expect(await front.command(tab, method, params), method).toEqual({ ok: false, error: "origin" });
+    await front.command(tab, "Fetch.continueRequest", { requestId });
+    await expect.poll(() => staging!.hits).toContain("/paused");
     await front.run(tab, goTo(`${nd!.origin}/script`));
     await expect.poll(() => front.run(tab, "location.protocol")).toBe("chrome-error:");
     expect(nd!.hits).toEqual([]);
+  });
+
+  test("守りを外す命令を送っても、Service Worker が返す nd-factory のページは開かない。履歴から戻ると、操作の外に出る", async () => {
+    const user = await visit(nd!.origin);
+    await user.evaluate(async () => void (await navigator.serviceWorker.register("/sw.js"), await navigator.serviceWorker.ready));
+    await user.goto(other!.origin);
+    await front.allow(context);
+    const { tab } = (await front.tabs())[0]!;
+    const made = await front.open(staging!.origin);
+    for (const [method, params] of [["Network.disable", {}], ["Network.setBypassServiceWorker", { bypass: false }], ["Page.disable", {}]] as const) {
+      for (const one of [tab, made]) expect(await front.command(one, method, params), method).toEqual({ ok: true, result: {} });
+    }
+    await front.run(made, goTo(`${nd!.origin}/script`));
+    await expect.poll(() => front.run(made, "location.protocol")).toBe("chrome-error:");
+
+    const { entries } = await front.result<{ entries: { id: number; url: string }[] }>(tab, "Page.getNavigationHistory");
+    await front.command(tab, "Page.navigateToHistoryEntry", { entryId: entries.find(({ url }) => url.startsWith(nd!.origin))!.id });
+    await expect.poll(() => front.command(tab, "Runtime.evaluate", { expression: "document.title" })).toEqual({ ok: false, error: "tab" });
+    expect(JSON.stringify(await front.answers())).not.toContain(SECRET);
   });
 
   test("もう開いている nd-factory のタブは、別の環境のものも、そこから空のまま開いたタブも、操作の外に置く。ほかのサイトへ移ると加わる", async () => {

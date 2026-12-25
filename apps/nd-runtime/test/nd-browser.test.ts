@@ -160,18 +160,42 @@ describe("コンテナの中の CDP の口", () => {
     first.socket.terminate();
   });
 
-  it("一覧に無い命令は相手へ送らず、許していないオリジンは頼み方を返す", async () => {
+  it("開けないページと、口にも Chrome にも無いブラウザー全体への命令は、理由を返す", async () => {
     await world.close();
     world = await createBrowserWorld((request, emit) => (request.op === "command" && request.method === "Page.navigate" ? { ok: false, error: "origin" } : fake(request, emit)));
     const fake = fakeExtension();
     const { url } = await world.connect(connectionId(1));
-    const context = (await connectOverCDP(url)).contexts()[0]!;
-    const page = await context.newPage();
+    const browser = await connectOverCDP(url);
+    const page = await browser.contexts()[0]!.newPage();
     await expect(page.goto(PAGE)).rejects.toThrow("操作できないページ");
-    // Cookie を読む命令と、別のコンテキスト
-    await expect(context.cookies()).rejects.toThrow("Storage.getCookies");
-    await expect(page.goBack()).rejects.toThrow("使えない命令");
-    expect(JSON.stringify(world.requests)).not.toMatch(/Cookies|getNavigationHistory/);
+    await expect(browser.newContext()).rejects.toThrow("既定のコンテキスト");
+  });
+
+  it("ブラウザー全体への Cookie の命令は、開いているタブへの命令に替える。タブが無ければ、開くよう返す", async () => {
+    await world.close();
+    const cookie = { name: "sid", value: "1", domain: "staging.example.com", path: "/", expires: -1, httpOnly: true, secure: true, sameSite: "Lax" };
+    const fake = fakeExtension();
+    world = await createBrowserWorld((request, emit) => (request.op === "command" && request.method === "Storage.getCookies" ? { ok: true, result: { cookies: [cookie] } } : fake(request, emit)));
+    const { url } = await world.connect(connectionId(1));
+    const context = (await connectOverCDP(url)).contexts()[0]!;
+    await expect(context.cookies()).rejects.toThrow("先にタブを 1 つ開いて");
+    await context.newPage();
+    expect(await context.cookies()).toMatchObject([{ name: "sid", value: "1" }]);
+    await context.addCookies([{ name: "added", value: "2", url: ORIGIN }]);
+    const sent = world.requests.filter((request) => request.op === "command" && request.method.startsWith("Storage."));
+    expect(sent).toMatchObject([{ tab: 1, session: null, method: "Storage.getCookies" }, { tab: 1, session: null, method: "Storage.setCookies" }]);
+    // Chrome は、タブへの命令にこの項目があると断る
+    expect(JSON.stringify(sent)).not.toContain("browserContextId");
+  });
+
+  it("クライアントが切れると、有効にした領域を切り、横取りした通信を残さない", async () => {
+    const { url } = await world.connect(connectionId(1));
+    const browser = await connectOverCDP(url);
+    const page = await browser.contexts()[0]!.newPage();
+    await page.route("**/*", (route) => route.abort());
+    expect(commandsOf(world.requests)).toContain("Fetch.enable");
+    await browser.close();
+    await vi.waitFor(() => expect(commandsOf(world.requests)).toEqual(expect.arrayContaining(["Fetch.disable", "Network.disable"])));
   });
 
   it("チケット・命令・URL・合言葉・ページの中身を、ログにも中継にも平文で出さない", async () => {
@@ -425,8 +449,13 @@ describe("コンテナの中の nd-browser", () => {
     const { url } = await world.connect(connectionId(1));
     const added = await command(CONNECT, asked);
     expect(added.code).toBe(0);
-    expect(added.out).toContain("利用者が許可するまでは");
+    expect(added.out).toContain("どのサイトも");
     expect(added.out).toContain(url);
+  });
+
+  it("--origin を省くと、空のオリジンで頼む", async () => {
+    const { seen } = await command(["connect", "--purpose", "x"], { result: "unavailable" });
+    expect(seen).toMatchObject([{ purpose: "x", origins: [] }]);
   });
 
   it("本人がまだ押していなければ、つながっていないと返す。口の止まった控えが残っていても同じ", async () => {
@@ -443,7 +472,7 @@ describe("コンテナの中の nd-browser", () => {
     const ended = await command(["status"], { result: "status", ended: { reason: "idle", ended_at: at }, waiting: false });
     expect(ended).toMatchObject({ code: 1, out: "", seen: [{ request_id: expect.any(String), op: "status" }] });
     expect(ended.err).toContain(at);
-    expect(ended.err).toContain("15 分間操作がなかった");
+    expect(ended.err).toContain("今は、時間では切れません");
     expect(ended.err).toContain("nd-browser connect で頼み直して");
 
     const waiting = await command(["status"], { result: "status", ended: { reason: "lost", ended_at: at }, waiting: true });
@@ -482,7 +511,7 @@ describe("コンテナの中の nd-browser", () => {
     expect(refused.err).toContain(text);
   });
 
-  it.each([[[]], [["cookies"]], [["status", "x"]], [["connect"]], [["connect", "--origin", ORIGIN]], [["connect", "--origin", `${ORIGIN}/path`, "--purpose", "x"]], [["connect", "--purpose", "x"]]])("引数の誤りは、頼まずに終了コード 2 で返す: %j", async (args) => {
+  it.each([[[]], [["cookies"]], [["status", "x"]], [["connect"]], [["connect", "--origin", ORIGIN]], [["connect", "--origin", `${ORIGIN}/path`, "--purpose", "x"]], [["connect", "--purpose", " "]]])("引数の誤りは、頼まずに終了コード 2 で返す: %j", async (args) => {
     const wrong = await command(args, asked);
     expect([wrong.code, wrong.seen]).toEqual([2, []]);
     expect(wrong.err).toContain("使い方");

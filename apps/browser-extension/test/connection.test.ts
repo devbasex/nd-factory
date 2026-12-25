@@ -60,7 +60,7 @@ describe("接続", () => {
   });
 
   it("Network と Page の知らせは、相手が有効にするよう頼んだタブの、頼んだ領域のものだけを渡す", async () => {
-    const { events, page } = await connected((given) => given.open.set(USER, OTHER));
+    const { events, page, state } = await connected((given) => given.open.set(USER, OTHER));
     const fire = (tabId: number) => ["Network.requestWillBeSentExtraInfo", "Page.loadEventFired", "Runtime.consoleAPICalled"].forEach((method) => events.cdp.fire({ tabId }, method, {}));
     const passed = () => page.received.flatMap(({ event }) => ((event as { event?: string } | undefined)?.event === "cdp" ? [event] : []));
     fire(TAB);
@@ -76,6 +76,14 @@ describe("接続", () => {
       { tab: TAB, method: "Runtime.consoleAPICalled" },
       { tab: USER, method: "Runtime.consoleAPICalled" },
     ]);
+
+    // やめるよう頼むと知らせを止める。守りに要るので、Chrome へは送らない
+    page.send({ type: "nd-extension:command", connection_id, channel: 3, request: { op: "command", tab: TAB, session: null, method: "Network.disable", params: {} } });
+    await vi.waitFor(() => expect(page.received.at(-1)).toMatchObject({ channel: 3, reply: { ok: true, result: {} } }));
+    const before = passed().length;
+    fire(TAB);
+    expect(passed().slice(before)).toMatchObject([{ method: "Runtime.consoleAPICalled" }]);
+    expect(state.commands).not.toContainEqual([TAB, "Network.disable"]);
   });
 
   it("規則をくぐって nd-factory のページが開いたら、知らせを渡さずに、タブを操作の外に出す", async () => {

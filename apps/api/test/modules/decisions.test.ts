@@ -88,6 +88,7 @@ describe("承認の依頼を作る（F11）", () => {
   });
 
   it.each([
+    ["approve_requirement", "requirement"],
     ["approve_design", "design"],
     ["approve_merge", "merge"],
     ["approve_rollout", "other"],
@@ -122,6 +123,21 @@ describe("承認の依頼を作る（F11）", () => {
     const item = await detail(w, id);
     expect(item).toMatchObject({ title: "載せない URL を見る", material: { summary: "資料（載せない URL）", diff: "+載せない URL", merge: { risks: ["[redacted]"] } } });
     expect(JSON.stringify(item)).not.toMatch(/sig=1|ghp_/);
+  });
+
+  it("要求の承認の資料は、秘密の形の値と載せない URL を替えて返し、持ち主が承認できる（#1960）", async () => {
+    const signed = "https://amzn-s3-demo-bucket.example.com/x?sig=1";
+    const token = `ghp_${"A1b2".repeat(9)}`;
+    const told = { purpose: `${signed} を見る`, acceptance_criteria: ["月で絞れる", token], unchanged: [signed], decisions: [{ decide: token, recommendation: signed, reason: "1 回で済む" }], approved_criteria: [token] };
+    const { w, id, answer } = await requested(sessionWorld(), { step: "approve_requirement", pr: null, material: { ...MATERIAL, ...told } });
+    const item = await detail(w, id);
+    expect(item).toMatchObject({
+      gate: "requirement",
+      can_answer: true,
+      material: { purpose: "載せない URL を見る", acceptance_criteria: ["月で絞れる", "[redacted]"], unchanged: ["載せない URL"], decisions: [{ decide: "[redacted]", recommendation: "載せない URL", reason: "1 回で済む" }], approved_criteria: ["[redacted]"] },
+    });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+    expect(await answer({ answer: "approved" })).toMatchObject({ ok: true });
   });
 
   it("GitHub から読めなくても、資料は読める", async () => {
@@ -1185,6 +1201,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   });
 
   it.each([
+    ["要求の承認", { step: "approve_requirement", issue: 12 }],
     ["設計の承認", { step: "approve_design", issue: 12 }],
     ["PR を作らないリリースの承認（#2306）", { step: "release", issue: null }],
   ])("%s など organizerMayAnswer が許さないものは、バトラーが答えても 403 human_only で拒む", async (_name, over) => {
@@ -1400,6 +1417,7 @@ describe("同じ問いへ前の答えを送り直す（#1448）", () => {
   });
 
   it.each([
+    ["要求の承認", { step: "approve_requirement", issue: 12, material: MATERIAL, issuer: "referee" as const }, { answer: "approved" }],
     ["設計の承認", { step: "approve_design", issue: 12, material: MATERIAL, issuer: "referee" as const }, { answer: "approved" }],
     ["リリースの承認", { step: "approve_merge", issue: 12, material: MATERIAL, issuer: "worker" as const }, { answer: "approved" }],
     ["取り返しのつかない操作（戻し方の無い質問）", { material: { ...MATERIAL, ask: { ...ASK, reversible: null } } }, { answer: "reply", option: "足す" }],

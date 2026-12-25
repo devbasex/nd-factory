@@ -24,6 +24,7 @@ export type Approval = Extract<ResultOf<GetOp>, { ok: true }>["item"];
 type RunMaterial = NonNullable<Approval["material"]>;
 
 export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
+  requirement: "screens.approvals.kinds.requirement",
   design: "screens.approvals.kinds.design",
   merge: "screens.approvals.kinds.merge",
   other: "screens.approvals.kinds.other",
@@ -36,6 +37,7 @@ export const GATE_KEYS: Record<Approval["gate"], MessageKey> = {
 
 // 承認の区分の名前（docs/nd-factory/detail/decisions.md の「承認の区分」）
 export const CATEGORY_KEYS: Record<ApprovalCategory, MessageKey> = {
+  requirement: "screens.approvals.categories.requirement",
   design: "screens.approvals.categories.design",
   release: "screens.approvals.categories.release",
 };

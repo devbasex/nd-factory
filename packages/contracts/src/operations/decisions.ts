@@ -158,6 +158,9 @@ const APPROVAL_CLOSED = `apr_${uuid(0xd042)}`;
 const HELD_ID = `apr_${uuid(0xd0b2)}`;
 const HELD_PLACE = { ...PLACE, container_id: "dev-3-a7b8c9" };
 const APPROVAL_CHANGED = `apr_${uuid(0xd052)}`;
+// 要求の承認の、初回と取り直し
+const REQUIREMENT_ID = `apr_${uuid(0xd0c2)}`;
+const REQUIREMENT_AGAIN_ID = `apr_${uuid(0xd0d2)}`;
 
 // 待ち始めた時刻は、API の返す順にせず混ぜる。フロントが古い順に並べ直すことを確かめられるようにする
 const APPROVALS: ApprovalListRow[] = [
@@ -180,6 +183,8 @@ const APPROVALS: ApprovalListRow[] = [
   approval(`apr_${uuid(0xd092)}`, "verify", { project_id: PROJECT_B, issues: ["acme/api#123"], title: "本物の SSO の設定で、セッションから AWS にログインできること", estimate: "約 5 分。動いているセッションには影響しない", waiting_since: "2026-01-02T02:55:00.000Z", place: VERIFY_PLACE }),
   approval(APPROVAL_CLOSED, "design", { title: "受付の終わった依頼の確認", waiting_since: "2026-01-02T01:40:00.000Z" }),
   approval(APPROVAL_CHANGED, "design", { title: "資料の変わった依頼の確認", waiting_since: "2026-01-02T01:50:00.000Z" }),
+  approval(REQUIREMENT_ID, "requirement", { title: "請求の一覧の絞り込みを作ってよいか", issues: ["acme/web#18"], waiting_since: "2026-01-02T02:10:00.000Z" }),
+  approval(REQUIREMENT_AGAIN_ID, "requirement", { title: "請求の CSV の書き出しを作ってよいか", issues: ["acme/web#19"], waiting_since: "2026-01-02T02:20:00.000Z" }),
   // ワーカーが出し、オーガナイザーが先に捌いている質問（#1385）。人が今答えられないので、フロントは並べない
   approval(HELD_ID, "ask", { project_id: PROJECT_B, issues: ["acme/api#40"], title: "オーガナイザーが捌いている質問", waiting_since: "2026-01-02T02:58:00.000Z", place: HELD_PLACE, answerable: false, triaged_by: "organizer" }),
 ];
@@ -231,6 +236,49 @@ const DESIGN: ApprovalDetail = {
   answer: null,
   relay: null,
   triage_reason: null,
+};
+
+// 要求の承認（#1960）。初回は、前に承認した受け入れ条件を持たない
+const REQUIREMENT: ApprovalDetail = {
+  ...DESIGN,
+  approval_id: REQUIREMENT_ID,
+  gate: "requirement",
+  title: "請求の一覧の絞り込みを作ってよいか",
+  issues: ["acme/web#18"],
+  organizer_id: null,
+  organizer_title: null,
+  waiting_since: "2026-01-02T02:10:00.000Z",
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    recommendation: "承認してよい。どの条件もテストで確かめられる",
+    purpose: "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+    acceptance_criteria: ["月を選ぶと、その月の請求だけが並ぶ", "選んだ月が URL に残り、開き直しても同じ一覧が出る"],
+    unchanged: ["請求の並び順", "請求の一覧を見られる人"],
+    decisions: [{ decide: "月をどう選ぶか", recommendation: "一覧の上に月の選択欄を置く", reason: "操作が 1 回で済み、スマートフォンでも押しやすい" }],
+  },
+};
+
+// 承認の後に受け入れ条件の意味が変わり、取り直すもの。条件を 1 つ変え、1 つ足し、1 つ消した
+const REQUIREMENT_AGAIN: ApprovalDetail = {
+  ...REQUIREMENT,
+  approval_id: REQUIREMENT_AGAIN_ID,
+  title: "請求の CSV の書き出しを作ってよいか",
+  issues: ["acme/web#19"],
+  waiting_since: "2026-01-02T02:20:00.000Z",
+  material: {
+    ...MATERIAL,
+    summary: null,
+    design_review: null,
+    diff: null,
+    purpose: "請求を会計のソフトへ手で写している",
+    acceptance_criteria: ["請求の一覧を CSV で書き出せる", "1 回に 1,000 件まで書き出せる", "書き出した人と時刻が操作の記録に残る"],
+    unchanged: ["請求の一覧の並び"],
+    decisions: [],
+    approved_criteria: ["請求の一覧を CSV で書き出せる", "1 回に 100 件まで書き出せる", "書き出しの終わりをメールで知らせる"],
+  },
 };
 
 const MERGE: ApprovalDetail = {
@@ -452,7 +500,7 @@ const RELAYED: ApprovalDetail = {
 
 // 一覧の見本のほかの依頼。ダミーの 1 件の読み出しは先頭を返すので、答えた後の見本のためだけに持つ
 const OTHER: ApprovalDetail = { ...DESIGN, approval_id: `apr_${uuid(0xd012)}`, gate: "other" };
-const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, VERIFY, OTHER];
+const APPROVAL_DETAILS = [DESIGN, ISSUE_REQUEST, MERGE, RELEASE, ASK, RELEASE_PULL, VERIFY, REQUIREMENT, REQUIREMENT_AGAIN, OTHER];
 
 type AnswerWord = z.infer<typeof APPROVAL_FIELDS>["answer"];
 const ANSWER_WORDS: readonly AnswerWord[] = ["approved", "request_changes", "rejected", "reply", "as_expected", "different", "cannot"];
@@ -504,7 +552,7 @@ export const DECISION_OPERATIONS = [
     result: okItem(approvalDetail),
     targetId: "approval_id",
     examples: {
-      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY), one(RELAYED)],
+      normal: [one(DESIGN), one(ISSUE_REQUEST), one(MERGE), one(RELEASE), one(ASK), one(RELEASE_PULL), one(VERIFY), one(REQUIREMENT), one(REQUIREMENT_AGAIN), one(RELAYED)],
       edge: [one({ ...DESIGN, title: "t".repeat(200), can_answer: false, cannot_answer_reason: "not_owner", material: { ...MATERIAL, summary: longText, design_review: { skipped: "設計のレビューをせずに承認へ進んだ", rounds: null, findings: [] }, truncated: ["diff"] } })],
       after: Object.fromEntries(ANSWER_WORDS.map((word) => [`approvals.answer.${word}`, APPROVAL_DETAILS.map((d) => one(answered(d, word)))])),
     },

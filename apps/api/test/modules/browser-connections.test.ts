@@ -367,6 +367,14 @@ describe("AI の頼み", () => {
     expect(at.store.rows.size).toBe(0);
   });
 
+  it("オリジンを挙げない頼みでもつなげ、後の頼みで足せる", async () => {
+    const at = await setup();
+    const connection_id = await at.linked(await at.asked([]));
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open", origins: [] });
+    expect(await at.asked([ORIGIN])).toBe(connection_id);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open", origins: [ORIGIN] });
+  });
+
   it("つないだ後の頼みは同じ接続に足し、切れた後の頼みは新しい接続になる", async () => {
     const at = await setup();
     const connection_id = await at.linked();
@@ -409,6 +417,41 @@ describe("切る", () => {
       { event: "disconnected", origins: [ORIGIN], reason: "banner" },
     ]);
     expect(await at.extend(connection_id)).toEqual(refusal(409, "browser_connection_closed"));
+  });
+
+  it.each(["refused", "page", "icon", "banner"])("途切れたと書いた後に届いた本人の「切断」（%s）は、時刻を変えずに理由だけを替え、自動ではつなぎ直させない", async (reason) => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    await at.drop();
+    await at.settle();
+    const lost = await at.shown(connection_id);
+    expect(lost).toMatchObject({ state: "closed", end_reason: "lost" });
+    const events = at.events();
+    at.now.ms += 60_000;
+    expect(await at.close(connection_id, reason)).toEqual({ ok: true, item: { connection_id } });
+    expect(await at.shown(connection_id)).toEqual({ ...lost, end_reason: reason });
+    expect(await at.status()).toEqual({ ended: { reason, ended_at: lost!["updated_at"] }, waiting: false });
+    expect(at.events()).toEqual(events);
+    expect(await at.open(connection_id, { resume: true })).toEqual(refusal(409, "browser_connection_closed"));
+  });
+
+  it("nd ランタイムが受け取れずに切れた後に届いた本人の「切断」も、理由を替える", async () => {
+    const at = await setup();
+    const connection_id = await at.asked();
+    await at.open(connection_id);
+    at.now.ms += EDITOR_TICKET_TTL_MS;
+    await at.settle();
+    await at.close(connection_id);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "page" });
+  });
+
+  it.each(["finished", "busy", "failed"])("途切れた後に届いた、本人の「切断」でない理由（%s）では書き替えない", async (reason) => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    await at.drop();
+    await at.settle();
+    await at.close(connection_id, reason);
+    expect(await at.shown(connection_id)).toMatchObject({ end_reason: "lost" });
   });
 
   it("つなぐ前に断った頼みは閉じ、つないだ・切った記録を残さない", async () => {
@@ -655,6 +698,12 @@ describe("エンドポイント machine", () => {
     };
     return { e, lines, post };
   };
+
+  it("オリジンの無い頼みも受け、操作の記録を残す", async () => {
+    const { e, post } = await environment();
+    expect(await post(CREATE, { session_id: SES, generation: 1, purpose: PURPOSE, origins: [] })).toMatchObject({ status: 200 });
+    expect(e.table.rows("audit").filter((row) => row["operation"] === "machine.browser_connections.create")).toMatchObject([{ browser: { event: "requested", origins: [], reason: null } }]);
+  });
 
   it("頼みを受けて接続の ID を返し、操作の記録にはオリジンだけを、ログにはどちらも残さない", async () => {
     const { e, lines, post } = await environment();

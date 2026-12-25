@@ -17,6 +17,7 @@ covers:
   - "apps/api/src/modules/local/session-clouds.ts"
   - "apps/api/src/modules/local/cloud-tokens.ts"
   - "apps/api/src/modules/local/mission-tokens.ts"
+  - "apps/api/src/modules/local/connector-proofs.ts"
   - "apps/api/src/modules/local/session-givable.ts"
   - "apps/api/src/modules/local/consultations.ts"
   - "apps/api/src/modules/local/consultation-diffs.ts"
@@ -49,7 +50,7 @@ flowchart LR
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
+| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`src/project-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを持つ |
 | ミッションの証明の決まり | `modules/local/missions.ts` | [ミッションの証明](../mission-freedom.md#受ける側でできていること) で呼ぶ操作のうち、要素ごとに断るものと、送る文に付ける送り元の印 |
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
@@ -59,6 +60,7 @@ flowchart LR
 | 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡し（[ミッションのセッション](secrets.md#ミッションのセッションへ渡す) には、本人のアカウントの全部）と伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | ミッションの証明 | `modules/local/mission-tokens.ts`・`src/session-mission-tokens.ts` | 証明の [発行](../mission-freedom.md#証明の発行) と、示された証明の行の読み出し。nd ランタイムの [受け取りと差し替え](mission-tokens.md) |
+| コネクタの証明 | `modules/local/connector-proofs.ts` | 証明の発行と、呼び出しごとの確かめ（[コネクタの証明](../connectors.md#コネクタの証明)） |
 | 外から打つ `ndf` の環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡す。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |
 
 ## 指示と知らせ
@@ -97,6 +99,7 @@ sequenceDiagram
 | `/v1/machine/session_secrets/list` | 始める途中か [今の組をまだ置いていない](secrets.md#届ける道) 動いているセッション 1 つに渡す [シークレット](secrets.md#コンテナへの展開) の今の組を、要求の公開鍵で包み、版を添えて返す。ミッションのセッションの組が 1 回の量に収まらなければ、[分けて返す](secrets.md#ミッションのセッションへ渡す)。動いているセッションの組がすべて消えていれば、空の組を返して前の値を消させる。渡せなければ、理由を付けずに `sealed` を null で返す |
 | `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ |
 | `/v1/machine/mission_tokens/create` | 動いているミッションのセッション 1 つに [ミッションの証明を発行し](../mission-freedom.md#証明の発行)、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ。フィーチャートグル `mission_token` が Off の間は 404 `feature_disabled` |
+| `/v1/machine/connector_proofs/create` | 始める途中か動いているセッション 1 つに [コネクタの証明](../connectors.md#コネクタの証明) を発行し、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ。フィーチャートグル `connectors` が Off の間は 404 `feature_disabled` |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）と、セッションに連携した GitHub のアカウントの名前（`github_login`。読めなければ付けない）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う。シークレットを置けた知らせは [届ける道](secrets.md#届ける道) に書く |
 | `/v1/machine/session_carries/claim` | Claude Code を起こす直前に、今の世代の始める指示で起こしてよいかを答える（`granted` か `closed`）。別の PC から移す準備の途中なら、要求の照合と同じトランザクションで元の行を移動済み（`moved`）にする。このマシンに無いセッションは 404。nd ランタイムは、移している途中のセッションと、フィーチャートグル `session_move` が On の間のすべての始める指示で呼ぶ（Off の間の例外は [受け取り方](machines.md#再開用のコピーの受け取り方)）。断られるか、60 秒の間に答えが届かなければ起こさない |
 | `/v1/machine/session_carries/create`・`complete`・`get`・`settle` | [再開用のコピー](../session-move.md#コピーの受け渡し) の送り先と受け取り先を、期限 10 分の署名した URL で渡し、置き終えたことと受け取り終えたことを受ける。`create` と `complete` は元の PC が、`get` と `settle` は移した先の PC が呼ぶ。コピーを作らないと決めた PC の `create` と `complete` には `closed` を返す。`settle` は、元の PC の移動済みの行に、受け取り終えた印（`carry_settled`）を残す。コピーの行は消えるので、元の PC に残る分を消してよいかを後から見分けるためである。コピーが期限か切り替えで先に消えていても、移した先は戻し終えてから知らせるので、印を付ける。印は `claim` が `false` で付け、一覧にも [出す](../session-move.md#元の-pc-に残る分)。同じ PC へもう一度移すと、行ごと作り直されて消える |

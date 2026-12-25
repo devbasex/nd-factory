@@ -9517,6 +9517,7 @@
                     "gate": {
                       "type": "string",
                       "enum": [
+                        "requirement",
                         "design",
                         "merge",
                         "other",
@@ -9844,6 +9845,7 @@
                   "gate": {
                     "type": "string",
                     "enum": [
+                      "requirement",
                       "design",
                       "merge",
                       "other",
@@ -10292,6 +10294,66 @@
                           "unreleased": {
                             "type": "string",
                             "maxLength": 2000
+                          },
+
+                          "purpose": {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+
+                          "acceptance_criteria": {
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 2000
+                            }
+                          },
+
+                          "unchanged": {
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 2000
+                            }
+                          },
+
+                          "decisions": {
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "decide": {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                "recommendation": {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                "reason": {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                }
+                              },
+                              "required": [
+                                "decide",
+                                "recommendation",
+                                "reason"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+
+                          "approved_criteria": {
+                            "maxItems": 100,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 2000
+                            }
                           },
 
                           "behavior_change": {
@@ -13973,6 +14035,10 @@
                       "type": "boolean"
                     },
 
+                    "secret_check": {
+                      "type": "boolean"
+                    },
+
                     "session_carry": {
                       "type": "boolean"
                     },
@@ -14529,6 +14595,7 @@
                     "cloud_tokens",
                     "handoff",
                     "session_move",
+                    "secret_check",
                     "session_carry",
                     "quota_state",
                     "stored_bytes_30d",
@@ -19911,7 +19978,6 @@
                       "maxLength": 200
                     },
                     "origins": {
-                      "minItems": 1,
                       "maxItems": 100,
                       "type": "array",
                       "items": {

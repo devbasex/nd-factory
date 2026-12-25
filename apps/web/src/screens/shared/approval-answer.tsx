@@ -135,7 +135,7 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
   const { t } = useI18n();
   const repositories = approval.gate === "issue_request" ? [] : [...new Set([...approval.issues.map((ref) => issueOf(ref).repository), ...(approval.place === null ? [] : [approval.place.repository])])];
-  // 承認の区分（設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
+  // 承認の区分（要求の承認・設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
   const category = APPROVAL_CATEGORIES[approval.gate];
   return (
     <section>

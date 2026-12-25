@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { MissionToken, missionTokensRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { type MachineRow, type SealedSecrets, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { MISSION_TOKENS_KEPT, missionTokenCodec, missionTokenKey, type MissionTokenRow } from "@nd-factory/contracts/rows/local/mission-tokens";
+import { MISSION_TOKENS_KEPT, missionTokenCodec, missionTokenKey } from "@nd-factory/contracts/rows/local/mission-tokens";
 import { MISSION_TOKEN_LIFETIME_MS, MISSION_TOKEN_PREFIX } from "@nd-factory/contracts/tokens";
 import type { AuthReaders } from "@nd-factory/core/auth";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -13,7 +13,7 @@ import type { z } from "zod";
 import { readMachine } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
 import { isMissionRow } from "./containers.ts";
-import { sessionOfRequest, stillSeated } from "./session-givable.ts";
+import { isSameRun, sessionOfRequest, startedAt, stillSeated } from "./session-givable.ts";
 
 // ミッションの証明の発行と、認証の読み手（docs/nd-factory/mission-freedom.md の「証明の発行」）。
 // 発行と読みで同じ判定を使い、発行した後にセッションを止めても、残った証明を通さない
@@ -25,12 +25,6 @@ const refused = (refusal: string): IssuedMissionToken => ({ ok: false, refusal }
 
 /** 証明を使えるセッションか。止めている途中と、始める・再開する途中は使えない */
 const isLiveMission = (session: SessionContainerRow): boolean => isMissionRow(session) && session.state === "running";
-
-const startedAt = (session: SessionContainerRow): string => session.resumed_at ?? session.created_at;
-
-type Issued = Pick<MissionTokenRow, "machine_id" | "session_started_at">;
-/** 行の証明が、今動いている回のセッションに出したものか */
-const isSameRun = (row: Issued, session: SessionContainerRow): boolean => row.machine_id === session.machine_id && row.session_started_at === startedAt(session);
 
 /** このマシンで動いているミッションのセッション 1 つの証明を作り、要求の公開鍵で包む。書き込みは、要求の照合と 1 回のトランザクションで確定させる */
 export async function issueMissionToken(db: Db, machine: MachineRow, request: z.infer<typeof missionTokensRequest>, nowMs: number): Promise<IssuedMissionToken> {

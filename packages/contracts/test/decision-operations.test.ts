@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import type { OperationDef } from "../src/operation.ts";
 import { operationByName, OPERATIONS } from "../src/operations/index.ts";
-import { approvalWord } from "../src/rows/decisions.ts";
+import { type ApprovalMaterial, approvalWord } from "../src/rows/decisions.ts";
 
 // 承認の依頼の操作の形
 
@@ -47,10 +47,20 @@ describe("消した問いの操作", () => {
 });
 
 describe("見本", () => {
-  it("approvals.get の normal は、設計の承認を先頭に、起票の依頼・本番へのマージの承認・リリースの確認・ndf ask の質問・リリースの PR のマージの承認・検証依頼・オーガナイザーが人へ出した質問を持つ", () => {
+  it("approvals.get の normal は、設計の承認を先頭に、起票の依頼・本番へのマージの承認・リリースの確認・ndf ask の質問・リリースの PR のマージの承認・検証依頼・要求の承認の初回と取り直し・オーガナイザーが人へ出した質問を持つ", () => {
     const [first, ...rest] = normalOf("approvals.get");
     expect(first).toMatchObject({ gate: "design", state: "waiting", relay: null });
-    expect(rest.map((item) => item["gate"])).toEqual(["issue_request", "merge", "release", "ask", "release_pull", "verify", "ask"]);
+    expect(rest.map((item) => item["gate"])).toEqual(["issue_request", "merge", "release", "ask", "release_pull", "verify", "requirement", "requirement", "ask"]);
     expect(rest.at(-1)).toMatchObject({ triage_reason: "escalated", relay: { language: "ja", free_text: true } });
+  });
+
+  it("要求の承認の見本は、受け入れ条件と「決めること」の推す案と理由を持ち、取り直しだけが前に承認した受け入れ条件を持つ（#1960）", () => {
+    const [first, again] = normalOf("approvals.get").filter((item) => item["gate"] === "requirement").map((item) => item["material"] as ApprovalMaterial);
+    expect(first).toMatchObject({ purpose: expect.any(String), acceptance_criteria: expect.any(Array), unchanged: expect.any(Array), decisions: [{ recommendation: expect.any(String), reason: expect.any(String) }] });
+    expect(first).not.toHaveProperty("approved_criteria");
+    expect(again?.approved_criteria).not.toEqual(again?.acceptance_criteria);
+    // 一覧にも同じ 2 件が並ぶ
+    const listed = (op("approvals.list").examples!.normal as { items: Record<string, unknown>[] }[]).flatMap((page) => page.items);
+    expect(listed.filter((row) => row["gate"] === "requirement")).toHaveLength(2);
   });
 });

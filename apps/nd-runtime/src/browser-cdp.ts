@@ -24,7 +24,9 @@ const frameTreeAnswer = z.looseObject({ frameTree: z.looseObject({ frame: z.loos
 type Params = Record<string, unknown>;
 type TabView = { readonly tab: number; readonly url: string; readonly title: string };
 /** つないだタブ。children は、タブの中の別のオリジンの埋め込みの、Chrome のセッションの番号 */
-type AttachedTab = { readonly tab: number; readonly sessionId: string; readonly targetInfo: Params; readonly children: Set<string> };
+type AttachedTab = { readonly tab: number; readonly sessionId: string; readonly targetInfo: Params; readonly children: Set<string>; readonly enabled: Map<string, Enabled> };
+/** クライアントが `<領域>.enable` で有効にしたもの。session はタブの中のセッションで、タブそのものは null */
+type Enabled = { readonly session: string | null; readonly domain: string };
 
 /** 既定のコンテキストの名前。Playwright は、名前の無いタブを相手にしない */
 const CONTEXT_ID = "nd-browser";
@@ -32,7 +34,7 @@ const BROWSER_TARGET: Params = { targetId: CONTEXT_ID, type: "browser", title: "
 const CDP_SERVER_ERROR = -32000;
 
 const REFUSALS = {
-  invalid: "この接続では使えない命令か、形が違う命令です",
+  invalid: "形が違う命令か、古い拡張機能では使えない命令です。利用者に、nd-factory の設定の「PC の Chrome」で拡張機能を更新するよう伝えてください",
   tab: "操作を許されていないタブです",
   origin: "操作できないページです。nd-factory のページ・ブラウザーと拡張機能のページ・PC のファイルは、頼み直しても開けません",
   failed: "Chrome が断りました",
@@ -67,7 +69,7 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
       const { frameTree } = frameTreeAnswer.parse(await command(view.tab, null, "Page.getFrameTree", {}));
       if (!attaching.has(view.tab)) throw new Error("タブが閉じました");
       const targetInfo = { targetId: frameTree.frame.id, type: "page", title: view.title, url: view.url, attached: true, canAccessOpener: false, browserContextId: CONTEXT_ID };
-      const tab: AttachedTab = { tab: view.tab, sessionId, targetInfo, children: new Set() };
+      const tab: AttachedTab = { tab: view.tab, sessionId, targetInfo, children: new Set(), enabled: new Map() };
       tabs.set(view.tab, tab);
       send({ method: "Target.attachedToTarget", params: { sessionId, targetInfo, waitingForDebugger: false } });
       return tab;
@@ -119,13 +121,23 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
     const tab = [...tabs.values()].find((one) => one.sessionId === sessionId || one.children.has(sessionId));
     if (tab === undefined) throw new Error("Session with given id not found.");
     if (method === "Target.getTargetInfo") return { targetInfo: tab.targetInfo };
-    return await command(tab.tab, tab.sessionId === sessionId ? null : sessionId, method, params);
+    const session = tab.sessionId === sessionId ? null : sessionId;
+    const [domain = "", action] = method.split(".");
+    if (action === "enable") tab.enabled.set(`${sessionId} ${domain}`, { session, domain });
+    return await command(tab.tab, session, method, params);
+  };
+  /** 口が答えを持たない、ブラウザー全体への命令。Cookie のように、どのタブへ送っても同じものは、タブへの命令に替える */
+  const anyTabCommand = async (method: string, { browserContextId: _, ...params }: Params): Promise<Params> => {
+    // 拡張機能は、この 2 つの領域をブラウザー全体には使えない
+    if (/^(Browser|Target)\./.test(method)) throw new Error(`${method} は、この接続では使えません。タブは既定のコンテキスト（browser.contexts()[0]）で開いてください`);
+    const [tab] = tabs.values();
+    if (tab === undefined) throw new Error(`${method} は、開いているタブを通して送ります。先にタブを 1 つ開いてください`);
+    return await command(tab.tab, null, method, params);
   };
   const handle = async ({ sessionId, method, params = {} }: CdpMessage): Promise<Params> => {
     if (sessionId !== undefined) return await tabCommand(sessionId, method, params);
     const own = Object.hasOwn(browserCommands, method) ? browserCommands[method] : undefined;
-    if (own === undefined) throw new Error(`${method} は、この接続では使えません。タブは既定のコンテキスト（browser.contexts()[0]）で開いてください`);
-    return await own(params);
+    return own === undefined ? await anyTabCommand(method, params) : await own(params);
   };
 
   return {
@@ -158,7 +170,9 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
       send({ sessionId: event.session ?? tab.sessionId, method: event.method, params: event.params });
     },
     close: () => {
-      for (const { tab } of tabs.values()) {
+      for (const { tab, enabled } of tabs.values()) {
+        // 止めた通信や実行を残すと、ページが動かないままになる
+        for (const { session, domain } of enabled.values()) command(tab, session, `${domain}.disable`, {}).catch(() => undefined);
         // 埋め込みと実行の場所は、有効にし直したときにだけ知らせが来る。切っておかないと、次のクライアントがページを読めない
         command(tab, null, "Target.setAutoAttach", { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined);
         command(tab, null, "Runtime.disable", {}).catch(() => undefined);
