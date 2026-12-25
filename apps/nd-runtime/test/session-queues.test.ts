@@ -289,6 +289,28 @@ describe("readSessionQueue", () => {
     expect(await readSessionQueue(old.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore)).not.toHaveProperty("order");
   });
 
+  it("運用の Issue（handed）には、次の手順と行う人と理由を添え、秘密の形を伏せる。返さない前の NDF と形の違うものでは、項目だけを落とす（#2513）", async () => {
+    const handed = (name: string, over: object) => ({ kind: "issue", name, repo: "/work/acme-app", result: "handed", reason: "次の手順", title: "ストアへ登録する", ...over });
+    const token = `ghp_${"a".repeat(36)}`;
+    const items = [
+      handed("#101", { operation: { step: { number: 2, who: "human", text: "ストアで送信する", why: `本人の認証が必要\n${token}` }, together: [3, 2] } }),
+      handed("#102", { operation: { step: null, together: [] } }),
+      handed("#103", {}),
+      handed("#104", { operation: { step: "2" } }),
+    ];
+    const docker = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker.docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    const found = (name: string) => queue?.items.find((item) => item.name === name);
+    expect(found("#101")?.operation).toMatchObject({ step: { number: 2, who: "human", text: "ストアで送信する" }, together: [2, 3] });
+    expect(found("#101")?.operation?.step?.why).toMatch(/^本人の認証が必要\n/);
+    expect(JSON.stringify(queue)).not.toContain(token);
+    expect(found("#102")?.operation).toEqual({ step: null, together: [] });
+    for (const name of ["#103", "#104"]) {
+      expect(found(name)).toMatchObject({ result: "handed" });
+      expect(found(name)).not.toHaveProperty("operation");
+    }
+  });
+
   it("ほかのマシンが流している Issue（locked）には、ロックを持つマシンの今の工程だけを添え、マシンの名前は送らない（#1658）", async () => {
     const locked = (name: string, step: string | null) => ({ kind: "issue", name, repo: "/work/acme-app", result: "locked", reason: "他のマシン pc-2 が流している", title: null, position: null, holder: { machine: "pc-2", step, progressed_at: null } });
     const docker = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...NEW_QUEUE, items: [...NEW_QUEUE.items, locked("#6674", "merge"), locked("#6675", null)] }) : ok(RUNS)));
