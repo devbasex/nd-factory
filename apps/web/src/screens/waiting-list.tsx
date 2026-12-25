@@ -81,6 +81,7 @@ export type Entry = {
 };
 
 const BLOCK_KEYS = {
+  requirement: "screens.approvals.blocks.requirement",
   design: "screens.approvals.blocks.design",
   merge: "screens.approvals.blocks.merge",
   release: "screens.approvals.blocks.release",

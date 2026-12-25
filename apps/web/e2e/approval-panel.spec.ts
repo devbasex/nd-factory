@@ -344,9 +344,10 @@ test("PR を作らないリリースの承認は、バージョン・コミッ�
   await expect(button(page, "承認")).toBeInViewport();
 });
 
-// 承認の区分は設計の承認とリリースの承認の 2 つで、区分に当たらない質問は承認と呼ばず区分を出さない（#1252）
+// 承認の区分は要求の承認とリリースの承認の 2 つ（と、古い NDF が出す設計の承認）で、区分に当たらない質問は承認と呼ばず区分を出さない（#1252）
 const ASK = GETS.find((row) => row["gate"] === "ask")!;
 const CATEGORY_CASES: { detail: Row; badge: string; category: string | null }[] = [
+  { detail: { ...MERGE, gate: "requirement", material: GETS.find((row) => row["gate"] === "requirement")!["material"] }, badge: "要求の承認", category: "要求の承認" },
   { detail: { ...MERGE, gate: "design" }, badge: "設計の承認", category: "設計の承認" },
   { detail: MERGE, badge: "本番へのマージの承認", category: "リリースの承認" },
   { detail: { ...MERGE, gate: "release" }, badge: "リリースの確認", category: "リリースの承認" },

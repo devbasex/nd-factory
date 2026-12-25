@@ -599,6 +599,120 @@
     {
       "ok": true,
       "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+        "gate": "requirement",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "organizer_id": null,
+        "organizer_title": null,
+        "issues": [
+          "acme/web#18"
+        ],
+        "title": "請求の一覧の絞り込みを作ってよいか",
+        "estimate": null,
+        "state": "waiting",
+        "waiting_since": "2026-01-02T02:10:00.000Z",
+        "version": 1,
+        "place": null,
+        "answerable": true,
+        "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
+        "can_answer": true,
+        "cannot_answer_reason": null,
+        "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+        "material": {
+          "summary": null,
+          "design_review": null,
+          "diff": null,
+          "merge": null,
+          "unknown_fields": [],
+          "truncated": [],
+          "recommendation": "承認してよい。どの条件もテストで確かめられる",
+          "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+          "acceptance_criteria": [
+            "月を選ぶと、その月の請求だけが並ぶ",
+            "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+          ],
+          "unchanged": [
+            "請求の並び順",
+            "請求の一覧を見られる人"
+          ],
+          "decisions": [
+            {
+              "decide": "月をどう選ぶか",
+              "recommendation": "一覧の上に月の選択欄を置く",
+              "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+            }
+          ]
+        },
+        "pull_request": null,
+        "pull_titles": [],
+        "issue_request": null,
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
+      }
+    },
+
+    {
+      "ok": true,
+      "item": {
+        "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+        "gate": "requirement",
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+        "organizer_id": null,
+        "organizer_title": null,
+        "issues": [
+          "acme/web#19"
+        ],
+        "title": "請求の CSV の書き出しを作ってよいか",
+        "estimate": null,
+        "state": "waiting",
+        "waiting_since": "2026-01-02T02:20:00.000Z",
+        "version": 1,
+        "place": null,
+        "answerable": true,
+        "delivery": null,
+        "delivery_reason": null,
+        "delivery_text": null,
+        "can_answer": true,
+        "cannot_answer_reason": null,
+        "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+        "material": {
+          "summary": null,
+          "design_review": null,
+          "diff": null,
+          "merge": null,
+          "unknown_fields": [],
+          "truncated": [],
+          "purpose": "請求を会計のソフトへ手で写している",
+          "acceptance_criteria": [
+            "請求の一覧を CSV で書き出せる",
+            "1 回に 1,000 件まで書き出せる",
+            "書き出した人と時刻が操作の記録に残る"
+          ],
+          "unchanged": [
+            "請求の一覧の並び"
+          ],
+          "decisions": [],
+          "approved_criteria": [
+            "請求の一覧を CSV で書き出せる",
+            "1 回に 100 件まで書き出せる",
+            "書き出しの終わりをメールで知らせる"
+          ]
+        },
+        "pull_request": null,
+        "pull_titles": [],
+        "issue_request": null,
+        "answer": null,
+        "relay": null,
+        "triage_reason": null
+      }
+    },
+
+    {
+      "ok": true,
+      "item": {
         "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0a2",
         "gate": "ask",
         "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
@@ -1525,6 +1639,134 @@
       {
         "ok": true,
         "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "approved",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "approved",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -2213,6 +2455,134 @@
             },
             "unknown_fields": [],
             "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "request_changes",
+            "reason": "作り物の指摘",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "request_changes",
+            "reason": "作り物の指摘",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
           },
           "pull_request": null,
           "pull_titles": [],
@@ -2941,6 +3311,134 @@
       {
         "ok": true,
         "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "rejected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "rejected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -3629,6 +4127,134 @@
             },
             "unknown_fields": [],
             "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "reply",
+            "reason": null,
+            "option": "足さない",
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "reply",
+            "reason": null,
+            "option": "足さない",
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
           },
           "pull_request": null,
           "pull_titles": [],
@@ -4357,6 +4983,134 @@
       {
         "ok": true,
         "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "as_expected",
+            "reason": null,
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -5065,6 +5819,134 @@
       {
         "ok": true,
         "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "different",
+            "reason": "一覧に行が増えない",
+            "option": null,
+            "step": 1,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d012",
           "gate": "other",
           "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
@@ -5753,6 +6635,134 @@
             },
             "unknown_fields": [],
             "truncated": []
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "recommendation": "承認してよい。どの条件もテストで確かめられる",
+            "purpose": "請求が増え、目当ての月の請求を探すのに時間がかかっている",
+            "acceptance_criteria": [
+              "月を選ぶと、その月の請求だけが並ぶ",
+              "選んだ月が URL に残り、開き直しても同じ一覧が出る"
+            ],
+            "unchanged": [
+              "請求の並び順",
+              "請求の一覧を見られる人"
+            ],
+            "decisions": [
+              {
+                "decide": "月をどう選ぶか",
+                "recommendation": "一覧の上に月の選択欄を置く",
+                "reason": "操作が 1 回で済み、スマートフォンでも押しやすい"
+              }
+            ]
+          },
+          "pull_request": null,
+          "pull_titles": [],
+          "issue_request": null,
+          "answer": {
+            "word": "cannot",
+            "reason": "後で",
+            "option": null,
+            "step": null,
+            "answered_by_name": "acme",
+            "answered_at": "2026-01-02T03:10:00.000Z"
+          },
+          "relay": null,
+          "triage_reason": null
+        }
+      },
+
+      {
+        "ok": true,
+        "item": {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "answered",
+          "waiting_since": null,
+          "version": 2,
+          "place": null,
+          "answerable": true,
+          "delivery": "pending",
+          "delivery_reason": null,
+          "delivery_text": null,
+          "can_answer": false,
+          "cannot_answer_reason": null,
+          "material_digest": "3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e3f9a1c7e",
+          "material": {
+            "summary": null,
+            "design_review": null,
+            "diff": null,
+            "merge": null,
+            "unknown_fields": [],
+            "truncated": [],
+            "purpose": "請求を会計のソフトへ手で写している",
+            "acceptance_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 1,000 件まで書き出せる",
+              "書き出した人と時刻が操作の記録に残る"
+            ],
+            "unchanged": [
+              "請求の一覧の並び"
+            ],
+            "decisions": [],
+            "approved_criteria": [
+              "請求の一覧を CSV で書き出せる",
+              "1 回に 100 件まで書き出せる",
+              "書き出しの終わりをメールで知らせる"
+            ]
           },
           "pull_request": null,
           "pull_titles": [],

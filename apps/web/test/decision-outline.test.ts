@@ -86,6 +86,15 @@ describe("5 つの並び", () => {
     expect(outline.documents[0]?.href).toBe("https://github.com/acme/api/issues/123");
   });
 
+  it("要求の承認は、受け入れ条件で作ってよいかを問い、選ぶと作り始めるか条件を直すかを示す（#1960）", () => {
+    const outline = outlineOf(of("requirement"), t);
+    expect(outline.decide).toBe("この受け入れ条件で作ってよいか");
+    expect(outline.options).toEqual([
+      { label: "承認", description: "この受け入れ条件で作り始めます" },
+      { label: "却下", description: "理由を入力して却下します。受け入れ条件が直されたら、もう一度承認を求められます" },
+    ]);
+  });
+
   it("設計の承認とリリースの確認は、区分ごとの決めることと、回答のボタンと同じ名前の選択肢を出す", () => {
     expect(outlineOf(of("design"), t).decide).toBe("この設計で実装を始めてよいか");
     const release = outlineOf(of("release"), t);

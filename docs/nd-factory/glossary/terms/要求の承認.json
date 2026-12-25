@@ -1,0 +1,7 @@
+{
+  "term": "要求の承認",
+  "identifier": "requirement",
+  "context": "judgment",
+  "meaning": "承認の区分の 1 つ。Issue の受け入れ条件と「決めること」を見て、これを作ってよいかを、作り始める前に承認する。受け入れ条件の意味が変わったら取り直す",
+  "source": "docs/nd-factory/detail/decisions.md"
+}

@@ -92,6 +92,7 @@ export function refHref(
 }
 
 const DECIDE_KEYS: Record<Approval["gate"], MessageKey> = {
+  requirement: "local.outline.decideBy.requirement",
   design: "local.outline.decideBy.design",
   merge: "local.outline.decideBy.merge",
   release: "local.outline.decideBy.release",
@@ -281,8 +282,8 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
     ];
   }
   const kind =
-    approval.gate === "design"
-      ? "design"
+    approval.gate === "requirement" || approval.gate === "design"
+      ? approval.gate
       : approval.gate === "release"
         ? "release"
         : approval.gate === "merge" || approval.gate === "release_pull"

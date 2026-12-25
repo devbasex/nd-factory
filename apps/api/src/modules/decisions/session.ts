@@ -258,7 +258,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
   const origin = { owner_id, machine_id, container_id, repository };
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());
-  // 前の答えの使い回しで、人に限る承認（設計・リリース・取り返しのつかない操作など）を代えない
+  // 前の答えの使い回しで、人に限る承認（要求・設計・リリース・取り返しのつかない操作など）を代えない
   const resend = previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(about.gate, material);
   let writes: TransactItem[];
   if (resend) {

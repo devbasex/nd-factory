@@ -642,6 +642,14 @@ describe("承認待ちの一覧（R16）", () => {
     expect(row().querySelector('[data-part="blocks"]')?.textContent).toContain("実装が始まりません");
   });
 
+  it("要求の承認の行は、種類の名前と、作り始めないことを出す（#1960）", async () => {
+    const { host } = approvalsScreen();
+    const approval = allRows(approvalsListDoc).find((r) => r["gate"] === "requirement")!;
+    const row = () => host.querySelector(`[data-row="${approval["approval_id"] as string}"]`);
+    await until(() => expect(row()?.textContent).toContain("要求の承認"));
+    expect(row()?.querySelector('[data-part="blocks"]')?.textContent).toContain("作り始めません");
+  });
+
   it("フロントから答えられない開発コンテナの承認は、件数にも別の節にも並べない。許すと並ぶ（#952）", async () => {
     const machinesWith = (input: boolean) => [...new Set(MINE.map((row) => (row["place"] as { machine_id: string }).machine_id))].map((machine_id) => ({ machine_id, name: "acme-pc", dev_container_input: input }));
     const refused = approvalsScreen({ machines: machinesWith(false) }).host;

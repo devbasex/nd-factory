@@ -2,6 +2,7 @@
   "screens": {
     "approvals": {
       "kinds": {
+        "requirement": "要求の承認",
         "design": "設計の承認",
         "merge": "本番へのマージの承認",
         "other": "その他の質問",
@@ -12,6 +13,7 @@
         "verify": "検証依頼"
       },
       "categories": {
+        "requirement": "要求の承認",
         "design": "設計の承認",
         "release": "リリースの承認"
       },
@@ -52,6 +54,7 @@
         "resume": "失敗を捌く会話がありません"
       },
       "blocks": {
+        "requirement": "回答するまで、この Issue は作り始めません",
         "design": "回答するまで、この Issue の実装が始まりません",
         "merge": "回答するまで、この変更はマージされません",
         "release": "回答するまで、リリースされません",

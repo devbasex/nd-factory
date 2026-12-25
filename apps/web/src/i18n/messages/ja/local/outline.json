@@ -43,6 +43,7 @@
         "unavailableNoLink": "中身を取得できませんでした"
       },
       "decideBy": {
+        "requirement": "この受け入れ条件で作ってよいか",
         "design": "この設計で実装を始めてよいか",
         "merge": "この変更を本番へマージしてよいか",
         "release": "このバージョンをリリースしてよいか",
@@ -52,6 +53,8 @@
         "verify": "手順どおりに操作して、期待どおりに動くかを回答してください"
       },
       "effects": {
+        "requirementApprove": "この受け入れ条件で作り始めます",
+        "requirementReject": "理由を入力して却下します。受け入れ条件が直されたら、もう一度承認を求められます",
         "designApprove": "実装が始まります",
         "designReject": "理由を入力して却下します。設計が直されたら、もう一度承認を求められます",
         "mergeApprove": "main へマージされ、本番へ反映され得ます",

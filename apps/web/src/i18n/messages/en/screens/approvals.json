@@ -2,6 +2,7 @@
   "screens": {
     "approvals": {
       "kinds": {
+        "requirement": "Requirement approval",
         "design": "Design approval",
         "merge": "Production merge approval",
         "other": "Other question",
@@ -12,6 +13,7 @@
         "verify": "Verification request"
       },
       "categories": {
+        "requirement": "Requirement approval",
         "design": "Design approval",
         "release": "Release approval"
       },
@@ -52,6 +54,7 @@
         "resume": "No conversation to handle failures"
       },
       "blocks": {
+        "requirement": "Work on this issue does not start until you answer",
         "design": "Work on this issue does not start until you answer",
         "merge": "This change is not merged until you answer",
         "release": "The release does not go out until you answer",

@@ -228,7 +228,7 @@ async function applyEscalate({ db, log, found, recorded, applied }: Held, item: 
 
 /**
  * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
- * 答えるのは organizerMayAnswer が許すものだけ（設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
+ * 答えるのは organizerMayAnswer が許すものだけ（要求・設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
  * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
  * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
  */

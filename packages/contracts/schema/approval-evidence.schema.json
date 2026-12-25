@@ -22,12 +22,13 @@
     "kind": {
       "type": "string",
       "enum": [
+        "requirement",
         "design",
         "release",
         "irreversible",
         "other"
       ],
-      "description": "承認の種類（設計・リリース・取り返しのつかない操作・そのほかの人だけが答える承認）"
+      "description": "承認の種類（要求・設計・リリース・取り返しのつかない操作・そのほかの人だけが答える承認）"
     },
     "repository": {
       "type": "string",

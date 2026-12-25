@@ -55,6 +55,9 @@ function recommendText({ choice, reason, fixes }: z.infer<typeof recommendSchema
   return `${RECOMMEND_CHOICES[choice]}。${reason}${detail}`;
 }
 
+/** 要求の承認の「決めること」と、推す案と理由 */
+const decisionsSchema = z.array(z.looseObject({ decide: text, recommendation: text, reason: text }));
+
 type Cap = (max: number) => (value: string) => string;
 
 /** 状態（known・none・unavailable）を持つ項目の形。`cap` は上限で切って切ったことを残し、`over` は並びを切ったことを残す。形の違う項目は読まない */
@@ -166,6 +169,18 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
   const confirmations = read("confirmations", text.min(1), capped("confirmations", LINE_MAX));
   // PR を作らないリリースの、まだ出さない変更。NDF の文のまま送る
   const unreleased = read("unreleased", text.min(1), capped("unreleased", LINE_MAX));
+  // 要求の承認の資料
+  const requirement = {
+    purpose: read("purpose", text.min(1), capped("purpose", LINE_MAX)),
+    acceptance_criteria: list("acceptance_criteria", MATERIAL_ITEMS_MAX),
+    unchanged: list("unchanged", MATERIAL_ITEMS_MAX),
+    decisions: read("decisions", decisionsSchema, (values) => {
+      if (values.length > MATERIAL_ITEMS_MAX) truncated.add("decisions");
+      const clip = capped("decisions", LINE_MAX);
+      return values.slice(0, MATERIAL_ITEMS_MAX).map((d) => ({ decide: clip(d.decide), recommendation: clip(d.recommendation), reason: clip(d.reason) }));
+    }),
+    approved_criteria: list("approved_criteria", MATERIAL_ITEMS_MAX),
+  };
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({
@@ -178,6 +193,7 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     ...(recommendation === null ? {} : { recommendation }),
     ...(confirmations === null ? {} : { confirmations }),
     ...(unreleased === null ? {} : { unreleased }),
+    ...Object.fromEntries(Object.entries(requirement).filter(([, value]) => value !== null)),
     ...told,
     // 形の違う項目も、知らない項目と同じく名前だけを出す
     unknown_fields: [...Object.keys(fields).filter((name) => name !== "" && !known.has(name) && fields[name] !== null), ...broken].slice(0, 50).map((name) => cut(name, 100)),

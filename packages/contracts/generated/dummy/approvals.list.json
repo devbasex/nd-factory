@@ -1,5 +1,6 @@
 {
   "operation": "approvals.list",
+
   "normal": [
     {
       "ok": true,
@@ -161,6 +162,42 @@
           "answerable": true
         },
         {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+          "gate": "requirement",
+          "triaged_by": null,
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#18"
+          ],
+          "title": "請求の一覧の絞り込みを作ってよいか",
+          "estimate": null,
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:10:00.000Z",
+          "version": 1,
+          "place": null,
+          "answerable": true
+        },
+        {
+          "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+          "gate": "requirement",
+          "triaged_by": null,
+          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+          "organizer_id": null,
+          "organizer_title": null,
+          "issues": [
+            "acme/web#19"
+          ],
+          "title": "請求の CSV の書き出しを作ってよいか",
+          "estimate": null,
+          "state": "waiting",
+          "waiting_since": "2026-01-02T02:20:00.000Z",
+          "version": 1,
+          "place": null,
+          "answerable": true
+        },
+        {
           "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0b2",
           "gate": "ask",
           "triaged_by": "organizer",
@@ -186,11 +223,13 @@
       "next_cursor": null
     }
   ],
+
   "empty": {
     "ok": true,
     "items": [],
     "next_cursor": null
   },
+
   "edge": [
     {
       "ok": true,
@@ -236,6 +275,7 @@
       "next_cursor": null
     }
   ],
+
   "failures": [
     {
       "ok": false,
@@ -253,8 +293,11 @@
       "reason": "role_insufficient"
     }
   ],
+
   "byRole": null,
+
   "after": {},
+
   "byProject": {
     "prj_01935b4e-7c2a-7d10-8f3e-00000000a011": [
       {
@@ -328,6 +371,42 @@
             "estimate": null,
             "state": "waiting",
             "waiting_since": "2026-01-02T01:50:00.000Z",
+            "version": 1,
+            "place": null,
+            "answerable": true
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0c2",
+            "gate": "requirement",
+            "triaged_by": null,
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#18"
+            ],
+            "title": "請求の一覧の絞り込みを作ってよいか",
+            "estimate": null,
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:10:00.000Z",
+            "version": 1,
+            "place": null,
+            "answerable": true
+          },
+          {
+            "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d0d2",
+            "gate": "requirement",
+            "triaged_by": null,
+            "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+            "organizer_id": null,
+            "organizer_title": null,
+            "issues": [
+              "acme/web#19"
+            ],
+            "title": "請求の CSV の書き出しを作ってよいか",
+            "estimate": null,
+            "state": "waiting",
+            "waiting_since": "2026-01-02T02:20:00.000Z",
             "version": 1,
             "place": null,
             "answerable": true
@@ -451,5 +530,6 @@
       }
     ]
   },
+
   "refusals": null
 }
