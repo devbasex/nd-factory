@@ -172,19 +172,21 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
       { kind: "project_transfer", project_id: PRJ, team_id: TEAM },
       { kind: "project_rename", project_id: PRJ, team_id: TEAM, name: "x" },
       { kind: "seat_update", team_id: TEAM, role: "owner" },
-      { kind: "invitation", team_id: TEAM, email: "ops@example.com" },
-      { kind: "team_delete", team_id: TEAM },
-      { kind: "machine_delete", machine_id: MCH },
+      { kind: "invitation_delete", team_id: TEAM },
+      { kind: "machine_create", name: "x" },
+      { kind: "approval_answer", answer: "approved" },
       { kind: "secret", name: "ACME_API_TOKEN", value: "example-secret-value" },
     ];
     for (const change of kinds) expect(settingChange.safeParse(change).success, change.kind).toBe(false);
     const session = ["team_create", "team_rename", "project_create", "project_rename", "account", "machine_team", "machine_concurrency", "session_create"];
-    expect(sessionSettingChange.options.map((option) => option.shape.kind.value)).toEqual(session);
+    // 割り当てと見られる範囲を変える種類と、消すと戻せない種類
+    const human = ["project_transfer", "project_transfer_accept", "project_archive", "invitation_create", "shared_document_place", "work_repository_create", "work_repository_update", "work_repository_delete", "account_delete", "team_delete", "machine_delete", "session_delete"];
+    expect(sessionSettingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, ...human]);
     // 行にはこのほかに PC から転送の案と、設定の控えから取り込むときだけの種類があるが、設定の案の経路では受けない
-    const imported = ["ndf_user_setting", "notification_target", "solo_team_create", "repository_add", "shared_document_place"];
-    expect(settingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, "secret_transfer", ...imported]);
+    const imported = ["ndf_user_setting", "notification_target", "solo_team_create", "repository_add"];
+    expect(settingChange.options.map((option) => option.shape.kind.value)).toEqual([...session, ...human, "secret_transfer", ...imported]);
     // 取り込みの案は、PC とセッションを指す種類と PC から転送を持たない
-    expect(importSettingChange.options.map((option) => option.shape.kind.value)).toEqual(["team_create", "team_rename", "project_create", "project_rename", "account", ...imported]);
+    expect(importSettingChange.options.map((option) => option.shape.kind.value)).toEqual(["team_create", "team_rename", "project_create", "project_rename", "account", ...imported, "shared_document_place"]);
   });
 
   it("プロジェクトのチームへの割り当ては、案の確定でも変わらない（P2）", async () => {

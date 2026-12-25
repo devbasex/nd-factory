@@ -28,9 +28,11 @@ import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
+import { createProjectsOfTeams } from "../../src/modules/projects/rows.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
 import { createSecretHandlers } from "../../src/modules/secrets/index.ts";
 import { createOperate } from "../../src/modules/operate.ts";
+import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 import { createUserHandlers, type UserModuleDeps } from "../../src/modules/users/index.ts";
 import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
@@ -79,7 +81,7 @@ const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, st
   },
 });
 
-export function world(options: { plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; logSink?: (line: string) => void } = {}) {
+export function world(options: { plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; logSink?: (line: string) => void } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -125,15 +127,17 @@ export function world(options: { plan?: string; issues?: FakeIssues; assignees?:
       : ({ ...fakeIssuesApp(options.issues ?? {}, options.assignees ?? {}), ...(options.pullRequest === undefined ? {} : { pullRequest: options.pullRequest }), ...(options.pullTitles === undefined ? {} : { pullTitles: options.pullTitles }) } as GithubApp));
   const isPrivateRepository = async () => options.isPrivate?.() ?? true;
   const modules = { github, visibleProjects: (p: Principal) => visibleProjectIds(p, scope) };
+  const projectsOf = async (on: Db, teamId: Id<"team">) => (await createProjectsOfTeams(on)([teamId])).length;
   const operate = createOperate({ scope, handlers: () => handlers });
   // Cognito の利用者は、もう消えているものとする
   const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
-  const users = createUserHandlers({ cognito: { getUser: async () => null }, clock, log, closeEditors } as never);
+  const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
   const handlers: DispatchDeps["handlers"] = {
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
-    ...createTeamHandlers({ clock, log }),
+    ...createTeamHandlers({ clock, log, projectsOf }),
     "users.update": usersUpdateHandler({ log } as never),
+    "users.delete": users["users.delete"],
     "sessions.create": users["sessions.create"],
     "login_links.create": users["login_links.create"],
     "logins.create": users["logins.create"],

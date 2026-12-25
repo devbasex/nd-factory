@@ -209,9 +209,9 @@ describe("OPERATIONS", () => {
     expect(OPERATIONS.filter((op) => op.ownerOnly).every((op) => op.access === "write")).toBe(true);
   });
 
-  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す・自分の席を外す・退会する 4 操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
-  it("last_owner（409）は seats.update と seats.delete と seats.leave と users.delete だけが持ち、既存の失敗も残る", () => {
-    const LAST_OWNER_OPS = ["users.delete", "seats.update", "seats.delete", "seats.leave"];
+  // 最後の持ち主を拒む 409 last_owner は、席の役割を変える・席を外す・自分の席を外す・退会する 4 操作と、退会の案を確定する操作だけが返す（docs/nd-factory/detail/users-and-teams.md の「持ち主を 0 人にしない」）
+  it("last_owner（409）は seats.update と seats.delete と seats.leave と users.delete と setting_plans.apply だけが持ち、既存の失敗も残る", () => {
+    const LAST_OWNER_OPS = ["users.delete", "seats.update", "seats.delete", "seats.leave", "setting_plans.apply"];
     const failuresOf = (op: OperationDef) => itemReasonsOf(op).map((r) => [r.code, r.status]);
     const hasLastOwner = OPERATIONS.filter((op) => failuresOf(op).some(([code]) => code === "last_owner")).map((op) => op.name);
     expect(hasLastOwner).toEqual(LAST_OWNER_OPS);

@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { createRuntimeRig } from "./support/nd-runtime.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { fakeSignout, signIn, stubNetwork } from "./support/network.ts";
 
 // ミッションのセッションの会話の末尾に出る、AI が書いた設定の案（#1934。docs/nd-factory/detail/api.md の「設定の案」）。
 // 案を読み、直し、選んだ変更だけを確定すること、読んだだけでは何も送らないこと、権限の無い変更は理由を出して止まること、
@@ -113,8 +113,6 @@ test("AI が書いた案を読み、名前を直し、選んだ変更だけを�
   await expect(card(page).getByRole("checkbox", { name: "チーム「acme-lab」を作成" })).toBeChecked();
   await expect(card(page).getByRole("checkbox", { name: "チーム「acme」に、プロジェクト「acme-docs」を作成（メイン acme/docs）" })).toBeChecked();
   await expect(card(page).locator('[data-change="machine_concurrency"]')).toContainText("コンテナごと: 2 → 4");
-  // プロジェクトをチームへ移すのは人だけ
-  await expect(card(page)).toContainText("AI は行いません");
   expect(callsOf(w, "setting_plans.list")[0]).toMatchObject({ machine_id: MACHINE, session_id: SESSION });
   expect(callsOf(w, "setting_plans.apply")).toEqual([]);
 
@@ -362,4 +360,81 @@ test("案のカードは、幅が狭くても横にはみ出さず、文字の�
   expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include('[data-part="setting-plans"]').analyze()).violations).toEqual([]);
+});
+
+// ---- 割り当てと見られる範囲を変える変更（K6）と、消すと戻せない変更（K7）（#2499） ----
+
+const LAB = id("team", "a002");
+const OLD = id("ses", "e422");
+const names = (over: Row): Row => ({ names: { ...NAMES, ...over } });
+
+test("割り当てと見られる範囲を変える案は、対象の呼び名と変える前後の値を読んで確定できる", async ({ page }) => {
+  const changes: [Row, Row, string][] = [
+    [{ kind: "project_transfer", project_id: WORK, to_team_id: LAB }, { before: { name: "acme-web" }, ...names({ project: "acme-web", team: "acme-lab" }) }, "プロジェクト「acme-web」をチーム「acme-lab」へ移管（動いているセッションを止める）"],
+    [{ kind: "project_transfer_accept", transfer_id: id("trf", "a401"), team_id: TEAM }, { before: { name: "acme-api" }, ...names({ project: "acme-api", team: "acme" }) }, "プロジェクト「acme-api」の移管を、チーム「acme」で受け入れる"],
+    [{ kind: "project_archive", project_id: WORK }, { before: { name: "acme-web" }, ...names({ project: "acme-web" }) }, "プロジェクト「acme-web」を永久にアーカイブ"],
+    [{ kind: "invitation_create", team_id: TEAM, email: "ops@example.com", role: "owner" }, names({ team: "acme" }), "ops@example.com をチーム「acme」に招待（オーナー）"],
+    [{ kind: "shared_document_place", project_id: WORK, github_repo: "acme/shared" }, { before: { github_repo: null }, ...names({ project: "acme-web" }) }, "プロジェクト「acme-web」の共有文書の置き場を acme/shared にする"],
+    [{ kind: "work_repository_create", team_id: LAB, github_repo: "acme/ndf-home" }, names({ team: "acme-lab" }), "チーム「acme-lab」に、ndf-home として acme/ndf-home を登録"],
+    [{ kind: "work_repository_update", project_id: WORK, github_repo: "acme/home-next" }, { before: { github_repo: "acme/ndf-home" }, ...names({ project: "ndf-home" }) }, "ndf-home「ndf-home」を acme/home-next に変更"],
+    [{ kind: "work_repository_delete", project_id: WORK }, { before: { github_repo: "acme/ndf-home" }, ...names({ project: "ndf-home" }) }, "ndf-home「ndf-home」の登録を解除"],
+  ];
+  const w = await open(page, { plans: [planOf(PLAN, changes.map(([change, over]) => entry(change, over)))] });
+  for (const [, , title] of changes) await expect(card(page).getByRole("checkbox", { name: title, exact: true })).toBeChecked();
+  await expect(card(page).locator('[data-change="work_repository_update"]')).toContainText("リポジトリ: acme/ndf-home → acme/home-next");
+  await expect(card(page).locator('[data-change="shared_document_place"]')).toContainText("リポジトリ: なし → acme/shared");
+  // 戻せないことは、戻せない変更にだけ出す
+  const lost = card(page).locator('[data-part="lost"]');
+  await expect(lost).toHaveCount(3);
+  for (const kind of ["project_archive", "work_repository_update", "work_repository_delete"]) await expect(card(page).locator(`[data-change="${kind}"] [data-part="lost"]`)).toContainText("元に戻せません");
+  expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+  await card(page).getByRole("button", { name: "確定する（8 件）" }).click();
+  await expect(card(page)).toContainText("設定を変更しました");
+  await expect.poll(() => callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual(changes.map(([change]) => change));
+});
+
+test("消すと戻せない案は、対象の呼び名と失うものを読んで確定できる。幅が狭くてもはみ出さない", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const team = { kind: "team_delete", team_id: LAB };
+  const machine = { kind: "machine_delete", machine_id: MACHINE, removal_kind: "compromised" };
+  const session = { kind: "session_delete", machine_id: MACHINE, session_id: OLD };
+  const w = await open(page, {
+    plans: [
+      planOf(PLAN, [
+        entry(team, { before: { name: "acme-lab" }, ...names({ team: "acme-lab" }) }),
+        entry(machine, { before: { name: "acme-pc" }, ...names({ machine: "acme-pc" }) }),
+        entry(session, { before: { unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false } }, ...names({ machine: "acme-pc", session: "古い作業" }) }),
+        entry({ ...session, session_id: id("ses", "e423") }, { before: { unsaved: null }, ...names({ machine: "acme-pc", session: "別の作業" }) }),
+      ]),
+    ],
+  });
+  await expect(card(page).getByRole("checkbox", { name: "チーム「acme-lab」を削除" })).toBeChecked();
+  await expect(card(page).getByRole("checkbox", { name: "PC「acme-pc」の登録を解除（盗難・紛失・不正利用の疑い）" })).toBeChecked();
+  const lost = card(page).locator('[data-part="lost"]');
+  await expect(lost).toHaveCount(4);
+  for (const one of await lost.all()) await expect(one).toContainText("元に戻せません");
+  await expect(card(page).getByRole("group", { name: "PC「acme-pc」のセッション「古い作業」を削除" })).toContainText("保存していない変更 2 件 ・ push していないコミット 1 件");
+  await expect(card(page).getByRole("group", { name: "PC「acme-pc」のセッション「別の作業」を削除" })).toContainText("未保存の変更があれば、削除せずに残します");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="setting-plans"]').analyze()).violations).toEqual([]);
+
+  // 外した変更は確定しない
+  await card(page).getByRole("checkbox", { name: "PC「acme-pc」のセッション「別の作業」を削除" }).uncheck();
+  expect(callsOf(w, "setting_plans.apply")).toEqual([]);
+  await card(page).getByRole("button", { name: "確定する（3 件）" }).click();
+  await expect.poll(() => callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual([team, machine, session]);
+  await expect(lost).toHaveCount(1);
+});
+
+test("退会の案は、ほかの変更の後に確定し、確定するとサインアウトしてサインインのページへ移る", async ({ page, baseURL }) => {
+  const leave = { kind: "account_delete" };
+  const w = await open(page, { plans: [planOf(PLAN, [entry(leave, { before: { display_name: "acme-dev" } }), entry(TEAM_CREATE)])] });
+  w.replies["sessions.delete"] = () => ({ ok: true, item: { revoked_at: "2026-01-02T03:04:05.000Z" } });
+  await fakeSignout(page);
+  await expect(card(page).getByRole("group", { name: "退会してアカウント「acme-dev」を削除" })).toContainText("確定するとサインアウトします");
+  await card(page).getByRole("button", { name: "確定する（2 件）" }).click();
+  await expect(page).toHaveURL(`${baseURL}/signed-out`, { timeout: 15_000 });
+  expect(callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual([TEAM_CREATE, leave]);
 });

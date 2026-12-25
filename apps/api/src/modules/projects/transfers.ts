@@ -79,6 +79,12 @@ async function transferring(db: Db, toTeamId?: Id<"team">): Promise<Loaded<Proje
   });
 }
 
+/** 移す先のチームに届いている、その ID の移しの途中のプロジェクト。無いか取り下げていれば null */
+export async function incomingTransferOf(db: Db, teamId: Id<"team">, transferId: string): Promise<Loaded<ProjectRow> | null> {
+  const project = (await transferring(db, teamId)).find((p) => p.row.transfer_in_progress === transferId);
+  return project === undefined || transferOf(project.row)?.withdrawn !== false ? null : project;
+}
+
 // 移す先のチームに届いた移し。受け入れの前は、持ち主の本人にだけ名前を見せる
 export const transfersListHandler =
   (_deps: ProjectModuleDeps): Handler =>
@@ -144,9 +150,9 @@ export const transfersAcceptHandler =
     const owned = await ownedTeam(ctx, item.team_id);
     if (!owned.ok) return owned.refused;
     if (await isSolo(ctx.db, item.team_id)) return refuse(409, "team_solo");
-    const project = (await transferring(ctx.db, item.team_id)).find((p) => p.row.transfer_in_progress === item.transfer_id);
-    const transfer = project === undefined ? null : transferOf(project.row);
-    if (project === undefined || transfer === null || transfer.withdrawn) return refuse(404, "not_found");
+    const project = await incomingTransferOf(ctx.db, item.team_id, item.transfer_id);
+    const transfer = project === null ? null : transferOf(project.row);
+    if (project === null || transfer === null) return refuse(404, "not_found");
     if ((await runningOf(ctx.db, project.row)) > 0) return refuse(409, "state_mismatch");
     if (project.row.version !== item.version) return refuse(409, "version_mismatch");
     const projectId = project.row.project_id;
