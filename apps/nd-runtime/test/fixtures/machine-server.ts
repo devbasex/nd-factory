@@ -69,6 +69,8 @@ export type MachineServer = {
   documentPlaces: NonNullable<HeartbeatResponse["shared_document_places"]>;
   /** ハートビートの応答に載せる、持ち主に効くフィーチャートグル。空なら載せない */
   featureFlags: NonNullable<HeartbeatResponse["feature_flags"]>;
+  /** 会話の量の上限の延長への答え（応答の `context_extension_answers`）。その答えの結果を受けると消す。空なら載せない */
+  extensionAnswers: NonNullable<HeartbeatResponse["context_extension_answers"]>;
   /** 短いセッション ID の一覧（応答の `session_numbers`）。null なら載せない */
   sessionNumbers: NonNullable<HeartbeatResponse["session_numbers"]> | null;
   sessionProjects: NonNullable<HeartbeatResponse["session_projects"]> | null;
@@ -126,6 +128,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     origin: "",
     heartbeats: [],
     devContainersWanted: [],
+    extensionAnswers: [],
     chunkRequests: [],
     paths: [],
     streams: new Map(),
@@ -203,10 +206,11 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
         return reply(res, 400, { reason: "invalid" });
       }
       server.heartbeats.push(parsed.data);
+      server.extensionAnswers = server.extensionAnswers.filter(({ answer_id }) => parsed.data.context_extension_results?.some((r) => r.answer_id === answer_id) !== true);
       // 本物のサーバーと同じく、戻している途中の印を受けたら、その世代を返す
       const stop = parsed.data.stop;
       if (server.stopWanted !== null && server.stopWanted.order_id === parsed.data.stop_taken) server.stopWanted = null;
-      return reply(res, 200, { ...(stop?.phase === "starting" ? { stop_seen: stop.generation } : {}), ...(server.stopWanted === null ? {} : { stop_wanted: server.stopWanted }), request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), ...(server.settlesResumes && parsed.data.resume_sessions !== undefined ? { resumes_settled: parsed.data.resume_sessions } : {}), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.ndfFeatures === null ? {} : { ndf_features: server.ndfFeatures }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }), ...(server.settingsBackup === null ? {} : { has_settings_backup: true }), ...(server.featureFlags.length === 0 ? {} : { feature_flags: server.featureFlags }) }, { "DPoP-Nonce": `nonce-${index}` });
+      return reply(res, 200, { ...(stop?.phase === "starting" ? { stop_seen: stop.generation } : {}), ...(server.stopWanted === null ? {} : { stop_wanted: server.stopWanted }), request_interval_seconds: opts.interval ?? 2, ...(opts.socketUrl === undefined ? {} : { socket_url: opts.socketUrl }), ...(server.inputs.length === 0 ? {} : { has_inputs: true }), ...(server.wantedApprovals.length === 0 ? {} : { approvals_wanted: server.wantedApprovals }), ...(server.answers.length === 0 ? {} : { has_approval_answers: true }), ...(server.sessionInstructions.length === 0 ? {} : { has_session_instructions: true }), ...(server.devContainersWanted.length === 0 ? {} : { dev_containers_wanted: server.devContainersWanted }), ...(server.runtimeUpdate.wanted === null ? {} : { has_runtime_update: true }), ...(server.settingsViewed === null ? {} : { ndf_settings_viewed: server.settingsViewed }), ...(server.queueRunViewed === null ? {} : { queue_run_viewed: server.queueRunViewed }), ...(server.settlesResumes && parsed.data.resume_sessions !== undefined ? { resumes_settled: parsed.data.resume_sessions } : {}), shared_document_places: server.documentPlaces, ...(server.sessionNumbers === null ? {} : { session_numbers: server.sessionNumbers }), ...(server.sessionProjects === null ? {} : { session_projects: server.sessionProjects }), ...(server.devDocumentPlaces === null ? {} : { dev_container_document_places: server.devDocumentPlaces }), ...(server.settingChanges.user === null && server.settingChanges.changes.length === 0 && server.settingChanges.repositories === undefined ? {} : { has_ndf_setting_changes: true }), ...(server.ndfFeatures === null ? {} : { ndf_features: server.ndfFeatures }), ...(server.secretScans.length === 0 ? {} : { has_secret_scans: true }), ...(server.secretTransfers.length === 0 ? {} : { has_secret_transfers: true }), ...(server.settingsBackup === null ? {} : { has_settings_backup: true }), ...(server.extensionAnswers.length === 0 ? {} : { context_extension_answers: server.extensionAnswers }), ...(server.featureFlags.length === 0 ? {} : { feature_flags: server.featureFlags }) }, { "DPoP-Nonce": `nonce-${index}` });
     }
     if (req.path.endsWith("/github_requests/update")) {
       server.githubUpdates.push(githubRequestsRequest.parse(json));

@@ -176,6 +176,12 @@ describe("statusline", () => {
       expect(await calls()).toEqual([`relay context resolve ${home} 260000`]);
     });
 
+    it("上限を延ばした会話かを NDF が見分けられるよう、この会話の ID を渡す", async () => {
+      const env = await fakeNdf(`echo "$CLAUDE_CODE_SESSION_ID" > '${home}/asked-for'`);
+      await run(input(), { env });
+      expect((await readFile(join(home, "asked-for"), "utf8")).trim()).toBe(SESSION);
+    });
+
     it("控えが古くなると聞き直し、読めなければ前の値を残す", async () => {
       const env = await fakeNdf(answer(300_000, 400_000));
       const old = JSON.stringify({ tried_at: 0, value: { decide_from: 200_000, limit: 250_000 } });

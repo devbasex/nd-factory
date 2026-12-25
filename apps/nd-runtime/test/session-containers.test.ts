@@ -207,6 +207,18 @@ describe("始める・停止・再開・削除", () => {
     expect(problems).toEqual(["ndf_settings_not_delivered", "ndf_settings_not_delivered"]);
   });
 
+  it.each([
+    ["付いていれば、会話を起こす手順にだけ渡す", { context_extension: true } as const, ["--env", "ND_CONTEXT_EXTENSION=1"]],
+    ["無ければ、渡さない", {}, []],
+  ])("上限の延長に答えられる印が%s", async (_name, over, expected) => {
+    const docker = fakeDocker();
+    expect(await process(manager(docker), instruction(over))).toEqual([{ ...DONE, kind: "running" }]);
+    const execs = docker.calls.filter((c) => c[0] === "exec" && c.includes("/opt/nd-session/session.sh"));
+    const start = execs.find((c) => c.includes("start"))!;
+    expect(start.slice(1, start.indexOf(NAMES.container))).toEqual(expected);
+    expect(execs.filter((c) => c !== start).flat()).not.toContain("ND_CONTEXT_EXTENSION=1");
+  });
+
   it("イメージ・コンテナ・リポジトリ・Claude の順に進め、段階を知らせる", async () => {
     const docker = fakeDocker();
     const steps: string[] = [];
@@ -3565,6 +3577,14 @@ esac
     expect(code).toBe(0);
     return (await spawnedAs("session")) as Spawned;
   };
+
+  it("start: 上限の延長に答えられる印を受けたときだけ、セッションの中継に名乗らせる。バトラーの中継には渡さない", async () => {
+    expect((await spawned({ vars: { ND_CONTEXT_EXTENSION: "1" } })).environment["NDF_RELAY_EXTENSION"]).toBe("1");
+    const butler = await spawnedAs("butler");
+    expect(butler).not.toBeNull();
+    expect(butler?.environment["NDF_RELAY_EXTENSION"]).toBeUndefined();
+    expect((await spawned()).environment["NDF_RELAY_EXTENSION"]).toBeUndefined();
+  });
 
   it.each([
     ["再開した会話が選択画面で止まっていれば、止めずに残す", true, "❯ Continue as ops@example.com\n\n enter to confirm", 0],
