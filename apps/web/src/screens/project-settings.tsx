@@ -497,7 +497,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
       ),
       "shared-documents": <SharedDocumentsSection {...propsAt("shared-documents")} />,
       "session-image": owner && primary !== undefined ? <SessionImageSection projectId={project.project_id} repository={primary.github_repo} client={client} io={io} returnTo={returnTo} onPull={setImagePull} /> : null,
-      "cloud-federation": project.cloud_federation === null ? null : <CloudFederationSection {...propsAt("cloud-federation")} federation={project.cloud_federation} />,
+      "cloud-federation": project.cloud_federation === null ? null : <CloudFederationSection key={project.project_id} {...propsAt("cloud-federation")} federation={project.cloud_federation} open={open === "cloud-federation"} />,
       name: <NameSection key={`${project.project_id}:${project.version}`} {...propsAt("name")} />,
       assignment: (
         <AssignmentSection
