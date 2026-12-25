@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { showDocumentList } from "./support/document-panel.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { paneled } from "./support/panel.ts";
@@ -180,8 +179,7 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
     item: { project_id: PROJECT, repository: "acme/web", commit: COMMIT, matches: [{ title: "要求", path: "docs/a.md", format: "markdown", excerpt: { before: "前の", hit: "要求", after: "の後" } }], truncated: false, unsearched: 0 },
   };
   await open(page, world, DOCS);
-  await expect(page.locator(".nd-docs")).toBeAttached();
-  await showDocumentList(page);
+  // 640 px 以上では、文書を指さない URL はサイドバーの一覧を開き、文書は選ぶまで開かない
   // 一覧の「リポジトリの文書」の節
   const list = page.getByRole("navigation", { name: "文書の一覧" }).locator('[data-section="repository"]');
   await expect(list).toBeVisible();
@@ -189,14 +187,15 @@ test("版を選び、その版の文書を検索して開ける", async ({ page 
   await list.getByLabel("指定方法").selectOption("tag");
   await list.getByLabel("タグの名前").fill("v1.0");
   await list.getByRole("button", { name: "このバージョンを読む" }).click();
-  await expect(page).toHaveURL(/ref=tag%3Av1\.0/);
-  await expect(page.locator(".nd-docs-version")).toContainText("v1.0");
-  await showDocumentList(page);
+  if (paneled(page.viewportSize()!)) await expect(page).toHaveURL(DOCS);
+  else await expect(page).toHaveURL(/ref=tag%3Av1\.0/);
   await list.getByLabel("このバージョンの文書を検索").fill("要求");
   await list.getByRole("button", { name: "検索", exact: true }).click();
   await expect(list.locator("mark")).toHaveText("要求");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await list.locator(".nd-docs-match").click();
+  await expect(page).toHaveURL(/ref=tag%3Av1\.0/);
+  await expect(page.locator(".nd-docs-version")).toContainText("v1.0");
   await expect(page.locator(".nd-docs-body")).toContainText("要求の題");
   if (info.project.name === "phone") await expect(list).toBeHidden();
 });

@@ -9,6 +9,13 @@
       "openGithub": "Open on GitHub",
       "openFirst": "Open the first document",
       "empty": "No documents. Check the branch and folders under \"Document location\" in the project settings",
+      "choose": "Choose a document to read from the list in the sidebar",
+      "project": {
+        "label": "Project",
+        "follow": "Match the current conversation ({{project}})",
+        "followNone": "Match the current conversation",
+        "choose": "Choose a project to see its documents"
+      },
       "image": {
         "none": "Image",
         "open": "(open image)"

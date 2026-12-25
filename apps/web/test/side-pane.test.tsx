@@ -63,8 +63,8 @@ describe("アクティビティバー", () => {
     const key = (name: string) => act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true })));
     expect(stops()).toEqual(["session"]);
     act(() => icon(host, "session").focus());
-    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
-    expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["new"], ["account"], ["session"], ["account"], ["session"]]);
+    const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
+    expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["documents"], ["new"], ["account"], ["session"], ["account"], ["session"]]);
     expect(document.activeElement).toBe(icon(host, "session"));
   });
 

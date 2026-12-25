@@ -1,5 +1,5 @@
 import type { SerializedDockview } from "dockview-react";
-import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, RETIRED_PANEL_ID, type SideKindId } from "../../ui/panels.ts";
+import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, RETIRED_PANEL_IDS, type SideKindId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
 import type { PaneSizes } from "./panes.ts";
@@ -20,8 +20,9 @@ export const PANEL_LAYOUT_VERSION = 5;
 
 // 配置は形ごとに分けて覚える（「幅ごとの形」）。desktop は 1024 px 以上、tablet は 640〜1023 px の 2 列の形。サイドバーの値はどちらの形でも同じものを使う。
 // sizes は、消えているペインを同じ大きさで戻すための、人が決めたサブペインの幅とターミナルペインの高さ。4 つのペインを並べる desktop だけのもの。
-// homes は、人が動かした種類の出現場所。動かしていない種類は持たない。これも desktop だけのもの
-type KeptParts = Partial<Record<LayoutForm, unknown>> & { side?: KeptSide | undefined; sizes?: unknown; homes?: unknown };
+// homes は、人が動かした種類の出現場所。動かしていない種類は持たない。これも desktop だけのもの。
+// documentProject は、文書の一覧で選んだプロジェクトの ID。今見ている会話に合わせている間は null。ID なのでサインアウトで消す
+type KeptParts = Partial<Record<LayoutForm, unknown>> & { side?: KeptSide | undefined; sizes?: unknown; homes?: unknown; documentProject?: unknown };
 
 /** サイドバーの開閉・幅（px）・選んだ中身 */
 export type KeptSide = { open: boolean; width: number; kind: SideKindId };
@@ -31,11 +32,10 @@ export const OLD_SIDE_KEY = "nd-side-pane";
 
 const SIDE_INITIAL: KeptSide = { open: true, width: SIDE_WIDTH.default, kind: "session" };
 
-/** 文書のパネルなら、覚えた URL が R22 の URL で、文書のタブではその文書を指すか。ほかの種類では真 */
+/** 文書のタブなら、覚えた URL がその文書を指すか。ほかの種類では真 */
 function pointsRight(kind: string, id: string, params: { to?: unknown } | undefined): boolean {
-  if (kind !== "documents" && kind !== "document") return true;
-  const url = typeof params?.to === "string" ? documentUrlOf(params.to) : null;
-  return url !== null && (kind === "documents" || url.id === id);
+  if (kind !== "document") return true;
+  return typeof params?.to === "string" && documentUrlOf(params.to)?.id === id;
 }
 
 /** Dockview の組がどれも、名前の決まったペインか */
@@ -82,11 +82,12 @@ function withoutView(node: PaneNode, id: string): PaneNode | null {
   return { ...node, data: left.map((child, i) => (i === beside ? { ...child, size: child.size + freed } : child)) };
 }
 
-/** 覚えた配置から、やめたパネル（承認待ちの材料を 1 つだけで出していたパネル）だけを外し、残りを引き継ぐ（docs/nd-factory/panel-layout.md の「配置を覚える所」） */
+/** 覚えた配置から、やめたパネル（RETIRED_PANEL_IDS）だけを外し、残りを引き継ぐ（docs/nd-factory/panel-layout.md の「配置を覚える所」） */
 function withoutRetired(layout: SerializedDockview): SerializedDockview | null {
-  const { [RETIRED_PANEL_ID]: retired, ...panels } = layout.panels;
-  if (retired === undefined) return layout;
-  const root = withoutView(layout.grid.root as unknown as PaneNode, RETIRED_PANEL_ID);
+  const retired = RETIRED_PANEL_IDS.filter((id) => Object.hasOwn(layout.panels, id));
+  if (retired.length === 0) return layout;
+  const panels = Object.fromEntries(Object.entries(layout.panels).filter(([id]) => !retired.includes(id)));
+  const root = retired.reduce<PaneNode | null>((node, id) => (node === null ? null : withoutView(node, id)), layout.grid.root as unknown as PaneNode);
   // 選んでいたペインごと無くなることがあるので、選んでいたペインは持ち越さない
   const { activeGroup: _active, ...rest } = layout;
   return root === null ? null : { ...rest, panels, grid: { ...layout.grid, root: root as unknown as SerializedDockview["grid"]["root"] } };
@@ -102,10 +103,10 @@ function readObject(storage: () => LayoutStorage, key: string): Record<string, u
   }
 }
 
-/** 形ごとの配置と、ペインの大きさと、出現場所。1 つ前の版の値は近いペインへ移し、ほかの版なら空 */
+/** 形ごとの配置と、ペインの大きさと、出現場所と、文書の一覧で選んだプロジェクト。1 つ前の版の値は近いペインへ移し、ほかの版なら空 */
 function layoutsOf(kept: Record<string, unknown>): Omit<KeptParts, "side"> {
   if (kept["version"] === PREVIOUS_VERSION) return movedLayouts(kept);
-  return kept["version"] === PANEL_LAYOUT_VERSION ? { desktop: kept["desktop"], tablet: kept["tablet"], sizes: kept["sizes"], homes: kept["homes"] } : {};
+  return kept["version"] === PANEL_LAYOUT_VERSION ? { desktop: kept["desktop"], tablet: kept["tablet"], sizes: kept["sizes"], homes: kept["homes"], documentProject: kept["documentProject"] } : {};
 }
 
 /** サイドバーの開閉・幅・選んだ中身。新しい所に無ければ前のキーの値を引き継ぐ。壊れた欄は既定にし、どちらにも無ければ undefined */
@@ -168,7 +169,16 @@ export const keptSide = (storage: () => LayoutStorage): KeptSide => sideOf(stora
 /** サイドバーの開閉・幅・選んだ中身を覚える */
 export const keepSide = (storage: () => LayoutStorage, side: KeptSide): void => write(storage, { side });
 
-/** サインアウトで、すべての形の配置とペインの大きさを消す。ID を含まない、サイドバーの開閉・幅・選んだ中身と、出現場所を残す */
+/** 文書の一覧で選んだプロジェクトの ID。今見ている会話に合わせるか、読めない値なら null */
+export function keptDocumentProject(storage: () => LayoutStorage): string | null {
+  const { documentProject } = layoutsOf(readObject(storage, PANEL_LAYOUT_KEY));
+  return typeof documentProject === "string" ? documentProject : null;
+}
+
+/** 文書の一覧で選んだプロジェクトを覚える */
+export const keepDocumentProject = (storage: () => LayoutStorage, documentProject: string | null): void => write(storage, { documentProject });
+
+/** サインアウトで、すべての形の配置とペインの大きさと、文書の一覧で選んだプロジェクトを消す。ID を含まない、サイドバーの開閉・幅・選んだ中身と、出現場所を残す */
 export function forgetLayout(storage: LayoutStorage): void {
   const now = readObject(() => storage, PANEL_LAYOUT_KEY);
   const left: KeptParts = { homes: layoutsOf(now).homes, side: sideOf(() => storage, now) };

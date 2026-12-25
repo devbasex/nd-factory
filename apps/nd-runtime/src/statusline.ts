@@ -222,7 +222,7 @@ async function statusSession(io: Io, relayRoot: string, id: unknown, cwd: unknow
       if (known !== null && now - known.tried_at < THRESHOLDS_REREAD_MS) return;
       // 次の更新が来ると打ち切られる。打ち切りが続いて表示まで止まらないよう、聞く前に時刻を残す
       await write(thresholdsPath(dir, id), { ...known, tried_at: now });
-      const value = await resolveThresholds(io, cwd);
+      const value = await resolveThresholds(io, id, cwd);
       if (value === null || (value.decide_from === known?.value?.decide_from && value.limit === known.value.limit)) return;
       await write(thresholdsPath(dir, id), { tried_at: now, value });
       // 聞いている間に次の更新が書いていることがあるので、今のファイルに足す
@@ -232,10 +232,10 @@ async function statusSession(io: Io, relayRoot: string, id: unknown, cwd: unknow
   };
 }
 
-/** この会話の作業場所と環境変数で効く値を NDF に聞く。`ndf` が無い・前の版で読めなければ null */
-async function resolveThresholds(io: Io, cwd: string): Promise<Thresholds | null> {
+/** この会話の作業場所と環境変数で効く値を NDF に聞く。上限を延ばした会話かを NDF が見分けられるよう、会話の ID も渡す。`ndf` が無い・前の版で読めなければ null */
+async function resolveThresholds(io: Io, id: string, cwd: string): Promise<Thresholds | null> {
   try {
-    const { stdout } = await createCommandRunner("ndf", io.env)(["relay", "context", "resolve"], { cwd, timeoutMs: THRESHOLDS_TIMEOUT_MS });
+    const { stdout } = await createCommandRunner("ndf", { ...io.env, CLAUDE_CODE_SESSION_ID: id })(["relay", "context", "resolve"], { cwd, timeoutMs: THRESHOLDS_TIMEOUT_MS });
     return thresholdsSchema.safeParse(at(JSON.parse(stdout), "metrics")).data ?? null;
   } catch {
     return null;

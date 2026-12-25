@@ -1581,6 +1581,8 @@ start)
     trust "$dir"
     gate=()
     [ ! -s "$mission" ] || mapfile -t gate < <(github_gate_setup)
+    # 会話の量の上限の延長に答えられると NDF へ名乗る（docs/nd-factory/context-extension.md）。バトラーの中継には渡さない
+    [ -z "${ND_CONTEXT_EXTENSION-}" ] || gate+=(NDF_RELAY_EXTENSION=1)
     with_secrets env "${gate[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
     # SessionStart の hook がセッションファイルを書けば、起動している
     for _ in $(seq 60); do

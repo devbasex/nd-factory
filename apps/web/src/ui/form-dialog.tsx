@@ -29,6 +29,8 @@ export type FormDialogProps = {
 // 開いたときにフォーカスする入力欄。チェックボックスとラジオは書く欄でないので含めない
 const FIELDS = 'input:not([type="checkbox"], [type="radio"]), select, textarea';
 
+const firstTarget = (dialog: HTMLElement) => dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button");
+
 export function FormDialog(props: FormDialogProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
@@ -37,6 +39,8 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  // 開いたときに部品がフォーカスした要素。利用者が操作を始めたら null にし、その後はフォーカスを動かさない
+  const placed = useRef<HTMLElement | null>(null);
   useUnsaved(true);
 
   useEffect(() => {
@@ -44,11 +48,30 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
     if (!dialog) return;
     const previous = document.activeElement;
     openModal(dialog);
-    (dialog.querySelector<HTMLElement>(FIELDS) ?? dialog.querySelector<HTMLElement>("button"))?.focus();
+    placed.current = firstTarget(dialog);
+    placed.current?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
+
+  // 開いた後に読み終えた欄が前に増えても（新しいセッションのプロジェクトの欄など）、操作を始める前なら最初の欄へフォーカスを合わせ直す
+  useEffect(() => {
+    const dialog = ref.current;
+    const from = placed.current;
+    if (!dialog || from === null) return;
+    // フォーカスしていた欄が消えると、フォーカスは body へ戻る
+    const active = document.activeElement;
+    if (active !== from && active !== document.body) return;
+    const first = firstTarget(dialog);
+    if (first === from) return;
+    placed.current = first;
+    first?.focus();
+  });
+
+  const onTouch = () => {
+    placed.current = null;
+  };
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -68,7 +91,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   };
 
   return (
-    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={onKeyDown}>
+    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDownCapture={onTouch} onPointerDownCapture={onTouch} onInputCapture={onTouch} onKeyDown={onKeyDown}>
       <h2 id={heading}>{title}</h2>
       <p>{body}</p>
       {children}
