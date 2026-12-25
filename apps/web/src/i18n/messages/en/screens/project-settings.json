@@ -17,14 +17,17 @@
         "unread": "Could not read",
         "subNote": "In sub repositories, only work you request and work the primary repository needs for development or operation is carried out",
         "removeNote": "Removing a repository from the project keeps it on GitHub",
-        "addNote": "Choosing a repository adds it. Use “Remove from project” in its row to undo",
+        "addNote": "Choosing a repository adds it at once. You can undo it afterwards",
         "moving": "Moving to {{team}} ({{state}})",
-        "danger": "Cannot be undone"
+        "danger": "Cannot be undone",
+        "documentsAt": "Documents: {{places}}",
+        "filter": "Filter by name"
       },
       "empty": {
         "candidates": "No repositories can be added",
         "teams": "No team to move to",
-        "places": "Every repository left to add is a location for shared documents. Add another repository, or change the location for shared documents in the project settings"
+        "places": "Every repository left to add is a location for shared documents. Add another repository, or change the location for shared documents in the project settings",
+        "filtered": "No repositories match"
       },
       "transferStates": {
         "stopping": "Stopping",
@@ -38,12 +41,13 @@
         "withdraw": "Withdraw",
         "archive": "Archive permanently",
         "readDocuments": "Read documents",
-        "documentPlaces": "Document location",
+        "documentPlaces": "Change document location",
         "saveDocumentPlaces": "Save",
         "add": "Add",
         "addOf": "Add a repository",
         "edit": "Edit",
-        "editName": "Edit the name"
+        "editName": "Edit the name",
+        "more": "More actions for {{name}}"
       },
       "transfer": {
         "title": "Move the assignment?",
@@ -71,7 +75,10 @@
         "withdrawn": "Withdrew the move",
         "created": "Created the project",
         "failed": "Could not process",
-        "documentPlacesSaved": "Document location saved"
+        "documentPlacesSaved": "Document location saved",
+        "addUndone": "Undid adding the repository",
+        "removeUndone": "Undid removing the repository",
+        "documentPlacesUndone": "Restored the previous document location"
       },
       "lostSecrets": "These secrets registered in this project are not carried over and can no longer be used",
       "sessionImage": {
@@ -103,6 +110,11 @@
         "unset": "Not set:",
         "none": "Nothing is missing",
         "noneRead": "Nothing is missing in the items that could be read"
+      },
+      "remove": {
+        "title": "Remove {{name}} from the project?",
+        "notLinked": "This repository is not in your GitHub connection. Only an owner who has connected it to GitHub can add it back",
+        "unread": "Your GitHub connection could not be read, so it is unknown whether you can add this repository back. Another owner may have to do it"
       }
     }
   }

@@ -40,8 +40,12 @@ export const projectsGetHandler =
 
 type CreateItem = { readonly team_id: Id<"team">; readonly name: string; readonly primary_repository?: string; readonly sub_repositories?: readonly string[] };
 
+// 文書の場所のうち、リポジトリの行に書く列。既定のブランチ（null）と、渡していないものは書かない
+export type DocumentPlaces = { readonly doc_branch?: string | null | undefined; readonly doc_paths?: readonly string[] | undefined };
+export const documentPlaceColumns = ({ doc_branch, doc_paths }: DocumentPlaces) => ({ ...(doc_branch == null ? {} : { doc_branch }), ...(doc_paths === undefined ? {} : { doc_paths: [...doc_paths] }) });
+
 // GitHub の数の ID も書く。ndf-home のリポジトリは、名前を変えても今の名前を ID から引く
-export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps, docPaths?: readonly string[]) => {
+export const repositoryToCreate = (projectId: string, found: AllowedRepository, primary: boolean, deps: ProjectModuleDeps, places: DocumentPlaces = {}) => {
   const repoId = newId("repo", deps.clock);
   const item = rowToCreate(repositoryCodec, {
     repo_id: repoId,
@@ -50,7 +54,7 @@ export const repositoryToCreate = (projectId: string, found: AllowedRepository, 
     installation_id: found.installationId,
     primary,
     added_at: deps.clock.iso(),
-    ...(docPaths === undefined ? {} : { doc_paths: [...docPaths] }),
+    ...documentPlaceColumns(places),
     github_id: found.repositoryId,
     version: 1,
   });
@@ -84,7 +88,7 @@ export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerConte
     version: 1,
   });
   const assignment = rowToCreate(assignmentCodec, { assign_id: assignId, project_id: projectId, team_id: teamId, confirmed_by: person, confirmed_at: now });
-  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, docPaths));
+  const added = repositories.map((repository, k) => repositoryToCreate(projectId, repository, k === 0, deps, { doc_paths: docPaths }));
   return { projectId, primaryRepoId: added[0]!.repoId, writes: [create(project), create(assignment), claim, ...added.map(({ write }) => write)] };
 }
 

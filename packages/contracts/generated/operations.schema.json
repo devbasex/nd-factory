@@ -10938,6 +10938,27 @@
         "primary": {
           "type": "boolean"
         },
+        "doc_branch": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^[^\\s~^:?*[\\\\]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doc_paths": {
+          "minItems": 1,
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+          }
+        },
         "idempotency_key": {
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"

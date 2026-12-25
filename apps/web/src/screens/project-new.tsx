@@ -15,7 +15,7 @@ import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { availableRepositories, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import { useBackToList, useCancel, useFromList } from "./settings/settings-pane.tsx";
-import { PlaceList, PlaceRefusal, projectNames as placeProjectNames, useDocumentPlaces } from "./shared/document-places.tsx";
+import { isPlaceRefusal, PlaceList, PlaceRefusal, projectNames as placeProjectNames, useDocumentPlaces } from "./shared/document-places.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -61,7 +61,7 @@ export function ProjectNewScreen({ client, io, role, frame, params, list, initia
   const spec = useMemo(() => installationsSpec<"R27">(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.projectNew.states.failed", reload: read.reload });
-  const places = useDocumentPlaces(client, io, returnTo, action);
+  const places = useDocumentPlaces(client, io, returnTo, isPlaceRefusal(action.note?.key));
   const isPlace = (repo: string) => places.projectsOf(repo).length > 0;
 
   const [typed, setName] = useState<string | null>(initial?.name ?? null);
