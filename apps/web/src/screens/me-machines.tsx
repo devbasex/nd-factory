@@ -38,7 +38,7 @@ import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/setti
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
-// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・登録の解除を項目に並べる。
+// R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・別の PC での再開（#2251）・登録の解除を項目に並べる。
 // 登録は R20 のページで行う。コンテナの操作（#617）は、その課題がこの枠に項目を足す（web-settings.md の「設定」）。
 // 一覧は端末に写しを置き、つながらないときも読める。NDF の認証は写しに置かない。登録の後に状態が変わるので、間隔ごとに読み直す
 
@@ -254,6 +254,14 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         ),
       },
       {
+        // フィーチャートグル session_move が Off の間は、枠が出さない（settings/served-items.ts）
+        id: "session-carry",
+        title: "settings.machines.sessionCarry",
+        state: makesCarries(machine) ? "done" : "unset",
+        value: t(makesCarries(machine) ? "settings.machines.sessionCarryOn" : "settings.machines.sessionCarryOff"),
+        body: <SessionCarry machine={machine} client={client} io={io} reload={read.reload} />,
+      },
+      {
         id: "removal",
         title: "settings.machines.removal",
         state: null,
@@ -431,6 +439,33 @@ function AutoUpdate({ machine, client, io, reload }: EnvironmentProps) {
         {t("fields.machine_auto_update_update.enabled.label")}
       </label>
       <p className="nd-note">{t("screens.me.machines.autoUpdate.help")}</p>
+      <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
+    </div>
+  );
+}
+
+// この項目ができる前に端末へ置いた写しには無い。何も決めていないのと同じく、作る
+const makesCarries = (machine: Machine): boolean => machine.session_carry ?? true;
+
+// 停止したときに、別の PC で再開するためのコピーを作るか（session-move.md の「コピーを作る時」）。戻せるので確認を出さない
+function SessionCarry({ machine, client, io, reload }: EnvironmentProps) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo: routePath("R19"), failed: "screens.me.failed", reload });
+  const online = io.online();
+  return (
+    <div data-part="session-carry">
+      <label>
+        <input
+          type="checkbox"
+          checked={makesCarries(machine)}
+          disabled={!online || action.busy}
+          onChange={(event) => action.run("machine_session_carry.update", { enabled: event.target.checked }, { ids: { machine_id: machine.machine_id } }, "screens.me.machines.sessionCarry.saved")}
+        />
+        {t("fields.machine_session_carry_update.enabled.label")}
+      </label>
+      <p className="nd-note">{t("screens.me.machines.sessionCarry.help")}</p>
+      <p className="nd-note">{t("screens.me.machines.sessionCarry.offHelp")}</p>
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
     </div>

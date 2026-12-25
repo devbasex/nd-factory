@@ -4,6 +4,7 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
 import { supportsFeature } from "./features.ts";
+import { makesCarries } from "./rows.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
 import { silenceViewOf } from "./storage-alerts.ts";
 import { compareVersions } from "./version.ts";
@@ -122,6 +123,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     cloud_tokens: supportsFeature(row, "cloud_tokens"),
     handoff: supportsFeature(row, "handoff"),
     session_move: supportsFeature(row, "session_move"),
+    session_carry: makesCarries(row),
     quota_state: quotaStateOf(row, stored, limits, nowMs),
     stored_bytes_30d: stored,
     max_stored_bytes: limits.maxStoredBytes,

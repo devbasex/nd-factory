@@ -5,7 +5,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { verifyReceivingKey } from "@nd-factory/core/receiving-key";
 import { load } from "../projects/rows.ts";
-import { readOwnerMachines } from "./rows.ts";
+import { makesCarries, readOwnerMachines } from "./rows.ts";
 
 // 受け取りキーの公開鍵の登録と、同じ持ち主のほかの所有PC の公開鍵の読み出し（docs/nd-factory/detail/machine-security.md の「受け取りキー」）
 
@@ -21,8 +21,9 @@ export async function receivingKeyWrite(db: Db, machine: MachineRow, signedKey: 
     : replaceRead({ table: "local", codec: receivingKeyCodec, read, next: { ...read.row, ...next }, onConflict: "fail" });
 }
 
-/** 同じ持ち主のほかの所有PC の公開鍵。登録待ち・止めた・登録を解除した PC と、まだ登録していない PC は載せない */
+/** 同じ持ち主のほかの所有PC の公開鍵。登録待ち・止めた・登録を解除した PC と、まだ登録していない PC は載せない。コピーを作らないと決めた PC には、宛先を返さない */
 export async function otherReceivingKeys(db: Db, machine: MachineRow): Promise<ReceivingKeysListResponse["keys"]> {
+  if (!makesCarries(machine)) return [];
   const others = (await readOwnerMachines(db, machine.user_id as Id<"usr">)).filter((other) => other.state === "online" && other.machine_id !== machine.machine_id);
   const keys = await Promise.all(others.map(async ({ machine_id, fingerprint }) => ({ machine_id, fingerprint, signed_key: (await readKey(db, machine_id))?.row.signed_key })));
   return keys.flatMap(({ signed_key, ...key }) => (signed_key === undefined ? [] : [{ ...key, signed_key }]));

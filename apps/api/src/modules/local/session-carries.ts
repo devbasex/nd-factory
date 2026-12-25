@@ -12,7 +12,7 @@ import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import type { z } from "zod";
-import { readOwnerMachines } from "../machines/rows.ts";
+import { makesCarries, readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import { patched, readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
@@ -51,6 +51,8 @@ const objectKey = (carry: CarryIdent, part: CarryPart): string => `${carry.machi
 
 const readCarry = (db: Db, machineId: string, sessionId: string) => load<SessionCarryRow>(db, sessionCarryCodec, sessionCarryKey({ machine_id: machineId, session_id: sessionId }), "local");
 
+const carriesOf = async (db: Db, machineId: string): Promise<SessionCarryRow[]> => (await loadAll<SessionCarryRow>(db, sessionCarryCodec, `MACHINE#${machineId}`, "CARRY#", "local")).map(({ row }) => row);
+
 const isExpired = (carry: Pick<SessionCarryRow, "created_at">, nowMs: number): boolean => nowMs >= sessionCarryDeadlineMs(carry);
 
 // 後の分は、送っている途中でも置き場に入っていることがあるので、行の大きさによらず両方を消す
@@ -66,15 +68,22 @@ async function cleanUp(access: CarryAccess, sessionId: string, work: () => Promi
 /** 消すコピー。writes を行の書き込みと一緒に確定させた後に、remove で置き場の中身を消す */
 export type DiscardedCarry = { readonly writes: readonly TransactItem[]; readonly remove: () => Promise<void> };
 
+const discarded = (access: CarryAccess | undefined, carries: readonly SessionCarryRow[]): DiscardedCarry => ({
+  writes: carries.map((carry) => ({ table: "local", op: "delete", key: sessionCarryKey(carry), condition: ANY, onConflict: "fail" })),
+  remove: async () => {
+    if (access !== undefined) await Promise.all(carries.map((carry) => cleanUp(access, carry.session_id, () => removeObjects(access.store, [carry]))));
+  },
+});
+
 /** セッションの、machineIds の PC が作ったコピーを消す。どの PC にもコピーが無ければ、何も書かない */
 export async function discardCarry(access: CarryAccess | undefined, db: Db, machineIds: readonly string[], sessionId: string): Promise<DiscardedCarry> {
   const carries = (await Promise.all(machineIds.map((machineId) => readCarry(db, machineId, sessionId)))).flatMap((read) => (read === null ? [] : [read.row]));
-  return {
-    writes: carries.map((carry) => ({ table: "local", op: "delete", key: sessionCarryKey(carry), condition: ANY, onConflict: "fail" })),
-    remove: async () => {
-      if (access !== undefined && carries.length > 0) await cleanUp(access, sessionId, () => removeObjects(access.store, carries));
-    },
-  };
+  return discarded(access, carries);
+}
+
+/** machineId の PC が作ったコピーを全部消す。コピーを作らないと決めたときに使う。1 台のセッションの数の上限があるので、1 回のトランザクションに収まる */
+export async function discardMachineCarries(access: CarryAccess | undefined, db: Db, machineId: string): Promise<DiscardedCarry> {
+  return discarded(access, await carriesOf(db, machineId));
 }
 
 /** セッションを削除するときに、コピーを消す PC。移してきて動かしている行なら、まだ受け取り終えていない元の PC のコピーも消す */
@@ -87,9 +96,9 @@ const isUsable = (carry: SessionCarryRow, source: SessionContainerRow, nowMs: nu
 export async function usableCarries(deps: LocalDeps, db: Db, machine: Owned, rows: readonly SessionContainerRow[], nowMs: number): Promise<ReadonlyMap<string, { readonly expires_at: string; readonly recipients: SessionCarryRow["recipients"]; readonly omitted: number }>> {
   const stopped = new Map<string, SessionContainerRow>(rows.filter((row) => row.state === "stopped").map((row) => [row.session_id, row]));
   if (stopped.size === 0 || !(await isOn(deps, machine))) return new Map();
-  const carries = await loadAll<SessionCarryRow>(db, sessionCarryCodec, `MACHINE#${machine.machine_id}`, "CARRY#", "local");
+  const carries = await carriesOf(db, machine.machine_id);
   return new Map(
-    carries.flatMap(({ row: carry }) => {
+    carries.flatMap((carry) => {
       const source = stopped.get(carry.session_id);
       if (source === undefined || !isUsable(carry, source, nowMs)) return [];
       return [[carry.session_id, { expires_at: new Date(sessionCarryDeadlineMs(carry)).toISOString(), recipients: carry.recipients, omitted: carry.omitted }] as const];
@@ -126,14 +135,15 @@ export type CarryAnswer = { readonly refused: "not_found" | "feature_disabled" }
 const NOT_FOUND: CarryAnswer = { refused: "not_found" };
 const answer = (body: { readonly result: string } & Readonly<Record<string, unknown>>, writes: readonly TransactItem[] = [], afterCommit?: () => Promise<void>): CarryAnswer => ({ body, writes, ...(afterCommit === undefined ? {} : { afterCommit }) });
 
-type Owned = Pick<MachineRow, "machine_id" | "user_id">;
+type Owned = Pick<MachineRow, "machine_id" | "user_id" | "session_carry">;
 type Part = { readonly state: "missing" } | { readonly state: "closed" } | { readonly state: "placed" } | { readonly state: "open"; readonly container: SessionContainerRow; readonly before: Awaited<ReturnType<typeof readCarry>> };
 
-// 元の PC が、この分を置いてよいか。最初の分は、停止中で指示の無いセッションの、今の世代のものだけ。後の分は、最初の分を置き終えた同じコピーのものだけ
+// 元の PC が、この分を置いてよいか。コピーを作らないと決めた PC は、どの分も置けない。最初の分は、停止中で指示の無いセッションの、今の世代のものだけ。後の分は、最初の分を置き終えた同じコピーのものだけ
 // （移した後も、元の PC は後の分を送り続ける）。placed は、もう置き終えた分
 async function partState(db: Db, machine: Owned, request: SessionCarryPartRequest, nowMs: number): Promise<Part> {
   const container = await readContainer(db, machine.machine_id, request.session_id);
   if (container === null) return { state: "missing" };
+  if (!makesCarries(machine)) return { state: "closed" };
   const before = await readCarry(db, machine.machine_id, request.session_id);
   const isSame = before?.row.created_at === request.created_at && before.row.generation === request.generation;
   if (isExpired(request, nowMs) || Date.parse(request.created_at) > nowMs + CLOCK_SKEW_MS) return { state: "closed" };
@@ -224,7 +234,8 @@ export async function getCarry(deps: LocalDeps, db: Db, machine: Owned, request:
 }
 
 /**
- * 後の分まで受け取り終えた（session_carries/settle）。外した数を移した先の行に残し、コピーの行と置き場の中身を消す。もう消えていれば、送り直しとして settled を返す。
+ * 後の分まで受け取り終えた（session_carries/settle）。元の PC の行に受け取り終えた印を、移した先の行に外した数を残し、コピーの行と置き場の中身を消す。
+ * もう消えていれば、送り直しとして settled を返す。PC は、後の分を戻し終えてからだけ知らせるので、期限か切り替えで先に消えていたときも、印は付ける。
  * 起こしてよいか（claim）が通る前は、取りやめか失敗の後にもう一度移せるように、消さない
  */
 export async function settleCarry(deps: LocalDeps, db: Db, machine: Owned, request: Asked): Promise<CarryAnswer> {
@@ -236,15 +247,15 @@ export async function settleCarry(deps: LocalDeps, db: Db, machine: Owned, reque
   const { writes, remove } = await discardCarry(deps.carries, db, [source.machine_id], request.session_id);
   const container = carry === undefined ? null : await readContainer(db, machine.machine_id, request.session_id);
   const kept = carry === undefined || container === null ? [] : [patched(container, { carried: { created_at: carry.created_at, omitted: carry.omitted } }, container.updated_at)];
-  return answer({ result: "settled" }, [...writes, ...kept], remove);
+  const marked = source.carry_settled === true ? [] : [patched(source, { carry_settled: true }, source.updated_at)];
+  return answer({ result: "settled" }, [...writes, ...kept, ...marked], remove);
 }
 
 // ---- 定期ジョブ ----
 
 /** 登録を解除した PC が作ったコピーを、置き場から消す。行は、呼び手がこの後にマシンの区切りごと消す。消せなければ投げ、次の回が続ける */
 export async function removeMachineCarries(store: CarryStore, db: Db, machineId: string): Promise<void> {
-  const carries = await loadAll<SessionCarryRow>(db, sessionCarryCodec, `MACHINE#${machineId}`, "CARRY#", "local");
-  await removeObjects(store, carries.map(({ row }) => row));
+  await removeObjects(store, await carriesOf(db, machineId));
 }
 
 /** 期限（72 時間）の過ぎたコピーを消す。pending は索引 purge-pending の行。置き場の中身を先に消すので、途中で止まっても行が残り、次の回が続ける */

@@ -269,6 +269,95 @@ describe("一覧に出す、移した先の行が受け取ったコピー", () =
   });
 });
 
+describe("所有PC の、コピーの切り替え", () => {
+  const machineOf = (at: At) => at.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as ReturnType<At["owned"]> & Pick<MachineRow, "session_carry">;
+  const turn = (at: At, enabled: boolean, machine_id: string = MCH, who = OWNER) => at.call(human(who), "machine_session_carry.update", { machine_id, enabled }, false);
+  const shown = async (at: At) => ((await at.call(human(OWNER), "session_containers.list", {}, false)) as unknown as { items: { carry?: unknown }[] }).items.map((row) => row.carry);
+
+  it("切ると、置いてあるその PC の全部のコピーを行ごと消し、ほかの PC のコピーは残す", async () => {
+    const at = setup();
+    const created = await uploaded(at);
+    const second = `ses_${uuid(0x78)}`;
+    const stored = at.carryOf()!;
+    const other = { ...stored, machine_id: MCH2 };
+    at.table.seed("local", writeRow(sessionCarryCodec, { ...stored, session_id: second as Id<"ses"> }));
+    at.table.seed("local", writeRow(sessionCarryCodec, other));
+    at.objects.set(`${MCH}/${second}/4-${Date.parse(created)}/first`, 70);
+    const kept = `${MCH2}/${SES}/4-${Date.parse(created)}/first`;
+    at.objects.set(kept, 70);
+    expect(await turn(at, false)).toEqual({ ok: true, item: { machine_id: MCH, enabled: false } });
+    expect(machineOf(at).session_carry).toBe(false);
+    expect([...at.objects.keys()]).toEqual([kept]);
+    expect(at.table.rows("local").filter((row) => String(row["sk"]).startsWith("CARRY#")).map((row) => row["machine_id"])).toEqual([MCH2]);
+    expect(await shown(at)).toEqual([undefined]);
+    expect(await at.move()).toEqual(refusal(409, "carry_missing"));
+  });
+
+  it("切った後は送り先を渡さず、送っている途中だった分も受けずに消す。入れ直すと、また置ける", async () => {
+    const at = setup();
+    const created = at.iso();
+    await at.upload("first", created);
+    const rest = at.partOf("rest", created);
+    const key = await at.keyFor(rest);
+    await turn(at, false);
+    at.objects.set(key, 440);
+    expect(await at.complete(rest, machineOf(at))).toEqual({ result: "closed" });
+    expectEmpty(at);
+    at.now.ms += 1_000;
+    const again = at.partOf("first", at.iso());
+    expect(await at.create(again, machineOf(at))).toEqual({ result: "closed" });
+    expect(await turn(at, true)).toEqual({ ok: true, item: { machine_id: MCH, enabled: true } });
+    expect(await at.create(again, machineOf(at))).toMatchObject({ result: "ready" });
+  });
+
+  it("ほかの人の PC は 404、フィーチャートグルが Off の間は feature_disabled で、何も書かない", async () => {
+    const at = setup();
+    await uploaded(at);
+    expect(await turn(at, false, MCH, MEMBER)).toEqual(refusal(404, "not_found"));
+    const off = setup({ on: false });
+    expect(await turn(off, false)).toEqual(refusal(404, "feature_disabled"));
+    expect([machineOf(at).session_carry, machineOf(off).session_carry]).toEqual([undefined, undefined]);
+    expect(at.objects.size).toBe(2);
+  });
+
+  it("置き場から消しそこねても切り替えは通り、行は残さない", async () => {
+    const at = setup();
+    await uploaded(at);
+    at.fail.remove = true;
+    expect(await turn(at, false)).toMatchObject({ ok: true });
+    expect(at.carryOf()).toBeUndefined();
+    expect(at.lines).toEqual(["再開用のコピーを置き場から消せない"]);
+  });
+});
+
+describe("受け取り終えた印", () => {
+  it("後の分まで受け取り終えたときに、元の PC の行にだけ残し、一覧には出さない", async () => {
+    const at = setup();
+    await uploaded(at);
+    await at.move();
+    await at.claim();
+    expect(at.rowOf(MCH)).not.toHaveProperty("carry_settled");
+    await at.settle();
+    expect(at.rowOf(MCH)).toMatchObject({ state: "moved", carry_settled: true });
+    expect(at.rowOf(MCH2)).not.toHaveProperty("carry_settled");
+    // 送り直しは、何も変えない
+    const before = at.rowOf(MCH);
+    expect(await at.settle()).toEqual({ result: "settled" });
+    expect(at.rowOf(MCH)).toEqual(before);
+    expect(JSON.stringify(await at.call(human(OWNER), "session_containers.list", {}, false))).not.toContain("carry_settled");
+  });
+
+  it("後の分が届いていない間と、起こしてよいと確かめる前は残さない", async () => {
+    const at = setup();
+    await at.upload("first");
+    await at.move();
+    await at.settle();
+    await at.claim();
+    expect(await at.settle()).toEqual({ result: "closed" });
+    expect(at.rowOf(MCH)).not.toHaveProperty("carry_settled");
+  });
+});
+
 describe("移す先の PC が受け取る", () => {
   it("最初の分は起こす前から、後の分は届いてから受け取れる。移した後も、元の PC は後の分を置ける", async () => {
     const at = setup();
