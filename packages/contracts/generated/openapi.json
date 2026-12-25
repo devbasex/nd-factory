@@ -12539,6 +12539,7 @@
               "refused",
               "busy",
               "page",
+              "finished",
               "icon",
               "banner",
               "failed"
@@ -53677,6 +53678,7 @@
                             "refused",
                             "busy",
                             "page",
+                            "finished",
                             "icon",
                             "banner",
                             "failed",

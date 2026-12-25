@@ -322,7 +322,7 @@ test.describe("拡張機能を入れた Chromium", () => {
     // `nd-browser close` と同じく、口の URL へ DELETE を送る
     expect((await fetch((await api.container!.url).replace(/^ws:/, "http:"), { method: "DELETE" })).status).toBe(204);
     await api.container!.ended;
-    await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "page" })]);
+    await expect.poll(() => sent(api, "browser_connections.close")).toEqual([expect.objectContaining({ reason: "finished" })]);
     await staysQuiet(page);
   });
 

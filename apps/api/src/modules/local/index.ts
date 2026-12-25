@@ -188,7 +188,7 @@ export type LocalMachineRoutes = {
   readonly hasPendingEditors: typeof hasPendingEditors;
   // 手元の Chrome への接続（browser-connections.ts）。頼みは書き込みを返し、要求の照合と 1 回のトランザクションで書く。browserConnectionStatus は読むだけで、後の 2 つは行ごとに自分で書く
   readonly browserConnectionsCreate: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: BrowserConnectionsCreateRequest, clock: Clock) => Promise<BrowserConnectionRequested>;
-  readonly browserConnectionStatus: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string, nowMs: number) => Promise<BrowserConnectionStatus | null>;
+  readonly browserConnectionStatus: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string, nowMs: number, readsFinished: boolean) => Promise<BrowserConnectionStatus | null>;
   readonly settleBrowserConnections: (db: Db, machineId: string, nowMs: number) => Promise<boolean>;
   readonly browserInstructions: (db: Db, machineId: string, nowMs: number) => Promise<BrowserConnectionInstruction[]>;
   // 応答の request_interval_seconds。フロントを見ている間は 2、そうでなければ 60

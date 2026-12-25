@@ -28,6 +28,7 @@
       "guideLast": "ここに出る「接続」を押します",
       "on": "AI が Chrome を操作できます",
       "scope": "{{origins}} / タブ {{tabs}}",
+      "tabs": "タブ {{tabs}}",
       "disconnect": "切断",
       "disconnectFailed": "Chrome から切断できませんでした。もう一度実行してください",
       "openPage": "ブラウザーで開く",

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { browserConnectionsCreateRequest, browserConnectionStatus } from "@nd-factory/contracts/machine-endpoint";
 import { BROWSER_PURPOSE_MAX, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
+import { LOCAL_BROWSER_ORIGINS_MAX } from "@nd-factory/contracts/rows/users";
 import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
@@ -65,9 +66,11 @@ const END_REASONS: Readonly<Record<BrowserEndReason, readonly [happened: string,
   refused: ["利用者が接続を許可しませんでした", ASK_USER],
   busy: ["別の nd-factory のページが Chrome に接続していました", "そのページで切断するよう利用者に伝えてから、頼み直してください"],
   page: ["利用者が nd-factory のページで切断したか、別の接続に切り替えました", ASK_USER],
+  finished: ["nd-browser close で使い終わりました", "また使うなら、nd-browser connect で頼んでください"],
   icon: ["利用者が拡張機能のアイコンから切断しました", ASK_USER],
   banner: ["利用者が Chrome の帯の「キャンセル」で切断しました", ASK_USER],
   failed: ["拡張機能かページの誤りで切れました", ASK_AGAIN],
+  // idle と max_duration は、前の版の API が切った接続の行にだけ残る
   idle: ["15 分間操作がなかったので切れました", ASK_AGAIN],
   max_duration: ["接続してから 8 時間が過ぎたので切れました", ASK_AGAIN],
   lost: ["中継の接続が切れました（ページを閉じたか読み直した・通信が切れた・nd ランタイムが更新された・nd-browser close で切った、のどれか）", ASK_AGAIN],
@@ -110,7 +113,8 @@ async function connect(args: readonly string[], io: Io, deps: NdBrowserDeps, sta
   } catch (error) {
     return usage(error instanceof Error ? error.message : String(error));
   }
-  const item = requestFile.safeParse({ request_id: newIdempotencyKey(createClock()), purpose: values.purpose ?? "", origins: values.origin ?? [] });
+  // オリジンは利用者に見せるだけなので、上限を超えても断らず、後に書いたものを残す
+  const item = requestFile.safeParse({ request_id: newIdempotencyKey(createClock()), purpose: values.purpose ?? "", origins: (values.origin ?? []).slice(-LOCAL_BROWSER_ORIGINS_MAX) });
   if (!item.success) return usage(`頼む内容の形が違います: ${item.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("、")}`);
   const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
   if (place === null) {

@@ -20,7 +20,7 @@ const reasons = [FEATURE_DISABLED];
 
 const connection = z.strictObject({
   ...browserConnectionRow.pick({ machine_id: true, session_id: true, connection_id: true, purpose: true, origins: true, state: true, challenge: true, end_reason: true, created_at: true, updated_at: true }).shape,
-  // 最後につないだ Chrome と、8 時間を数え始めた時刻。まだつないでいなければ null
+  // 最後につないだ Chrome と、初めにつないだ時刻（途切れただけのつなぎ直しでは変えない）。まだつないでいなければ null
   local_browser_id: idOf("lbr").nullable(),
   opened_at: at.nullable(),
 });
@@ -56,7 +56,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     result: okList(connection),
     rowId: "connection_id",
     reasons,
-    examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open" })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "idle" })]), list([])] },
+    examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open" })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "finished" })]), list([])] },
   }),
   // つなぐ相手のセッションの名前。会話と一覧を読み込まない、接続専用のページが使う。頼みがまだ無くても返す。
   // name は、名前を付ける前に作ったセッションに名前が付くまで null
@@ -92,7 +92,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
       edge: [],
     },
   }),
-  // 期限を今から 15 分へ延ばす。フロントは、Chrome の操作があったときだけ呼ぶ。つないでから 8 時間より先へは延びない
+  // 期限を今から 15 分へ延ばす。フロントは、つないでいる間、操作の有無によらず 5 分ごとに呼ぶ
   human("browser_connections.extend", ["F30"], "browser_connections.list", AUDIT, {
     item: z.strictObject(CONNECTION),
     sameTarget: ["connection_id"],

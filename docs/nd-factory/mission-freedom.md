@@ -9,8 +9,9 @@
 - 順 4: [承認の証拠](#承認の証拠) を nd ランタイムが置く所。NDF はまだ照らさないので（順 5）、証拠の無い承認も通る
 - 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](#外すものの一覧) の 1・3・4・15・19 行目が当たる
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](#外すものの一覧) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
-- 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](#証明の受け取りと差し替え)。フィーチャートグルで切ってあるので、まだ使えない
+- 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグルで切ってあるので、まだ使えない
 - 順 10 のうち、K6 と K7 の操作を [設定の案](mission-setting-plans.md) として出し、本人が確定する所
+- 順 13 のうち、[手元の Chrome](#手元の-chrome-で外すこと) のサイトとタブの範囲と、接続を時間で切る期限を外す所。[外すものの一覧](#外すものの一覧) の 27 行目と、10 行目の一部が当たる
 
 ## 先に見てほしいこと
 
@@ -135,7 +136,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | 24 | NDF の設定の取り込み（`ndf_setting_pulls`）を断る・設定の一覧から外す | `ndf-setting-pulls.ts`・`ndf-settings-view.ts` | 分岐を外す。api: `ndf-setting-pulls`、web: `ndf-settings-view` |
 | 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | 本人が書けるすべてにする。確定の 1 回も 9 と同じく無くす。api: `secret-scans` |
 | 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | ミッションでは案内も断りも外す。ログと操作の記録に値を書かない決まりは、nd-factory の側の守りなので変えない。nd: `onboarding-command`、api: `setting-plans-create` |
-| 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | ミッションの接続では、セッションが動いている間は切らない。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections` |
+| 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | 外した。どのセッションの接続も、[動いている間は時間で切らない](detail/browser-connections.md#期限と切れた理由)。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections`、web: `browser-connection` |
 | 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | [シナリオへの当たり](#ミッションシナリオへの当たり) に書く。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |
 | 29 | Google の中継を、相談のセッションでは使わない（設計だけで、まだ無い） | [Google アカウント](google-account.md) | 作るときに、アカウントの連携ならミッションでも使えるようにする |
 | 30 | テーマの相談（`theme_id` を付ける形）と、相談だけの使える機能・断る理由 | `consultations.create`・`runtime_outdated` の相談の分岐 | フロントから始める所はもう無い。最後の Issue で消す。api: `consultations`・`containers` |
@@ -234,28 +235,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | トグルを Off にしても、発行済みの証明は期限（長くて 1 時間）まで通る | トグルが止めるのは発行だけである。すぐ断つには、セッションを止める |
 | 発行したセッションの ID を [操作の記録](detail/api.md#操作の記録) に残す。token は、記録にもログにも出さない | だれのどのセッションへ渡したかを、後から追える |
 
-#### 証明の受け取りと差し替え
-
-nd ランタイムが、フィーチャートグル `mission_token` が On の間だけ行う（`session-mission-tokens.ts`）。Off の間は頼まず、コンテナにも何も置かない。
-
-| 決まり | 理由 |
-| --- | --- |
-| 始めたとサーバーへ知らせた後に頼み、期限の 15 分前に次の分を頼む。送れなければ 1 分後、発行されないか、置けないか、セッションの世代が分からなければ 5 分後に頼み直す | サーバーは、動いているセッションにだけ発行する。期限までに 2 回やり直せる |
-| 頼む相手は、ハートビートの応答ごとに、今動いているミッションのセッションにそろえる | トグルを入れる前から動いているセッションにも届く。ただし `curl` の打ち方の案内は Claude Code を起動するときに渡すので、そのセッションの会話には、次に起動し直すまで載らない |
-| 止めるか始め直すときは、先に頼むのをやめ、コンテナから消す。トグルを Off にしたときも、次のハートビートで消す。Off にしたときに消せなければ、記録に `mission_token_not_removed` を残し、消し直さない | 使えない証明を残さない。消せずに残った証明も、長くて 1 時間で切れる |
-| 会話の始まる前に宛先を置けなくても、記録に `mission_token_not_placed` を残して会話を始める | 証明が無くても、会話はできる |
-| nd ランタイムを起こし直したら、期限を待たずに受け取り直す。状態ディレクトリには、頼んでいるセッションの ID だけを残す | 証明をディスクに書かない |
-
-置き場は、コンテナのメモリの上の `/run/nd-secrets/mission/` である。会話の利用者だけが読める。
-
-| ファイル | 中身 |
-| --- | --- |
-| `api` | API の origin。会話の始まる前に置く。これがあるときだけ、会話の案内に `curl` の打ち方を載せる |
-| `header` | `curl -H @/run/nd-secrets/mission/header` で渡すヘッダ。差し替えのたびに書き替える |
-| `headers.json` | MCP の接続に付けるヘッダ。差し替えのたびに書き替える |
-| `mcp.json` | nd-factory の MCP の登録の形。ヘッダは `headersHelper` が `headers.json` を読むので、差し替えても変わらない |
-
-**MCP は、登録の形を置くだけで、まだ Claude Code に渡していない。** [端点 `/mcp`](detail/api.md#これから作るもの) がまだ無く、ミッションの管理の設定も MCP を読み込ませない（[順 3](#作りの-issue-の分け方)）ためである。両方ができたら、`session.sh` の `claude` の手順で `--mcp-config` に渡す。
+nd ランタイムが証明を受け取り、差し替え、コンテナへ置く決まりは、[ミッションの証明の受け取りと差し替え](detail/mission-tokens.md) にある。
 
 #### 人に限る操作を 1 つずつ見た結果
 

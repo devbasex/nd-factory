@@ -35,6 +35,11 @@ describe("ページと拡張機能のやり取り", () => {
     expect(accepts(connectionRequest, { type: "nd-extension:connect", connection_id, origins: [] })).toBe(true);
   });
 
+  it("つないでから頼まれたオリジンが積み重なって 100 個を超えても、範囲の知らせを受ける", () => {
+    const many = Array.from({ length: 101 }, (_, n) => `https://a${String(n)}.example.com`);
+    expect(accepts(connectionAnswer, { type: "nd-extension:scope", connection_id, origins: many, tab_count: 1 })).toBe(true);
+  });
+
   it("読み込み直しの答えは、決めた 3 つだけを受ける", () => {
     for (const when of ["now", "disconnected", "unchanged"]) expect(accepts(extensionReload, { type: "nd-extension:reload", when })).toBe(true);
     expect(accepts(extensionReload, { type: "nd-extension:reload", when: "later" })).toBe(false);
