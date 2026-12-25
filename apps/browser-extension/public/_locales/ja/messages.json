@@ -9,7 +9,7 @@
   "connected": { "message": "AI がこの Chrome を操作できます。" },
   "disconnect": { "message": "切断" },
   "scopeTitle": { "message": "AI が操作できる範囲" },
-  "scopeWarning": { "message": "AI は、ログイン中のあなたとして、あなたができることをすべて操作できます。Cookie も読めます。" },
+  "scopeWarning": { "message": "AI は、ログイン中のあなたとして、あなたができることをすべて操作できます。Cookie も読めます。このPCのファイルも、サイトに渡せます。" },
   "scopePage": { "message": "求めている nd-factory" },
   "scopeSites": { "message": "操作するサイト" },
   "scopeAll": { "message": "すべてのサイトと、開いているすべてのタブ。許可すると、次からは聞きません。" },
