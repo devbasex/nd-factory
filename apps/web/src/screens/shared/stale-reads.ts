@@ -89,6 +89,7 @@ export const STALE_READS = {
   "saas_flags.update": ["saas_flags.list", "saas_audit_records.list"],
   "saas_owners.add": ["saas_owners.list", "saas_audit_records.list"],
   "saas_owners.remove": ["saas_owners.list", "saas_audit_records.list"],
+  "secret_checks.create": ["secret_checks.list"],
   "secret_scans.create": ["secret_scans.list"],
   "secret_transfers.create": ["secret_transfers.list", "secrets.list"],
   // 確定した変更の種類ごとに、同じ操作をふだんのページで書いた後と同じ読み出し

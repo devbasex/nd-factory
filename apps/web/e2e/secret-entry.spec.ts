@@ -17,36 +17,58 @@ const SESSION = id("ses", "e421");
 const PLAN = id("spl", "f601");
 const URL_OF = `/m/${MACHINE}/c/${SESSION}/sessions/organizer-1`;
 const VALUE = "example-secret-value-2184";
+const PROJECT = id("prj", "a102");
+const PROJECT_SESSION = id("ses", "e422");
 const NPM = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm", description: "非公開のパッケージの取得" };
 
-type Options = { on?: boolean; changes?: Row[] };
+/** result を渡すと、確認できる PC でプロジェクトのセッションが動き、確認がその結果になる */
+type Options = { on?: boolean; changes?: Row[]; result?: string };
 
-async function open(page: Page, { on = true, changes = [NPM] }: Options = {}): Promise<LocalWorld> {
+const checkOf = ({ project_id, secret_id }: Row, result: string | null): Row => ({
+  check_id: id("sck", "eb01"),
+  project_id,
+  secret_id,
+  name: "NPM_TOKEN",
+  state: result === null ? "handed" : "done",
+  session: { machine_id: MACHINE, session_id: PROJECT_SESSION },
+  result,
+  created_at: "2026-01-03T00:01:00.000Z",
+  updated_at: "2026-01-03T00:01:00.000Z",
+});
+
+async function open(page: Page, { on = true, changes = [NPM], result }: Options = {}): Promise<LocalWorld> {
   const w = newWorld({ session: sessionRow({ container_id: SESSION, place: { name: SESSION } }) });
   answerSecrets(w);
   w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "mission_scenarios", on }] } };
-  w.replies["session_containers.list"] = listOf([
-    {
-      machine_id: MACHINE,
-      session_id: SESSION,
-      project_id: id("prj", "a102"),
-      repository: "acme/ndf-home",
-      branch: `mission/${SESSION}`,
-      name: "シークレットの登録",
-      short_id: null,
-      repository_facts: null,
-      continued_run: null,
-      dismissed_runs: [],
-      dismissed_items: [],
-      consultation: { theme_id: id("thm", "c421"), web: false, mission: true, push: null },
-      state: "running",
-      step: null,
-      problem: null,
-      unsaved: null,
-      created_at: "2026-01-02T23:00:00.000Z",
-      updated_at: "2026-01-02T23:59:00.000Z",
-    },
-  ]);
+  const talk: Row = {
+    machine_id: MACHINE,
+    session_id: SESSION,
+    project_id: id("prj", "a102"),
+    repository: "acme/ndf-home",
+    branch: `mission/${SESSION}`,
+    name: "シークレットの登録",
+    short_id: null,
+    repository_facts: null,
+    continued_run: null,
+    dismissed_runs: [],
+    dismissed_items: [],
+    consultation: { theme_id: id("thm", "c421"), web: false, mission: true, push: null },
+    state: "running",
+    step: null,
+    problem: null,
+    unsaved: null,
+    created_at: "2026-01-02T23:00:00.000Z",
+    updated_at: "2026-01-02T23:59:00.000Z",
+  };
+  w.replies["session_containers.list"] = listOf(result === undefined ? [talk] : [talk, { ...talk, session_id: PROJECT_SESSION, project_id: PROJECT, repository: "acme/web", branch: "main", name: "ログインの改善", consultation: null }]);
+  if (result !== undefined) {
+    w.machine["secret_check"] = true;
+    w.replies["session_secrets.give"] = { ok: true, item: { session_id: PROJECT_SESSION, state: "running" } };
+    w.replies["secret_checks.create"] = (item: Row) => ({ ok: true, item: checkOf(item, null) });
+    // 1 回目の読み出しでは確認の途中、次からは結果を返す
+    let reads = 0;
+    w.replies["secret_checks.list"] = () => listOf(w.calls.filter(({ name }) => name === "secret_checks.create").map(({ item }) => checkOf(item as Row, reads++ === 0 ? null : result)));
+  }
   let rows: Row[] = changes.map((change) => ({ change, before: {}, names: { team: null, project: null, machine: null }, state: "open" }));
   w.replies["setting_plans.list"] = () => listOf([{ plan_id: PLAN, machine_id: MACHINE, session_id: SESSION, direct: false, changes: rows, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }]);
   w.replies["setting_plans.apply"] = (item: Row) => {
@@ -63,6 +85,7 @@ async function open(page: Page, { on = true, changes = [NPM] }: Options = {}): P
 
 const card = (page: Page) => page.locator('[data-part="secret-entry"]');
 const WRITES = ["secrets.create", "secrets.update", "setting_plans.apply"];
+const SENDS = [...WRITES, "session_secrets.give", "secret_checks.create"];
 const writesOf = (w: LocalWorld) => w.calls.filter(({ name }) => WRITES.includes(name));
 const register = (page: Page) => card(page).getByRole("button", { name: "登録", exact: true });
 
@@ -102,6 +125,32 @@ test("登録を断られたら、値の欄が空になって理由が出る。�
   await expect(card(page).getByRole("alert")).toBeVisible();
   await expect(field).toHaveValue("");
   expect(writesOf(w).map(({ name }) => name)).toEqual(["secrets.create"]);
+  expect(await placesOf(page, VALUE)).toEqual([]);
+});
+
+test("登録に続けて接続を確認し、値が違えば入れ直せる。値は端末に残らず、どの幅でもはみ出さない", async ({ page }) => {
+  const w = await open(page, { changes: [{ ...NPM, place: { holder: "user", project_ids: [PROJECT] } }], result: "wrong_value" });
+  const field = card(page).getByLabel("アクセストークン", { exact: true });
+  const checkButton = card(page).getByRole("button", { name: "登録して接続を確認", exact: true });
+  await expect(card(page)).toContainText("動いているセッション「ログインの改善」に渡し");
+  await field.fill(VALUE);
+  expect(w.calls.filter(({ name }) => SENDS.includes(name))).toEqual([]);
+  await checkButton.click();
+
+  const result = card(page).locator('[data-part="secret-check"]');
+  await expect(result).toHaveAttribute("data-result", "wrong_value", { timeout: 15_000 });
+  expect(w.calls.filter(({ name }) => SENDS.includes(name)).map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply", "session_secrets.give", "secret_checks.create"]);
+  expect(await placesOf(page, VALUE)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (page.viewportSize()!.width === 360) expect(await smallTargets(page)).toEqual([]);
+  expect(await overflowingLabels(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="secret-entry"]').analyze()).violations).toEqual([]);
+
+  await result.getByRole("button", { name: "値を入力し直す" }).click();
+  await expect(field).toHaveValue("");
+  await field.fill(VALUE);
+  await checkButton.click();
+  await expect.poll(() => w.calls.filter(({ name }) => SENDS.includes(name)).slice(4).map(({ name }) => name)).toEqual(["secrets.update", "session_secrets.give", "secret_checks.create"]);
   expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
