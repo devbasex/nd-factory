@@ -8,6 +8,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 import { showChat } from "./support/panel.ts";
 import { handedToHuman } from "./support/handed.ts";
 import { waitingList, waitingRows } from "./support/panel.ts";
+import { readQueueRuns } from "./support/queue-runs.ts";
 
 // 「承認待ち・問い合わせ」（#763）。2 つのセッションの、人の答えを待つものが 1 つの一覧に並び、会話を開かずに答えられる。
 // 標準の質問・許可・ブラウザーでの承認のほかは、待つ間も会話が続く
@@ -426,6 +427,37 @@ test("再開で続きを始められなかった実行は、中断のまま理�
   await expect(detail(page)).toContainText("tmux: command not found");
   await expect(detail(page).getByRole("button", { name: "続きから実行" })).toBeVisible();
   await fits(page);
+});
+
+test("順番待ちだった実行を再開で始められず、NDF の一覧にも無いとき、番号と理由が進捗と承認待ち・問い合わせに出て、続きから実行して始まると消える（#2471）", async ({ page }) => {
+  // 10 秒ごとの受信を待つ
+  test.setTimeout(60_000);
+  const mark = { name: "#12", updated_at: STOPPED_AT, repo: "/work/web", problem: "tmux: command not found" };
+  const runs = await readQueueRuns({ marks: [mark], listed: [] });
+  const { world, container } = haltedWorld(runs);
+  await open(page, world, `/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
+  const line = page.locator('[data-entry="-/#12"]');
+  await expect(line).toHaveAttribute("data-group", "paused");
+  await expect(line).toContainText("対処する");
+  // 理由は、行の題を押して開く実行の詳細に出る
+  await page.locator('section[data-card="paused"] > details > summary').click();
+  await line.locator("a.nd-run-line").click();
+  await expect(page.locator('[data-part="run-detail"]')).toContainText("tmux: command not found");
+  await page.goto("/approvals");
+  await expect(row(page, "#12")).toContainText("中断");
+  await row(page, "#12").getByRole("link").click();
+  await expect(detail(page)).toContainText("続きを始められませんでした");
+  await expect(detail(page)).toContainText("tmux: command not found");
+  await fits(page);
+  await detail(page).getByRole("button", { name: "続きから実行" }).click();
+  await expect(detail(page)).toContainText("PC で続きを始めています");
+  expect(world.calls.filter((c) => c.name === "session_runs.continue").map((c) => c.item)).toMatchObject([{ machine_id: MACHINE, session_id: STARTED, issue: 12, updated_at: STOPPED_AT }]);
+  // 始まると、NDF の一覧に出る
+  Object.assign(container["continued_run"] as Row, { state: "started" });
+  runs.splice(0, Infinity, ...(await readQueueRuns({ marks: [mark], listed: [{ kind: "issue", name: "#12", result: "running", step: "build", updated_at: new Date().toISOString() }] })));
+  await expect(waitingRows(page)).toHaveCount(0, { timeout: 15_000 });
+  await page.goto(`/m/${MACHINE}/c/${STARTED}/sessions/second-1?panel=queue`);
+  await expect(line).toHaveAttribute("data-group", "running");
 });
 
 test("質問の待ち時間はハートビートが届いても質問が出た時刻から数え、時刻の無い許可には時間を出さない。API に無い操作を呼ばず、読めませんでしたと出ない（#829）", async ({ page }) => {

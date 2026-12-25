@@ -200,16 +200,12 @@ describe("プロジェクトの設定（R8）", () => {
     expect(host.querySelector('[data-part="note"]')?.textContent).toBe("移管を始めました");
   });
 
-  it("名前を変えるは、対象のバージョンを添えて送る。つながっていなければ押せない", async () => {
+  it("名前を変えるは、対象のバージョンを添えて送る", async () => {
     const { host, named } = settingsScreen(handlerOf());
     await rowsReady(host);
-    const input = section(host, "name").querySelector("input")!;
-    act(() => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, "acme-web-2");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    click(buttonNamed(section(host, "name"), "名前を変更"));
+    pressQuick(host, "name");
+    typeInto(section(host, "name").querySelector("input"), "acme-web-2");
+    click(buttonNamed(section(host, "name"), "保存"));
     await until(() => expect(named("projects.update")).toHaveLength(1));
     expect(named("projects.update")[0]!.item).toEqual({ project_id: PROJECT_ID, name: "acme-web-2", version: PROJECT["version"] });
   });
@@ -217,8 +213,9 @@ describe("プロジェクトの設定（R8）", () => {
   it("空の名前は、欄に文言を出して送らない。足すリポジトリの欄で「—」に戻しても送らない", async () => {
     const { host, named } = settingsScreen(handlerOf(), { device: deviceOf().device });
     await rowsReady(host);
+    pressQuick(host, "name");
     typeInto(section(host, "name").querySelector("input"), "");
-    click(buttonNamed(section(host, "name"), "名前を変更"));
+    click(buttonNamed(section(host, "name"), "保存"));
     expect(section(host, "name").textContent).toContain("名前を入力してください");
     pressQuick(host, "repositories");
     await until(() => expect(add(host)?.querySelector("select")).not.toBeNull());

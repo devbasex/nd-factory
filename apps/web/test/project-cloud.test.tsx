@@ -104,7 +104,7 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
 
   /** 版を照らして、送ったクラウドだけを変える作り物のサーバー。answers は、変更の応答を順に決める（尽きたら成功） */
   async function opened(first: Partial<Clouds> = {}) {
-    const state = { version: 1, aws: null, gcp: null, ...first } as Clouds & { version: number };
+    const state = { version: 1, place: "acme/reports", aws: null, gcp: null, ...first } as Clouds & { version: number; place: unknown };
     const answers: ((apply: () => void) => unknown)[] = [];
     const update = ({ project_id, version, cloud, ...values }: Row) => {
       const apply = () => {
@@ -119,8 +119,13 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
     };
     const view = settingsScreen(
       handlerOf({
-        "projects.get": () => ({ ok: true, item: { ...PROJECT, version: state.version, cloud_federation: { issuer: "https://api.example.com/oidc/cloud", subject: "acme", aws: state.aws, gcp: state.gcp } } }),
+        "projects.get": () => ({ ok: true, item: { ...PROJECT, version: state.version, shared_document_repository: state.place, cloud_federation: { issuer: "https://api.example.com/oidc/cloud", subject: "acme", aws: state.aws, gcp: state.gcp } } }),
         "cloud_federations.update": update,
+        "shared_document_places.update": ({ project_id, version, github_repo }) => {
+          if (version !== state.version) return { ok: false, status: 409, reason: "version_mismatch" };
+          Object.assign(state, { place: github_repo, version: state.version + 1 });
+          return { ok: true, item: { project_id, version: state.version } };
+        },
       }),
       { at: `/p/${PROJECT_ID}/settings?item=cloud-federation` },
     );
@@ -134,6 +139,7 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
       part,
       press,
       field: (cloud: "aws" | "gcp", k = 0) => part(cloud).querySelectorAll<HTMLInputElement>("input")[k]!,
+      below: (item: string) => view.host.querySelector(`[data-item="${item}"] [data-part="below"]`),
       result: (cloud: "aws" | "gcp") => part(cloud).querySelector("[data-save-result]"),
       sent: () => view.named("cloud_federations.update").map(({ item }) => item),
       /** 結果が出るまで待つ */
@@ -251,13 +257,25 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
     expect(page.state.aws!["role_arn"]).toBe(role("acme-deploy"));
   });
 
-  it("ページのほかの項目を変えたら、クラウドの連携の結果と「元に戻す」を消す", async () => {
+  it("共有文書の置き場を変えたら、クラウドの連携の結果と「元に戻す」を消す。送っている間は、クラウドの連携を変えられない", async () => {
     const page = await opened({ aws: AWS });
     page.press("aws", "設定を削除");
     await page.settled("aws", "削除しました");
-    click(buttonNamed(section(page.host, "name"), "名前を変更"));
-    await until(() => expect(page.host.querySelector('[data-item="name"] [data-part="below"]')?.textContent).toContain("名前を変更しました"));
+    click(buttonNamed(section(page.host, "shared-documents"), "設定を削除"));
+    expect(buttonNamed(page.part("aws"), "保存")!.disabled).toBe(true);
+    await until(() => expect(page.below("shared-documents")?.textContent).toContain("元に戻す"));
     expect(page.result("aws")).toBeNull();
+    expect(buttonNamed(page.part("aws"), "保存")!.disabled).toBe(false);
+  });
+
+  it("クラウドの連携を変えたら、共有文書の置き場の結果と「元に戻す」を消し、進んだ版で送る", async () => {
+    const page = await opened({ aws: AWS });
+    click(buttonNamed(section(page.host, "shared-documents"), "設定を削除"));
+    await until(() => expect(page.below("shared-documents")?.textContent).toContain("元に戻す"));
+    page.press("aws", "設定を削除");
+    await page.settled("aws", "削除しました");
+    expect(page.below("shared-documents")).toBeNull();
+    expect(page.sent()).toEqual([expect.objectContaining({ version: 2 })]);
   });
 
   it("項目を閉じると結果が消え、つながらない間は「元に戻す」を押せない", async () => {

@@ -7,6 +7,7 @@
 | したいこと | 文書 |
 | --- | --- |
 | nd-factory を使い始める | [セットアップマニュアル](docs/operations/setup-manual.md) |
+| 新しい開発を始める・開発計画を立てて進める | [プロジェクトの始め方と、開発計画の進め方](docs/operations/start-and-plan.md) |
 | nd-factory で開発を進める | [開発の流れ](docs/operations/development-flow.md) |
 | 自分の AWS に設置する | [設置の手順](docs/operations/setup.md) |
 | 何ができ、どう作られているかを知る | [文書サイト](https://devbasex.github.io/nd-factory/) |

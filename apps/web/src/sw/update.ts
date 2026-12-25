@@ -1,5 +1,5 @@
 import { type Clock, createClock } from "@nd-factory/core/clock";
-import { DRAFT_LOCK } from "../ui/draft.ts";
+import { DRAFT_LOCK, READING_LOCK } from "../ui/draft.ts";
 import { saveViews, takeViews } from "./kept-view.ts";
 
 // 新しい版を見つけて、失うものも読んでいる人も無いときに自動で切り替える。
@@ -20,8 +20,6 @@ export const SWITCH_MS = 10_000;
 // 切り替えてよいかを確かめる間隔
 const CHECK_MS = 5_000;
 
-// 表示していて、操作が続いているタブが共有で持つロック。ほかのタブで読んでいる間も切り替えない
-const READING_LOCK = "nd-reading";
 // 空きの確かめを、どのタブの分も 1 つずつ行うためのロック。重なると、ほかの確かめを書きかけと取り違える
 const CHECK_LOCK = "nd-switch-check";
 const USES = ["pointerdown", "pointermove", "wheel", "touchmove", "keydown"] as const;

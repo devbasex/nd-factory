@@ -327,7 +327,7 @@ test("プロジェクトを作る欄で主のリポジトリを選ばずに作�
   await button(page, "作成").click();
   await expect(page).toHaveURL(/\/p\/prj_[^/]+\/settings$/);
   await expect(project.locator("[data-created]")).toHaveText("プロジェクトを作成しました");
-  await expect(project.locator('[data-section="name"] input')).toHaveValue("acme-new-1");
+  await expect(project.locator('[data-section="name"] [data-part="name"]')).toHaveText("acme-new-1");
 });
 
 // 中身を入れ替えて開く欄の戻り方（#776）
@@ -925,7 +925,7 @@ test("共有文書の置き場は、非公開のリポジトリだけを、GitHu
   await fits();
   await section.getByRole("button", { name: "このリポジトリを使用", exact: true }).click();
   // 選ぶ欄は閉じ、結果を行のすぐ下に出す。項目を開くと、今の値と、設定を削除するボタンがある
-  await expect(section.locator('[data-part="below"]')).toHaveText("共有文書の置き場を設定しました");
+  await expect(section.locator('[data-save-result]')).toContainText("共有文書の置き場を設定しました");
   await expect(section.locator(".nd-settings-name small")).toHaveText(place);
   await section.locator(".nd-settings-head").click();
   await expect(section.locator('[data-part="place"]')).toHaveText(place);

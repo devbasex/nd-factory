@@ -129,9 +129,9 @@ describe("項目の行の動き", () => {
     click([...section(host, "shared-documents").querySelectorAll("button")].find((b) => b.textContent === "設定を削除"));
     await until(() => expect(row(host, "shared-documents").querySelector('[data-part="below"] [role="status"]')?.textContent).toBe("共有文書の置き場の設定を削除しました"));
     expect(named("shared_document_places.update")).toHaveLength(1);
-    expect(host.querySelectorAll('[data-part="note"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-part="below"]')).toHaveLength(1);
     toggle(host, "name");
-    expect(host.querySelector('[data-part="note"]')).toBeNull();
+    expect(host.querySelector('[data-part="below"]')).toBeNull();
   });
 
   it("メンバーには、行のボタン・足りないものの欄・セッションのイメージ・危険な操作を出さない", async () => {

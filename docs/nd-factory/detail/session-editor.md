@@ -269,4 +269,4 @@ sequenceDiagram
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
-| 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)） |
+| 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。操作が続いているとみなす条件も持ち、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が同じ条件で待つ |

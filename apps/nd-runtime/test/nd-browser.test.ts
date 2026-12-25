@@ -100,7 +100,10 @@ describe("コンテナの中の CDP の口", () => {
 
   it("Playwright の connectOverCDP で、開く・クリック・スクリーンショットが往復する", async () => {
     const { url } = await world.connect(connectionId(1));
+    // つないだだけでは、操作に数えない（自動の更新を待たせない）
+    expect(world.links.busy()).toBe(false);
     const page = await (await connectOverCDP(url)).contexts()[0]!.newPage();
+    expect(world.links.busy()).toBe(true);
     await page.goto(PAGE);
     expect(page.url()).toBe(PAGE);
     await page.mouse.click(30, 40);
@@ -177,6 +180,7 @@ describe("コンテナの中の CDP の口", () => {
     await page.screenshot();
     world.cut();
     await vi.waitFor(() => expect(world.links.size()).toBe(0));
+    expect(world.links.busy()).toBe(false);
 
     expect(world.logs.map((line) => (JSON.parse(line) as { kind: string }).kind)).toEqual(["browser_linked", "browser_unlinked"]);
     const written = [...world.logs, ...world.frames].join("\n");

@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
+import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
 import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -4021,11 +4022,111 @@ esac
     expect(environment["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"]).toBe(read);
   });
 
-  it("start: 入っているクラウドの CLI の使い方だけを案内する（#872）", async () => {
-    await mkdir(join(root, "cli"));
-    await writeFile(join(root, "cli", "aws"), "#!/bin/sh\n", { mode: 0o755 });
-    const { args } = await spawned({ path: join(root, "cli") });
-    expect(args[args.indexOf("--append-system-prompt") + 1]).toMatch(/aws sso login --use-device-code --profile .*URL とコード/);
+  describe("AWS のログインの案内とプロファイル（#872・#2452）", () => {
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const SSO = awsSsoConfig({ start_url: "https://acme.awsapps.com/start", region: "us-west-2" });
+    const OLD = "[default]\nregion = us-west-2\n[profile acme]\nsso_session = acme\n[sso-session acme]\nsso_region = us-west-2\n";
+    const PROFILE = "ReadOnly-123456789012";
+    const CHOICE = ["--sso-session", "nd-factory", "--account", "123456789012", "--role", "ReadOnly"];
+    const secrets = () => join(root, "secrets");
+    const session = (args: readonly string[], input = "") => spawnSync("bash", [script, ...args], { encoding: "utf8", input, env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: secrets() } });
+    const place = (config: string) => expect(session(["secrets"], JSON.stringify([{ name: "AWS_CONFIG_FILE", kind: "file", value: config }])).status).toBe(0);
+    const add = (...args: string[]) => session(["aws-profile", ...args]);
+    const configOf = async (revision: number) => await readFile(join(secrets(), `files.${revision}`, "AWS_CONFIG_FILE"), "utf8");
+    const guide = async () => {
+      await mkdir(join(root, "cli"), { recursive: true });
+      await writeFile(join(root, "cli", "aws"), "#!/bin/sh\n", { mode: 0o755 });
+      const { args } = await spawned({ path: join(root, "cli"), vars: { ND_SECRETS: secrets() } });
+      return args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+
+    beforeEach(async () => {
+      await mkdir(secrets());
+      await mkdir(join(root, ".nd"), { recursive: true });
+    });
+
+    it.each([
+      ["設定が渡っていない", null],
+      ["プロファイルのある古い設定", OLD],
+      ["[default] だけの古い設定", "[default]\nsso_start_url = https://acme.awsapps.com/start\n"],
+    ])("start: %s なら、--profile の形を案内する", async (_name, config) => {
+      if (config !== null) place(config);
+      const text = await guide();
+      expect(text).toMatch(/aws sso login --use-device-code --profile .*URL とコード/);
+      expect(text).not.toContain("--sso-session");
+    });
+
+    it.each([
+      ["nd-factory", SSO],
+      ["acme.dev", '[sso-session "acme.dev"]\r\nsso_region = us-west-2\r\n'],
+    ])("start: プロファイルが無ければ、設定から読んだ名前 %s でログインし、アカウントとロールを選んで足す流れを案内する", async (name, config) => {
+      place(config);
+      const text = await guide();
+      for (const part of [`aws sso login --use-device-code --sso-session ${name} `, "aws sso list-accounts", "aws sso list-account-roles", "1 つだけならそのまま使う。2 つ以上なら、名前を会話に出して利用者に選んでもらう", `nd-aws-profile --sso-session ${name} `]) expect(text).toContain(part);
+      expect(text).not.toContain("--use-device-code --profile");
+    });
+
+    it("start: コマンドでプロファイルを足した後も、ほかのアカウントを足せるよう --sso-session の形を案内する", async () => {
+      place(SSO);
+      expect(add(...CHOICE).status).toBe(0);
+      expect(await guide()).toContain("aws sso login --use-device-code --sso-session nd-factory ");
+    });
+
+    it("aws-profile: 選んだものを設定の後ろに足す。2 回足しても 1 つのままで、登録した値は変えない", async () => {
+      place(SSO);
+      const registered = await readFile(join(secrets(), "secrets.json"), "utf8");
+      const added = add(...CHOICE);
+      expect([added.status, added.stdout]).toEqual([0, expect.stringContaining(`--profile ${PROFILE}`)]);
+      const once = await configOf(1);
+      expect(once).toBe(`${SSO}# nd-aws-profile\n[profile ${PROFILE}]\nsso_session = nd-factory\nsso_account_id = 123456789012\nsso_role_name = ReadOnly\n`);
+      expect(add(...CHOICE).status).toBe(0);
+      expect(await configOf(1)).toBe(once);
+      expect(await readFile(join(secrets(), "secrets.json"), "utf8")).toBe(registered);
+    });
+
+    it("aws-profile: 同じアカウントとロールでリージョンを変えれば置き換え、別のロールなら並べる", async () => {
+      place(SSO);
+      for (const args of [CHOICE, [...CHOICE, "--region", "us-west-2"], [...CHOICE.slice(0, -1), "Admin"]]) expect(add(...args).status).toBe(0);
+      const config = await configOf(1);
+      expect(config.match(/^\[profile .*$/gm)).toEqual([`[profile ${PROFILE}]`, "[profile Admin-123456789012]"]);
+      expect(config.match(/^region = .*$/gm)).toEqual(["region = us-west-2"]);
+    });
+
+    it("secrets: 届き直しても、止めて置き場が消えても、足したプロファイルが残る", async () => {
+      place(SSO);
+      expect(add(...CHOICE).status).toBe(0);
+      const added = await configOf(1);
+      place(SSO);
+      expect(await configOf(2)).toBe(added);
+      await rm(secrets(), { recursive: true });
+      await mkdir(secrets());
+      place(SSO);
+      expect(await configOf(1)).toBe(added);
+    });
+
+    it.each([
+      ["元の [sso-session] が無い", OLD],
+      ["同じ名前のプロファイルがある", `${SSO}[profile ${PROFILE}]\nregion = us-west-2\n`],
+    ])("secrets: 届き直した設定に%sなら、足さずに登録した値のまま置く", async (_name, config) => {
+      place(SSO);
+      expect(add(...CHOICE).status).toBe(0);
+      place(config);
+      expect(await configOf(2)).toBe(config);
+    });
+
+    it("secrets: 控えが壊れていても、登録した値を置く", async () => {
+      await writeFile(join(root, ".nd", "aws-profiles.json"), '[{"account":1},');
+      place(SSO);
+      expect(await configOf(1)).toBe(SSO);
+    });
+
+    it("aws-profile: 形の違う引数・設定に無い sso-session・設定の無いセッションは断り、設定を変えない", async () => {
+      expect([add(...CHOICE).status, add(...CHOICE).stderr]).toEqual([1, expect.stringContaining("渡されていません")]);
+      place(SSO);
+      expect(add(...CHOICE.slice(0, -1), "x]\n[default").status).toBe(2);
+      expect(add("--sso-session", "other", ...CHOICE.slice(2)).status).toBe(1);
+      expect(await configOf(1)).toBe(SSO);
+    });
   });
 
   it("start: 相談では、テーマと push できないことを案内し、Web を止めた相談では使わないよう案内する（#818）", async () => {
@@ -4316,6 +4417,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-session-message"), "S12", "--no-name"], join(root, "elsewhere"))).toBe("copy nd-session-message S12 --no-name\n");
     // PC の Chrome へつなぐ nd-browser も、同じ場所に置く（#2263）
     expect(await sh([join(root, "nd-browser"), "status"], join(root, "elsewhere"))).toBe("copy nd-browser status\n");
+    // AWS のプロファイルを足す nd-aws-profile は、nd ランタイムでなく session.sh の手順を打つ（#2452）
+    expect(await sh([join(root, "nd-aws-profile"), "--help"], join(root, "elsewhere"))).toContain("usage: nd-aws-profile");
   });
 
   describe("入口のコマンドの切り替え（#2104）", () => {
