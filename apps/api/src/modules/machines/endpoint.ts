@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -69,6 +69,7 @@ const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
 const BROWSER_CONNECTIONS_OPERATION = "machine.browser_connections.create";
+const BROWSER_CONNECTION_GET_OPERATION = "machine.browser_connections.get";
 const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
 const SETTINGS_BACKUP_UPDATE_OPERATION = "machine.settings_backups.update";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
@@ -600,6 +601,17 @@ async function browserConnectionCreate(exchange: Exchange): Promise<HttpResponse
   });
 }
 
+// セッションの AI が、直前の接続が切れた理由と時刻を読む（nd-browser status）
+async function browserConnectionGet(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const request = browserConnectionsGetRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id } = request.data;
+  const status = await local.browserConnectionStatus(deps.db, auth.row, session_id, nowMs);
+  if (status === null) return problem(404, "feature_disabled");
+  return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => status);
+}
+
 // PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
 // ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
 async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
@@ -708,6 +720,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
   [BROWSER_CONNECTIONS_OPERATION, browserConnectionCreate],
+  [BROWSER_CONNECTION_GET_OPERATION, browserConnectionGet],
   [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],
   [SETTINGS_BACKUP_UPDATE_OPERATION, settingsBackupsUpdate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
