@@ -834,6 +834,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/browser_connections/get_session",
+    "operation": "browser_connections.get_session",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/browser_connections/open",
     "operation": "browser_connections.open",
     "endpoint": "user"

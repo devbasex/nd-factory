@@ -3,6 +3,7 @@ import { browserChallenge, browserDisconnectReason, browserSignature } from "../
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
+import { sessionName } from "../rows/local.ts";
 import { browserConnectionRow } from "../rows/local/browser-connections.ts";
 import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
@@ -46,7 +47,7 @@ const connectionOf = (over: Partial<Connection>): Connection => ({
 const OPENED = { local_browser_id: BROWSER, opened_at: "2026-01-03T00:01:00.000Z" };
 
 // どの接続も、委任には在ることも見せない（オリジンには社内のホスト名が入り得る）
-export const BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION = ["browser_connections.list"] as const;
+export const BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION = ["browser_connections.list", "browser_connections.get_session"] as const;
 
 export const BROWSER_CONNECTION_OPERATIONS = [
   // セッション 1 つの接続（新しい順）。カードに出す
@@ -56,6 +57,14 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     rowId: "connection_id",
     reasons,
     examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open" })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "idle" })]), list([])] },
+  }),
+  // つなぐ相手のセッションの名前。会話と一覧を読み込まない、接続専用のページが使う。頼みがまだ無くても返す。
+  // name は、名前を付ける前に作ったセッションに名前が付くまで null
+  read("browser_connections.get_session", ["F30"], {
+    item: z.strictObject(TARGET),
+    result: okItem(z.strictObject({ session_id: idOf("ses"), name: sessionName.nullable() })),
+    reasons,
+    examples: { normal: [one({ session_id: SESSION, name: "ログインの改善" })], edge: [one({ session_id: SESSION, name: null })] },
   }),
   // つなぐ。challenge は一覧の値、signature はそれへの拡張機能の署名。ticket は 1 回だけ渡し、60 秒で切れる。冪等キーを持たない（応答のチケットを残さない）。
   // browser_challenge_used は使い終わった値、browser_signature_invalid は登録した鍵と合わない署名、local_browser_not_registered は登録していない Chrome

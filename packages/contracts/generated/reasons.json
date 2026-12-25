@@ -3687,6 +3687,25 @@
       }
     ],
 
+    "browser_connections.get_session": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
     "browser_connections.open": [
       {
         "code": "item_invalid",

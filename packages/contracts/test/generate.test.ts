@@ -143,6 +143,7 @@ const GENERATED = [
   `${DUMMY_DIR}/session_editors.close.json`,
   `${DUMMY_DIR}/session_editors.extend.json`,
   `${DUMMY_DIR}/browser_connections.list.json`,
+  `${DUMMY_DIR}/browser_connections.get_session.json`,
   `${DUMMY_DIR}/browser_connections.open.json`,
   `${DUMMY_DIR}/browser_connections.extend.json`,
   `${DUMMY_DIR}/browser_connections.close.json`,

@@ -362,7 +362,7 @@ sequenceDiagram
 
 ### 接続の API
 
-操作は `machine.browser_connections.create`・`get` と `browser_connections.list`・`open`・`extend`・`close` で、作った。決まり・期限・切れた理由は [手元の Chrome への接続の API](detail/browser-connections.md) にある。
+操作は `machine.browser_connections.create`・`get` と `browser_connections.list`・`get_session`・`open`・`extend`・`close` で、作った。決まり・期限・切れた理由は [手元の Chrome への接続の API](detail/browser-connections.md) にある。
 
 ## つないでいる間の印
 

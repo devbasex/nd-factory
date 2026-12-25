@@ -260,12 +260,40 @@ describe("つなぐ", () => {
   });
 });
 
+describe("つなぐ相手のセッションの名前", () => {
+  const nameOf = (at: At, who: Parameters<At["read"]>[0] = human(OWNER), over: object = {}) => at.read(who, "browser_connections.get_session", { ...TARGET, ...over });
+
+  it("AI の頼みがまだ無くても、セッションが止まっていても、名前だけを返す", async () => {
+    const at = await setup();
+    at.session({ name: "ログインの改善" });
+    expect(await at.list()).toEqual([]);
+    expect(await nameOf(at)).toEqual({ ok: true, item: { session_id: SES, name: "ログインの改善" } });
+    at.session({ name: "ログインの改善", state: "stopped" });
+    expect(await nameOf(at)).toMatchObject({ ok: true, item: { name: "ログインの改善" } });
+  });
+
+  it("名前がまだ付いていなければ null を返す", async () => {
+    const at = await setup();
+    at.session({ name: undefined });
+    expect(await nameOf(at)).toEqual({ ok: true, item: { session_id: SES, name: null } });
+  });
+
+  it("同じチームの人と委任には、無いセッションと同じ 404 を返す", async () => {
+    const at = await setup();
+    at.session({ name: "ログインの改善" });
+    const missing = await nameOf(at, human(OWNER), { session_id: "ses_01890a5d-ac96-774b-bcce-0000000000ff" });
+    expect(missing).toEqual(refusal(404, "not_found"));
+    for (const who of [human(MEMBER), delegation(OWNER)]) expect(await nameOf(at, who)).toEqual(missing);
+  });
+});
+
 describe("フィーチャートグル local_browser が Off の間", () => {
   it.each(OPERATIONS.map((op) => op.name).filter((name) => name.startsWith("browser_connections.")))("%s を feature_disabled で断る", async (name) => {
     const at = await setup({ isOn: false });
     const connection = { ...TARGET, connection_id: "bcn_01890a5d-ac96-774b-bcce-000000000001" };
     const items: Record<string, object> = {
       "browser_connections.list": TARGET,
+      "browser_connections.get_session": TARGET,
       "browser_connections.open": { ...connection, local_browser_id: at.local_browser_id, challenge: "a".repeat(43), signature: "a".repeat(86) },
       "browser_connections.extend": connection,
       "browser_connections.close": { ...connection, reason: "page" },

@@ -127,6 +127,7 @@
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
+| `browser_connections.get_session` | `/v1/browser_connections/get_session` | F30 | ツール | — | 読む（read） |
 | `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
 | `browser_connections.extend` | `/v1/browser_connections/extend` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
 | `browser_connections.close` | `/v1/browser_connections/close` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
