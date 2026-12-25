@@ -19828,6 +19828,33 @@
                   "type": "boolean"
                 },
 
+                "tracker": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "redmine"
+                    },
+                    "url": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 256,
+                          "pattern": "^[^\\s?#@\\\\]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+
                 "delivery": {
                   "anyOf": [
                     {
@@ -29302,6 +29329,32 @@
                               "commit": {
                                 "type": "string",
                                 "pattern": "^[0-9a-f]{7,40}$"
+                              },
+                              "tracker": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "redmine"
+                                  },
+                                  "url": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 256,
+                                        "pattern": "^[^\\s?#@\\\\]+$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "url"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "additionalProperties": false

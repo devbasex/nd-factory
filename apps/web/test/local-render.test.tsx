@@ -101,6 +101,15 @@ describe("resolveLink（app-or-https-confirm）", () => {
   ] as const)("%s", (href, expected) => {
     expect(resolveLink(href, "app-or-https-confirm", ORIGIN)).toEqual(expected);
   });
+
+  it("http: は、チケットの管理先のチケットだけを許す（#2359）", () => {
+    const at = (href: string, tracker: string) => resolveLink(href, "app-or-https-confirm", ORIGIN, tracker);
+    expect(at("http://redmine.example.com/issues/1", "http://redmine.example.com")).toEqual({ kind: "confirm", href: "http://redmine.example.com/issues/1" });
+    expect(at("http://redmine.example.com.evil.example/issues/1", "http://redmine.example.com")).toBeNull();
+    expect(at("http://other.example.com/issues/1", "http://redmine.example.com")).toBeNull();
+    expect(at("http://localhost/issues/1", "http://localhost")).toBeNull();
+    expect(at("javascript:alert(1)/issues/1", "javascript:alert(1)")).toBeNull();
+  });
 });
 
 describe("ExternalLinkDialog", () => {
@@ -700,7 +709,7 @@ describe("問いのカード", () => {
 });
 
 describe("問いのカードの説明・見本・リンク（#624）", () => {
-  const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7" };
+  const REPO: SessionRepo = { repository: "acme/web-app", commit: "4e1c9a7", redmine: null };
   const input = {
     questions: [
       {
@@ -732,6 +741,16 @@ describe("問いのカードの説明・見本・リンク（#624）", () => {
     click(buttonNamed(host, "キャンセル"));
     click(buttonNamed(host, "src/invoice/list.ts:42"));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
+  });
+
+  it.each([["https://redmine.example.com"], ["http://redmine.example.com"]])("管理先が Redmine（%s）なら、`#R番号` と `redmine#番号` とチケットの URL が Redmine を開き、裸の `#番号` はリンクにしない（#2359）", (url) => {
+    const description = `#108 と #R12 と redmine#13 と ${url}/issues/14`;
+    const asked = { questions: [{ ...input.questions[0], options: [{ label: "新しい順", description }, { label: "古い順", description: "外す" }] }] };
+    const { host } = inRepo(assistant(toolUse("AskUserQuestion", asked)), { ...REPO, redmine: { url } });
+    const links = [...host.querySelectorAll("button.nd-link-button")];
+    expect(links.map((link) => link.textContent)).toEqual(["#R12", "#R13", `${url}/issues/14`]);
+    click(buttonNamed(host, "#R12"));
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(`${url}/issues/12`);
   });
 
   it("コードの中の #番号と、javascript: のリンクはリンクにしない", () => {

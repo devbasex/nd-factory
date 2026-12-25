@@ -120,7 +120,7 @@ import { SETTINGS_BACKUP_PATHS } from "../settings-backup.ts";
 import { CARRY_LIMITS, CARRY_PARTS, type CarryPart } from "../session-carry.ts";
 import { docPaths } from "../document-outline.ts";
 import { sessionCommands } from "../session-commands.ts";
-import { colorTheme, commitSha, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../values.ts";
+import { colorTheme, commitSha, conversationLanguage, githubRepo, issueTracker, timeZone, utcDateTime } from "../values.ts";
 import { ownedBy } from "./marks.ts";
 
 // 手元のマシン向けの HTTP のルート（受け持つ子 #7。オーガナイザーのルートは #10 の organizers.ts）と、nd ランタイムが送る要求・応答の形。
@@ -468,8 +468,9 @@ export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 // セッションのコンテナの中の実行を指す。会話のコンテナの ID は、セッションの ID と同じ。issue が null なら、Issue を持たないリリースの確認か質問
 const approvalIdent = { container_id: idOf("ses"), repository: githubRepo, issue: z.int().min(1).nullable() };
 // 承認の依頼 1 件の材料。要約値は、切る前・伏せ字の前の値から nd ランタイムだけが計算する。
-// issuer は依頼を出した者（#1385）。送らない前の nd ランタイムの依頼は、オーガナイザーが出したものとして今のとおり人へ出す
-export const approvalRequest = z.strictObject({ ...approvalIdent, pr: z.int().min(1).nullable(), step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial, issuer: approvalIssuer.optional() });
+// issuer は依頼を出した者（#1385）。送らない前の nd ランタイムの依頼は、オーガナイザーが出したものとして今のとおり人へ出す。
+// tracker は依頼のリポジトリのチケットの管理先で、GitHub でないときだけ付ける（#2359）
+export const approvalRequest = z.strictObject({ ...approvalIdent, pr: z.int().min(1).nullable(), step: ISSUE_STEP, what: z.string().min(1).max(200), digest: sha256Hex, material: approvalMaterial, issuer: approvalIssuer.optional(), tracker: issueTracker.optional() });
 export type ApprovalRequest = z.infer<typeof approvalRequest>;
 // closed は、その承認をもう待っていない。何も変えない
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { utcDateTime } from "./values.ts";
+import { issueTracker, utcDateTime } from "./values.ts";
 
 // セッションの状態の形（LocalSessionStatus）。書くのは Claude Code の statusLine が呼ぶ nd ランタイムの
 // `statusline`（apps/nd-runtime/src/statusline.ts）で、送る側の nd ランタイム・サーバー・フロントエンドの 3 者が読む。
@@ -67,7 +67,8 @@ const fields = {
   usd_metered: pct,
   rate_limits: { five_hour_used_percentage: pct, seven_day_used_percentage: pct },
   claude_code_version: str(32),
-  workspace: { repository: str(128), branch: str(256), commit },
+  // tracker はリポジトリのチケットの管理先。GitHub でないときだけ付き、前の nd ランタイムは送らない（#2359）
+  workspace: { repository: str(128), branch: str(256), commit, tracker: issueTracker },
   account_label: str(64),
 };
 
