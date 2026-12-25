@@ -18,6 +18,7 @@ import { createProjectsOfTeams } from "../../src/modules/projects/rows.ts";
 import { releaseSeatsOf } from "../../src/modules/teams/delete.ts";
 import { createTeamHandlers } from "../../src/modules/teams/index.ts";
 import { usersDeleteHandler } from "../../src/modules/users/delete.ts";
+import { usersUpdateHandler } from "../../src/modules/users/profile.ts";
 import { human, id, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // 割り当てと見られる範囲を変える操作（K6）と、消すと戻せない操作（K7）の、設定の案と確定（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
@@ -43,7 +44,8 @@ const setup = () => {
     globalSignOut: async () => {},
     deleteUser: async (username: string) => void outside.push(username),
   };
-  const w = world({ github: app, cognito });
+  const connections = { post: async () => {}, delete: async (connection: string) => void outside.push(connection) } as never;
+  const w = world({ github: app, cognito, connections });
   w.session({ consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, mission: true } });
   const team = (team_id: typeof TEAM, name: string, over: object = {}) => {
     w.table.seed("teams", writeRow(teamCodec, { schema_version: 1, version: 1, incarnation: INC, team_id, name, plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: at(T0), ...over }));
@@ -61,11 +63,11 @@ const setup = () => {
 
   // マシンの API の関数。許した表だけに触れ、GitHub App の値と Cognito を持たない
   const machineDb = grantedDb(w.db);
-  const connections = { post: async () => {}, delete: async (connection: string) => void outside.push(connection) } as never;
   const handlers = {
     ...createTeamHandlers({ clock: w.clock, projectsOf: async (db, teamId) => (await createProjectsOfTeams(db)([teamId])).length }),
     ...createProjectHandlers({ github: null, visibleProjects: async () => [PRJ, HOME], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }),
     ...sessionContainersHandlers({}),
+    "users.update": usersUpdateHandler({} as never),
     "machines.delete": machinesDeleteHandler({ connections }),
     "users.delete": usersDeleteHandler({ cognito, releaseSeats: releaseSeatsOf } as never),
   };
@@ -79,7 +81,7 @@ const setup = () => {
   };
   const list = (principal = ME) => w.read(principal, "setting_plans.list", { machine_id: MCH, session_id: SES });
   const listed = async () => (await list()).items[0]!["changes"] as SettingPlanChange[];
-  const apply = (plan_id: string, change: object, principal = ME) => w.call(principal, "setting_plans.apply", { plan_id, index: 0, change });
+  const apply = (plan_id: string, change: object, principal = ME, index = 0) => w.call(principal, "setting_plans.apply", { plan_id, index, change });
   // 案の行を除く、設定に関わる行の全部
   const rows = () => JSON.stringify([...(["teams", "projects", "users"] as const).map((table) => w.table.rows(table)), w.table.rows("local").filter((row) => !String(row["sk"]).startsWith("SETTING_PLAN#"))]);
   const project = (project_id: string) => w.table.row("projects", { pk: `PROJECT#${project_id}`, sk: "PROJECT" }) as Record<string, unknown>;
@@ -92,6 +94,19 @@ const INCOMING = `trf_${uuid(0x60)}` as const;
 /** ほかのチームから TEAM へ届いた移し */
 const incoming = (w: World) => w.project(OTHER_PRJ, OTHER_TEAM, { name: "acme-api", transfer_in_progress: INCOMING, transfer_pending: "1", transfer_to_team_id: TEAM, transfer: { confirmed_by: MEMBER, created_at: at(T0) } } as never);
 const incomingRepository = (w: World) => w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 8), project_id: OTHER_PRJ, github_repo: "acme/service", installation_id: 1001, primary: true, added_at: at(T0) }));
+
+const LEAVE: SettingChange = { kind: "account_delete" };
+/** 退会できる本人。ほかに持ち主のいないチームが無く、サインインの利用者がある */
+const leavable = (w: World) => {
+  for (const team of [TEAM, EMPTY, SOLO]) w.seat(team, MEMBER, "owner");
+  w.table.seed("users", writeRow(loginCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, idp: "google", subject: OWNER, cognito_sub: `sub-${OWNER}`, bound_auth_time: at(T0), linked_at: at(T0), email_verified: true }));
+};
+const REMOVE_PC: SettingChange = { kind: "machine_delete", machine_id: MCH2, removal_kind: "no_longer_used" };
+/** つながっている PC */
+const connected = (w: World) => {
+  w.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH2, connection_id: "acme-connection", connected_at: at(T0), expire_at: T0 / 1000 + 86_400 }));
+  w.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, active: 2 }));
+};
 
 type Case = { readonly change: SettingChange; readonly before?: object; readonly names: object; readonly given?: (w: World) => void; readonly check: (w: World) => unknown | Promise<unknown> };
 // K6 の 9 個のうち、前からある project_create は setting-plans-create.test.ts が見る
@@ -158,14 +173,11 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.projectRow(HOME)).not.toHaveProperty("current_team_id"),
   },
   {
-    change: { kind: "account_delete" },
+    change: LEAVE,
     before: { display_name: "acme-dev" },
     names: {},
     // ほかに持ち主のいないチームがあると退会できない
-    given: (w) => {
-      for (const team of [TEAM, EMPTY, SOLO]) w.seat(team, MEMBER, "owner");
-      w.table.seed("users", writeRow(loginCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, idp: "google", subject: OWNER, cognito_sub: `sub-${OWNER}`, bound_auth_time: at(T0), linked_at: at(T0), email_verified: true }));
-    },
+    given: leavable,
     check: (w) => {
       expect(w.user()).toBeUndefined();
       expect(w.table.row("teams", { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` })).toBeUndefined();
@@ -178,14 +190,11 @@ const CASES: readonly Case[] = [
     check: (w) => expect(w.table.row("teams", { pk: `TEAM#${EMPTY}`, sk: "TEAM" })).toBeUndefined(),
   },
   {
-    change: { kind: "machine_delete", machine_id: MCH2, removal_kind: "no_longer_used" },
+    change: REMOVE_PC,
     before: { name: "acme-pc" },
     names: { machine: "acme-pc" },
     // つながっている PC。案を受けただけでは、接続を切らない
-    given: (w) => {
-      w.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH2, connection_id: "acme-connection", connected_at: at(T0), expire_at: T0 / 1000 + 86_400 }));
-      w.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, active: 2 }));
-    },
+    given: connected,
     check: (w) => expect(w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH2}` })).toMatchObject({ state: "deleted", removal_kind: "no_longer_used" }),
   },
   {
@@ -212,8 +221,8 @@ describe("人が確定する操作（K6 と K7）の案", () => {
 
     expect(await w.apply(plan, change)).toMatchObject({ ok: true, item: { plan_id: plan, index: 0 } });
     await check(w);
-    // サインインの利用者を消すのは、退会の確定だけ
-    expect(w.outside).toEqual(change.kind === "account_delete" ? [`google_${OWNER}`] : []);
+    // サインインの利用者を消すのは退会の確定だけで、接続を切るのは PC の登録の解除の確定だけ
+    expect(w.outside).toEqual(change === LEAVE ? [`google_${OWNER}`] : change === REMOVE_PC ? ["acme-connection"] : []);
   });
 
   it.each<[SettingChange, object]>([
@@ -244,6 +253,73 @@ describe("人が確定する操作（K6 と K7）の案", () => {
     expect(await w.call(ME, "teams.update", { team_id: EMPTY, name: "acme-research", version: 1 }, false)).toMatchObject({ ok: true });
     expect(await w.apply(second, team)).toEqual(MISMATCH);
     expect(w.table.row("teams", { pk: `TEAM#${EMPTY}`, sk: "TEAM" })).toBeDefined();
+  });
+
+  it("案の後に表示名が変わっていれば、退会を断り、サインインの利用者を消さない（#2534）", async () => {
+    const w = setup();
+    leavable(w);
+    const plan = await w.planned(LEAVE);
+    expect(await w.call(ME, "users.update", { display_name: "acme-owner", locale: "ja", time_zone: "UTC", version: w.user()["version"] }, false)).toMatchObject({ ok: true });
+    const rows = w.rows();
+    expect(await w.apply(plan, LEAVE)).toEqual(MISMATCH);
+    expect(w.outside).toEqual([]);
+    expect(w.rows()).toBe(rows);
+  });
+
+  it("案の後に PC の名前が変わっていれば、登録の解除を断り、接続を切らない（#2534）", async () => {
+    const w = setup();
+    connected(w);
+    const plan = await w.planned(REMOVE_PC);
+    const key = { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH2}` };
+    w.table.seed("local", { ...w.table.row("local", key)!, name: "acme-laptop" });
+    const rows = w.rows();
+    expect(await w.apply(plan, REMOVE_PC)).toEqual(MISMATCH);
+    expect(w.outside).toEqual([]);
+    expect(w.rows()).toBe(rows);
+  });
+
+  it("表示名の変更と退会を並べた案は、どちらも確定できる（#2534）", async () => {
+    const w = setup();
+    leavable(w);
+    const rename: SettingChange = { kind: "account", display_name: "acme-owner" };
+    const plan = await w.planned(rename, LEAVE);
+    expect(await w.apply(plan, rename)).toMatchObject({ ok: true });
+    // カードも、新しい表示名で退会を出す
+    expect((await w.listed())[1]).toMatchObject({ change: LEAVE, before: { display_name: "acme-owner" }, state: "open" });
+    expect(await w.apply(plan, LEAVE, ME, 1)).toMatchObject({ ok: true });
+    expect(w.user()).toBeUndefined();
+    expect(w.outside).toEqual([`google_${OWNER}`]);
+  });
+
+  it("同じ案の表示名の変更を確定した後に、ほかで表示名が変わっていれば、退会を断る（#2534）", async () => {
+    const w = setup();
+    leavable(w);
+    const rename: SettingChange = { kind: "account", display_name: "acme-owner" };
+    const plan = await w.planned(rename, LEAVE);
+    expect(await w.apply(plan, rename)).toMatchObject({ ok: true });
+    expect(await w.call(ME, "users.update", { display_name: "acme-other", locale: "ja", time_zone: "UTC", version: w.user()["version"] }, false)).toMatchObject({ ok: true });
+    expect(await w.apply(plan, LEAVE, ME, 1)).toEqual(MISMATCH);
+    expect(w.outside).toEqual([]);
+  });
+
+  it.each<[SettingChange, SettingChange]>([
+    [{ kind: "team_rename", team_id: EMPTY, name: "acme-research" }, { kind: "team_delete", team_id: EMPTY }],
+    [{ kind: "project_rename", project_id: PRJ, name: "acme-shop" }, { kind: "project_transfer", project_id: PRJ, to_team_id: EMPTY }],
+  ])("名前の変更と、同じ対象のほかの変更を並べた案も、直した名前でどちらも確定できる: %o", async (rename, next) => {
+    const w = setup();
+    const plan = await w.planned(rename, next);
+    expect(await w.apply(plan, { ...rename, name: "acme-edited" })).toMatchObject({ ok: true });
+    expect((await w.listed())[1]).toMatchObject({ before: { name: "acme-edited" }, names: { [rename.kind === "team_rename" ? "team" : "project"]: "acme-edited" } });
+    expect(await w.apply(plan, next, ME, 1)).toMatchObject({ ok: true });
+  });
+
+  it("案の後に見えなくなったチームは、名前が変わっていても、無いものと同じに断る（I2）", async () => {
+    const w = setup();
+    const change: SettingChange = { kind: "team_delete", team_id: EMPTY };
+    const plan = await w.planned(change);
+    w.table.seed("teams", { ...w.table.row("teams", { pk: `TEAM#${EMPTY}`, sk: "TEAM" })!, name: "acme-research" });
+    await w.unseat(EMPTY, OWNER);
+    expect(await w.apply(plan, change)).toEqual(refusal(404, "not_found"));
   });
 
   it("本人がフロントでできない変更は、同じ理由で受けない。ほかの人のものは、無いものと同じに断る（I2・I46）", async () => {

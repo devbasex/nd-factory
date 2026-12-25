@@ -82,6 +82,25 @@ function pointingToMade(entry: SettingPlanChange, index: number, applied: Settin
   return entry;
 }
 
+/**
+ * 確定した変更（applied）が、同じ案の確定を待つ変更の「変える前の値」を変えたら、それに揃える。揃えないと、本人が同じ案で確定した変更を、ほかでの変更と取り違えて断る。
+ * 揃えるのは、アカウントの値と、チームとプロジェクトの名前。ほかの値は、案の後に変わったものとして断る
+ */
+function followingApplied(entry: SettingPlanChange, applied: SettingChange): SettingPlanChange {
+  const { change, before, names, state } = entry;
+  if (state !== "open") return entry;
+  if (applied.kind === "account" && (change.kind === "account" || change.kind === "account_delete")) {
+    return { ...entry, before: { ...before, ...Object.fromEntries(Object.entries(applied).filter(([key]) => key in before)) } };
+  }
+  if (applied.kind === "team_rename" && (change.kind === "team_rename" || change.kind === "team_delete") && change.team_id === applied.team_id) {
+    return { ...entry, before: { name: applied.name }, names: { ...names, team: applied.name } };
+  }
+  if (applied.kind === "project_rename" && (change.kind === "project_rename" || change.kind === "project_archive" || change.kind === "project_transfer") && change.project_id === applied.project_id) {
+    return { ...entry, before: { name: applied.name }, names: { ...names, project: applied.name } };
+  }
+  return entry;
+}
+
 /** 同じ案で作るものを番号で指していて、まだ確定できない変更か。何も指していないものも含む */
 const isWaitingForMade = (change: SettingChange): boolean => (change.kind === "project_create" && change.team_id === undefined) || (change.kind === "session_create" && change.project_id === undefined);
 
@@ -304,13 +323,19 @@ async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: AppliedSe
 
 type Prepared = { readonly ok: true; readonly call: Call; readonly output: HandlerOutput } | { readonly ok: false; readonly output: HandlerOutput };
 
-/** 変更を、本人の権限で、書き込まずに走らせる。断られたら、その操作の理由のまま返す */
-export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: AppliedSettingChange): Promise<Prepared> {
+/**
+ * 変更を、本人の権限で、書き込まずに走らせる。断られたら、その操作の理由のまま返す。
+ * expected は、本人が読んだ「変える前の値」。今の値と違えば確定しない。退会と PC の登録の解除は、操作の中で外へ働きかける。
+ * そのため、違うときは、外へ働きかけない文脈（案を受けるときと同じ）で呼び、断る理由だけを見る。見えない対象は、値が変わったことも知らせず 404 にする（I2）
+ */
+export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: AppliedSettingChange, expected?: Values): Promise<Prepared> {
   const isEmpty = (change.kind === "account" && Object.keys(change).length === 1) || isWaitingForMade(change);
   if (isEmpty) return { ok: false, output: failedWith("item_invalid") };
   const call = await callOf(ctx.db, ctx.clock, userId, change);
   if (call === null) return { ok: false, output: failedWith("not_found") };
-  const output = await operate(ctx, call.operation, call.item);
+  const isChanged = expected !== undefined && !isDeepStrictEqual(call.before, expected);
+  const output = await operate(isChanged ? planningContextOf(ctx.db, ctx.clock, userId) : ctx, call.operation, call.item);
+  if (isChanged && output.result.ok) return { ok: false, output: failedWith("state_mismatch") };
   return output.result.ok ? { ok: true, call, output } : { ok: false, output: { result: output.result, writes: [] } };
 }
 
@@ -381,17 +406,16 @@ const applyHandler =
     } else if (!isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
     // 同じ案で作るチームかプロジェクトを、まだ確定していない
     if (isWaitingForMade(item.change)) return failedWith("state_mismatch");
-    const prepared = await prepare(operateOf(deps), ctx, userId, item.change);
+    // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
+    const prepared = await prepare(operateOf(deps), ctx, userId, item.change, planned.before);
     if (!prepared.ok) return prepared.output;
     const { call, output } = prepared;
-    // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
-    if (!isDeepStrictEqual(call.before, planned.before)) return failedWith("state_mismatch");
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
     // 前のリポジトリは、呼んだ操作の要素だけが持つ
     const targets: Readonly<Record<string, unknown>> = { repo_id: call.item["repo_id"], ...made };
     const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id"] as const).flatMap((key) => (targets[key] === undefined ? [] : [[key, targets[key]]])));
     const applied = withState(read.row, item.index, "applied", storedChange(item.change));
-    const next = { ...applied, changes: applied.changes.map((entry) => pointingToMade(entry, item.index, item.change, made)) };
+    const next = { ...applied, changes: applied.changes.map((entry) => followingApplied(pointingToMade(entry, item.index, item.change, made), item.change)) };
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
   };
 
@@ -405,9 +429,8 @@ const revertHandler =
     const applied = read.row.changes[0];
     if (!read.row.direct || applied?.state !== "applied" || applied.change.kind !== "account") return failedWith("state_mismatch");
     const { kind: _, ...values } = applied.change;
-    const prepared = await prepare(operateOf(deps), ctx, userId, settingChange.parse({ kind: "account", ...applied.before }));
+    const prepared = await prepare(operateOf(deps), ctx, userId, settingChange.parse({ kind: "account", ...applied.before }), values);
     if (!prepared.ok) return prepared.output;
-    if (!isDeepStrictEqual(prepared.call.before, values)) return failedWith("state_mismatch");
     return { ...prepared.output, result: { ok: true, item: { plan_id: read.row.plan_id } }, writes: [...prepared.output.writes, markWrite(read, withState(read.row, 0, "reverted"), ctx.clock)] };
   };
 
