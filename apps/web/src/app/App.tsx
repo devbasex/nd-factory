@@ -26,6 +26,7 @@ import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { withPanel } from "../screens/local/side-panel.tsx";
 import { useLastOpened } from "../screens/shared/last-opened.ts";
 import type { SideFilesProps } from "../screens/local/side-files.tsx";
+import { ContextExtensionMessages } from "../screens/local/context-extension.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
@@ -706,6 +707,13 @@ function SessionFeedReader({ deps, state, source, online, followsMoves, onFeed }
   return null;
 }
 
+// 会話の量の上限の延長の問いと結果。ページを移っても押した答えの結果を出すよう、ログインの間に 1 つだけ置く
+function ContextExtension({ deps, state }: { deps: AppDeps; state: ReadyState }) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  return <ContextExtensionMessages feed={useContext(SessionFeedContext)} client={client} io={io} />;
+}
+
 // 配色テーマの保存の口。ページを移っても保存が続くよう、ログインの間に 1 つだけ置く。users.update は設定（R14）の操作なので、R14 のクライアントで送る
 function ThemeSaver({ deps, state, children }: { deps: AppDeps; state: ReadyState; children: ReactNode }) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
@@ -1099,6 +1107,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                               <SaasAdminContext value={saasAdmin}>
                                 <SaasLeftContext value={saasLeft}>
                                   <SystemMessagesContext value={systemMessages}>
+                                    <ContextExtension deps={deps} state={state} />
                                     <WatchMachineContext value={watch}>
                                       <WatchedContext value={watched}>
                                         <RouterProvider router={router} />

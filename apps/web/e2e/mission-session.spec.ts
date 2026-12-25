@@ -151,6 +151,11 @@ test("切り替えはキーボードだけで操作でき、名前と選択の�
       - button "${DEVELOP}" [pressed]
       - button "${MISSION}"
   `);
+  // プロジェクトの一覧が届く前に開くと、プロジェクトの欄は後から出て、開いた直後のフォーカスは名前の欄に入る。
+  // 欄が出た（一覧が届いた）後に開き直して、届いた後の開いた直後を見る
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
   // 開いた直後のフォーカスは、切り替えの次のプロジェクトの欄にある
   await expect(projectField(dialog)).toBeFocused();
   await page.keyboard.press("Shift+Tab");

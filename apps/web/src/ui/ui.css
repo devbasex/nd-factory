@@ -401,6 +401,12 @@ textarea {
   align-items: center;
   min-block-size: var(--size-target-min);
 }
+.nd-toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
 .nd-toast [data-part="toast-close"] {
   display: inline-flex;
   align-items: center;
