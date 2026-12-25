@@ -20,7 +20,7 @@ import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
 import { CloudFederationSection } from "./cloud-federation.tsx";
 import type { Project, ProjectDetail, ProjectItemProps, Repository } from "./project-item.ts";
-import { NameSection, PlaceChoice, SharedDocumentsSection } from "./project-name-place.tsx";
+import { NameSection, PlaceChoice, SharedDocumentsSection, useNamePlace } from "./project-name-place.tsx";
 import { NeedPanel, PROJECT_ITEMS, type ProjectItemId, type RowFacts, rowSummaries, TRANSFER_STATES } from "./project-rows.tsx";
 import { SessionImageSection } from "./project-session-image.tsx";
 import type { Secret } from "./secret-parts.tsx";
@@ -410,12 +410,14 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   const reload = read.reload;
   const action = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.projectSettings.states.failed", reload });
   const { setNote } = action;
+  const edits = useNamePlace(client, io, { projectId, returnTo, read });
   // 最後に変えた項目。結果をその行のすぐ下に出す
   const [changed, setChanged] = useState<ProjectItemId>("assignment");
   const actionAt = (item: ProjectItemId): SettingsAction => ({
     ...action,
     run: (...args) => {
       setChanged(item);
+      edits.save.clear();
       action.run(...args);
     },
     setNote: (note) => {
@@ -432,7 +434,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     [setNote],
   );
   const detail = read.kind === "rows" ? read.value : null;
-  const project = detail?.project ?? null;
+  const { project } = edits;
   const pending = usePendingEntry(io.device, projectId, reload, onRejected);
   const withdrawalPending = usePendingEntry(io.device, project?.transfer?.transfer_id ?? "", reload, onRejected);
   const role = frame.role(project);
@@ -451,6 +453,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     setChoice(null);
     setAsked(null);
     setNote(null);
+    edits.save.clear();
   }, [open, setNote]);
   useEffect(() => {
     if (goal === null || (goal.opened !== undefined && goal.opened !== open)) return;
@@ -463,8 +466,9 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     show(item);
     setGoal({ at: `[data-item="${item}"] .nd-settings-head`, opened: item });
   };
-  const editName = () => {
+  const editName = (text: string) => {
     show("name");
+    edits.editName(text);
     setGoal({ at: '[data-item="name"] .nd-settings-body input', opened: "name" });
   };
   // 登録の欄か、値の無いシークレットの値の欄を開く。フォーカスは、欄を開いたシークレットの一覧が移す
@@ -472,6 +476,8 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     setAsked({ secretId });
     show("secrets");
   };
+  // 欄を閉じると押した所が消えるので、行のボタンへ移す
+  const focusQuick = (item: ProjectItemId) => setGoal({ at: `[data-item="${item}"] [data-part="quick"] button` });
   const toggleChoice = (next: Choice) => setChoice(choice === next ? null : next);
 
   let notice: ReactNode = null;
@@ -495,10 +501,10 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} onList={setSecrets} ask={open === "secrets" ? asked : null} />
         </section>
       ),
-      "shared-documents": <SharedDocumentsSection {...propsAt("shared-documents")} />,
+      "shared-documents": <SharedDocumentsSection {...propsAt("shared-documents")} edits={edits} />,
       "session-image": owner && primary !== undefined ? <SessionImageSection projectId={project.project_id} repository={primary.github_repo} client={client} io={io} returnTo={returnTo} onPull={setImagePull} /> : null,
       "cloud-federation": project.cloud_federation === null ? null : <CloudFederationSection {...propsAt("cloud-federation")} federation={project.cloud_federation} />,
-      name: <NameSection key={`${project.project_id}:${project.version}`} {...propsAt("name")} />,
+      name: <NameSection {...propsAt("name")} edits={edits} onOpen={editName} onClosed={() => focusQuick("name")} />,
       assignment: (
         <AssignmentSection
           read={lost}
@@ -531,7 +537,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
         </Button>
       ),
       name: (
-        <Button aria-label={t("screens.projectSettings.actions.editName")} onClick={editName}>
+        <Button aria-label={t("screens.projectSettings.actions.editName")} onClick={() => editName(project.name)}>
           {t("screens.projectSettings.actions.edit")}
         </Button>
       ),
@@ -541,10 +547,11 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
       "shared-documents": () => (
         <PlaceChoice
           {...propsAt("shared-documents")}
+          edits={edits}
           repositories={repositories}
           onSaved={() => {
             setChoice(null);
-            setGoal({ at: '[data-item="shared-documents"] [data-part="quick"] button' });
+            focusQuick("shared-documents");
           }}
         />
       ),
@@ -553,10 +560,12 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
       const chosen = owner && choice === item ? choices[choice]() : null;
       // 共有文書の置き場だからと断られた理由は、リポジトリを追加する欄が対象と次の操作を添えて出す
       const noted = changed === item && (action.note !== null || action.left !== null) && !(chosen !== null && isPlaceRefusal(action));
-      return chosen === null && !noted ? null : (
+      const saved = edits.resultAt(item);
+      return chosen === null && !noted && saved === null ? null : (
         <>
           {chosen}
           {noted ? <ActionNotes action={action} online={online} /> : null}
+          {saved}
         </>
       );
     };

@@ -475,9 +475,9 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 // ---- 書き込み ----
 
 // 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
-// 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。シークレットの変更は見ていた版が今の版のときだけ掛かり、結果は
+// 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。シークレット・プロジェクトの名前・共有文書の置き場の変更は見ていた版が今の版のときだけ掛かり、結果は
 // すぐ保存の部品（instant-save.tsx）が読み直して確かめる。結果が分からなくても記録を残さず、押し直せるようにする
-const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "secrets.update"]);
+const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "secrets.update", "projects.update", "shared_document_places.update"]);
 
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
