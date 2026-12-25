@@ -365,6 +365,64 @@ describe("スロットの状態で、開発と CI・マージを分ける（#173
   });
 });
 
+describe("運用の Issue（#2513）", () => {
+  const AI = { step: { number: 1, who: "ai", text: "掲載の文の下書きを作る", why: null }, together: [1] };
+  const HUMAN = { step: { number: 2, who: "human", text: "ストアで送信する", why: "本人の認証が必要" }, together: [2, 3] };
+  const queue = queueOf({
+    items: [
+      item("#101", "handed", { title: "ストアへ登録する", operation: AI }),
+      item("#102", "handed", { operation: HUMAN }),
+      item("#103", "operation_answered", { operation: HUMAN }),
+      item("#104", "handed", { operation: { step: null, together: [] } }),
+      item("#105", "handed"),
+    ],
+  });
+  const list = (locale: "ja" | "en") => render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />, createI18n(locale, "UTC", () => NOW)).host;
+  const detail = (of: SessionQueue, name: string) => render(<RunDetailBody queue={of} halted={false} repo="acme-app" name={name} search="" />).host;
+  const nextOf = (host: HTMLElement, key: string) => host.querySelector(`[data-entry="acme-app/${key}"] [data-part="row-operation"]`)?.textContent;
+
+  it.each([
+    ["ja", "運用の作業", "運用の作業中", "回答が届いた", "次の手順 1（AI）: ", "次の手順 2（人）: "],
+    ["en", "Operations", "Operation in progress", "Answer received", "Next step 1 (AI): ", "Next step 2 (Person): "],
+  ] as const)("「そのほかの状態」でなく運用の作業のカードに、状態・次の手順・行う人を出す（%s）", (locale, card, handed, answered, ai, human) => {
+    const host = list(locale);
+    expect(cardNames(host).map(([key]) => key)).toEqual(["develop", "operation", "before"]);
+    expect(host.querySelector('section[data-card="operation"]')?.getAttribute("aria-label")).toBe(card);
+    expect(["#101", "#103"].map((n) => stateOf(host, `acme-app/${n}`))).toEqual([handed, answered]);
+    expect(nextOf(host, "#101")).toBe(`${ai}掲載の文の下書きを作る`);
+    expect(nextOf(host, "#102")).toBe(`${human}ストアで送信する`);
+  });
+
+  it("残る手順が無いときと、手順を返さない前の NDF のときは、状態だけの行にする", () => {
+    const host = list("ja");
+    for (const name of ["#104", "#105"]) {
+      expect(stateOf(host, `acme-app/${name}`)).toBe("運用の作業中");
+      expect(nextOf(host, name)).toBeUndefined();
+      expect(detail(queue, name).querySelector('[data-part="run-operation"]')).toBeNull();
+    }
+  });
+
+  it("実行の詳細で、人の手順なら AI が代われない理由と、続けて行う手順を読める", () => {
+    const facts = (name: string) => [...detail(queue, name).querySelectorAll('[data-part="run-operation"] dl > div')].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent]);
+    expect(facts("#102")).toEqual([["次の手順 2", "ストアで送信する"], ["行う人", "人"], ["AI が代われない理由", "本人の認証が必要"], ["続けて行う手順", "2・3"]]);
+    expect(facts("#101")).toEqual([["次の手順 1", "掲載の文の下書きを作る"], ["行う人", "AI"]]);
+  });
+
+  it("実行中にも失敗にも数えない", () => {
+    expect(queueCounts(queue)).toMatchObject({ running: 0, ciMerge: 0, failed: 0, blocked: 0 });
+  });
+
+  it.each([
+    ["operations_full", "先に渡した運用の作業が終われば開始"],
+    ["postponed", "時間をおいて開始"],
+  ])("順番を待つ理由 %s を言い換えて出す", (kind, text) => {
+    const waiting = queueOf({ items: [item("#106", "queued", { waits: [{ kind, issues: [] }] })] });
+    const { host } = render(<QueuePanelBody queue={waiting} receivedAt={null} halted={false} search="" now={NOW} />);
+    expect(stateOf(host, "acme-app/#106")).toBe(text);
+    expect(detail(waiting, "#106").querySelector("[data-wait]")?.textContent).toBe(text);
+  });
+});
+
 describe("ほかの PC が流している Issue（#1658）", () => {
   // `ndf supervisor --status` は、ほかのマシンが流している Issue を、待つ理由が other_machine の queued と、holder を持つ locked の 2 つの項目で返す
   const elsewhere = (name: string, step: string | null): QueueItem[] => [
@@ -1271,7 +1329,7 @@ describe("工程のカード（#2035）", () => {
   it.each([
     ["ja", ["リリース", "マージ後の確認", "CI・マージ", "開発", "着手前", "失敗", "ほかの PC が実行中", "中断", "そのほかの状態", "完了"], /進行中|作業中|実行中|待ち|待つ/],
     ["en", ["Release", "Post-merge checks", "CI and merge", "Development", "Before start", "Failed", "Running on another machine", "Paused", "Other states", "Done"], /progress|running|waiting|queued|awaiting|blocked/i],
-  ] as const)("見出しは決めた順の工程の言葉で、上の 5 枚に状態の言葉が無い（%s）", (locale, names, states) => {
+  ] as const)("見出しは決めた順の工程の言葉で、工程のカードに状態の言葉が無い（%s）", (locale, names, states) => {
     const shown = cardNames(panel(full, locale)).map(([, name]) => name);
     expect(shown).toEqual(names);
     for (const name of shown.slice(0, 5)) expect(name).not.toMatch(states);

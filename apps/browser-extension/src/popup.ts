@@ -1,4 +1,3 @@
-import type { ConnectionView } from "./connection.ts";
 import { originPattern } from "./origin.ts";
 import { localize, text } from "./text.ts";
 
@@ -10,9 +9,8 @@ const state = document.querySelector<HTMLElement>("#state")!;
 const connection = document.querySelector<HTMLElement>("#connection")!;
 
 const port = chrome.runtime.connect({ name: "popup" });
-port.onMessage.addListener((view: ConnectionView) => {
-  connection.hidden = view === null;
-  document.querySelector("#sites")!.textContent = view?.origins.join("\n") ?? "";
+port.onMessage.addListener((connected: boolean) => {
+  connection.hidden = !connected;
 });
 document.querySelector("#disconnect")!.addEventListener("click", () => port.postMessage("disconnect"));
 

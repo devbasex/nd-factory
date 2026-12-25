@@ -244,9 +244,10 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect(bar(page)).toContainText("タブ 1");
     await sound(page, "browser-bar");
 
-    // 許していないサイトと、フロント自身は開けない
-    for (const url of [other.origin, baseURL!]) await expect(tab.goto(url)).rejects.toThrow();
-    expect(other.hits).toEqual([]);
+    // 頼んでいないサイトも開け、フロント自身は開けない
+    await tab.goto(other.origin);
+    await expect(tab).toHaveTitle("other.localhost");
+    await expect(tab.goto(baseURL!)).rejects.toThrow();
     // 中継には、開いた URL も中身も読める形で通らない
     expect(relay.frames.filter((frame) => frame.includes("staging") || frame.includes("clicked"))).toEqual([]);
 
@@ -376,7 +377,6 @@ test.describe("拡張機能を入れた Chromium", () => {
       await tab.goto(sites[0]!.origin);
       await tab.evaluate(() => void Object.assign(window, { presses: 0, onclick: () => void ((window as unknown as { presses: number }).presses += 1) }));
       const pages = context.pages().length;
-      // 拡張機能も、nd-factory かを見分けるために 1 回開く
       const before = sites[0]!.hits.length;
 
       for (let round = 1; round <= 2; round += 1) {

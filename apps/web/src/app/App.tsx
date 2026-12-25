@@ -430,9 +430,15 @@ function TeamRoute({ deps, state, frame, io, params }: ScreenProps) {
   return <TeamScreen client={client} io={io} role={frame.role(null)} frame={frame} self={self} params={params} frameClient={frameClient} />;
 }
 
+/** 退会した後の手順。サインアウトの手順で端末のデータを消してサインインのページへ移る。送っていない操作は消えた利用者のものなので捨てる */
+function useLeave(): (() => void) | undefined {
+  const entry = useContext(SignoutContext);
+  return entry === null ? undefined : () => entry.begin([]);
+}
+
 // 手元の会話。設定の案でアカウントの言語などが変わったら、フロント全体へ反映する
 function SessionBody(props: RouteScreenProps<"R17">) {
-  return <LocalSessionScreen {...props} onSettings={useContext(SettingsContext)} />;
+  return <LocalSessionScreen {...props} onSettings={useContext(SettingsContext)} onDeleted={useLeave()} />;
 }
 
 // アカウントの設定。利用者の表示の出所と、つなぐ流れ・今のログインの連携の解除の入口を起動の組み立てから渡す。
@@ -440,6 +446,7 @@ function SessionBody(props: RouteScreenProps<"R17">) {
 function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   const entry = useContext(SignoutContext);
+  const onDeleted = useLeave();
   const linkLogin = useContext(LinkContext);
   const onSettings = useContext(SettingsContext);
   // つながらないまま始めたときは、起動が利用者を読めていないので、端末の写しから出す
@@ -459,8 +466,7 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
         linkLogin={linkLogin}
         unlinkCurrent={entry?.unlinkCurrent ?? deps.unlinkCurrent}
         onSettings={onSettings}
-        // 退会した後は、サインアウトの手順で端末のデータを消してサインインのページへ移る。送っていない操作は消えた利用者のものなので捨てる
-        {...(entry === null ? {} : { onDeleted: () => entry.begin([]) })}
+        {...(onDeleted === undefined ? {} : { onDeleted })}
         // 本番の 2 つの入口は、途中の状態の保存先を自分で持つ
         ownStorage={entry !== null}
       />
@@ -603,11 +609,12 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   const deviceOpening = useContext(DeviceOpeningContext);
   // URL の会話（SessionBody）と同じく、設定の案の変更をフロント全体へ反映する
   const onSettings = useContext(SettingsContext);
+  const onDeleted = useLeave();
   const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
   const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
-      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} onSettings={onSettings} />}
+      {(used) => <LocalSessionScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} onSettings={onSettings} onDeleted={onDeleted} />}
     </GuardedScreen>
   );
 }

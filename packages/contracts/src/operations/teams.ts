@@ -2,8 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { seatRole } from "../rows/teams.ts";
-import { emailLabel } from "../rows/users.ts";
+import { invitedEmail as email, seatRole } from "../rows/teams.ts";
 import { at, REASON_FIELDS, TEAM_SOLO, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -14,10 +13,6 @@ import { list, one, uuid } from "./samples.ts";
 const { read, write, human } = ownedBy("#4");
 
 const teamName = z.string().min(1).max(100);
-
-// 招待のメールアドレスの形（正規形。前後の空白を除き小文字へそろえる）。招待の行と招く入力欄の両方が使う。
-// 入力欄は正規形に加えて、メールアドレスの形（空白を含まず @ の両側と . がある）を照らす
-const email = emailLabel.regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
 
 // 1 人だけのチーム（仕事のリポジトリを登録する、人を招けないチーム）の印。ほかのチームは持たない
 const solo = z.literal(true).optional();

@@ -135,7 +135,6 @@ function drawNew() {
 function drawChat() {
   const plan = S.plan ? `<div class="card" aria-label="設定の案"><h2>設定の案（2 件）</h2><small>AI が書いた案です。確定するまで何も変わりません</small>
       ${S.plan === 'done' ? '<p class="st ok">2 件を変えました</p>' : `${['チーム acme-lab を作る', 'プロジェクト acme-docs を作る（メイン acme/docs）'].map((t) => `<label class="pick"><input type="checkbox" checked> ${t}</label>`).join('')}
-      <p class="note">プロジェクトをチームに割り当てるのは、設定の「チーム」で行います（AI は変えません）。</p>
       <div class="acts"><button class="pri" data-act="apply">確定する（2 件）</button><button data-act="edit">直す</button></div>`}</div>` : '';
   const pcSteps = ['OS を選ぶ', 'コマンドを打つ', 'つながったら NDF の認証'];
   const pc = S.pc ? `<div class="card" aria-label="PC の追加"><h2>PC の追加</h2><ol class="steps">${pcSteps.map((s, i) => `<li ${i === S.pc - 1 ? 'aria-current="step"' : ''}>${i + 1}. ${s}</li>`).join('')}</ol>

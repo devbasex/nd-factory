@@ -1,8 +1,8 @@
 import { type ConnectionAnswer, connectionRequest, type ExtensionAnswer, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
-import { addedChanged, connectionView, disconnect, pageClosed, receive, settled, watchConnection } from "./connection.ts";
+import { addedChanged, disconnect, isConnected, pageClosed, receive, settled, watchConnection } from "./connection.ts";
 import { publicKey, signConnection } from "./keys.ts";
 import { addedOrigins, originOf, originPattern, singleOrigins } from "./origin.ts";
-import { forgetRange } from "./ranges.ts";
+import { forget, isAllowed } from "./ranges.ts";
 import { serveScopeWindow } from "./scope-window.ts";
 import { serial } from "./serial.ts";
 
@@ -28,8 +28,8 @@ async function injectOpened(url: string[]): Promise<void> {
 // 登録は、拡張機能を更新すると消える。開いているページに残った前のスクリプトは話せないので、差し込み直す
 chrome.runtime.onInstalled.addListener(() => Promise.all([sync(), publicKey(), chrome.permissions.getAll().then(({ origins }) => injectOpened(singleOrigins(origins)))]));
 chrome.permissions.onRemoved.addListener(async ({ origins }) => {
-  // 足し直したときは、範囲を選び直す
-  await Promise.all([sync(), addedChanged(), ...singleOrigins(origins).map((pattern) => forgetRange(originOf(pattern)))]);
+  // 足し直したときは、もう一度許す
+  await Promise.all([sync(), addedChanged(), ...singleOrigins(origins).map((pattern) => forget(originOf(pattern)))]);
 });
 chrome.permissions.onAdded.addListener(async ({ origins }) => {
   await Promise.all([sync(), addedChanged()]);
@@ -46,7 +46,7 @@ async function reload(): Promise<ExtensionReload["when"]> {
   // eslint-disable-next-line no-restricted-globals -- 外部ではなく、拡張機能の自分のファイルを読む
   const written = (await (await fetch(chrome.runtime.getURL("manifest.json"), { cache: "no-store" })).json()) as { version: string };
   if (written.version === chrome.runtime.getManifest().version) return "unchanged";
-  const when = connectionView() === null ? "now" : "disconnected";
+  const when = isConnected() ? "disconnected" : "now";
   if (!reloading) {
     reloading = true;
     void settled().then(() => chrome.runtime.reload());
@@ -56,7 +56,8 @@ async function reload(): Promise<ExtensionReload["when"]> {
 
 /** 足したオリジンのページの求めに答える */
 async function answerTo(request: ExtensionRequest, origin: string | undefined): Promise<ExtensionAnswer | undefined> {
-  if (!(await isAdded(origin))) return undefined;
+  if (origin === undefined || !(await isAdded(origin))) return undefined;
+  if (request.type === "nd-extension:allowed-request") return { type: "nd-extension:allowed", all_sites: await isAllowed(origin) };
   if (request.type === "nd-extension:reload-request") return { type: "nd-extension:reload", when: await reload() };
   return { type: "nd-extension:public-key", public_key: await publicKey() };
 }
@@ -92,9 +93,9 @@ function servePage(port: chrome.runtime.Port, origin: string): void {
   port.onDisconnect.addListener(() => pageClosed(port));
 }
 
-/** アイコンの窓。今の接続を渡し、「切断」を受ける */
+/** アイコンの窓。つないでいるかを渡し、「切断」を受ける */
 function servePopup(port: chrome.runtime.Port): void {
-  const show = () => port.postMessage(connectionView());
+  const show = () => port.postMessage(isConnected());
   port.onDisconnect.addListener(watchConnection(show));
   port.onMessage.addListener(() => disconnect("icon"));
   show();

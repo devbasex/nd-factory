@@ -23,7 +23,7 @@ const HOUR = 3_600_000;
 const MISSION = { theme_id: `thm_${uuid(1)}`, web: false, mission: true } as const;
 const ROW_KEY = { pk: `USER#${OWNER}`, sk: `MISSION#${SES}` };
 
-async function setup({ on = true }: { on?: boolean | null } = {}) {
+async function setup({ on = true, features = "mission,mission_token" }: { on?: boolean | null; features?: string } = {}) {
   const w = world();
   const e = await newEnv();
   for (const name of ["teams", "projects"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
@@ -40,7 +40,7 @@ async function setup({ on = true }: { on?: boolean | null } = {}) {
   let nonce = first;
   const key = await createOpeningKey("mission-token");
   const ask = async (over: object = {}) => {
-    const response = await send({ ...e, handler }, { path: "/v1/machine/mission_tokens/create", body: { session_id: SES, generation: 1, public_key: key.publicKey, ...over }, token, nonce });
+    const response = await send({ ...e, handler }, { path: "/v1/machine/mission_tokens/create", body: { session_id: SES, generation: 1, public_key: key.publicKey, ...over }, token, nonce, features });
     nonce = response.headers["DPoP-Nonce"] ?? nonce;
     return response;
   };
@@ -79,6 +79,14 @@ describe("ミッションの証明の発行", () => {
       expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([404, "feature_disabled"]);
       expect([t.row(), t.audits()]).toEqual([undefined, []]);
     }
+  });
+
+  it("受け取れると知らせない前の nd ランタイムには発行しない", async () => {
+    const t = await setup({ features: "mission,account_secrets" });
+    expect(await t.sealedOf()).toBeNull();
+    expect(t.row()).toBeUndefined();
+    expect(t.audits()).toMatchObject([{ result: { reasons: ["mission_token_unavailable"] } }]);
+    expect(t.lines.join("\n")).toContain("runtime_unsupported");
   });
 
   it.each<[string, Partial<SessionContainerRow>]>([

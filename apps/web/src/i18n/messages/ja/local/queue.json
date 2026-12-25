@@ -54,6 +54,8 @@
         "approval_held": "承認の前（衝突などが直るのを待つ）",
         "human_work": "マージ後の確認待ち",
         "waiting_on": "着手の条件待ち",
+        "handed": "運用の作業中",
+        "operation_answered": "回答が届いた",
         "release": "リリースの判断待ち",
         "stuck": "失敗",
         "repeated": "同じ失敗が続いたため停止",
@@ -73,7 +75,20 @@
         "account_limit": "アカウントの上限待ち",
         "auth": "再認証待ち",
         "paused": "中断中",
-        "other_machine": "ほかの PC が実行中"
+        "other_machine": "ほかの PC が実行中",
+        "operations_full": "先に渡した運用の作業が終われば開始",
+        "postponed": "時間をおいて開始"
+      },
+      "operation": {
+        "row": "次の手順 {{n}}（{{who}}）: {{text}}",
+        "next": "次の手順 {{n}}",
+        "by": "行う人",
+        "why": "AI が代われない理由",
+        "together": "続けて行う手順",
+        "who": {
+          "ai": "AI",
+          "human": "人"
+        }
       },
       "holder": {
         "plan": "計画への追加待ち",
@@ -162,6 +177,7 @@
         "verify": "マージ後の確認",
         "ci_merge": "CI・マージ",
         "develop": "開発",
+        "operation": "運用の作業",
         "before": "着手前",
         "failed": "失敗",
         "elsewhere": "ほかの PC が実行中",

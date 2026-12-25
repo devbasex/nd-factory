@@ -83,7 +83,6 @@ check("ふつうのプロジェクトではリポジトリとブランチを選�
 await open("", "#chat");
 await press("設定の案を書いた");
 await has("確定までは何も変わらない", "確定するまで何も変わりません");
-await has("割り当ては AI が変えない", "AI は変えません");
 await press("確定する（2 件）");
 await has("確定すると変わる", "2 件を変えました");
 await press("確定なしで変えた");

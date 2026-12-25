@@ -15,9 +15,9 @@ export function fakeEvent() {
 
 export type SessionRule = { id: number; condition: { tabIds?: number[] } };
 
-/** background.ts を動かせるだけの Chrome。`state.shown` は開いているページの URL、`shownIn` は埋め込みのセッションごとの URL、`childOf` は守りを掛けると見つかる埋め込み。`patterns` は足してある許可、`rules` は前に動いたときに残った規則 */
+/** background.ts を動かせるだけの Chrome。`state.open` はつなぐ前から開いているタブと URL、`shown` は守りを掛けた後に開いているページの URL、`childOf` は守りを掛けると見つかる埋め込み、`silent` はページが答えないタブ。`patterns` は足してある許可、`rules` は前に動いたときに残った規則 */
 export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[]; rules?: SessionRule[] } = {}) {
-  const state = { patterns, rules, registered: [] as { matches?: string[] }[], attached: new Set<number>(), grouped: new Set<number>(), badges: new Map<number, string>(), windows: 0, awake: 0, closed: [] as number[], commands: [] as [number, string][], nextTab: 6, shown: "about:blank", shownIn: new Map<string, string>(), childOf: undefined as { tab: number; session: string } | undefined };
+  const state = { patterns, rules, registered: [] as { matches?: string[] }[], attached: new Set<number>(), badges: new Map<number, string>(), windows: 0, awake: 0, closed: [] as number[], commands: [] as [number, string][], nextTab: 7, open: new Map<number, string>(), shown: new Map<number, string>(), childOf: undefined as { tab: number; session: string; url: string } | undefined, silent: new Set<number>(), moved: [] as [number, string][] };
   const events = {
     installed: fakeEvent(),
     message: fakeEvent(),
@@ -29,6 +29,8 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
     tabRemoved: fakeEvent(),
     tabUpdated: fakeEvent(),
     opened: fakeEvent(),
+    committed: fakeEvent(),
+    navigationFailed: fakeEvent(),
     windowRemoved: fakeEvent(),
   };
   const done = () => Promise.resolve();
@@ -51,24 +53,24 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
         state.commands.push([tabId, method]);
         const child = state.childOf;
         if (method === "Target.setAutoAttach" && sessionId === undefined && child?.tab === tabId) events.cdp.fire({ tabId }, "Target.attachedToTarget", { sessionId: child.session, targetInfo: { type: "iframe" } });
-        if (method === "Page.navigate") events.cdp.fire({ tabId }, "Network.responseReceived", { type: "Document", requestId: "1", response: { status: 200 } });
-        return Promise.resolve(method === "Page.getFrameTree" ? { frameTree: { frame: { url: state.shownIn.get(sessionId ?? "") ?? state.shown } } } : {});
+        const url = sessionId === undefined ? (state.shown.get(tabId) ?? state.open.get(tabId) ?? "about:blank") : child!.url;
+        if (method === "Page.getFrameTree") return Promise.resolve({ frameTree: { frame: { url } } });
+        if (method !== "Runtime.evaluate") return Promise.resolve({});
+        return state.silent.has(tabId) ? new Promise(() => undefined) : Promise.resolve({ result: { value: { origin: new URL(url).origin, marked: false } } });
       },
-      getTargets: () => Promise.resolve([]),
+      getTargets: () => Promise.resolve([...state.open].map(([tabId, url]) => ({ tabId, url, title: "" }))),
     },
     tabs: {
       TAB_ID_NONE: -1,
-      query: () => Promise.resolve([]),
+      query: () => Promise.resolve([...state.open.keys()].map((id) => ({ id }))),
       onRemoved: events.tabRemoved,
       onUpdated: events.tabUpdated,
       create: () => Promise.resolve({ id: state.nextTab++ }),
-      get: () => Promise.resolve({ groupId: -1, windowId: 1 }),
-      group: ({ tabIds }: { tabIds: number[] }) => Promise.resolve(state.grouped.add(tabIds[0]!).size),
-      ungroup: (tabId: number) => Promise.resolve(void state.grouped.delete(tabId)),
+      get: () => Promise.resolve({ windowId: 1 }),
+      update: (tabId: number, { url }: { url: string }) => Promise.resolve(void state.moved.push([tabId, url])),
       remove: (tabId: number) => Promise.resolve(void state.closed.push(tabId)),
     },
-    tabGroups: { TAB_GROUP_ID_NONE: -1, update: done },
-    webNavigation: { onCreatedNavigationTarget: events.opened },
+    webNavigation: { onCreatedNavigationTarget: events.opened, onCommitted: events.committed, onErrorOccurred: events.navigationFailed },
     windows: { onRemoved: events.windowRemoved, create: () => Promise.resolve({ id: ++state.windows }), remove: done },
     action: {
       setBadgeText: ({ tabId, text }: { tabId: number; text: string }) => Promise.resolve(void state.badges.set(tabId, text)),

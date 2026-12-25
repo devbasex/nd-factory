@@ -394,6 +394,19 @@ describe("プロジェクトとリポジトリ（I1・I3）", () => {
     expect((await w.one(human(OWNER), "repositories.list", { project_id: projectId })).items).toHaveLength(3);
   });
 
+  it("repositories.add: 文書の場所を添えると 1 回で入り、添えなければ既定になる。正しくない場所は断る（#2318）", async () => {
+    const w = world();
+    const projectId = await w.created();
+    const add = (extra: object) => w.one(human(OWNER), "repositories.add", { project_id: projectId, idempotency_key: w.key(), ...extra });
+    expect(await add({ github_repo: "acme/repo-1", doc_branch: "main", doc_paths: ["design", "docs/guide"] })).toMatchObject({ ok: true });
+    expect(await add({ github_repo: "acme/repo-2", doc_branch: null })).toMatchObject({ ok: true });
+    const rows = (await w.one(human(OWNER), "repositories.list", { project_id: projectId })).items;
+    expect(rows.find((r) => r["github_repo"] === "acme/repo-1")).toMatchObject({ doc_branch: "main", doc_paths: ["design", "docs/guide"] });
+    expect(rows.find((r) => r["github_repo"] === "acme/repo-2")).toMatchObject({ doc_branch: null, doc_paths: ["docs"] });
+    const item = OPERATIONS.find((o) => o.name === "repositories.add")!.item;
+    for (const doc_paths of [[], ["../secret"], ["/etc"]]) expect(item.safeParse({ project_id: projectId, github_repo: "acme/repo-3", idempotency_key: w.key(), doc_paths }).success).toBe(false);
+  });
+
   it("足したリポジトリごとに、.ndf/ の用意を利用者の下に残す。断った要求では残さない", async () => {
     const w = world();
     const prepares = () => w.table.rows("local").map(({ pk, repository, project_id, prepare, state, machine_id }) => ({ pk, repository, project_id, prepare, state, machine_id }));

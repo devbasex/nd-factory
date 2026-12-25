@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../public/manifest.json" with { type: "json" };
 import { showOperating } from "../src/badge.ts";
-import type { ConnectionView } from "../src/connection.ts";
 import { originPattern } from "../src/origin.ts";
 import type { ScopeQuestion } from "../src/scope-window.ts";
 import { fakeChrome, fakeEvent } from "./fake-chrome.ts";
@@ -30,7 +29,7 @@ describe("マニフェスト", () => {
   });
 
   it("求める権限は、差し込むこととタブを操作して守ることだけで、オリジンは後から足す", () => {
-    expect(manifest.permissions).toEqual(["activeTab", "scripting", "debugger", "declarativeNetRequest", "tabGroups", "webNavigation"]);
+    expect(manifest.permissions).toEqual(["activeTab", "scripting", "debugger", "declarativeNetRequest", "webNavigation"]);
     expect(manifest.optional_host_permissions).toEqual(["https://*/*", "http://localhost/*"]);
   });
 
@@ -111,22 +110,22 @@ describe("アイコンの窓", () => {
     expect(state()).toBe(messages.unusable?.message);
   });
 
-  it.each(["ja", "en"])("%s で、つないでいる間だけ、操作できるサイトと「切断」を出す", async (locale) => {
+  it.each(["ja", "en"])("%s で、つないでいる間だけ「切断」を出す", async (locale) => {
     const messages = messagesOf(locale);
     const background = stubPort();
     await openPopup(locale, "https://nd.example.com/", [], background);
     const connection = document.querySelector<HTMLElement>("#connection")!;
-    background.fromBackground(null satisfies ConnectionView);
+    background.fromBackground(false);
     expect(connection.hidden).toBe(true);
-    background.fromBackground({ origins: ["https://staging.example.com"], tabs: 1 } satisfies ConnectionView);
-    expect([connection.hidden, document.querySelector("#sites")?.textContent]).toEqual([false, "https://staging.example.com"]);
+    background.fromBackground(true);
+    expect(connection.hidden).toBe(false);
     const disconnect = document.querySelector<HTMLButtonElement>("#disconnect")!;
     expect(disconnect.textContent).toBe(messages.disconnect?.message);
     disconnect.click();
     expect(background.sent).toHaveLength(1);
   });
 
-  it.each(["ja", "en"])("%s の範囲を許す窓は、求めている nd-factory とサイトを出し、答えだけを返す", async (locale) => {
+  it.each(["ja", "en"])("%s の許す窓は、求めている nd-factory と、すべてのサイトとタブを操作できることを出し、答えだけを返す", async (locale) => {
     const messages = messagesOf(locale);
     const { port, sent, fromBackground } = stubPort();
     vi.stubGlobal("chrome", { i18n: { getMessage: (key: string) => messages[key]?.message ?? "" }, runtime: { connect: () => port } });
@@ -134,9 +133,9 @@ describe("アイコンの窓", () => {
     await import("../src/scope.ts");
     const [allow, refuse] = ["#allow", "#refuse"].map((id) => document.querySelector<HTMLButtonElement>(id)!) as [HTMLButtonElement, HTMLButtonElement];
     expect(allow.disabled).toBe(true);
-    fromBackground({ page: "https://nd.example.com", origins: ["https://staging.example.com"], locked: ["https://github.com"], adding: false } satisfies ScopeQuestion);
+    fromBackground({ page: "https://nd.example.com" } satisfies ScopeQuestion);
     const shown = document.body.textContent;
-    for (const part of ["https://nd.example.com", "https://staging.example.com", "https://github.com", messages.scopeWarning!.message]) expect(shown).toContain(part);
+    for (const part of ["https://nd.example.com", messages.scopeAll!.message, messages.scopeWarning!.message]) expect(shown).toContain(part);
     expect([allow.textContent, refuse.textContent]).toEqual([messages.allow?.message, messages.refuse?.message]);
     refuse.click();
     allow.click();

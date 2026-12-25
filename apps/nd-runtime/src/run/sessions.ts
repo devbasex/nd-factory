@@ -12,13 +12,14 @@ import { createCarryOmittedStore } from "../session-carry-omitted.ts";
 import { createCarryReceiver } from "../session-carry-receiver.ts";
 import { createCarryMaker } from "../session-carry-sender.ts";
 import { createCloudTokenKeeper } from "../session-cloud-tokens.ts";
+import { createMissionTokenKeeper } from "../session-mission-tokens.ts";
 import { createSessionManager, IMAGE_RUNTIME, sessionNames } from "../session-containers.ts";
 import { createSessionGenerations } from "../session-generations.ts";
 import { createHandoffReceiver } from "../session-handoffs.ts";
 import { createSecretReceiver } from "../session-secrets.ts";
 import type { RunBase } from "./base.ts";
 
-// セッションのコンテナと、始める途中のセッションへ渡すもの（シークレット・クラウドの証明・引継ぎ文書・PC の設定）の受け取り手
+// セッションのコンテナと、始める途中のセッションへ渡すもの（シークレット・クラウドの証明・ミッションの証明・引継ぎ文書・PC の設定）の受け取り手
 
 export type Sessions = ReturnType<typeof createSessions>;
 
@@ -55,9 +56,18 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
   const generations = createSessionGenerations(initial.session_generations ?? []);
+  const missionTokenKeeper = createMissionTokenKeeper(
+    {
+      now,
+      onDue: () => waker.wake(),
+      generationOf: generations.of,
+      place: async (sessionId, token) => await sessionContainers.placeMissionToken(sessionId, token),
+    },
+    initial.mission_token_sessions ?? [],
+  );
   keep(() => {
     cloudTokensChanged = false;
-    return { cloud_tokens: cloudTokenKeeper.records(), session_generations: generations.records() };
+    return { cloud_tokens: cloudTokenKeeper.records(), mission_token_sessions: missionTokenKeeper.sessions(), session_generations: generations.records() };
   });
   const containerOf = (sessionId: string): string => sessionNames(sessionId, machineId).container;
   // 再開用のコピーを、作って送る側と受け取る側が同じものを使う
@@ -115,6 +125,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     now,
     containersAllowed,
     usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
+    missionApi: () => (featureFlags.isOn("mission_token") ? initial.api : null),
+    holdMissionToken: missionTokenKeeper.hold,
     receiveSecrets: async (session) => (await secretReceiver.receive(session)).secrets,
     receiveGivenSecrets: secretReceiver.receive,
     onSecretsPlaced,
@@ -136,6 +148,16 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     forgetLeft: carryOmitted.left.remove,
     carryIn: arrivals,
   });
+  /** ミッションの証明を頼む相手を、今動いているセッションにそろえる。フィーチャートグルが Off なら、頼むのをやめて消す */
+  const followMissions = async (): Promise<void> => {
+    if (!featureFlags.isOn("mission_token")) {
+      for (const session_id of await missionTokenKeeper.clear()) log("mission_token_not_removed", { session_id });
+      return;
+    }
+    const missions = await sessionContainers.missions();
+    // 読んでいる間に切られたら、頼まない
+    if (featureFlags.isOn("mission_token")) missionTokenKeeper.follow(missions);
+  };
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
@@ -152,6 +174,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     secretReceiver,
     handoffReceiver,
     cloudTokenKeeper,
+    missionTokenKeeper,
+    followMissions,
     cloudTokensChanged: (): boolean => cloudTokensChanged,
     settingsDelivery,
   };

@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isProtected, judge, withoutCookie } from "../src/guard.ts";
+import { canOpen, isLocked } from "../src/guard.ts";
 import { fakeChrome } from "./fake-chrome.ts";
 
 // 接続のうち、本物の Chromium の e2e（e2e/guard.spec.ts）から起こせないところ
@@ -10,8 +10,8 @@ const ND = "https://nd.example.com";
 const STAGING = "https://staging.example.com";
 const OTHER = "https://other.example.com";
 const connection_id = "bcn_01935b4e-7c2a-7d10-8f3e-000000000001";
-/** 初めに開くタブは、許したサイトが nd-factory かを確かめるもので、閉じる */
-const [PROBE, TAB] = [6, 7];
+/** AI のために開くタブと、つなぐ前から開いている本人のタブ */
+const [TAB, USER] = [7, 3];
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();
@@ -25,23 +25,22 @@ afterEach(async () => {
 });
 
 /** 足した nd-factory のページからつなぎ、窓で許して、タブを 1 つ開く */
-async function connected() {
+async function connected(prepare: (state: ReturnType<typeof fakeChrome>["state"]) => unknown = () => undefined) {
   const chrome = fakeChrome({ patterns: [`${ND}:443/*`] });
+  prepare(chrome.state);
   await import("../src/background.ts");
   const page = chrome.connect(ND);
   page.send({ type: "nd-extension:connect", connection_id, origins: [STAGING] });
   await vi.waitFor(() => expect(chrome.state.windows).toBe(1));
   chrome.connect(location.origin, "scope").send(true);
-  await vi.waitFor(() => expect(page.received).toEqual([{ type: "nd-extension:scope", connection_id, origins: [STAGING], tab_count: 0 }]));
+  await vi.waitFor(() => expect(page.received).toMatchObject([{ type: "nd-extension:scope", connection_id, origins: [STAGING] }]));
   page.send({ type: "nd-extension:command", connection_id, channel: 1, request: { op: "open", url: "about:blank" } });
   await vi.waitFor(() => expect(page.received.at(-1)).toMatchObject({ channel: 1, reply: { ok: true, tab: TAB } }));
   await vi.waitFor(() => expect(chrome.state.badges.get(TAB)).toBe("AI"));
-  expect([...chrome.state.attached, ...chrome.state.grouped]).toEqual([TAB, TAB]);
-  expect(chrome.state.closed.splice(0)).toEqual([PROBE]);
   return { ...chrome, page };
 }
 const clean = ({ state }: Pick<ReturnType<typeof fakeChrome>, "state">) =>
-  vi.waitFor(() => expect({ attached: state.attached.size, grouped: state.grouped.size, badge: state.badges.get(TAB), rules: state.rules }).toEqual({ attached: 0, grouped: 0, badge: "", rules: [] }));
+  vi.waitFor(() => expect({ attached: state.attached.size, badge: state.badges.get(TAB), rules: state.rules }).toEqual({ attached: 0, badge: "", rules: [] }));
 
 describe("接続", () => {
   it("Chrome の帯の「キャンセル」で切れ、印と規則が消える", async () => {
@@ -60,63 +59,83 @@ describe("接続", () => {
     ]);
   });
 
-  it.each([
-    ["許していないオリジンのページ", "Page.frameNavigated", { frame: { url: `${OTHER}/secret` } }],
-    ["Service Worker が返したページ", "Network.responseReceived", { type: "Document", response: { url: STAGING, fromServiceWorker: true } }],
-  ])("規則をくぐって%sが開いたら、知らせを渡さずにタブを閉じる", async (_name, method, params) => {
+  it("Network と Page の知らせは、相手が有効にするよう頼んだタブの、頼んだ領域のものだけを渡す", async () => {
+    const { events, page } = await connected((given) => given.open.set(USER, OTHER));
+    const fire = (tabId: number) => ["Network.requestWillBeSentExtraInfo", "Page.loadEventFired", "Runtime.consoleAPICalled"].forEach((method) => events.cdp.fire({ tabId }, method, {}));
+    const passed = () => page.received.flatMap(({ event }) => ((event as { event?: string } | undefined)?.event === "cdp" ? [event] : []));
+    fire(TAB);
+    // 拡張機能が自分では有効にしない領域は、そのまま渡す
+    expect(passed()).toMatchObject([{ tab: TAB, method: "Runtime.consoleAPICalled" }]);
+
+    page.send({ type: "nd-extension:command", connection_id, channel: 2, request: { op: "command", tab: TAB, session: null, method: "Network.enable", params: {} } });
+    await vi.waitFor(() => expect(page.received.at(-1)).toMatchObject({ channel: 2, reply: { ok: true } }));
+    fire(TAB);
+    fire(USER);
+    expect(passed().slice(1)).toMatchObject([
+      { tab: TAB, method: "Network.requestWillBeSentExtraInfo" },
+      { tab: TAB, method: "Runtime.consoleAPICalled" },
+      { tab: USER, method: "Runtime.consoleAPICalled" },
+    ]);
+  });
+
+  it("規則をくぐって nd-factory のページが開いたら、知らせを渡さずに、タブを操作の外に出す", async () => {
     const { state, events, page } = await connected();
-    events.cdp.fire({ tabId: TAB }, method, params);
-    expect(state.closed).toEqual([TAB]);
+    events.cdp.fire({ tabId: TAB }, "Page.frameNavigated", { frame: { url: `${ND}/sessions` } });
     expect(page.received.at(-1)).toMatchObject({ type: "nd-extension:scope", tab_count: 0 });
-    expect(JSON.stringify(page.received)).not.toContain(method);
+    expect(JSON.stringify(page.received)).not.toContain("Page.frameNavigated");
+    await vi.waitFor(() => expect(state.attached).toEqual(new Set()));
+    expect(state.closed).toEqual([]);
   });
 
-  it("操作しているタブから開いた新しいタブは、守りを掛けてから開き直すまで、相手に見せない", async () => {
+  it("空のまま開いた新しいタブが、守りを掛け終える前に nd-factory へ移っていたら、相手に見せない", async () => {
     const { state, events, page } = await connected();
     const [popup, before] = [8, page.received.length];
-    events.opened.fire({ sourceTabId: TAB, tabId: popup, url: `${STAGING}/opened` });
-    events.cdp.fire({ tabId: popup }, "Page.loadEventFired", {});
-    await vi.waitFor(() => expect(page.received.slice(before)).toMatchObject([{ event: { event: "tab_opened", tab: popup } }, { tab_count: 2 }]));
-    const sent = state.commands.filter(([tab]) => tab === popup).map(([, method]) => method);
-    expect(sent.indexOf("Page.navigate")).toBeGreaterThan(sent.indexOf("Network.setBypassServiceWorker"));
-  });
-
-  it.each([
-    ["許していないオリジン", `${OTHER}/secret`],
-    ["GitHub", "https://github.com/settings"],
-    ["足した nd-factory", `${ND}/sessions`],
-  ])("空のまま開いた新しいタブが、守りを掛け終える前に%sへ移っていたら、相手に見せずに閉じる", async (_name, url) => {
-    const { state, events, page } = await connected();
-    const [popup, before] = [8, page.received.length];
-    state.shown = url;
+    state.shown.set(popup, `${ND}/sessions`);
     events.opened.fire({ sourceTabId: TAB, tabId: popup, url: "" });
-    await vi.waitFor(() => expect(state.closed).toEqual([popup]));
+    await vi.waitFor(() => expect(state.commands.some(([tab]) => tab === popup)).toBe(true));
     await vi.waitFor(() => expect(state.attached).toEqual(new Set([TAB])));
     expect(page.received.slice(before)).toEqual([]);
   });
 
-  it("新しいタブに前からある別のプロセスの埋め込みが、許していないオリジンなら、相手に見せずに閉じる", async () => {
-    const { state, events, page } = await connected();
-    const [popup, before] = [8, page.received.length];
-    state.shownIn.set("child", `${OTHER}/frame`);
-    state.childOf = { tab: popup, session: "child" };
-    events.opened.fire({ sourceTabId: TAB, tabId: popup, url: "" });
-    await vi.waitFor(() => expect(state.closed).toContain(popup));
-    expect(page.received.slice(before)).toEqual([]);
+  it("本人のタブに前からある別のプロセスの埋め込みが nd-factory なら、タブごと操作の外に置く", async () => {
+    const { state } = await connected((given) => {
+      given.open.set(USER, OTHER);
+      given.childOf = { tab: USER, session: "child", url: `${ND}/frame` };
+    });
+    expect(state.commands.some(([tab]) => tab === USER)).toBe(true);
+    expect(state.attached).toEqual(new Set([TAB]));
   });
 
-  it("つないでいる間に、許したサイトを nd-factory として足すと切れる", async () => {
-    const chrome = await connected();
-    chrome.state.patterns = [...chrome.state.patterns, `${STAGING}:443/*`];
-    chrome.events.added.fire({ origins: [] });
-    await vi.waitFor(() => expect(chrome.page.received.at(-1)).toMatchObject({ type: "nd-extension:disconnected", reason: "failed" }));
-    await clean(chrome);
+  it("答えないタブがあっても、ほかのタブでつながる", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const pass = setInterval(() => vi.advanceTimersByTime(1_000));
+    const { state } = await connected((given) => {
+      given.open.set(USER, OTHER).set(4, STAGING);
+      given.silent.add(USER);
+    });
+    clearInterval(pass);
+    expect([state.badges.get(USER), state.badges.get(4)]).toEqual([undefined, "AI"]);
+  });
+
+  it("本人のタブでは、止めた nd-factory への移動を、操作をやめてから開き直す。AI のために開いたタブでは止めたままにする", async () => {
+    const { state, events } = await connected((given) => given.open.set(USER, OTHER));
+    const url = `${ND}/sessions`;
+    for (const tabId of [TAB, USER]) events.navigationFailed.fire({ tabId, frameId: 0, url, error: "net::ERR_BLOCKED_BY_CLIENT" });
+    await vi.waitFor(() => expect(state.moved).toEqual([[USER, url]]));
+    expect(state.attached).toEqual(new Set([TAB]));
+  });
+
+  it("つないでいる間に nd-factory を足すと、それを開いているタブだけが操作の外に出る", async () => {
+    const { state, events, page } = await connected((given) => given.open.set(USER, OTHER));
+    state.patterns = [...state.patterns, `${OTHER}:443/*`];
+    events.added.fire({ origins: [] });
+    await vi.waitFor(() => expect(state.attached).toEqual(new Set([TAB])));
+    expect(page.received.at(-1)).toMatchObject({ type: "nd-extension:scope", tab_count: 1 });
   });
 
   it("前の Service Worker が切らずに止まったら、次に動いたときに残りを片付ける", async () => {
     const chrome = fakeChrome({ rules: [{ id: 1, condition: { tabIds: [TAB] } }, { id: 2, condition: { tabIds: [-1] } }] });
     chrome.state.attached.add(TAB);
-    chrome.state.grouped.add(TAB);
     await import("../src/background.ts");
     await clean(chrome);
     expect([...chrome.state.badges.keys()]).toEqual([TAB]);
@@ -133,6 +152,12 @@ describe("接続", () => {
     expect(state.awake).toBe(before);
   });
 
+  it("前の版で許したサイトの一覧は、「すべてのサイト」を許したことにせず、窓を出す", async () => {
+    const { withDatabase } = await import("../src/database.ts");
+    await withDatabase((db) => db.put("ranges", [STAGING], ND));
+    expect((await connected()).state.windows).toBe(1);
+  });
+
   it("足していないオリジンのページは、つなぐことも署名を受けることもできず、拡張機能の窓も名乗れない", async () => {
     const chrome = fakeChrome({ patterns: [`${ND}:443/*`, "https://*/*"] });
     await import("../src/background.ts");
@@ -147,30 +172,14 @@ describe("接続", () => {
 });
 
 describe("判定", () => {
-  it.each([ND, "https://github.com", "https://gist.github.com", "https://github.com:8443", "https://staging.example.com."])("%s は許せない", (origin) => {
-    expect(isProtected(origin, [ND])).toBe(true);
+  it.each([`${ND}/a`, "https://nd.example.com./a", `blob:${ND}/1`])("%s は nd-factory のページ", (url) => {
+    expect(isLocked(url, [ND])).toBe(true);
+    expect(canOpen(url, [ND])).toBe(false);
   });
-  it.each([STAGING, `${ND}:8443`, "https://notgithub.com", "https://github.com.example.com"])("%s は許せる", (origin) => {
-    expect(isProtected(origin, [ND])).toBe(false);
+  it.each([STAGING, `${ND}:8443`, "https://github.com/settings", "http://192.0.2.1:3000", "about:blank", "data:text/html,x"])("%s は開ける", (url) => {
+    expect(canOpen(url, [ND])).toBe(true);
   });
-
-  it.each([
-    ["印の規則で止まった", { errorText: "net::ERR_BLOCKED_BY_CLIENT", url: `${STAGING}/` }, "nd-factory"],
-    ["どこで止まったか分からない", { errorText: "net::ERR_BLOCKED_BY_CLIENT" }, "nd-factory"],
-    ["よそへの転送で止まった", { errorText: "net::ERR_BLOCKED_BY_CLIENT", url: OTHER }, "other"],
-    ["開いた", { status: 200 }, "other"],
-    ["`/` の無いサイト", { status: 404 }, "other"],
-    ["403 を返した", { status: 403 }, "unknown"],
-    ["503 を返した", { status: 503 }, "unknown"],
-    ["つながらない", { errorText: "net::ERR_CONNECTION_REFUSED" }, "unknown"],
-    ["応答が分からない", {}, "unknown"],
-  ])("確かめるタブの結果: %s（%o）は %s", (_name, seen, kind) => {
-    expect(judge(STAGING, seen)).toBe(kind);
-  });
-
-  it("Cookie の載る知らせを渡さず、渡さない知らせを待つ印も消す", () => {
-    for (const method of ["Network.requestWillBeSentExtraInfo", "Network.responseReceivedExtraInfo", "Network.webSocketWillSendHandshakeRequest", "Network.webSocketHandshakeResponseReceived"]) expect(withoutCookie(method, {}), method).toBeNull();
-    expect(withoutCookie("Network.responseReceived", { requestId: "1", hasExtraInfo: true })).toEqual({ requestId: "1", hasExtraInfo: false });
-    expect(withoutCookie("Page.loadEventFired", { timestamp: 1 })).toEqual({ timestamp: 1 });
+  it.each(["file:///etc/passwd", "chrome://settings", "chrome-extension://a/scope.html", "view-source:https://staging.example.com", "javascript:0", undefined])("%s は開けない", (url) => {
+    expect(canOpen(url, [ND])).toBe(false);
   });
 });

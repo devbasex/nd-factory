@@ -189,12 +189,12 @@ function planTitle({ t }: I18n, { change, before, names }: PlanChange, targets: 
     case "repository_add":
       return t("screens.work.import.plan.repository", { project, repository: change.github_repo });
     case "shared_document_place":
-      return t("local.settingPlans.value", { label: t("screens.work.import.plan.documents", { project }), before: String(before.github_repo ?? none), after: change.github_repo });
+      return t("local.settingPlans.value", { label: t("screens.work.import.plan.documents", { project }), before: String(before.github_repo ?? none), after: change.github_repo ?? none });
     case "secret_transfer":
       // 取り込みの案には無い種類
       return t("local.settingPlans.unknown");
     default:
-      return titleOf(t, change, names);
+      return titleOf(t, { change, names, before });
   }
 }
 

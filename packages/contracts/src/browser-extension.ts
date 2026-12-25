@@ -7,8 +7,8 @@ import { localBrowserOrigins } from "./rows/users.ts";
 // フロントのページと、手元の Chrome の拡張機能のやり取りの形（docs/nd-factory/detail/browser-extension.md の「公開鍵のやり取り」と docs/nd-factory/local-browser.md の「つなぐときのやり取り」）。
 // どちらも window.postMessage で、ページが自分の窓へ送る。答えるのは、利用者が拡張機能に足したオリジンのページにだけである
 
-/** ページから拡張機能へ: 公開鍵を求める。または、フォルダーに書いた新しいファイルで動き直すよう頼む */
-export type ExtensionRequest = { type: "nd-extension:public-key-request" } | { type: "nd-extension:reload-request" };
+/** ページから拡張機能へ: 公開鍵を求める。フォルダーに書いた新しいファイルで動き直すよう頼む。すべてのサイトを許し済みかを問う */
+export type ExtensionRequest = { type: "nd-extension:public-key-request" } | { type: "nd-extension:reload-request" } | { type: "nd-extension:allowed-request" };
 
 /** 拡張機能からページへ: 拡張機能の公開鍵。登録の `local_browsers.create` にそのまま渡せる */
 export const extensionAnswer = z.strictObject({ type: z.literal("nd-extension:public-key"), public_key: authPublicKey });
@@ -16,7 +16,10 @@ export const extensionAnswer = z.strictObject({ type: z.literal("nd-extension:pu
 /** 拡張機能からページへ: いつ読み込み直すか。disconnected は Chrome の操作のための接続が切れた後、unchanged は、読み込んだフォルダーのバージョンが動いているものと同じなので読み込み直さない */
 export const extensionReload = z.strictObject({ type: z.literal("nd-extension:reload"), when: z.enum(["now", "disconnected", "unchanged"]) });
 export type ExtensionReload = z.infer<typeof extensionReload>;
-export type ExtensionAnswer = z.infer<typeof extensionAnswer> | ExtensionReload;
+
+/** 拡張機能からページへ: 本人が、このオリジンの nd-factory に、すべてのサイトの操作を許し済みか。許し済みなら、つなぐときに窓を出さない */
+export const extensionAllowed = z.strictObject({ type: z.literal("nd-extension:allowed"), all_sites: z.boolean() });
+export type ExtensionAnswer = z.infer<typeof extensionAnswer> | ExtensionReload | z.infer<typeof extensionAllowed>;
 
 // ---- Chrome の操作。コンテナの中の CDP の口が頼み、拡張機能が判定して答える。中継では packages/core の browser-relay.ts が運ぶ ----
 
@@ -39,7 +42,7 @@ export type BrowserRequest = z.infer<typeof browserRequest>;
 export const relayedBrowserRequest = z.union([browserRequest, z.strictObject({ op: z.literal("finish") })]);
 export type RelayedBrowserRequest = z.infer<typeof relayedBrowserRequest>;
 
-/** 断った理由。invalid は形が違うか一覧に無い命令、tab と origin は許していない範囲、failed は Chrome が返した誤り */
+/** 断った理由。invalid は形が違うか一覧に無い命令、tab は操作の外のタブ、origin は nd-factory のように開かないページ、failed は Chrome が返した誤り */
 export const browserRefusal = z.enum(["invalid", "tab", "origin", "failed"]);
 
 /** 頼み 1 つへの答え。tabs は操作してよいタブの全部、open は開いたタブ、command は result に Chrome の答え */
@@ -79,16 +82,16 @@ const channel = z.int().min(1).max(0xffff_ffff);
 /** 切れた理由。refused は拡張機能の窓で断った、busy は別のページがつないでいる、page はフロントから終わりにした（「切断」・AI が使い終わった知らせ・別の会話からの接続）、icon はアイコンの「切断」、banner は Chrome の帯の「キャンセル」、failed はほかの誤り */
 export const browserDisconnectReason = z.enum(["refused", "busy", "page", "icon", "banner", "failed"]);
 
-/** ページから拡張機能へ。connect は、つなぐときと、つないだ後にオリジンを足すときに送る。範囲を許すのは拡張機能の窓で、ページの値は頼みにすぎない */
+/** ページから拡張機能へ。connect は、つなぐときと、つないだ後に頼みが増えたときに送る。origins は AI が開くと言ったサイトで、空でもよく、操作できる範囲を決めない。操作を許すのは拡張機能の窓である */
 export const connectionRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("nd-extension:signature-request"), ...connection, challenge: browserChallenge }),
-  z.strictObject({ type: z.literal("nd-extension:connect"), ...connection, origins: localBrowserOrigins.min(1) }),
+  z.strictObject({ type: z.literal("nd-extension:connect"), ...connection, origins: localBrowserOrigins }),
   z.strictObject({ type: z.literal("nd-extension:command"), ...connection, channel, request: browserRequest }),
   z.strictObject({ type: z.literal("nd-extension:disconnect"), ...connection }),
 ]);
 export type ConnectionRequest = z.infer<typeof connectionRequest>;
 
-/** 拡張機能からページへ。scope は今操作できる範囲で、つながったときと変わったときに送る。タブの題と URL は載せない */
+/** 拡張機能からページへ。scope は頼まれたオリジンと操作できるタブの数で、つながったときと変わったときに送る。タブの題と URL は載せない */
 export const connectionAnswer = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("nd-extension:signature"), ...connection, signature: browserSignature }),
   z.strictObject({ type: z.literal("nd-extension:scope"), ...connection, origins: localBrowserOrigins, tab_count: z.int().min(0) }),

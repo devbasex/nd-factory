@@ -1,0 +1,7 @@
+{
+  "term": "運用の Issue",
+  "identifier": "operation",
+  "context": "execution",
+  "meaning": "コードを変えず、外部のサービスや設定の操作だけで終わる Issue。NDF のラベル `ndf: operation` が付く。`ndf run` は流さず、順番が来ると計画がオーガナイザーへ渡し、オーガナイザーと人が手順を進めて閉じる。進捗では「運用の作業」のカードに、次の手順と行う人を添えて出す",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

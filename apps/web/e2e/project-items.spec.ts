@@ -77,7 +77,7 @@ test("オーナーには、「項目の表」のどれもが、決めた所に�
   // 行のボタン（2・8・10・14）
   await expect(quick(page, "repositories")).toHaveText("追加");
   await quick(page, "repositories").click();
-  await expect(below(page, "repositories").getByLabel("追加するリポジトリ")).toBeVisible();
+  await expect(below(page, "repositories").getByRole("combobox", { name: "追加するリポジトリ" })).toBeVisible();
   await expect(below(page, "repositories")).toContainText("サブリポジトリで進めるのは"); // 6
   expect(asksGithub()).toBeGreaterThan(0);
   await expect(quick(page, "shared-documents")).toHaveText("変更");
@@ -94,9 +94,15 @@ test("オーナーには、「項目の表」のどれもが、決めた所に�
   await expect(repositories.locator("[data-repository]")).toHaveCount(2);
   const sub = repositories.locator('[data-repository="acme/api"]');
   await expect(sub.getByRole("link", { name: "文書を読む" })).toBeVisible();
-  await expect(buttonIn(sub, "文書の場所")).toBeVisible();
+  await expect(sub.locator('[data-part="document-location"]')).toHaveText("文書の場所: docs");
+  await buttonIn(sub, "acme/api のその他の操作").click();
+  await expect(buttonIn(sub, "文書の場所を変更")).toBeVisible();
   await expect(buttonIn(sub, "プロジェクトから削除")).toBeVisible();
-  await expect(buttonIn(repositories.locator('[data-repository="acme/web"]'), "プロジェクトから削除")).toHaveCount(0);
+  const primary = repositories.locator('[data-repository="acme/web"]');
+  await buttonIn(primary, "acme/web のその他の操作").click();
+  await expect(buttonIn(primary, "文書の場所を変更")).toBeVisible();
+  await expect(buttonIn(primary, "プロジェクトから削除")).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(repositories).toContainText("サブリポジトリで進めるのは");
   await expect(repositories).toContainText("GitHub のリポジトリは残ります");
   // 11・12・13
@@ -184,6 +190,7 @@ test("メンバーには、「項目の表」で全員に出すものだけが�
   const repositories = await openItem(page, "repositories");
   await expect(repositories.locator("[data-repository]")).toHaveCount(2);
   await expect(repositories.getByRole("link", { name: "文書を読む" })).toHaveCount(2);
+  await expect(repositories.locator('[data-part="document-location"]')).toHaveCount(2); // 4 の今の値
   await expect(repositories).toContainText("サブリポジトリで進めるのは");
   await expect(repositories).not.toContainText("GitHub のリポジトリは残ります");
   await expect((await openItem(page, "secrets")).locator("[data-secret]")).toHaveCount(2);
@@ -262,7 +269,7 @@ for (const locale of ["ja", "en"] as const) {
       await expect(projectsPane(page).locator('[data-item="name"] strong')).toHaveText(locale === "ja" ? "名前" : "Name");
       await sound("missing");
       await quick(page, "repositories").click();
-      await expect(below(page, "repositories").locator("select")).toBeVisible();
+      await expect(below(page, "repositories").locator('[role="listbox"]')).toBeVisible();
       await sound("add");
       await quick(page, "shared-documents").click();
       await expect(below(page, "shared-documents").getByRole("radio").first()).toBeVisible();

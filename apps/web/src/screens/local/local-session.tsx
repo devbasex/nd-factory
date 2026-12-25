@@ -592,10 +592,10 @@ function openSubagent(
   };
 }
 
-type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined };
+type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined; onDeleted?: (() => void) | undefined };
 
 /** R17。見出し・流れ（ConversationFlow と UnitView）・問いの帯と入力欄の置き場所を並べる @internal */
-export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onSettings }: LocalSessionProps) {
+export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onSettings, onDeleted }: LocalSessionProps) {
   const { t } = useI18n();
   // パネルの配置のチャットのタブでは、URL が指していない会話は、自分のパスと空の後ろの値を読む（screens/frame/panel-layout.tsx の ChatSlot）
   const tab = useContext(SessionTabContext);
@@ -1347,7 +1347,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 ) : null}
                 {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
                 {refused && machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={machine} /> : null}
-                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} ready={frame.deviceOpening !== true} kept={kept} onShown={setPlanKey} onSettings={onSettings} /> : null}
+                {container?.consultation?.mission === true ? <SettingPlans client={client} io={io} machineId={machineId} sessionId={containerId} ready={frame.deviceOpening !== true} kept={kept} onShown={setPlanKey} onSettings={onSettings} onDeleted={onDeleted} /> : null}
                 {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
                 {container?.consultation?.mission === true ? <GithubRequests client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
                 {/* 別のセッションへ送った指示。開発のセッションからも、ミッションのセッションへ送れる（#2426） */}
@@ -1418,7 +1418,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 }
 
 /** ルートの値から R17 のページを組む */
-export function LocalSessionScreen({ client, io, frame, self, params, onSettings }: RouteScreenProps<"R17"> & Pick<LocalSessionProps, "onSettings">) {
+export function LocalSessionScreen({ client, io, frame, self, params, onSettings, onDeleted }: RouteScreenProps<"R17"> & Pick<LocalSessionProps, "onSettings" | "onDeleted">) {
   const opened = { machine_id: params["machineId"] ?? "", container_id: params["containerId"] ?? "", session_id: params["sessionId"] ?? "" };
   const current = currentPlaceIn(useContext(SessionFeedContext), opened);
   // 別の PC へ移したセッションは、元の PC の URL でも移した先の会話を描く（URL は App.tsx が移す）。中継が切り替えた会話は、開いた URL のまま描く
@@ -1432,5 +1432,5 @@ export function LocalSessionScreen({ client, io, frame, self, params, onSettings
       </>
     );
   }
-  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} onSettings={onSettings} />;
+  return <LocalSession key={`${machineId}/${containerId}/${sessionId}`} client={client} io={io} frame={frame} machineId={machineId} containerId={containerId} sessionId={sessionId} self={self} onSettings={onSettings} onDeleted={onDeleted} />;
 }
