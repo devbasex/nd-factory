@@ -27,7 +27,7 @@ export function usePanelHosts(): PanelHosts {
       docks.set(id, host);
       return host;
     };
-    const fixed = { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), page: hostOf("page"), progress: dock("progress"), settings: hostOf("settings") };
+    const fixed = { side: hostOf("side"), session: hostOf("session"), approvals: hostOf("approvals"), documents: hostOf("documents"), page: hostOf("page"), progress: dock("progress"), settings: hostOf("settings") };
     return { ...fixed, dock };
   });
   return hosts;

@@ -19,6 +19,8 @@ type FrameSidePanelProps = Pick<FrameSideProps, "sidePane"> & {
   sessions: HTMLElement;
   // 承認待ちの一覧の描き先
   approvals: HTMLElement;
+  // 文書の一覧の描き先
+  documents: HTMLElement;
   // 作業場所のツリーか検索。どちらも出していなければ null
   files: ReactNode;
   paneled: boolean;
@@ -36,10 +38,10 @@ function SideFilesSlot({ title, children }: { title?: string; children: ReactNod
   );
 }
 
-/** 承認待ちの一覧。中身は枠が host へ描く。題は、パネルの配置ではタブが出すので渡さない */
-function SideApprovals({ title, host }: { title?: string; host: HTMLElement }) {
+/** 承認待ちか文書の一覧。中身は枠が host へ描く。題は、パネルの配置ではタブが出すので渡さない */
+function SideList({ title, kind, host }: { title?: string; kind: "approvals" | "documents"; host: HTMLElement }) {
   return (
-    <section className="nd-side-approvals">
+    <section className={`nd-side-${kind}`}>
       {title === undefined ? null : <h2>{title}</h2>}
       <HostSlot host={host} />
     </section>
@@ -47,7 +49,7 @@ function SideApprovals({ title, host }: { title?: string; host: HTMLElement }) {
 }
 
 // サイドバー。選んだ中身を出し、パネルの配置で描かない幅では、右の境目で幅を変える（パネルの配置では、幅は配置の境目で変える）
-export function FrameSide({ sidePane, sessions, approvals, files, paneled, width, onDrag }: FrameSidePanelProps) {
+export function FrameSide({ sidePane, sessions, approvals, documents, files, paneled, width, onDrag }: FrameSidePanelProps) {
   const { t } = useI18n();
   const { kind } = sidePane;
   const titled = paneled ? {} : { title: t(PANEL_KINDS[kind].title) };
@@ -55,8 +57,8 @@ export function FrameSide({ sidePane, sessions, approvals, files, paneled, width
     <div className="nd-side" id="side" data-kind={kind}>
       {/* ほかの中身を出している間も、一覧の絞り込みと読んでいた位置を保つよう、CSS で隠すだけにする */}
       <HostSlot host={sessions} />
-      {kind === "session" ? null : kind === "approvals" ? (
-        <SideApprovals {...titled} host={approvals} />
+      {kind === "session" ? null : kind === "approvals" || kind === "documents" ? (
+        <SideList key={kind} {...titled} kind={kind} host={kind === "approvals" ? approvals : documents} />
       ) : (
         <SideFilesSlot {...titled}>{files}</SideFilesSlot>
       )}

@@ -21,6 +21,17 @@ describe("R22 の URL が指す文書", () => {
     expect(documentUrlOf(to)).toMatchObject({ projectId: "prj_1", id: null });
   });
 
+  it("文書を指さない URL は一覧を開き、リポジトリを省いた path と Pull Request の版だけの URL は、読んでから文書を決める", () => {
+    const of = (query: string) => {
+      const { names, settles } = documentUrlOf(`${DOCS}${query}`)!;
+      return { names, settles };
+    };
+    for (const query of ["", "?repo=acme/web", "?repo=acme/web&ref=branch:next", "?repo=shared_documents"]) expect(of(query), query).toEqual({ names: false, settles: false });
+    expect(of("?repo=acme/web&ref=pr:7")).toEqual({ names: false, settles: true });
+    expect(of("?path=docs/a.md")).toEqual({ names: true, settles: true });
+    for (const query of ["?repo=acme/web&path=a.md", "?repo=acme/web&ref=pr:7&path=a.md", "?doc=doc_1"]) expect(of(query), query).toEqual({ names: true, settles: false });
+  });
+
   it("一覧の URL は、リポジトリと版だけを残す。共有文書の URL は、一覧のリポジトリを決めない", () => {
     expect(documentUrlOf(`${DOCS}?repo=acme/web&ref=pr:7&path=docs/a.md#x`)?.list).toBe(`${DOCS}?repo=acme%2Fweb&ref=pr%3A7`);
     expect(documentUrlOf(`${DOCS}?doc=doc_1&ref=commit:abc`)?.list).toBeNull();
