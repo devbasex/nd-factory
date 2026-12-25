@@ -39286,6 +39286,10 @@
                       "type": "boolean"
                     },
 
+                    "secret_check": {
+                      "type": "boolean"
+                    },
+
                     "session_carry": {
                       "type": "boolean"
                     },
@@ -39842,6 +39846,7 @@
                     "cloud_tokens",
                     "handoff",
                     "session_move",
+                    "secret_check",
                     "session_carry",
                     "quota_state",
                     "stored_bytes_30d",
