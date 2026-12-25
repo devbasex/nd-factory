@@ -128,6 +128,8 @@ const SideDocuments = lazy(async () => ({ default: (await import("../screens/doc
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const SideFiles = lazy(async () => ({ default: (await import("../screens/local/side-files.tsx")).SideFiles }));
+// 接続専用のページ（R29）は、フィーチャートグルが On の人が、アプリの窓から開くときにだけ使う
+const BrowserPageScreen = lazy(async () => ({ default: (await import("../screens/local/browser-page.tsx")).BrowserPageScreen }));
 const AdminScreen = lazy(async () => ({ default: (await import("../screens/admin/admin.tsx")).AdminScreen }));
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
@@ -467,6 +469,9 @@ function MeRoute({ deps, state, frame, io, params, online }: ScreenProps) {
   );
 }
 
+/** 枠の外に 1 枚で描くルート。枠の一覧・許可されたドメイン・フィーチャートグルを読まない。サインインのページと、接続専用のページ（機能が使えるかは、そのページの API の答えで決まる） */
+const FRAMELESS: ReadonlySet<string | undefined> = new Set<RouteId>(["R1", "R29"]);
+
 /** ルートごとの機能のページ。R1 のほかのルートをすべて持つ（R1 は枠の外のサインインのページ） @internal */
 export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) => ReactNode>> = {
   R2: (p) => <HomeRoute {...p} />,
@@ -485,6 +490,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R26: (p) => <AdminRoute {...p} />,
   R27: routed("R27", ProjectsScreen),
   R28: routed("R28", ProjectScreen),
+  R29: routed("R29", BrowserPageScreen),
 };
 
 // 設定の「SaaS 管理」。SaaS オーナーでなければ、知らない URL と同じく R2 へ移す。自分を外した後は設定の「アカウント」へ移す
@@ -761,7 +767,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const i18n = useI18n();
   const online = useOnline(deps.connectivity);
   const params = useParams();
-  const { pathname, search, hash, state: visit } = useLocation();
+  const here = useLocation();
+  const { pathname, search, hash, state: visit } = here;
   const source = useContext(FrameSourceContext);
   const projectsEntry = useContext(ProjectsEntryContext);
   const feed = useContext(SessionFeedContext);
@@ -813,6 +820,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       </PanelLocation>
     );
   };
+  if (FRAMELESS.has(route.id)) return screenOf({ route, params, location: here }, false);
   // 会話のペインで見ている会話。設定のパネルにフォーカスがある間は、前に見ていた会話のまま
   const talk = panels.chat === null ? null : openConversationOf(panels.chat.route.id, panels.chat.params);
   const currentOf = (ids: SessionIds) => currentPlaceIn(feed, ids);
@@ -1052,22 +1060,23 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     (listener) => router.subscribe(listener),
     () => router.state.matches.at(-1)?.route.id,
   );
+  const frameless = FRAMELESS.has(routeId);
   const location = useSyncExternalStore(
     (listener) => router.subscribe(listener),
     () => router.state.location.key,
   );
-  const frameSource = useFrameData(frameClient, routeId === "R1", online);
+  const frameSource = useFrameData(frameClient, frameless, online);
   const [projectsClient] = useState(() => routeClientOf("R27", deps.sender(state.api)));
   const projectsEntry = useProjectsEntry(projectsClient, frameSource.teams, frameSource.projects, online);
   const [clock] = useState(() => deps.clock ?? createClock());
   const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
-  const allowed = useAllowedDomains(linkClient, routeId === "R1", online, clock);
+  const allowed = useAllowedDomains(linkClient, frameless, online, clock);
   const [device, setDevice] = useState<DeviceView>();
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
-  const flags = useFeatureFlags(linkClient, device?.screen ?? null, routeId === "R1", online);
+  const flags = useFeatureFlags(linkClient, device?.screen ?? null, frameless, online);
   // SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す
   const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
   const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
@@ -1080,7 +1089,8 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const newSessionDraft = useState<NewSessionDraft | null>(null);
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
-  const offlineData = deps.offlineData;
+  // 接続専用のページ（R29）は端末のデータを使わない。開くと、見られる範囲をそろえるために枠の一覧を読む
+  const offlineData = routeId === "R29" ? undefined : deps.offlineData;
   const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
   const [deviceProblem, setDeviceProblem] = useState<DeviceProblem | null>(null);
   useEffect(() => {
@@ -1124,7 +1134,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
         <FrameSourceContext value={frameSource}>
         <ProjectsEntryContext value={projectsEntry}>
           <LinkContext value={linkLogin}>
-            {routeId === "R1" ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} onFeed={setFeed} />}
+            {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>

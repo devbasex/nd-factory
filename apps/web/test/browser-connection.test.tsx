@@ -1,9 +1,10 @@
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version as latest } from "virtual:nd-browser-extension";
-import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { BrowserBar, BrowserCard } from "../src/screens/local/browser-connection.tsx";
+import { BrowserPageScreen } from "../src/screens/local/browser-page.tsx";
 import { disconnectBrowser } from "../src/screens/local/browser-link.ts";
 import type { RelayWorkerInput, RelayWorkerOutput } from "../src/screens/local/browser-relay.worker.ts";
 import { announceWritten } from "../src/screens/shared/stale-reads.ts";
@@ -31,6 +32,7 @@ const RELAY_URL = "wss://relay.example.com/acme-test-ws";
 const SITE = "https://staging.example.com";
 const MORE = "https://admin.example.com";
 const MARK = "data-nd-browser-extension";
+const SESSION_NAME = "ログインの改善";
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 let PLACE = { machine_id: MACHINE, session_id: SES, connection_id: CONNECTION };
 const TABS = { op: "tabs" } as const;
@@ -99,17 +101,21 @@ const until = (check: () => void) =>
     check();
   });
 
-function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string> }: { locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string> } = {}) {
+function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true }: { locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
   const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, ...over };
   const browsers: Row[] = registered ? [{ local_browser_id: BROWSER, public_key: KEY }] : [];
   const calls: { name: string; item: Row }[] = [];
   const time = { now: NOW };
+  /** AI の頼みが、もう一覧にあるか */
+  const request = { asked: asks };
   let opened = 0;
   const answer = (name: string, item: Row): unknown => {
-    if (refuse[name] !== undefined) return { ok: false, status: 409, reason: refuse[name] };
+    if (refuse[name] !== undefined) return { ok: false, status: ["not_found", "feature_disabled"].includes(refuse[name]) ? 404 : 409, reason: refuse[name] };
     switch (name) {
       case "browser_connections.list":
-        return { ok: true, items: [{ ...row }], next_cursor: null };
+        return { ok: true, items: request.asked ? [{ ...row }] : [], next_cursor: null };
+      case "browser_connections.get_session":
+        return { ok: true, item: { session_id: SES, name: SESSION_NAME } };
       case "local_browsers.list":
         return { ok: true, items: browsers, next_cursor: null };
       case "local_browsers.create":
@@ -163,11 +169,16 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
     );
   }
   const { host } = render(
-    <Session />,
+    page ? (
+      <BrowserPageScreen {...({ client, io, params: { machineId: MACHINE, containerId: SES } } as unknown as RouteScreenProps<"R29">)} />
+    ) : (
+      <Session />
+    ),
     createI18n(locale, "UTC", () => NOW),
   );
   const sent = (name: string) => calls.filter((call) => call.name === name).map(({ item }) => item);
   const card = () => host.querySelector('[data-part="browser-card"]');
+  const status = () => host.querySelector('[data-part="browser-status"]')?.textContent;
   const bars = () => host.querySelectorAll('[data-part="browser-bar"]');
   const toasts = () => [...host.querySelectorAll(".nd-toast")];
   const reads = () => sent("browser_connections.list").length;
@@ -189,7 +200,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
     scoped();
     await until(() => expect(bars()).toHaveLength(1));
   };
-  return { host, row, calls, time, refuse, sent, card, bars, toasts, reread, press, connect };
+  return { host, row, request, calls, time, refuse, sent, status, card, bars, toasts, reread, press, connect };
 }
 
 describe("カードから接続する", () => {
@@ -731,4 +742,146 @@ it("英語でも、カードと帯とトーストの文を出す", async () => {
   worker().say({ type: "closed" });
   expect(toasts()[0]!.textContent).toContain("The Chrome connection was lost");
   expect(buttonNamed(host, "Reconnect")).toBeDefined();
+});
+
+describe("アプリの窓（display-mode: standalone）の会話", () => {
+  const inApp = () => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(display-mode: standalone)", addEventListener: () => {}, removeEventListener: () => {} }));
+  const PAGE = `${location.origin}/m/${MACHINE}/c/${SES}/browser`;
+
+  it.each([true, false])("カードは「接続」の代わりに「ブラウザーで開く」と「リンクをコピー」を出す（拡張機能と話せる: %s）", async (talks) => {
+    inApp();
+    if (!talks) document.documentElement.removeAttribute(MARK);
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
+    const { host, card } = open();
+    await until(() => expect(card()).not.toBeNull());
+    expect([...card()!.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["ブラウザーで開く", "リンクをコピー", "接続しない"]);
+    click(buttonNamed(host, "リンクをコピー"));
+    // マシンとセッションの ID のほかは載せない
+    expect(writeText).toHaveBeenCalledWith(PAGE);
+  });
+
+  it("「ブラウザーで開く」は、アプリの窓で開かないよう、空のタブを開いてから専用のページへ移す", async () => {
+    inApp();
+    const tab = { opener: window as unknown, location: { replace: vi.fn() } };
+    const opened = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const { press } = open();
+    await press("ブラウザーで開く");
+    expect(opened).toHaveBeenCalledWith("about:blank");
+    expect(tab.opener).toBeNull();
+    expect(tab.location.replace).toHaveBeenCalledWith(PAGE);
+  });
+
+  it("専用のページの接続が途中で切れても、トーストに「再接続」を出さない", async () => {
+    inApp();
+    const { host, row, bars, toasts, reread } = open({ state: "open" });
+    await until(() => expect(bars()).toHaveLength(1));
+    await reread();
+    Object.assign(row, { state: "closed", end_reason: "lost" });
+    // つないだページがつなぎ直すのを待つ間（5 秒ごとの読み直しで 2 分）を過ぎるまで読む
+    for (let i = 0; i < 30; i++) await reread();
+    expect(toasts()).toHaveLength(1);
+    expect(buttonNamed(host, "再接続")).toBeUndefined();
+  });
+
+  it("ブラウザーのタブのカードには、リンクを出さない", async () => {
+    const { host, card } = open();
+    await until(() => expect(buttonNamed(host, "接続")).toBeDefined());
+    expect(card()!.textContent).not.toMatch(/ブラウザーで開く|リンクをコピー/);
+  });
+});
+
+describe("接続専用のページ", () => {
+  it("頼みが無い間は「接続」を押せず、届くと押せて、「切断」と「再接続」ができる", async () => {
+    const { host, request, calls, status, reread, press } = open({}, { page: true, asks: false });
+    await until(() => expect(status()).toBe("AI が Chrome の操作を求めるのを待っています"));
+    expect(host.textContent).toContain(SESSION_NAME);
+    expect(host.textContent).toContain("このタブを開いたままにすると、AI が操作を続けられます");
+    expect(buttonNamed(host, "接続")!.disabled).toBe(true);
+    request.asked = true;
+    await reread();
+    expect(status()).toBe("AI が Chrome の操作を求めています");
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    expect(status()).toContain("拡張機能のウィンドウ");
+    scoped();
+    expect(status()).toBe("AI が Chrome を操作できます");
+    await press("切断");
+    expect(status()).toBe("Chrome から切断しました");
+    await press("再接続");
+    await until(() => expect(got("connect")).toHaveLength(2));
+    scoped();
+    expect(status()).toBe("AI が Chrome を操作できます");
+    expect(calls.filter(({ name }) => !/^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
+  });
+
+  it.each(["not_found", "feature_disabled"])("API が断れば（ほかの人のセッションか、フィーチャートグルの Off: %s）、名前も頼みも出さず、読みにも行かない", async (reason) => {
+    const { host, calls } = open({}, { page: true, refuse: { "browser_connections.get_session": reason } });
+    await until(() => expect(host.querySelector('[data-state="notFound"]')).not.toBeNull());
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+    expect(host.textContent).not.toContain(SESSION_NAME);
+    expect(new Set(calls.map(({ name }) => name))).toEqual(new Set(["browser_connections.get_session"]));
+  });
+
+  it("拡張機能と話せなければ、「接続」の代わりに手順を出し、話せるようになると同じページで「接続」を押せる", async () => {
+    document.documentElement.removeAttribute(MARK);
+    const { host } = open({}, { page: true });
+    const guide = () => host.querySelector('[data-part="install-guide"]');
+    await until(() => expect(guide()).not.toBeNull());
+    expect(buttonNamed(host, "接続")).toBeUndefined();
+    act(() => document.documentElement.setAttribute(MARK, latest));
+    await until(() => expect(buttonNamed(host, "接続")?.disabled).toBe(false));
+    expect(guide()).toBeNull();
+  });
+
+  it("つながっている間に AI がサイトを足すよう頼んだら、このページで答えられる", async () => {
+    const { host, row, card, reread, press } = open({}, { page: true });
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    scoped();
+    row["origins"] = [SITE, MORE];
+    await reread();
+    expect(card()!.textContent).toContain(MORE);
+    click(buttonNamed(host, "追加"));
+    await until(() => expect(got("connect").map((one) => one["origins"])).toEqual([[SITE], [MORE]]));
+  });
+
+  it("会話の帯から切られたら、途中で切れたとは出さない", async () => {
+    const { row, status, reread, press } = open({}, { page: true });
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    scoped();
+    await reread();
+    Object.assign(row, { state: "closed", end_reason: "page" });
+    worker().say({ type: "closed" });
+    await reread();
+    expect(status()).toBe("Chrome から切断しました");
+  });
+
+  it.each([
+    ["idle", "操作が 15 分無かった"],
+    ["max_duration", "8 時間たった"],
+    ["session", "Chrome との接続が切れました"],
+  ])("切れた理由（%s）と「再接続」を出す", async (end_reason, text) => {
+    const { host, status } = open({ state: "closed", end_reason }, { page: true });
+    await until(() => expect(status()).toContain(text));
+    expect(buttonNamed(host, "再接続")!.disabled).toBe(false);
+  });
+
+  it("別のページでつながっている間は「切断」だけを出し、つなげなかった理由はページに出す", async () => {
+    const { host, row, refuse, reread, press } = open({ state: "open" }, { page: true });
+    await until(() => expect(host.textContent).toContain("別のページで Chrome に接続しています"));
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["切断"]);
+    Object.assign(row, { state: "requested" });
+    await reread();
+    refuse["browser_connections.open"] = "browser_challenge_used";
+    await press();
+    await until(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+  });
+
+  it("英語でも、状態と案内を出す", async () => {
+    const { host, status } = open({}, { page: true, asks: false, locale: "en" });
+    await until(() => expect(status()).toBe("Waiting for the AI to ask to control Chrome"));
+    expect(host.textContent).toContain("Keep this tab open so the AI can keep working");
+  });
 });

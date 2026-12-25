@@ -2973,6 +2973,33 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   min-inline-size: 0;
   margin: 0;
 }
+/* 接続専用のページ（R29）。枠の外に、カードを 1 枚だけ置く */
+.nd-browser-page {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-8) var(--space-4);
+}
+.nd-browser-page-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 40rem;
+  padding: var(--space-6);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  overflow-wrap: anywhere;
+}
+.nd-browser-page-card > :is(h1, p) {
+  margin: 0;
+}
+.nd-browser-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .nd-setting-change {
   padding-block: var(--space-2);
 }
