@@ -61,7 +61,7 @@ export const PANEL_KINDS = {
   documents: { title: "routes.documents.title", draws: "documents", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" } },
   chat: { title: "local.session.flow", name: "frame.panels.chat", draws: "conversation", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", name: "frame.panels.page", draws: "page", home: "main", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
-  document: { title: "routes.documents.title", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
+  document: { title: "routes.documents.title", name: "frame.panels.document", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
   progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
   // 実行の詳細と、その実行の会話。題は、読めたらその実行の題にする
   run: { title: "local.panel.run", draws: "run", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "run", content: true },

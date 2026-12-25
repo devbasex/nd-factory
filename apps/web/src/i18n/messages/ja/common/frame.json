@@ -23,6 +23,7 @@
       "opensIn": "{{name}}は{{pane}}に開きます",
       "chat": "会話",
       "page": "ページ",
+      "document": "文書",
       "panes": {
         "main": "メインペイン",
         "sub": "サブペイン",

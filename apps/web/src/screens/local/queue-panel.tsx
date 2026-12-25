@@ -342,7 +342,7 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
   const { pathname } = usePlace();
   const pinRun = () => {
     const id = runPanelOf({ pathname, search: to });
-    if (id !== null) dock?.pinDetail(id);
+    if (id !== null) dock?.pinPanel(id);
   };
   // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
   const idField =

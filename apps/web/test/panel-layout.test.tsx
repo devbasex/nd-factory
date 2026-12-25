@@ -131,6 +131,36 @@ describe("2 列の形", () => {
     expect(groups()[1]).toEqual(expect.arrayContaining([CHAT, "document:prj_1?doc=doc_1"]));
   });
 
+  it.each(["tablet", "desktop"] as const)("文書はプレビューのタブで開いて次の文書と入れ替わり、固定した文書と承認待ちの詳細は残る（%s）", (form) => {
+    const { api, dock, go, show } = open(form);
+    show({ waiting: true });
+    const docs = () => api.panels.filter((panel) => panel.api.component === "document").map(({ id, params }) => [id, params?.["preview"]]);
+    const idOf = (n: number) => `document:prj_1?doc=doc_${n}`;
+    go("/p/prj_1/docs?doc=doc_1");
+    expect(docs()).toEqual([[idOf(1), true]]);
+    go("/p/prj_1/docs?doc=doc_2");
+    expect(docs()).toEqual([[idOf(2), true]]);
+    // 版を替えても、同じタブのプレビューのまま
+    go("/p/prj_1/docs?doc=doc_2&ref=commit:abc");
+    expect(docs()).toEqual([[idOf(2), true]]);
+    // 開く前に届いたダブルクリックは、開くときに固定する
+    act(() => dock.pinPanel(idOf(3)));
+    go("/p/prj_1/docs?doc=doc_3");
+    expect(docs()).toEqual([[idOf(3), false]]);
+    go("/p/prj_1/docs?doc=doc_4");
+    expect(docs()).toEqual([[idOf(3), false], [idOf(4), true]]);
+    expect(api.getPanel(DETAIL)).toBeDefined();
+    expect(api.getPanel(CHAT)).toBeDefined();
+  });
+
+  it("形を替えると、前の形で固定した文書は固定のまま、プレビューの文書はプレビューのまま引き継ぐ", () => {
+    const shown = open("desktop", "/p/prj_1/docs?doc=doc_1");
+    act(() => shown.dock.pinPanel("document:prj_1?doc=doc_1"));
+    shown.go("/p/prj_1/docs?doc=doc_2");
+    shown.show({ form: "tablet" });
+    expect(shown.api.panels.filter((panel) => panel.api.component === "document").map(({ params }) => params?.["preview"])).toEqual([false, true]);
+  });
+
   it("「⋯」に、別のペインへ移す項目を出さず、閉じる項目は出す", () => {
     const items = menuOf(open("tablet").host);
     expect(items).toContain("close");

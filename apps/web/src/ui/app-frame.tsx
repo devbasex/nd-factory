@@ -235,7 +235,7 @@ export function AppFrame(props: AppFrameProps) {
                 const detail = isRunPanelId(id) ? (
                   <FrameRun {...props}>{sessions?.run(place.pathname)}</FrameRun>
                 ) : (
-                  <FrameWaiting {...props} onEdit={() => dock.pinDetail(id)}>
+                  <FrameWaiting {...props} onEdit={() => dock.pinPanel(id)}>
                     {sessions?.waiting()}
                   </FrameWaiting>
                 );

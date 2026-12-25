@@ -11,8 +11,8 @@ export type CurrentOf = (ids: SessionIds) => SessionIds;
 /** 2 つの会話が、つながる 1 本の会話のものか */
 export const isSameTalk = (a: SessionIds, b: SessionIds, currentOf: CurrentOf): boolean => chatPanelId(currentOf(a)) === chatPanelId(currentOf(b));
 
-/** チャットのタブと詳細のタブのパラメーター。preview が真のタブは、次に開いた同じ種類の中身と入れ替わる */
-type PreviewParams = { preview?: boolean };
+/** チャット・文書・承認待ちの詳細・実行の詳細のタブのパラメーター。preview が真のタブは、次に開いた同じ種類の中身と入れ替わる */
+export type PreviewParams = { preview?: boolean };
 
 /** プレビューのタブか */
 export const isPreview = (panel: Pick<IDockviewPanel, "params">): boolean => (panel.params as PreviewParams | undefined)?.preview === true;
@@ -24,8 +24,18 @@ export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
 
 /** 次に開いた中身と入れ替わるプレビューのタブを種類ごとに 1 つだけにし、ほかは閉じずに固定する。前の配置か前の形から引き継いだタブが重なったときに当たる */
 export function keepOnePreview(api: DockviewApi): void {
-  for (const tabs of [chatTabs(api), detailTabs(api, "waiting"), detailTabs(api, "run")]) for (const panel of tabs.filter(isPreview).slice(1)) pinTab(panel);
+  const kept = new Set<string>();
+  for (const panel of api.panels.filter(isPreview)) {
+    if (kept.has(panel.api.component)) pinTab(panel);
+    kept.add(panel.api.component);
+  }
 }
+
+/** group にタブを足す位置。入れ替えるタブ（replaced）が同じペインにあれば、その場所にする */
+export const tabPosition = (group: DockviewGroupPanel, replaced: IDockviewPanel | undefined): { referenceGroup: DockviewGroupPanel; index?: number } => ({
+  referenceGroup: group,
+  ...(replaced?.group === group ? { index: group.panels.indexOf(replaced) } : {}),
+});
 
 /** 会話のペイン（チャットのタブかページを持つペイン）か */
 export const holdsTalk = (group: DockviewGroupPanel): boolean => group.panels.some((panel) => panel.api.component === "chat" || panel.api.component === "page");
@@ -90,7 +100,7 @@ export function showSession(api: DockviewApi, ids: SessionIds, title: string, sh
     component: "chat",
     title,
     params: { preview: replaced === undefined ? true : isPreview(replaced) } satisfies PreviewParams,
-    position: { referenceGroup: group, ...(replaced?.group !== group ? {} : { index: group.panels.indexOf(replaced) }) },
+    position: tabPosition(group, replaced),
   });
   if (replaced !== undefined) api.removePanel(replaced);
   removePage(api);

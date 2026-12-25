@@ -145,6 +145,19 @@ test("ログインの戻りが失敗するとエラーを出し、「もう一�
   expect(rec.authorize).toHaveLength(1);
 });
 
+// 試験の部品 signIn の約束。往復を待たずに返すと、呼んだ側の最初の表示の確認の時間に往復が入り、遅いランナーで落ちる（#2379）
+test("signIn は、認可の頁からの戻りが遅くても、認可コードを持って戻った頁を読み込んでから返る", async ({ page, baseURL }) => {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await page.route((url) => url.href.startsWith(`${baseURL}/?code=`), async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fallback();
+  });
+  const loaded: string[] = [];
+  page.on("framenavigated", (frame) => loaded.push(frame.url()));
+  await signIn(page, "/me?item=profile");
+  expect(loaded.filter((url) => url.startsWith(`${baseURL}/?code=`))).toHaveLength(1);
+});
+
 test("IdP へ移る途中に端末のデータが変わった知らせが届いても、読み直さずにサインインを終える", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, { loginReady: true, finishLogin: true });
   const home = page.getByRole("heading", { level: 1, name: "セッション" });

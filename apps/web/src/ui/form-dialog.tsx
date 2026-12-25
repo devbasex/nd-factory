@@ -59,7 +59,10 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   useEffect(() => {
     const dialog = ref.current;
     const from = placed.current;
-    if (!dialog || from === null || (from.isConnected && document.activeElement !== from)) return;
+    if (!dialog || from === null) return;
+    // フォーカスしていた欄が消えると、フォーカスは body へ戻る
+    const active = document.activeElement;
+    if (active !== from && active !== document.body) return;
     const first = firstTarget(dialog);
     if (first === from) return;
     placed.current = first;
@@ -71,7 +74,6 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    onTouch();
     if (event.key === "Escape") {
       event.preventDefault();
       onClose();
@@ -89,7 +91,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
   };
 
   return (
-    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDown={onKeyDown} onPointerDown={onTouch} onInput={onTouch}>
+    <dialog ref={ref} className="nd-dialog" role="dialog" aria-modal="true" aria-labelledby={heading} onKeyDownCapture={onTouch} onPointerDownCapture={onTouch} onInputCapture={onTouch} onKeyDown={onKeyDown}>
       <h2 id={heading}>{title}</h2>
       <p>{body}</p>
       {children}

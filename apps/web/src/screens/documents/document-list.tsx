@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { DocumentRef } from "./document-ref.tsx";
+import { DocumentRowLink } from "./document-row-link.tsx";
 import { DocumentSearch, type SearchProps } from "./document-search.tsx";
 
 export type DocumentSet = ListRow<"documents.list">;
@@ -36,10 +37,10 @@ function Rows({ entries, current, documentTo }: { entries: readonly Entry[] } & 
       {entries.map((entry, index) => (
         <li key={index} data-depth={entry.depth}>
           {entry.kind === "document" ? (
-            <Link to={documentTo(entry.path)} aria-current={entry.path === current ? "true" : undefined}>
+            <DocumentRowLink to={documentTo(entry.path)} aria-current={entry.path === current ? "true" : undefined}>
               {entry.title}
               {entry.changed ? <span className="nd-docs-changed">{t("screens.documents.list.changed")}</span> : null}
-            </Link>
+            </DocumentRowLink>
           ) : entry.kind === "group" ? (
             <strong>{entry.title}</strong>
           ) : (
