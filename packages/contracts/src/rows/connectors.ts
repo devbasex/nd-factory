@@ -15,6 +15,20 @@ export const connectorId = identifier;
 export const connectorAccess = z.enum(["read", "write"]);
 const toolName = z.string().min(1).max(128);
 
+// 相手の token とアプリの秘密を包むときの文脈（encryption context）。用途・持ち主・種類・行の ID を入れ、別の行へ写した暗号文を復号できなくする。
+// 文脈は CloudTrail に平文で載るので、秘密の値と名前は入れない
+export type ConnectorValueRef = Pick<ConnectorValueRow, "holder_id" | "target_id"> & { readonly connector: string };
+export const connectorContextOf = ({ holder_id, connector, target_id }: ConnectorValueRef): Record<string, string> => ({ purpose: "connector", holder_id, connector, target_id });
+
+// 道具の説明と引数の形。どちらも相手が書いた文で、AI が読む。大きさを限り、1 行の上限（400 KB）を超えさせない
+const toolText = {
+  description: z.string().max(16_384),
+  input_schema: z.record(z.string(), z.unknown()).refine((schema) => JSON.stringify(schema).length <= 32_768, { message: "引数の形が大きすぎる" }),
+};
+// 相手から読んだ道具のうち、宣言にあるもの。前と変わった説明は changed に置き、本人が見るまでその道具を止める
+export const connectorStoredTool = z.strictObject({ name: toolName, ...toolText, changed: z.strictObject(toolText).optional() });
+export type ConnectorStoredTool = z.infer<typeof connectorStoredTool>;
+
 type HolderRef = { readonly holder_id: string };
 const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
 
@@ -28,6 +42,9 @@ export const connectorConnectionRow = overwriteRow(1, {
   access: connectorAccess,
   // reauth_required は「再認証が要る」
   state: z.enum(["connected", "reauth_required"]),
+  // 相手から読んで保存した道具の一覧と、読んだ日時。まだ読めていない接続には無い
+  tools: z.array(connectorStoredTool).optional(),
+  tools_read_at: utcDateTime.optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 });
@@ -43,6 +60,8 @@ export const connectorValueRow = overwriteRow(1, {
   token_expires_at: utcDateTime.optional(),
   // 「更新中」の印。条件つきで書けた 1 つだけが token を更新し、終わるか諦めたら外す
   refresh_started_at: utcDateTime.optional(),
+  // 途中で落ちた更新を、前の token で試し直している印。これがあれば、もう試さない
+  refresh_retried: z.literal(true).optional(),
   updated_at: utcDateTime,
 });
 export type ConnectorValueRow = z.infer<typeof connectorValueRow>;
