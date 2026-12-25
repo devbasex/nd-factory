@@ -1,10 +1,16 @@
 import { listOf, type LocalWorld, newWorld } from "./local-server.ts";
 import { CREATED_AT, USER_ID } from "./network.ts";
 
-// シークレットの登録・変更・削除を受ける作り物のサーバーの応答（secrets.spec.ts と budget.spec.ts が使う）。
+// シークレットの登録・変更・削除を受ける作り物のサーバーの応答（secrets.spec.ts・secrets-detail.spec.ts・budget.spec.ts が使う）。
 // 呼ばれた操作の記録から今の行を作るので、登録した行が一覧に出て、変更と削除が効く。値は行に入れない
 
 type Row = Record<string, unknown>;
+
+// 値を入れ替えた時刻。登録した時刻（CREATED_AT）と見分ける
+const SWAPPED_AT = "2026-01-05T01:15:00.000Z";
+
+/** 変更が入った後の行。送った項目だけを変え、値は「入れ替えた」ことだけを残す */
+const updated = (row: Row, { version: _version, ...fields }: Row, withValue: boolean): Row => ({ ...row, ...fields, ...(withValue ? { has_value: true, value_updated_at: SWAPPED_AT } : {}), updated_at: SWAPPED_AT, version: Number(row["version"]) + 1 });
 
 /** 呼ばれた操作の記録から、今の行を作る */
 function serverSecrets(world: LocalWorld): Row[] {
@@ -16,7 +22,7 @@ function serverSecrets(world: LocalWorld): Row[] {
       const holder_id = project_id ?? team_id ?? USER_ID;
       rows.push({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${rows.length + 1}`, holder_id, description: null, project_ids: null, has_value: value !== undefined, tool: null, value_updated_at: null, updated_by: USER_ID, updated_at: CREATED_AT, version: 1, ...fields });
     }
-    if (name === "secrets.update") rows = rows.map((row) => (row["secret_id"] === fields["secret_id"] ? { ...row, ...fields, has_value: true, version: Number(row["version"]) + 1 } : row));
+    if (name === "secrets.update") rows = rows.map((row) => (row["secret_id"] === fields["secret_id"] ? updated(row, fields, value !== undefined) : row));
     if (name === "secrets.delete") rows = rows.filter((row) => row["secret_id"] !== fields["secret_id"]);
   }
   return rows;
@@ -72,4 +78,72 @@ function replies(world: LocalWorld) {
       return { ok: true, item: { secret_id: world.calls.at(-1)?.item["secret_id"] } };
     },
   };
+}
+
+export const PROJECT_IDS = { "acme-web": SECRETS_PROJECT, "acme-api": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012", "acme-docs": "prj_01935b4e-7c2a-7d10-8f3e-00000000a013" } as const;
+export const SECRETS_TEAM_ID = SECRETS_TEAM;
+
+const row = (n: number, over: Row): Row => ({
+  secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f41${n}`,
+  holder_id: USER_ID,
+  kind: "env",
+  delivery: "always",
+  description: null,
+  project_ids: [],
+  has_value: true,
+  tool: null,
+  value_updated_at: CREATED_AT,
+  updated_by: USER_ID,
+  updated_at: CREATED_AT,
+  version: 1,
+  ...over,
+});
+
+/** 詳細を確かめる作り物のサーバー。行を持ち、版を照らして変更を受ける。中身はモック（docs/nd-factory/mock/secrets）の一覧と同じ */
+export function secretRowsWorld({ project = false, role = "owner", locale = "ja" }: { project?: boolean; role?: "owner" | "member"; locale?: "ja" | "en" } = {}) {
+  const world = secretsWorld();
+  const { "acme-web": web, "acme-api": api } = PROJECT_IDS;
+  const at = (ids: string[]) => ({ project_ids: project ? null : ids });
+  const server = {
+    world,
+    rows: [
+      row(1, { name: "OPENAI_API_KEY", tool: "openai", description: "OpenAI API のモデルの呼び出し", ...at([web]) }),
+      row(2, { name: "AWS_CONFIG_FILE", tool: "aws_sso", kind: "file", delivery: "ask", description: "AWS のログの読み取り", ...at([web, api]) }),
+      row(3, { name: "ACME_INVENTORY_KEY", description: "社内の在庫 API の読み取り用のキー。https://api.example.com で使う", ...at([api]) }),
+      row(4, { name: "GOOGLE_APPLICATION_CREDENTIALS", tool: "gcp_adc", kind: "file", delivery: "ask", value_updated_at: null, ...at([]) }),
+      ...(project ? [row(5, { name: "DATABASE_URL", tool: "database", description: "開発用のデータベースの読み取り", has_value: false, value_updated_at: null, ...at([]) })] : []),
+    ],
+    /** 変更を行に入れ、入れた後の行を返す */
+    apply(item: Row): Row {
+      const { value, holder: _holder, project_id: _project, team_id: _team, ...fields } = item;
+      server.rows = server.rows.map((one) => (one["secret_id"] === fields["secret_id"] ? updated(one, fields, value !== undefined) : one));
+      return server.rows.find((one) => one["secret_id"] === fields["secret_id"])!;
+    },
+    /** 次の変更を断る理由と、応答を待たせるもの */
+    refuse: [] as { status: number; reason: string }[],
+    wait: null as Promise<void> | null,
+  };
+  const team = { team_id: SECRETS_TEAM, name: "acme", my_role: role };
+  Object.assign(world.replies, {
+    "teams.list": listOf([team]),
+    "projects.list": listOf(Object.entries(PROJECT_IDS).map(([name, project_id]) => ({ project_id, team_id: SECRETS_TEAM, name, shared_document_repository: null }))),
+  });
+  const user = world.replies["users.get"] as { item: Row };
+  user.item = { ...user.item, locale };
+  const answer = (name: string, reply: (item: Row) => unknown) => Object.defineProperty(world.replies, name, { value: reply, enumerable: true, configurable: true });
+  answer("secrets.list", () => listOf(server.rows));
+  answer("secrets.update", async (item) => {
+    await server.wait;
+    const refused = server.refuse.shift();
+    if (refused !== undefined) return { ok: false, ...refused };
+    const now = server.rows.find((one) => one["secret_id"] === item["secret_id"]);
+    if (now === undefined) return { ok: false, status: 404, reason: "not_found" };
+    if (now["version"] !== item["version"]) return { ok: false, status: 409, reason: "version_mismatch" };
+    return { ok: true, item: server.apply(item) };
+  });
+  answer("secrets.delete", (item) => {
+    server.rows = server.rows.filter((one) => one["secret_id"] !== item["secret_id"]);
+    return { ok: true, item: { secret_id: item["secret_id"] } };
+  });
+  return server;
 }

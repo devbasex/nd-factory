@@ -1,4 +1,4 @@
-import { type ComponentProps, useId, useState } from "react";
+import { type ComponentProps, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Icon } from "./button.tsx";
@@ -15,18 +15,20 @@ export function TextField({ label, value, onChange, errorKey, saved, secret, max
   const id = useId();
   const error = `${id}-error`;
   const list = suggestions.length === 0 ? undefined : `${id}-list`;
-  const common = { id, value, maxLength, "aria-invalid": errorKey !== undefined, "aria-describedby": errorKey === undefined ? undefined : error };
+  const common = { id, maxLength, "aria-invalid": errorKey !== undefined, "aria-describedby": errorKey === undefined ? undefined : error };
   // 綴りの検査は、ブラウザーの設定によって文を外へ送るので、秘密の値では切る
   const unkept = secret === undefined ? {} : { autoComplete: "off", spellCheck: false };
   return (
     <div className="nd-field">
       <label htmlFor={id}>{label}</label>
-      {multiline ? (
-        <textarea {...common} {...unkept} rows={6} onChange={(event) => onChange(event.target.value)} />
+      {multiline && secret !== undefined ? (
+        <SecretArea {...common} {...unkept} rows={6} secretValue={value} onChange={(event) => onChange(event.target.value)} />
+      ) : multiline ? (
+        <textarea {...common} value={value} rows={6} onChange={(event) => onChange(event.target.value)} />
       ) : secret !== undefined ? (
-        <SecretInput {...common} {...unkept} sending={secret.sending} onChange={(event) => onChange(event.target.value)} />
+        <SecretInput {...common} {...unkept} secretValue={value} sending={secret.sending} onChange={(event) => onChange(event.target.value)} />
       ) : (
-        <input {...common} list={list} onChange={(event) => onChange(event.target.value)} />
+        <input {...common} value={value} list={list} onChange={(event) => onChange(event.target.value)} />
       )}
       {list === undefined ? null : (
         <datalist id={list}>
@@ -40,14 +42,29 @@ export function TextField({ label, value, onChange, errorKey, saved, secret, max
   );
 }
 
+// 秘密の値を欄に入れる。value で渡すと、React が値を HTML の属性か中の文にも写すので、欄のプロパティにだけ入れる
+function useSecretValue(field: RefObject<HTMLInputElement | HTMLTextAreaElement | null>, value: string): void {
+  useLayoutEffect(() => {
+    if (field.current !== null && field.current.value !== value) field.current.value = value;
+  });
+}
+
+function SecretArea({ secretValue, ...area }: ComponentProps<"textarea"> & { secretValue: string }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useSecretValue(field, secretValue);
+  return <textarea {...area} ref={field} />;
+}
+
 // 伏せた 1 行の欄と、今入力している値を見せる目のボタン。見せているかは、この欄が出ている間だけ持つ
-function SecretInput({ sending, ...input }: ComponentProps<"input"> & { sending: boolean }) {
+function SecretInput({ sending, secretValue, ...input }: ComponentProps<"input"> & { sending: boolean; secretValue: string }) {
   const { t } = useI18n();
+  const field = useRef<HTMLInputElement>(null);
+  useSecretValue(field, secretValue);
   const [shown, setShown] = useState(false);
   if (sending && shown) setShown(false);
   return (
     <span className="nd-secret-input">
-      <input {...input} type={shown ? "text" : "password"} />
+      <input {...input} ref={field} type={shown ? "text" : "password"} />
       {/* 指やマウスで押しても、フォーカスを欄から移さない。スマートフォンのキーボードも閉じない */}
       <button type="button" aria-label={t(shown ? "secretField.hide" : "secretField.show")} aria-controls={input.id} onMouseDown={(event) => event.preventDefault()} onClick={() => setShown(!shown)}>
         <Icon>
