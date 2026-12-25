@@ -63160,6 +63160,14 @@
       "not": {}
     },
 
+    "machine.browser_connections.get.item": {
+      "not": {}
+    },
+
+    "machine.browser_connections.get.result": {
+      "not": {}
+    },
+
     "machine.settings_backups.get.item": {
       "not": {}
     },

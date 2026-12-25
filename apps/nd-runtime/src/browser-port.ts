@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import { browserEvent, browserReply, browserRequest, type BrowserReply } from "@nd-factory/contracts/browser-extension";
+import { browserEvent, browserReply, browserRequest, type BrowserReply, relayedBrowserRequest, type RelayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { idOf } from "@nd-factory/contracts/ids";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -26,10 +26,13 @@ export type BrowserState = z.infer<typeof browserState>;
 export const readBrowserState = async (path: string): Promise<BrowserState | null> => await readJsonFile(path, browserState);
 
 /** 口から nd ランタイムへの 1 行 */
-export const portRequestLine = z.strictObject({ id: z.int().min(1).max(0xffff_ffff), request: browserRequest });
+export const portRequestLine = z.strictObject({ id: z.int().min(1).max(0xffff_ffff), request: relayedBrowserRequest });
 /** nd ランタイムから口への 1 行。頼みへの答えか、頼みによらない知らせ */
 const portInputLine = z.union([z.strictObject({ id: z.int(), reply: browserReply }), z.strictObject({ event: browserEvent })]);
 export type PortInputLine = z.infer<typeof portInputLine>;
+
+/** 使い終わったことを知らせてから、フロントが切るのを待つ長さ（ミリ秒）。過ぎたら口の側から切る */
+const FINISH_WAIT_MS = 3_000;
 
 const CLOSED = "PC の Chrome との接続が切れました";
 
@@ -60,16 +63,18 @@ export async function browserPortCommand(connectionId: string, input: Readable, 
     finish = resolve;
   });
 
-  const ask: BrowserAsk = (request) => {
-    // 一覧に無い命令は、中継へ出さずにここで断る。拡張機能も同じ一覧で断る
-    const checked = browserRequest.safeParse(request);
-    if (!checked.success) return Promise.resolve({ ok: false, error: "invalid" });
+  const send = (request: RelayedBrowserRequest): Promise<BrowserReply> => {
     const id = nextId;
     nextId += 1;
     return new Promise((resolve, reject) => {
       waiting.set(id, { resolve, reject });
-      output.write(`${JSON.stringify({ id, request: checked.data })}\n`);
+      output.write(`${JSON.stringify({ id, request })}\n`);
     });
+  };
+  const ask: BrowserAsk = (request) => {
+    // 一覧に無い命令は、中継へ出さずにここで断る。拡張機能も同じ一覧で断る
+    const checked = browserRequest.safeParse(request);
+    return checked.success ? send(checked.data) : Promise.resolve({ ok: false, error: "invalid" });
   };
 
   const lines = createInterface({ input, crlfDelay: Infinity });
@@ -83,10 +88,18 @@ export async function browserPortCommand(connectionId: string, input: Readable, 
   lines.on("error", finish);
   lines.on("close", finish);
 
+  let leaving = false;
+  /** `nd-browser close`。先に知らせてフロントに切らせると、途中で切れたのではないと分かる。前の版のフロントは、知らない頼みとして答えるので、そこで終わる */
+  const leave = (): void => {
+    leaving = true;
+    void send({ op: "finish" }).then(finish, finish);
+    setTimeout(finish, FINISH_WAIT_MS).unref();
+  };
+
   const server = createServer((request, response) => {
     // 控えの接続が生きているかを見る GET と、切る DELETE だけを受ける
-    const known = hasSecret(request, secret) && (request.method === "GET" || request.method === "DELETE");
-    response.writeHead(known ? 204 : 404).end(request.method === "DELETE" && known ? finish : undefined);
+    const known = !leaving && hasSecret(request, secret) && (request.method === "GET" || request.method === "DELETE");
+    response.writeHead(known ? 204 : 404).end(request.method === "DELETE" && known ? leave : undefined);
   });
   const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   server.on("upgrade", (request, socket, head) => {

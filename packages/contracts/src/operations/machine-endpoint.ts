@@ -61,7 +61,6 @@ import {
   questionId,
   SESSION_CONTAINERS_MAX,
   SESSION_HANDOFFS_MAX,
-  SESSION_SECRETS_MAX,
   projectImageProblem,
   repositoryFacts,
   nodeSwitchProblem,
@@ -111,7 +110,7 @@ import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOp
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
-import { browserPurpose } from "../rows/local/browser-connections.ts";
+import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
@@ -209,6 +208,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
   // セッションの AI が、手元の Chrome への接続を頼む。どのセッションのどの接続を、どのオリジンで頼んだかを残し、目的の文は残さない
   selfBrowser("machine", "machine.browser_connections.create", "write", { auditKeys: ["machine_id", "session_id", "connection_id"] }),
+  // セッションの、直前の接続が切れた理由と時刻を読む。どのセッションの分を読んだかだけを残す
+  selfBrowser("machine", "machine.browser_connections.get", "write", { auditKeys: ["machine_id", "session_id"] }),
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
   selfBackup("machine", "machine.settings_backups.get", "write"),
   selfBackup("machine", "machine.settings_backups.update", "write"),
@@ -276,9 +277,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // context_extension は会話の量の上限の延長の待ちと答えの受け渡し（#2333。知らせない版には、始める指示に context_extension を付けない）。
 // carry_list は移動済みのセッションの、引き継がなかったものの一覧だけに答える中継の接続（#2386。知らせない版は carry_only を知らず、応答の全体を読めない）。
 // message_cancel は、渡し始めた後の文の取り消しを添えた応答の停止の受け取り（#2375。知らせない版は message_id を知らず、応答の全体を読めないので渡さない）。
+// account_secrets はミッションのセッションへの、アカウントのシークレットの全部の受け取り（#2413。分けて届く組を受け取る。知らせない版のマシンでは、渡さずに始める）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension", "carry_list", "message_cancel"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -600,7 +602,7 @@ export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(tru
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // base は、人が読んだ差分の元のコミット（push のときだけ。空のリポジトリなら null）。GitHub のブランチの先端がこれと違えば push しない。consultation_diff を知らせた版にだけ載せる。
-// secrets は、受け取るシークレットがある start にだけ付く（相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
+// secrets は、受け取るシークレットがある start と、アカウントのシークレットをすべて受け取るミッションのセッションの start にだけ付く（テーマの相談には付かない）。issue は、続きを流す Issue の番号（run のときだけ）。
 // clis は、渡すシークレットに AWS か Google Cloud の設定がある start にだけ付く。
 // cloud_tokens は、クラウドの 1 時間の証明を渡すと決めた start にだけ付く（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // handoff は、「前のセッションから続ける」で始めた start にだけ付く。段階 handoff で machine.session_handoffs.get から文書を受け取って置く（session-handoffs.md の「置く決まり」）。
@@ -629,6 +631,12 @@ export const SESSION_EDITORS_MAX = 16;
 export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: browserPurpose, origins: localBrowserOrigins.min(1) });
 export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
 export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
+// セッションの、直前の接続が切れた理由と時刻（machine.browser_connections.get）。切れた接続が無ければ null。waiting は、本人の許可を待っている頼みがあること。
+// 目的・オリジン・接続の ID は返さない
+export const browserConnectionsGetRequest = z.strictObject({ session_id: idOf("ses") });
+export const browserConnectionStatus = z.strictObject({ ended: z.strictObject({ reason: browserEndReason, ended_at: utcDateTime }).nullable(), waiting: z.boolean() });
+export type BrowserConnectionStatus = z.infer<typeof browserConnectionStatus>;
+export const browserConnectionsGetResponse = z.strictObject({ ...browserConnectionStatus.shape, request_interval_seconds: requestIntervalSeconds });
 // 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
 export const browserConnectionInstruction = z.strictObject({ session_id: idOf("ses"), connection_id: idOf("bcn"), relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
 export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstruction>;
@@ -721,18 +729,21 @@ export const receivingKeysListResponse = z.strictObject({
 export type ReceivingKeysListResponse = z.infer<typeof receivingKeysListResponse>;
 
 // 始める途中のセッション 1 つに渡すシークレットの受け取り。public_key は、受け取り 1 回だけのキーペアの公開鍵（docs/nd-factory/detail/secrets.md の「コンテナへの展開」）
-export const sessionSecretsRequest = z.strictObject({ ...containerIdent, public_key: authPublicKey });
-// 包む前の平文（JSON）。値はこの中にだけある
-export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: secretKind, value: z.string().min(1) })).max(SESSION_SECRETS_MAX);
+const sealedRequest = { ...containerIdent, public_key: authPublicKey };
+// after は、分けて届く組の続きを求めるときの、前の応答の next_after
+export const sessionSecretsRequest = z.strictObject({ ...sealedRequest, after: idOf("sec").optional() });
+// 包む前の平文（JSON）。値はこの中にだけある。コンテナの置き場の一覧も同じ形で、ミッションのセッションでは分けて届いた全部が並ぶので、件数の上限を持たない
+export const sessionSecrets = z.array(z.strictObject({ name: secretName, kind: secretKind, value: z.string().min(1) }));
 export type SessionSecrets = z.infer<typeof sessionSecrets>;
 // 渡せなければ null。理由も名前も返さない。revision は包んだ組の版（セッションの行の secrets_revision。後から足していなければ 0）で、
 // 動いているセッションへ置けたら、nd ランタイムがこの版を知らせる。この項目を知らない前の API は載せない
 const sealedResponse = { sealed: sealedSecrets.nullable(), request_interval_seconds: requestIntervalSeconds };
-export const sessionSecretsResponse = z.strictObject({ ...sealedResponse, revision: z.int().min(0).optional() });
+// next_after は、1 回に届ける量か件数に収まらず、続きがあるときだけ付く（ミッションのセッションだけ）
+export const sessionSecretsResponse = z.strictObject({ ...sealedResponse, revision: z.int().min(0).optional(), next_after: idOf("sec").optional() });
 
 // 始める途中か動いているセッション 1 つに渡す、クラウドの 1 時間の証明の受け取り（docs/nd-factory/detail/secrets.md の「渡し方」）。
 // 要求と応答はシークレットの受け取りと同じ形で、包む用途だけを分ける。期限の前に、同じ要求で次の証明を受け取る
-export const cloudTokensRequest = z.strictObject(sessionSecretsRequest.shape);
+export const cloudTokensRequest = z.strictObject(sealedRequest);
 export const cloudTokensResponse = z.strictObject(sealedResponse);
 // ---- 相談の、push していない差分（#819。work-repository.md の「書く前の差分」） ----
 
@@ -910,13 +921,15 @@ export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
 // repositories は登録したリポジトリの全部で、主（primary）を先に置く。secrets と clouds は、このセッションに渡すと決めたものだけ。
 // consultation は相談のセッションか（相談では ndf supervisor の計画へ加えない）。リポジトリの追加には上限が無いので、写しは主から SESSION_PROJECT_REPOSITORIES_MAX 件までにする
 export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
+// 写しに名前と用途を載せるシークレットの数。ミッションのセッションに渡す数には上限が無いので、写しだけを切る。載らない分も値は渡り、名前は環境変数 ND_SECRET_NAMES にある
+export const SESSION_PROJECT_SECRETS_MAX = 200;
 // label はシークレットの「ツールの名前 の 何の値か」。文にするのは API で、ツールを足しても nd ランタイムの更新を待たない。ツールの分からないものと、前の版の API の応答には無い
 export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable(), label: z.string().min(1).max(200).optional() });
 export const sessionProject = z.object({
   name: z.string().min(1).max(100),
   consultation: z.boolean(),
   repositories: z.array(z.object({ github_repo: githubRepo, primary: z.boolean() })).min(1).max(SESSION_PROJECT_REPOSITORIES_MAX),
-  secrets: z.array(sessionProjectSecret).max(SESSION_SECRETS_MAX),
+  secrets: z.array(sessionProjectSecret).max(SESSION_PROJECT_SECRETS_MAX),
   clouds: z.array(cloudName).max(cloudName.options.length),
 });
 export type SessionProject = z.infer<typeof sessionProject>;

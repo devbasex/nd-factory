@@ -164,6 +164,10 @@
     "owner": "#2261"
   },
   {
+    "operation": "machine.browser_connections.get",
+    "owner": "#2261"
+  },
+  {
     "operation": "machine.settings_backups.get",
     "owner": "#2119"
   },

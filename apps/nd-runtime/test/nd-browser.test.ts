@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import type { BrowserReply, BrowserRequest } from "@nd-factory/contracts/browser-extension";
+import type { BrowserReply, RelayedBrowserRequest } from "@nd-factory/contracts/browser-extension";
 import { browserConnectionsCreateRequest, type SessionInstruction, sessionInstructionsRequest } from "@nd-factory/contracts/machine-endpoint";
-import { EDITOR_TICKET_HEADER } from "@nd-factory/core/editor-relay";
+import { EDITOR_TICKET_HEADER, RELAY_LIMITS } from "@nd-factory/core/editor-relay";
 import { chromium, type Browser } from "playwright-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
@@ -69,7 +69,7 @@ function fakeExtension(): Peer {
   };
 }
 
-const commandsOf = (requests: readonly BrowserRequest[]): string[] => requests.flatMap((request) => (request.op === "command" ? [request.method] : []));
+const commandsOf = (requests: readonly RelayedBrowserRequest[]): string[] => requests.flatMap((request) => (request.op === "command" ? [request.method] : []));
 
 /** 口へ WebSocket でつなぎ、開けたら 101、断られたらその状態を返す */
 async function upgrade(url: string): Promise<{ status: number; socket: WebSocket }> {
@@ -189,6 +189,26 @@ describe("コンテナの中の CDP の口", () => {
     expect(world.upgrades.map(({ headers, url: path }) => [headers[EDITOR_TICKET_HEADER], path])).toEqual([[TICKET, "/acme-test-ws"]]);
   });
 
+  it("操作が無くても、中継への通が 10 分以上空かず、相手も返す。操作の頼みは増えない", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { url } = await world.connect(connectionId(1));
+      const asked = world.requests.length;
+      expect(RELAY_LIMITS.keepAliveMs * 2).toBeLessThan(10 * 60_000);
+      for (let round = 0; round < 3; round += 1) {
+        const sent = world.frames.length;
+        vi.advanceTimersByTime(9 * 60_000);
+        await vi.waitFor(() => expect(world.frames.slice(sent)).toContainEqual(expect.stringMatching(/^d/)));
+      }
+      expect(world.requests).toHaveLength(asked);
+      // 頼み直さずに、次の操作が通る
+      await (await connectOverCDP(url)).contexts()[0]!.newPage();
+      expect(world.requests).toContainEqual({ op: "open", url: "about:blank" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("接続の控えは所有者だけが読め、中継が切れたら消す", async () => {
     await world.connect(connectionId(1));
     expect((await stat(world.statePath)).mode & 0o777).toBe(0o600);
@@ -252,8 +272,10 @@ describe("コンテナの中の nd-browser", () => {
 
     expect(await command(["close"])).toMatchObject({ code: 0, err: "" });
     await vi.waitFor(() => expect(world.links.size()).toBe(0));
+    // 途中で切れたのではないと分かるよう、切る前に使い終わったことを知らせる
+    expect(world.requests.at(-1)).toEqual({ op: "finish" });
     await vi.waitFor(async () => expect(await world.state()).toBeNull());
-    expect(await command(["status"])).toMatchObject({ code: 1, err: "接続していません" });
+    expect(await command(["status"], { result: "status", ended: null, waiting: false })).toMatchObject({ code: 1, err: "接続していません" });
     expect((await command(["close"])).code).toBe(1);
   });
 
@@ -272,6 +294,28 @@ describe("コンテナの中の nd-browser", () => {
     expect([waiting.code, waiting.out]).toEqual([1, ""]);
     expect(waiting.err).toContain("会話のカードで許可する");
     expect((await command(["status"])).code).toBe(1);
+  });
+
+  it("切れた後の status は、直前に切れた理由と時刻と次にすることを出す。許可を待つ頼みがあれば、待つよう伝える", async () => {
+    const at = "2026-12-25T01:02:03.000Z";
+    const ended = await command(["status"], { result: "status", ended: { reason: "idle", ended_at: at }, waiting: false });
+    expect(ended).toMatchObject({ code: 1, out: "", seen: [{ request_id: expect.any(String), op: "status" }] });
+    expect(ended.err).toContain(at);
+    expect(ended.err).toContain("15 分間操作がなかった");
+    expect(ended.err).toContain("nd-browser connect で頼み直して");
+
+    const waiting = await command(["status"], { result: "status", ended: { reason: "lost", ended_at: at }, waiting: true });
+    expect(waiting.err).toContain("中継の接続が切れました");
+    expect(waiting.err).toContain("頼み直さずに待って");
+  });
+
+  it.each<[string, BrowserConnectionOutcome | undefined]>([
+    ["答えない前の版の nd ランタイム", undefined],
+    ["操作を持たない前の版の API", { result: "unavailable" }],
+  ])("%s でも、status は理由を読めなかったことを添えて終わる", async (_name, outcome) => {
+    const { code, err } = await command(["status"], outcome);
+    expect(code).toBe(1);
+    expect(err).toBe("接続していません\n直前の接続が切れた理由は読めませんでした");
   });
 
   it.each<[BrowserConnectionOutcome, string]>([
@@ -355,6 +399,20 @@ describe("runCommand: nd-browser の頼みと接続の指示", () => {
     const heartbeats = h.server.heartbeats.length;
     await h.runUntil(() => h!.server.heartbeats.length > heartbeats);
     expect(h.io.err.join("\n")).not.toContain("send_failed");
+  }, RUN_TIMEOUT_MS);
+
+  it("切れた理由の頼みを API へ送り、理由と時刻を書き戻す", async () => {
+    h = await createHarness();
+    const answer = { ended: { reason: "idle", ended_at: "2026-12-25T01:02:03.000Z" }, waiting: false };
+    h.server.fixed.set("browser_connections/get", { status: 200, body: { ...answer, request_interval_seconds: 2 } });
+    const dir = join(relayRoot(), SESSION, "browser-connections");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${REQUEST_ID}.request`), JSON.stringify({ request_id: REQUEST_ID, op: "status" }));
+    h.start({ sessionDocker: docker });
+    await h.runUntil(answered());
+    expect(JSON.parse(await readFile(join(dir, `${REQUEST_ID}.result`), "utf8"))).toEqual({ result: "status", ...answer });
+    const sent = h.server.http.requests.filter(({ path }) => path.endsWith("/browser_connections/get"));
+    expect(sent.map(({ body }) => JSON.parse(body.toString("utf8")) as unknown)).toEqual([{ session_id: SESSION }]);
   }, RUN_TIMEOUT_MS);
 
   it("世代が分からないセッションでは、API へ送らずに再起動を求める", async () => {

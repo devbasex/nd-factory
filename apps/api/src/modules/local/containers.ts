@@ -1,4 +1,4 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, SESSION_PROJECT_SECRETS_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
@@ -46,7 +46,7 @@ import { isResting } from "../machines/machine-stops.ts";
 import { supportsFeature } from "../machines/features.ts";
 import { ownerNameColumn, readMachine, readOwnerMachines, teamEnabled, teamsUnchanged } from "../machines/rows.ts";
 import { load, loadAll, loadProject, projectPk, repositoriesOf, workProjectOf } from "../projects/rows.ts";
-import { readSessionSecrets } from "../secrets/delivery.ts";
+import { accountSecretRows } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
@@ -58,7 +58,7 @@ import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
 import { stillSeated } from "./session-givable.ts";
-import { chooseSecrets, clisFor, secretsAfterChange, secretsGivenText, takesLiveSecrets, wantsSecrets } from "./session-secrets.ts";
+import { accountDigest, addedSecrets, chooseSecrets, clisFor, givenSecrets, secretsAfterChange, secretsGivenText, takesAccountSecrets, takesLiveSecrets, wantsSecrets } from "./session-secrets.ts";
 import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
 import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
@@ -88,7 +88,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
@@ -334,7 +334,7 @@ async function continueWrites(ctx: HandlerContext, machine: MachineRow, can: Sta
 
 // 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
 // 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
-async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "clouds" | "continue_from" | "first_message">): Promise<HandlerOutput> {
+async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "clouds" | "continue_from" | "first_message">): Promise<HandlerOutput> {
   if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
@@ -430,8 +430,9 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
   const materials = item.materials ?? row.consultation?.materials ?? [];
   const refused = row.consultation === undefined ? null : await consultationRefused(deps, ctx, machine, row.project_id, materials);
   if (refused !== null) return refused;
-  // 相談には渡さない。フロントが見せた値が黙って落ちないよう、選んで送ったものは断る
-  if (row.consultation !== undefined && ((item.secret_ids?.length ?? 0) > 0 || (item.clouds?.length ?? 0) > 0)) return STATE_MISMATCH;
+  // ミッションのセッションには、選ばなくても本人のアカウントのものがすべて渡る。それ以外のシークレットとクラウドの証明は相談に渡さず、選んだ値が黙って落ちないよう断る
+  const account = row.consultation?.mission === true && (item.secret_ids?.length ?? 0) > 0 ? await accountSecretRows(ctx.db, machine.user_id) : [];
+  if (row.consultation !== undefined && ((item.secret_ids ?? []).some((id) => !account.some((secret) => secret.secret_id === id)) || (item.clouds?.length ?? 0) > 0)) return STATE_MISMATCH;
   const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId }, can.repository, row.consultation === undefined ? item.secret_ids : [], deps.isPrivateRepository);
   if (!secrets.ok) return refuse(409, secrets.reason);
   const clouds = row.consultation === undefined ? await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository)) : { ok: true as const, clouds: [] };
@@ -492,7 +493,7 @@ async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckC
   const now = ctx.clock.iso();
   // 相談を再開するときに選び直した材料
   const consultation = row.consultation === undefined || item.materials === undefined ? {} : { consultation: { ...withoutMaterials(row.consultation), ...(item.materials.length === 0 ? {} : { materials: [...item.materials] }) } };
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation }, now);
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation, ...(await accountSeen(ctx.db, machine.user_id, row.consultation)) }, now);
   return await discardingCarry(deps, ctx.db, { ...out, writes: [...out.writes, ...(await retireTargetOf(ctx.db, row, now)), ...can.checks] }, [row.machine_id], row.session_id);
 }
 
@@ -521,8 +522,12 @@ const restart = (deps: LocalDeps): Change => async (row, ctx, machine, item) => 
   return { ...out, writes: [...out.writes, ...checked.can.checks] };
 };
 
-// 渡す組を ids にして版を上げる。次のハートビートで、今の組のすべてを届け直す
-const revisedSecrets = (row: SessionContainerRow, ids: readonly string[], now: string): TransactItem => patched(row, { secret_ids: [...ids], secrets_revision: (row.secrets_revision ?? 0) + 1, secrets_revised_at: now }, now);
+// ミッションのセッションを始める・再開するときに行に残す、アカウントのシークレットの一覧の要約値。動いた後のハートビートが、ここからの変更を見つける
+const accountSeen = async (db: Db, userId: string, consultation: Consultation | undefined): Promise<Pick<Patch, "account_secrets_seen">> =>
+  consultation?.mission === true ? { account_secrets_seen: accountDigest(await accountSecretRows(db, userId)) } : {};
+
+// 渡す組（選んだ ID か、アカウントの一覧の要約値）を替えて版を上げる。次のハートビートで、今の組のすべてを届け直す
+const revisedSecrets = (row: SessionContainerRow, given: Pick<Patch, "secret_ids" | "account_secrets_seen">, now: string): TransactItem => patched(row, { ...given, secrets_revision: (row.secrets_revision ?? 0) + 1, secrets_revised_at: now }, now);
 
 // 動いているセッションへシークレットを後から足す（docs/nd-factory/detail/secrets.md の「渡す操作」）。判定は始めるときの chooseSecrets をそのまま通す。
 // 始めた後にほかのチームへ移したプロジェクトは、あることを見せないよう、無いときと同じに断る。もう渡している ID だけなら何も書かない
@@ -538,7 +543,7 @@ const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   if (!chosen.ok) return refuse(409, chosen.reason);
   const ids = [...given, ...chosen.ids];
   if (ids.length > SESSION_SECRETS_MAX) return refuse(409, "too_many_secrets");
-  return accepted(row, [revisedSecrets(row, ids, ctx.clock.iso())]);
+  return accepted(row, [revisedSecrets(row, { secret_ids: ids }, ctx.clock.iso())]);
 };
 
 type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly web: boolean; readonly folder?: string; readonly materials?: readonly string[] };
@@ -575,7 +580,7 @@ const consultHandler =
     if ("result" in can) return can;
     const materials = item.materials ?? [];
     const theme = themeId === undefined ? { theme_id: newId("thm", ctx.clock), mission: true as const } : { theme_id: themeId };
-    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), consultation: { ...theme, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
+    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...(await accountSeen(ctx.db, machine.user_id, theme.mission === true ? { ...theme, web: item.web } : undefined)), consultation: { ...theme, web: item.web, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
@@ -905,7 +910,7 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
 }
 
 // 始めるか動いているセッションごとの、プロジェクトの設定の写し（session-claude.md の「プロジェクトの設定の写し」）。秘密の値は読まない。
-// シークレットとクラウドは、そのセッションに渡すと決めたものだけを載せる。持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
+// シークレットとクラウドは、そのセッションに渡すものだけを載せる。持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
 export async function sessionProjects(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionProjectOf[]> {
   const rows = (await readContainers(db, machineId)).filter(isActive);
   const seatless = await seatlessSessions(db, userId, rows);
@@ -915,10 +920,10 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
     const { project, repositories = [] } = projects.get(row.project_id) ?? {};
     return seatless.has(row.session_id) || project === undefined || project.current_team_id !== row.team_id || repositories.length === 0 ? [] : [{ row, name: project.name, repositories }];
   });
+  const machine = listed.length === 0 ? null : await readMachine(db, userId, machineId);
   return await Promise.all(
     listed.map(async ({ row, name, repositories }) => {
-      const given = row.secret_ids ?? [];
-      const secrets = given.length === 0 ? [] : (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id })).filter(({ row: secret }) => given.includes(secret.secret_id));
+      const secrets = machine === null ? [] : (await givenSecrets(db, machine, row)).slice(0, SESSION_PROJECT_SECRETS_MAX);
       return {
         session_id: row.session_id,
         project: {
@@ -939,18 +944,24 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
   );
 }
 
-// 今の組をまだ置いていない動いているセッション（secrets.md の「届ける道」）。渡した値が変わったか消えていれば、先に消えたものを組から外して版を上げる（「値の変更と削除」）。
+// 今の組をまだ置いていない動いているセッション（secrets.md の「届ける道」）。ミッションのセッションでは、アカウントのシークレットの登録・変更・削除があれば版を上げる。渡した値が変わったか消えていれば、先に消えたものを組から外して版を上げる（「値の変更と削除」）。
 // 席か割り当ての変わったセッションは返さず、版も上げない（受け取りの要求も断る）。並んだ書き込みに外れたら、次のハートビートで見直す
 export async function sessionSecretsWanted(db: Db, { row: machine }: { readonly row: MachineRow }, nowMs: number): Promise<{ session_id: string; generation: number; revision: number }[]> {
   const now = new Date(nowMs).toISOString();
-  const rows = (await readContainers(db, machine.machine_id as Id<"mch">)).filter((row) => takesLiveSecrets(row) && (wantsSecrets(row) || (row.secret_ids?.length ?? 0) > 0));
+  const rows = (await readContainers(db, machine.machine_id as Id<"mch">)).filter((row) => takesLiveSecrets(row) && (row.consultation === undefined ? wantsSecrets(row) || (row.secret_ids?.length ?? 0) > 0 : takesAccountSecrets(row, machine)));
+  const seen = rows.some((row) => row.consultation !== undefined) ? accountDigest(await accountSecretRows(db, machine.user_id)) : undefined;
+  const changeOf = async (row: SessionContainerRow): Promise<Pick<Patch, "secret_ids" | "account_secrets_seen"> | null> => {
+    if (row.consultation !== undefined) return seen === undefined || row.account_secrets_seen === seen ? null : { account_secrets_seen: seen };
+    const left = await secretsAfterChange(db, machine.user_id, row);
+    return left === null ? null : { secret_ids: left };
+  };
   const wanted = await Promise.all(
     rows.map(async (row) => {
       if (!(await stillSeated(db, machine, row)).ok) return [];
-      const left = await secretsAfterChange(db, machine.user_id, row);
-      if (left !== null && !(await writeAtomically(db, [revisedSecrets(row, left, now)])).ok) return [];
-      if (left === null && !wantsSecrets(row)) return [];
-      return [{ session_id: row.session_id, generation: row.generation, revision: (row.secrets_revision ?? 0) + (left === null ? 0 : 1) }];
+      const change = await changeOf(row);
+      if (change !== null && !(await writeAtomically(db, [revisedSecrets(row, change, now)])).ok) return [];
+      if (change === null && !wantsSecrets(row)) return [];
+      return [{ session_id: row.session_id, generation: row.generation, revision: (row.secrets_revision ?? 0) + (change === null ? 0 : 1) }];
     }),
   );
   return wanted.flat();
@@ -1102,7 +1113,7 @@ export async function queueOrderResults(db: Db, machineId: string, results: read
   }
 }
 
-const startsWithSecrets = (row: SessionContainerRow): boolean => row.instruction === "start" && (row.secret_ids?.length ?? 0) > 0;
+const startsWithSecrets = (row: SessionContainerRow, machine: Pick<MachineRow, "runtime_version" | "runtime_features">): boolean => row.instruction === "start" && ((row.secret_ids?.length ?? 0) > 0 || takesAccountSecrets(row, machine));
 const startsWithClouds = (row: SessionContainerRow): boolean => row.instruction === "start" && (row.clouds?.length ?? 0) > 0;
 const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction === "start" && row.state === "preparing" && row.continue_from !== undefined;
 
@@ -1121,9 +1132,9 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // withExtension なら、start に、会話の量の上限の延長に答えられる印を付ける（context-extension.md の「nd ランタイムと API」）
 // withForces なら、強制の stop と delete に印を付ける。受けられない前の版には付けず、区切ってから止めさせる
 type Supports = { readonly withExtension?: boolean; readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, { withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">, { withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
-  const unable = withSecrets ? [] : all.filter(startsWithSecrets);
+  const unable = withSecrets ? [] : all.filter((row) => startsWithSecrets(row, machine));
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
   const hands = new Map<string, NonNullable<ReturnType<typeof handoverToDeliver>>["instruction"]>();
   for (const row of withConsultations && withHandovers ? all : []) {
@@ -1135,8 +1146,8 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
   const clis = new Map(
     await Promise.all(
       handed
-        .filter((row) => withClis && (startsWithSecrets(row) || (withCloudTokens && startsWithClouds(row))))
-        .map(async (row) => [row.session_id, await clisFor(db, { userId: machine.user_id, projectId: row.project_id, teamId: row.team_id }, row.secret_ids ?? [], withCloudTokens ? (row.clouds ?? []) : [])] as const),
+        .filter((row) => withClis && (startsWithSecrets(row, machine) || (withCloudTokens && startsWithClouds(row))))
+        .map(async (row) => [row.session_id, clisFor(await givenSecrets(db, machine, row), withCloudTokens ? (row.clouds ?? []) : [])] as const),
     ),
   );
   const language = withLanguages && handed.some((row) => row.instruction === "start") ? await conversationLanguageOfUser(db, machine.user_id) : null;
@@ -1147,7 +1158,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
         .map(async (row) => [row.session_id, await materialsFor(db, machine.user_id, row.project_id, row.consultation?.materials ?? [], nowMs)] as const),
     ),
   );
-  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withExtension && row.instruction === "start" ? { context_extension: true as const } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withForces && row.force === true && (row.instruction === "stop" || row.instruction === "delete") ? { force: true as const } : {}), ...(moving.includes(row) ? { carry: true as const } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
+  const open = handed.flatMap((row) => (row.instruction === null ? [] : [{ session_id: row.session_id, generation: row.generation, kind: row.instruction, repository: row.repository, branch: row.branch, confirmed: row.confirmed, team_id: row.team_id, ...(startsWithSecrets(row, machine) ? { secrets: true as const } : {}), ...((clis.get(row.session_id)?.length ?? 0) > 0 ? { clis: clis.get(row.session_id) } : {}), ...(withCloudTokens && startsWithClouds(row) ? { cloud_tokens: true as const } : {}), ...(withHandoffs && startsWithHandoff(row) ? { handoff: true as const } : {}), ...(row.instruction === "run" && row.continued_run !== undefined ? { issue: row.continued_run.issue } : {}), ...(row.instruction === "start" && language !== null ? { language } : {}), ...(withExtension && row.instruction === "start" ? { context_extension: true as const } : {}), ...(hands.has(row.session_id) ? { handover: hands.get(row.session_id) } : {}), ...(withForces && row.force === true && (row.instruction === "stop" || row.instruction === "delete") ? { force: true as const } : {}), ...(moving.includes(row) ? { carry: true as const } : {}), ...(withConsultations && row.consultation !== undefined ? { consultation: withoutMaterials(row.consultation), ...(materials.has(row.session_id) ? { materials: materials.get(row.session_id) } : {}), ...(row.instruction === "push" && row.push !== undefined ? { commit: row.push.commit, ...(row.push.base === undefined ? {} : { base: row.push.base }) } : {}) } : {}) }]));
   const teams = [...new Set(open.map((i) => i.team_id as Id<"team">))];
   const usable = await Promise.all(teams.map(async (id) => teamEnabled(machine, id) && (await seatOf(db, id, machine.user_id as Id<"usr">)) !== null));
   const enabled = teams.filter((_, index) => usable[index]);
@@ -1193,18 +1204,17 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
 export type SecretsGivenNotice = { readonly userId: string; readonly clock: Clock; readonly audit: AskAudit };
 
 /**
- * 動いているセッションへ後から渡した組を置けた知らせ（secrets.md の「届ける道」「会話への知らせ」）。置けた版を行に残し、前に置いた組に無かった ID の名前・種類・用途を、
+ * 動いているセッションへ後から渡した組を置けた知らせ（secrets.md の「届ける道」「会話への知らせ」）。置けた版を行に残し、足したもの（addedSecrets）の名前・種類・用途を、
  * オーガナイザーとバトラーの今の会話へ、仕組みが組んだ文（出所 secrets_given）で送り、知らせた ID を行に足す。行の今の版と違う知らせ（置いた後にまた足した）は受けず、次の届け直しで知らせる
  */
 async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<SessionReport, { kind: "secrets_placed" }>, nowMs: number, notice: SecretsGivenNotice | undefined): Promise<"recorded" | "closed"> {
   if (row.state !== "running" || row.secrets_revision !== report.revision || (row.secrets_placed?.revision ?? 0) >= report.revision) return "closed";
-  const ids = row.secret_ids ?? [];
-  const before = row.secrets_placed?.secret_ids ?? [];
-  const added = ids.filter((id) => !before.includes(id));
+  const given = notice === undefined ? [] : await addedSecrets(db, notice.userId, row);
+  const added = given.map((secret) => secret.secret_id);
   const noticed = row.secrets_noticed ?? [];
   const writes: TransactItem[] = [];
   let sent = false;
-  const text = notice === undefined ? null : await secretsGivenText(db, { userId: notice.userId, projectId: row.project_id, teamId: row.team_id }, added, noticed, report.missing_clis);
+  const text = secretsGivenText(given, noticed, report.missing_clis);
   if (notice !== undefined && text !== null) {
     const sessions = await readSessions(db, row.machine_id as Id<"mch">);
     const conversations = (["organizer", "butler"] as const).flatMap((role) => conversationOf(row, sessions, nowMs, role) ?? []);
@@ -1212,7 +1222,7 @@ async function placedSecrets(db: Db, row: SessionContainerRow, report: Extract<S
     writes.push(...conversations.flatMap((conversation) => askConversationWrites({ machineId: row.machine_id as Id<"mch">, conversation, text, origin: "secrets_given", clock: notice.clock, audit: notice.audit })));
   }
   const told = sent ? { secrets_noticed: [...noticed.filter((id) => !added.includes(id)), ...added].slice(-SESSION_SECRETS_MAX) } : {};
-  writes.push(patched(row, { secrets_placed: { revision: report.revision, secret_ids: ids }, ...told }, new Date(nowMs).toISOString()));
+  writes.push(patched(row, { secrets_placed: { revision: report.revision, secret_ids: row.secret_ids ?? [], ...(row.consultation === undefined || row.secrets_revised_at === undefined ? {} : { at: row.secrets_revised_at }) }, ...told }, new Date(nowMs).toISOString()));
   if (!(await writeAtomically(db, writes)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
   return "recorded";
 }

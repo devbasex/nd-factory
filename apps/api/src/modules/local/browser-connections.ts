@@ -1,6 +1,6 @@
 import type { AuditBrowser } from "@nd-factory/contracts/rows/audit";
 import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
-import { BROWSER_CONNECTIONS_MAX, type BrowserConnectionInstruction, type BrowserConnectionsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
+import { BROWSER_CONNECTIONS_MAX, type BrowserConnectionInstruction, type BrowserConnectionStatus, type BrowserConnectionsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
@@ -279,6 +279,21 @@ export async function browserConnectionsCreate(deps: LocalDeps, db: Db, machine:
     expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS,
   };
   return { ok: true, connectionId: row.connection_id, writes: [putIfAbsent({ table: "local", item: rowToCreate(browserConnectionCodec, row), onConflict: "fail" })] };
+}
+
+/** セッションの、直前の接続が切れた理由と時刻と、許可を待つ頼みの有無。フィーチャートグルが Off なら null。行には書かない（書くのはハートビート） */
+export async function browserConnectionStatus(deps: LocalDeps, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string, nowMs: number): Promise<BrowserConnectionStatus | null> {
+  if (!((await deps.flags?.isOn("local_browser", machine.user_id as Id<"usr">)) ?? false)) return null;
+  const rows = (await readConnections(db, machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === sessionId);
+  const ends = await Promise.all(
+    rows.map(async (row) => {
+      if (row.end_reason !== null) return { reason: row.end_reason, ended_at: row.updated_at };
+      const reason = await endOf(deps.editors, row, nowMs);
+      return reason === null ? null : { reason, ended_at: new Date(nowMs).toISOString() };
+    }),
+  );
+  const [ended = null] = ends.filter((end) => end !== null).sort((a, b) => b.ended_at.localeCompare(a.ended_at));
+  return { ended, waiting: rows.some((row) => row.state === "requested") };
 }
 
 /** 終わった接続（15 分の操作なし・8 時間・中継の切断・受け取られないチケット）を片付け、nd ランタイムへ渡すチケットが残っているかを返す（ハートビート） */

@@ -1513,6 +1513,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/browser_connections/get",
+    "operation": "machine.browser_connections.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/settings_backups/get",
     "operation": "machine.settings_backups.get",
     "endpoint": "machine"

@@ -35,6 +35,10 @@ export const browserRequest = z.discriminatedUnion("op", [
 ]);
 export type BrowserRequest = z.infer<typeof browserRequest>;
 
+/** 中継を通る頼み。finish は、AI が使い終わった（`nd-browser close`）知らせで、フロントが受けて切る。拡張機能へは渡さない */
+export const relayedBrowserRequest = z.union([browserRequest, z.strictObject({ op: z.literal("finish") })]);
+export type RelayedBrowserRequest = z.infer<typeof relayedBrowserRequest>;
+
 /** 断った理由。invalid は形が違うか一覧に無い命令、tab と origin は許していない範囲、failed は Chrome が返した誤り */
 export const browserRefusal = z.enum(["invalid", "tab", "origin", "failed"]);
 
@@ -65,7 +69,7 @@ export const browserChallenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const browserSignature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
 const channel = z.int().min(1).max(0xffff_ffff);
 
-/** 切れた理由。refused は拡張機能の窓で断った、busy は別のページがつないでいる、page はフロントの「切断」、icon はアイコンの「切断」、banner は Chrome の帯の「キャンセル」、failed はほかの誤り */
+/** 切れた理由。refused は拡張機能の窓で断った、busy は別のページがつないでいる、page はフロントから終わりにした（「切断」・AI が使い終わった知らせ・別の会話からの接続）、icon はアイコンの「切断」、banner は Chrome の帯の「キャンセル」、failed はほかの誤り */
 export const browserDisconnectReason = z.enum(["refused", "busy", "page", "icon", "banner", "failed"]);
 
 /** ページから拡張機能へ。connect は、つなぐときと、つないだ後にオリジンを足すときに送る。範囲を許すのは拡張機能の窓で、ページの値は頼みにすぎない */

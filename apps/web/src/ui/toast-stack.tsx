@@ -113,7 +113,7 @@ function Toast({ message, said }: { message: SystemMessage; said: Set<string> })
       <div className="nd-toast-body">
         <div id={textId} role={role}>
           <strong>{title}</strong>
-          <p>{text}</p>
+          {text === undefined ? null : <p>{text}</p>}
         </div>
         {detail}
       </div>

@@ -18,7 +18,7 @@ export const secretContextOf = ({ holder_id, secret_id }: SecretRef): Record<str
 // 受ける値の上限。AWS の SSO の設定（プロファイル 40 で約 5.3 KB）と kubeconfig が収まる（docs/nd-factory/secret-transfer.md の「上限」）
 export const SECRET_VALUE_MAX_BYTES = 32_768;
 
-// 1 つのセッションに渡す値の合計の上限。コンテナの置き場（tmpfs の 1 MB）に、入れ替えの前後の 2 つの版と env.sh が収まる
+// 1 回に届ける値の合計の上限。選んで渡すセッションでは渡す合計の上限で、超えたらどれも渡さない。アカウントの全部を渡すミッションのセッションでは、超えた分を次の回に分ける
 export const SESSION_SECRET_VALUES_MAX_BYTES = 262_144;
 
 // KMS の Encrypt で直に暗号化できる値の上限。超える値は AWS Encryption SDK でデータキーに包む（envelope: "esdk"）
@@ -66,6 +66,8 @@ export const secretRow = overwriteRow(1, {
   tool: secretToolId.optional(),
   // 値を入れ替えた日時。updated_at は、値のほかを変えても進む
   value_updated_at: utcDateTime.optional(),
+  // 登録した日時。動いているミッションのセッションへ、足したものとして知らせるのに使う（#2413 より前からの行には無い）
+  created_at: utcDateTime.optional(),
   // AWS の開始 URL とリージョンの 2 つで登録したものだけが持つ、SSO のリージョン。あれば、暗号文は開始 URL である
   sso_region: ssoRegion.optional(),
   updated_by: idOf("usr"),
