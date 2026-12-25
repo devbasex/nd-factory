@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ssoRegion } from "../aws-sso.ts";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
@@ -65,6 +66,8 @@ export const secretRow = overwriteRow(1, {
   tool: secretToolId.optional(),
   // 値を入れ替えた日時。updated_at は、値のほかを変えても進む
   value_updated_at: utcDateTime.optional(),
+  // AWS の開始 URL とリージョンの 2 つで登録したものだけが持つ、SSO のリージョン。あれば、暗号文は開始 URL である
+  sso_region: ssoRegion.optional(),
   updated_by: idOf("usr"),
   updated_at: utcDateTime,
 });

@@ -422,6 +422,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     },
     setNote: (note) => {
       setChanged(item);
+      edits.save.clear();
       setNote(note);
     },
   });
@@ -493,6 +494,9 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     const summaries = rowSummaries(t, { project, repositories, teamName: teamNameOf(frame, project.team_id), secrets, imagePull, pending: pending !== null || withdrawalPending !== null });
     const propsAt = (item: ProjectItemId): ProjectItemProps => ({ project, owner, action: actionAt(item), client, io, returnTo, read });
     const lost: LostSecrets = { client, io, returnTo };
+    // クラウドの連携も同じプロジェクトの版で送る。名前か置き場を送っている間は止め、前の結果と「元に戻す」を消させる
+    const sendingEdits = edits.save.saving(projectId, "name") || edits.save.saving(projectId, "shared-documents");
+    const cloudAction: SettingsAction = { ...actionAt("cloud-federation"), busy: action.busy || sendingEdits };
 
     const bodies: Readonly<Record<ProjectItemId, ReactNode>> = {
       repositories: <RepositoriesSection {...propsAt("repositories")} repositories={repositories} />,
@@ -503,7 +507,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
       ),
       "shared-documents": <SharedDocumentsSection {...propsAt("shared-documents")} edits={edits} />,
       "session-image": owner && primary !== undefined ? <SessionImageSection projectId={project.project_id} repository={primary.github_repo} client={client} io={io} returnTo={returnTo} onPull={setImagePull} /> : null,
-      "cloud-federation": project.cloud_federation === null ? null : <CloudFederationSection {...propsAt("cloud-federation")} federation={project.cloud_federation} />,
+      "cloud-federation": project.cloud_federation === null ? null : <CloudFederationSection key={project.project_id} {...propsAt("cloud-federation")} action={cloudAction} federation={project.cloud_federation} open={open === "cloud-federation"} />,
       name: <NameSection {...propsAt("name")} edits={edits} onOpen={editName} onClosed={() => focusQuick("name")} />,
       assignment: (
         <AssignmentSection

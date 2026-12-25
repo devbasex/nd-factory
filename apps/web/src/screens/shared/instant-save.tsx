@@ -31,7 +31,7 @@ export type Change<S> = {
   done: DoneNote;
   /** 「元に戻す」と、その結果の文言。前の内容を持たない変更（秘密の値など）では省く。back は、戻すのが別の操作のとき */
   undo?: { done: DoneNote; back?: (before: S, base: S) => SaveCall };
-  /** 文字の欄の保存。入力は欄に残るので、「もう一度」を出さずに欄のボタンから送り直す */
+  /** 文字の欄の保存。入力は欄に残るので、「もう一度」を出さずに欄のボタンから送り直す。「元に戻す」の失敗には出す */
   field?: boolean;
   /** 重なったときの文言。省けば共通の文 */
   conflict?: MessageKey;
@@ -162,7 +162,7 @@ export function useInstantSave<S, R extends RouteId>(client: RouteClient<R>, io:
   // 確定しなかった。残りは送らずに捨て、前の状態を出す
   const fail = (job: Job<S>, reason: MessageKey | null) => {
     drop(job.change.target);
-    say(job, { text: { key: "instantSave.failed", params: {} }, reason, retry: job.change.field === true ? null : () => press(job.change, job.undoing, job.undoing ? job.base : undefined) });
+    say(job, { text: { key: "instantSave.failed", params: {} }, reason, retry: job.change.field === true && !job.undoing ? null : () => press(job.change, job.undoing, job.undoing ? job.base : undefined) });
   };
   // 結果が分からないか、ほかで先に変わった。読み直して、今の状態から決める
   const settleByRead = async (job: Job<S>, after: S, base: S) => {

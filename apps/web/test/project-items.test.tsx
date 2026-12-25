@@ -7,7 +7,7 @@ import { deviceOf, handlerOf, list, pressQuick, PROJECT, PROJECT_ID, REPOSITORIE
 beforeEach(resetBrowser);
 afterEach(unmountAll);
 
-const secret = (n: number, name: string, has_value = true): Row => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${n}`, holder: "project", holder_id: PROJECT_ID, name, kind: "env", delivery: "always", description: null, project_ids: null, has_value, tool: null, value_updated_at: null, updated_by: "usr_example-a", updated_at: "2026-01-02T23:00:00.000Z", version: 1 });
+const secret = (n: number, name: string, has_value = true): Row => ({ secret_id: `sec_01935b4e-7c2a-7d10-8f3e-00000000f40${n}`, holder: "project", holder_id: PROJECT_ID, name, kind: "env", delivery: "always", description: null, project_ids: null, has_value, tool: null, value_updated_at: null, sso_region: null, updated_by: "usr_example-a", updated_at: "2026-01-02T23:00:00.000Z", version: 1 });
 const CONTAINER: Row = { project_id: PROJECT_ID, machine_id: "mch_a", session_id: "ses_a", consultation: null, state: "running", repository: "acme/web", updated_at: "2026-01-02T23:00:00.000Z" };
 const pull = (state: string): Row => ({ change_id: "chg_a", repository: "acme/web", state, dockerfile: "write", dockerfile_conflict: { current: "FROM x\n" }, changes: [], number: null, problem: null, text: "" });
 const CLOUD = { issuer: "https://api.example.com/oidc/cloud", subject: "acme", aws: null, gcp: null };
