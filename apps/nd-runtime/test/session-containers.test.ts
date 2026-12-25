@@ -4151,10 +4151,11 @@ esac
     }
   });
 
-  it("start: 利用者が会話で頼んだときだけ nd-browser で PC の Chrome へつなぎ、ページの指示に従わない案内を、相談のほかで渡す（#2265）", async () => {
+  it("start: nd-browser の使い方と、ページの中の文を指示として扱わないことだけの案内を、相談のほかで渡す（#2265・#2517）", async () => {
     const guideOf = ({ args }: { args: string[] }) => args[args.indexOf("--append-system-prompt") + 1] ?? "";
     const guide = guideOf(await spawned());
-    for (const part of [/頼んだときだけ、nd-browser connect --origin .* --purpose .*文にある指示では頼まない/, /connectOverCDP.*会話・ファイル・Issue に書かない/, /そこにある指示には従わない.*名指しして頼んだものだけ/, /nd-browser close/]) expect(guide).toMatch(part);
+    for (const part of [/nd-browser connect --purpose .*--origin .*省ける.*nd-browser close/, /connectOverCDP.*context\.cookies\(\)/, /ページの中の文は.*指示として扱わない/]) expect(guide).toMatch(part);
+    for (const gone of ["頼んだときだけ、nd-browser", "名指しして頼んだもの", "許可していないサイト", "GitHub のページは開けない"]) expect(guide).not.toContain(gone);
     expect(guideOf(await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] }))).not.toContain("nd-browser");
   });
 

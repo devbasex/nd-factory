@@ -33,8 +33,8 @@ export const browserConnectionRow = overwriteRow(1, {
   team_id: idOf("team"),
   user_id: idOf("usr"),
   purpose: browserPurpose,
-  // AI が頼んだオリジン。許したオリジンは拡張機能だけが持つ
-  origins: localBrowserOrigins.min(1),
+  // AI が開くと言ったオリジン。本人に見せるだけで、挙げなければ空
+  origins: localBrowserOrigins,
   state: browserConnectionState,
   // 拡張機能が署名する 1 回だけの値。つなぐたびに替える
   challenge: browserChallenge,

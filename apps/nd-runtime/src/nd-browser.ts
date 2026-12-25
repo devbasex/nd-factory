@@ -43,9 +43,9 @@ export type BrowserConnectionOutcome = z.infer<typeof connectResult> | z.infer<t
 // ---- コンテナの中のコマンド ----
 
 const USAGE = `使い方:
-  nd-browser connect --origin <オリジン> [--origin <オリジン>] --purpose <目的>
+  nd-browser connect --purpose <目的> [--origin <オリジン>]...
       利用者の PC の Chrome への接続を頼む。利用者が会話のカードで許可すると接続し、接続先の URL を出す。
-      <オリジン> は https://staging.example.com の形、<目的> は利用者に見せる文（${BROWSER_PURPOSE_MAX} 字まで）。接続した後にオリジンを追加するときも同じ形で頼む
+      <目的> は利用者に見せる文（${BROWSER_PURPOSE_MAX} 字まで）。<オリジン> は開くサイトを利用者に見せるためのもので、https://staging.example.com の形で書く。付けなくても、どのサイトも開ける
   nd-browser status
       接続しているかと、接続先の URL を出す。接続していなければ、直前の接続が切れた理由と時刻を出す
   nd-browser close
@@ -70,9 +70,9 @@ const END_REASONS: Readonly<Record<BrowserEndReason, readonly [happened: string,
   icon: ["利用者が拡張機能のアイコンから切断しました", ASK_USER],
   banner: ["利用者が Chrome の帯の「キャンセル」で切断しました", ASK_USER],
   failed: ["拡張機能かページの誤りで切れました", ASK_AGAIN],
-  // idle と max_duration は、前の版の API が切った接続の行にだけ残る
-  idle: ["15 分間操作がなかったので切れました", ASK_AGAIN],
-  max_duration: ["接続してから 8 時間が過ぎたので切れました", ASK_AGAIN],
+  // idle と max_duration は、前の版の API が切った接続の行にだけ残る。今は時間では切らない
+  idle: ["前のバージョンの nd-factory が、15 分間操作がなかったので切りました。今は、時間では切れません", ASK_AGAIN],
+  max_duration: ["前のバージョンの nd-factory が、接続してから 8 時間が過ぎたので切りました。今は、時間では切れません", ASK_AGAIN],
   lost: ["中継の接続が切れました（ページを閉じたか読み直した・通信が切れた・nd ランタイムが更新された・nd-browser close で切った、のどれか）", ASK_AGAIN],
   unreachable: ["nd ランタイムが時間のうちに接続を受け取りませんでした", ASK_AGAIN],
   replaced: ["同じ接続が再接続されました", "少し待ってから nd-browser status で確認してください"],
@@ -128,7 +128,7 @@ async function connect(args: readonly string[], io: Io, deps: NdBrowserDeps, sta
   }
   const before = await connected(statePath);
   if (before?.connection_id === outcome.connection_id) {
-    io.out(`今の接続へのオリジンの追加を頼みました。利用者が許可するまでは、追加したオリジンを開けません。URL は変わりません: ${before.url}`);
+    io.out(`もう接続しています。どのサイトも、この URL のまま開けます: ${before.url}\n${USE}`);
     return 0;
   }
   const sleep = deps.sleep ?? sleepFor;

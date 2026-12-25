@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CDP_COMMANDS } from "./cdp-commands.ts";
 import { idOf } from "./ids.ts";
 import { authPublicKey } from "./rows/local/ndf-auths.ts";
 import { askedBrowserOrigins, localBrowserOrigins } from "./rows/users.ts";
@@ -26,15 +25,17 @@ export type ExtensionAnswer = z.infer<typeof extensionAnswer> | ExtensionReload 
 const tab = z.int().min(0);
 // タブの中の埋め込みなどの CDP のセッション。タブそのものは null
 const cdpSession = z.string().min(1).max(200).nullable();
+// `<領域>.<命令>`。どの命令を受けるかは Chrome が決める
+const cdpMethod = z.string().max(100).regex(/^[A-Za-z]+\.[A-Za-z]+$/);
 const cdpParams = z.record(z.string(), z.unknown());
 const tabView = { tab, url: z.string(), title: z.string() };
 
-/** 拡張機能への頼み。command は一覧（cdp-commands.ts）にある命令だけが形に合う */
+/** 拡張機能への頼み。command は、chrome.debugger が受けるどの命令も運ぶ */
 export const browserRequest = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("tabs") }),
   z.strictObject({ op: z.literal("open"), url: z.union([z.literal("about:blank"), z.url({ protocol: /^https?$/ })]) }),
   z.strictObject({ op: z.literal("close"), tab }),
-  z.strictObject({ op: z.literal("command"), tab, session: cdpSession, method: z.enum(CDP_COMMANDS), params: cdpParams }),
+  z.strictObject({ op: z.literal("command"), tab, session: cdpSession, method: cdpMethod, params: cdpParams }),
 ]);
 export type BrowserRequest = z.infer<typeof browserRequest>;
 
@@ -42,7 +43,7 @@ export type BrowserRequest = z.infer<typeof browserRequest>;
 export const relayedBrowserRequest = z.union([browserRequest, z.strictObject({ op: z.literal("finish") })]);
 export type RelayedBrowserRequest = z.infer<typeof relayedBrowserRequest>;
 
-/** 断った理由。invalid は形が違うか一覧に無い命令、tab は操作の外のタブ、origin は nd-factory のように開かないページ、failed は Chrome が返した誤り */
+/** 断った理由。invalid は形が違う頼み（前の版の拡張機能では、知らない命令も）、tab は操作の外のタブ、origin は nd-factory のように開かないページ、failed は Chrome が返した誤り */
 export const browserRefusal = z.enum(["invalid", "tab", "origin", "failed"]);
 
 /** 頼み 1 つへの答え。tabs は操作してよいタブの全部、open は開いたタブ、command は result に Chrome の答え */

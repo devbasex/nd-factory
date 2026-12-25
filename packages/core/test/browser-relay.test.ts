@@ -26,10 +26,10 @@ describe("browser-relay", () => {
     expect([click, { op: "tabs" } as const, { op: "finish" } as const].map(isBrowserOperation)).toEqual([true, false, false]);
   });
 
-  it("一覧に無い命令と、JSON でない中身は読まない", () => {
+  it("形の違う命令と、JSON でない中身は読まない", () => {
     const item = browserItem(1, click);
     const withText = (text: string) => ({ ...item, data: new TextEncoder().encode(text) });
-    expect(browserBody(withText(JSON.stringify({ ...click, method: "Network.getCookies" })), browserRequest)).toBeNull();
+    expect(browserBody(withText(JSON.stringify({ ...click, method: "getCookies" })), browserRequest)).toBeNull();
     expect(browserBody(withText("{"), browserRequest)).toBeNull();
   });
 });
