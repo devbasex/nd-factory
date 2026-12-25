@@ -237,7 +237,7 @@ test.describe("4 つのペインを並べる幅", () => {
     await pane("editor").locator(".nd-layout-menu > .nd-menu-button").click();
     await pane("editor").locator('[data-control="move-to-sub"]').click();
     await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
-    const [side, sub] = [(await pane("session").boundingBox())!, (await pane("editor").boundingBox())!];
+    const [side, sub] = [(await pane("side").boundingBox())!, (await pane("editor").boundingBox())!];
     expect([sub.y, sub.height]).toEqual([side.y, side.height]);
     expect(Math.round(sub.x + sub.width)).toBe(1440);
     await expect(code(page)).toContainText("// 書きかけ");

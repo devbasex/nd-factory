@@ -85,7 +85,7 @@ check("同じ組の進捗のタブへ移る", (await page.locator("#progress").i
 // 8. #1679: ツリーと検索はエディターのパネルの外のサイドバーに置き、アイコンで切り替えて畳む
 await page.goto(`${base}?view=pc&scene=edit`);
 check("エディターのパネルにツリーと検索の欄が無い", (await page.locator("#ed .tree, #ed .results, #ed .find").count()) === 0);
-check("サイドバーに作業場所のツリー", (await page.locator("#side .tree").isVisible()) && (await page.locator("#sidetitle").innerText()) === "作業場所: sample-app");
+check("サイドバーに作業場所のツリー", (await page.locator("#side .tree").isVisible()) && (await page.locator("#place").innerText()) === "作業場所: sample-app");
 await page.click('#abar [data-ab="search"]');
 check("アイコンで検索に替わる", (await page.locator("#side .results").isVisible()) && (await page.locator('#abar [data-ab="search"]').getAttribute("aria-pressed")) === "true");
 await page.click('#side .results li[data-open="apps/web/test/login.test.ts"]');

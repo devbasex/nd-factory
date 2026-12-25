@@ -56,11 +56,6 @@ export function AppFrame(props: AppFrameProps) {
   const panels = useDockPanels(tabbed);
   const dockPanels = useMemo(() => ({ ...panels, hosts }), [panels, hosts]);
   const shownDock = paneled ? dock : null;
-  // サイドバーを畳み、フォーカスをアクティビティバーの今の中身のアイコンへ移す
-  const closeSide = () => {
-    sidePane.toggle();
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-activity-item="${sidePane.kind}"]`)?.focus());
-  };
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
   // 知らせの帯は、URL が指すパネルの本文の上に出す。同じペインの選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない
@@ -190,7 +185,6 @@ export function AppFrame(props: AppFrameProps) {
             settings={settings}
             onSettingsShown={setSettingsShown}
             onDetailShown={(id, shown) => setDetailShown((before) => (shown || before[id] !== undefined ? { ...before, [id]: shown } : before))}
-            onCloseSide={closeSide}
             panels={panels}
             session={talk}
             page={page}

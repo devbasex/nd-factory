@@ -62,7 +62,6 @@ function open(first: LayoutForm, start = TALK) {
         sideOpen
         sideKind="session"
         widths={{ session: 270, dock: 360 }}
-        onCloseSide={() => {}}
         panels={panels}
         session={talk ? { ...SESSION, session_id: location.pathname.split("/").at(-1)! } : null}
         documentUrl={documentUrl}
@@ -167,8 +166,26 @@ describe("2 列の形", () => {
     expect(items.filter((item) => item?.startsWith("split-") || item?.startsWith("move-to"))).toEqual([]);
   });
 
-  it.each(["tablet", "desktop"] as const)("サイドバーの「⋯」に、中身を別の組へ動かす項目を出さない（%s）", (form) => {
-    expect(menuOf(open(form).host, "side")).toEqual(["maximize", "close", "reset"]);
+  it.each(["tablet", "desktop"] as const)("サイドバーだけは、タブの列も「⋯」も出さず、中身の題を領域の名前にする（%s）", (form) => {
+    const { api, host } = open(form);
+    expect(api.groups.filter(({ header }) => header.hidden).map(({ id }) => id)).toEqual(["side"]);
+    const side = host.querySelector('[data-layout-panel="side"]')!.closest(".dv-groupview")!;
+    expect(side.querySelector(".nd-layout-menu, .dv-default-tab-action")).toBeNull();
+    expect(side.getAttribute("aria-label")).toBe("セッション");
+  });
+
+  it("タブの列を出し、サイドバーを最大化した前の配置を覚えていても、列を出さず、ほかのペインも見せる", () => {
+    const { api } = open("desktop");
+    act(() => {
+      const side = api.getPanel("side")!.group;
+      side.header.hidden = false;
+      side.api.maximize();
+    });
+    keepLayout(() => window.localStorage, "desktop", api.toJSON());
+    unmountAll();
+    const again = open("desktop").api;
+    expect(again.getPanel("side")!.group.header.hidden).toBe(true);
+    expect(again.hasMaximizedGroup()).toBe(false);
   });
 
   it("4 つのペインの形では、進捗をサブペインに置き、出ていないペインも行き先に出す。分ける項目は出さない", () => {
@@ -266,7 +283,6 @@ describe("つながる会話のタブ", () => {
           sideOpen
           sideKind="session"
           widths={{ session: 270, dock: 360 }}
-          onCloseSide={() => {}}
           panels={panels}
           session={idsOf(id)}
           documentUrl={null}

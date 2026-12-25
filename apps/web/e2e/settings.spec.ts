@@ -836,8 +836,8 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
       const notice = box(".nd-update");
-      // パネルの配置（640 px 以上）では、知らせもサイドバーも、組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
-      const strip = box(".nd-panels .dv-tabs-and-actions-container");
+      // パネルの配置（640 px 以上）では、知らせは組のタブの列のすぐ下から始まる。タブの列と、タブの列を持たないサイドバーの上端は、ヘッダーの下端にそろう
+      const strip = box(".nd-panels .dv-groupview:has(.nd-body) > .dv-tabs-and-actions-container");
       const top = strip?.bottom ?? box(".nd-header")!.bottom;
       return {
         noticeTop: notice?.top ?? top,
@@ -845,17 +845,16 @@ test("古い版の知らせが出ても、折り返して高くなっても、�
         headerTop: box(".nd-header")!.top,
         headerBottom: top,
         stripGap: strip === undefined ? 0 : strip.top - box(".nd-header")!.bottom,
-        side: box(".nd-side")!.top,
+        sideGap: box(".nd-side")!.top - box(".nd-header")!.bottom,
         sideBottom: box(".nd-side")!.bottom,
         bar: box(".nd-bar")!.top,
       };
     });
   const expectJoined = async () => {
-    await expect.poll(async () => ((e) => [e.headerTop, e.stripGap, e.noticeTop - e.headerBottom, e.side - e.headerBottom, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0, 0, 0]);
+    await expect.poll(async () => ((e) => [e.headerTop, e.stripGap, e.noticeTop - e.headerBottom, e.sideGap, e.sideBottom - e.bar].map(Math.round))(await edges())).toEqual([0, 0, 0, 0, 0]);
   };
   await openMeWithLongEmails(page);
   await expectJoined();
-  expect((await edges()).side).toBe((await edges()).headerBottom);
 
   await stubUpdateWaiting(page);
   // この版では読めない応答を返す

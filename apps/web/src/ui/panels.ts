@@ -26,7 +26,7 @@ type PanelKind = {
   home: PaneId;
   // 別のペインへ動かせるか。サイドバーとその中身は動かせない
   movable: boolean;
-  // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じない
+  // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じず、サイドバーとその中身はタブを持たない（畳むのはアクティビティバーと Ctrl B）
   closable: boolean;
   // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、container はセッションのコンテナごと、row は承認待ちの一覧の行ごと、run は実行ごと
   one: "panel" | "session" | "container" | "document" | "row" | "run";
@@ -51,14 +51,14 @@ const CHAT_ROOM = 64;
  * documents はサイドバーに出す文書の一覧、document は 1 つの文書のタブ
  */
 export const PANEL_KINDS = {
-  side: { title: "frame.side.title", draws: "side-pane", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false },
-  session: { title: "routes.home.title", draws: "sessions", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
+  side: { title: "frame.side.title", draws: "side-pane", home: "side", widths: ALL_WIDTHS, movable: false, closable: false, one: "panel", content: false },
+  session: { title: "routes.home.title", draws: "sessions", home: "side", widths: ALL_WIDTHS, movable: false, closable: false, one: "panel", content: false, sidebar: { icon: "M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5" } },
   // 承認待ちの一覧。題と絵はヘッダーのベル（screens/frame/waiting-link.tsx）と同じ。行を押すと、材料は承認待ちの詳細（waiting）に出す
-  approvals: { title: "nav.waitingList", draws: "approvals", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
-  workspace: { title: "frame.panels.workspace", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
-  search: { title: "frame.panels.search", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
+  approvals: { title: "nav.waitingList", draws: "approvals", home: "side", widths: ["tablet", "desktop"], movable: false, closable: false, one: "panel", content: false, sidebar: { icon: "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0" } },
+  workspace: { title: "frame.panels.workspace", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: false, one: "panel", content: false, sidebar: { icon: "M3 6h6l2 2h10v11H3z" } },
+  search: { title: "frame.panels.search", draws: "files", home: "side", widths: ALL_WIDTHS, movable: false, closable: false, one: "panel", content: false, sidebar: { icon: "M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0M20 20l-4-4" } },
   // 文書の一覧。行を押すと、文書（document）のタブで開く
-  documents: { title: "routes.documents.title", draws: "documents", home: "side", widths: ["tablet", "desktop"], movable: false, closable: true, one: "panel", content: false, sidebar: { icon: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" } },
+  documents: { title: "routes.documents.title", draws: "documents", home: "side", widths: ["tablet", "desktop"], movable: false, closable: false, one: "panel", content: false, sidebar: { icon: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" } },
   chat: { title: "local.session.flow", name: "frame.panels.chat", draws: "conversation", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "session", content: true },
   page: { title: "local.session.flow", name: "frame.panels.page", draws: "page", home: "main", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
   document: { title: "routes.documents.title", name: "frame.panels.document", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },

@@ -49,12 +49,12 @@ test.describe("PC の幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "幅は中で決める");
 
   for (const width of [1280, 800]) {
-    test(`${width} px で、サイドバー・会話・進捗の「⋯」の面と項目が窓の中に収まる`, async ({ page }) => {
+    test(`${width} px で、会話・進捗の「⋯」の面と項目が窓の中に収まる`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await openConversation(page);
-      for (const kind of ["progress", "chat", "session"]) {
+      for (const kind of ["progress", "chat"]) {
         // 2 列の形では、会話と進捗が同じ組のタブになる
-        if (kind !== "session") await layoutTab(page, kind).click();
+        await layoutTab(page, kind).click();
         await checkMenu(page, group(page, kind).locator(".nd-layout-menu"), kind);
       }
     });

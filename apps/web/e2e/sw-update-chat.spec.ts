@@ -180,8 +180,8 @@ for (const width of [360, 820, 1440]) {
             const r = document.querySelector(selector)?.getBoundingClientRect();
             return r === undefined || r.height === 0 ? null : { top: Math.round(r.top), bottom: Math.round(r.bottom) };
           };
-          // パネルの配置（640 px 以上）では、どのパネルも組のタブの列のすぐ下から始まる。タブの列の上端はヘッダーの下端にそろう
-          const strip = document.querySelector(".nd-panels .dv-tabs-and-actions-container")?.getBoundingClientRect();
+          // パネルの配置（640 px 以上）では、サイドバーのほかのパネルは組のタブの列のすぐ下から始まる。タブの列と、タブの列を持たないサイドバーの上端は、ヘッダーの下端にそろう
+          const strip = document.querySelector('.nd-panels .dv-groupview:not(:has([data-layout-panel="side"])) > .dv-tabs-and-actions-container')?.getBoundingClientRect();
           return {
             header: rect(".nd-header"),
             side: rect(".nd-side"),
@@ -198,7 +198,7 @@ for (const width of [360, 820, 1440]) {
         if (box.panel !== null) expect(box.panel.top, at).toBe(top);
         if (box.notice !== null) expect(box.notice.top, at).toBe(top);
         // スマートフォンの幅では、サイドバーを出さない
-        if (width >= 640) expect(box.side!.top, at).toBe(top);
+        if (width >= 640) expect(box.side!.top, at).toBe(box.header!.bottom);
         else expect(box.side, at).toBeNull();
         expect(box.wide, at).toBeLessThanOrEqual(0);
       }

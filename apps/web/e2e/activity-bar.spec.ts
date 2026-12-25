@@ -3,7 +3,6 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { openChat } from "./support/mobile-screens.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { paneled } from "./support/panel.ts";
 
 // アクティビティバーとサイドバーの中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」、#2128・#2129・#2088）。
 // 開閉と幅の並べ方は side-pane.spec.ts が見る
@@ -23,7 +22,8 @@ const sessions = (page: Page) => page.locator(".nd-sessions");
 // 会話を開いていないときの、作業場所と検索の中身（ツリーと検索の結果は side-files.spec.ts が見る）
 const files = (page: Page) => side(page).getByText(/^会話を開くと、そのセッションの作業場所を/);
 const paned = (page: Page) => page.viewportSize()!.width >= 640;
-const tab = (page: Page) => page.locator('[data-layout-panel="side"]');
+// サイドバーのペイン。名前は、読み上げに残した今の中身の題
+const region = (page: Page) => page.locator('.dv-groupview:has([data-layout-panel="side"])');
 const dot = (page: Page) => page.locator(".nd-activity-dot");
 
 async function axe(page: Page, at: string): Promise<void> {
@@ -59,6 +59,14 @@ async function open(page: Page): Promise<void> {
   await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
 }
 
+// 一覧の先頭の会話を開く
+async function openTalk(page: Page, search = ""): Promise<void> {
+  await open(page);
+  const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
+  await page.goto(`${DUMMY}${href}${search}`);
+  await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+}
+
 test.describe("サイドバーを横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
 
@@ -71,8 +79,7 @@ test.describe("サイドバーを横に並べる幅", () => {
       await expect(sessions(page)).toBeHidden();
       await expect(icon(page, name)).toHaveAttribute("aria-pressed", "true");
       await expect(bar(page).locator('[aria-pressed="true"]')).toHaveCount(1);
-      // 題は、パネルの配置ではタブに、ほかの幅ではサイドバーの中に出す
-      await expect(paneled(page.viewportSize()!) ? tab(page) : side(page).getByRole("heading")).toHaveText(name);
+      await expect(region(page)).toHaveAccessibleName(name);
       expect((await side(page).boundingBox())!.width).toBe(box.width);
     }
     await icon(page, "検索").click();
@@ -94,6 +101,63 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(side(page)).toBeHidden();
     await page.keyboard.press("Control+b");
     await expect(files(page)).toBeVisible();
+    // サイドバーの中から畳むと、フォーカスはアイコンへ移る
+    await side(page).getByRole("button").first().focus();
+    await page.keyboard.press("Control+b");
+    await expect(side(page)).toBeHidden();
+    await expect(icon(page, "作業場所")).toBeFocused();
+  });
+
+  for (const locale of ["ja-JP", "en-US"] as const) for (const width of [1280, 800]) {
+    test.describe(`${locale} の ${width} px`, () => {
+      test.use({ locale, viewport: { width, height: 800 } });
+
+      test("どの中身でも、サイドバーにタブの列・「×」・「⋯」が無く、中身がペインの上端から始まり、題を読み上げの領域の名前に残す。明暗で axe の違反が無い", async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== "desktop", "幅は中で決める");
+        // 5 つの中身を明暗で検査する
+        test.setTimeout(90_000);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await open(page);
+        const names = locale === "ja-JP" ? ["セッション", "承認待ち・問い合わせ", "作業場所", "検索", "文書"] : ["Sessions", "Waiting for you", "Workspace", "Search", "Documents"];
+        const icons = page.locator(".nd-activity-bar button[aria-pressed]");
+        await expect(icons).toHaveCount(names.length);
+        for (const [i, name] of names.entries()) {
+          if (i > 0) await icons.nth(i).click();
+          await expect(icons.nth(i)).toHaveAttribute("aria-pressed", "true");
+          await expect(page.getByRole("region", { name, exact: true }).locator("#side")).toBeVisible();
+          for (const colorScheme of ["light", "dark"] as const) {
+            await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+            for (const part of [".dv-tabs-and-actions-container", ".dv-tab", ".dv-default-tab-action", ".nd-layout-menu"]) await expect(region(page).locator(part).filter({ visible: true }), `${name} ${part}`).toHaveCount(0);
+            const [header, pane, body] = [(await page.locator(".nd-header").boundingBox())!, (await region(page).boundingBox())!, (await side(page).boundingBox())!];
+            expect([pane.y, body.y, body.height], name).toEqual([header.y + header.height, pane.y, pane.height]);
+            await axe(page, `${name} ${colorScheme}`);
+          }
+        }
+        // 会話のペインのタブの列は残る
+        await expect(page.locator(".nd-panels .dv-tabs-and-actions-container").filter({ visible: true })).toHaveCount(1);
+      });
+    });
+  }
+
+  test("タブの列を出し、サイドバーを最大化した前の配置を覚えていても、読み直すと列が出ず、ほかのペインも見える", async ({ page }) => {
+    await openTalk(page);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("nd-panel-layout"))).toContain('"grid"');
+    await page.evaluate(() => {
+      type Leaf = { data: { id: string; hideHeader?: boolean } };
+      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as Record<string, { grid: { root: { data: Leaf[] }; maximizedNode?: object } }>;
+      for (const form of ["desktop", "tablet"]) {
+        const grid = kept[form]?.grid;
+        if (grid === undefined) continue;
+        for (const { data } of grid.root.data) delete data.hideHeader;
+        grid.maximizedNode = { location: [grid.root.data.findIndex(({ data }) => data.id === "side")] };
+      }
+      localStorage.setItem("nd-panel-layout", JSON.stringify(kept));
+    });
+    await page.reload();
+    await expect(sessions(page)).toBeVisible();
+    await expect(page.locator(".nd-panels main")).toBeVisible();
+    await expect(region(page).locator(".dv-tabs-and-actions-container")).toBeHidden();
+    expect((await side(page).boundingBox())!.y).toBe((await region(page).boundingBox())!.y);
   });
 
   test("検索・コマンドで中身を切り替え、サイドバーを畳んで開く。出している中身を選んでも畳まない", async ({ page }) => {
@@ -232,9 +296,6 @@ test.describe("サイドバーを横に並べる幅", () => {
 test.describe("パネルを別の組へ動かせる幅では、サイドバーを固定する", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "PC の幅だけで見る");
 
-  const NAMES = ["セッション", "承認待ち・問い合わせ", "作業場所", "検索", "文書"];
-  // サイドバーの組は、いつも 1 つだけのタブ（data-layout-panel="side"）を持つ
-  const sideGroup = (page: Page) => page.locator('.dv-groupview:has([data-layout-panel="side"])');
   const chatTab = (page: Page) => page.locator('.dv-tab:has([data-layout-tab="chat"])');
   const chatGroup = (page: Page) => page.locator('.dv-groupview:has([data-layout-tab="chat"])');
   const settingsTab = (page: Page) => page.locator('.dv-tab:has([data-layout-panel="settings"])');
@@ -247,53 +308,40 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
         .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x)
         .map((group) => [...group.querySelectorAll("[data-layout-panel]")].map((e) => e.getAttribute("data-layout-panel"))),
     );
-  const controls = (group: Locator) => group.locator("[data-control]").evaluateAll((items) => items.map((item) => item.getAttribute("data-control")));
   const menu = (group: Locator) => group.locator(".nd-layout-menu > .nd-menu-button");
 
-  async function openTalk(page: Page, search = ""): Promise<void> {
-    await open(page);
-    const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
-    await page.goto(`${DUMMY}${href}${search}`);
-    await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-  }
-  // from を to の上（at は左端からの割合）まで運ぶ。離す前に落とす所の枠を見る
-  async function carry(page: Page, from: Locator, to: Locator, at = 0.5): Promise<void> {
+  // from を to の上（x と y は左上の端からの割合）まで運ぶ。離す前に落とす所の枠を見る
+  async function carry(page: Page, from: Locator, to: Locator, x = 0.5, y = 0.5): Promise<void> {
     await from.hover();
     await page.mouse.down();
     const box = (await to.boundingBox())!;
-    for (const dx of [-4, 0, 4]) await page.mouse.move(box.x + box.width * at + dx, box.y + box.height / 2);
+    for (const dx of [-4, 0, 4]) await page.mouse.move(box.x + box.width * x + dx, box.y + box.height * y);
   }
 
-  test("どの中身でも、サイドバーの「⋯」に動かす項目が無い", async ({ page }) => {
-    await openTalk(page);
-    for (const name of NAMES) {
-      if (name !== "セッション") await icon(page, name).click();
-      // 作業場所の題には、今見ている会話のセッションの名前を添える
-      await expect(tab(page)).toHaveText(name === "作業場所" ? /^作業場所: ./ : name);
-      await menu(sideGroup(page)).click();
-      await expect(sideGroup(page).locator('[data-control="close"]')).toBeVisible();
-      expect(await controls(sideGroup(page))).toEqual(["maximize", "close", "reset"]);
-      await page.keyboard.press("Escape");
-    }
-  });
-
-  test("題をドラッグしても、落とす所の枠が出ず、動かない", async ({ page }) => {
-    await openTalk(page);
+  test("「初めの配置に戻す」を、ほかのペインの「⋯」と検索・コマンドから、キーボードだけで選べる", async ({ page }) => {
+    await openTalk(page, "?panel=queue");
     const before = await shape(page);
-    const content = chatGroup(page).locator(".dv-content-container");
-    // 題（タブ）と、タブの列の空き（組ごとのドラッグ）のどちらからでも同じ
-    for (const from of [tab(page), sideGroup(page).locator(".dv-void-container")]) {
-      for (const [to, at] of [[content, 0.95], [content, 0.5], [chatGroup(page).locator(".dv-void-container"), 0.5]] as const) {
-        await carry(page, from, to, at);
-        await expect(zone(page)).toHaveCount(0);
-        await page.mouse.up();
-        expect(await shape(page)).toEqual(before);
-      }
-    }
-    // 同じ運び方で、会話のタブなら枠が出る
-    await carry(page, chatTab(page), content, 0.95);
-    await expect(zone(page)).toHaveCount(1);
-    await page.mouse.up();
+    const progress = page.locator('.dv-groupview:has([data-layout-tab="progress"])');
+    const toMain = async () => {
+      await menu(progress).click();
+      await progress.locator('[data-control="move-to-main"]').click();
+      await expect.poll(() => shape(page)).not.toEqual(before);
+    };
+    await toMain();
+    await menu(chatGroup(page)).focus();
+    await page.keyboard.press("Enter");
+    const reset = chatGroup(page).locator('[data-control="reset"]');
+    await expect(reset).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(reset).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => shape(page)).toEqual(before);
+    await toMain();
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("初めの配置に戻す");
+    await expect(page.getByRole("option", { name: "初めの配置に戻す" })).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => shape(page)).toEqual(before);
   });
 
   test("ほかの種類は、サイドバーへ落とせず、落とす所の枠も行き先の項目も出さない", async ({ page }) => {
@@ -302,8 +350,9 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
     await expect(settingsTab(page)).toBeVisible();
     const before = await shape(page);
     for (const other of [chatTab(page), settingsTab(page)]) {
-      for (const target of [side(page), sideGroup(page).locator(".dv-void-container")]) {
-        await carry(page, other, target);
+      // 真ん中と、ほかのペインならタブの列のある上端
+      for (const y of [0.5, 0.01]) {
+        await carry(page, other, side(page), 0.5, y);
         await expect(zone(page)).toHaveCount(0);
         await page.mouse.up();
         expect(await shape(page)).toEqual(before);
@@ -312,6 +361,11 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
     await menu(chatGroup(page)).click();
     await expect(chatGroup(page).locator('[data-control="maximize"]')).toBeVisible();
     await expect(chatGroup(page).locator('[data-control^="move-to-"]')).toHaveText(["サブペインへ移す", "ターミナルペインへ移す"]);
+    await page.keyboard.press("Escape");
+    // 同じ運び方で、会話のペインの端なら枠が出る
+    await carry(page, chatTab(page), chatGroup(page).locator(".dv-content-container"), 0.95);
+    await expect(zone(page)).toHaveCount(1);
+    await page.mouse.up();
   });
 
   for (const [label, search] of [["進捗を閉じて", ""], ["進捗を開いて", "?panel=queue"]] as const) test(`${label}中身を動かした前の配置を覚えていても、読み直すとその中身がサイドバーに出て、会話のタブと組の幅が残る`, async ({ page }) => {
@@ -338,13 +392,13 @@ test.describe("パネルを別の組へ動かせる幅では、サイドバー�
     await page.reload();
     await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
     await expect(side(page).locator(".nd-sessions")).toBeVisible();
-    await expect(tab(page)).toHaveText("セッション");
+    await expect(region(page)).toHaveAccessibleName("セッション");
     expect(await shape(page)).toEqual(before);
     expect(await widths()).toEqual(width);
     await expect(page).toHaveURL(url);
     await icon(page, "承認待ち・問い合わせ").click();
     await expect(side(page).locator('[data-section="waiting"]')).toBeVisible();
-    await expect(tab(page)).toHaveText("承認待ち・問い合わせ");
+    await expect(region(page)).toHaveAccessibleName("承認待ち・問い合わせ");
   });
 
   test("ほかの組を最大化していても、アイコンは畳まずにサイドバーを見せ、もう一度押すと畳む", async ({ page }) => {
