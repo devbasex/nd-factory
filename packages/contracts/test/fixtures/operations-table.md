@@ -117,6 +117,7 @@
 | `session_runs.dismiss` | `/v1/session_runs/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_queue_order.update` | `/v1/session_queue_order/update` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_context_extensions.answer` | `/v1/session_context_extensions/answer` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.hand` | `/v1/consultations/hand` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -266,6 +267,7 @@
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
 | F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
+| F30 の会話の量の上限の延長（`session_context_extensions.*`） | #2333 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
 | F30 の手元の Chrome への接続（`browser_connections.*`）と、接続を頼むルート `/v1/machine/browser_connections/create` | #2261 |

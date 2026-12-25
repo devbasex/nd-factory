@@ -43,6 +43,8 @@ export const FEATURE_FLAGS = {
   local_browser: { descriptionKey: "feature_flag.local_browser", defaultValue: false, kind: "release", removeBy: "2027-03-23", issue: "#2206" },
   // 停止中のセッションを別の PC で再開する（docs/nd-factory/session-move.md）。再開用のコピーを作ることと、移す先の PC の指定と選択
   session_move: { descriptionKey: "feature_flag.session_move", defaultValue: false, kind: "release", removeBy: "2027-03-24", issue: "#2247" },
+  // 会話の量の上限の延長（docs/nd-factory/context-extension.md）。始める指示の名乗りの印・待ちの受け取りと一覧・答えの操作
+  context_extension: { descriptionKey: "feature_flag.context_extension", defaultValue: false, kind: "release", removeBy: "2027-03-24", issue: "#2333" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

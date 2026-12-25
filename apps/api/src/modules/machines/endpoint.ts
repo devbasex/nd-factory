@@ -336,7 +336,8 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   if (!asked.success) return problem(400, "body_invalid");
   const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, browsers, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
-    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withMoves: supportsFeature(runtime, "session_move"), nowMs });
+    const withExtension = supportsFeature(runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
+    const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withExtension, withMoves: supportsFeature(runtime, "session_move"), nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
     return { ...instructions, ...(editors === true ? { editors: await local.editorInstructions(deps.db, auth.row, nowMs) } : {}), ...(browsers === true ? { browsers: await local.browserInstructions(deps.db, auth.machineId, nowMs) } : {}) };
   });

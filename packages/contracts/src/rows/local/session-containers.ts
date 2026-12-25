@@ -6,6 +6,7 @@ import { githubLogin, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { secretName } from "../secrets.ts";
 import { consultation, consultationHandover, consultationPush } from "./consultations.ts";
+import { contextExtension } from "./context-extension.ts";
 import { firstMessage } from "./conversation-ids.ts";
 import { continueFrom } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
@@ -127,6 +128,8 @@ export const sessionContainerRow = overwriteRow(1, {
   // 待機モードに入った時刻（#1568。session-restarts.md の「待機モード」）。nd ランタイムがハートビートで知らせ、戻ったと知らせたら null にする。
   // 知らせない前の版の nd ランタイムでは無い。新しい指示を出したときに消す
   standby_at: utcDateTime.nullable().optional(),
+  // 会話の量の上限の延長の待ち（#2333。docs/nd-factory/context-extension.md）。最新の 1 つだけを持つ。答えの無い待ちが終わったときと、動いている状態でなくなったときに消す
+  context_extension: contextExtension.optional(),
   // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
   force: z.literal(true).optional(),
   // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）

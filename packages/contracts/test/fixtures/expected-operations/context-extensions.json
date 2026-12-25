@@ -1,0 +1,5 @@
+{
+  "operations": {
+    "session_context_extensions.answer": { "sameTarget": ["session_id"] }
+  }
+}

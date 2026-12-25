@@ -108,6 +108,7 @@
   "session_runs.dismiss": "session_runs.dismiss.json",
   "session_queue_items.dismiss": "session_queue_items.dismiss.json",
   "session_queue_order.update": "session_queue_order.update.json",
+  "session_context_extensions.answer": "session_context_extensions.answer.json",
   "consultations.create": "consultations.create.json",
   "consultations.push": "consultations.push.json",
   "consultations.hand": "consultations.hand.json",

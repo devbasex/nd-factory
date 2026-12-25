@@ -764,6 +764,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_context_extensions/answer",
+    "operation": "session_context_extensions.answer",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/consultations/create",
     "operation": "consultations.create",
     "endpoint": "user"

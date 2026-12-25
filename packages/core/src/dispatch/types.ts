@@ -1,6 +1,6 @@
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { BodyFaultReason } from "@nd-factory/contracts/request-body";
-import type { AuditBrowser, AuditGithub, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
+import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
 import type { ConfirmationStage, ItemAuthz, ScopeReader } from "../authorize.ts";
@@ -105,6 +105,7 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // auditSaas は、SaaS 管理の変更（SaaS オーナーを足す・外す、フラグの値）。成功した要素の記録の行に残し、その行は区切り SAAS に置く
 // auditGithub は、本人が答えた GitHub への書き込みの宛先と答え（#1597）
 // auditBrowser は、手元の Chrome へつないだ・切ったときのオリジンと理由（#2261）
+// auditContextExtension は、会話の量の上限の延長の、どの待ちに何と答えたか（#2333）
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
@@ -112,6 +113,7 @@ export type HandlerOutput = {
   readonly auditSettings?: readonly AuditSetting[];
   readonly auditGithub?: AuditGithub;
   readonly auditBrowser?: AuditBrowser;
+  readonly auditContextExtension?: AuditContextExtension;
   readonly auditSaas?: readonly AuditSaasChange[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;

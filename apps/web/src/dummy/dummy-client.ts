@@ -124,6 +124,7 @@ import sessionHandoffsList from "@nd-factory/contracts/generated/dummy/session_h
 import sessionSecretsList from "@nd-factory/contracts/generated/dummy/session_secrets.list.json";
 import givenSecretsList from "@nd-factory/contracts/generated/dummy/given_secrets.list.json";
 import sessionContainersCreate from "@nd-factory/contracts/generated/dummy/session_containers.create.json";
+import sessionContextExtensionsAnswer from "@nd-factory/contracts/generated/dummy/session_context_extensions.answer.json";
 import sessionContainersList from "@nd-factory/contracts/generated/dummy/session_containers.list.json";
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import sessionContainersRestart from "@nd-factory/contracts/generated/dummy/session_containers.restart.json";
@@ -304,6 +305,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machines.list": machinesList as DummyDoc,
   "local_sessions.list": localSessionsList as DummyDoc,
   "local_messages.list": localMessagesList as DummyDoc,
+  "session_context_extensions.answer": sessionContextExtensionsAnswer as DummyDoc,
   "session_containers.list": sessionContainersList as DummyDoc,
   "session_containers.create": sessionContainersCreate as DummyDoc,
   "session_containers.resume": sessionContainersResume as DummyDoc,
