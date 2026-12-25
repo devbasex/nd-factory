@@ -144,7 +144,7 @@ export function world(options: { plan?: string; issues?: FakeIssues; assignees?:
     "sessions.delete": users["sessions.delete"],
     "logins.delete": users["logins.delete"],
     "users.get": users["users.get"],
-    ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, ...(options.editors === undefined ? {} : { editors: options.editors }) }),
+    ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createSaasHandlers(flags),
