@@ -186,6 +186,9 @@
         }
       },
       "limits": "Concurrency limit",
+      "sessionCarry": "Resume on another PC",
+      "sessionCarryOn": "Makes copies",
+      "sessionCarryOff": "No copies",
       "teams": "Teams to use",
       "teamsNone": "No teams in use",
       "removal": "Remove registration",

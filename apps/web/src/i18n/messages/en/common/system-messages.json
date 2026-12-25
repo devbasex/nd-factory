@@ -9,6 +9,19 @@
       "title": "Notified request not opened",
       "text": "You have unsaved input on this page. Going to the request discards it",
       "go": "Go to the request"
+    },
+    "extension": {
+      "ask": "This conversation is close to its limit. Extend it by 100,000 tokens?",
+      "left": "{{time}} left. After that, it hands over and restarts",
+      "extend": "Extend",
+      "decline": "Don't extend",
+      "open": "Open conversation",
+      "extending": "Extending…",
+      "declining": "Preparing to restart…",
+      "extended": "Extended by 100,000 tokens. The conversation continues",
+      "declined": "Handover and restart have started",
+      "late": "The restart has already started. Not extended",
+      "failed": "Couldn't send. Press again"
     }
   }
 }

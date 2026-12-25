@@ -27,6 +27,7 @@ export const MACHINE_ITEMS = servedOnly([
   { id: "containers", title: "settings.machines.containers" },
   { id: "dev-containers", title: "settings.machines.devContainers.title" },
   { id: "limits", title: "settings.machines.limits" },
+  { id: "session-carry", title: "settings.machines.sessionCarry" },
   { id: "removal", title: "settings.machines.removal" },
 ]);
 

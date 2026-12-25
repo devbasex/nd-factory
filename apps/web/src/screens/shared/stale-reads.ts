@@ -54,6 +54,8 @@ export const STALE_READS = {
   "machine_registrations.confirm_code": ["machine_registrations.get", "machines.list"],
   "machine_registrations.create": ["machine_registrations.get", "machines.list"],
   "machine_runtime.update": ["machines.list"],
+  // 切ると、この PC のセッションのコピーも消える
+  "machine_session_carry.update": ["machines.list", "session_containers.list"],
   "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],
   "machines.create": ["machines.list"],
@@ -103,6 +105,7 @@ export const STALE_READS = {
   "session_containers.resume": ["session_containers.list", "local_sessions.list"],
   "session_containers.restart": ["session_containers.list", "local_sessions.list"],
   "session_containers.stop": ["session_containers.list", "local_sessions.list"],
+  "session_context_extensions.answer": ["session_containers.list"],
   "session_secrets.give": ["session_containers.list"],
   // セッションのエディターはフロントのどの読み出しにも出ない（開いたエディターはパネルが持つ）
   "session_editors.close": [],
