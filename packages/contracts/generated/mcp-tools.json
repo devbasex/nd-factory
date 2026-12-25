@@ -22919,6 +22919,17 @@
                         }
                       ]
                     },
+                    "sso_region": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z]{2,6}(-[a-z]{2,9}){1,2}-[0-9]{1,2}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "updated_by": {
                       "type": "string",
                       "pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -22945,6 +22956,7 @@
                     "has_value",
                     "tool",
                     "value_updated_at",
+                    "sso_region",
                     "updated_by",
                     "updated_at",
                     "version"

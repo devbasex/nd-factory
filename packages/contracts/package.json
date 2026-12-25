@@ -39,6 +39,7 @@
     "./triage": "./src/triage.ts",
     "./relay-rules": "./src/relay-rules.ts",
     "./data": "./src/data.ts",
+    "./aws-sso": "./src/aws-sso.ts",
     "./secret-tools": "./src/secret-tools.ts",
     "./secret-rules": "./src/secret-rules.ts",
     "./secret-shapes": "./src/secret-shapes.ts",
