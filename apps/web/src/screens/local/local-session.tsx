@@ -39,12 +39,13 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { currentPlaceIn } from "./session-move-chain.ts";
 import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped, isHalted, listStateOf, SESSION_CONTAINER } from "./session-list.ts";
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
-import { sessionPath } from "./session-nav.tsx";
+import { goesToComposer, sessionPath } from "./session-nav.tsx";
 import { ControlButtons, isProgressDocked, ProgressNotices, useSessionControl } from "./session-control.tsx";
 import { DockLoading, isWide, type PanelKind, panelOf, panelTabs, PanelToggle, ProgressOpen, ProgressPin, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { sessionFilesOf } from "./editor-connection.ts";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
+import { useAttachedElements } from "./attached-elements.ts";
 import { conversationKey, keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
@@ -731,6 +732,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     if (cancelling.text.trim() !== "") appendDraft(cancelling.text);
     if (cancelling.images > 0) action.setNote({ key: "local.message.image.notReturned", alert: false });
   }, [cancelling, inputs, appendDraft, action]);
+  // 共有文書で要素を添えて来たら、書きかけを変えずに入力欄へ移る
+  const composerVisit = goesToComposer(location.state) ? location.key : null;
+  useEffect(() => {
+    if (composerVisit !== null) appendDraft("");
+  }, [composerVisit, appendDraft]);
+  const attached = useAttachedElements(self, containerId);
   // 書きかけは、開いた URL の会話ごとに、このタブに残す（#1040）
   const kept = useMemo(() => keptDrafts(window.sessionStorage, self, conversationKey({ machine_id: machineId, container_id: containerId, session_id: sessionId })), [self, machineId, containerId, sessionId]);
   const answers = useMemo<QuestionAnswers | null>(() => {
@@ -1152,6 +1159,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       alert={alert}
       activity={activityLine}
       kept={kept}
+      attached={attached}
       commands={session.commands ?? null}
     />
   );

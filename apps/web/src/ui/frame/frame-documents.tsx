@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CurrentTalkContext } from "../../screens/documents/attach-target.ts";
 import type { OpenDocumentUrl } from "../../screens/documents/document-url.ts";
 import type { DocumentChoice } from "../../screens/frame/document-choice.ts";
 import type { SessionIds } from "../panels.ts";
@@ -18,13 +19,13 @@ export type FrameDocuments = {
   list: (props: DocumentListProps) => ReactNode;
 };
 
-/** 文書のタブの中身を描く口。題は、URL が指すタブだけがページの題（h1）になる */
-export function documentBodies(documents: FrameDocuments | undefined, banner: ReactNode) {
+/** 文書のタブの中身を描く口。talk は今見ている会話。題は、URL が指すタブだけがページの題（h1）になる */
+export function documentBodies(documents: FrameDocuments | undefined, banner: ReactNode, talk: SessionIds | null) {
   return {
     document: (projectId: string, owner: boolean) => (
       <PageTitleContext value={owner}>
         <FrameBody owner={owner} banner={banner}>
-          {documents?.render(projectId)}
+          <CurrentTalkContext value={talk}>{documents?.render(projectId)}</CurrentTalkContext>
         </FrameBody>
       </PageTitleContext>
     ),

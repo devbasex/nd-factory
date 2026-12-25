@@ -2465,6 +2465,35 @@ div.nd-settings-head::after {
   object-fit: cover;
   border: 1px solid var(--color-border);
 }
+/* 添えた要素。3 つまで縦に並べ、開いた行は高さを抑えて中で送る */
+.nd-attached-elements {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+  font-size: var(--font-size-note);
+}
+.nd-attached-elements > li {
+  display: flex;
+  align-items: flex-start;
+}
+.nd-attached-elements details {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-attached-elements summary {
+  overflow: hidden;
+  line-height: var(--size-target-min);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nd-attached-elements pre {
+  max-block-size: 8rem;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .nd-composer-box:focus-within {
   outline: 2px solid var(--color-focus);
   outline-offset: 1px;

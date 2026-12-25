@@ -1,9 +1,13 @@
 import pickerCode from "virtual:nd-element-picker";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
+import { TO_COMPOSER } from "../local/session-nav.tsx";
+import { type PickSource, useAttachTarget } from "./attach-target.ts";
+import type { PickedElement } from "./element-pick.ts";
 import { ElementPickBar, useElementPick } from "./element-pick-bar.tsx";
 import { newNonce } from "./frame-nonce.ts";
 import { type DocumentLink, type OpenDocument, resolveDocumentLink } from "./links.ts";
@@ -114,16 +118,20 @@ export function HtmlFrame({ html, title, open, documentTo }: HtmlFrameProps) {
   return <iframe className="nd-docs-html" title={title} sandbox={SANDBOX} referrerPolicy="no-referrer" srcDoc={content} />;
 }
 
-/** 止めて開き、「動かす」を押した間だけスクリプトを動かす枠。文書か版を替えるときは、key を替えて止める。pickable は、要素を選べる版（最新の版）か */
-export function RunnableHtmlFrame({ pickable, ...props }: HtmlFrameProps & { pickable: boolean }) {
+/** 止めて開き、「動かす」を押した間だけスクリプトを動かす枠。文書か版を替えるときは、key を替えて止める。source は、要素を選べる版（最新の版）の文書。選べなければ null */
+export function RunnableHtmlFrame({ source, ...props }: HtmlFrameProps & { source: PickSource | null }) {
   const { html, title } = props;
   const { t } = useI18n();
   const isPickOn = useContext(FeatureFlagsContext).get("element_pick") === true;
-  const canPick = isPickOn && pickable;
+  const canPick = isPickOn && source !== null;
   const [live, setLive] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const pick = useElementPick(frame, canPick);
   const { picking, stop } = pick;
+  const target = useAttachTarget(canPick ? source : null);
+  const navigate = useNavigate();
+  // 添える先が無いまま「要素を選ぶ」を押したか。理由は、添えられるようになったら消す
+  const [refused, setRefused] = useState(false);
   // パネルの配置でほかのタブを選んでいる間は、見えないまま動かさない。戻っても、もう一度押すまで止めておく
   const shown = useContext(PollingShownContext);
   useEffect(() => {
@@ -136,6 +144,17 @@ export function RunnableHtmlFrame({ pickable, ...props }: HtmlFrameProps & { pic
   const mode = live ? "live" : picking ? "pick" : "still";
   const content = useMemo(() => (mode === "live" ? liveHtml(html, title, isPickOn) : mode === "pick" ? pickHtml(html, title) : null), [mode, html, title, isPickOn]);
   if (!runnable && !canPick) return <HtmlFrame {...props} />;
+  const startPicking = () => {
+    setRefused(target.refusal !== null);
+    if (target.refusal === null) pick.start();
+  };
+  const attach = ({ selector, text, width, height, frame_width }: PickedElement, more: boolean) => {
+    if (source === null || target.talk === null) return;
+    target.put((last) => [...last, { document: source.url, title, selector, text, width, height, frame_width, running: live }]);
+    if (more) return pick.again();
+    stop();
+    void navigate(target.talk.path, { state: TO_COMPOSER });
+  };
   return (
     <>
       <div className="nd-docs-note nd-docs-live" data-live={live}>
@@ -146,11 +165,12 @@ export function RunnableHtmlFrame({ pickable, ...props }: HtmlFrameProps & { pic
             <Button disabled={picking} onClick={() => setLive(!live)}>{t(live ? "screens.documents.live.stop" : "screens.documents.live.start")}</Button>
           </>
         ) : null}
-        {canPick ? <Button ref={pick.button} aria-pressed={picking} onClick={picking ? pick.cancel : pick.start}>{t("screens.documents.pick.start")}</Button> : null}
+        {canPick ? <Button ref={pick.button} aria-pressed={picking} onClick={picking ? pick.cancel : startPicking}>{t("screens.documents.pick.start")}</Button> : null}
       </div>
+      {refused && !picking && target.refusal !== null ? <p className="nd-docs-note" role="alert">{t(target.refusal)}</p> : null}
       {live ? <p className="nd-note">{t("screens.documents.live.runningHelp")}</p> : null}
       {content === null ? <HtmlFrame {...props} /> : <iframe key={mode} ref={frame} className="nd-docs-html" title={title} sandbox={LIVE_SANDBOX} referrerPolicy="no-referrer" srcDoc={content} />}
-      {picking ? <ElementPickBar pick={pick} /> : null}
+      {picking ? <ElementPickBar pick={pick} target={target} attach={attach} /> : null}
     </>
   );
 }
