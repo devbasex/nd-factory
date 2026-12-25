@@ -454,14 +454,9 @@ export class PipelineStack extends Stack {
         environmentVariables: { [IMAGE_REPOSITORY_ENV]: { value: repository }, ...dockerHub },
         timeout: Duration.minutes(60),
       });
-      made.addToRolePolicy(new PolicyStatement({ actions: ["ecr-public:GetAuthorizationToken"], resources: ["*"] }));
-      made.addToRolePolicy(
-        new PolicyStatement({
-          actions: ["sts:GetServiceBearerToken"],
-          resources: ["*"],
-          conditions: { StringEquals: { "sts:AWSServiceName": "ecr-public.amazonaws.com" } },
-        }),
-      );
+      // ECR Public の認証。AWS の管理ポリシー（AmazonElasticContainerRegistryPublicFullAccess）と同じく、条件を付けない。
+      // sts:AWSServiceName を ecr-public.amazonaws.com に限ると、検証環境で docker login が断られた（#2056）
+      made.addToRolePolicy(new PolicyStatement({ actions: ["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"], resources: ["*"] }));
       made.addToRolePolicy(
         new PolicyStatement({
           actions: [
