@@ -18,6 +18,8 @@ const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e265";
 const CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01";
 const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
+/** 5 秒ごとの読み直しの、次の 1 回を待つ長さ（ミリ秒） */
+const NEXT_READ = 10_000;
 const PURPOSE = "注文の一覧の表示を確認する";
 
 // 枠のチームで絞っても残るよう、枠が読むプロジェクトの見本にあるものにする
@@ -55,7 +57,12 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
       signatures.push(isSigned(String(browsers[0]!["public_key"]), connectionSignatureText(webOrigin, CONNECTION, String(challenge)), String(signature)));
       used += 1;
       Object.assign(connection, { state: "open", challenge: challengeOf(used), end_reason: null, local_browser_id, opened_at: CREATED_AT });
-      api.container = relay!.instruct(SES, CONNECTION);
+      const container = relay!.instruct(SES, CONNECTION);
+      api.container = container;
+      // 本物の API と同じく、中継が切れた接続は切れたものとして返す
+      void container.ended.then(() => {
+        if (api.container === container && connection["state"] === "open") Object.assign(connection, { state: "closed", end_reason: "lost", updated_at: new Date().toISOString() });
+      });
       const soon = new Date(Date.now() + 60_000).toISOString();
       return { ok: true, item: { connection_id: CONNECTION, session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon } };
     },
@@ -71,10 +78,11 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
 /** 届いた署名が、登録した公開鍵とこのフロントのオリジンに合ったか */
 let signatures: Promise<boolean>[] = [];
 
-async function openSession(page: Page, { world }: Api): Promise<void> {
+/** 同じ Chromium のほかのページでサインインしてあれば、開くだけにする */
+async function openSession(page: Page, { world }: Api, signedIn = false): Promise<void> {
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  await signIn(page, SESSION);
+  await (signedIn ? page.goto(SESSION) : signIn(page, SESSION));
   // 拡張機能を束ねるテストが並ぶと、初めの読み込みに 5 秒より長く掛かることがある
   await expect(page.locator(".nd-composer")).toBeVisible({ timeout: 15_000 });
 }
@@ -197,8 +205,59 @@ test.describe("拡張機能を入れた Chromium", () => {
 
     await page.reload();
     await api.container!.ended;
-    await expect(card(page).getByRole("button", { name: "再接続" })).toBeVisible();
+    await expect(card(page)).toContainText("Chrome との接続が切れました", { timeout: NEXT_READ });
     await expect(bar(page)).toHaveCount(0);
+    await card(page).getByRole("button", { name: "再接続" }).click();
+    await expect(bar(page)).toContainText("AI が Chrome を操作できます");
+  });
+
+  test("別のページで接続すると、カードが消えて帯が 1 つ出て、その「切断」で切れる", async ({ baseURL }) => {
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
+    await openSession(page, api);
+    const other = await context.newPage();
+    await openSession(other, api, true);
+    await expect(card(other)).toBeVisible();
+    await page.bringToFront();
+    await connect(page);
+    await api.container!.url;
+
+    await other.bringToFront();
+    await expect(card(other)).toHaveCount(0, { timeout: NEXT_READ });
+    await expect(bar(other)).toHaveCount(1);
+    await expect(bar(other).locator("p")).toHaveText("別のページで Chrome に接続しています");
+    await sound(other, "browser-bar");
+
+    await bar(other).getByRole("button", { name: "切断" }).click();
+    await api.container!.ended;
+    await expect(bar(other)).toHaveCount(0);
+    await expect(card(other).getByRole("button", { name: "再接続" })).toBeVisible();
+    expect(sent(api, "browser_connections.close")).toEqual([{ machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, reason: "page" }]);
+    await page.bringToFront();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(card(page)).toContainText("Chrome との接続が切れました");
+  });
+
+  test("拡張機能と話せないページは、つながっている間はインストールの手順を出さず、つないだページを閉じると切れたと出す", async ({ page: plain, baseURL }) => {
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
+    await openSession(plain, api);
+    const guide = plain.locator('[data-part="install-guide"]');
+    await expect(guide).toBeVisible();
+    await openSession(page, api);
+    await connect(page);
+    await api.container!.url;
+    await expect(bar(plain)).toContainText("別のページで Chrome に接続しています", { timeout: NEXT_READ });
+    await expect(guide).toHaveCount(0);
+    await expect(card(plain)).toHaveCount(0);
+
+    // 最後のページを閉じると Chromium ごと終わるので、空のページを残す
+    await context.newPage();
+    await page.close();
+    await api.container!.ended;
+    await expect(card(plain)).toContainText("Chrome との接続が切れました", { timeout: NEXT_READ });
+    await expect(guide).toBeVisible();
+    await expect(bar(plain)).toHaveCount(0);
   });
 
   test("拡張機能の窓で断ると、つながらず、断ったことを API へ伝える", async ({ baseURL }) => {
