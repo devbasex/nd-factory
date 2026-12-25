@@ -1,0 +1,9 @@
+{
+  "instantSave": {
+    "saving": "Saving",
+    "undo": "Undo",
+    "failed": "Could not save. Nothing changed.",
+    "conflict": "This was changed on another device or by someone else. Showing the current state. Change it again if needed",
+    "unknown": "Could not confirm whether it was saved. Select \"Try again\" to reload the current state"
+  }
+}

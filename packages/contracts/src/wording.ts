@@ -59,7 +59,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /抜粋を切|伏せ/u, use: "抜粋を省略・隠しました" },
   // マシン・セッション・キュー
   { pattern: /打[っつちた]/u, use: "実行・入力" },
-  { pattern: /(?<!受け)入れ/u, use: "インストール・入力" },
+  // 「入れ替える」は、前の値を新しい値に替えること（docs/nd-factory/secrets-page.md）で、入力ともインストールとも違う
+  { pattern: /(?<!受け)入れ(?!替)/u, use: "インストール・入力" },
   { pattern: /要[りるら]/u, use: "必要" },
   { pattern: /課題/u, use: "Issue" },
   { pattern: /流[すしせさ]/u, use: "実行・再開" },
