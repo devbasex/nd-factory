@@ -112,6 +112,13 @@ const listHandler =
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 
+/** つなぐ相手のセッションの名前だけを返す。本人でない人と、無いセッションには、同じ 404 を返す */
+const getSessionHandler: Handler = async (raw, ctx) => {
+  const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as Target) : null;
+  const container = own === null ? null : await readContainer(ctx.db, own.machine.machine_id, own.sessionId);
+  return container === null ? NOT_FOUND : { result: { ok: true, item: { session_id: container.session_id, name: container.name ?? null } }, writes: [] };
+};
+
 /** 登録した公開鍵の署名か。鍵か署名の形が壊れていても、合わないものとして扱う */
 async function isSignedBy(publicKey: string, text: string, signature: string): Promise<boolean> {
   try {
@@ -206,6 +213,7 @@ export function browserConnectionHandlers(deps: LocalDeps): Readonly<Record<stri
   const guarded = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "local_browser", handler);
   return {
     "browser_connections.list": guarded(listHandler(deps)),
+    "browser_connections.get_session": guarded(getSessionHandler),
     "browser_connections.open": guarded(openHandler(deps)),
     "browser_connections.extend": guarded(extendHandler(deps)),
     "browser_connections.close": guarded(closeHandler(deps)),

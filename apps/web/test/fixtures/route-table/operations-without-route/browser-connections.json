@@ -1,0 +1,4 @@
+{
+  "reason": "接続専用のページ（#2493）が使う。ページを作るまで、フロントは呼ばない",
+  "operations": ["browser_connections.get_session"]
+}
