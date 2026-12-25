@@ -53,7 +53,7 @@ export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise
 export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
   const machine = await ownMachine(ctx, item.machine_id);
   const sessionId = parseId("ses", item.session_id);
-  if (machine === null || sessionId === null || (await hiddenContainers(ctx, [machine.machine_id])).has(sessionId)) return null;
+  if (machine === null || sessionId === null || (await hiddenContainers(ctx)).has(sessionId)) return null;
   return { machine, sessionId };
 }
 
@@ -102,7 +102,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
     const body = record(item);
     const machine = await ownMachine(ctx, body["machine_id"]);
     if (machine === null) return { result: NOT_FOUND, writes: [] };
-    if ((await hiddenContainers(ctx, [machine.machine_id])).has(String(body["container_id"]))) return { result: NOT_FOUND, writes: [] };
+    if ((await hiddenContainers(ctx)).has(String(body["container_id"]))) return { result: NOT_FOUND, writes: [] };
     const nowMs = ctx.clock.epochMs();
     const rows = (await readInputs(ctx.db, machine.machine_id, nowMs)).filter((row) => row.container_id === body["container_id"] && row.session_id === body["session_id"]);
     if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending" && nowMs - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {

@@ -17,6 +17,8 @@ const SES = "ses_0190a0b0-0000-7000-8000-000000000001";
 const TALK = "0190a0b0-0000-7000-8000-0000000000c1";
 const AT = "2026-12-25T07:28:00+00:00";
 const LATER = "2026-12-25T07:40:00+00:00";
+/** 止める手順と始める手順を続けて打つテストは、負荷の高い所で既定の 5 秒に収まらない */
+const RUN_TIMEOUT_MS = 30_000;
 type Runs = Record<number, [result: string, updatedAt?: string]>;
 
 let root: string;
@@ -45,7 +47,7 @@ case "$*" in
 "--version") echo "ndf 12.12.0" ;;
 "supervisor --status") cat "${root}/supervisor.json" ;;
 "supervisor --pause --within "*) sed -i 's/"state":"running"/"state":"paused"/' "${root}/supervisor.json" ;;
-"run --status") cat "${root}/$here.json" ;;
+"run --status") echo "$here \${TRACKER_KEY-none}" >> "${root}/status-keys"; cat "${root}/$here.json" ;;
 "run --stop "*) echo "$here $*" >> "${root}/stopped"; [ ! -e "${root}/after-stop-$here.json" ] || cp "${root}/after-stop-$here.json" "${root}/$here.json" ;;
 "run "*" --detach") echo "$here $2" >> "${root}/ran"; [ ! -e "${root}/refuse-$here" ] || { echo '{"cause":{"detail":"tmux がない"}}'; exit 1; } ;;
 "ask list") cat "${root}/asks.json" ;;
@@ -93,7 +95,7 @@ const spawned = async (): Promise<string[]> => {
 };
 const leftOf = (out: string) => stopLeft.parse(JSON.parse(/^left: (.*)$/m.exec(out)?.[1] ?? "null"));
 
-describe("再開した会話に続きを始めさせる", () => {
+describe("再開した会話に続きを始めさせる", { timeout: RUN_TIMEOUT_MS }, () => {
   it("再起動が終わったことと、この会話の引継ぎ文書を伝える文を、会話を起こすときに 1 回だけ渡す", async () => {
     await stop();
     await start();
@@ -147,7 +149,7 @@ describe("再開した会話に続きを始めさせる", () => {
   });
 });
 
-describe("サブリポジトリの ndf run", () => {
+describe("サブリポジトリの ndf run", { timeout: RUN_TIMEOUT_MS }, () => {
   it("主とサブの同じ番号の実行を、それぞれの clone で区切り、場所を添えて残し、その clone で 1 回だけ続ける", async () => {
     await runs("web", { 7: ["running"], 8: ["stopped_by_user"] }, { 7: ["stopped_by_user"], 8: ["stopped_by_user"] });
     await runs("tools", { 7: ["running"], 8: ["running"] }, { 7: ["stopped_by_user", LATER], 8: ["stopped_by_user", LATER] });
@@ -197,6 +199,15 @@ describe("サブリポジトリの ndf run", () => {
     await stop();
     await start();
     expect((await recordsOf("runs-interrupted")).at(-1)).toEqual({ name: "#7", updated_at: AT, repo: at("work/tools"), problem: "tmux がない" });
+  });
+
+  it("主とサブのどちらの一覧も、会話と同じシークレットを渡して読む（#2440）", async () => {
+    await mkdir(at("secrets"));
+    await writeFile(at("secrets/env.sh"), "export TRACKER_KEY=given\n");
+    await runs("tools", { 7: ["running"] }, { 7: ["stopped_by_user"] });
+    await stop();
+    await start();
+    expect([...new Set(await linesOf("status-keys"))].sort()).toEqual(["tools given", "web given"]);
   });
 
   it("前の版が残した、場所の無い記録は、主リポジトリのものとして続ける", async () => {

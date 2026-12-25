@@ -176,6 +176,7 @@ async function assemble(base: RunBase) {
     featureFlags,
     startsStopped: () => startsStopped(storage.stage()),
     beforeSidecar: async (sessionId) => await storage.release(sessionId),
+    onSecretsPlaced: (sessionId) => queues.secretsPlaced(sessionId),
   });
   const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
   const notices = createNotices(base, { collector, readings, dev, sessionContainers: sessions.manager, placeApprovals: () => approvals.waiting() });

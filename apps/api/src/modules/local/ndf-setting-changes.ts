@@ -212,7 +212,7 @@ const getHandler: Handler = async (raw, ctx) => {
     readMachineChanges(ctx.db, machine.machine_id),
     loadAll<NdfChangeRow>(ctx.db, ndfChangeCodec, `USER#${userId}`, "NDF_CHANGE#", "local"),
     readPulls(ctx.db, machine),
-    hiddenContainers(ctx, [machine.machine_id]),
+    hiddenContainers(ctx),
   ]);
   const deliveredOf = (version: number) => {
     const got = receipts.filter(({ receipt }) => receipt !== null && receipt.problem === null && receipt.settings_version >= version);

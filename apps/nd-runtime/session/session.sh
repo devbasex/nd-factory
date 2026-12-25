@@ -180,8 +180,8 @@ clones() {
   echo "$dir"
   find "$work" -mindepth 2 -maxdepth 2 -name .git -type d | sed 's:/\.git$::' | sort | grep -Fxv -- "$dir" || true
 }
-# clone $1 の ndf run の一覧
-runs_in() { (cd "$1" && ndf run --status) < /dev/null; }
+# clone $1 の ndf run の一覧。会話と同じシークレットと PATH で読む（#2440）
+runs_in() { (cd "$1" && with_secrets ndf run --status) < /dev/null; }
 # 実行の記録（.nd/$1。1 行に {name, updated_at, repo}）を clone ごとに分け、「$2 <clone> <その clone の行>」を呼ぶ。同じ番号の Issue が 2 つの
 # リポジトリにあるので、番号だけで照らさない。repo の無い行は前の版が残したもので、主リポジトリのものとして読む。失敗を返した clone の行だけを残す
 each_clone() {
@@ -433,6 +433,8 @@ claude_real=${ND_CLAUDE_REAL:-/opt/nd-session/claude}
 # シェルが始まるたびに、置き場の今の組を環境変数にする読み込みのスクリプト（docs/nd-factory/detail/secrets.md の「コンテナの中の置き場と読み込み」）。
 # 値は持たない。`secrets-entry` が root で置き、非対話の bash は BASH_ENV で、対話のシェルは PROMPT_COMMAND で読む
 secrets_loader=${ND_SECRETS_LOADER:-/opt/nd-session/secrets-env.sh}
+# 利用者が会話の中でコマンドを入れた場所を PATH に足すスクリプト。`secrets-entry` が読み込みのスクリプトの隣に置き、with_secrets と、nd ランタイムが外から打つ sh（session-shell.ts）が読む
+user_path=${secrets_loader%/*}/user-path.sh
 
 # 仕事のリポジトリが今も private か（design.md の I38）。確かめられなければ止める
 must_be_private() {
@@ -497,6 +499,7 @@ lacks_workflow() {
 # シークレットは、置き場の env.sh を bash が読んで足す（ファイルで渡す型は、環境変数にそのパスが入る）。読み込みのスクリプトがあれば BASH_ENV に
 # パスだけを入れ、起こしたコマンドの中で後から始まる bash も、後から渡された組を読む。渡されていなければ、そのまま動かす。同じ名前なら、シークレットを優先する。
 # gcloud は GOOGLE_APPLICATION_CREDENTIALS を読まないので、同じファイルを gcloud の設定にも渡す。
+# 会話の中で入れたコマンドも見つかるよう、利用者のコマンドの場所を PATH に足す（#2440）。
 # 運用上限はいつも渡す。渡さない起動は、tmux のサーバーを最初に立てた起動の値を引き継ぐ（#1900）
 with_secrets() {
   python3 -c '
@@ -513,14 +516,14 @@ if os.access(loader, os.R_OK):
     env["BASH_ENV"] = loader
 else:
     env.pop("BASH_ENV", None)
-os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$(context_limit)" "$@"
+os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; [ ! -r \"$1\" ] || . \"$1\"; shift; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$(context_limit)" "$user_path" "$@"
 }
 # 移ってきた worktree（メインディレクトリを除く）の依存パッケージを、NDF が worktree を用意するときと同じ手順で入れる。失敗しても次へ進み、理由は .nd/carry-deps.log に残す
 install_deps() {
   local gitdir worktree
   while IFS= read -r -d '' gitdir; do
     while IFS= read -r worktree; do
-      [ ! -d "$worktree" ] || (cd "${gitdir%/.git}" && ndf worktree deps "$worktree" --if-unprepared) || true
+      [ ! -d "$worktree" ] || (cd "${gitdir%/.git}" && with_secrets ndf worktree deps "$worktree" --if-unprepared) || true
     done < <(quiet_git -C "${gitdir%/.git}" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
   done < <(find "$work" -mindepth 2 -maxdepth 2 -name .git -type d -print0)
 }
@@ -1405,7 +1408,7 @@ runtime)
   run_runtime "$@"
   ;;
 
-# root で打つ。シークレットの読み込みのスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。
+# root で打つ。シークレットの読み込みと、利用者のコマンドの場所のスクリプトを置き、対話のシェルがプロンプトのたびに読むよう /etc/bash.bashrc の頭に 1 行足す。
 # スクリプトは置き場の版が前に読んだ版（ND_SECRETS_REVISION）と違うときだけ env.sh を読み、前の版にだけあった名前（ND_SECRET_NAMES）を消す。
 # 値は持たない。利用者の `set -eux` の下で読まれても止まらず、値を書き出さない
 secrets-entry)
@@ -1423,6 +1426,21 @@ fi
 unset __nd_root __nd_rev __nd_name __nd_x
 EOF
   chmod 644 "$secrets_loader.new" && mv -f "$secrets_loader.new" "$secrets_loader"
+  cat > "$user_path.new" << 'EOF'
+# 利用者が会話の中でコマンドを入れた場所を PATH に足す（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。sh と bash のどちらからも読む。
+# 会話の Bash は ~/.bashrc の決めた PATH を使うので、その場所と、決まった 2 つの場所を足す。もとの場所より後ろに置き、ndf・claude・git を別のものに替えない
+__nd_rest=
+[ ! -r "${HOME-}/.bashrc" ] || __nd_rest=$(timeout -k 1 5 bash -c '. "$HOME/.bashrc" > /dev/null 2>&1 < /dev/null; printf %s "$PATH"' 2> /dev/null < /dev/null) || __nd_rest=
+__nd_rest=$__nd_rest:${HOME-}/.local/bin:${HOME-}/bin
+while [ -n "$__nd_rest" ]; do
+  __nd_dir=${__nd_rest%%:*}
+  case $__nd_rest in *:*) __nd_rest=${__nd_rest#*:} ;; *) __nd_rest= ;; esac
+  case $__nd_dir in /*) case ":$PATH:" in *":$__nd_dir:"*) ;; *) PATH=$PATH:$__nd_dir ;; esac ;; esac
+done
+export PATH
+unset __nd_rest __nd_dir
+EOF
+  chmod 644 "$user_path.new" && mv -f "$user_path.new" "$user_path"
   # 頭に置く。Debian の bashrc は非対話なら途中で戻る。標準入力がソケットの bash -c（遠隔のシェルとみなす）は BASH_ENV の代わりに bashrc を読むので、そこでも読む
   line="if [ -n \"\${PS1-}\" ]; then PROMPT_COMMAND=\". $secrets_loader\${PROMPT_COMMAND:+;\$PROMPT_COMMAND}\"; elif [ \"\${BASH_ENV-}\" = $secrets_loader ]; then . $secrets_loader; fi # nd-secrets"
   touch "$bashrc"
@@ -1693,7 +1711,7 @@ standby)
   [ -z "$theme" ] || exit 0
   dir=$(organizer_dir) && [ -d "$dir" ] || exit 0
   cd "$dir"
-  runs=$(ndf run --status) || exit 3
+  runs=$(with_secrets ndf run --status) || exit 3
   ! jq -e 'any(.items[]?; .result | IN("running", "queued"))' <<< "$runs" > /dev/null || exit 3
   rm -f "$stop_interrupt"
   handoff=$(handoff_standby "$handoff_within") || handoff='{"handoff_skipped":"failed"}'

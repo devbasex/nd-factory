@@ -2,7 +2,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -19,6 +19,9 @@ export const patchedRow = (key: RowKey, version: number, patch: Readonly<Record<
   condition: cond.and(cond.exists("pk"), cond.eq("version", version)),
   onConflict,
 });
+
+/** 別の PC へ移したセッションの、元の PC に残る行か（取りやめた移す先の行も当たる）。残る分を削除している途中も含む。今のセッションとして扱わない */
+export const isMovedAway = (row: Pick<SessionContainerRow, "state" | "moved_to">): boolean => row.state === "moved" || row.moved_to !== undefined;
 
 // 会話の読み出しを見ている人がいるとみなす長さ（最終閲覧時刻からのミリ秒）
 export const WATCHING_WINDOW = 30_000;

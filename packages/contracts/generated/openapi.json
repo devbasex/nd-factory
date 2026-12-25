@@ -45230,6 +45230,10 @@
                       "additionalProperties": false
                     },
 
+                    "carry_settled": {
+                      "type": "boolean"
+                    },
+
                     "context_extension": {
                       "type": "object",
                       "properties": {
@@ -45568,6 +45572,17 @@
                                   }
                                 ]
                               },
+                              "title_missing": {
+                                "type": "string",
+                                "enum": [
+                                  "no_cli",
+                                  "auth",
+                                  "forbidden",
+                                  "connect",
+                                  "not_found",
+                                  "other"
+                                ]
+                              },
                               "position": {
                                 "anyOf": [
                                   {
@@ -45783,6 +45798,18 @@
                                   {
                                     "type": "null"
                                   }
+                                ]
+                              },
+
+                              "title_missing": {
+                                "type": "string",
+                                "enum": [
+                                  "no_cli",
+                                  "auth",
+                                  "forbidden",
+                                  "connect",
+                                  "not_found",
+                                  "other"
                                 ]
                               },
 

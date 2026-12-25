@@ -83,5 +83,8 @@ export async function claimSession(db: Db, machineId: string, request: z.infer<t
   // 移していないか、元の行を消した後か、もう動かしてよい行に替わっている
   if (source === null || source.moved_to === row.machine_id) return { result: "granted", writes: [unchanged] };
   if (source.moving_to !== row.machine_id) return CLOSED;
-  return { result: "granted", writes: [unchanged, patched(source, { state: "moved", moved_to: row.machine_id, step: null, problem: null }, now, ["moving_to"])] };
+  return { result: "granted", writes: [unchanged, patched(source, { state: "moved", moved_to: row.machine_id, carry_settled: false, step: null, problem: null }, now, ["moving_to"])] };
 }
+
+/** 元の PC に残る分を、まだ消してはいけないか。移した先が受け取り終えていない間が当たる。移した先の行がもう無ければ、受け取る所が無いので消してよい */
+export const isAwaited = async (db: Db, row: SessionContainerRow): Promise<boolean> => row.carry_settled === false && row.moved_to !== undefined && (await readContainer(db, row.moved_to, row.session_id)) !== null;

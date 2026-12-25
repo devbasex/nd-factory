@@ -150,9 +150,9 @@ export const sessionContainerRow = overwriteRow(1, {
   // carried は、移した先の行が持つ、受け取ったコピーの作った時刻と外した数。コピーの行は受け取り終えると消えるので、後から数を出すために写す。
   // 後の分を足した数は、受け取り終えたときに書き直す
   carried: z.strictObject({ created_at: utcDateTime, omitted: z.int().min(0) }).optional(),
-  // carry_settled は、移動済みの行が持つ、移した先の PC が後の分まで受け取り終えた印。元の PC に残る分を消してよいかを決めるのに使う。
-  // もう一度この PC へ移してくると、行ごと置き換わって消える
-  carry_settled: z.literal(true).optional(),
+  // carry_settled は、元の PC の移動済みの行が持つ、移した先の PC が後の分まで受け取り終えたか。移した時に false、受け取り終えたら true にし、false の間は元の PC に残る分を消させない。
+  // 取りやめたか失敗した移す先の行と、移していない行には無い。もう一度この PC へ移してくると、行ごと置き換わって消える
+  carry_settled: z.boolean().optional(),
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),

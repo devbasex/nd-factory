@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
 
 // 欄の上の止めるボタンが、「送る」と別に、状態に合わせて「送信を取り消す」「応答を止める」に替わること（#765・#2374）
 
@@ -462,15 +462,20 @@ test.describe("PC が受け取った後の文（#2375）", () => {
     await expect(button(page, "送る")).toBeEnabled();
   });
 
-  test("止める応答が始まらなければ、そう出して、文を写さない", async ({ page }) => {
+  test("Claude が読み、応答がもう終わっていたら、取り消したと出さずに応答が終わっていたことを出し、文を写さない。英語でも同じ", async ({ page }) => {
     const world = await openNew(page, "waiting", [messageIn("claimed")]);
     world.replies["local_inputs.interrupt"] = () => {
       world.replies["local_inputs.list"] = listOf([messageIn("delivered"), stopFor("failed")]);
       return { ok: true, item: { input_id: STOP_ID } };
     };
     await button(page, "送信を取り消す").click();
-    await expect(note(page)).toContainText("止める応答はありませんでした");
+    await expect(note(page)).toContainText("応答は終わっていました");
+    await expect(composer(page)).not.toContainText("送信を取り消しました");
     await expect(field(page)).toHaveValue("");
+    world.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
+    await page.reload();
+    await expect(note(page)).toContainText("the response had ended");
+    await expect(composer(page)).not.toContainText("Sending cancelled");
   });
 
   test("受け取れない版の nd ランタイムでは、受け取った後の文に取り消すボタンを出さず、エラーも出さない", async ({ page }) => {

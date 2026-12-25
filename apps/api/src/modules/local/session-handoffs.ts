@@ -11,7 +11,7 @@ import { load, loadAll, loadProject, repositoriesOf } from "../projects/rows.ts"
 import { seatOf } from "../teams/seats-of.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
-import { ANY } from "./rows.ts";
+import { ANY, isMovedAway } from "./rows.ts";
 
 // 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）。
 // 引継ぎ文書の写しを、持ち主だけが読める行に、セッションと文書ごとに最新の 1 つ持つ。正本はコンテナの中の文書のままで、
@@ -44,7 +44,7 @@ async function findOwnSession(db: Db, userId: string, sessionId: string): Promis
   for (const machine of (await readOwnerMachines(db, userId as Id<"usr">)).filter((m) => m.state !== "deleted")) {
     const row = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: sessionId }), "local"))?.row;
     // 別の PC へ移した後の行は、続きの元にしない
-    if (row !== undefined && row.state !== "moved") return row;
+    if (row !== undefined && !isMovedAway(row)) return row;
   }
   return null;
 }
@@ -72,8 +72,8 @@ export const sessionHandoffsListHandler: Handler = async (raw, ctx) => {
   if (!readsOwnLocal(principal)) return EMPTY_LIST;
   const nowMs = ctx.clock.epochMs();
   const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted");
-  const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
-  const sessions = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat().filter((row) => row.project_id === item.project_id && row.state !== "moved" && !hidden.has(row.session_id));
+  const hidden = await hiddenContainers(ctx);
+  const sessions = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat().filter((row) => row.project_id === item.project_id && !isMovedAway(row) && !hidden.has(row.session_id));
   const usable = await Promise.all(sessions.map((row) => handable(ctx.db, principal.userId, row)));
   const found = await Promise.all(sessions.filter((_, k) => usable[k]).map(async (session) => (await readHandoffs(ctx.db, session.machine_id, session.session_id, nowMs)).filter((h) => sameRepository(h.repository, item.repository)).map((handoff) => ({ session, handoff }))));
   const lastOf = ({ handoff }: { handoff: SessionHandoffRow }): string => handoff.written_at ?? handoff.received_at;

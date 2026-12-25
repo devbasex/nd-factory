@@ -57,6 +57,9 @@ const imageId = (tag: string): string => `sha256:${tag}`;
 /** 版を答え、打った引数を `name` に続けて出す、偽の nd ランタイムの配布物 */
 const RUNTIME_TEXT = (name: string): string => `const args = process.argv.slice(2);\nconsole.log(args[0] === "--version" ? "1" : ["${name}", ...args].join(" "));\n`;
 
+/** コンテナの中で打つコマンド。会話の Bash と同じ環境で打つ `ndf`（session-shell.ts）は、包んだ sh を外して返す */
+const insideOf = (command: readonly string[]): readonly string[] => (command[0] === "sh" && command[2]?.endsWith('exec ndf "$@"') === true ? ["ndf", ...command.slice(4)] : command);
+
 /** 偽の Docker。コンテナ・ボリューム・イメージを持ち、本物と同じく、同じ名前の 2 つ目を拒む。session.sh の手順の結果は `scripts` で替える */
 function fakeDocker() {
   const fake = {
@@ -2109,6 +2112,38 @@ describe("シークレット", () => {
       expect(after.some((c) => ["create", "rm", "stop", "build"].includes(c[0] ?? ""))).toBe(false);
     });
 
+    it("始めるときも後から渡すときも、置き場を入れ替えた後に知らせる。置けなければ知らせない（#2440）", async () => {
+      const seen: [string, number][] = [];
+      let docker: ReturnType<typeof fakeDocker> | null = null;
+      const made = await giving({ onSecretsPlaced: (id: string) => seen.push([id, docker === null ? 0 : placed(docker).length]) });
+      docker = made.docker;
+      expect(seen).toEqual([[SES, 0]]);
+      await give(made.m, 2);
+      expect(seen.at(-1)).toEqual([SES, 2]);
+      docker.scripts["secrets"] = bad(1, "");
+      await give(made.m, 3);
+      expect(seen).toHaveLength(2);
+    });
+
+    it("外から打つ ndf は、引数に値を載せず、失敗の出力から渡した値を伏せる。渡した値が分からなければ出力を使わない（#2440）", async () => {
+      const quoted = 'acme-"quoted"-value';
+      const secrets: SessionSecrets = [{ name: "REDMINE_API_KEY", kind: "env", value: quoted }];
+      const docker = fakeDocker();
+      const calls: string[][] = [];
+      const runner: CommandRunner = async (args, opts) => {
+        if (args.at(-1)?.includes("secrets.json")) return bad(1, "");
+        if (insideOf(args.slice(2))[0] !== "ndf") return docker.runner(args, opts);
+        calls.push([...args]);
+        return { code: 2, stdout: JSON.stringify({ cause: { kind: "invalid", detail: `失敗: ${quoted}` } }), stderr: `key ${quoted}` };
+      };
+      const m = manager(docker, { docker: runner, receiveSecrets: async () => secrets });
+      await process(m, given());
+      const failed = await m.runnerOf(SES, "ndf")(["ask", "list"]);
+      expect(failed).toEqual({ code: 2, stdout: JSON.stringify({ cause: { kind: "invalid", detail: "失敗: [redacted]" } }), stderr: "key [redacted]" });
+      expect(calls.flat().join(" ")).not.toContain(quoted);
+      expect(await manager(docker, { docker: runner }).runnerOf(SES, "ndf")(["ask", "list"])).toEqual({ code: 2, stdout: expect.not.stringContaining("quoted"), stderr: "" });
+    });
+
     it("要らない組では CLI を入れに行かない", async () => {
       const { docker, m } = await giving();
       const before = docker.calls.length;
@@ -2460,7 +2495,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const waiting = { name: "#12", result: "waiting", step: "approve_merge", reason: null, pr: 80, usd: 0, updated_at: "2026-12-13T14:00:00+00:00", approval: { what: "本番へのマージ" } };
     const ran: string[][] = [];
     const runner: CommandRunner = async (args, opts) => {
-      const command = args[0] === "exec" ? args.slice(args.indexOf(container) + 1) : [];
+      const command = args[0] === "exec" ? insideOf(args.slice(args.indexOf(container) + 1)) : [];
       if (command[0] === "sh") return ok("web");
       if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
       if (command[0] !== "ndf") return docker.runner(args, opts);
@@ -2554,7 +2589,7 @@ describe("runCommand: セッションのコンテナの指示", () => {
     };
     const ran: string[][] = [];
     const runner: CommandRunner = async (args, opts) => {
-      const command = args[0] === "exec" ? args.slice(args.indexOf(container) + 1) : [];
+      const command = args[0] === "exec" ? insideOf(args.slice(args.indexOf(container) + 1)) : [];
       if (command[0] === "sh") return ok("web");
       if (command[0] === "git") return ok("https://github.com/acme/web.git\n");
       if (command[0] !== "ndf") return docker.runner(args, opts);
@@ -2576,6 +2611,45 @@ describe("runCommand: セッションのコンテナの指示", () => {
     server.answers = [{ kind: "ask", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: null, digest, question_id: question.id, option: "足さない", note: null, by: "acme-dev" }];
     await h.runUntil(() => ran.length > 0);
     expect(ran[0]).toEqual(["/work/web", "ndf", "--output-format=json", "ask", "answer", question.id, "--option=足さない", "--by=acme-dev"]);
+    expect(server.invalid).toBe(0);
+  });
+
+  it("読めなかったチケットの題は、シークレットを渡し直すと、5 分を待たずに 1 分以内に読み直す（#2440）", async () => {
+    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, clock } = h;
+    const docker = fakeDocker();
+    const container = sessionNames(SES, MACHINE_ID).container;
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const item = { kind: "issue", name: "#7", result: "done", step: "close", reason: null, pr: null, usd: 0, updated_at: new Date(clock.now()).toISOString() };
+    const placedAt = () => docker.inputs.some(({ args }) => args.at(-1) === "secrets");
+    let givenAt = 0;
+    let shownAt = 0;
+    const runner: CommandRunner = async (args, opts) => {
+      const text = args[0] === "exec" ? args.slice(args.indexOf(container) + 1).join(" ") : "";
+      if (text.includes("project.json")) return ok(`${JSON.stringify({ issues: { primary: "redmine" } })}\n`.repeat(4));
+      if (text.includes("secrets.json")) return ok("");
+      if (text.includes("tickets show")) {
+        if (!placedAt()) return { code: 2, stdout: JSON.stringify({ metrics: { error: "auth" } }), stderr: "" };
+        shownAt ||= clock.now();
+        return ok(JSON.stringify({ metrics: { subject: "見積の丸めを直す", is_closed: false } }));
+      }
+      if (text.includes("run --status")) return ok(JSON.stringify({ items: [item], metrics: { status_version: 1 } }));
+      if (text.includes("--status")) return ok(JSON.stringify({ items: [], metrics: { status_version: 1 } }));
+      const result = await docker.runner(args, opts);
+      if (args.at(-1) === "secrets") givenAt = clock.now();
+      return result;
+    };
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const run = () => server.heartbeats.flatMap((beat) => beat.queues ?? []).at(-1)?.queue.runs[0];
+    await h.runUntil(() => run() !== undefined);
+    expect(run()).toMatchObject({ title: null, title_missing: "auth" });
+    server.sessionSecrets = [{ name: "REDMINE_API_KEY", kind: "env", value: "acme-secret-value-1" }];
+    server.secretsWanted = [{ session_id: SES, generation: 1, revision: 1 }];
+    await h.runUntil(() => run()?.title === "見積の丸めを直す");
+    expect(givenAt).toBeGreaterThan(0);
+    expect(shownAt - givenAt).toBeLessThanOrEqual(60_000);
+    expect(run()).not.toHaveProperty("title_missing");
     expect(server.invalid).toBe(0);
   });
 
@@ -3370,7 +3444,8 @@ describe("tmux.conf（#844）", () => {
   });
 });
 
-describe("session.sh", () => {
+// 偽物の ndf で手順を続けて打つテストは、負荷の高い所で既定の 5 秒に収まらない
+describe("session.sh", { timeout: 30_000 }, () => {
   /** 偽の gh と git で手順を打ち、終了コードを返す */
   const run = async (args: string[], gh: string, settings?: object, more: NodeJS.ProcessEnv = {}): Promise<number> => {
     const bin = join(root, "bin");

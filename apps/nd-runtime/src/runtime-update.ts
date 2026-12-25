@@ -106,7 +106,7 @@ export type RuntimeUpdaterDeps = {
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える） */
   node?: NodeEnv | undefined;
   /** nd ランタイムのコンテナの部分の置き先。無ければ、コンテナの部分を入れない */
-  container?: Pick<RuntimeContainer, "stale" | "update"> | undefined;
+  container?: Pick<RuntimeContainer, "stale" | "update" | "keep"> | undefined;
   log: (kind: string, fields?: Record<string, unknown>) => void;
 };
 
@@ -139,6 +139,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   const node = deps.node ?? RUNNING_NODE;
   let settled = false;
   let rolledBack: string | null = null;
+  /** 起動のとき、本体の版に合うコンテナの部分をまだ置いていなかった。聞くまで真。前の版の部分は、この本体が足した頼みを断る（#2438） */
+  let partDue = false;
   let busySinceMs: number | null = null;
   let askedAtMs = deps.now();
   let nodeProblem: NodeSwitchProblem | null = null;
@@ -186,6 +188,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     const manifest = await manifestOf(release);
     // eslint-disable-next-line no-restricted-globals -- 配布物の取得。下の download と同じ理由
     await deps.container.update(manifest?.container, auto, async (sha256) => await download(new URL(runtimeContainerFileName(sha256), release.url).href, ctx.fetch ?? fetch, DOWNLOAD_LIMITS));
+    // 次のハートビートを待たずに開く。前の版の部分は、この本体が足した頼み（文の取り消しなど）を断る
+    void deps.container.keep();
   };
 
   const install = async (release: RuntimeRelease): Promise<void> => {
@@ -267,6 +271,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
 
   const step = async (): Promise<UpdateStep> => {
     askedAtMs = deps.now();
+    partDue = false;
     const result = await exchange(rolledBack === null ? {} : { report: { phase: "failed", version: rolledBack, problem: "rolled_back" } });
     if (result.kind !== "ok") return { kind: "failed", failure: result };
     if (rolledBack !== null) {
@@ -290,9 +295,10 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     begin: async () => {
       const marker = await readMarker(dir);
       const nodeDue = (await nodeSwitchTarget()) !== null;
+      partDue = installed && deps.container?.stale() === true;
       // 同梱の Node.js へ移る要があれば、最初の受け渡しを急ぐ（応答を受けた後に移る）
       // コンテナの部分をまだ置いていないときも同じ
-      if (marker === null) return (installed && deps.container?.stale() === true) || nodeDue;
+      if (marker === null) return partDue || nodeDue;
       if (marker.state === "rolled_back" && marker.from === ctx.version) {
         rolledBack = marker.to;
         return true;
@@ -303,7 +309,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       return nodeDue;
     },
     nodeSwitchProblem: () => nodeProblem,
-    due: () => installed && deps.container !== undefined && deps.now() - askedAtMs >= PART_POLL_MS,
+    // 更新で起き直した回は、ハートビートが受け取られてから急ぐ。先に聞くと、ハートビートを断られる新しい版も起きたとみなしてしまう
+    due: () => installed && deps.container !== undefined && ((partDue && settled) || deps.now() - askedAtMs >= PART_POLL_MS),
     responded,
     step,
     awaitUpdate: async (fallback) => {

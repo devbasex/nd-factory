@@ -293,6 +293,32 @@ for (const [locale, name, unread, closed] of [["ja", "進捗", "タイトルを�
   });
 }
 
+const REASONS = {
+  ja: { no_cli: "redmine-cli が見つからない", auth: "Redmine の認証に失敗した", forbidden: "チケットを見る権限が無い", connect: "Redmine に接続できない", not_found: "チケットが見つからない", other: "Redmine からタイトルを読めませんでした" },
+  en: { no_cli: "redmine-cli was not found", auth: "Redmine authentication failed", forbidden: "do not have permission", connect: "Redmine could not be reached", not_found: "no ticket with this number", other: "could not be read from Redmine" },
+} as const;
+for (const [locale, name] of [["ja", "進捗"], ["en", "Progress"]] as const) {
+  test(`Redmine のチケットの題を読めない行は、ラベルを開いた補足と実行の詳細に理由を出す（#2440。${locale}）`, async ({ page }) => {
+    const world = await open(page, 2);
+    const base = runOnly(3);
+    const reasons = Object.entries(REASONS[locale]);
+    const runs = reasons.map(([reason], i) => ({ ...base.queue.runs[0]!, repo: "acme-app", issue: i + 1, result: "done", title: null, title_missing: reason as keyof typeof REASONS.ja, tracker: { kind: "redmine" as const, url: "https://redmine.example.com" } }));
+    world.replies["session_queues.list"] = listOf([{ ...base, queue: { ...base.queue, runs } }]);
+    world.replies["users.get"] = { ok: true, item: { ...SELF, locale } };
+    await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
+    const done = page.getByRole("complementary", { name, exact: true }).locator('section[data-card="done"]');
+    await done.locator(":scope > details > summary").click();
+    for (const [i, [, text]] of reasons.entries()) {
+      const row = done.locator(`[data-entry="acme-app/#${i + 1}"]`);
+      await row.locator(".nd-run-label").click();
+      await expect(row.locator('[data-part="row-label-text"]')).toContainText(text);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await done.locator('[data-entry="acme-app/#2"] .nd-run-line').click();
+    await expect(page.locator('[data-part="run-detail"] [data-part="title-missing"]')).toContainText(REASONS[locale].auth);
+  });
+}
+
 test("幅 390 px で、リリース・開発・着手前のカードが 1 画面に収まる（#1103・#1432・#2035）", async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const world = await open(page, 2);

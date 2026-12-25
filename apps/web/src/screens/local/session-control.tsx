@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useContext, useId, useState } from "react";
 import { useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -11,10 +11,12 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
-import type { SessionFeed } from "./session-feed.ts";
-import { MOVE_BLOCK_KEYS } from "./session-move.ts";
+import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
+import { LeftKept } from "./session-left.tsx";
+import { leftBehind, MOVE_BLOCK_KEYS } from "./session-move.ts";
 import { HandoffOffer, MoveNotice, MovePicker, type SessionMove, useSessionMove } from "./session-move-view.tsx";
 import { useGive, useResume } from "./session-secrets.tsx";
+import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、動いているセッションへシークレットを渡す口
 // （docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
@@ -155,7 +157,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
   const online = io.online();
   // 指示を送ったときの行の時刻と操作。シークレットを渡したことは、行が変わっても出し続ける（渡すと行の版が上がるため）
   const [sent, setSent] = useState<{ at: string; kind: ControlKind } | null>(null);
-  const move = useSessionMove(client, feed ?? null, container, teamId, online);
+  const move = useSessionMove(client, io, feed ?? null, container, teamId, returnTo);
   const ids = { machine_id: container?.machine_id ?? "", session_id: container?.session_id ?? "" };
   // 準備の段階と失敗の直し方は準備のページが出し、動き始めたら会話へ戻す
   const resume = useResume(client, (values) => action.run("session_containers.resume", values, { ids }, "local.start.started", () => void navigate(preparingPath(ids.machine_id, ids.session_id))));
@@ -340,12 +342,6 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
   );
 }
 
-export function UnsavedCounts({ unsaved }: { unsaved: Unsaved }) {
-  const { t } = useI18n();
-  if (unsaved.unknown) return <>{t("local.control.unsaved.unknown")}</>;
-  return <>{t("local.control.unsaved.counts", { changes: String(unsaved.changes), commits: String(unsaved.commits), stashes: String(unsaved.stashes) })}</>;
-}
-
 type StopLeft = NonNullable<ContainerRow["stop_left"]>;
 
 /** 止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行・中断しなかったスーパーバイザー・引継ぎ文書を直さなかった会話。session-restarts.md の「止める前の支度と強制」） */
@@ -483,6 +479,7 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
 export function ControlNotices({ control, docked = false }: { control: SessionControl; docked?: boolean }) {
   const { t } = useI18n();
   const { container, asking, action } = control;
+  const held = useContext(SessionFeedContext);
   const title = asking === null ? null : CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
   return (
     <>
@@ -495,6 +492,7 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
+      {container.state === "deleting" ? <LeftKept feed={held} left={leftBehind(held, container)} /> : null}
       {title === null ? null : (
         <ConfirmDialog reason="lost" open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>
           {asking === null || asking.unsaved === null ? null : (

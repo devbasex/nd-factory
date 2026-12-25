@@ -1,3 +1,4 @@
+import type { CarryListReply } from "@nd-factory/contracts/session-carry";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { serveEditorRelay } from "./support/editor-relay.ts";
@@ -213,7 +214,7 @@ const LEFT = [
   { path: "web/old.jsonl", bytes: 1536, reason: "part_limit" as const },
 ];
 const arrive = (world: LocalWorld, carried: Row = {}) => become(world, container({ machine_id: OFFICE, state: "moved", moved_to: HOME, carry: undefined }), target({ state: "running", moved_from: OFFICE, carried: { created_at: COPIED_AT, omitted: 3, receiving: false, ...carried } }));
-async function openArrived(page: Page, { on = true, carried = {}, homeState = "online", locale = "ja", path = `/m/${HOME}/c/${SES}/sessions/claude-1`, prepare = () => {} }: { on?: boolean; carried?: Row; homeState?: string; locale?: string; path?: string; prepare?: (world: LocalWorld) => void } = {}): Promise<{ world: LocalWorld; sockets: string[] }> {
+async function openArrived(page: Page, { on = true, carried = {}, homeState = "online", locale = "ja", path = `/m/${HOME}/c/${SES}/sessions/claude-1`, prepare = () => {}, reply }: { on?: boolean; reply?: () => CarryListReply; carried?: Row; homeState?: string; locale?: string; path?: string; prepare?: (world: LocalWorld) => void } = {}): Promise<{ world: LocalWorld; sockets: string[] }> {
   if (isPhone(page)) await page.setViewportSize({ width: 390, height: 780 });
   const world = newWorld({ machine: home({ state: homeState }), session: sessionRow({ machine_id: HOME, container_id: SES, place: { name: "web" }, session_id: "claude-1" }) });
   world.replies = {
@@ -234,10 +235,10 @@ async function openArrived(page: Page, { on = true, carried = {}, homeState = "o
   const sockets: string[] = [];
   page.on("websocket", (socket) => sockets.push(socket.url()));
   // 後の分を受け取り終えるまでは、最初の分の 2 件だけを答える
-  await serveEditorRelay(page, RELAY_URL, {}, () => ({ ok: true, omitted: (world.replies["session_containers.list"] as { items: Row[] }).items.some((row) => (row["carried"] as Row | undefined)?.["receiving"] === true) ? LEFT.slice(0, 2) : LEFT }));
+  await serveEditorRelay(page, RELAY_URL, {}, reply ?? (() => ({ ok: true, omitted: (world.replies["session_containers.list"] as { items: Row[] }).items.some((row) => (row["carried"] as Row | undefined)?.["receiving"] === true) ? LEFT.slice(0, 2) : LEFT })));
   await signIn(page, path);
   // 狭い幅でパネルを開いた URL では、パネルが会話を覆う
-  if (!path.includes("panel=")) await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
+  if (path.startsWith("/m/") && !path.includes("panel=")) await expect(page.locator(".nd-local-head")).toBeVisible({ timeout: 10_000 });
   return { world, sockets };
 }
 const arrivedNote = (page: Page) => notices(page).locator('[data-part="move-arrived"]');
@@ -523,4 +524,129 @@ test("フィーチャートグルが Off の間は、所有PC のページに切
   const world = await openMachine(page, { on: false });
   await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
   await expect(carrySwitch(page)).toHaveCount(0);
+});
+
+// ---- 元の PC に残る分の削除（#2388） ----
+
+const LEFT_BYTES = 8 * 1024 ** 3;
+const UNSAVED = { changes: 2, commits: 1, stashes: 0, unknown: false };
+const leftRow = (over: Row = {}): Row => container({ state: "moved", moved_to: HOME, carry: undefined, carry_settled: true, name: "ログインの改善", ...over });
+const homeRow = (over: Row = {}): Row => target({ state: "running", moved_from: OFFICE, name: "ログインの改善", carried: { created_at: COPIED_AT, omitted: 3, receiving: false }, ...over });
+const leftPart = (page: Page) => page.locator('[data-part="move-left"]:visible');
+const deleteLeft = (page: Page) => leftPart(page).getByRole("button", { name: "元の PC の分を削除" });
+
+/** 移した後の世界。元の PC は、中継で残した一覧と大きさを答える。answers を偽にすると一覧を答えない */
+async function openLeft(page: Page, { path = `/me/machines?machine=${OFFICE}&item=environment`, rows = [leftRow(), homeRow()], answers = { on: true }, ...rest }: { path?: string; rows?: Row[]; answers?: { on: boolean }; on?: boolean; locale?: string; prepare?: (world: LocalWorld) => void } = {}) {
+  return await openArrived(page, { ...rest, path, prepare: (world) => {
+    become(world, ...rows);
+    world.replies["session_containers.delete"] = { ok: true, item: { session_id: SES, state: "deleting" } };
+    rest.prepare?.(world);
+  }, reply: () => (answers.on ? { ok: true, omitted: LEFT, left_bytes: LEFT_BYTES } : { ok: false, error: "not_found" }) });
+}
+
+test("所有PC のページのストレージの所に、移動済みのセッションを片付けの候補として大きさと並べ、確かめてから削除する", async ({ page }) => {
+  const { world } = await openLeft(page, { rows: [leftRow({ unsaved: UNSAVED }), homeRow()] });
+  const list = page.locator('[data-part="machine-left"]');
+  await expect(list).toContainText("自動では削除しません", { timeout: 10_000 });
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list).toContainText("ログインの改善");
+  await expect(leftPart(page)).toContainText("8 GB", { timeout: 10_000 });
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('[data-part="machine-left"]').analyze()).violations).toEqual([]);
+
+  await deleteLeft(page).click();
+  const dialog = page.getByRole("dialog", { name: "会社の MacBook に残っている分を削除しますか" });
+  await expect(dialog).toContainText("引き継がなかったもの 3 件");
+  await expect(dialog.getByRole("list", { name: "引き継がなかったもの 3 件" }).getByRole("listitem").first()).toContainText(/web\/\.env\.local.*\.gitignore の対象です/);
+  await expect(dialog.locator('[data-part="confirm-unsaved"]')).toContainText("push していないコミット 1 件");
+  expect((await new AxeBuilder({ page }).include(".nd-dialog").analyze()).violations).toEqual([]);
+  expect(sent(world, "delete")).toEqual([]);
+  await dialog.getByRole("button", { name: "元の PC の分を削除" }).click();
+  await expect.poll(() => sent(world, "delete")).toEqual([{ machine_id: OFFICE, session_id: SES, confirmed: UNSAVED }]);
+  // 開くのは元の PC への接続だけで、名前は API へ送らない
+  expect(new Set(world.calls.filter((c) => c.name === "session_editors.open").map((c) => c.item["machine_id"]))).toEqual(new Set([OFFICE]));
+  expect(JSON.stringify(world.calls)).not.toContain(".env.local");
+  become(world, leftRow({ state: "deleting" }), homeRow());
+  await expect(leftPart(page)).toHaveText("会社の MacBook に残っている分を削除しています", { timeout: 10_000 });
+  become(world, homeRow({ moved_from: OFFICE }));
+  await expect(list).toHaveCount(0, { timeout: 10_000 });
+});
+
+test("移した先が受け取り終えるまで、元の PC の分の削除を押せず、つなぎにも行かない", async ({ page }) => {
+  const { world } = await openLeft(page, { rows: [leftRow({ carry_settled: false }), homeRow()] });
+  await expect(deleteLeft(page)).toBeDisabled({ timeout: 10_000 });
+  await expect(leftPart(page)).toContainText("家の Mac mini が受け取り終えると削除できます");
+  expect(world.calls.filter((c) => c.name === "session_editors.open")).toEqual([]);
+  become(world, leftRow(), homeRow());
+  await expect(deleteLeft(page)).toBeEnabled({ timeout: 10_000 });
+});
+
+test("引き継がなかったものの名前を受け取れない間は、ダイアログの削除を押せない。受け取り直せたら押せる", async ({ page }) => {
+  const answers = { on: false };
+  const { world } = await openLeft(page, { answers });
+  // ページを開いたときの受け取りが失敗し終えてから開く
+  await expect.poll(() => world.calls.some((c) => c.name === "session_editors.close"), { timeout: 10_000 }).toBe(true);
+  await expect(leftPart(page).locator('[data-part="move-left-note"]')).toHaveCount(0);
+  // 開くと受け取り直すので、その答えが来る前に「表示できない」と「もう一度」を一瞬でも出さない
+  const shown = await page.evaluateHandle(() => {
+    const texts: string[] = [];
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-part="move-left-names"]')?.textContent;
+      if (typeof text === "string" && text !== texts.at(-1)) texts.push(text);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    return texts;
+  });
+  await deleteLeft(page).click({ timeout: 10_000 });
+  const dialog = page.getByRole("dialog");
+  await expect.poll(async () => (await shown.jsonValue())[0]).toContain("から受け取っています");
+  await expect(dialog.locator('[data-part="move-left-names"]')).toContainText("表示できるまで削除できません", { timeout: 10_000 });
+  const confirm = dialog.getByRole("button", { name: "元の PC の分を削除" });
+  await expect(confirm).toBeDisabled();
+  answers.on = true;
+  await dialog.getByRole("button", { name: "もう一度" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveCount(3, { timeout: 10_000 });
+  await expect(confirm).toBeEnabled();
+  expect(sent(world, "delete")).toEqual([]);
+});
+
+test("移した後の会話の知らせからも、元の PC の分を大きさを見て削除できる", async ({ page }) => {
+  const { world } = await openLeft(page, { path: `/m/${HOME}/c/${SES}/sessions/claude-1` });
+  const note = arrivedNote(page);
+  await expect(note.locator('[data-part="move-left"]')).toContainText(/会社の MacBook に残っている分.*8 GB/, { timeout: 10_000 });
+  expect(await fits(page)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await note.getByRole("button", { name: "元の PC の分を削除" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "元の PC の分を削除" }).click();
+  await expect.poll(() => sent(world, "delete")).toEqual([{ machine_id: OFFICE, session_id: SES }]);
+});
+
+test("移した先のセッションを削除すると、元の PC の分が残っていることと、削除できるページを添える", async ({ page }) => {
+  await openLeft(page, { path: `/m/${HOME}/c/${SES}/sessions/claude-1`, rows: [leftRow(), homeRow({ state: "deleting", step: "delete" })] });
+  const kept = page.locator('[data-part="move-left-kept"]:visible');
+  await expect(kept).toContainText("元の PC（会社の MacBook）に残っている分は削除していません", { timeout: 10_000 });
+  await expect(kept.getByRole("link")).toHaveAttribute("href", new RegExp(`machine=${OFFICE}&item=environment`));
+});
+
+test("元の PC の分の削除を英語でも出す", async ({ page }) => {
+  await openLeft(page, { locale: "en" });
+  await leftPart(page).getByRole("button", { name: "Delete the original PC's data" }).click({ timeout: 10_000 });
+  await expect(page.getByRole("dialog", { name: "Delete the data left on 会社の MacBook?" })).toContainText("Items not carried over: 3", { timeout: 10_000 });
+});
+
+test("フィーチャートグルが Off の間は、元の PC に残る分を出さない", async ({ page }) => {
+  const { world } = await openLeft(page, { on: false });
+  await expect(page.locator('[data-part="machine-storage"]')).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => world.calls.some((c) => c.name === "session_containers.list")).toBe(true);
+  await expect(page.locator('[data-part="machine-left"], [data-part^="move-left"]')).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name === "session_editors.open")).toEqual([]);
+});
+
+test("過去のセッションから、移した先のセッションを削除しても、元の PC の分が残っていることを結果に添える", async ({ page }) => {
+  const { world } = await openLeft(page, { path: "/sessions", rows: [leftRow(), homeRow({ state: "stopped" })] });
+  await page.getByRole("checkbox", { name: "ログインの改善 を選ぶ" }).check({ timeout: 10_000 });
+  await page.locator(".nd-past-actions").getByRole("button", { name: /削除/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /削除/ }).click();
+  await expect(page.locator('[data-part="move-left-kept"]')).toContainText("元の PC（会社の MacBook）に残っている分は削除していません", { timeout: 10_000 });
+  expect(sent(world, "delete")).toEqual([{ machine_id: HOME, session_id: SES }]);
 });

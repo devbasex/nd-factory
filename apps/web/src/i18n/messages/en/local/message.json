@@ -10,7 +10,7 @@
       "stopping": "Stopping the response",
       "responseStopped": "The response was stopped",
       "responseEnded": "The response had already ended",
-      "nothingToStop": "There was no response to stop",
+      "alreadyAnswered": "Claude had already read the message, and the response had ended",
       "notStopped": "The response could not be stopped. Check the connection and the nd runtime version on your machine, or press Esc in its terminal",
       "note": "Text here does not grant a permission or an approval.",
       "notApproval": "This does not approve anything.",

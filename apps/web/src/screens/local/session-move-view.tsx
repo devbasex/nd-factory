@@ -1,20 +1,21 @@
-import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
 import { type ReactNode, useCallback, useContext, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
-import type { ListRow, RouteClient } from "../../app/operations.ts";
+import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatBytes, formatDateTime } from "../../i18n/format.ts";
+import { formatDateTime } from "../../i18n/format.ts";
 import { reasonKey } from "../../i18n/translate.ts";
 import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import type { CarryList } from "./editor-files-link.ts";
 import { editorBlockOf } from "./editor-state.ts";
 import { NewSessionDialog, NewSessionWriterContext, useMachineAuths } from "./new-session-dialog.tsx";
 import { useRememberedFlag } from "./remembered-flag.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { type HandoffStart, useHandoffs } from "./session-handoffs.tsx";
-import { chosenOf, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase, needsHandoff } from "./session-move.ts";
+import { LeftDelete, OmittedList } from "./session-left.tsx";
+import { chosenOf, leftBehind, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase, needsHandoff } from "./session-move.ts";
 import { containerPath } from "./session-nav.tsx";
 
 // 停止中のセッションを別の PC で再開する操作（docs/nd-factory/session-move.md の「フロント」）。「再開」の横の PC の選択と、押した後の段階・取りやめ・失敗と、再開した後に引き継がなかったもの。
@@ -32,7 +33,9 @@ export type SessionMove = {
   readonly carry: ContainerRow["carry"];
   readonly nameOf: (machineId: string) => string;
   /** 引き継がなかったものの一覧を、今の PC から受け取る。PC につながらない間は null */
-  readonly readOmitted: (() => Promise<readonly CarryOmitted[] | null>) | null;
+  readonly readOmitted: (() => Promise<CarryList | null>) | null;
+  /** 元の PC の分を削除する操作。元の PC に残っていなければ空 */
+  readonly left: ReactNode;
   /** 再開した後の知らせを閉じる */
   readonly closeArrival: () => void;
   /** 移した先のセッションの URL。行が無ければ null */
@@ -44,9 +47,10 @@ export type SessionMove = {
 };
 
 /** feed を渡した口だけが PC を選べる。フィーチャートグル session_move が Off の間は null で、何も出さず何も読まない */
-export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, online: boolean): SessionMove | null {
+export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, io: ScreenIo, feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, returnTo: string): SessionMove | null {
   const isOn = useContext(FeatureFlagsContext).get("session_move") === true;
   const writer = useContext(NewSessionWriterContext);
+  const online = io.online();
   const [picked, setPicked] = useState<string | null>(null);
   const facts = feed === null || container === null || !isOn ? null : { container, machines: feed.machines, containers: feed.containers, teamId };
   // 選ばせるときだけ、ほかの PC の NDF の認証を読む
@@ -81,6 +85,7 @@ export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, f
     carry: facts.container.carry,
     nameOf,
     readOmitted: online && editorBlockOf(facts.container, machine, true) === null ? readOmitted : null,
+    left: leftBehind(feed, facts.container).map((left) => <LeftDelete key={left.machine_id} {...{ client: client as RouteClient<"R17">, io, feed, returnTo }} container={left} />),
     closeArrival: () => setClosed(true),
     targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,
     handoff:
@@ -162,13 +167,13 @@ export function HandoffOffer({ handoff, disabled }: { handoff: NonNullable<Sessi
   );
 }
 
-type ArrivalProps = Pick<SessionMove, "readOmitted" | "closeArrival"> & { name: string; carried: NonNullable<ContainerRow["carried"]> };
+type ArrivalProps = Pick<SessionMove, "readOmitted" | "left" | "closeArrival"> & { name: string; carried: NonNullable<ContainerRow["carried"]> };
 
 /** 別の PC で再開した後の 1 行。引き継がなかったものは、開いたときに PC から受け取る。閉じるまで残す */
-function MoveArrival({ name, carried, readOmitted, closeArrival }: ArrivalProps) {
-  const { t, locale } = useI18n();
+function MoveArrival({ name, carried, readOmitted, left, closeArrival }: ArrivalProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [omitted, setOmitted] = useState<readonly CarryOmitted[] | null>(null);
+  const [omitted, setOmitted] = useState<CarryList["omitted"] | null>(null);
   const [reading, setReading] = useState(false);
   // 後の分を受け取り終えて数が変わったら、読み直す
   useEffect(() => {
@@ -180,7 +185,7 @@ function MoveArrival({ name, carried, readOmitted, closeArrival }: ArrivalProps)
       .then((read) => {
         if (stale) return;
         setReading(false);
-        if (read !== null) setOmitted(read);
+        if (read !== null) setOmitted(read.omitted);
       });
     return () => {
       stale = true;
@@ -198,13 +203,7 @@ function MoveArrival({ name, carried, readOmitted, closeArrival }: ArrivalProps)
             {title} ・ {t("local.move.arrived.left", { count: carried.omitted })}
           </summary>
           {omitted !== null ? (
-            <ul aria-label={t("local.move.arrived.left", { count: carried.omitted })} tabIndex={0}>
-              {omitted.map(({ path, bytes, reason }) => (
-                <li key={path} data-reason={reason}>
-                  <span>{path}</span> <span>{formatBytes(bytes, locale)}</span> <span className="nd-note">{t(`local.move.arrived.reason.${reason}`)}</span>
-                </li>
-              ))}
-            </ul>
+            <OmittedList omitted={omitted} label={t("local.move.arrived.left", { count: carried.omitted })} />
           ) : (
             <p className="nd-note" role="status" data-part="move-omitted-state">
               {t(reading ? "local.move.arrived.reading" : "local.move.arrived.unreachable", { name })}
@@ -220,6 +219,7 @@ function MoveArrival({ name, carried, readOmitted, closeArrival }: ArrivalProps)
           {t("local.move.arrived.receiving")}
         </p>
       ) : null}
+      {left}
     </div>
   );
 }
@@ -239,7 +239,7 @@ export function MoveNotice({ move, disabled, onCancel, onResume, sourceBlocked }
   const { phase } = move;
   if (phase === null) return null;
   const name = move.nameOf(phase.machineId);
-  if (phase.kind === "arrived") return <MoveArrival key={`${phase.machineId} ${phase.carried.created_at}`} name={name} carried={phase.carried} readOmitted={move.readOmitted} closeArrival={move.closeArrival} />;
+  if (phase.kind === "arrived") return <MoveArrival key={`${phase.machineId} ${phase.carried.created_at}`} name={name} carried={phase.carried} readOmitted={move.readOmitted} left={move.left} closeArrival={move.closeArrival} />;
   if (phase.kind === "moved") {
     return (
       <p role="status" data-part="move-done">

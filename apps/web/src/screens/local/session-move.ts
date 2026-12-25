@@ -2,6 +2,7 @@ import { SESSION_CONTAINERS_MAX, type SessionStep } from "@nd-factory/contracts/
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { BLOCK_KEYS, type MachineAuth, type MachineBlock, machineBlock } from "./new-session.ts";
+import { isMovedRow } from "./session-move-chain.ts";
 
 // 停止中のセッションを別の PC で再開するとき（docs/nd-factory/session-move.md の「フロント」）の、フロントを持たない判定。
 // 選べる PC と選べない理由・初めに選んでおく PC・移している段階を、セッションのコンテナとマシンの一覧から決める
@@ -78,6 +79,14 @@ export function chosenOf(choices: readonly MoveChoice[], pickedId: string | null
 
 /** 引継ぎ文書から新しく始めるしかないか。元の PC が切れていて、再開用のコピーも無い停止中のセッションが当たる */
 export const needsHandoff = (container: ContainerRow, choices: readonly MoveChoice[]): boolean => container.carry === undefined && choices.some((c) => c.isSource && c.block === "offline");
+
+type Held = { readonly containers: readonly ContainerRow[]; readonly followsMoves: boolean };
+
+/** 元の PC に残る分のうち、その PC のもの。取りやめたか失敗した移す先の行は carry_settled を持たないので、入らない */
+export const leftOn = ({ containers, followsMoves }: Held, machineId: string): readonly ContainerRow[] => (followsMoves ? containers.filter((c) => c.machine_id === machineId && c.carry_settled !== undefined) : []);
+
+/** 今のセッションの、元の PC に残る分。何度も移していれば、複数の PC に残る。移した後の元の行からは引かない */
+export const leftBehind = ({ containers, followsMoves }: Held, container: ContainerRow): readonly ContainerRow[] => (followsMoves && !isMovedRow(container) ? containers.filter((c) => c.session_id === container.session_id && c.carry_settled !== undefined) : []);
 
 /** フロントに出す段階。受け取っています・作業場所を戻しています・会話を起動しています */
 export const MOVE_STAGES = ["receive", "restore", "wake"] as const;

@@ -50,6 +50,7 @@ describe("元の PC の会話とつなぐ", () => {
 describe("今のセッションの行", () => {
   it.each<[string, ContainerRow[], string[]]>([
     ["移した後は、移した先だけ", MOVED, ["b"]],
+    ["元の PC の分を削除している間も、移した先だけ", [container("a", { state: "deleting", moved_to: "b" }), container("b", { moved_from: "a" })], ["b"]],
     ["移す準備の間は、元の PC だけ", [container("a", { state: "stopped", moving_to: "b" }), container("b", { state: "resuming", moved_from: "a" })], ["a"]],
     ["取りやめた後は、元の PC だけ", [container("a", { state: "stopped" }), container("b", { state: "moved", moved_to: "a" })], ["a"]],
     ["移していなければ、どれも残る", [container("a"), container("b", { session_id: "ses_2" })], ["a", "b"]],

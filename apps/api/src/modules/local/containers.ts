@@ -50,10 +50,10 @@ import { readSessionSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConversation, readContainers } from "./consultations.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConsultation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
-import { ANY, type ListedSessionRow, readSessions } from "./rows.ts";
+import { ANY, isMovedAway, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
@@ -68,8 +68,8 @@ import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
-import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, usableCarries } from "./session-carries.ts";
-import { cancelMove, failedMoveWrites, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
+import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, isMoveOn, usableCarries } from "./session-carries.ts";
+import { cancelMove, failedMoveWrites, isAwaited, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import { shownExtension } from "./context-extensions.ts";
 import type { EditorAccess } from "./editors.ts";
@@ -176,6 +176,13 @@ async function readApprovalMarks(deps: LocalDeps, ctx: HandlerContext, machines:
   return new Map(read.flat());
 }
 
+// 一覧に出す、元の PC に残る分を消してよいか（セッションの ID ごと）。1 台のマシンの行のうち、別の PC へ移した元の行だけが当たる
+async function settledMarks(deps: LocalDeps, db: Db, machine: MachineRow, rows: readonly SessionContainerRow[]): Promise<ReadonlyMap<string, boolean>> {
+  const left = rows.filter((row) => row.carry_settled !== undefined);
+  if (left.length === 0 || !(await isMoveOn(deps, machine))) return new Map();
+  return new Map(await Promise.all(left.map(async (row) => [row.session_id, !(await isAwaited(db, row))] as const)));
+}
+
 // 自分のマシンのコンテナを返す。本人が読み、残したばかりの指示があれば、そのマシンを起こす。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが作った直後に読むここで起こす
 function listHandler(deps: LocalDeps): Handler {
@@ -186,7 +193,7 @@ function listHandler(deps: LocalDeps): Handler {
     const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter((m) => m.state !== "deleted" && (wanted === undefined || m.machine_id === wanted));
     const [read, hidden, marks] = await Promise.all([
       Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id))),
-      hiddenContainers(ctx, machines.map((m) => m.machine_id)),
+      hiddenContainers(ctx),
       principal.kind === "human" ? readApprovalMarks(deps, ctx, machines) : new Map<string, never>(),
     ]);
     const rows = read.map((of) => of.filter((row) => !hidden.has(row.session_id)));
@@ -196,9 +203,10 @@ function listHandler(deps: LocalDeps): Handler {
     }
     const carries = await Promise.all(machines.map((machine, index) => usableCarries(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
     const carried = await Promise.all(machines.map((machine, index) => carriedCopies(deps, ctx.db, machine, rows[index] ?? [], ctx.clock.epochMs())));
+    const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
     const isExtendable = principal.kind === "human" && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, created_at, updated_at }) => ({
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -233,6 +241,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(extension === undefined ? {} : { context_extension: extension }),
       ...(carry === undefined ? {} : { carry }),
       ...(carried === undefined ? {} : { carried }),
+      ...(carry_settled === undefined ? {} : { carry_settled }),
       created_at,
       updated_at,
     }));
@@ -553,7 +562,7 @@ const consultHandler =
     const themeId = item.theme_id;
     if (themeId !== undefined) {
       for (const own of (await readOwnerMachines(ctx.db, machine.user_id as Id<"usr">)).filter((m) => m.state !== "deleted")) {
-        const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === themeId && r.project_id === item.project_id && r.state !== "moved" && r.moving_to === undefined);
+        const row = (await readContainers(ctx.db, own.machine_id)).find((r) => r.consultation?.theme_id === themeId && r.project_id === item.project_id && !isMovedAway(r) && r.moving_to === undefined);
         if (row !== undefined) return resume(deps)(row, ctx, own, item.materials === undefined ? {} : { materials: item.materials });
       }
     } else if (!supportsFeature(machine, "mission")) return refuse(409, "runtime_outdated");
@@ -711,9 +720,9 @@ const stopOrCancelMove = (deps: LocalDeps): Change => async (row, ctx, _machine,
   return cancelled === null ? closingLinks(deps, stop(row, now, item.force), row, ctx) : accepted(row.moving_to === undefined ? { ...row, state: "moved" } : row, cancelled);
 };
 
-// 別の PC へ移す準備の途中は、先に取りやめるまで消さない
+// 別の PC へ移す準備の途中は、先に取りやめるまで消さない。移した後の元の PC の行は、移した先が受け取り終えるまで消さない
 const removeUnlessMoving = (deps: LocalDeps): Change => async (row, ctx, machine, item) =>
-  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null ? STATE_MISMATCH : await discardingCarry(deps, ctx.db, closingLinks(deps, await remove(row, ctx, machine, item), row, ctx), carryMachinesOf(row), row.session_id);
+  row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null || (await isAwaited(ctx.db, row)) ? STATE_MISMATCH : await discardingCarry(deps, ctx.db, closingLinks(deps, await remove(row, ctx, machine, item), row, ctx), carryMachinesOf(row), row.session_id);
 
 // 移す先を選んだ再開だけを、フィーチャートグル session_move で隠す
 const resumeHandler = (deps: LocalDeps): Handler => {
@@ -1249,8 +1258,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
       results.push("closed");
       continue;
     }
-    // 相談は会話も消す。行を先に消すと、途中で止まったときに続きから消せない
-    if (after === "deleted" && row.consultation !== undefined) await purgeConversation(db, machineId, row.session_id);
+    // 相談は会話も消す
+    if (after === "deleted" && row.consultation !== undefined) await purgeConsultation(db, notice?.userId, row);
     // 実行の会話の会話ログも、セッションと一緒に消す（#1458）
     if (after === "deleted") await purgeTalks(db, machineId, row.session_id);
     // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す。

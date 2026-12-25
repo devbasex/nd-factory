@@ -65,7 +65,11 @@
     },
     "reserveMissing": "The reserve file could not be created. Containers cannot start",
     "notice": "Notice: {{text}}",
-    "unmeasured": "Not measured yet"
+    "unmeasured": "Not measured yet",
+    "left": {
+      "title": "Can be cleaned up: sessions resumed on another PC",
+      "help": "Data left on this PC is never deleted automatically. Items that were not carried over exist only on this PC."
+    }
   },
   "errors": {
     "reason": {

@@ -25,7 +25,8 @@ import { COLLECTOR_IMAGE, contentTag, SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONF
 import { CarryRefused } from "./session-carry-git.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
-import { hasSecretsTmpfs, type Mask, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
+import { hasSecretsTmpfs, type Mask, maskedResult, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
+import { ndfInSession } from "./session-shell.ts";
 import { isErrno } from "./state.ts";
 
 // フロントからの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
@@ -186,6 +187,8 @@ export type SessionManagerDeps = {
   receiveSecrets: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<SessionSecrets>;
   /** 動いているセッションへ後から足した組を、今の組のすべてとその版で受け取る。受け取れなければ投げる。無ければ後から渡さない */
   receiveGivenSecrets?: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<ReceivedSecrets>;
+  /** コンテナの置き場のシークレットを入れ替えた。前の組で読めなかったものを読み直す合図に使う */
+  onSecretsPlaced?: (sessionId: string) => void;
   /** 始める途中のセッションに渡すクラウドの 1 時間の証明を受け取って置き、以後は期限の前に入れ替える。置けたら真、渡されなければ偽。受け取れなければ投げる */
   receiveCloudTokens: (session: Pick<SessionInstruction, "session_id" | "generation">) => Promise<boolean>;
   /** 「前のセッションから続ける」で始めるセッションに置く引継ぎ文書を受け取る。渡されないか受け取れなければ null */
@@ -1363,6 +1366,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     setMask(i.session_id, secrets.map(({ value }) => value));
     const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
     if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
+    deps.onSecretsPlaced?.(i.session_id);
   };
 
   /**
@@ -1384,6 +1388,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated");
     const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(received.secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
     if (placed?.code !== 0) return failed();
+    deps.onSecretsPlaced?.(session.session_id);
     report({ ...session, kind: "secrets_placed", revision: placedRevision, ...(missing.length === 0 ? {} : { missing_clis: missing }) });
   };
 
@@ -1975,6 +1980,19 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     });
   };
 
+  const maskOfSession = async (sessionId: string): Promise<Mask | null> => {
+    const known = masks.get(sessionId);
+    if (known !== undefined) return known;
+    const result = await run(["exec", sessionNames(sessionId, machineId).container, "sh", "-c", READ_SECRETS]).catch(() => null);
+    if (result?.code !== 0) return null;
+    try {
+      setMask(sessionId, valuesIn(result.stdout));
+    } catch {
+      return null;
+    }
+    return masks.get(sessionId) ?? null;
+  };
+
   const githubToken = async (): Promise<string | null> => {
     const prepared = await prepareAuth(false).catch(() => null);
     if (prepared === null) return null;
@@ -1989,23 +2007,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     consultationDiff,
     missions,
     githubToken,
-    runnerOf: (sessionId, command) => (args, opts = {}) => {
+    runnerOf: (sessionId, command) => async (args, opts = {}) => {
       const { cwd, ...rest } = opts;
-      return docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, command, ...args], rest);
+      const inside = command === "ndf" ? ndfInSession(args) : [command, ...args];
+      const result = await docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, ...inside], rest);
+      // `ndf` は渡したシークレットを読むので、理由として人へ見せる失敗の出力から値を伏せる。渡した値が分からなければ、出力を使わない
+      return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOfSession(sessionId)) ?? (() => "")) : result;
     },
     placeCloudTokens: async (sessionId, tokens) => await cloudScript(sessionNames(sessionId, machineId).container, tokens === null ? "empty" : "write", tokens ?? undefined),
-    maskOf: async (sessionId) => {
-      const known = masks.get(sessionId);
-      if (known !== undefined) return known;
-      const result = await run(["exec", sessionNames(sessionId, machineId).container, "sh", "-c", READ_SECRETS]).catch(() => null);
-      if (result?.code !== 0) return null;
-      try {
-        setMask(sessionId, valuesIn(result.stdout));
-      } catch {
-        return null;
-      }
-      return masks.get(sessionId) ?? null;
-    },
+    maskOf: maskOfSession,
     state: async () => {
       const state = await version();
       const free = Math.max(0, Math.floor((deps.freeMemory ?? freemem)()));

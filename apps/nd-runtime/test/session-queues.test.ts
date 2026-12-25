@@ -1001,6 +1001,36 @@ describe("readSessionQueue", () => {
       expect(askedBy(calls)).toEqual([]);
     });
 
+    it.each([
+      ["no_cli", "no_cli"],
+      ["no_copy", "no_cli"],
+      ["auth", "auth"],
+      ["forbidden", "forbidden"],
+      ["connect", "connect"],
+      ["timeout", "connect"],
+      ["server", "connect"],
+      ["not_found", "not_found"],
+      ["config", "other"],
+    ])("題を読めない理由を、途中でやめて尋ねなかったチケットの行と実行にも付ける。読めれば付けない（%s。#2440）", async (error, expected) => {
+      const items = [{ kind: "issue", name: "#1", repo: "/work/acme-app", result: "running", reason: null }];
+      const given = { runs: [runAt(1, "running"), runAt(2, "done")], queue: { ...OLD_QUEUE, items } };
+      const facts = newIssueFacts();
+      const failed = await read(world({ ...given, show: () => stop(error) }).docker, facts);
+      expect([...failed!.items, ...failed!.runs].map((r) => [r.title, r.title_missing])).toEqual(Array.from({ length: 3 }, () => [null, expected]));
+      const later = await read(world(given).docker, facts, NOW + 5 * 60_000);
+      expect([...later!.items, ...later!.runs].map((r) => [r.title, r.title_missing])).toEqual([["チケット 1", undefined], ["チケット 1", undefined], ["チケット 2", undefined]]);
+    });
+
+    it("シークレットを渡し直すと、その前に読めなかったチケットだけを、間を空けずに読み直す（#2440）", async () => {
+      const { docker, calls } = world({ runs: [runAt(1, "done")], show: () => stop("auth") });
+      const facts = newIssueFacts();
+      await read(docker, facts);
+      facts.secretsAt = NOW + 1_000;
+      await read(docker, facts, NOW + 2_000);
+      await read(docker, facts, NOW + 60_000);
+      expect(shownBy(calls)).toEqual([1, 1]);
+    });
+
     it("1 回に読むのは 10 件までで、残りは次の回に読む。つながらなければ 1 件でやめ、見つからないだけなら次のチケットへ進む", async () => {
       const runs = Array.from({ length: 12 }, (_, i) => runAt(i + 1, "done"));
       const many = world({ runs });

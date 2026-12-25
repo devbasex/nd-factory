@@ -1,6 +1,7 @@
 import { type SessionInstruction, type SessionSecrets, sessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
+import type { CommandResult } from "./command.ts";
 
 // セッションのコンテナに渡すシークレットの受け取りと、出力の伏せ字（docs/nd-factory/detail/secrets.md の「コンテナへの展開」「残る危険」）。
 // 値はメモリにだけ持ち、状態ディレクトリ・ログ・コマンドの引数に出さない
@@ -77,6 +78,17 @@ export function maskOf(values: readonly string[]): Mask {
     const head = headOf(masked);
     return head === 0 ? masked : `${REDACTED}${masked.slice(head)}`;
   };
+}
+
+/** コマンドの出力から、渡した値を伏せる。JSON なら文字列の値ごとに伏せ、引用符や改行を含む値も見落とさない */
+export function maskedResult(result: CommandResult, mask: Mask): CommandResult {
+  let stdout: string;
+  try {
+    stdout = JSON.stringify(JSON.parse(result.stdout, (_key, value: unknown) => (typeof value === "string" ? mask(value) : value)));
+  } catch {
+    stdout = mask(result.stdout);
+  }
+  return { ...result, stdout, stderr: mask(result.stderr) };
 }
 
 /** コンテナの中の置き場から、渡した値を読み直した出力。置き場もファイルも無ければ空 */
