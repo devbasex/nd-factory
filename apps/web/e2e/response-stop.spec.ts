@@ -359,3 +359,126 @@ test("幅 360 px でも、止めるボタンの文字が切れず、欄と「送
   expect(await page.locator(".nd-activity").evaluate((el) => [...el.querySelectorAll("span")].every((part) => part.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5))).toBe(true);
   await page.screenshot({ path: test.info().outputPath("stop-phone.png") });
 });
+
+test.describe("PC が受け取った後の文（#2375）", () => {
+  const TEXT = "間違えた文";
+  const messageIn = (state: string) => ({ ...messageOf(3, TEXT, state), created_at: new Date().toISOString() });
+  const stopFor = (state: string) => ({ ...stopOf(state), message_id: CREATED });
+  /** 待つ hook が渡した文が、会話ログに載った行 */
+  const landedLine = () => {
+    const content = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから ops が送った）\n${TEXT}\n</system-reminder>`;
+    return JSON.stringify({ type: "user", uuid: "u-sent", timestamp: new Date().toISOString(), origin: { kind: "task-notification" }, message: { role: "user", content } });
+  };
+  const openNew = async (page: Page, kind: string, inputs: readonly unknown[] = []) => {
+    const world = await openChat(page, kind, inputs);
+    world.machine = { ...world.machine!, input_cancel: true };
+    await page.reload();
+    await expect(page.locator("main .nd-chat-flow").first()).toContainText("発言 0");
+    return world;
+  };
+
+  test("会話がまだ受け取っていない文を取り消すと、行が消え、文が書きかけの後ろへ 1 つだけ戻る", async ({ page }) => {
+    const world = await openNew(page, "working", [messageIn("claimed")]);
+    await field(page).fill("書きかけ");
+    world.replies["local_inputs.interrupt"] = () => {
+      world.replies["local_inputs.list"] = listOf([messageIn("claimed"), stopFor("pending")]);
+      return { ok: true, item: { input_id: STOP_ID } };
+    };
+    await button(page, "送信を取り消す").click();
+    await expect(note(page)).toContainText("送信を取り消しています");
+    await expect(button(page, "送信を取り消す")).toBeDisabled();
+    expect(called(world, "local_inputs.interrupt")).toMatchObject([{ message_id: CREATED }]);
+    await expect(field(page)).toHaveValue("書きかけ");
+    world.replies["local_inputs.list"] = listOf([messageIn("withdrawn"), stopFor("delivered")]);
+    await expect(field(page)).toHaveValue(`書きかけ\n${TEXT}`);
+    await expect(sentRows(page)).toHaveCount(0);
+    // 応答は続いていて、続けて止められる
+    await expect(button(page, "応答を止める")).toBeEnabled();
+  });
+
+  test("取り下げる前に PC が受け取っていたら、エラーを出さずに、続けて PC の側で取り消す", async ({ page }) => {
+    const world = await openNew(page, "waiting", [messageIn("pending")]);
+    world.replies["local_inputs.withdraw"] = { ok: false, status: 409, reason: "already_delivered" };
+    world.replies["local_inputs.interrupt"] = () => {
+      world.replies["local_inputs.list"] = listOf([messageIn("withdrawn"), stopFor("delivered")]);
+      return { ok: true, item: { input_id: STOP_ID } };
+    };
+    await button(page, "送信を取り消す").click();
+    await expect(field(page)).toHaveValue(TEXT);
+    await expect(page.locator(".nd-chat-dock").getByRole("alert")).toHaveCount(0);
+    expect(called(world, "local_inputs.interrupt")).toMatchObject([{ message_id: CREATED }]);
+  });
+
+  test("「送る」から応答の終わりまで、止めるボタンが途切れない", async ({ page }) => {
+    const world = await openNew(page, "waiting");
+    const reply = holdCreate(world);
+    const halt = page.locator(".nd-halt button");
+    await field(page).fill(TEXT);
+    await button(page, "送る").click();
+    await expect(halt).toHaveText("送信を取り消す");
+    // ここから、ボタンが無くなった描画を 1 回でも見たら残す
+    await page.evaluate(() => {
+      const seen = window as unknown as { haltGone: boolean };
+      seen.haltGone = false;
+      new MutationObserver(() => {
+        if (document.querySelector(".nd-halt button") === null) seen.haltGone = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const gone = () => page.evaluate(() => (window as unknown as { haltGone: boolean }).haltGone);
+    world.replies["local_inputs.list"] = listOf([messageIn("pending")]);
+    reply({ ok: true, item: { input_id: CREATED } });
+    const row = sentRows(page);
+    await expect(row).toContainText("送信中");
+    world.replies["local_inputs.list"] = listOf([messageIn("claimed")]);
+    await expect(row).toContainText("送りました");
+    await expect(halt).toBeEnabled();
+    // 会話に載ったが、応答が始まったことはまだ届いていない
+    pushLines(world, [landedLine()]);
+    world.replies["local_inputs.list"] = listOf([messageIn("delivered")]);
+    await expect(halt).toHaveText("応答を止める");
+    await expect(halt).toBeEnabled();
+    world.session = stateOf("working", { since: new Date().toISOString() });
+    // スマートフォンの幅では、欄に触れている間は隠れる
+    await expect(page.locator('.nd-activity[data-activity="thinking"]')).toHaveCount(1);
+    await expect(halt).toBeEnabled();
+    expect(await gone()).toBe(false);
+    world.session = { ...stateOf("waiting"), state: { kind: "waiting", at: new Date(Date.now() + 10_000).toISOString() } };
+    await expect(halt).toHaveCount(0);
+  });
+
+  test("渡った後に止めると、文は会話に残り、直して送れるように書きかけの後ろへも写す", async ({ page }) => {
+    const world = await openNew(page, "waiting", [messageIn("claimed")]);
+    pushLines(world, [landedLine()]);
+    world.replies["local_inputs.list"] = listOf([messageIn("delivered")]);
+    world.replies["local_inputs.interrupt"] = () => {
+      world.replies["local_inputs.list"] = listOf([messageIn("delivered"), stopFor("delivered")]);
+      return { ok: true, item: { input_id: STOP_ID } };
+    };
+    await field(page).fill("書きかけ");
+    await button(page, "応答を止める").click();
+    await expect(field(page)).toHaveValue(`書きかけ\n${TEXT}`);
+    await expect(note(page)).toContainText("応答を止めました");
+    await expect(page.locator("main .nd-chat-flow").first()).toContainText(TEXT);
+    await expect(button(page, "送る")).toBeEnabled();
+  });
+
+  test("止める応答が始まらなければ、そう出して、文を写さない", async ({ page }) => {
+    const world = await openNew(page, "waiting", [messageIn("claimed")]);
+    world.replies["local_inputs.interrupt"] = () => {
+      world.replies["local_inputs.list"] = listOf([messageIn("delivered"), stopFor("failed")]);
+      return { ok: true, item: { input_id: STOP_ID } };
+    };
+    await button(page, "送信を取り消す").click();
+    await expect(note(page)).toContainText("止める応答はありませんでした");
+    await expect(field(page)).toHaveValue("");
+  });
+
+  test("受け取れない版の nd ランタイムでは、受け取った後の文に取り消すボタンを出さず、エラーも出さない", async ({ page }) => {
+    const world = await openChat(page, "waiting", [messageIn("claimed")]);
+    await expect(sentRows(page)).toContainText("送りました");
+    await expect(page.locator(".nd-halt")).toHaveCount(0);
+    await field(page).press("Escape");
+    await expect(page.locator(".nd-chat-dock").getByRole("alert")).toHaveCount(0);
+    expect(called(world, "local_inputs.interrupt")).toEqual([]);
+  });
+});

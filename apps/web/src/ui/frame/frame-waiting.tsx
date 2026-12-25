@@ -5,8 +5,8 @@ import { type Place, PlaceContext } from "../../screens/shared/place.tsx";
 import { PageTitleContext } from "../top-bar.tsx";
 import { FrameBody } from "./frame-body.tsx";
 
-type FrameWaitingProps = {
-  // 承認待ちの詳細が出している場所
+export type FrameWaitingProps = {
+  // 詳細のタブが出している場所
   place: Place;
   // 本文の上の帯と、読み飛ばしの行き先を持つか。会話も文書もページも開いていない間に、最後に見た詳細だけ真
   owner: boolean;
@@ -30,16 +30,22 @@ type FrameWaitingProps = {
 const isEditing = ({ target }: FormEvent): boolean =>
   target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && (target.type === "text" || target.closest(".nd-verify-mark") !== null));
 
-// 承認待ちの詳細のタブ 1 つの中身。会話の資料（R17 の ?panel=approval など）も、会話のタブから離してここに描く
-export function FrameWaiting({ place, owner, pointed, titleFree, shown, banner, onTitle, onEdit, onGone, children }: FrameWaitingProps) {
+/** 開いた中身が無いと分かったら、URL がほかへ移ってからタブを外す。返す関数で、無いことを知らせる */
+export function useDetailGone({ pointed, onTitle, onGone }: Pick<FrameWaitingProps, "pointed" | "onTitle" | "onGone">): () => void {
   const [gone, setGone] = useState(false);
   // URL が指す間は、理由を読めるように残す
   useEffect(() => {
     if (gone && !pointed) onGone();
   }, [gone, pointed]);
-  // 閉じた後に開き直したとき、前の題を出さない。見られなくなった依頼の題を残さないためである
+  // 閉じた後に開き直したとき、前の題を出さない。見られなくなったものの題を残さないためである
   useEffect(() => () => onTitle(null), []);
-  const tab = useMemo(() => ({ named: onTitle, gone: () => setGone(true) }), []);
+  return () => setGone(true);
+}
+
+// 承認待ちの詳細のタブ 1 つの中身。会話の資料（R17 の ?panel=approval など）も、会話のタブから離してここに描く
+export function FrameWaiting({ place, owner, pointed, titleFree, shown, banner, onTitle, onEdit, onGone, children }: FrameWaitingProps) {
+  const gone = useDetailGone({ pointed, onTitle, onGone });
+  const tab = useMemo(() => ({ named: onTitle, gone }), []);
   return (
     <PlaceContext value={place}>
       <PollingShownContext value={shown}>

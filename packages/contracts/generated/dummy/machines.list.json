@@ -61,6 +61,7 @@
           "machine_concurrency": 12,
           "dev_container_input": true,
           "input_images": true,
+          "input_cancel": true,
           "response_unverified_at": null,
           "runtime_update": {
             "available_version": null,
@@ -105,6 +106,7 @@
           "machine_concurrency": null,
           "dev_container_input": false,
           "input_images": true,
+          "input_cancel": true,
           "response_unverified_at": null,
           "runtime_update": {
             "available_version": null,
@@ -171,6 +173,7 @@
           "machine_concurrency": null,
           "dev_container_input": false,
           "input_images": true,
+          "input_cancel": true,
           "response_unverified_at": null,
           "runtime_update": {
             "available_version": null,
@@ -228,6 +231,7 @@
           "machine_concurrency": null,
           "dev_container_input": false,
           "input_images": true,
+          "input_cancel": true,
           "response_unverified_at": null,
           "runtime_update": {
             "available_version": null,
@@ -296,6 +300,7 @@
         "machine_concurrency": null,
         "dev_container_input": false,
         "input_images": true,
+        "input_cancel": true,
         "response_unverified_at": null,
         "runtime_update": {
           "available_version": null,
@@ -340,6 +345,7 @@
         "machine_concurrency": null,
         "dev_container_input": false,
         "input_images": true,
+        "input_cancel": true,
         "response_unverified_at": null,
         "runtime_update": {
           "available_version": null,
@@ -384,6 +390,7 @@
         "machine_concurrency": null,
         "dev_container_input": false,
         "input_images": true,
+        "input_cancel": true,
         "response_unverified_at": null,
         "runtime_update": {
           "available_version": null,
@@ -428,6 +435,7 @@
         "machine_concurrency": null,
         "dev_container_input": false,
         "input_images": true,
+        "input_cancel": true,
         "response_unverified_at": null,
         "runtime_update": {
           "available_version": null,
@@ -472,6 +480,7 @@
         "machine_concurrency": null,
         "dev_container_input": false,
         "input_images": true,
+        "input_cancel": true,
         "response_unverified_at": null,
         "runtime_update": {
           "available_version": null,

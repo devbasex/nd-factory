@@ -10,9 +10,10 @@ export function useVisibleReload(reload: () => void, io: ScreenIo): void {
   usePollWhile(reload, true, RELOAD_INTERVAL_MS, io);
 }
 
-// useVisibleReload と同じ。置いた欄が見えていない間（パネルの配置で選んでいないタブ）も止め、見えるようになったらすぐ 1 回読む
-export function useShownReload(reload: () => void, io: ScreenIo): void {
-  const shown = useContext(PollingShownContext);
+// useVisibleReload と同じ。置いた欄が見えていない間（パネルの配置で選んでいないタブ）も止め、見えるようになったらすぐ 1 回読む。
+// hiddenToo は、置いた欄が見えていなくても読み続けるか（中身をほかの見えているパネルに出しているとき）
+export function useShownReload(reload: () => void, io: ScreenIo, hiddenToo = false): void {
+  const shown = useContext(PollingShownContext) || hiddenToo;
   // 見えるようになったら読むので、隠れたときの最後の 1 回（usePollWhile の active）は読まない
   usePollWhile(() => void (shown && reload()), true, RELOAD_INTERVAL_MS, io);
   const before = useRef(shown);

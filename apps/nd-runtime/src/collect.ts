@@ -8,7 +8,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { createCommandRunner, type CommandResult, type CommandRunner } from "./command.ts";
 import { endOfLog, hasLanded } from "./message-landing.ts";
 import { type ImageFile, pruneImages, putImage } from "./message-images.ts";
-import { handedMessage, listMessages, messagesDir, putMessage } from "./messages.ts";
+import { cancelMessage, handedMessage, listMessages, messagesDir, putMessage } from "./messages.ts";
 import { listQuestions, putAnswer, type QuestionAnswer } from "./questions.ts";
 import { parseProcStat } from "./processes.ts";
 import { listChangedLogs, type LogProbe } from "./pause-ranges.ts";
@@ -280,6 +280,16 @@ export async function messageOnce(ctx: CollectorContext, session: { container_id
   }
 }
 
+/** 会話へ置いた文を、hook が受け取る前なら外し、その後の状態を返す。収集コンテナを使えなければ null */
+export async function cancelOnce(ctx: CollectorContext, session: { container_id: string; session_id: string }, inputId: string): Promise<MessageState | null> {
+  try {
+    const response = await execCollector(ctx, { op: "message", container_id: session.container_id, session_id: session.session_id, message: null, cancel: inputId });
+    return response.op === "message" ? response.state : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 会話の文に添える画像を書き、コンテナの中の絶対パスを返す。会話が無いか、収集コンテナを使えなければ null */
 export async function imageOnce(ctx: CollectorContext, { container_id, session_id, input_id }: { container_id: string; session_id: string; input_id: string }, image: ImageFile): Promise<string | null> {
   try {
@@ -475,9 +485,10 @@ async function collectMessages(root: string, id: string, rootsOf: ProjectsRoots)
   );
 }
 
-/** 会話へ文を置く。載ったかを後で確かめるため、会話ログの今の終わりも残す */
-async function placeMessage(root: string, { container_id, session_id, message }: Extract<CollectRequest, { op: "message" }>, rootsOf: ProjectsRoots): Promise<MessageState> {
+/** 会話へ文を置くか、置いた文を外す。置くときは、載ったかを後で確かめるため、会話ログの今の終わりも残す */
+async function placeMessage(root: string, { container_id, session_id, message, cancel }: Extract<CollectRequest, { op: "message" }>, rootsOf: ProjectsRoots): Promise<MessageState> {
   const dir = join(root, container_id);
+  if (cancel !== undefined) return await cancelMessage(dir, session_id, cancel);
   const notice = message === null ? undefined : (await listSessions(dir, container_id)).find((one): one is SessionNotice => !isSkipped(one) && one.sessionId === session_id);
   const log = notice === undefined ? null : await endOfLog(notice.transcriptPath, await rootsOf(root, container_id));
   return await putMessage(dir, session_id, message, log);
