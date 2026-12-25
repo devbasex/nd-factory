@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // 待機モードの手順（session.sh の standby・wake・butler・start の一部。docs/nd-factory/detail/session-restarts.md の「待機モード」）を、偽物の ndf で打つ。
 // ndf は、実行の一覧（runs.json）とスーパーバイザーの様子（supervisor.json）を答え、ほかの呼び出しを ndf.log に残す
@@ -289,6 +289,21 @@ describe("待機モードのままの停止と再開（#1568）", () => {
     expect(ran.out).toBe("");
     expect(await spawned()).toMatch(new RegExp(`--session-id ${HELD} nd-factory .*${DOC}`));
     expect(await exists("standby")).toBe(false);
+  });
+
+  it("別の PC から移って初めて起こすと、作り直しの印を消して依存を裏で入れ、移ってきた案内を渡す。次の再開では渡さない（#2349）", async () => {
+    const given = async () => (await readFile(join(root, "ndf.log"), "utf8")).includes("別の PC から移ったばかり");
+    await writeFile(join(root, "relay.json"), '{"items":[]}');
+    await writeFile(join(root, "work/.nd/carried.json"), JSON.stringify({ restart: false, runs: [], interrupted: [] }));
+    for (const mark of ["carry-arriving", "carry-deps"]) await writeFile(join(root, "work/.nd", mark), "");
+    expect((await start()).out).toBe("");
+    expect([await given(), await exists("carry-arriving"), await exists("carried.json")]).toEqual([true, false, true]);
+    // 依存は裏で入れるので、印が消えるのを待つ
+    await vi.waitFor(async () => expect(await exists("carry-deps")).toBe(false), 10_000);
+    await rm(join(root, "ndf.log"));
+    await rm(join(root, "bin", "claude"));
+    await start();
+    expect([await given(), await exists("carried.json")]).toEqual([false, false]);
   });
 
   it("人の文を受けていた会話は、同じ会話を続けるだけで、何も頼まない", async () => {

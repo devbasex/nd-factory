@@ -96,6 +96,16 @@ describe("承認の依頼を作る（F11）", () => {
     expect(await listed(w)).toEqual([expect.objectContaining({ gate })]);
   });
 
+  it("チケットの管理先を行に残し、1 件の応答で返す。届かない依頼には付けない（#2359）", async () => {
+    const tracker = { kind: "redmine" as const, url: "https://redmine.example.com" };
+    const { w, id } = await requested(sessionWorld(), { tracker });
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ tracker });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+    const plain = await requested();
+    expect(await detail(plain.w, plain.id)).not.toHaveProperty("tracker");
+  });
+
   it("1 行に収まらない資料も分けて置き、そのまま読める", async () => {
     // gzip で縮まない文字の並び
     let seed = 1;

@@ -202,20 +202,20 @@ export async function completeCarry(deps: LocalDeps, db: Db, machine: Owned, req
 
 type Asked = z.infer<typeof sessionCarrySettleRequest>;
 
-// 移す先の PC が受け取る、元の PC の ID。このマシンに行が無ければ undefined、移す先でないか、もう別の PC へ移したか、取りやめていれば null
-async function sourceMachineOf(db: Db, machine: Owned, request: Asked): Promise<string | null | undefined> {
+// 移す先の PC が受け取る、元の PC の行。このマシンに行が無ければ undefined、移す先でないか、もう別の PC へ移したか、取りやめていれば null
+async function sourceOf(db: Db, machine: Owned, request: Asked): Promise<SessionContainerRow | null | undefined> {
   const row = await readContainer(db, machine.machine_id, request.session_id);
   if (row === null) return undefined;
   if (row.generation !== request.generation || row.moved_from === undefined || row.moved_to !== undefined) return null;
   const source = await readContainer(db, row.moved_from, row.session_id);
-  return source?.moving_to === row.machine_id || source?.moved_to === row.machine_id ? source.machine_id : null;
+  return source?.moving_to === row.machine_id || source?.moved_to === row.machine_id ? source : null;
 }
 
 /** 受け取り先を渡す（session_carries/get）。始めた移しを終えられるように、フィーチャートグルは見ない（Off の間はコピーが作られない） */
 export async function getCarry(deps: LocalDeps, db: Db, machine: Owned, request: z.infer<typeof sessionCarryGetRequest>, nowMs: number): Promise<CarryAnswer> {
-  const from = await sourceMachineOf(db, machine, request);
-  if (from === undefined) return NOT_FOUND;
-  const carry = from === null ? undefined : (await readCarry(db, from, request.session_id))?.row;
+  const source = await sourceOf(db, machine, request);
+  if (source === undefined) return NOT_FOUND;
+  const carry = source === null ? undefined : (await readCarry(db, source.machine_id, request.session_id))?.row;
   if (deps.carries === undefined || carry === undefined || isExpired(carry, nowMs) || !carry.recipients.includes(machine.machine_id)) return answer({ result: "closed" });
   const bytes = request.part === "first" ? carry.first_bytes : carry.rest_bytes;
   if (bytes === null) return answer({ result: "waiting" });
@@ -223,13 +223,17 @@ export async function getCarry(deps: LocalDeps, db: Db, machine: Owned, request:
   return answer({ result: "ready", url, bytes, machine_id: carry.machine_id, generation: carry.generation, created_at: carry.created_at, expires_at: expiresAt(nowMs) });
 }
 
-/** 後の分まで受け取り終えた（session_carries/settle）。外した数を移した先の行に残し、コピーの行と置き場の中身を消す。もう消えていれば、送り直しとして settled を返す */
+/**
+ * 後の分まで受け取り終えた（session_carries/settle）。外した数を移した先の行に残し、コピーの行と置き場の中身を消す。もう消えていれば、送り直しとして settled を返す。
+ * 起こしてよいか（claim）が通る前は、取りやめか失敗の後にもう一度移せるように、消さない
+ */
 export async function settleCarry(deps: LocalDeps, db: Db, machine: Owned, request: Asked): Promise<CarryAnswer> {
-  const from = await sourceMachineOf(db, machine, request);
-  if (from === undefined) return NOT_FOUND;
-  const carry = from === null ? undefined : (await readCarry(db, from, request.session_id))?.row;
-  if (from === null || carry?.rest_bytes === null) return answer({ result: "closed" });
-  const { writes, remove } = await discardCarry(deps.carries, db, [from], request.session_id);
+  const source = await sourceOf(db, machine, request);
+  if (source === undefined) return NOT_FOUND;
+  if (source?.moved_to !== machine.machine_id) return answer({ result: "closed" });
+  const carry = (await readCarry(db, source.machine_id, request.session_id))?.row;
+  if (carry?.rest_bytes === null) return answer({ result: "closed" });
+  const { writes, remove } = await discardCarry(deps.carries, db, [source.machine_id], request.session_id);
   const container = carry === undefined ? null : await readContainer(db, machine.machine_id, request.session_id);
   const kept = carry === undefined || container === null ? [] : [patched(container, { carried: { created_at: carry.created_at, omitted: carry.omitted } }, container.updated_at)];
   return answer({ result: "settled" }, [...writes, ...kept], remove);

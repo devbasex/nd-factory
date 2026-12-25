@@ -84,6 +84,22 @@ describe("statusline", () => {
     expect(parseLocalSessionStatus(status)).toEqual(status);
   });
 
+  it.each([
+    ["Redmine", { primary: "redmine", redmine: { url: "https://redmine.example.com/r/" } }, { kind: "redmine", url: "https://redmine.example.com/r" }],
+    ["URL の無い Redmine", { primary: "redmine" }, { kind: "redmine", url: null }],
+    ["形の外れた URL の Redmine", { primary: "redmine", redmine: { url: "javascript:alert(1)" } }, { kind: "redmine", url: null }],
+    ["GitHub", { primary: "github" }, undefined],
+    ["設定なし", null, undefined],
+  ])("リポジトリの根の設定から、チケットの管理先を書く（%s）。GitHub なら項目を付けない（#2359）", async (_name, issues, tracker) => {
+    const root = join(home, "app");
+    await mkdir(join(root, ".ndf"), { recursive: true });
+    if (issues !== null) await writeFile(join(root, ".ndf", "project.json"), JSON.stringify({ issues }));
+    await run(JSON.stringify(sample()), { git: { head: `${COMMIT}\nmain\n${root}\n`, remote: "https://github.com/acme/web.git\n" } });
+    const status = await written();
+    expect((status as { workspace: object }).workspace).toEqual({ repository: "acme/web", branch: "main", commit: COMMIT, ...(tracker === undefined ? {} : { tracker }) });
+    expect(parseLocalSessionStatus(status)).toEqual(status);
+  });
+
   it.each<[string, NodeJS.ProcessEnv]>([
     ["Bedrock", { CLAUDE_CODE_USE_BEDROCK: "1" }],
     ["Vertex AI", { CLAUDE_CODE_USE_VERTEX: "true" }],

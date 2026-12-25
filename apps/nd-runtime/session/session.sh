@@ -330,8 +330,22 @@ project_image_guide() {
   [ -s "$project_image" ] || return 0
   jq -r '"- このセッションは、プロジェクトの Dockerfile のイメージを用意できず、共通のイメージで始まった（理由: \(.code)）。Dockerfile で足した道具は入っていない。直すときは Dockerfile を直す Issue を出す。" + (if .text == "" then "" else "理由の詳しい中身:\n" + .text end)' "$project_image" 2> /dev/null || true
 }
+# 別の PC から移ってきたばかりのときの案内（docs/nd-factory/session-move.md の「移した先での戻し方」）。戻す処理（session-carry-restore.ts）が、戻したことの記録と、
+# 後の分と依存がまだ済んでいない印を置く。記録は次の再開で、印は済んだときに消す
+carried=$work/.nd/carried.json
+carry_rest=$work/.nd/carry-rest
+carry_deps=$work/.nd/carry-deps
+moved_guide() {
+  if [ -e "$carry_rest" ] || [ -e "$carry_deps" ]; then
+    echo "- このセッションは別の PC から移ったばかりで、依存パッケージと前の会話ログは入れている途中である。$carry_deps がある間は依存を、$carry_rest がある間は前の会話ログを入れている。依存の要るテストは、済むのを待つか、自分で入れてから打つ。"
+  fi
+  [ -s "$carried" ] || return 0
+  jq -r '(if .restart then "- 別の PC から移したときに ndf の記録を戻せなかったので、計画と途中だった ndf run は続かず、始め直しが要る" + (if .runs == [] then "" else "（" + (.runs | join("・")) + "）" end) + "。ブランチと Pull Request が既に無いかを確かめてから始め直す。" else empty end),
+    (if .interrupted == [] then empty else "- 次の worktree は、衝突の解消か rebase の途中で移った。ファイルは戻したが、途中の操作は引き継いでいないので、状態を確かめて打ち直す: " + (.interrupted | join("・")) end)' "$carried" 2> /dev/null || true
+}
 session_guide() {
   echo "$guide"
+  moved_guide
   if [ -z "$1" ]; then printf '%s\n' "$document_guide" "$restart_guide" "$assignee_guide" "$browser_guide" "$dockerfile_guide" && project_image_guide; else consult_guide "$1" "$2" "${3-}"; fi
   cloud_guide
 }
@@ -451,6 +465,15 @@ if os.access(loader, os.R_OK):
 else:
     env.pop("BASH_ENV", None)
 os.execvpe("bash", ["bash", "--norc", "-c", "[ -n \"${BASH_ENV-}\" ] || [ ! -r \"$ND_SECRETS/env.sh\" ] || . \"$ND_SECRETS/env.sh\"; exec \"$@\"", "bash", *command], env)' "$secrets" "$secrets_loader" "$(context_limit)" "$@"
+}
+# 移ってきた worktree（メインディレクトリを除く）の依存パッケージを、NDF が worktree を用意するときと同じ手順で入れる。失敗しても次へ進み、理由は .nd/carry-deps.log に残す
+install_deps() {
+  local gitdir worktree
+  while IFS= read -r -d '' gitdir; do
+    while IFS= read -r worktree; do
+      [ ! -d "$worktree" ] || (cd "${gitdir%/.git}" && ndf worktree deps "$worktree" --if-unprepared) || true
+    done < <(quiet_git -C "${gitdir%/.git}" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
+  done < <(find "$work" -mindepth 2 -maxdepth 2 -name .git -type d -print0)
 }
 # リポジトリ $1 をブランチ $2（空なら既定のブランチ）で取得する。もうあれば何もしない。途中で止まった取得を、済んだものと取り違えない
 fetch_repo() {
@@ -1266,6 +1289,32 @@ clone)
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
   ;;
 
+# root の一時のコンテナで、$2 にマウントした作業場所のボリュームを、イメージの始めの中身にする。別の PC からコピーを戻す前に打つ（session-move.md の「移した先での戻し方」）。
+# 前の作業場所は、使わずに .nd/earlier/<時刻>/ へよけて残す。前の回が戻している途中で終わっていれば（印 carry-arriving がある）、その中身は消す
+fresh-work)
+  at=${2:?}
+  arriving=$at/.nd/carry-arriving
+  if [ -e "$arriving" ]; then
+    find "$at" -mindepth 1 -maxdepth 1 ! -name .nd -exec rm -rf {} +
+    find "$at/.nd" -mindepth 1 -maxdepth 1 ! -name earlier ! -name carry-arriving -exec rm -rf {} +
+  elif [ -n "$(ls -A "$at")" ]; then
+    earlier=$at/.nd/earlier/$(date -u +%Y%m%dT%H%M%SZ)
+    mkdir -p "$earlier/.nd"
+    find "$at" -mindepth 1 -maxdepth 1 ! -name .nd -exec mv -t "$earlier" {} +
+    find "$at/.nd" -mindepth 1 -maxdepth 1 ! -name earlier -exec mv -t "$earlier/.nd" {} +
+    chown --reference="$at" "$at/.nd/earlier" "$earlier" "$earlier/.nd"
+  fi
+  mkdir -p "$at/.nd"
+  touch "$arriving"
+  cp -a "$work/." "$at/"
+  ;;
+
+# 移ってきた作業場所の依存を入れる。start が裏で打つ
+carry-deps)
+  install_deps > "$carry_deps.log" 2>&1
+  rm -f "$carry_deps"
+  ;;
+
 # root の一時のコンテナで、作業場所をサイドカーの中の 1000 番の利用者にも読み書きできるようにする（session-containers.md の「中の利用者の番号」）。
 # rootless の Docker は、中の 1000 番を外の 100999 番（subuid の始まり 100000 + 1000 - 1）にする。後から作るファイルにも効くよう、ディレクトリに既定の ACL を付ける。
 # グループの権限が無いもの（600 の鍵など）は、持ち主だけのものとみなして変えない。認証情報のある .nd にも付けない
@@ -1497,6 +1546,10 @@ start)
   cd "$dir"
   echo "$theme ${5-} ${6-}" > "$consultation"
   if [ -n "${7-}" ]; then echo "$7" > "$mission"; else rm -f "$mission"; fi
+  # 移ってきて初めて起こす。印を消すと、この後は今の作業場所を使い続ける。移ってきたことの案内は、次の再開からは出さない
+  if [ -e "$work/.nd/carry-arriving" ]; then rm -f "$work/.nd/carry-arriving"; else rm -f "$carried"; fi
+  # 相談の作業場所には、依存を入れる worktree が無い
+  [ -z "$theme" ] || rm -f "$carry_deps"
   settle_stopping
   # フロントの置き場の ID を、セッションの ID にそろえる。会話ログの実体は、自分の分だけをマウントした nd-relay に置く
   mkdir -p "$HOME/.config/nd-relay"
@@ -1559,6 +1612,8 @@ start)
   continue_stopped
   requeue_waiting
   join_plan
+  # 移ってきた作業場所の依存を裏で入れる。途中で止まっていれば、次の再開でやり直す
+  [ ! -e "$carry_deps" ] || setsid -f bash "$0" carry-deps > /dev/null 2>&1 < /dev/null
   ;;
 
 # ハートビートごとに打つ。相談のほかのセッションで、バトラーの中継が消えていれば、オーガナイザーと同じ clone で立て直す。動いていれば何もしない。

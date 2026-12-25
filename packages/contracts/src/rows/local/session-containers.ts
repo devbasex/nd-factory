@@ -28,9 +28,9 @@ export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stop
 /** まだ動いているかもしれないセッションか。準備中と止めている途中のほか、止めるか消すのに失敗したものを含む。プロジェクトのアーカイブと ndf-home の登録の解除を断る */
 export const isContainerActive = ({ state, step }: { readonly state: SessionContainerState; readonly step: string | null }): boolean => (state === "failed" ? step === "stop" || step === "delete" : state !== "stopped" && state !== "moved");
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（project-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
-// sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
+// carry は、別の PC から移ってきたときだけ、再開用のコピーを作業場所へ戻す段階（session-move.md の「移した先での戻し方」）。sidecar は、Docker を使うリポジトリでセッション専用の Docker（サイドカー）を起こす段階。
 // 支度の引継ぎ文書は handoff（始めるときは引継ぎ文書を置く段階）、支度の push は push で知らせる（session-restarts.md の「支度の進みと切り替え」）
-export const sessionStep = z.enum(["image", "access", "project_image", "container", "repository", "sidecar", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
+export const sessionStep = z.enum(["image", "access", "project_image", "container", "repository", "carry", "sidecar", "handoff", "secrets", "claude", "stop", "delete", "push", "run", "hand", "settle"]);
 export type SessionStep = z.infer<typeof sessionStep>;
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });

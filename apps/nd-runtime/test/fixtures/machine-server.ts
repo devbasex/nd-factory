@@ -1,5 +1,6 @@
-import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, secretScanResultsRequest, githubRequestsRequest, type GithubRequestsRequest, type GithubRequestsResponse, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import { sealCode } from "@nd-factory/core/sealed-code";
+import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
 import { reply as send, startServer, type FakeServer, type Recorded } from "../support.ts";
 
@@ -107,6 +108,14 @@ export type MachineServer = {
   receivingPeers: ReceivingKeysListResponse["keys"];
   /** 受けた、再開用のコピーの分（送り先を求めたものと、置き終えたもの） */
   carries: { readonly step: "create" | "complete"; readonly part: SessionCarryPartRequest }[];
+  /** 起こしてよいかの確かめ（受けた順）と、その答え */
+  claims: { readonly session_id: string; readonly generation: number }[];
+  claimResult: "granted" | "closed";
+  /** 受け取り先を尋ねられた分（受けた順）と、その答え */
+  carryAsked: CarryPart[];
+  carryAnswer: (part: CarryPart) => object;
+  /** 受け取り終えた知らせ（受けた順） */
+  settles: { readonly session_id: string; readonly generation: number }[];
   /** まだ値を受けていない、転送の確定 */
   secretTransfers: SecretTransferOrder[];
   /** 受けた値の要求 */
@@ -168,6 +177,11 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     receivingKeys: [],
     receivingPeers: [],
     carries: [],
+    claims: [],
+    claimResult: "granted",
+    carryAsked: [],
+    carryAnswer: () => ({ result: "closed" }),
+    settles: [],
     secretTransfers: [],
     secretDeliveries: [],
     settingChanges: { user: null, changes: [] },
@@ -250,6 +264,19 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
     if (req.path.endsWith("/session_carries/complete")) {
       server.carries.push({ step: "complete", part: sessionCarryPartRequest.parse(json) });
       return reply(res, 200, { result: "recorded", request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/claim")) {
+      server.claims.push(sessionCarryClaimRequest.parse(json));
+      return reply(res, 200, { result: server.claimResult, request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/get")) {
+      const { part } = sessionCarryGetRequest.parse(json);
+      server.carryAsked.push(part);
+      return reply(res, 200, { ...server.carryAnswer(part), request_interval_seconds: opts.interval ?? 2 });
+    }
+    if (req.path.endsWith("/session_carries/settle")) {
+      server.settles.push(sessionCarrySettleRequest.parse(json));
+      return reply(res, 200, { result: "settled", request_interval_seconds: opts.interval ?? 2 });
     }
     if (req.path.endsWith("/secret_transfers/list")) return reply(res, 200, { transfers: server.secretTransfers, request_interval_seconds: opts.interval ?? 2 });
     if (req.path.endsWith("/secret_transfers/deliver")) {

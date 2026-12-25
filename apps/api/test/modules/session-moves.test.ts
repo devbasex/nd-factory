@@ -56,7 +56,7 @@ describe("移す先を選んだ再開", () => {
     expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
     expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", instruction: null, moving_to: MCH2 });
     expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming", moved_from: MCH, generation: 5, short_id: 7, name: "ログインの改善", project_id: PRJ, team_id: TEAM });
-    expect(await at.instructions(MCH2)).toMatchObject([{ session_id: SES, generation: 5, kind: "start" }]);
+    expect(await at.instructions(MCH2)).toMatchObject([{ session_id: SES, generation: 5, kind: "start", carry: true }]);
     expect(await at.instructions(MCH)).toEqual([]);
     const before = at.rowOf(MCH2);
     expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
@@ -120,6 +120,8 @@ describe("起こしてよいかの確かめ", () => {
     expect(await at.claim(MCH2)).toBe("granted");
     expect(at.rowOf(MCH)).toMatchObject({ state: "moved", moved_to: MCH2, instruction: null });
     expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+    // 起こしてよいと確かめた後は、戻し直させない
+    expect((await at.instructions(MCH2))[0]).not.toHaveProperty("carry");
     // 応答が届かずに聞き直した回も通る
     expect(await at.claim(MCH2)).toBe("granted");
     expect(await at.claim(MCH)).toBe("closed");

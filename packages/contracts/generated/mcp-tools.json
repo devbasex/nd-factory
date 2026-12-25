@@ -9951,6 +9951,33 @@
                     "type": "boolean"
                   },
 
+                  "tracker": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "redmine"
+                      },
+                      "url": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^[^\\s?#@\\\\]+$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "url"
+                    ],
+                    "additionalProperties": false
+                  },
+
                   "delivery": {
                     "anyOf": [
                       {
@@ -15580,6 +15607,32 @@
                                 "commit": {
                                   "type": "string",
                                   "pattern": "^[0-9a-f]{7,40}$"
+                                },
+                                "tracker": {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "redmine"
+                                    },
+                                    "url": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 256,
+                                          "pattern": "^[^\\s?#@\\\\]+$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "url"
+                                  ],
+                                  "additionalProperties": false
                                 }
                               },
                               "additionalProperties": false
@@ -16712,7 +16765,10 @@
                                                 "repository_broken",
                                                 "machine_stopped",
                                                 "storage_reserving",
-                                                "storage_low"
+                                                "storage_low",
+                                                "carry_invalid",
+                                                "carry_failed",
+                                                "claim_failed"
                                               ]
                                             },
                                             "text": {
@@ -16822,7 +16878,10 @@
                                                 "repository_broken",
                                                 "machine_stopped",
                                                 "storage_reserving",
-                                                "storage_low"
+                                                "storage_low",
+                                                "carry_invalid",
+                                                "carry_failed",
+                                                "claim_failed"
                                               ]
                                             },
                                             "text": {
@@ -16970,7 +17029,10 @@
                                         "repository_broken",
                                         "machine_stopped",
                                         "storage_reserving",
-                                        "storage_low"
+                                        "storage_low",
+                                        "carry_invalid",
+                                        "carry_failed",
+                                        "claim_failed"
                                       ]
                                     },
                                     "text": {
@@ -17236,6 +17298,7 @@
                             "project_image",
                             "container",
                             "repository",
+                            "carry",
                             "sidecar",
                             "handoff",
                             "secrets",
@@ -17293,7 +17356,10 @@
                                 "repository_broken",
                                 "machine_stopped",
                                 "storage_reserving",
-                                "storage_low"
+                                "storage_low",
+                                "carry_invalid",
+                                "carry_failed",
+                                "claim_failed"
                               ]
                             },
                             "text": {

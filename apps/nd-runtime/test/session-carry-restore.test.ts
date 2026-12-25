@@ -120,7 +120,7 @@ describe("Git の変更", () => {
     const { first } = await pack();
     const web = { from: join(from.work, "web"), to: join(to.work, "web") };
     for (const _time of ["初めて", "もう一度"]) {
-      expect(await restore("first", first)).toEqual({ runs: "none", interrupted: [], kept: 0 });
+      expect(await restore("first", first)).toEqual({ runs: "none", interrupted: [], kept: 0, omitted: [] });
       for (const tree of ["", ".worktrees/run/7", ".worktrees/loose"]) expect(await lookOf(join(web.to, tree))).toEqual(await lookOf(join(web.from, tree)));
       const refs = ["for-each-ref", "--format=%(refname) %(objectname)"];
       expect(git(web.to, ...refs, "refs/heads/feature", "refs/heads/parked", "refs/heads/run", "refs/stash", "refs/nd-carry")).toBe(git(web.from, ...refs, "refs/heads/feature", "refs/heads/parked", "refs/heads/run", "refs/stash"));
@@ -169,14 +169,15 @@ describe("ファイル", () => {
     const parts = await pack();
 
     await restore("first", parts.first);
-    const early = [".nd/conversation", `${HOME}/.claude/projects`, `${HOME}/.local/state/ndf/ask/q1/question.json`, "web/.gitignore", "web/.ndf/handoff/latest.md", "web/.ndf/handoff/organizer.md", "web/a.txt", "web/b.txt"];
+    const early = [".nd/carried.json", ".nd/carry-deps", ".nd/carry-rest", ".nd/conversation", `${HOME}/.claude/projects`, `${HOME}/.local/state/ndf/ask/q1/question.json`, "web/.gitignore", "web/.ndf/handoff/latest.md", "web/.ndf/handoff/organizer.md", "web/a.txt", "web/b.txt"];
     expect(await namesIn(to.work)).toEqual(early);
     expect(await namesIn(to.relay)).toEqual([`projects/-work-web/${TALK}.jsonl`]);
     expect(await readFile(join(to.work, LOGS, `${TALK}.jsonl`), "utf8")).toBe('{"talk":"now"}\n');
     expect(await readlink(join(to.work, "web/.ndf/handoff/latest.md"))).toBe("organizer.md");
 
     await restore("rest", parts.rest);
-    expect(await namesIn(to.work)).toEqual([...early, "draft/plan.md"].sort());
+    // 後の分を置いたら、会話への案内の「入れている途中」を外す
+    expect(await namesIn(to.work)).toEqual([...early.filter((name) => name !== ".nd/carry-rest"), "draft/plan.md"].sort());
     expect(await namesIn(to.relay)).toEqual(["images/inp_1/0.png", `projects/-work-web/${TALK}.jsonl`, "projects/-work-web/old.jsonl"].sort());
   });
 
@@ -211,8 +212,15 @@ describe("途中の ndf run", () => {
     ["起動できない", null],
   ])("読み戻しが%sら、ほかの中身は戻したまま、始め直しが要ると返す", async (_name, body) => {
     await put(join(from.work, "web/.ndf/run/dbos.sqlite"), "whole-database");
+    await put(join(from.work, ".nd/runs-to-continue"), '{"name":"#7","updated_at":"2026-12-23T00:00:00+00:00"}\n');
+    await put(join(from.work, ".nd/runs-stopping"), '{"name":"#8"}\n{"name":"#7"}\n壊れた行\n');
     const { first } = await pack(await command("exports", EXPORTS));
     expect(await restore("first", first, body === null ? join(root, "missing") : await command("imports", body))).toMatchObject({ runs: "restart" });
+    // 続けるはずだった実行を、続けずに「始め直しが要る」と残す
+    const marks = (await readFile(join(to.work, ".nd/runs-interrupted"), "utf8")).trim().split("\n").map((line) => JSON.parse(line) as unknown);
+    expect(marks).toEqual(["#7", "#8"].map((name) => ({ name, updated_at: FACTS.created_at, restart: true, problem: expect.stringContaining("始め直し") })));
+    expect(JSON.parse(await readFile(join(to.work, ".nd/carried.json"), "utf8"))).toEqual({ restart: true, runs: ["#7", "#8"], interrupted: [] });
+    expect((await namesIn(join(to.work, ".nd"))).filter((name) => name.startsWith("runs-"))).toEqual(["runs-interrupted"]);
     expect(await readFile(join(to.work, "web/a.txt"), "utf8")).toBe("one\n");
   });
 });
@@ -274,6 +282,11 @@ describe("置かないもの", () => {
     expect(await namesIn(to.work)).toEqual(["a/b/up", "draft/ok.md"]);
   });
 
+  it("引き継がなかったものを、置いた後に返す", async () => {
+    const omitted = [{ path: "web/.env", bytes: 10, reason: "ignored" }];
+    expect(await restore("rest", await craft({ files: [file("ok.md")], omitted }))).toMatchObject({ omitted });
+  });
+
   it("誤りの文に、ファイルの名前を出さない", async () => {
     const error = await restore("rest", await craft({ files: [file("secret-plan.md", { bytes: 1 })] })).catch((one: Error) => one);
     expect(String(error)).not.toContain("secret-plan");
@@ -313,7 +326,7 @@ describe("暗号文を開く", () => {
   });
 
   it("この PC の受け取りキーで開いて戻す。秘密鍵をコンテナへ渡さない", async () => {
-    expect(await open()).toEqual({ runs: "none", interrupted: [], kept: 0 });
+    expect(await open()).toEqual({ runs: "none", interrupted: [], kept: 0, omitted: [] });
     expect((await readFile(join(to.work, "web/new.bin"))).equals(await readFile(join(from.work, "web/new.bin")))).toBe(true);
     expect(ran).toHaveLength(1);
     expect(ran.flat().join(" ")).not.toContain(identity);
