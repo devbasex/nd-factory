@@ -135,6 +135,12 @@ describe("ベルに並べるもの", () => {
     expect(rows.filter((row) => row.state === "attention").map((row) => row.row.session_id).sort()).toEqual(["login", "menu"]);
   });
 
+  it("端末での選択は、届いた画面の種類を持つ。種類を送らない版の nd ランタイムの会話では other にする（#2504）", () => {
+    const state = { kind: "waiting" as const, at: AT, terminal_waiting: true as const };
+    const items = bellItems(sourceOf([session("old", "waiting", { state }), session("new", "waiting", { state: { ...state, terminal_waiting_kind: "account" } })]))!;
+    expect(new Map(items.map((item) => [item.session, item.about]))).toEqual(new Map([["old", { type: "permission", choice: "other" }], ["new", { type: "permission", choice: "account" }]]));
+  });
+
   it("待ち始めた時刻は、ハートビートが届いても動かず、待ちの長い順に並ぶ。時刻の無い会話は null にして最後に並べる（#829）", () => {
     const question = (iso: string) => `${"0123456789abcdef".repeat(2)}-${Date.parse(iso)}`;
     const [asked, started, found] = ["2026-01-02T10:40:00.000Z", "2026-01-02T11:00:00.000Z", "2026-01-02T11:30:00.000Z"];

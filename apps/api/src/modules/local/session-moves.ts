@@ -10,7 +10,7 @@ import { patched, readContainer } from "./containers.ts";
 // 元の行が動くか指示を受けたら moving_to を消すので、移す先は、まとめた後に中身の変わったセッションを起こせない
 
 /** 移す先の行に写す欄。ほかは、元の PC のコンテナと、その指示だけの値である */
-const carriedColumns = ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, created_at }: SessionContainerRow) => ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, created_at });
+const carriedColumns = ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, created_at }: SessionContainerRow) => ({ session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, created_at });
 
 type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds" | "carried">;
 

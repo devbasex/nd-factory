@@ -1,4 +1,4 @@
-import { OPEN_QUESTIONS_MAX, type BrowserApproval, isSessionContainer } from "@nd-factory/contracts/rows/local";
+import { OPEN_QUESTIONS_MAX, type BrowserApproval, isSessionContainer, type TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
 import type { HeartbeatContainers, HeartbeatPlace, HeartbeatRequest, HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { readBrowserApproval } from "../browser-approval.ts";
@@ -15,6 +15,11 @@ import type { DevWatch } from "./dev-watch.ts";
 import type { Readings } from "./readings.ts";
 
 // 会話の手元の様子。最後にサーバーへ知らせたものと比べ、知らせる状態を決める
+
+/** 端末が出している選択画面を初めて見つけた時刻と、その種類。前の版が知らせた待ちには、種類が無い */
+type TerminalWait = { readonly since: string; readonly kind: TerminalWaitingKind | undefined };
+/** 会話の状態に載せる、端末の選択画面の印 */
+export const waitFields = ({ since, kind }: TerminalWait) => ({ terminal_waiting: true as const, terminal_waiting_since: since, ...(kind === undefined ? {} : { terminal_waiting_kind: kind }) });
 
 export type Notices = ReturnType<typeof createNotices>;
 
@@ -35,16 +40,16 @@ export function createNotices({ initial, keep, now }: RunBase, { collector, read
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
   /**
-   * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、それを初めて見つけた時刻を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
+   * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、その選択画面を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
    * 起き直した後は、最後に知らせた時刻から続ける
    */
-  const lastWaiting = (terminal: TerminalRole): ReadonlyMap<string, string> =>
+  const lastWaiting = (terminal: TerminalRole): ReadonlyMap<string, TerminalWait> =>
     new Map(
       [...reported.values()].flatMap(({ session: { container_id, role, state } }) =>
-        state?.terminal_waiting_since === undefined || terminalRoleOf(role) !== terminal ? [] : [[container_id, state.terminal_waiting_since] as const],
+        state?.terminal_waiting_since === undefined || terminalRoleOf(role) !== terminal ? [] : [[container_id, { since: state.terminal_waiting_since, kind: state.terminal_waiting_kind }] as const],
       ),
     );
-  let waitingTerminals: Readonly<Record<TerminalRole, ReadonlyMap<string, string>>> = { organizer: lastWaiting("organizer"), butler: lastWaiting("butler") };
+  let waitingTerminals: Readonly<Record<TerminalRole, ReadonlyMap<string, TerminalWait>>> = { organizer: lastWaiting("organizer"), butler: lastWaiting("butler") };
   /** 最後のハートビートの前に、コマンドがブラウザーでの承認を待っていたセッションのコンテナと、その承認 */
   let browserApprovals: ReadonlyMap<string, BrowserApproval> = new Map();
   /** 最後に送れた使える命令（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
@@ -104,8 +109,13 @@ export function createNotices({ initial, keep, now }: RunBase, { collector, read
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
     const running = sessions.filter(({ state }) => state === "running").map(({ session_id }) => session_id);
     // 問いの選択肢も選択画面に見えるので、問いが開いている間の時刻は、次に出る選択画面へ引き継がない
-    const sinceOf = (id: string, role: TerminalRole): string => (readings.questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals[role].get(id)) ?? new Date(now()).toISOString();
-    const settle = (role: TerminalRole) => Promise.all(running.map(async (id) => ((await settleTerminal(sessionContainers.runnerOf(id, "tmux"), role)) ? [[id, sinceOf(id, role)] as const] : [])));
+    const sinceOf = (id: string, role: TerminalRole): string => (readings.questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals[role].get(id)?.since) ?? new Date(now()).toISOString();
+    const settle = (role: TerminalRole) => Promise.all(
+        running.map(async (id) => {
+          const kind = await settleTerminal(sessionContainers.runnerOf(id, "tmux"), role);
+          return kind === null ? [] : [[id, { since: sinceOf(id, role), kind }] as const];
+        }),
+      );
     const [organizer, butler, approvals] = await Promise.all([
       settle("organizer"),
       settle("butler"),
@@ -132,8 +142,8 @@ export function createNotices({ initial, keep, now }: RunBase, { collector, read
     const browser = approval === undefined ? {} : { browser_approval: approval };
     if (openQuestions(notice.containerId, notice.sessionId).length > 0 || asksWaiting(notice)) return { kind: "asking", at, ...browser };
     // 端末は会話の役ごとに分かれるので、バトラーの端末の待ちをオーガナイザーの会話に付けない（#1473）
-    const choiceSince = waitingTerminals[terminalRoleOf(notice.role)].get(notice.containerId);
-    const terminal = choiceSince === undefined ? {} : { terminal_waiting: true as const, terminal_waiting_since: choiceSince };
+    const wait = waitingTerminals[terminalRoleOf(notice.role)].get(notice.containerId);
+    const terminal = wait === undefined ? {} : waitFields(wait);
     const { working, workingSince, background } = notice;
     if (working === true) return { kind: "working", at, ...terminal, ...browser, ...(workingSince === undefined ? {} : { since: new Date(workingSince).toISOString() }) };
     return { kind: "waiting", at, ...terminal, ...browser, ...(background === undefined ? {} : { background: { count: background.count, since: new Date(background.since).toISOString() } }) };
@@ -197,8 +207,8 @@ export function createNotices({ initial, keep, now }: RunBase, { collector, read
   };
   return {
     reported: (): readonly ReportedSession[] => [...reported.values()],
-    /** 端末（オーガナイザーとバトラー）ごとの、選択画面の答えを待っているコンテナと、見つけた時刻 */
-    waiting: (terminal: TerminalRole): ReadonlyMap<string, string> => waitingTerminals[terminal],
+    /** 端末（オーガナイザーとバトラー）ごとの、選択画面の答えを待っているコンテナ */
+    waiting: (terminal: TerminalRole): ReadonlyMap<string, TerminalWait> => waitingTerminals[terminal],
     /** 次の間隔を待たずに知らせる会話があるか */
     unreported: (): boolean => endedSessions().length > 0 || reportedAll().some((notice) => (isUnreported(notice) || unsentCommandsOf(notice) !== undefined) && !isBlocked(notice.containerId, notice.sessionId)),
     noticeKey,

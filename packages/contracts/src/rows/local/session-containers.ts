@@ -8,6 +8,7 @@ import { secretName } from "../secrets.ts";
 import { consultation, consultationHandover, consultationPush } from "./consultations.ts";
 import { contextExtension } from "./context-extension.ts";
 import { firstMessage } from "./conversation-ids.ts";
+import { inputFromSession } from "./inputs.ts";
 import { continueFrom } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
 import { projectImageProblem, sessionProblem } from "./session-problems.ts";
@@ -35,6 +36,8 @@ export type SessionStep = z.infer<typeof sessionStep>;
 // 削除で失われるもの。保存していない変更・push していないコミット・stash の数と、調べられなかったか
 export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.int().min(0), stashes: z.int().min(0), unknown: z.boolean() });
 export type UnsavedWork = z.infer<typeof unsavedWork>;
+/** 失うものがあるか。調べられなかったときも、あるものとして扱う */
+export const hasUnsavedWork = ({ changes, commits, stashes, unknown }: UnsavedWork): boolean => changes > 0 || commits > 0 || stashes > 0 || unknown;
 // push と hand は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す。hand は、人が読んだ文を既存のプロジェクトの Issue にする
 export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run", "hand"]);
 
@@ -144,6 +147,8 @@ export const sessionContainerRow = overwriteRow(1, {
   continue_from: continueFrom.optional(),
   // 始めるときに添えた最初の文。会話ができたら手元の入力の行に移し、同じトランザクションでこの欄を消す（1 回だけ送る）。添えなかったか、送った後は無い
   first_message: firstMessage.optional(),
+  // 最初の文を書いた、ミッションのセッション。本人が始めたセッションには無い。最初の文と一緒に消す
+  first_message_from: inputFromSession.optional(),
   // 別の PC で再開する（docs/nd-factory/session-move.md の「2 台で動かさない守り」）。移していなければ、どれも無い。
   // moving_to は、停止中の元の行に付ける移す準備中の印で、移す先の PC を持つ。取りやめるか、準備に失敗するか、moved になったら消す
   moving_to: idOf("mch").optional(),

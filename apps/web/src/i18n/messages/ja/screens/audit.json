@@ -32,7 +32,9 @@
       "items": {
         "system": "サービス",
         "noName": "表示名がありません",
-        "delegation": "{{name}} の Personal Access Token（{{client}}）"
+        "delegation": "{{name}} の Personal Access Token（{{client}}）",
+        "mission": "{{name}} のミッションのセッション {{session}} の AI",
+        "missionUnnumbered": "{{name}} のミッションのセッションの AI"
       },
       "actions": {
         "older": "以前の記録を読み込む"

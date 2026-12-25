@@ -5,6 +5,7 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
 import { localBrowserCodec, localBrowserOrigins } from "@nd-factory/contracts/rows/users";
+import { isSelf } from "@nd-factory/core/auth";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -19,7 +20,7 @@ import { type Loaded, load, loadAll } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
-import { cutLink, type EditorAccess, openableSession } from "./editors.ts";
+import { cutLink, signInOf, type EditorAccess, openableSession } from "./editors.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
 import type { LinkClosing, LinkOpener } from "./relay-links.ts";
@@ -88,7 +89,7 @@ type ConnectionTarget = Target & { readonly connection_id: string };
 
 /** 持ち主本人の、セッションの接続 1 つ。ほかの人・委任・違うセッションには、無いものとして null */
 async function ownConnection(ctx: HandlerContext, item: ConnectionTarget): Promise<Connection | null> {
-  const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
+  const own = isSelf(ctx.principal) ? await ownSession(ctx, item) : null;
   const connectionId = parseId("bcn", item.connection_id);
   if (own === null || connectionId === null) return null;
   const read = await load<BrowserConnectionRow>(ctx.db, browserConnectionCodec, browserConnectionKey({ machine_id: own.machine.machine_id, connection_id: connectionId }), "local");
@@ -98,7 +99,7 @@ async function ownConnection(ctx: HandlerContext, item: ConnectionTarget): Promi
 const listHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
-    const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as Target) : null;
+    const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as Target) : null;
     if (own === null) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
     const rows = (await readConnections(ctx.db, own.machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === own.sessionId);
@@ -117,7 +118,7 @@ const listHandler =
 
 /** つなぐ相手のセッションの名前だけを返す。本人でない人と、無いセッションには、同じ 404 を返す */
 const getSessionHandler: Handler = async (raw, ctx) => {
-  const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as Target) : null;
+  const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as Target) : null;
   const container = own === null ? null : await readContainer(ctx.db, own.machine.machine_id, own.sessionId);
   return container === null ? NOT_FOUND : { result: { ok: true, item: { session_id: container.session_id, name: container.name ?? null } }, writes: [] };
 };
@@ -169,7 +170,7 @@ function openHandler(deps: LocalDeps): Handler {
     const ticket = newEditorTicket(nowMs);
     // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
     await access.store.create({ editorId, hashes: { browser: ticket.hash }, ticketExpiresAtMs: ticket.expiresAtMs, linkExpiresAtMs });
-    const link: Link = { editor_id: editorId, local_browser_id: browser.row.local_browser_id, cognito_sub: principal.cognitoSub, login_session_id: principal.sessionId, runtime_ticket: "pending", opened_at, linked_at: now };
+    const link: Link = { editor_id: editorId, local_browser_id: browser.row.local_browser_id, ...signInOf(principal), runtime_ticket: "pending", opened_at, linked_at: now };
     return {
       result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString() } },
       writes: [

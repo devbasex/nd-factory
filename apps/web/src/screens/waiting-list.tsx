@@ -119,7 +119,8 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   }
   return {
     ...base,
-    badge: { tone: KIND_TONES[item.kind], labelKey: KIND_KEYS[item.kind] },
+    // 端末での選択のうち、ツールの許可と見分けたものだけは、その名前で出す
+    badge: { tone: KIND_TONES[item.kind], labelKey: about.type === "permission" && about.choice === "permission" ? "frame.bell.kinds.toolPermission" : KIND_KEYS[item.kind] },
     blocks: about.type === "login" && about.reason !== undefined ? "screens.approvals.blocks.loginExpired" : `screens.approvals.blocks.${about.type}`,
     issues: [],
     estimate: null,
@@ -496,7 +497,14 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         ) : null}
         <StatusBadge {...entry.badge} />
         <span data-part="question">{text}</span>
-        {item === null ? null : <span className="nd-note">{item.session === null ? item.machine : t("frame.bell.where", { session: item.session, machine: item.machine })}</span>}
+        {item === null ? null : (
+          <span className="nd-note">
+            {item.session === null ? null : `${item.session} ・ `}
+            <span className="nd-machine-name" data-part="machine">
+              {item.machine}
+            </span>
+          </span>
+        )}
         {projectName === undefined ? null : <span className="nd-note">{projectName}</span>}
         {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
         {entry.since === null ? null : (

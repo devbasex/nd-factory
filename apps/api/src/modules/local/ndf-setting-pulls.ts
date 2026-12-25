@@ -1,5 +1,6 @@
 import { type MachineNdfPull, NDF_CHANGE_BATCH_MAX, type NdfPullResult } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, NDF_PC_PLACE, type NdfDockerfileChange, ndfPullCodec, ndfPullKey, type NdfPullRow, type NdfRepositoryChange, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -71,8 +72,8 @@ function dockerfileRefusal(machine: Pick<MachineRow, "runtime_version" | "runtim
 export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const { project_id, machine_id, place, changes, dockerfile } = raw as CreateItem;
   const { principal } = ctx;
-  const machine = principal.kind === "human" ? await ownMachine(ctx, machine_id) : null;
-  if (principal.kind !== "human" || machine === null) return NOT_FOUND;
+  const machine = isSelf(principal) ? await ownMachine(ctx, machine_id) : null;
+  if (!isSelf(principal) || machine === null) return NOT_FOUND;
   const container = (await load<SessionContainerRow>(ctx.db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row;
   // 相談のコンテナは、人が確かめたコミットだけを push する決まりなので受けない
   if (container === undefined || container.state === "deleting" || container.consultation !== undefined || container.project_id !== project_id) return NOT_FOUND;

@@ -211,6 +211,17 @@ describe("監査ログ（R9）", () => {
     expect(named("audit_records.list").every((c) => !("actor" in c.item))).toBe(true);
   });
 
+  it("ミッションのセッションの AI の記録は、だれのどのセッションかを出し、番号が無ければ番号を省く。主体の絞り込みでは本人にまとまる", async () => {
+    const mission = roleRecords("owner").find((r) => (r["actor"] as Row)["kind"] === "mission")!;
+    const unnumbered = { ...mission, record_id: `${String(mission["record_id"]).slice(0, -1)}f`, actor: { ...(mission["actor"] as Row), session_short_id: null } };
+    const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list([mission, unnumbered]) }));
+    await ready(host);
+    const rows = [...host.querySelectorAll("[data-record]")].map((row) => row.textContent);
+    expect(rows[0]).toContain("acme のミッションのセッション S12 の AI");
+    expect(rows[1]).toContain("acme のミッションのセッションの AI");
+    expect([...inputLabeled(section(host, "filters"), "実行者")!.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["すべて", "acme"]);
+  });
+
   it("絞り込みに当たる行の無いページに続きがあれば、行が現れるまで読み進める", async () => {
     const page = (it: Row) => (it["cursor"] === undefined ? { ok: true, items: [], next_cursor: "next-page" } : list(roleRecords("member")));
     const { host, named } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": page }), "member");

@@ -1,3 +1,4 @@
+import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import { useMemo } from "react";
 import { useLocation } from "react-router";
 import type { FrameState, ListRow, RouteScreenProps } from "../app/operations.ts";
@@ -13,10 +14,10 @@ import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 
-// 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか）・入口・操作・対象・結果を新しい順に出し、
+// 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか、だれのどのミッションのセッションの AI か）・入口・操作・対象・結果を新しい順に出し、
 // 絞り込み（プロジェクト・主体・入口・期間）と古い分の読み足しを置く（users-and-teams.md の「フロントの決まり」）。
 // 秘密と個人情報の値は記録に無いので、フロントも出さない（I9）。行の形が持つ項目だけを描き、ほかの値を読まない。
-// メンバーには自分と自分の委任の記録だけが返り（サーバーの認可）、主体の絞り込みを出さない。オフラインでは「読めない」ページ
+// メンバーには自分と、自分の委任と、自分のミッションのセッションの AI の記録だけが返り（サーバーの認可）、主体の絞り込みを出さない。オフラインでは「読めない」ページ
 
 type AuditRecord = ListRow<"audit_records.list">;
 type Entry = AuditRecord["entry"];
@@ -58,6 +59,10 @@ function ActorText({ actor }: { actor: AuditRecord["actor"] }) {
   if (actor.kind === "system") return <span>{t("screens.audit.items.system")}</span>;
   const name = actor.display_name === "" ? t("screens.audit.items.noName") : actor.display_name;
   if (actor.kind === "human") return <span>{name}</span>;
+  if (actor.kind === "mission") {
+    const { session_short_id: number } = actor;
+    return <span>{number === null ? t("screens.audit.items.missionUnnumbered", { name }) : t("screens.audit.items.mission", { name, session: shortSessionId(number) })}</span>;
+  }
   return <span>{t("screens.audit.items.delegation", { name, client: actor.client_name })}</span>;
 }
 
@@ -87,7 +92,7 @@ function projectOptionsOf(frame: FrameState, teamId: string): { value: string; l
   return [...frame.projectTeams].filter(([, team]) => team === teamId).map(([id]) => ({ value: id, label: frame.projectNames.get(id) ?? id }));
 }
 
-// 主体の絞り込み。読めた記録に現れた人（委任の主体を含む）から選ぶ
+// 主体の絞り込み。読めた記録に現れた人（委任とミッションの主体を含む）から選ぶ
 function actorOptionsOf(records: readonly AuditRecord[]): { value: string; label: string }[] {
   const seen = new Map<string, string>();
   for (const r of records) if (r.actor.kind !== "system" && !seen.has(r.actor.user_id)) seen.set(r.actor.user_id, r.actor.display_name);

@@ -2300,6 +2300,20 @@ describe("runCommand: 会話の状態", () => {
     expect(harness.server.invalid).toBe(0);
   });
 
+  it("端末の選択画面の種類の名前だけを知らせ、画面の文（メールアドレス・コマンド）は送らない（#2504）", async () => {
+    const { harness, terminal } = await sessionHarness();
+    const last = () => statesOf(harness).at(-1) as { terminal_waiting_kind?: string } | undefined;
+    terminal.screen = `This session belongs to another account\n${DIALOG}`;
+    await harness.runUntil(() => last()?.terminal_waiting_kind === "account");
+    terminal.screen = "Bash command\n  deploy --token acme-secret\nDo you want to proceed?\n❯ 1. Yes\n  2. No";
+    await harness.runUntil(() => last()?.terminal_waiting_kind === "permission");
+    terminal.screen = DIALOG;
+    await harness.runUntil(() => last()?.terminal_waiting_kind === "other");
+    const sent = JSON.stringify(harness.server.heartbeats);
+    for (const text of ["ops@example.com", "belongs to another", "acme-secret", "Do you want", "Change login"]) expect(sent).not.toContain(text);
+    expect(harness.server.invalid).toBe(0);
+  });
+
   it("バトラーの端末の esc to close の案内は閉じ、閉じられない画面ではバトラーの会話にだけ待っている印を付け、オーガナイザーの会話には付けない（#1473）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const root = await relayRoot(h);

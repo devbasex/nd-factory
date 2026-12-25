@@ -22,7 +22,7 @@ import { closeLinks } from "../../src/modules/local/relay-links.ts";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import * as machineSide from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, OWNER, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, mission, OWNER, refusal, SES, TEAM, world } from "./world.ts";
 
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md と local-browser.md の「脅威と守り」）。振り分け・本物のハンドラー・中継の Lambda を偽の表の上で動かす
 
@@ -157,6 +157,20 @@ const CUTS = [...SHARED_CUTS, ["Chrome の登録の削除", "browser", deleteChr
 beforeEach(() => forgetLinkedForTest());
 
 describe("つなぐ", () => {
+  it("ミッションの証明でも、本人と同じに読み、つなぎ、延ばし、切れる。本人のサインアウトでは切れない", async () => {
+    const at = await setup();
+    const connection_id = await at.asked();
+    const ai = mission(OWNER);
+    expect(await at.list(ai)).toEqual(await at.list());
+    expect(await at.read(ai, "browser_connections.get_session", TARGET)).toEqual(await at.read(human(OWNER), "browser_connections.get_session", TARGET));
+    expect(await at.send(await at.openItem(connection_id), ai)).toMatchObject({ ok: true, item: { connection_id } });
+    await at.read(human(OWNER), "sessions.delete", {});
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open" });
+    expect(await at.extend(connection_id, ai)).toMatchObject({ ok: true });
+    expect(await at.close(connection_id, "page", ai)).toMatchObject({ ok: true });
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed" });
+  });
+
   it("本人がつなぐと、フロント用と nd ランタイム用のチケットを 1 回だけ渡し、中継の両端が結べる", async () => {
     const at = await setup();
     const connection_id = await at.asked();
