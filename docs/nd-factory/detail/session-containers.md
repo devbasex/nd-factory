@@ -15,6 +15,7 @@ covers:
   - "apps/api/src/modules/local/session-secrets.ts"
   - "apps/api/src/modules/local/session-clouds.ts"
   - "apps/api/src/modules/local/cloud-tokens.ts"
+  - "apps/api/src/modules/local/mission-tokens.ts"
   - "apps/api/src/modules/local/session-givable.ts"
   - "apps/api/src/modules/local/consultations.ts"
   - "apps/api/src/modules/local/consultation-diffs.ts"
@@ -55,6 +56,7 @@ flowchart LR
 | 会話の量の上限の延長 | `modules/local/context-extensions.ts`・`src/context-extensions.ts`・`src/run/areas/context-extensions.ts` | API は、切り替えの待ちをコンテナの行に最新の 1 つだけ持ち、持ち主の答えと NDF の結果を受け渡す。nd ランタイムは、コンテナの NDF の待ちを見つけて送り、答えを渡す（[渡す値の形](../context-extension.md#渡す値の形)） |
 | 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡し（[ミッションのセッション](secrets.md#ミッションのセッションへ渡す) には、本人のアカウントの全部）と伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
+| ミッションの証明 | `modules/local/mission-tokens.ts` | 証明の [発行](../mission-freedom.md#証明の発行) と、示された証明の行の読み出し |
 | 外から打つ `ndf` の環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡す。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |
 
 ## 指示と知らせ
@@ -92,6 +94,7 @@ sequenceDiagram
 | `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。`editors` を付けた nd ランタイムには、開いたセッションのエディターの nd ランタイム用の接続チケットを 1 回だけ添える。`browsers` を付けた nd ランタイムには、[手元の Chrome への接続](browser-connections.md) のチケットを同じように添える。持ち主が席を持つ、使用するチームの一覧も添える。[ndf-home のリポジトリの相談](work-repository.md#相談のコンテナ)・実行の続きを始める指示・[既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`（渡す文を添えて 1 回だけ）は、扱えると答えた nd ランタイムにだけ返す。始める指示には、要る [クラウドの CLI](secrets.md#aws-と-google-cloud) を添え、[クラウドの 1 時間の証明](secrets.md#渡し方) を渡すと決めたものには、受け取れると答えた nd ランタイムにだけ印を付ける。相談を始める指示には、写しを作れると答えた nd ランタイムにだけ、選んだ [材料](work-repository.md#材料を足す) のうち持ち主に今も見えるものを添える |
 | `/v1/machine/session_secrets/list` | 始める途中か [今の組をまだ置いていない](secrets.md#届ける道) 動いているセッション 1 つに渡す [シークレット](secrets.md#コンテナへの展開) の今の組を、要求の公開鍵で包み、版を添えて返す。ミッションのセッションの組が 1 回の量に収まらなければ、[分けて返す](secrets.md#ミッションのセッションへ渡す)。動いているセッションの組がすべて消えていれば、空の組を返して前の値を消させる。渡せなければ、理由を付けずに `sealed` を null で返す |
 | `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ |
+| `/v1/machine/mission_tokens/create` | 動いているミッションのセッション 1 つに [ミッションの証明を発行し](../mission-freedom.md#証明の発行)、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ。フィーチャートグル `mission_token` が Off の間は 404 `feature_disabled` |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）と、セッションに連携した GitHub のアカウントの名前（`github_login`。読めなければ付けない）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う。シークレットを置けた知らせは [届ける道](secrets.md#届ける道) に書く |
 | `/v1/machine/session_carries/claim` | Claude Code を起こす直前に、今の世代の始める指示で起こしてよいかを答える（`granted` か `closed`）。別の PC から移す準備の途中なら、要求の照合と同じトランザクションで元の行を移動済み（`moved`）にする。このマシンに無いセッションは 404。nd ランタイムは、移している途中のセッションと、フィーチャートグル `session_move` が On の間のすべての始める指示で呼ぶ（Off の間の例外は [受け取り方](machines.md#再開用のコピーの受け取り方)）。断られるか、60 秒の間に答えが届かなければ起こさない |
 | `/v1/machine/session_carries/create`・`complete`・`get`・`settle` | [再開用のコピー](../session-move.md#コピーの受け渡し) の送り先と受け取り先を、期限 10 分の署名した URL で渡し、置き終えたことと受け取り終えたことを受ける。`create` と `complete` は元の PC が、`get` と `settle` は移した先の PC が呼ぶ。コピーを作らないと決めた PC の `create` と `complete` には `closed` を返す。`settle` は、元の PC の移動済みの行に、受け取り終えた印（`carry_settled`）を残す。コピーの行は消えるので、元の PC に残る分を消してよいかを後から見分けるためである。コピーが期限か切り替えで先に消えていても、移した先は戻し終えてから知らせるので、印を付ける。印は `claim` が `false` で付け、一覧にも [出す](../session-move.md#元の-pc-に残る分)。同じ PC へもう一度移すと、行ごと作り直されて消える |

@@ -1380,6 +1380,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/mission_tokens/create",
+    "operation": "machine.mission_tokens.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/session_handoffs/create",
     "operation": "machine.session_handoffs.create",
     "endpoint": "machine"

@@ -84,6 +84,10 @@
     "owner": "#1019"
   },
   {
+    "operation": "machine.mission_tokens.create",
+    "owner": "#2498"
+  },
+  {
     "operation": "machine.session_handoffs.create",
     "owner": "#1162"
   },

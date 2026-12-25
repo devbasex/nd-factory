@@ -196,6 +196,7 @@
   "machine.ndf_setting_results.create": null,
   "machine.session_secrets.list": null,
   "machine.cloud_tokens.list": null,
+  "machine.mission_tokens.create": null,
   "machine.session_handoffs.create": null,
   "machine.session_handoffs.get": null,
   "machine.session_carries.claim": null,

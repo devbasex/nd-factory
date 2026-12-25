@@ -133,7 +133,7 @@ type World = {
   // 委任した人が今持つ席の数（既定は 1。0 にすると、委任した人が席を失ったことになる）
   seats?: number;
   machine?: MachineRecord | null;
-  mission?: MissionRecord | null;
+  mission?: MissionRecord | readonly MissionRecord[] | null;
   fail?: Error;
   // 結んだ主体（cognito-sub-1）の対応の行の bound_auth_time
   boundAuthTime?: string;
@@ -174,7 +174,7 @@ function readers(world: World): AuthReaders {
     },
     async mission() {
       guard();
-      return world.mission ?? null;
+      return world.mission == null ? null : [world.mission].flat();
     },
     async machine() {
       guard();
@@ -739,6 +739,15 @@ describe("authenticate: ミッションの証明", () => {
     for (const [request, record] of cases) {
       await expect(authenticate(request, setup({ mission: record }).deps)).resolves.toEqual(UNAUTHORIZED);
     }
+  });
+
+  it("差し替えの間は、今の証明も 1 つ前の証明も通り、期限はそれぞれの行で照らす", async () => {
+    const [now, earlier] = [missionFixture(), missionFixture({ expiresAt: iso(NOW) })];
+    const mission = [now.record, earlier.record];
+    expect((await authenticate(req("user", now.token), setup({ mission }).deps)).ok).toBe(true);
+    await expect(authenticate(req("user", earlier.token), setup({ mission }).deps)).resolves.toEqual(UNAUTHORIZED);
+    const kept = { ...earlier.record, expiresAt: iso(NOW + 1) };
+    expect((await authenticate(req("user", earlier.token), setup({ mission: [now.record, kept] }).deps)).ok).toBe(true);
   });
 });
 

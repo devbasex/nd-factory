@@ -159,7 +159,7 @@ type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: str
 // 手元のマシンの行の読んだ値（#7）
 export type MachineRecord = CredentialRecord;
 
-// ミッションの証明の行の読んだ値
+// ミッションの証明の行の読んだ値の 1 つ。差し替えの間は、今の証明と 1 つ前の証明の 2 つがある
 export type MissionRecord = CredentialRecord;
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
@@ -194,7 +194,7 @@ export type AuthReaders = {
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
   machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
-  mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<MissionRecord | null>;
+  mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<readonly MissionRecord[] | null>;
 };
 
 export type AuthDeps = {
@@ -430,8 +430,9 @@ async function mission(token: string, deps: AuthDeps): Promise<Outcome> {
   const userId = parsed === null ? null : parseId("usr", parsed.first);
   const sessionId = parsed === null ? null : parseId("ses", parsed.second);
   if (parsed === null || userId === null || sessionId === null) return unauthorized("shape");
-  const row = await deps.readers.mission(userId, sessionId);
-  if (row === null) return unauthorized("signature");
+  const rows = await deps.readers.mission(userId, sessionId);
+  const row = rows?.find(({ secretSha256 }) => secretMatches(parsed.secret, secretSha256));
+  if (row === undefined) return unauthorized("signature");
   return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "mission", userId, sessionId });
 }
 
