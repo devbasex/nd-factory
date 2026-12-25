@@ -1,11 +1,12 @@
 import { sessionCarryClaimResponse, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, machineCountCodec, type MachineRow, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { containersHeartbeat, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { purgeLeftConsultations } from "../../src/modules/local/consultations.ts";
 import { claimSession } from "../../src/modules/local/session-moves.ts";
 import { bodyOf, MCH as ENDPOINT_MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
@@ -255,10 +256,94 @@ describe("移動済みの行", () => {
   it("削除が未保存の変更で止まっても、移動済みのままで再開できない", async () => {
     const at = setup();
     await at.moved();
+    at.session({ ...at.rowOf(MCH), carry_settled: true });
     expect(await at.change("delete", MCH)).toMatchObject({ ok: true, item: { state: "deleting" } });
     await at.report(MCH, { kind: "unsaved", state: "stopped", unsaved: { changes: 1, commits: 0, stashes: 0, unknown: false } });
     expect(at.rowOf(MCH)).toMatchObject({ state: "moved", unsaved: { changes: 1 } });
     expect(await at.change("resume", MCH)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  describe("相談の、元の PC に残る会話", () => {
+    // 範囲に自分の手元のマシンを選び、相談のプロジェクトを名指ししていない委任
+    const agent = { ...delegation(OWNER), scope: { projectIds: [], operations: "read", localMachines: true } } as ReturnType<typeof delegation>;
+    const consultation = { theme_id: `thm_${uuid(0x91)}` as never, web: false };
+    // machines の順に移してきた相談。最後の PC で停止している
+    const consulted = (machines: readonly Id<"mch">[]) => {
+      const at = setup();
+      machines.forEach((machine_id, k) => {
+        const [from, to] = [machines[k - 1], machines[k + 1]];
+        at.session({ consultation, machine_id, state: to === undefined ? "stopped" : "moved", ...(to === undefined ? {} : { moved_to: to, carry_settled: true }), ...(from === undefined ? {} : { moved_from: from }) });
+        at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id, container_id: SES, session_id: "organizer-1", name: "main", role: "organizer", started_at: AT, files: {}, next_seq: 1, expire_at: 2_000_000_000 }));
+      });
+      const remove = async (machine: Id<"mch">) => {
+        expect(await at.change("delete", machine)).toMatchObject({ ok: true });
+        const deleted = { session_id: session, generation: at.rowOf(machine)?.generation, kind: "deleted" } as SessionReport;
+        expect(await sessionReportsCreate(at.db, machine, [deleted], at.now.ms, undefined, { userId: OWNER, clock: at.clock, audit: () => [] as never })).toEqual(["recorded"]);
+        expect(at.rowOf(machine)).toBeUndefined();
+      };
+      const talks = () => machines.filter((machine) => at.table.rows("local").some((row) => row["pk"] === `MACHINE#${machine}` && row["container_id"] === SES));
+      const messages = (who: Who, machine: Id<"mch">) => at.call(who, "local_messages.list", { machine_id: machine, container_id: SES, session_id: "organizer-1" }, false);
+      const listed = async (who: Who, item: object) => (await at.call(who, "local_sessions.list", item, false)).items.map((row) => row["machine_id"]);
+      const expectHidden = async (machine: Id<"mch">) => {
+        expect(await messages(agent, machine)).toEqual(refusal(404, "not_found"));
+        expect(await listed(agent, { machine_id: machine })).toEqual([]);
+        expect(await listed(agent, {})).toEqual([]);
+      };
+      const unregister = async (machine: Id<"mch">) => {
+        at.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, active: 3 }));
+        expect(await at.call(human(OWNER), "machines.delete", { machine_id: machine, removal_kind: "no_longer_used" })).toMatchObject({ ok: true });
+      };
+      return { ...at, remove, unregister, talks, messages, listed, expectHidden };
+    };
+
+    it("元の PC の分を消しても、続いている会話の前の分として本人にだけ見せ、移した先も消すと、どちらの会話も消す", async () => {
+      const at = consulted([MCH, MCH2]);
+      await at.remove(MCH);
+      expect(at.talks()).toEqual([MCH, MCH2]);
+      await at.expectHidden(MCH);
+      expect(await at.messages(human(OWNER), MCH)).toMatchObject({ ok: true });
+      expect(await at.listed(human(OWNER), { machine_id: MCH })).toEqual([MCH]);
+      await at.remove(MCH2);
+      expect(at.talks()).toEqual([]);
+    });
+
+    it.each([
+      ["古い PC から", [MCH, MCH2]],
+      ["間の PC から", [MCH2, MCH]],
+    ])("2 回移した相談の元の分を、%s消しても、続いている会話は消えない。最後に全部の PC の会話を消す", async (_name, order) => {
+      const at = consulted([MCH, MCH2, MCH3]);
+      for (const machine of order) {
+        await at.remove(machine);
+        expect(at.talks()).toEqual([MCH, MCH2, MCH3]);
+        await at.expectHidden(machine);
+      }
+      await at.remove(MCH3);
+      expect(at.talks()).toEqual([]);
+    });
+
+    it("移した先を先に消すと、元の PC に行が残っていても会話を消す", async () => {
+      const at = consulted([MCH, MCH2]);
+      await at.remove(MCH2);
+      expect(at.talks()).toEqual([]);
+      await at.remove(MCH);
+    });
+
+    it("元の PC の分を消した後に移した先の PC の登録を解除しても、委任に見せず、定期ジョブが残した会話を消す", async () => {
+      const at = consulted([MCH, MCH2]);
+      await at.remove(MCH);
+      await at.unregister(MCH2);
+      await at.expectHidden(MCH);
+      await purgeLeftConsultations(at.db, MCH2);
+      expect(at.talks()).toEqual([MCH2]);
+    });
+
+    it("元の PC に行が残っている間は、移した先の PC の登録を解除しても会話を残す", async () => {
+      const at = consulted([MCH, MCH2]);
+      await at.unregister(MCH2);
+      await purgeLeftConsultations(at.db, MCH2);
+      expect(at.talks()).toEqual([MCH, MCH2]);
+      await at.expectHidden(MCH);
+    });
   });
 
   it("nd ランタイムに渡す短いセッション ID の一覧に、移動済みと移す準備中の元の行を載せない", async () => {

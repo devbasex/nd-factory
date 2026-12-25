@@ -101,6 +101,7 @@ function scheduledDeps(table: FakeTable, remainingMs = () => 60_000): ScheduledD
     closeConnection: async () => {},
     closeEditors: async () => {},
     removeCarries: async () => {},
+    purgeLeftConsultations: async () => {},
     purgeExpiredCarries: async () => {},
   };
 }

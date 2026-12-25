@@ -160,7 +160,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     const sessionId = textOf(body["session_id"]);
     const state = textOf(body["state"]);
     const machines = (await readOwnerMachines(ctx.db, owner)).filter((m) => only === null || m.machine_id === only).sort((a, b) => (a.machine_id < b.machine_id ? -1 : a.machine_id > b.machine_id ? 1 : 0));
-    const hidden = await hiddenContainers(ctx, machines.map((m) => m.machine_id));
+    const hidden = await hiddenContainers(ctx);
     const items: Record<string, unknown>[] = [];
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
@@ -213,7 +213,7 @@ export function localMessagesListHandler(deps: LocalDeps): Handler {
     if (machine === null || machineId === null || machine.state === "deleted") return { result: NOT_FOUND, writes: [] };
     const containerId = String(body["container_id"]);
     const sessionId = String(body["session_id"]);
-    if ((await hiddenContainers(ctx, [machineId])).has(containerId)) return { result: NOT_FOUND, writes: [] };
+    if ((await hiddenContainers(ctx)).has(containerId)) return { result: NOT_FOUND, writes: [] };
     const agentId = textOf(body["agent_id"]);
     const session = await readSession(ctx.db, machineId, containerId, sessionId, agentId);
     if (session === null) return { result: NOT_FOUND, writes: [] };

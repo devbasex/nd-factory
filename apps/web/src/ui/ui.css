@@ -1344,19 +1344,28 @@ textarea {
 .nd-move-arrived p {
   margin: 0;
 }
-.nd-move-arrived > p.nd-note {
+.nd-move-arrived > :is(p.nd-note, .nd-move-left) {
   grid-column: 1 / -1;
 }
 .nd-move-arrived summary {
   align-content: center;
 }
 /* 数が多くても、会話と入力欄を押し出さない */
-.nd-move-arrived ul {
+.nd-move-omitted {
   max-block-size: 30vh;
   margin: 0;
   padding-inline-start: var(--space-4);
   overflow-y: auto;
   overflow-wrap: anywhere;
+}
+.nd-move-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.nd-move-left > :is(p, div) {
+  flex-basis: 100%;
 }
 .nd-move-handoff,
 .nd-move-handoff > dl {

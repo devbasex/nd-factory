@@ -15,7 +15,7 @@ import { isMission } from "./github-requests.ts";
 import type { LocalDeps } from "./index.ts";
 import { INPUT_TTL_SECONDS, ownSession, readInputs, refusesConsultation } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
-import { readSessions } from "./rows.ts";
+import { isMovedAway, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
 
 // ミッションのセッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る（docs/nd-factory/detail/session-messages.md）。
@@ -32,7 +32,7 @@ type Target = { readonly machine: MachineRow; readonly container: SessionContain
 async function targetOf(db: Db, userId: Id<"usr">, shortId: number): Promise<Target | null> {
   const machines = await readOwnerMachines(db, userId);
   const owned = await Promise.all(machines.map(async (machine) => (await readContainers(db, machine.machine_id)).map((container) => ({ machine, container }))));
-  const target = owned.flat().find(({ container }) => container.short_id === shortId && container.state !== "moved" && container.moving_to === undefined);
+  const target = owned.flat().find(({ container }) => container.short_id === shortId && !isMovedAway(container) && container.moving_to === undefined);
   return target === undefined || (await seatOf(db, target.container.team_id as Id<"team">, userId)) === null ? null : target;
 }
 
