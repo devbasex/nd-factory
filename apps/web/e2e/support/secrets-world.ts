@@ -85,7 +85,7 @@ export function talkOfProject(projectId: string | null): LocalWorld {
 }
 
 /** world.replies に、シークレットの 4 つの操作の応答を足す。応答は呼ばれるたびに記録から作るので、getter のまま足す */
-function answerSecrets(world: LocalWorld): void {
+export function answerSecrets(world: LocalWorld): void {
   Object.defineProperties(world.replies, Object.getOwnPropertyDescriptors(replies(world)));
 }
 

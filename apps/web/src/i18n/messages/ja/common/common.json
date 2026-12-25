@@ -109,6 +109,8 @@
     "session_move": "停止中のセッションを別の PC で再開する",
     "context_extension": "会話の量の上限に近づいたとき、延長するかを確認する",
     "element_pick": "共有文書の要素を選んで、会話の指示に添える",
-    "mission_token": "ミッションのセッションの AI に、本人の権限で nd-factory を操作させる"
+    "mission_token": "ミッションのセッションの AI に、本人の権限で nd-factory を操作させる",
+    "connectors": "外部サービスと 1 回連携し、どのセッションの AI からも使う（コネクタ）",
+    "connectors_notion": "コネクタで Notion を使う"
   }
 }

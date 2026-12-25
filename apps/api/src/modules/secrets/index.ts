@@ -3,6 +3,7 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type SecretTransferResult, type SecretTransferTarget } from "@nd-factory/contracts/rows/local";
+import type { SecretEntryChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import {
   secretCodec,
   secretDeletedCodec,
@@ -31,7 +32,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
-import { toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
+import { registeredToolId, toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
 
 // シークレットの一覧・作成・変更・削除と、始めるページと席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始めるとき」）。
 // 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
@@ -45,7 +46,10 @@ type UpdateItem = SecretOp<"secrets.update">;
 type DeleteItem = SecretOp<"secrets.delete">;
 // 登録の中身。冪等キーは振り分けが使い、登録の本体は見ない
 type NewSecret = CreateItem extends infer T ? (T extends unknown ? Omit<T, "idempotency_key"> : never) : never;
-type Holder = ListItem | NewSecret | UpdateItem | DeleteItem;
+// 値をまだ受けていない登録の中身（入力のカードの案）
+type SecretToEnter = NewSecret extends infer T ? (T extends { value?: unknown } ? Omit<T, "value"> & { readonly value?: T["value"] } : never) : never;
+type HolderRef = Pick<Extract<CreateItem, { holder: "user" }>, "holder"> | Pick<Extract<CreateItem, { holder: "project" }>, "holder" | "project_id"> | Pick<Extract<CreateItem, { holder: "team" }>, "holder" | "team_id">;
+type Holder = ListItem | SecretToEnter | UpdateItem | DeleteItem | HolderRef;
 
 // teamId は、置き場がプロジェクトのときだけ持つ、今の割り当てのチーム。guards は、確定のときも書ける人のままであることの照らし
 type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly guards: readonly TransactItem[] };
@@ -130,7 +134,7 @@ const listHandler =
 
 // 行に置く渡す先。今選べる分だけを送った内容で置き換え、選べないもの（応答に出さない）は残す。
 // 送られなければ undefined（行のまま）、選べないプロジェクトを指していれば null
-function projectIdsOf(item: NewSecret | UpdateItem, selectable: ReadonlySet<string>, before: SecretRow["project_ids"] = []): SecretRow["project_ids"] | null {
+function projectIdsOf(item: SecretToEnter | UpdateItem, selectable: ReadonlySet<string>, before: SecretRow["project_ids"] = []): SecretRow["project_ids"] | null {
   if (item.holder === "project" || item.project_ids === undefined) return undefined;
   if (item.project_ids.some((id) => !selectable.has(id))) return null;
   return [...before.filter((id) => !selectable.has(id)), ...new Set(item.project_ids)];
@@ -163,7 +167,7 @@ function readValue(sent: SentValue, target: Pick<SecretRow, "name" | "kind" | "s
 // 登録の本体。用途が要るかは見ない（PC から転送は、確定のときに見る）
 const createSecret =
   (deps: SecretModuleDeps) =>
-  async (item: NewSecret, ctx: HandlerContext): Promise<HandlerOutput> => {
+  async (item: SecretToEnter, ctx: HandlerContext): Promise<HandlerOutput> => {
     const found = await writablePlace(ctx, item);
     if (!found.ok) return found.refused;
     const { place } = found;
@@ -215,7 +219,7 @@ const createHandler = (deps: SecretModuleDeps): Handler => {
   return async (raw, ctx) => {
     const item = raw as CreateItem;
     // ツールの分からないものは、用途が無いと AI がどれを使うかを決められない
-    return item.tool === undefined && item.description === undefined ? refuse(400, "description_required") : create(item, ctx);
+    return isWithoutPurpose(item) ? refuse(400, "description_required") : create(item, ctx);
   };
 };
 
@@ -341,6 +345,36 @@ export function createSecretHandlers(deps: SecretModuleDeps): Readonly<Record<st
     "session_clouds.list": sessionCloudsHandler(deps),
     "given_secrets.list": givenSecretsHandler,
   };
+}
+
+// ---- シークレットの入力のカード（#2184。docs/nd-factory/mission-scenarios.md の「シークレットの入力のカード」） ----
+
+const isWithoutPurpose = ({ tool, description }: Pick<SecretToEnter, "tool" | "description">): boolean => tool === undefined && description === undefined;
+
+/** 値を入れてもらう案を断る理由。無ければ null */
+export type SecretEntryCheck = (ctx: HandlerContext, entry: SecretEntryChange) => Promise<HandlerOutput | null>;
+
+/**
+ * 案を、値の無い登録として登録と同じ処理に通し、その書き込みを捨てて、断る理由だけを見る。置き場・名前・用途・渡すプロジェクトの判定を 2 つ持たない。
+ * 登録済みの名前は断らない。カードで値を入れ直せる
+ */
+export function createSecretEntryCheck(deps: SecretModuleDeps): SecretEntryCheck {
+  const create = createSecret(deps);
+  return async (ctx, { place, name, secret_kind: kind, delivery, tool, description }) => {
+    const purpose = { ...(tool === undefined ? {} : { tool }), ...(description === undefined ? {} : { description }) };
+    if (isWithoutPurpose(purpose)) return refuse(400, "description_required");
+    if (tool !== undefined && !registeredToolId.safeParse(tool).success) return refuse(400, "item_invalid");
+    const { result } = await create({ ...place, name, kind, delivery, ...purpose }, ctx);
+    return result.ok || result["reason"] === "name_taken" ? null : { result, writes: [] };
+  };
+}
+
+/** 本人が書ける置き場の、ID のシークレットの行。置き場に書けないか、行が無ければ、断る理由 */
+export async function enteredSecret(ctx: HandlerContext, holder: HolderRef, secretId: string): Promise<{ readonly ok: true; readonly row: SecretRow } | { readonly ok: false; readonly refused: HandlerOutput }> {
+  const found = await writablePlace(ctx, holder);
+  if (!found.ok) return found;
+  const read = await loadSecret(ctx, found.place, secretId);
+  return read === null ? { ok: false, refused: NOT_FOUND } : { ok: true, row: read.row };
 }
 
 // ---- PC から転送の登録（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」の「登録」） ----

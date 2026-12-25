@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
+import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import type { CurrentSettings, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { type AppliedSettingChange, type ImportSettingChange, importSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type AppliedSecretEntry, type AppliedSettingChange, type ImportSettingChange, importSettingChange, type SecretEntryChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, settingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
+import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { importRefusal } from "@nd-factory/contracts/settings-backup";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -20,6 +22,7 @@ import { type Operate, planningContextOf } from "../operate.ts";
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
 import { incomingTransferOf } from "../projects/transfers.ts";
 import { secretRowsOf } from "../secrets/delivery.ts";
+import { enteredSecret } from "../secrets/index.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
 import { profileOf } from "../users/profile.ts";
@@ -29,8 +32,9 @@ import type { LocalDeps } from "./index.ts";
 import { readInputs } from "./inputs.ts";
 import { readStates } from "./ndf-auths.ts";
 import { readUserSettings } from "./ndf-setting-changes.ts";
-import { conversationOf } from "./queue-asks.ts";
+import { askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
+import { wakeMachines } from "./wake.ts";
 
 // 設定の案の受け取り・読み出し・確定・元に戻す（#1598。docs/nd-factory/detail/api.md の「設定の案」）。
 // 設定の控えの取り込みの案（detail/settings-backup.md の「取り込みの案」）は、どのセッションにも結ばない同じ行で、同じ確定を通す。
@@ -65,8 +69,13 @@ const withState = (row: SettingPlanRow, index: number, state: SettingPlanChange[
   changes: row.changes.map((entry, i) => (i === index ? { ...entry, state, change: change ?? entry.change } : entry)),
 });
 
-/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書く */
-const storedChange = (change: AppliedSettingChange): SettingChange => (change.kind === "secret_transfer" ? { ...change, entries: change.entries.map(({ description: _, ...entry }) => entry) } : change);
+/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す */
+function storedChange(change: AppliedSettingChange): SettingChange {
+  if (change.kind === "secret_transfer") return { ...change, entries: change.entries.map(({ description: _, ...entry }) => entry) };
+  if (change.kind !== "secret_entry") return change;
+  const { secret_id: _, ...entry } = change;
+  return entry;
+}
 
 /** 作るものを番号で指していた変更 1 件を、作ったもの（made は確定した操作の結果）を直に指すように替える。指していなければそのまま返す */
 function pointingToMade(entry: SettingPlanChange, index: number, applied: SettingChange, made: Readonly<Record<string, unknown>>): SettingPlanChange {
@@ -134,6 +143,8 @@ export async function planWrites(db: Db, clock: Clock, plan: SessionPlan | Impor
 
 // ---- 変更から、フロントがふだん呼ぶ操作へ ----
 
+/** フロントの操作を呼んで確定する変更。入力のカードは、値を送る操作をフロントが先に済ませるので含めない */
+type CalledChange = Exclude<AppliedSettingChange, AppliedSecretEntry>;
 type ChangeOf<Kind extends SettingChange["kind"]> = Extract<AppliedSettingChange, { kind: Kind }>;
 
 /** 利用者の今の設定。選んでいない値は既定で補う */
@@ -263,7 +274,7 @@ async function sessionCall(db: Db, clock: Clock, userId: Id<"usr">, { kind: _, .
 }
 
 /** 確定のときに呼ぶ操作と、今の値。対象が無ければ null（見えない対象は、操作の認可が同じ理由で断る） */
-async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: AppliedSettingChange): Promise<Call | null> {
+async function callOf(db: Db, clock: Clock, userId: Id<"usr">, change: CalledChange): Promise<Call | null> {
   switch (change.kind) {
     case "team_create":
       return { operation: "teams.create", item: { name: change.name, idempotency_key: newIdempotencyKey(clock) }, before: {}, names: NO_NAMES };
@@ -328,7 +339,7 @@ type Prepared = { readonly ok: true; readonly call: Call; readonly output: Handl
  * expected は、本人が読んだ「変える前の値」。今の値と違えば確定しない。退会と PC の登録の解除は、操作の中で外へ働きかける。
  * そのため、違うときは、外へ働きかけない文脈（案を受けるときと同じ）で呼び、断る理由だけを見る。見えない対象は、値が変わったことも知らせず 404 にする（I2）
  */
-export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: AppliedSettingChange, expected?: Values): Promise<Prepared> {
+export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<"usr">, change: CalledChange, expected?: Values): Promise<Prepared> {
   const isEmpty = (change.kind === "account" && Object.keys(change).length === 1) || isWaitingForMade(change);
   if (isEmpty) return { ok: false, output: failedWith("item_invalid") };
   const call = await callOf(ctx.db, ctx.clock, userId, change);
@@ -373,7 +384,7 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
 }
 
 // 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
-const SUBJECT_KEYS = ["kind", "team_id", "team_change", "project_id", "project_change", "machine_id", "repository", "branch", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id"] as const;
+const SUBJECT_KEYS = ["kind", "team_id", "team_change", "project_id", "project_change", "machine_id", "repository", "branch", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id", "tool", "secret_kind"] as const;
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
   return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
@@ -388,6 +399,33 @@ function importRefused(planned: SettingChange, given: SettingChange): HandlerOut
   if (!change.success || importRefusal(change.data) !== null) return failedWith("item_invalid");
   const wanted = planned.kind === "project_create" && given.kind === "project_create" ? { ...planned, team_id: given.team_id } : planned;
   return isDeepStrictEqual(wanted, given) ? null : failedWith("state_mismatch");
+}
+
+/** 会話の AI へ送る、登録された知らせ。書くのは名前と種類だけで、値も用途も書かない */
+const entryNoticeText = ({ name, tool, secret_kind }: SecretEntryChange): string => {
+  const label = toolLabelOf({ name, tool });
+  return `シークレット「${name}」（${label === null ? "" : `${label}。`}${secret_kind === "env" ? "環境変数" : "ファイル"}）が、入力のカードで登録されました。値はここに書きません。接続できるかは、まだ確かめていません。`;
+};
+
+/**
+ * 入力のカードを確定する。値はフロントが secrets.create か secrets.update へ先に送っていて、ここでは受けない。本人の権限で、確定する変更と同じ置き場と名前の行に
+ * 値があることを見てから、案の行に残し、同じトランザクションで会話へ知らせる。登録していないものを、登録されたと知らせない
+ */
+async function applySecretEntry(deps: LocalDeps, ctx: HandlerContext, read: Loaded<SettingPlanRow>, index: number, change: AppliedSecretEntry): Promise<HandlerOutput> {
+  const { machine_id, session_id, plan_id, user_id } = read.row;
+  const found = await enteredSecret(ctx, change.place, change.secret_id);
+  if (!found.ok) return found.refused;
+  if (found.row.name !== change.name || !found.row.has_value) return failedWith("state_mismatch");
+  const container = machine_id === undefined || session_id === undefined ? null : await readContainer(ctx.db, machine_id, session_id);
+  const machineId = machine_id as Id<"mch">;
+  // 会話が無ければ知らせない。登録されたことは、案の状態（nd-settings show）で分かる
+  const conversation = container === null ? null : conversationOf(container, await readSessions(ctx.db, machineId), ctx.clock.epochMs());
+  const told = conversation === null ? [] : askConversationWrites({ machineId, conversation, text: entryNoticeText(change), origin: "secret_entry", clock: ctx.clock });
+  return {
+    result: { ok: true, item: { plan_id, index, secret_id: change.secret_id } },
+    writes: [...told, markWrite(read, withState(read.row, index, "applied", storedChange(change)), ctx.clock)],
+    afterCommit: async () => void (await wakeMachines(deps, ctx.db, user_id as Id<"usr">, { type: "input", machineId })),
+  };
 }
 
 /** 確定する。変えるのは、フロントがふだん呼ぶ操作の書き込みで、案の行の状態を同じトランザクションで書く */
@@ -406,8 +444,10 @@ const applyHandler =
     } else if (!isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
     // 同じ案で作るチームかプロジェクトを、まだ確定していない
     if (isWaitingForMade(item.change)) return failedWith("state_mismatch");
+    const { change } = item;
+    if (change.kind === "secret_entry") return await applySecretEntry(deps, ctx, read, item.index, change);
     // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
-    const prepared = await prepare(operateOf(deps), ctx, userId, item.change, planned.before);
+    const prepared = await prepare(operateOf(deps), ctx, userId, change, planned.before);
     if (!prepared.ok) return prepared.output;
     const { call, output } = prepared;
     const made = output.result["item"] as Readonly<Record<string, unknown>>;
@@ -429,7 +469,7 @@ const revertHandler =
     const applied = read.row.changes[0];
     if (!read.row.direct || applied?.state !== "applied" || applied.change.kind !== "account") return failedWith("state_mismatch");
     const { kind: _, ...values } = applied.change;
-    const prepared = await prepare(operateOf(deps), ctx, userId, settingChange.parse({ kind: "account", ...applied.before }), values);
+    const prepared = await prepare(operateOf(deps), ctx, userId, settingChange.parse({ kind: "account", ...applied.before }) as ChangeOf<"account">, values);
     if (!prepared.ok) return prepared.output;
     return { ...prepared.output, result: { ok: true, item: { plan_id: read.row.plan_id } }, writes: [...prepared.output.writes, markWrite(read, withState(read.row, 0, "reverted"), ctx.clock)] };
   };
@@ -571,6 +611,14 @@ async function namesOfMade(db: Db, userId: Id<"usr">, change: SettingChange, ear
   return null;
 }
 
+/** 入力のカードの案を断る理由。無ければ null。フィーチャートグル mission_scenarios が Off の間は受けない */
+async function entryRefusal(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, change: SecretEntryChange): Promise<string | null> {
+  if ((await deps.flags?.isOn("mission_scenarios", userId)) !== true) return FEATURE_DISABLED.code;
+  if (deps.checkSecretEntry === undefined) throw new Error("入力のカードの案を確かめる部品が無い");
+  const refused = await deps.checkSecretEntry(ctx, change);
+  return refused === null ? null : String(refused.result["reason"]);
+}
+
 /**
  * ミッションのセッションが出した設定の案を受ける。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
  * 確定なしで変えてよいものは、本人の文への返事の中でだけその場で変え、ほかは確定を待つ案として残す。
@@ -591,6 +639,15 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   const outputs: HandlerOutput[] = [];
   for (const [index, change] of request.changes.entries()) {
     if (hasSecretShape(change)) return refused("secret_like", index);
+    if (change.kind === "secret_entry") {
+      // カード 1 枚に出すので、1 つの案の値は、ツール・登録先・渡すときが同じものに限る
+      const first = request.changes.find((one) => one.kind === "secret_entry") ?? change;
+      const sameCard = isDeepStrictEqual([change.tool, change.place, change.delivery], [first.tool, first.place, first.delivery]);
+      const reason = sameCard ? await entryRefusal(deps, ctx, userId, change) : "item_invalid";
+      if (reason !== null) return refused(reason, index);
+      changes.push({ change, before: {}, names: NO_NAMES, state: "open" });
+      continue;
+    }
     const made = await namesOfMade(db, userId, change, request.changes.slice(0, index));
     if (made !== null && "reason" in made) return refused(made.reason, index);
     if (made !== null) {
