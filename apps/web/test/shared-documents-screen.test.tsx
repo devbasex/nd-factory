@@ -236,7 +236,7 @@ describe("共有文書のページ", () => {
       "documents.list": (item) => list([item["repository"] === "shared_documents" ? SET : { ...SET, repository: "acme/web", documents: [{ ...row(NOTE, "設計", 1, "md"), path: "docs/design.md" }] }]),
       "documents.get": () => ({ ok: true, item: { project_id: PROJECT_ID, repository: "acme/web", commit: HEAD, path: "docs/design.md", format: "markdown", text: "# 設計の題" } }),
     });
-    expect([...side.querySelectorAll('[data-section="shared"] a[aria-current="page"]')].map((a) => a.getAttribute("href"))).toEqual([docs(`doc=${REPORT}`)]);
+    expect([...side.querySelectorAll('[data-section="shared"] a[aria-current="true"]')].map((a) => a.getAttribute("href"))).toEqual([docs(`doc=${REPORT}`)]);
     click([...side.querySelectorAll('[data-section="repository"] li a')].find((a) => a.textContent === "設計"));
     await settle();
     expect(url()).toBe(docs("repo=acme%2Fweb&path=docs%2Fdesign.md"));

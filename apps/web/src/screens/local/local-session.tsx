@@ -30,6 +30,7 @@ import { AskDialog } from "../shared/settings-parts.tsx";
 import { WatchMachine } from "../shared/machine-messages.tsx";
 import { answerablesOf, ApprovalPanel, QueuePanel, RunPanel, useSessionApprovals } from "./approval-panel.tsx";
 import { conversationWith, createChainReader, type MessagePage, type Place as TalkPlace, withEarlier } from "./session-chain.ts";
+import { isExtending } from "./context-extension.tsx";
 import { ContextLimitNotice, isContextFull } from "./context-limit.tsx";
 import { isAsked, lastBranchOf, toChunk } from "./chunks.ts";
 import { createSessionCache, type SessionRows } from "./session-cache.ts";
@@ -1162,7 +1163,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         {action.note === null ? null : t(action.note.key)}
       </DockLine>
     );
-  const full = !stopped && isCurrent && session.state?.kind !== "ended" && isContextFull(session);
+  // 延長の答えを待つ間は、引継ぎのほかの操作は止まっていない
+  const extending = isSession && container !== null && isExtending(container, io.clock.epochMs());
+  const full = !stopped && !extending && isCurrent && session.state?.kind !== "ended" && isContextFull(session);
   // PC がオフラインになれば、入力欄の上の 1 行がそう言うか。言うなら、同じことをトーストにしない
   const saysOffline = !full && machine !== null && activityOf({ ...activitySource, machine: { ...machine, state: "offline" } }, io.clock.epochMs())?.kind === "disconnected";
   const activityLine = full ? (

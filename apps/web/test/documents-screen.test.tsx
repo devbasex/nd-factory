@@ -110,7 +110,7 @@ describe("プロジェクトの文書", () => {
     const { side } = await open();
     const links = [...side().querySelectorAll("li a")];
     expect(links.map((a) => a.textContent)).toEqual(["要求", "構成", "メモ"]);
-    expect(links[0]?.getAttribute("aria-current")).toBe("page");
+    expect(links[0]?.getAttribute("aria-current")).toBe("true");
     expect(side().querySelector("[data-missing]")?.textContent).toBe("消えた章（このバージョンにはありません）");
     expect(side().querySelector("[data-missing]")?.closest("a")).toBeNull();
     expect(side().querySelector("h3")?.textContent).toBe("目次に無い文書");
@@ -170,7 +170,7 @@ describe("プロジェクトの文書", () => {
     const { host, side, calls } = await open("?repo=acme/web&ref=pr:7", { "documents.list": () => list([pull]) });
     expect(host.querySelector("[data-document]")?.getAttribute("data-document")).toBe("docs/b.md");
     expect(calls().at(-1)).toEqual({ name: "documents.get", item: { project_id: PROJECT_ID, repository: "acme/web", commit: COMMIT, path: "docs/b.md", pull_request: 7 } });
-    expect(side().querySelector('a[aria-current="page"]')?.textContent).toBe("構成変更あり");
+    expect(side().querySelector('a[aria-current="true"]')?.textContent).toBe("構成変更あり");
     expect(host.querySelector(".nd-docs-version")?.textContent).toContain("Pull Request #7");
     expect(host.querySelector('.nd-docs [role="note"]')?.textContent).toContain("フォーク");
     expect(side().querySelector('[role="note"]')?.textContent).toContain("一部欠けています");

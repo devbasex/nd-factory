@@ -23,10 +23,10 @@ import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type U
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
-import { isWaitingList } from "../screens/frame/dock-places.ts";
 import { withPanel } from "../screens/local/side-panel.tsx";
 import { useLastOpened } from "../screens/shared/last-opened.ts";
 import type { SideFilesProps } from "../screens/local/side-files.tsx";
+import { ContextExtensionMessages } from "../screens/local/context-extension.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
@@ -42,6 +42,8 @@ import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
 import { showTheme } from "../ui/color-theme.ts";
 import { urlTextOf } from "../screens/documents/document-url.ts";
+import type { DocumentListProps } from "../ui/frame/frame-documents.tsx";
+import { byNameOrder } from "../screens/local/group-sessions.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
@@ -69,7 +71,7 @@ import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
 import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
-import { type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
+import { drawsInTab, type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
@@ -118,8 +120,9 @@ const ProjectsScreen = lazy(async () => ({ default: (await import("../screens/pr
 const ProjectScreen = lazy(async () => ({ default: (await import("../screens/projects.tsx")).ProjectScreen }));
 
 // 文書ビューア（R22）は、Markdown と色分けの部品が大きいので分けて読み込む
+const DocumentsPage = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsPage }));
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
-const DocumentListScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentListScreen }));
+const SideDocuments = lazy(async () => ({ default: (await import("../screens/documents/side-documents.tsx")).SideDocuments }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const SideFiles = lazy(async () => ({ default: (await import("../screens/local/side-files.tsx")).SideFiles }));
@@ -472,7 +475,7 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R18: (p) => <SetupRoute {...p} />,
   R19: routed("R19", MachinesScreen),
   R20: routed("R20", MachineRegisterScreen),
-  R22: routed("R22", DocumentsScreen),
+  R22: routed("R22", DocumentsPage),
   R23: routed("R23", NdfSettingsScreen),
   R24: routed("R24", ThemeScreen),
   R25: (p) => <PastSessionsRoute {...p} />,
@@ -645,8 +648,8 @@ function SideFilesScreen({ deps, state, io, ...props }: Pick<ScreenProps, "deps"
 // 文書のルート（R22）。文書のパネルのタブは、URL の外でこのルートの部品を描く
 const DOCUMENTS_ROUTE = ROUTES.find((route) => route.id === "R22")!;
 
-/** 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」）の 1 つのタブ。list があれば一覧を、無ければ 1 つの文書を描く */
-function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps; state: ReadyState; io: ScreenIo; projectId: string; list?: { list: string; onGone: () => void } }) {
+/** 文書のパネル（docs/nd-factory/panel-layout.md の「文書のパネル」）の 1 つのタブ */
+function DocumentTabScreen({ deps, state, io, projectId }: { deps: AppDeps; state: ReadyState; io: ScreenIo; projectId: string }) {
   const [client] = useState(() => routeClientOf("R22", deps.sender(state.api)));
   const source = useContext(FrameSourceContext);
   const deviceOpening = useContext(DeviceOpeningContext);
@@ -656,8 +659,34 @@ function DocumentTabScreen({ deps, state, io, projectId, list }: { deps: AppDeps
     <GuardedScreen route={DOCUMENTS_ROUTE} io={io} reload={deps.reload}>
       {(used) => {
         const props = { client, io: used, role: frame.role(null), frame, self: selfIdOf(state), params };
-        return <Suspense fallback={<Loading />}>{list === undefined ? <DocumentsScreen {...props} /> : <DocumentListScreen {...props} {...list} />}</Suspense>;
+        return <Suspense fallback={<Loading />}><DocumentsScreen {...props} /></Suspense>;
       }}
+    </GuardedScreen>
+  );
+}
+
+/** サイドバーの文書の一覧（docs/nd-factory/panel-layout-documents.md の「一覧の中身」） */
+function SideDocumentsScreen({ deps, state, io, talk, ...list }: Pick<ScreenProps, "deps" | "state" | "io"> & DocumentListProps) {
+  const [client] = useState(() => routeClientOf("R22", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const feed = useContext(SessionFeedContext);
+  // 別の PC で再開したセッションは、再開した先のコンテナで引く
+  const place = talk === null ? null : currentPlaceIn(feed, talk);
+  const container = place === null ? undefined : feed.containers.find((c) => c.session_id === place.container_id && c.machine_id === place.machine_id);
+  // 一覧を読み直せない間は、同じセッションで前に分かったプロジェクトのままにする。会話に合わせた一覧を閉じて読み直さないため
+  const session = place?.container_id ?? null;
+  const [known, setKnown] = useState<{ session: string | null; projectId: string | null }>({ session: null, projectId: null });
+  if (container !== undefined && (known.session !== session || known.projectId !== container.project_id)) setKnown({ session, projectId: container.project_id });
+  const held = known.session === session ? known.projectId : null;
+  const followed = container?.project_id ?? (feed.kind === "ready" ? null : (held ?? (session !== null && feed.kind === "loading" ? undefined : null)));
+  const projects = useMemo(() => (source.projects === null ? null : [...source.projects].sort(byNameOrder)), [source.projects]);
+  return (
+    <GuardedScreen route={DOCUMENTS_ROUTE} io={io} reload={deps.reload}>
+      {(used) => (
+        <Suspense fallback={<Loading />}>
+          <SideDocuments {...list} client={client} io={used} projects={projects} retry={source.failed === true ? (source.reload ?? null) : null} followed={followed} />
+        </Suspense>
+      )}
     </GuardedScreen>
   );
 }
@@ -676,6 +705,13 @@ function SessionFeedReader({ deps, state, source, online, followsMoves, onFeed }
   const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, followsMoves });
   useEffect(() => onFeed(feed), [feed, onFeed]);
   return null;
+}
+
+// 会話の量の上限の延長の問いと結果。ページを移っても押した答えの結果を出すよう、ログインの間に 1 つだけ置く
+function ContextExtension({ deps, state }: { deps: AppDeps; state: ReadyState }) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  return <ContextExtensionMessages feed={useContext(SessionFeedContext)} client={client} io={io} />;
 }
 
 // 配色テーマの保存の口。ページを移っても保存が続くよう、ログインの間に 1 つだけ置く。users.update は設定（R14）の操作なので、R14 のクライアントで送る
@@ -755,11 +791,11 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 元の PC の会話の URL は、別の PC で再開した先の会話へ移す
   const given = openConversationOf(route.id, params);
   const current = given === null ? null : currentOf(given);
-  // 会話のペインで見ている文書（文書の一覧を含む）の URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
+  // 会話のペインで見ている文書のルートの URL。会話と同じく、設定のパネルにフォーカスがある間は、前に見ていた文書のまま
   const documentTo = panels.chat?.route.id === "R22" ? urlTextOf(panels.chat.location) : null;
   // ページのタブに描く中身。パネルの配置では会話をチャットのタブが、文書を文書のパネルが、承認待ち・問い合わせを承認待ちの詳細のパネルが描くので、ページには描かない。
-  // 承認待ちの一覧の URL では、サイドバーの一覧から選ぶ案内を描く
-  const pageShown = paneled && panels.chat !== null && TAB_ROUTES.has(panels.chat.route.id) && !isWaitingList(panels.chat.location) ? null : panels.chat;
+  // 承認待ちと文書の一覧の URL では、サイドバーの一覧から選ぶ案内を描く
+  const pageShown = paneled && panels.chat !== null && drawsInTab(panels.chat) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
   const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
   // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
@@ -819,7 +855,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // 同じメニューの入口は 1 か所だけに出す。アクティビティバーを出さない幅では、ヘッダーに置く
       account={paned ? null : account()}
       side={
-        // パネルの配置では、文書の一覧は文書のパネルに出すので、左の列はセッションの一覧のまま
+        // パネルの配置では、文書の一覧はサイドバーの別の中身に出すので、左の列はセッションの一覧のまま
         route.id === "R22" && !paneled ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
           feed={feed}
           teamId={teamId}
@@ -854,7 +890,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       documents={{
         current: documentTo,
         render: (projectId) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} />,
-        list: (projectId, to, onGone) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} list={{ list: to, onGone }} />,
+        list: (list) => <SideDocumentsScreen {...list} deps={deps} state={state} io={io} />,
       }}
       banner={
         <>
@@ -1071,6 +1107,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                               <SaasAdminContext value={saasAdmin}>
                                 <SaasLeftContext value={saasLeft}>
                                   <SystemMessagesContext value={systemMessages}>
+                                    <ContextExtension deps={deps} state={state} />
                                     <WatchMachineContext value={watch}>
                                       <WatchedContext value={watched}>
                                         <RouterProvider router={router} />

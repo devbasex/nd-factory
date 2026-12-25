@@ -153,11 +153,15 @@ const outboxCount = (page: Page) =>
     });
   });
 
-// フロントの表示を出す入れ物。R16 の一覧は、640 px 以上ではサイドバーに出る
-const placeOf = (page: Page, route: RouteDef) => (route.id === "R16" ? waitingList(page) : page.locator("main"));
+// フロントの表示を出す入れ物。R16 と R22 の一覧は、640 px 以上ではサイドバーに出る。見られないプロジェクトの文書（R22）は、見つからないことをページに出す
+const placeOf = (page: Page, route: RouteDef) => {
+  if (route.id === "R16") return waitingList(page);
+  return route.id === "R22" && paneled(page.viewportSize()!) ? page.locator("main, .nd-side-documents") : page.locator("main");
+};
 
 function viewLocator(page: Page, route: RouteDef, view: View) {
   if (view === "signin") return page.locator('[data-state="signin"]');
+  if (route.id === "R22" && view === "rows" && paneled(page.viewportSize()!)) return page.locator('.nd-side-documents [data-section="repository"] li').first();
   // 設定の「チーム」は、項目の中に利用量と監査ログの読み出しの状態を持つ。フロントの状態は、外側の最初の 1 つで見る
   return placeOf(page, route).locator(`[data-state="${view}"]`).first();
 }

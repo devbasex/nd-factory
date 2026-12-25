@@ -3,6 +3,7 @@ import { createPath, type Location, matchPath, type Params, useLocation, useNavi
 import { type RouteDef, routePath } from "../../routes/route-table.ts";
 import { SETTINGS_ROUTES, TAB_ROUTES, type TalkTarget } from "../../ui/panels.ts";
 import { sessionPath } from "../local/session-nav.tsx";
+import { isDocumentTab } from "../documents/document-url.ts";
 import { isWaitingList } from "./dock-places.ts";
 
 // 会話のペインと設定のパネルに描く中身（docs/nd-factory/panel-layout.md の「設定のパネル」「URL と戻る」）。
@@ -13,6 +14,9 @@ import { isWaitingList } from "./dock-places.ts";
 export type Shown = { route: RouteDef; location: Location; params: Params };
 
 const shownOf = (route: RouteDef, location: Location): Shown => ({ route, location, params: matchPath(route.path, location.pathname)?.params ?? {} });
+
+/** その中身を、会話・文書・承認待ちの詳細のタブに描くか。サイドバーの一覧（承認待ち・文書）を開く URL と、読んでから文書を決める URL では偽で、ページに描く */
+export const drawsInTab = ({ route, location }: Pick<Shown, "route" | "location">): boolean => TAB_ROUTES.has(route.id) && !isWaitingList(location) && (route.id !== "R22" || isDocumentTab(location));
 
 /** パネルに描く中身 */
 export type PanelRoutes = {
@@ -57,7 +61,7 @@ export function usePanelRoutes(route: RouteDef, params: Params, paneled: boolean
   const focusTalk = (target: TalkTarget) => {
     if (target !== "page" && "to" in target) void navigate(target.to, { replace: true, state: target.state });
     else if (target !== "page") void navigate(sessionPath(target), { replace: true });
-    else if (chat !== null && (!TAB_ROUTES.has(chat.route.id) || isWaitingList(chat.location))) focusOn(chat);
+    else if (chat !== null && !drawsInTab(chat)) focusOn(chat);
     // 残した中身が無ければ、最初のページ（最後に開いた会話）へ移る。残した会話か文書のタブを閉じた後なら、それを開き直さず一覧の案内を出す
     else void navigate(routePath("R2"), { replace: true, state: chat === null ? null : { showList: true } });
   };

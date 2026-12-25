@@ -2503,6 +2503,33 @@
       }
     ],
 
+    "machine_session_carry.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
     "machine_storage_alerts.acknowledge": [
       {
         "code": "item_invalid",

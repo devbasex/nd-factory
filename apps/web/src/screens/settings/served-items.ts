@@ -16,7 +16,7 @@ const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
 export const itemServed = (id: string): boolean => !(ITEM_OPERATIONS[id] ?? []).some((name) => UNSERVED.has(name));
 
 // フィーチャートグルが On の人にだけ出す、設定の項目
-const ITEM_FLAGS: Readonly<Partial<Record<string, FeatureFlagName>>> = { browsers: "local_browser" };
+const ITEM_FLAGS: Readonly<Partial<Record<string, FeatureFlagName>>> = { browsers: "local_browser", "session-carry": "session_move" };
 
 /** フィーチャートグルで隠れていない項目か。flags は自分に効く値（FeatureFlagsContext）で、まだ読めていないフラグは Off と数える */
 export function itemOn(id: string, flags: ReadonlyMap<string, boolean>): boolean {

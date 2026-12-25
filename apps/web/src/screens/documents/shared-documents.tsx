@@ -17,6 +17,7 @@ import { TimeNote, TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
 import { DocumentIndex, type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
+import { DocumentRowLink } from "./document-row-link.tsx";
 import { DocumentSearch } from "./document-search.tsx";
 import { DocumentTabContext, useDocumentLocation } from "./document-url.ts";
 import { type DocumentTo, DocumentView, unread, ViewSwitch } from "./document-view.tsx";
@@ -161,10 +162,10 @@ function Rows({ documents, current, documentTo }: { documents: readonly Document
     <ul>
       {documents.map(({ path, title, updated_at }) => (
         <li key={path}>
-          <Link to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "page" : undefined}>
+          <DocumentRowLink to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "true" : undefined}>
             {title}
             {updated_at === undefined ? null : <TimeNote iso={updated_at} />}
-          </Link>
+          </DocumentRowLink>
         </li>
       ))}
     </ul>
@@ -274,7 +275,7 @@ export function SharedDocuments({ client, io, projectId, id, repositorySection }
   return (
     <>
       <TopBar title={t("screens.documents.sources.shared")} />
-      {side === null ? null : createPortal(<DocumentIndex back shared={section} repository={repositorySection} />, side)}
+      {side === null ? null : createPortal(<DocumentIndex shared={section} repository={repositorySection} />, side)}
       <div className="nd-docs" data-chosen data-document={id}>
         {id === null ? null : (
           <p className="nd-docs-back">

@@ -174,11 +174,12 @@ test.describe("サイドバーを横に並べる幅", () => {
       ["承認待ち・問い合わせ", "承認待ち・問い合わせ"],
       ["作業場所", "作業場所"],
       ["検索", "検索"],
+      ["文書", "文書"],
       ["新しいセッション", "新しいセッション"],
       // 見本のデータには要対応が 1 件ある
       ["アカウントと設定 要対応 1 件", "アカウントと設定 要対応 1 件"],
     ]);
-    for (const name of ["セッション", "承認待ち・問い合わせ", "作業場所"]) {
+    for (const name of ["セッション", "承認待ち・問い合わせ", "作業場所", "文書"]) {
       if (name !== "セッション") await icon(page, name).click();
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -231,7 +232,7 @@ test.describe("サイドバーを横に並べる幅", () => {
 test.describe("パネルを別の組へ動かせる幅では、サイドバーを固定する", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "PC の幅だけで見る");
 
-  const NAMES = ["セッション", "承認待ち・問い合わせ", "作業場所", "検索"];
+  const NAMES = ["セッション", "承認待ち・問い合わせ", "作業場所", "検索", "文書"];
   // サイドバーの組は、いつも 1 つだけのタブ（data-layout-panel="side"）を持つ
   const sideGroup = (page: Page) => page.locator('.dv-groupview:has([data-layout-panel="side"])');
   const chatTab = (page: Page) => page.locator('.dv-tab:has([data-layout-tab="chat"])');

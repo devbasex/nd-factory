@@ -113,6 +113,8 @@ export const machineRow = overwriteRow(1, {
   unused_auths: z.array(unusedAuth).max(NDF_AUTHS_MAX).optional(),
   // nd ランタイムを自動で更新するか（#700）。持ち主が決めていなければ無く、更新する
   runtime_auto_update: z.boolean().optional(),
+  // 停止したときに、再開用のコピーを作るか（docs/nd-factory/session-move.md の「コピーを作る時」）。持ち主が決めていなければ無く、作る
+  session_carry: z.boolean().optional(),
   // 最後の nd ランタイムの更新（#700）
   runtime_update: runtimeUpdate.optional(),
   // 最後のハートビートの値。同梱の Node.js へ移れていない理由（#2114）。移れているか、知らせない前の版では null

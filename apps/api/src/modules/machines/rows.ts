@@ -110,6 +110,9 @@ export async function ownerNameColumn(db: Db, userId: Id<"usr">): Promise<Pick<M
 // 使用するチームか。持ち主がまだ選んでいなければ、どのチームも使用する。席があるかは見ない
 export const teamEnabled = (machine: Pick<MachineRow, "enabled_team_ids">, teamId: string): boolean => machine.enabled_team_ids?.includes(teamId) ?? true;
 
+// 停止したときに、再開用のコピーを作る PC か。持ち主がまだ決めていなければ作る
+export const makesCarries = (machine: Pick<MachineRow, "session_carry">): boolean => machine.session_carry ?? true;
+
 // 使用するチームの設定が、読んだときのままであることの条件。始める操作が、オフにする操作と並んで通らないようにする
 export const teamsUnchanged = (machine: Pick<MachineRow, "enabled_team_ids">): Condition => (machine.enabled_team_ids === undefined ? cond.notExists("enabled_team_ids") : cond.eq("enabled_team_ids", machine.enabled_team_ids));
 

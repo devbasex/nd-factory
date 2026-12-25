@@ -71,6 +71,7 @@ export function machineRow(over: Row = {}): Row {
     cloud_tokens: true,
     handoff: true,
     session_move: false,
+    session_carry: true,
     min_runtime_version: "0.1.0",
     quota_state: "none",
     stored_bytes_30d: 1048576,

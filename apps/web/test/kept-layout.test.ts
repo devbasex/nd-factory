@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgetLayout, keepHomes, keepLayout, keepSide, keepSizes, keptHomes, keptLayout, keptSide, keptSizes, OLD_SIDE_KEY, PANEL_LAYOUT_KEY, PANEL_LAYOUT_VERSION } from "../src/screens/frame/kept-layout.ts";
+import { forgetLayout, keepDocumentProject, keepHomes, keepLayout, keepSide, keepSizes, keptDocumentProject, keptHomes, keptLayout, keptSide, keptSizes, OLD_SIDE_KEY, PANEL_LAYOUT_KEY, PANEL_LAYOUT_VERSION } from "../src/screens/frame/kept-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -82,15 +82,47 @@ describe("パネルの配置を覚える", () => {
     expect(of([leaf("side", 270, ["side"]), leaf("main", 1010, ["waiting"])], ["side", "waiting"])).toBeNull();
   });
 
-  it("文書のパネルは、id の指す文書の URL を持つときだけ読む。ほかの行き先の URL は読まない", () => {
+  it("文書のパネルの先頭にあった文書の一覧だけを外し、同じペインの文書のタブと会話を引き継ぐ", () => {
+    const DOCUMENT = "document:prj_1?doc=doc_1";
+    const views = (...ids: string[]) => ({ type: "leaf", size: 1010, data: { id: "main", views: ids, activeView: "documents" } });
+    const panels = {
+      [CHAT]: { id: CHAT, contentComponent: "chat" },
+      documents: { id: "documents", contentComponent: "documents", params: { to: "/p/prj_1/docs" } },
+      [DOCUMENT]: { id: DOCUMENT, contentComponent: "document", params: { to: "/p/prj_1/docs?doc=doc_1" } },
+    };
+    const of = (root: object, held: object) => {
+      const { storage } = memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, grid: { ...LAYOUT.grid, root: { type: "branch", size: 700, data: [root] } }, panels: held }, homes: { documents: "sub", document: "sub" } }) });
+      // 動かしていた一覧の出現場所も使わない
+      expect(keptHomes(storage)).toEqual({ document: "sub" });
+      return keptLayout(storage, "desktop");
+    };
+    const layout = of(views(CHAT, "documents", DOCUMENT), panels)!;
+    expect(Object.keys(layout.panels)).toEqual([CHAT, DOCUMENT]);
+    expect(layout.grid.root.data).toEqual([{ type: "leaf", size: 1010, data: { id: "main", views: [CHAT, DOCUMENT], activeView: CHAT } }]);
+    // 一覧だけの配置には、残すものが無い
+    expect(of(views("documents"), { documents: panels.documents })).toBeNull();
+  });
+
+  it("文書の一覧で選んだプロジェクトは、ほかの値を書いても残し、ID なのでサインアウトで消す", () => {
+    const { storage, values } = memoryStorage();
+    expect(keptDocumentProject(storage)).toBeNull();
+    keepDocumentProject(storage, "prj_1");
+    keepLayout(storage, "desktop", LAYOUT);
+    keepSide(storage, { open: true, width: 300, kind: "documents" });
+    expect(keptDocumentProject(storage)).toBe("prj_1");
+    forgetLayout(storage());
+    expect(keptDocumentProject(storage)).toBeNull();
+    expect(values.get(PANEL_LAYOUT_KEY)).not.toContain("prj_1");
+    expect(keptSide(storage).kind).toBe("documents");
+  });
+
+  it("文書のタブは、id の指す文書の URL を持つときだけ読む。ほかの行き先の URL は読まない", () => {
     const of = (id: string, contentComponent: string, params?: unknown) => keptLayout(memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop: { ...LAYOUT, panels: { [id]: { id, contentComponent, params } } } }) }).storage, "desktop");
     const id = "document:prj_1?doc=doc_1";
     expect(of(id, "document", { to: "/p/prj_1/docs?doc=doc_1&ref=commit:abc" })).not.toBeNull();
-    expect(of("documents", "documents", { to: "/p/prj_1/docs" })).not.toBeNull();
     expect(of(id, "document", { to: "/p/prj_1/docs?doc=doc_2" })).toBeNull();
     expect(of(id, "document", { to: "https://evil.example.com/p/prj_1/docs?doc=doc_1" })).toBeNull();
     expect(of(id, "document")).toBeNull();
-    expect(of("documents", "documents", { to: "/me" })).toBeNull();
   });
 
   it("消すと、次は初めの配置になる", () => {
@@ -179,7 +211,7 @@ describe("前の版の配置を、近いペインへ移す", () => {
   /** root を並べた前の版の配置を読んだ、ペインごとの名前・タブ・大きさ */
   const read = (root: object[], { form = "desktop", active = "2", version = 4 }: Shown = {}) => {
     const ids = [...new Set(JSON.stringify(root).match(/"(chat:[^"]+|side|session|search|progress|waiting|page|documents)"/g)!.map((id) => id.slice(1, -1)))];
-    const panels = Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id.startsWith("chat:") ? "chat" : id, minimumWidth: 464, ...(id === "documents" ? { params: { to: "/p/prj_1/docs" } } : {}) }]));
+    const panels = Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id.startsWith("chat:") ? "chat" : id, minimumWidth: 464 }]));
     const kept = memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version, side: { open: true, width: 300, kind: "search" }, [form]: { grid: { root: branch(700, ...root), width: 1232, height: 700, orientation: "HORIZONTAL" }, panels, activeGroup: active } }) });
     const layout = keptLayout(kept.storage, form);
     return { ...kept, layout, panes: (layout?.grid.root.data as unknown as ReturnType<typeof leaf>[] | undefined)?.map(({ data, size }) => [data.id, data.views, size]) };
@@ -195,18 +227,18 @@ describe("前の版の配置を、近いペインへ移す", () => {
     expect(keptSide(storage)).toEqual({ open: true, width: 300, kind: "search" });
   });
 
-  it("左・上・下の組はメインペインに、右に分けた組はどれもサブペインにまとめ、やめた承認待ちのパネルは外す", () => {
+  it("左・上・下の組はメインペインに、右に分けた組はどれもサブペインにまとめ、やめた承認待ちのパネルと文書の一覧は外す", () => {
     const root = [leaf("1", ["side"], 200), leaf("5", ["documents"], 200), branch(400, leaf("2", [CHAT], 350), leaf("4", ["progress"], 350)), leaf("3", [OTHER], 232), leaf("6", ["waiting"], 200)];
-    expect(read(root).panes).toEqual([["side", ["side"], 200], ["main", [CHAT, "documents", "progress"], 800], ["sub", [OTHER], 232]]);
+    expect(read(root).panes).toEqual([["side", ["side"], 200], ["main", [CHAT, "progress"], 800], ["sub", [OTHER], 232]]);
     // 右の会話を最後に見ていたら、そちらがメインペインになる
-    expect(read(root, { active: "3" }).panes!.map(([, views]) => views)).toEqual([["side"], [OTHER, "documents", CHAT, "progress"]]);
+    expect(read(root, { active: "3" }).panes!.map(([, views]) => views)).toEqual([["side"], [OTHER, CHAT, "progress"]]);
   });
 
   it("会話が無ければいちばん左の組をメインペインにする。ほかへ動かしていたサイドバーの中身と、閉じて見えない組は外す", () => {
-    const root = [leaf("1", ["side"], 200), leaf("2", ["session"], 200), leaf("3", ["documents", "search"], 500), leaf("4", ["progress"], 332, { visible: false })];
+    const root = [leaf("1", ["side"], 200), leaf("2", ["session"], 200), leaf("3", ["page", "search"], 500), leaf("4", ["progress"], 332, { visible: false })];
     const { layout, panes } = read(root);
-    expect(panes).toEqual([["side", ["side"], 200], ["main", ["documents"], 1032]]);
-    expect(Object.keys(layout!.panels)).toEqual(["side", "documents"]);
+    expect(panes).toEqual([["side", ["side"], 200], ["main", ["page"], 1032]]);
+    expect(Object.keys(layout!.panels)).toEqual(["side", "page"]);
   });
 
   it("640〜1023 px の配置は、1 つのペインのまま使う", () => {

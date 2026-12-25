@@ -151,6 +151,11 @@ test("切り替えはキーボードだけで操作でき、名前と選択の�
       - button "${DEVELOP}" [pressed]
       - button "${MISSION}"
   `);
+  // プロジェクトの一覧が届く前に開くと、プロジェクトの欄は後から出て、開いた直後のフォーカスは名前の欄に入る。
+  // 欄が出た（一覧が届いた）後に開き直して、届いた後の開いた直後を見る
+  await dialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
   // 開いた直後のフォーカスは、切り替えの次のプロジェクトの欄にある
   await expect(projectField(dialog)).toBeFocused();
   await page.keyboard.press("Shift+Tab");
@@ -163,6 +168,41 @@ test("切り替えはキーボードだけで操作でき、名前と選択の�
   await page.keyboard.press("Space");
   await expect(kindButton(dialog, DEVELOP)).toHaveAttribute("aria-pressed", "true");
   await expect(projectField(dialog)).toBeVisible();
+});
+
+/** プロジェクトの一覧が届く前にダイアログを開く。返す関数を呼ぶと一覧が届く */
+async function openBeforeProjects(page: Page): Promise<{ dialog: Locator; arrive: () => void }> {
+  await serveLocal(page, world(true));
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route("**/v1/projects/list", async (route) => {
+    await arrived;
+    await route.fallback();
+  });
+  await signIn(page, "/");
+  await page.locator(".nd-sessions").getByRole("button", { name: "新しいセッション" }).click();
+  const dialog = page.getByRole("dialog", { name: "新しいセッション" });
+  await expect(dialog.getByLabel("セッションの名前")).toBeFocused();
+  await expect(projectField(dialog)).toHaveCount(0);
+  return { dialog, arrive };
+}
+
+test("プロジェクトの一覧が届く前に開いても、届いたらフォーカスがプロジェクトの欄へ移る（#2334）", async ({ page }) => {
+  const { dialog, arrive } = await openBeforeProjects(page);
+  arrive();
+  await expect(projectField(dialog)).toBeFocused();
+});
+
+test("プロジェクトの一覧が届く前に名前を書き始めていたら、届いてもフォーカスを動かさない（#2334）", async ({ page }) => {
+  const { dialog, arrive } = await openBeforeProjects(page);
+  await page.keyboard.type("説明の");
+  arrive();
+  await expect(projectField(dialog)).toBeVisible();
+  await page.keyboard.type("続き");
+  await expect(dialog.getByLabel("セッションの名前")).toHaveValue("説明の続き");
+  await expect(dialog.getByLabel("セッションの名前")).toBeFocused();
 });
 
 test("ミッションモードを選ぶと、リポジトリとブランチの欄を出さずにマシンと名前で始め、同時に 2 つ以上持てる", async ({ page }) => {
