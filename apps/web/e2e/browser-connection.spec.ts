@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type BrowserRelay, type ContainerSide, serveBrowserRelay, TICKET } from "./support/browser-relay.ts";
-import { downloadExtension, openDownloadedChrome, openExtensionChrome, pressScope } from "./support/chrome-extension.ts";
+import { downloadExtension, openDownloadedChrome, openExtensionChrome, pressScope, withoutFolderPicker } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, signInSaved, stubNetwork } from "./support/network.ts";
@@ -470,8 +470,9 @@ test("フィーチャートグル local_browser が Off なら、頼みがあっ
   expect(api.world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
 });
 
-test("カードの案内から取得した zip を Chromium に読み込み、アイコンから許可すると、登録まで済んで「接続」が出る", async ({ page, baseURL, viewport, locale }) => {
+test("フォルダーに書けないブラウザーでは、カードの案内から取得した zip を Chromium に読み込み、アイコンから許可すると、登録まで済んで「接続」が出る", async ({ page, baseURL, viewport, locale }) => {
   const origins = ["https://staging.example.com"];
+  await withoutFolderPicker(page);
   await openSession(page, apiOf(true, origins, null, baseURL!));
   await card(page).getByRole("button", { name: "接続の準備" }).click();
   const extension = await downloadExtension(card(page).locator('[data-part="install-guide"]'));

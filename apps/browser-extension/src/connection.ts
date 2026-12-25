@@ -123,6 +123,18 @@ function end(connection: Connection, reason: Reason): void {
 /** 今の接続があれば切る */
 export const disconnect = (reason: Reason): void => void (current && end(current, reason));
 
+/** 接続が切れ、操作していたタブの片付けが済むまで待つ。つないでいなければ、すぐ解ける */
+export async function settled(): Promise<void> {
+  await cleaned.catch(ignore);
+  for (;;) {
+    // 切ったときの片付けの後に並ぶ。片付けの間に、またつながることがある
+    await release([]);
+    const connection = current;
+    if (connection === undefined) return;
+    await new Promise<unknown>((resolve) => connection.ended.signal.addEventListener("abort", resolve));
+  }
+}
+
 /** タブを操作の外に出す */
 function lose(connection: Connection, tabId: number): void {
   const tab = connection.tabs.get(tabId);

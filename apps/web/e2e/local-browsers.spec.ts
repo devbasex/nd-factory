@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { downloadExtension, openDownloadedChrome, openExtensionChrome } from "./support/chrome-extension.ts";
+import { ageExtension, buildExtension, chooseFolder, newFolder, openDownloadedChrome, openExtensionChrome, openFolderChrome } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
@@ -125,10 +125,26 @@ test.describe("拡張機能を入れた Chromium", () => {
   });
 });
 
-test("案内から取得した zip を Chromium に読み込み、アイコンの「この nd-factory を使う」と許可だけで、登録済みになる", async ({ page, baseURL, viewport, locale }) => {
-  await openSettings(page);
-  const extension = await downloadExtension(section(page).locator('[data-part="install-guide"]'));
-  const { context, allow } = await openDownloadedChrome(extension, { baseURL, viewport, locale });
+test("空のフォルダーを選ぶとファイルが入り、zip を展開せずに Chromium に読み込んで、アイコンの「この nd-factory を使う」と許可だけで、登録済みになる", async ({ baseURL, viewport, locale }) => {
+  const folder = newFolder();
+  const options = { baseURL, viewport, locale };
+  const writing = await openFolderChrome(folder, options);
+  try {
+    const page = writing.pages()[0]!;
+    await openSettings(page);
+    const guide = section(page).locator('[data-part="install-guide"]');
+    // サインインの移動が終わってから渡す
+    await expect(guide.getByRole("button", { name: "フォルダーを選択" })).toBeEnabled();
+    await expect(guide.getByRole("link", { name: "拡張機能をダウンロード" })).toHaveCount(0);
+    await chooseFolder(page, folder);
+    await guide.getByRole("button", { name: "フォルダーを選択" }).click();
+    await expect(guide.getByRole("status")).toHaveText("フォルダーに書き込みました", { timeout: 15_000 });
+    await sound(page);
+  } finally {
+    await writing.close();
+  }
+
+  const { context, allow } = await openDownloadedChrome(folder, options);
   try {
     const opened = context.pages()[0]!;
     const world = await openSettings(opened);
@@ -139,9 +155,54 @@ test("案内から取得した zip を Chromium に読み込み、アイコン�
     await allow(opened);
     await expect(list.locator("[data-browser]")).toContainText("この Chrome");
     await expect(list.getByRole("button", { name: "この Chrome を登録" })).toHaveCount(0);
-    // 取得したばかりのものに、更新の手順は出ない
+    // 書いたばかりのものに、更新の案内は出ない
     await expect(list.locator('[data-part="install-guide"], [data-part="update-guide"]')).toHaveCount(0);
     expect(sent(world, "local_browsers.create")).toHaveLength(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test("古い拡張機能は、1 回目はフォルダーを選んで、2 回目は「更新」を 1 回押すだけで新しくなり、登録・許可・鍵が残る", async ({ baseURL, viewport, locale }) => {
+  test.setTimeout(90_000);
+  const folder = buildExtension();
+  ageExtension(folder);
+  const { context, allow } = await openDownloadedChrome(folder, { baseURL, viewport, locale });
+  try {
+    const page = context.pages()[0]!;
+    const world = await openSettings(page);
+    const list = section(page);
+    await expect(list.locator('[data-part="install-guide"]')).toBeVisible();
+    await allow(page);
+    const mark = page.locator("html");
+    await expect(mark).toHaveAttribute("data-nd-browser-extension", "2020.101.1.1");
+    await expect(list.locator("[data-browser]")).toContainText("この Chrome");
+    const guide = list.locator('[data-part="update-guide"]');
+    await expect(guide).toContainText("今のままでも使える");
+    await sound(page);
+
+    /** 新しくなり、ページを読み込み直しても、同じ鍵の登録のままか */
+    const assertUpdated = async () => {
+      // 負荷のある機械では、書き込みと読み込み直しに 5 秒より長く掛かることがある
+      await expect(guide).toHaveCount(0, { timeout: 15_000 });
+      await expect(mark).not.toHaveAttribute("data-nd-browser-extension", "2020.101.1.1");
+      await page.reload();
+      await expect(list.locator('[data-part="this-browser"]')).toBeVisible();
+      await expect(guide).toHaveCount(0);
+      expect(sent(world, "local_browsers.create")).toHaveLength(1);
+    };
+    await chooseFolder(page, folder);
+    await guide.getByRole("button", { name: "フォルダーを選択して更新" }).click();
+    await assertUpdated();
+
+    // もう一度、古いものが入っている形にする
+    ageExtension(folder);
+    await context.serviceWorkers()[0]!.evaluate(() => (globalThis as unknown as { chrome: { runtime: { reload(): void } } }).chrome.runtime.reload()).catch(() => undefined);
+    await expect(mark).toHaveAttribute("data-nd-browser-extension", "2020.101.1.1");
+    // 窓が開けば、更新できない
+    await page.evaluate(() => Object.assign(window, { showDirectoryPicker: () => Promise.reject(new Error("窓を開いた")) }));
+    await guide.getByRole("button", { name: "更新", exact: true }).click();
+    await assertUpdated();
   } finally {
     await context.close();
   }

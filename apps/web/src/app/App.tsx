@@ -160,6 +160,7 @@ export type AppDeps = {
   saveLocale?: (locale: Locale) => void;
   // API が出した期限付きの送り先へ、ファイルを直に送る。無ければ（ダミー）送れない
   postForm?: ScreenIo["postForm"];
+  download?: ScreenIo["download"];
   // 新しい版への切り替え。本番の配信でだけ渡す
   appUpdate?: AppUpdate;
 };
@@ -542,13 +543,14 @@ function useScreenIo(deps: AppDeps, state: ReadyState): ScreenIo {
         device,
         deviceWaiting: () => opening,
         postForm: deps.postForm,
+        download: deps.download,
         auth,
         clock: deps.clock ?? createClock(),
         perfNow: () => performance.now(),
         // 承認の依頼の答えに出る名前は、表示名、無ければ利用者の ID（API の answered_by_name と同じ決め方）
         selfName: () => (state.self.kind === "ok" ? state.self.user.display_name || state.self.user.id : null),
       }),
-    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm, state.self],
+    [send, auth, device, opening, deps.connectivity, deps.clock, deps.postForm, deps.download, state.self],
   );
 }
 
