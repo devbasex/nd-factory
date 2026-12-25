@@ -99,6 +99,7 @@ import {
   githubSendProblem,
   SESSION_CARRY_RECIPIENTS_MAX,
   signedReceivingKey,
+  secretCheckResult,
   secretTransferResult,
   machineStopMark,
   machineStopOrder,
@@ -107,7 +108,7 @@ import {
 import { SETTING_PLAN_CHANGES_MAX, sessionSettingChange, settingPlanChange } from "../rows/local/setting-proposals.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, relayMaterial, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
-import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
+import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
@@ -151,6 +152,7 @@ const { self: selfBrowser } = ownedBy("#2261");
 const { self: selfCopy } = ownedBy("#2257");
 const { self: selfReceiving } = ownedBy("#2248");
 const { self: selfMission } = ownedBy("#2498");
+const { self: selfCheck } = ownedBy("#2186");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -202,6 +204,9 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfScan("machine", "machine.secret_transfers.deliver", "write", { auditKeys: ["machine_id", "transfer_id", "secret_ids"] }),
   // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案を出す。どのセッションのどの探した結果かだけを操作の記録に残し、名前と場所は残さない
   selfScan("machine", "machine.secret_transfer_plans.create", "write", { auditKeys: ["machine_id", "session_id", "scan_id"] }),
+  // シークレットの接続の確認の依頼を読み、結果の種類を返す。どの依頼かだけを操作の記録に残し、名前と結果は残さない
+  selfCheck("machine", "machine.secret_checks.list", "write", { auditKeys: ["machine_id", "check_ids"] }),
+  selfCheck("machine", "machine.secret_checks.update", "write", { auditKeys: ["machine_id", "check_id"] }),
   // ミッションのセッションが、今の設定を読むか、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
   selfSetting("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
   // 持ち主が開いた実行の会話の会話ログを、続きから送る（session-queues.md の「実行の会話の履歴」）。本文は記録に残さない
@@ -286,10 +291,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // mission_token はミッションの証明の受け取りと差し替え（#2506。知らせない版のマシンには、発行しない）。
 // approval_evidence は、承認の答えに付けた答えた時刻の受け取り（#2418。知らせない版は answered_at を知らず、応答の全体を読めない）。
 // browser_finished は、手元の Chrome への接続が切れた理由 finished（AI が使い終わった）の読み取り（#2516。知らせない版は知らない理由で応答の全体を読めないので、page にして返す）。
-// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
+// secret_check はシークレットの接続の確認の依頼の受け取り（#2186。知らせない版には、印も依頼も渡さない）。確認を打つ nd ランタイムができるまで、どの版も知らせない。
+// 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
 export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check";
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -1008,6 +1014,8 @@ export const heartbeatResponse = z.object({
   has_github_requests: z.literal(true).optional(),
   // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
   has_secret_transfers: z.literal(true).optional(),
+  // 打てるセッションのある、まだ渡していないシークレットの接続の確認がある。使える機能 secret_check を知らせた nd ランタイムにだけ載せる。nd ランタイムは machine.secret_checks.list を呼ぶ
+  has_secret_checks: z.literal(true).optional(),
   // 設定の控えをまだ書いていない（#2119）。nd ランタイムは machine.settings_backups.get を呼ぶ
   has_settings_backup: z.literal(true).optional(),
   // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
@@ -1157,6 +1165,21 @@ export const githubRequestsResponse = z.strictObject({
   request_interval_seconds: requestIntervalSeconds,
 });
 export type GithubRequestsResponse = z.infer<typeof githubRequestsResponse>;
+
+// ---- シークレットの接続の確認（#2186。docs/nd-factory/mission-scenarios.md の「接続の確認」） ----
+
+// 1 回に渡す依頼の数の上限。残りは次の回に渡す
+export const SECRET_CHECK_BATCH_MAX = 4;
+export const secretChecksRequest = z.strictObject({});
+// 確認 1 回。打つ操作はツールの ID で決まり、値は session_id のコンテナに置いてあるものを読む。name は値の環境変数の名前。1 回だけ渡す
+export const secretCheckOrder = z.strictObject({ check_id: idOf("sck"), ...containerIdent, tool: secretToolId, name: secretName });
+export type SecretCheckOrder = z.infer<typeof secretCheckOrder>;
+export const secretChecksResponse = z.strictObject({ checks: z.array(secretCheckOrder).max(SECRET_CHECK_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+// 結果の種類だけを返す。値・相手の応答・コマンドの出力の欄は形の上で持たない
+export const secretCheckResultRequest = z.strictObject({ check_id: idOf("sck"), result: secretCheckResult });
+export type SecretCheckResultRequest = z.infer<typeof secretCheckResultRequest>;
+// closed は、このマシンへ渡していないか、期限を過ぎたか、もう結果を受けた依頼
+export const secretCheckResultResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
 // ---- PC の認証情報の転送の確定と値（#1505。docs/nd-factory/secret-transfer.md の「値の届け方」） ----
 

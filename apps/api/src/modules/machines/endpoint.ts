@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
@@ -65,6 +65,8 @@ const SECRET_SCAN_RESULTS_OPERATION = "machine.secret_scans.update";
 const SECRET_TRANSFERS_OPERATION = "machine.secret_transfers.list";
 const SECRET_TRANSFER_DELIVER_OPERATION = "machine.secret_transfers.deliver";
 const SECRET_TRANSFER_PLANS_OPERATION = "machine.secret_transfer_plans.create";
+const SECRET_CHECKS_OPERATION = "machine.secret_checks.list";
+const SECRET_CHECK_RESULT_OPERATION = "machine.secret_checks.update";
 const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
 const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
@@ -664,6 +666,28 @@ async function secretTransferDeliver(exchange: Exchange): Promise<HttpResponse> 
   return invalid ? problem(400, "body_invalid") : response;
 }
 
+// シークレットの接続の確認の依頼の受け渡しと、結果の受け取り（docs/nd-factory/mission-scenarios.md の「接続の確認」）。渡した印・結果・会話への文は、要求の照合と記録と
+// 1 回のトランザクションで書く。形に合わない要求は、中身（値を含みうる）をどこにも残さずに断る
+async function secretChecksList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, runtime, auditOf } = exchange;
+  if (!secretChecksRequest.safeParse(json).success) return problem(400, "body_invalid");
+  const { checks, writes } = supportsFeature(runtime, "secret_check") ? await local.secretChecksList(deps.db, auth.row, deps.clock) : { checks: [], writes: [] };
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { check_ids: checks.map((check) => check.check_id) } })], async () => ({ checks }));
+}
+
+async function secretCheckResultCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log } = exchange;
+  const request = secretCheckResultRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { check_id } = request.data;
+  const { result, toldMachine, writes } = await local.secretCheckUpdate(deps.db, auth.row, request.data, deps.clock, (targetIds) => auditOf({ operation: "local_inputs.create", targetIds }));
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { check_id } })], async () => {
+    log.info("シークレットの接続の確認の結果を受けた", { machine_id: auth.machineId, check_id, result });
+    if (toldMachine !== null) await local.wakeForInput(deps.db, auth.userId, toldMachine);
+    return { result };
+  });
+}
+
 // ndf設定の読み取りの受け取りと、変更の受け渡し。セッションのコンテナと同じく、要求の照合と記録を先に確定させ、行はその後に書く。値はログに出さない
 async function ndfSettingReportsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, nowMs } = exchange;
@@ -739,6 +763,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SECRET_TRANSFERS_OPERATION, secretTransfersList],
   [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
   [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],
+  [SECRET_CHECKS_OPERATION, secretChecksList],
+  [SECRET_CHECK_RESULT_OPERATION, secretCheckResultCreate],
   [SETTING_PLANS_OPERATION, settingPlansCreate],
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],

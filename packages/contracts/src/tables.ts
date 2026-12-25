@@ -8,7 +8,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
 import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
@@ -254,6 +254,7 @@ export const TABLES = defineTables([
       { name: "github_request", skPattern: new RegExp(`^GITHUB#${ID}#${ID}$`), codec: githubRequestCodec, writes: "overwrite" },
       { name: "secret_scan", skPattern: new RegExp(`^SECRET_SCAN#${ID}$`), codec: secretScanCodec, writes: "overwrite" },
       { name: "secret_transfer", skPattern: new RegExp(`^SECRET_TRANSFER#${ID}$`), codec: secretTransferCodec, writes: "overwrite" },
+      { name: "secret_check", skPattern: new RegExp(`^SECRET_CHECK#${ID}$`), codec: secretCheckCodec, writes: "overwrite" },
       { name: "setting_plan", skPattern: new RegExp(`^SETTING_PLAN#${ID}$`), codec: settingPlanCodec, writes: "overwrite" },
       { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },

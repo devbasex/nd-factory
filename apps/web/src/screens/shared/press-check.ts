@@ -112,6 +112,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "ndf_setting_pulls.create": REPEATABLE,
   // まだ候補を返していない依頼があれば、2 回目はそれを返す
   "secret_scans.create": REPEATABLE,
+  // まだ渡していない同じ依頼を置き換える。渡した後の 2 回目も、読むだけの確認をもう一度打つだけ
+  "secret_checks.create": REPEATABLE,
   "secret_transfers.create": ask("write.check.twice.secret_transfers_create"),
   // もう確定したか戻した変更は、2 回目は断られる
   "setting_plans.apply": REPEATABLE,

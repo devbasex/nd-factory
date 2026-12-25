@@ -239,7 +239,7 @@ nd ランタイムが証明を受け取り、差し替え、コンテナへ置�
 
 #### 人に限る操作を 1 つずつ見た結果
 
-設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update` は、印を付けないので開く。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。証明の [発行](#証明の発行) をまだ切ってあるので、使えるようにはなっていない。
+設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update` と `secret_checks.create` は、印を付けないので開く。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。証明の [発行](#証明の発行) をまだ切ってあるので、使えるようにはなっていない。
 
 | 扱い | 数 | 操作 | 理由 |
 | --- | --- | --- | --- |

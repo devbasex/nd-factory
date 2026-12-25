@@ -401,11 +401,15 @@ function importRefused(planned: SettingChange, given: SettingChange): HandlerOut
   return isDeepStrictEqual(wanted, given) ? null : failedWith("state_mismatch");
 }
 
-/** 会話の AI へ送る、登録された知らせ。書くのは名前と種類だけで、値も用途も書かない */
-const entryNoticeText = ({ name, tool, secret_kind }: SecretEntryChange): string => {
+/** 会話への文でのシークレットの呼び方。名前と種類だけで、値も用途も書かない */
+export const secretPhrase = ({ name, tool, kind }: Pick<SecretRow, "name" | "tool" | "kind">): string => {
   const label = toolLabelOf({ name, tool });
-  return `シークレット「${name}」（${label === null ? "" : `${label}。`}${secret_kind === "env" ? "環境変数" : "ファイル"}）が、入力のカードで登録されました。値はここに書きません。接続できるかは、まだ確かめていません。`;
+  return `シークレット「${name}」（${label === null ? "" : `${label}。`}${kind === "env" ? "環境変数" : "ファイル"}）`;
 };
+
+/** 会話の AI へ送る、登録された知らせ */
+const entryNoticeText = ({ name, tool, secret_kind }: SecretEntryChange): string =>
+  `${secretPhrase({ name, tool, kind: secret_kind })}が、入力のカードで登録されました。値はここに書きません。接続できるかは、まだ確かめていません。`;
 
 /**
  * 入力のカードを確定する。値はフロントが secrets.create か secrets.update へ先に送っていて、ここでは受けない。本人の権限で、確定する変更と同じ置き場と名前の行に
