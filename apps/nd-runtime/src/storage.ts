@@ -384,6 +384,8 @@ export type StorageMonitor = {
   record(line: StorageDecisionLine): Promise<void>;
   /** 増えた原因。内訳のうち 1 時間に増えた量の多いもの 3 つ。1 時間前の内訳が無ければ、今の量の多いもの 3 つ */
   causes(): readonly Cause[];
+  /** 最後の内訳（1 時間ごと）での、セッションを削除すると空く大きさ（作業場所・サイドカーのデータ・コンテナの書き込みの層）。まだ測っていなければ null */
+  sessionBytes(sessionId: string): number | null;
   /** ハートビートに載せる、最後に測った値と段階。まだ測っていなければ null */
   report(): MachineStorage | null;
   /** NDF へ渡す PC 本体の空き。まだ測っていないか、最後に測ってから 15 分を過ぎたら null */
@@ -709,6 +711,12 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
         .filter((c) => c.bytes > 0)
         .sort((a, b) => b.bytes - a.bytes)
         .slice(0, 3);
+    },
+    sessionBytes: (sessionId) => {
+      // /tmp は書き込みの層に、ビルドキャッシュはサイドカーのデータに入っているので、足さない
+      const names = ["work", "docker", "layer"].map((part) => `session:${sessionId}:${part}`);
+      const found = (breakdowns.at(-1)?.items ?? []).filter((item) => names.includes(item.name));
+      return found.length === 0 ? null : found.reduce((sum, item) => sum + item.bytes, 0);
     },
     report: () => {
       if (latest === null) return null;

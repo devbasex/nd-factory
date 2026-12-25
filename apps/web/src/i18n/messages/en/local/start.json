@@ -29,6 +29,8 @@
       "publicNote": "In public repositories, only issues created by people with write access to the repository are developed",
       "createProject": "Create project",
       "noProjects": "This team has no projects. Choose a repository and create a project",
+      "projectsReading": "Loading projects",
+      "projectsUnread": "Could not load the projects. Check your connection and reload the page",
       "noMachines": "No machine can be selected. Fix the reasons in the machine settings",
       "machines": "Open machines",
       "start": "Start",

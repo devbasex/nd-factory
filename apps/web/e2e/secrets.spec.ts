@@ -5,7 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type LocalWorld, serveLocal } from "./support/local-server.ts";
 import { oddChoices, overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { checkSecretEye } from "./support/secret-eye.ts";
+import { checkSecretEye, placesOf } from "./support/secret-eye.ts";
 import { SECRETS_PROJECT as PROJECT, secretsWorld } from "./support/secrets-world.ts";
 
 // シークレットの登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「フロント」）。本番の配信のフロントで、キーボードの操作・
@@ -30,36 +30,6 @@ const register = (page: Page) => section(page).getByRole("button", { name: "登�
 const row = (page: Page) => section(page).locator(`[data-secret="${NAME}"]`);
 const callsOf = (world: LocalWorld, name: string) => world.calls.filter((call) => call.name === name).map((call) => call.item as Row);
 
-// この端末の localStorage・sessionStorage・IndexedDB・URL・フロントの文に、値の平文があるか
-const leaked = (page: Page) =>
-  page.evaluate(async (value) => {
-    const found: string[] = [];
-    const look = (place: string, data: unknown) => {
-      if ((JSON.stringify(data) ?? "").includes(value)) found.push(place);
-    };
-    look("localStorage", { ...localStorage });
-    look("sessionStorage", { ...sessionStorage });
-    look("url", location.href);
-    look("html", document.documentElement.outerHTML);
-    for (const { name } of await indexedDB.databases()) {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const open = indexedDB.open(name!);
-        open.onsuccess = () => resolve(open.result);
-        open.onerror = () => reject(open.error);
-      });
-      for (const store of db.objectStoreNames) {
-        const rows = await new Promise((resolve, reject) => {
-          const all = db.transaction(store).objectStore(store).getAll();
-          all.onsuccess = () => resolve(all.result);
-          all.onerror = () => reject(all.error);
-        });
-        look(`${name}/${store}`, rows);
-      }
-      db.close();
-    }
-    return found;
-  }, VALUE);
-
 test("設定の「アカウント」でシークレットを登録・変更・削除でき、値はフロントにも端末にも残らない", async ({ page }) => {
   const world = await serve(page);
   await signIn(page, "/me?item=secrets");
@@ -74,12 +44,14 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   await section(page).getByLabel("名前", { exact: true }).fill(NAME);
   await section(page).getByLabel("何のキーか").fill("見本の用途");
   await section(page).getByLabel("値", { exact: true }).fill(VALUE);
+  // 入力している間も、値は HTML に出ない
+  expect(await placesOf(page, VALUE)).toEqual([]);
 
   // 書きかけでやめても確かめず、「入力に戻る」で戻せる。書きかけの値は端末に残らない
   await section(page).getByRole("button", { name: "キャンセル", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(section(page).getByLabel("値", { exact: true })).toHaveCount(0);
-  expect(await leaked(page)).toEqual([]);
+  expect(await placesOf(page, VALUE)).toEqual([]);
   await section(page).getByRole("button", { name: "入力に戻る" }).click();
   await expect(section(page).getByLabel("値", { exact: true })).toHaveValue(VALUE);
   // 渡すプロジェクトの候補が 1 つなので、選んである
@@ -89,27 +61,24 @@ test("設定の「アカウント」でシークレットを登録・変更・�
   await section(page).getByRole("button", { name: "登録", exact: true }).click();
   await expect(row(page)).toBeVisible();
   expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "user", name: NAME, description: "見本の用途", value: VALUE, project_ids: [PROJECT] })]);
-  expect(await leaked(page)).toEqual([]);
+  expect(await placesOf(page, VALUE)).toEqual([]);
 
-  // 変更。押した行のすぐ下に欄が開く。値を空のままにすると、値を送らない
-  await row(page).getByRole("button", { name: `${NAME} を変更` }).click();
-  await expect(section(page).locator(`[data-secret="${NAME}"] + [data-part="secret-pane"]`).getByLabel("新しい値")).toBeVisible();
-  await section(page).locator('[data-part="secret-more"] > summary').click();
-  await section(page).getByLabel("渡すとき").selectOption("ask");
-  await section(page).getByRole("button", { name: "保存", exact: true }).click();
-  await expect(row(page)).toContainText("開始時に選んだ回だけ渡す");
-  expect(callsOf(world, "secrets.update")).toEqual([expect.objectContaining({ version: 1, delivery: "ask" })]);
-  expect(callsOf(world, "secrets.update")[0]).not.toHaveProperty("value");
+  // 変更。行を押すと詳細が開き、チェックを押すとすぐ保存する。変えた項目だけを送る
+  await row(page).locator("[data-open]").click();
+  await section(page).getByRole("checkbox", { name: "いつも渡す" }).uncheck();
+  await expect(row(page).locator("[data-open]")).toContainText("開始時に選んだ回だけ渡す");
+  await expect(section(page).getByRole("button", { name: "元に戻す" })).toBeVisible();
+  expect(callsOf(world, "secrets.update")).toEqual([{ holder: "user", secret_id: expect.any(String), version: 1, delivery: "ask" }]);
 
   // 削除。確かめてから送る
-  await row(page).getByRole("button", { name: `${NAME} を削除` }).click();
+  await row(page).getByRole("button", { name: "削除", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("発行元のサービスでも無効にしてください");
   await page.getByRole("dialog").getByRole("button", { name: "削除", exact: true }).click();
   await expect(row(page)).toHaveCount(0);
   expect(callsOf(world, "secrets.delete")).toEqual([expect.objectContaining({ holder: "user", version: 2 })]);
 });
 
-test("値の欄は、目のボタンで入力した値を見せて隠せる。変更の欄では、保存済みの値を見せない", async ({ page }) => {
+test("値の欄は、目のボタンで入力した値を見せて隠せる。値の入れ替えの欄では、保存済みの値を見せない", async ({ page }) => {
   await serve(page);
   await signIn(page, "/me?item=secrets");
   await section(page).getByRole("button", { name: "シークレットを登録" }).click();
@@ -119,13 +88,13 @@ test("値の欄は、目のボタンで入力した値を見せて隠せる。�
   await checkSecretEye(section(page), section(page).getByLabel("値", { exact: true }), VALUE);
   await section(page).getByRole("button", { name: "登録", exact: true }).click();
 
-  await row(page).getByRole("button", { name: `${NAME} を変更` }).click();
+  await row(page).getByRole("button", { name: `${NAME} の値を入れ替える` }).click();
   const next = section(page).getByLabel("新しい値");
   await expect(next).toHaveAttribute("type", "password");
   await section(page).getByRole("button", { name: "入力した値を表示" }).click();
   await expect(next).toHaveAttribute("type", "text");
   await expect(next).toHaveValue("");
-  expect(await leaked(page)).toEqual([]);
+  expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
@@ -200,7 +169,7 @@ test("幅 360 px でも案内と欄が重ならず、矢印キーと Tab だけ�
   await page.keyboard.press("Enter");
   await expect(section(page).locator("[data-secret]")).toHaveCount(2);
   expect(callsOf(world, "secrets.create").map((item) => [item["name"], item["delivery"]])).toEqual([["REDASH_URL", "always"], ["REDASH_API_KEY", "always"]]);
-  expect(await leaked(page)).toEqual([]);
+  expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
 for (const [width, columns] of [[1280, 2], [800, 1], [390, 1]] as const) {
@@ -297,20 +266,20 @@ test("プロジェクトの置き場でも、ツールの一覧から始まり�
   await secrets.locator('[data-tool="npm"]').click();
   await expect(secrets.getByLabel("何に使うか")).toHaveValue("npm の非公開パッケージのインストール");
   await secrets.getByRole("button", { name: "登録", exact: true }).click();
-  await expect(secrets.locator('[data-secret="NPM_TOKEN"]')).toContainText("値が未登録です");
+  await expect(secrets.locator('[data-secret="NPM_TOKEN"]')).toContainText("値が未登録");
   expect(callsOf(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: PROJECT, name: "NPM_TOKEN", tool: "npm" })]);
   expect(callsOf(world, "secrets.create")[0]).not.toHaveProperty("value");
 });
 
-test("前からある用途の無いシークレットに「用途が未入力」と出し、変更の欄から保存できる", async ({ page }) => {
+test("前からある用途の無いシークレットに「用途が未入力」と出し、詳細から用途を書いて保存できる", async ({ page }) => {
   const world = await serve(page);
-  world.calls.push({ name: "secrets.create", item: { name: "OPENAI_API_KEY", kind: "env", delivery: "always", project_ids: [PROJECT], tool: "openai" } });
+  world.calls.push({ name: "secrets.create", item: { name: NAME, kind: "env", delivery: "always", project_ids: [PROJECT] } });
   await signIn(page, "/me?item=secrets");
-  const old = section(page).locator('[data-secret="OPENAI_API_KEY"]');
-  await expect(old).toContainText("用途が未入力");
-  await old.getByRole("button", { name: "OPENAI_API_KEY を変更" }).click();
-  await expect(section(page).getByLabel("何に使うか")).toHaveValue("OpenAI API のモデルの呼び出し");
-  await section(page).getByRole("button", { name: "保存", exact: true }).click();
-  await expect(old).toContainText("OpenAI API のモデルの呼び出し");
-  await expect(old).not.toContainText("用途が未入力");
+  await expect(row(page)).toContainText("用途が未入力");
+  await row(page).locator("[data-open]").click();
+  await row(page).getByRole("button", { name: "用途を書く" }).click();
+  await row(page).getByRole("textbox", { name: "何に使うか" }).fill("社内の在庫 API");
+  await row(page).getByRole("button", { name: "保存", exact: true }).click();
+  await expect(row(page).locator("[data-open]")).toContainText("社内の在庫 API");
+  await expect(row(page)).not.toContainText("用途が未入力");
 });

@@ -2720,6 +2720,79 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
   min-inline-size: 0;
   margin-block-start: var(--space-3);
 }
+/* シークレットの一覧の 1 行と、行を押すと開く詳細。480 px 以下では、行のボタンを文の下に置く */
+.nd-queue:has(> .nd-secret) {
+  container-type: inline-size;
+}
+.nd-queue > li.nd-secret {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.nd-secret-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-secret-open {
+  display: grid;
+  flex: 1;
+  gap: var(--space-1);
+  justify-items: start;
+  min-inline-size: 0;
+  min-block-size: var(--size-target-min);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-base);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.nd-secret-open:hover {
+  background: var(--color-hover);
+}
+.nd-secret-open > code::before {
+  content: "▸ " / "";
+}
+.nd-secret-open[aria-expanded="true"] > code::before {
+  content: "▾ " / "";
+}
+.nd-secret-detail {
+  margin-block-end: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+.nd-secret-part {
+  padding: var(--space-2) var(--space-3);
+}
+.nd-secret-part + .nd-secret-part {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-secret-part > :is(h2, h3, p) {
+  margin-block: var(--space-1);
+}
+.nd-secret-part > :is(h2, h3) {
+  font-size: var(--font-size-note);
+}
+@container (max-width: 480px) {
+  .nd-secret-row {
+    flex-wrap: wrap;
+  }
+  .nd-secret-open {
+    flex-basis: 100%;
+  }
+}
+/* すぐ保存した結果と「元に戻す」・「もう一度」 */
+.nd-save-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-save-result > p {
+  margin-block: var(--space-1);
+}
 /* 会話の末尾に出す、AI が書いた設定の案のカードと、その変更 1 件 */
 .nd-setting-plans,
 .nd-browser-card {
@@ -4462,6 +4535,26 @@ li[data-step-state="done"] .nd-setup-no {
   min-inline-size: 0;
   margin: 0;
   font-size: var(--font-size-body);
+}
+/* 要素を選んでいる間の帯。長い文書でも、枠の下端まで送らずに押せるようにする */
+.nd-docs-pick {
+  position: sticky;
+  inset-block-end: var(--nd-bar-height);
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-panel .nd-docs-pick {
+  inset-block-end: 0;
+}
+.nd-docs-html:has(+ .nd-docs-pick) {
+  scroll-margin-block-end: calc(var(--nd-bar-height) + 8rem);
+}
+.nd-docs-pick > p {
+  flex: 1 1 100%;
+  margin: 0;
 }
 .nd-docs-live[data-live="true"] {
   position: sticky;

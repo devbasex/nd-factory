@@ -4,6 +4,7 @@ covers:
   - "apps/api/src/modules/projects/document-search.ts"
   - "apps/api/src/modules/projects/documents.ts"
   - "apps/api/src/modules/projects/shared-documents.ts"
+  - "apps/web/scripts/element-picker-plugin.ts"
   - "apps/web/src/screens/documents/**"
   - "packages/contracts/src/operations/documents.ts"
   - "packages/core/src/document-title.ts"
@@ -161,7 +162,7 @@ mermaid は文書の文字から SVG を作るので、フロントの中で動�
 
 ## HTML の描き方
 
-HTML は見た目を変えずに、`sandbox` の iframe の `srcdoc` で描く。スクリプトは動かさない。動かすのは、[共有文書で「動かす」を押した間](#共有文書の-html-を動かす) だけで、そのときは別の枠を使う。
+HTML は見た目を変えずに、`sandbox` の iframe の `srcdoc` で描く。文書のスクリプトは動かさない。動かすのは、[共有文書で「動かす」を押した間](#共有文書の-html-を動かす) だけである。その間と、[要素を選ぶ間](#共有文書の要素を選ぶ) は、別の枠を使う。
 
 - フロントが `DOMParser` で読み、`script`・`base`・`meta http-equiv`・`iframe`・`frame`・`object`・`embed` を外してリンクを書き直す。これはリンクを働かせるためで、守りは次の 2 つが持つ
 - `sandbox` に `allow-scripts`・`allow-same-origin`・`allow-forms` を付けない。付けるのは、押したリンクを開くための許可だけ
@@ -225,12 +226,22 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 - 動かしている間は、文書の名前と「動いています」と「止める」を、ページを送っても枠の上に留める。説明の文は留めない。狭い幅で文書を隠すためである
 - 版か文書を替えたとき、ソースへ切り替えたとき、ページを離れたとき、文書のパネルで同じペインのほかのタブを選んだときは止まる。戻っても、もう一度押すまで動かさない。動かしたことは URL にも端末にも残さない
 
+### 共有文書の要素を選ぶ
+
+共有文書の HTML の上に「要素を選ぶ」を出し、押した要素の場所（セレクター）・見えている文・大きさを受け取る。動き・枠の値・検査の範囲は [共有文書の要素を選んで、会話の指示に添える](../element-pick.md) にある。今は選んだものを文書の下の帯に出すまでで、会話に添える所はこれから作る。
+
+- 出すのは、フィーチャートグル `element_pick` が On で、最新の版を読んでいるときだけである。スクリプトの無い HTML にも出す
+- トグルが On なら、動かす枠には、選ぶ前から選ぶ部品を入れておく。選び始めに枠を替えると、動かして出した状態が消えるためである。同じ理由で、選んでいる間は「動かす」と「止める」を押せなくする
+- 選ぶのをやめるのは、「キャンセル」か Esc を押したときと、[動かすのが止まる](#共有文書の-html-を動かす) のと同じ切り替えをしたときである。選んだものは残さない
+- 枠の中の部品（`element-picker.ts`）は、`apps/web/scripts/element-picker-plugin.ts` が `@medv/finder` ごと 1 つの文字列に束ね、`html-frame.tsx` が文書のスクリプトより前に入れる。枠は外の資源を読めないためである。フロントのビルドと単体テスト（`vitest.config.ts`）が、同じプラグインを使う
+- 届いた値は `element-pick.ts` が検査し、形・長さ・範囲を 1 つでも外れれば捨てる
+
 ## 受け持つ不変条件
 
 | # | 守り方 | 確かめるテスト |
 | --- | --- | --- |
 | I41 | 共有文書を読むパスは、席を確かめたプロジェクトの ID から必ず組み立てる。GitHub に聞くのも、そのフォルダのツリーと履歴だけである。ほかのプロジェクトの文書の ID には、無い文書と同じ答えを返す。Pull Request の版は、変えたファイルにほかのフォルダが混ざるので読まない | `apps/api/test/modules/shared-documents.test.ts`。2 つのチームのプロジェクトに同じリポジトリを設定し、相手の文書の ID で 4 つの操作を呼ぶ |
-| I42 | フロントと別の origin の枠を二重にし、同じ `sandbox` と CSP を付ける。中の枠がほかのページへ移るのは、外の枠の CSP が止める | `apps/web/e2e/shared-documents-live.spec.ts`。攻める文書を 1 つずつ動かし、本物のサーバーに要求が 1 つでも来れば落ちる。外の枠を外すと届くことも確かめる。CI で動かすのは Chromium だけで、Firefox と WebKit の結果は [隔離の形](../shared-documents.md#隔離の形) にある |
+| I42 | フロントと別の origin の枠を二重にし、同じ `sandbox` と CSP を付ける。中の枠がほかのページへ移るのは、外の枠の CSP が止める | `apps/web/e2e/shared-documents-live.spec.ts`。攻める文書を 1 つずつ動かし、本物のサーバーに要求が 1 つでも来れば落ちる。外の枠を外すと届くことも確かめる。要素を選んでいる間の枠（止めたまま・動かしながら）でも、同じ攻め方を中から打つ。CI で動かすのは Chromium だけで、Firefox と WebKit の結果は [隔離の形](../shared-documents.md#隔離の形) にある |
 
 ## 異常系
 

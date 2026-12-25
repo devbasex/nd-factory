@@ -1,4 +1,5 @@
-import { useContext, useMemo, useState } from "react";
+import { SECRET_DESCRIPTION_MAX } from "@nd-factory/contracts/rows/secrets";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatNumber } from "../i18n/format.ts";
@@ -9,7 +10,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { ProjectChoices } from "./secret-parts.tsx";
+import { ProjectChoices, toolNamed } from "./secret-parts.tsx";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -152,8 +153,12 @@ function ScanPanel<R extends TransferRoute>({ client, io, frame, holder, returnT
 }
 
 // 選んだ候補の登録先。名前は候補の名前が初期値で、同じ名前を 2 つ以上選んだときだけ欄を開く。
+// purpose は「何のキーか」の欄の文で、名前がツールのものと置き換えでは使わない。
 // projects は AI の案が行ごとに決めた渡すプロジェクトで、null なら共通の欄の選択を使う
-type Draft = { selected: boolean; name: string; delivery: Delivery; projects: readonly string[] | null };
+type Draft = { selected: boolean; name: string; delivery: Delivery; purpose: string; projects: readonly string[] | null };
+
+/** 「何のキーか」を書かせる名前か。ツールの名前には決まった用途を付け、登録済みの名前の置き換えは今の用途を残す */
+const needsPurpose = (name: string, taken: ReadonlySet<string>): boolean => !taken.has(name) && toolNamed(name) === null;
 
 /** 開いたページの置き場に当たる、AI の案の行（候補の番号ごと） */
 function planFor(scan: Scan, holder: TransferHolder): ReadonlyMap<number, PlanEntry> {
@@ -164,31 +169,45 @@ function planFor(scan: Scan, holder: TransferHolder): ReadonlyMap<number, PlanEn
 type CandidatesProps = { scan: Scan; registered: readonly Secret[]; frame: FrameState; holder: TransferHolder; online: boolean; busy: boolean; onConfirm: (fields: { scan_id: string; entries: unknown[] }) => void };
 
 function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }: CandidatesProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const taken = new Set(registered.map((secret) => secret.name));
   // 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ
   const projects = [...(frame.projectTeams ?? [])].flatMap(([id, teamId]) => (holder.holder === "team" && teamId !== holder.team_id ? [] : [id]));
   const plan = planFor(scan, holder);
-  // 登録済みの名前は、置き換えを選ばなければ送らないので、はじめは選ばない。AI の案があれば、案の行だけを選び、案の名前・渡し方・渡すプロジェクトにする
+  // 登録済みの名前は、置き換えを選ばなければ送らないので、はじめは選ばない。AI の案があれば、案の行だけを選び、案の名前・渡し方・渡すプロジェクトにし、理由を「何のキーか」に入れる
   const [drafts, setDrafts] = useState<ReadonlyMap<number, Draft>>(
     () =>
       new Map(
         scan.candidates.flatMap((c, index): (readonly [number, Draft])[] => {
           if (c.advice !== "copy" || c.name === null) return [];
           const planned = plan.get(index);
-          if (plan.size === 0 || planned === undefined) return [[index, { selected: plan.size === 0 && c.selected && !taken.has(c.name), name: c.name, delivery: c.delivery, projects: null }]];
-          return [[index, { selected: true, name: planned.name, delivery: planned.delivery, projects: planned.project_ids.filter((id) => projects.includes(id)) }]];
+          if (plan.size === 0 || planned === undefined) return [[index, { selected: plan.size === 0 && c.selected && !taken.has(c.name), name: c.name, delivery: c.delivery, purpose: "", projects: null }]];
+          return [[index, { selected: true, name: planned.name, delivery: planned.delivery, purpose: planned.note, projects: planned.project_ids.filter((id) => projects.includes(id)) }]];
         }),
       ),
   );
   const [chosen, setChosen] = useState<readonly string[]>([]);
+  // 「何のキーか」が空のまま確定を押した回数。押すたびに、空の欄の最初へフォーカスを移す
+  const [refused, setRefused] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refused > 0) list.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refused]);
   if (scan.candidates.length === 0) return <p className="nd-note">{t("screens.secretTransfer.none")}</p>;
   const change = (index: number, next: Partial<Draft>) => setDrafts((before) => new Map(before).set(index, { ...(before.get(index) as Draft), ...next }));
   const selected = [...drafts].filter(([, draft]) => draft.selected);
   const names = selected.map(([, draft]) => draft.name.trim());
   const duplicated = new Set(names.filter((name, i) => names.indexOf(name) !== i));
   const toggle = (id: string, on: boolean) => setChosen((before) => (on ? [...before, id] : before.filter((other) => other !== id)));
-  const confirm = () =>
+  const descriptionOf = ({ name, purpose }: Draft): { description?: string } => {
+    if (taken.has(name.trim())) return {};
+    return { description: toolNamed(name)?.description[locale] ?? purpose.trim() };
+  };
+  const confirm = () => {
+    if (selected.some(([, draft]) => needsPurpose(draft.name.trim(), taken) && draft.purpose.trim() === "")) {
+      setRefused((count) => count + 1);
+      return;
+    }
     onConfirm({
       scan_id: scan.scan_id,
       entries: selected.map(([candidate, draft]) => ({
@@ -199,10 +218,12 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
         project_ids: [...(draft.projects ?? chosen)],
         delivery: draft.delivery,
         replace: taken.has(draft.name.trim()),
+        ...descriptionOf(draft),
       })),
     });
+  };
   return (
-    <>
+    <div ref={list}>
       <p className="nd-note">{t("screens.secrets.risk")}</p>
       {plan.size === 0 ? null : <PlanNote plan={[...plan.values()]} />}
       {ADVICES.map(({ advice, title }) => {
@@ -215,7 +236,7 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
               return (
                 <CandidateRow key={index} candidate={c}>
                   {draft === undefined ? null : (
-                    <Choice draft={draft} taken={taken.has(draft.name.trim())} duplicated={draft.selected && duplicated.has(draft.name.trim())} label={c.name ?? ""} frame={frame} projects={projects} onChange={(next) => change(index, next)} />
+                    <Choice draft={draft} taken={taken.has(draft.name.trim())} asksPurpose={needsPurpose(draft.name.trim(), taken)} note={plan.get(index)?.note ?? ""} refused={refused > 0} duplicated={draft.selected && duplicated.has(draft.name.trim())} label={c.name ?? ""} frame={frame} projects={projects} onChange={(next) => change(index, next)} />
                   )}
                 </CandidateRow>
               );
@@ -256,7 +277,7 @@ function Candidates({ scan, registered, frame, holder, online, busy, onConfirm }
           </Button>
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -278,10 +299,10 @@ function PlanNote({ plan }: { plan: readonly PlanEntry[] }) {
   );
 }
 
-// 「写す」候補の選択と登録先。値の欄は持たない
-type ChoiceProps = { draft: Draft; taken: boolean; duplicated: boolean; label: string; frame: FrameState; projects: readonly string[]; onChange: (next: Partial<Draft>) => void };
+// 「写す」候補の選択と登録先。値の欄は持たない。asksPurpose は「何のキーか」を書かせるか、note は初めに入れた AI の案の文、refused は空のまま確定を押したか
+type ChoiceProps = { draft: Draft; taken: boolean; asksPurpose: boolean; note: string; refused: boolean; duplicated: boolean; label: string; frame: FrameState; projects: readonly string[]; onChange: (next: Partial<Draft>) => void };
 
-function Choice({ draft, taken, duplicated, label, frame, projects, onChange }: ChoiceProps) {
+function Choice({ draft, taken, asksPurpose, note, refused, duplicated, label, frame, projects, onChange }: ChoiceProps) {
   const { t } = useI18n();
   const own = draft.projects;
   return (
@@ -292,6 +313,16 @@ function Choice({ draft, taken, duplicated, label, frame, projects, onChange }: 
       </label>
       {taken ? <span className="nd-note">{t("screens.secretTransfer.registered")}</span> : null}
       {draft.selected && (duplicated || draft.name.trim() !== label) ? <TextField label={t("screens.secretTransfer.rename", { name: label })} value={draft.name} onChange={(name) => onChange({ name })} /> : null}
+      {draft.selected && asksPurpose ? (
+        <TextField
+          label={t("screens.secretTransfer.purposeOf", { name: label })}
+          value={draft.purpose}
+          onChange={(purpose) => onChange({ purpose })}
+          saved={note}
+          maxLength={SECRET_DESCRIPTION_MAX}
+          {...(refused && draft.purpose.trim() === "" ? { errorKey: "fields.secrets_create.description.required" } : {})}
+        />
+      ) : null}
       {draft.selected ? (
         <SelectField
           label={t("screens.secretTransfer.deliveryOf", { name: label })}

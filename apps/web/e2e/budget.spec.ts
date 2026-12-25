@@ -269,16 +269,16 @@ async function openTalkToStart(page: Page): Promise<LocalWorld> {
   return world;
 }
 
-// シークレットの作業（A1〜A3・A9・T5）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
-// registered なら、自分のシークレットを 1 件登録してある
+// シークレットの作業（A1〜A3・A8・A9・T5）は、本番の配信物と作り物のサーバーで、チームとプロジェクトが 1 つずつの持ち主として、ホームから始める。
+// registered なら、自分のシークレットを 1 件、projects へ渡すように登録してある
 const SECRET_NAME = "ACME_API_KEY";
 const SECRET_VALUE = "example-secret-value";
 
-async function openWithSecrets(page: Page, registered = false): Promise<LocalWorld> {
+async function openWithSecrets(page: Page, registered = false, projects: readonly string[] = [SECRETS_PROJECT]): Promise<LocalWorld> {
   const world = secretsWorld();
   // 移管の受け入れ待ちが無いので、アカウントのメニューの「プロジェクト」は 1 件だけのプロジェクトの設定を開く
   world.replies["project_transfers.list"] = listOf([]);
-  if (registered) world.calls.push({ name: "secrets.create", item: { holder: "user", name: SECRET_NAME, kind: "env", delivery: "always", value: SECRET_VALUE, project_ids: [SECRETS_PROJECT] } });
+  if (registered) world.calls.push({ name: "secrets.create", item: { holder: "user", name: SECRET_NAME, kind: "env", delivery: "always", value: SECRET_VALUE, project_ids: projects } });
   // チームとプロジェクトの設定が読むもの（teams.get・projects.get など）は、同じ ID の見本で答える
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
@@ -471,7 +471,7 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await user.press(dialog.getByRole("button", { name: "登録を解除", exact: true }));
     await expect(dialog).toHaveCount(0);
   },
-  // 登録を押すと、名前・何に使うキーか・値・「登録」がスクロールせずに並ぶ。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
+  // 登録を押すと、ツールの検索と一覧が先に出る。ツールは選ばず、渡すプロジェクトは候補が 1 つなので選んである
   "A1 自分のシークレットを 1 件登録する": async (page, user) => {
     const world = await openWithSecrets(page);
     const secrets = await openMySecrets(page, user);
@@ -495,22 +495,31 @@ const TASK_FLOWS: Record<ActionTaskName, (page: Page, user: ActionCounter) => Pr
     await expect(secrets.locator('[data-secret="OPENAI_API_KEY"]')).toBeVisible();
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ name: "OPENAI_API_KEY", tool: "openai", description: "OpenAI API のモデルの呼び出し" })]);
   },
-  // 「変更」を押した行のすぐ下に値の欄が出る
+  // 行の「値を入れ替える」で、詳細と値の欄が一度に開く
   "A2 自分のシークレットの値を変える": async (page, user) => {
     const world = await openWithSecrets(page, true);
     const secrets = await openMySecrets(page, user);
-    await user.press(secrets.getByRole("button", { name: `${SECRET_NAME} を変更` }));
-    const pane = secrets.locator(`[data-secret="${SECRET_NAME}"] + [data-part="secret-pane"]`);
-    await user.fill(pane.getByLabel("新しい値"), SECRET_VALUE);
-    await user.press(pane.getByRole("button", { name: "保存", exact: true }));
-    await expect(secrets.getByText("シークレットを変更しました")).toBeVisible();
-    expect(sentItems(world, "secrets.update")).toEqual([expect.objectContaining({ value: SECRET_VALUE, version: 1 })]);
+    await user.press(secrets.getByRole("button", { name: `${SECRET_NAME} の値を入れ替える` }));
+    await user.fill(secrets.getByLabel("新しい値"), SECRET_VALUE);
+    await user.press(secrets.getByRole("button", { name: "入れ替える", exact: true }));
+    await expect(secrets.getByText("値を入れ替えました")).toBeVisible();
+    expect(sentItems(world, "secrets.update")).toEqual([{ holder: "user", secret_id: expect.any(String), value: SECRET_VALUE, version: 1 }]);
   },
-  // 値は二度と表示できず戻せないので、削除の確認は残す
+  // 行を押してチェックを変えるだけで保存する
+  "A8 自分のシークレットを渡すプロジェクトを足す": async (page, user) => {
+    const world = await openWithSecrets(page, true, []);
+    const secrets = await openMySecrets(page, user);
+    await user.press(secrets.locator(`[data-secret="${SECRET_NAME}"] [data-open]`));
+    await user.press(secrets.getByRole("checkbox", { name: "acme-web" }));
+    await expect(secrets.getByText("acme-web へ渡すようにしました")).toBeVisible();
+    expect(sentItems(world, "secrets.update")).toEqual([{ holder: "user", secret_id: expect.any(String), project_ids: [SECRETS_PROJECT], version: 1 }]);
+  },
+  // 値は二度と表示できず戻せないので、削除の確認は残す。削除は詳細の終わりにある
   "A3 自分のシークレットを削除する": async (page, user) => {
     const world = await openWithSecrets(page, true);
     const secrets = await openMySecrets(page, user);
-    await user.press(secrets.getByRole("button", { name: `${SECRET_NAME} を削除` }));
+    await user.press(secrets.locator(`[data-secret="${SECRET_NAME}"] [data-open]`));
+    await user.press(secrets.getByRole("button", { name: "削除", exact: true }));
     const dialog = page.getByRole("dialog");
     await user.press(dialog.getByRole("button", { name: "削除", exact: true }));
     await expect(secrets.locator(`[data-secret="${SECRET_NAME}"]`)).toHaveCount(0);

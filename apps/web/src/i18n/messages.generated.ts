@@ -4,6 +4,7 @@ import enCommonAccount from "./messages/en/common/account.json";
 import enCommonCommon from "./messages/en/common/common.json";
 import enCommonDocuments from "./messages/en/common/documents.json";
 import enCommonFrame from "./messages/en/common/frame.json";
+import enCommonInstantSave from "./messages/en/common/instant-save.json";
 import enCommonMachines from "./messages/en/common/machines.json";
 import enCommonOrganizers from "./messages/en/common/organizers.json";
 import enCommonProject from "./messages/en/common/project.json";
@@ -70,6 +71,7 @@ import jaCommonAccount from "./messages/ja/common/account.json";
 import jaCommonCommon from "./messages/ja/common/common.json";
 import jaCommonDocuments from "./messages/ja/common/documents.json";
 import jaCommonFrame from "./messages/ja/common/frame.json";
+import jaCommonInstantSave from "./messages/ja/common/instant-save.json";
 import jaCommonMachines from "./messages/ja/common/machines.json";
 import jaCommonOrganizers from "./messages/ja/common/organizers.json";
 import jaCommonProject from "./messages/ja/common/project.json";
@@ -138,6 +140,7 @@ export const en = {
   ...enCommonCommon,
   ...enCommonDocuments,
   ...enCommonFrame,
+  ...enCommonInstantSave,
   ...enCommonMachines,
   ...enCommonOrganizers,
   ...enCommonProject,
@@ -306,6 +309,7 @@ export const ja = {
   ...jaCommonCommon,
   ...jaCommonDocuments,
   ...jaCommonFrame,
+  ...jaCommonInstantSave,
   ...jaCommonMachines,
   ...jaCommonOrganizers,
   ...jaCommonProject,

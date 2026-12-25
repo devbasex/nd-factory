@@ -65,7 +65,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   // eslint-disable-next-line no-restricted-globals -- 期限付きの URL へ暗号文を送り、受け取る。再送の方針は自分で持つ（やり直しは、新しい URL を受け取ってから）
   const carryFetch = deps.fetch ?? fetch;
   /** 引き継がなかったものの一覧（session-carry-omitted.ts） */
-  const carryOmitted = createCarryOmittedStore(dir);
+  const carryOmitted = { received: createCarryOmittedStore(dir, "received"), left: createCarryOmittedStore(dir, "left") };
   /** 停止の後に、別の PC で再開するためのコピーを作って送る（session-carry-sender.ts） */
   const carries = createCarryMaker({
     dir,
@@ -79,6 +79,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     now,
     sleep: async (ms) => await sleep(ms),
     fetch: carryFetch,
+    left: carryOmitted.left,
     asks: carryAsks,
     onSent: (facts) => logger.info("session_carry_sent", facts),
     onProblem: log,
@@ -93,7 +94,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     containerOf,
     asks: carryAsks,
     generationOf: generations.of,
-    omitted: carryOmitted,
+    omitted: carryOmitted.received,
     enabled: () => featureFlags.isOn("session_move"),
     now,
     sleep: async (ms) => await sleep(ms),
@@ -130,6 +131,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     startsStopped,
     beforeSidecar,
     releaseCarry: carries.release,
+    forgetLeft: carryOmitted.left.remove,
     carryIn: arrivals,
   });
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */

@@ -1,5 +1,5 @@
 import { secretShapeIn } from "@nd-factory/contracts/secret-shapes";
-import { type RegisteredTool, SECRET_TOOLS, toolOfName } from "@nd-factory/contracts/secret-tools";
+import { type RegisteredTool, SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { FrameState } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -7,7 +7,7 @@ import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { FieldError, TextField } from "../ui/text-field.tsx";
-import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, PassingFields, ProjectChoices, type Secret, type SecretHolder, tooLongValue, ValueField } from "./secret-parts.tsx";
+import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, PassingFields, ProjectChoices, type Secret, type SecretHolder, tooLongValue, toolNamed, ValueField } from "./secret-parts.tsx";
 import { ToolElsewhere, ToolGuide, ToolPicker, toolsFound } from "./secret-tools.tsx";
 import { useCancel, usePaneFocus } from "./settings/settings-pane.tsx";
 import type { FieldErrors } from "./shared/form.ts";
@@ -47,8 +47,8 @@ type NewProps = PaneProps & {
   /** やめた入力に戻る案内 */
   kept: ReactNode;
   onCancel: () => void;
-  /** 登録済みの名前の変更へ移る */
-  onEdit: (id: string) => void;
+  /** 登録済みの名前の、値の入れ替えへ移る */
+  onReplace: (secret: Secret) => void;
 };
 
 /** 検索に入れた語を、名前に使える形（大文字・数字・_）に直す */
@@ -60,7 +60,7 @@ function nameFrom(query: string): string {
     .replace(/[^A-Z0-9_]+/g, "_");
 }
 
-export function NewSecret({ restore, onKeep, kept, onCancel, onEdit, ...pane }: NewProps) {
+export function NewSecret({ restore, onKeep, kept, onCancel, onReplace, ...pane }: NewProps) {
   const { t, locale } = useI18n();
   const [picked, setPicked] = useState<string | null>(restore?.tool ?? null);
   const [query, setQuery] = useState("");
@@ -105,7 +105,7 @@ export function NewSecret({ restore, onKeep, kept, onCancel, onEdit, ...pane }: 
       initial={restore !== null && restore.tool === (of?.id ?? null) ? restore.draft : undefined}
       latest={latest}
       onCancel={cancel.request}
-      onEdit={(id) => leave(() => onEdit(id))}
+      onReplace={(secret) => leave(() => onReplace(secret))}
     />
   );
   const again = (
@@ -176,11 +176,11 @@ type FormProps = PaneProps & {
   initial: Draft | undefined;
   latest: RefObject<Draft | null>;
   onCancel: () => void;
-  onEdit: (id: string) => void;
+  onReplace: (secret: Secret) => void;
 };
 
 // 値を入れる欄。送る欄のすべての後に、「登録」と「キャンセル」を 1 組だけ置く
-function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, registered, initial, latest, onCreate, onCancel, onEdit }: FormProps) {
+function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, registered, initial, latest, onCreate, onCancel, onReplace }: FormProps) {
   const { t, locale } = useI18n();
   const first = { names: tool?.names ?? [typed], kind: tool?.kind ?? ("env" as const), delivery: tool?.delivery ?? ("always" as const), description: tool?.description[locale] ?? "" };
   const [entries, setEntries] = useState<readonly Entry[]>(() => initial?.entries ?? first.names.map(() => ({ name: null, value: "", include: true, done: false })));
@@ -225,8 +225,8 @@ function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, r
   const anyTaken = entries.some((entry, index) => !entry.done && takenBy(entry, index) !== undefined);
   const sameTool = tool !== null && !anyTaken && !entries.some((entry) => entry.done) && registered.some((row) => row.tool === tool.id);
   // 自由入力でも、決まったツールの名前なら、そのツールとして登録し、案内を名前の下に出す
-  const toolId = tool?.id ?? toolOfName(nameOf(entries[0]!, 0).trim()) ?? undefined;
-  const named = tool === null ? SECRET_TOOLS.find((one): one is RegisteredTool => one.id === toolId && "names" in one) : undefined;
+  const named = tool === null ? toolNamed(nameOf(entries[0]!, 0)) : null;
+  const toolId = (tool ?? named)?.id;
 
   const change = (index: number, next: Partial<Entry>) => setEntries((before) => before.map((entry, i) => (i === index ? { ...entry, ...next } : entry)));
   const save = () => {
@@ -271,7 +271,7 @@ function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, r
       errorKey={errors.get(index)?.["name"]}
     />
   );
-  // 値の欄。登録済みの名前なら、値を書かせずに、その行の変更へ案内する
+  // 値の欄。登録済みの名前なら、値を書かせずに、その行の値の入れ替えへ案内する
   const valueField = (entry: Entry, index: number) => {
     const taken = takenBy(entry, index);
     if (entry.done) return <StatusBadge tone="done" labelKey="screens.secrets.tools.entryDone" />;
@@ -279,8 +279,8 @@ function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, r
       return (
         <div data-part="taken">
           <p role="status">{t("screens.secrets.tools.taken", { name: taken.name })}</p>
-          <Button disabled={busy} onClick={() => onEdit(taken.secret_id)}>
-            {t("screens.secrets.editOf", { name: taken.name })}
+          <Button disabled={busy} onClick={() => onReplace(taken)}>
+            {t(taken.has_value ? "screens.secrets.detail.replaceOf" : "screens.secrets.detail.putOf", { name: taken.name })}
           </Button>
         </div>
       );
@@ -324,7 +324,7 @@ function RegisterForm({ tool, typed, holder, frame, online, busy, notes, lead, r
         <>
           {nameField(entries[0]!, 0)}
           <p className="nd-note">{t("screens.secrets.nameNote")}</p>
-          {named === undefined ? null : <ToolGuide tool={named} />}
+          {named === null ? null : <ToolGuide tool={named} />}
           {purpose}
         </>
       ) : null}

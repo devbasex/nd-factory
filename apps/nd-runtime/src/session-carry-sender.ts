@@ -9,6 +9,7 @@ import { verifyPeers } from "./receiving-keys.ts";
 import { type CarryAsks, deferred, orAbort } from "./session-carry-asks.ts";
 import { type CarrySealDeps, removeCarryContainer, sealCarry, type SealedCarry } from "./session-carry-seal.ts";
 import { CarryRefused } from "./session-carry-git.ts";
+import type { CarryOmittedStore } from "./session-carry-omitted.ts";
 import { readCarryWaits, removeCarryWaits, writeCarryWaits } from "./session-carry-wait.ts";
 import { orMissing } from "./state.ts";
 
@@ -33,6 +34,8 @@ export type CarryMakerDeps = CarrySealDeps & {
   readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
   readonly fetch: typeof fetch;
+  /** この PC に残る、引き継がないものの一覧の置き場 */
+  readonly left: Pick<CarryOmittedStore, "write">;
   /** API への要求を並べる列 */
   readonly asks: CarryAsks;
   readonly onSent: (facts: { readonly session_id: string; readonly part: CarryPart; readonly bytes: number; readonly omitted: number }) => void;
@@ -114,7 +117,9 @@ export function createCarryMaker(deps: CarryMakerDeps) {
     const ident = { session_id, generation, created_at: new Date(deps.now()).toISOString() };
     await mkdir(out, { recursive: true, mode: 0o700 });
     const sealed: SealedCarry = await sealCarry(deps, { facts: { ...ident, machine_id: deps.machineId }, recipients: trusted.map(({ public_key }) => public_key), out, signal });
-    const sizeOf = (part: CarryPart) => ({ bytes: sealed[part].bytes, omitted: sealed[part].omitted });
+    // 送る前に残す。書けなければ送らず、一覧の無いまま移動済みにしない
+    await deps.left.write(session_id, [...sealed.first.omitted, ...sealed.rest.omitted]);
+    const sizeOf = (part: CarryPart) => ({ bytes: sealed[part].bytes, omitted: sealed[part].omitted.length });
     const first = { ...ident, part: "first", ...sizeOf("first"), recipients: trusted.map(({ machine_id }) => machine_id) } as SessionCarryPartRequest;
     if (!(await sendPart(first, sealed.first.file, signal))) return;
     onFirst();

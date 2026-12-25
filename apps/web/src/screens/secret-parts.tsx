@@ -1,5 +1,6 @@
 import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { secretValueBytes } from "@nd-factory/contracts/secret-rules";
+import { type RegisteredTool, SECRET_TOOLS, toolOfName } from "@nd-factory/contracts/secret-tools";
 import type { FrameState, ListRow } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatNumber } from "../i18n/format.ts";
@@ -9,7 +10,7 @@ import { TextField } from "../ui/text-field.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 
-// シークレットの一覧（secrets.tsx）・登録（secret-new.tsx）・PC から転送（secret-transfer.tsx）が共有する、置き場の形と欄の部品
+// シークレットの一覧（secrets.tsx）・行と詳細（secret-detail.tsx）・登録（secret-new.tsx）・PC から転送（secret-transfer.tsx）が共有する、置き場の形と欄の部品
 
 export type Secret = ListRow<"secrets.list">;
 /** 置き場。操作のアイテムの、置き場を指す項目と同じ形 */
@@ -18,7 +19,12 @@ export type SecretHolder = { holder: "user" } | { holder: "project"; project_id:
 export const KIND_KEYS: Record<Secret["kind"], MessageKey> = { env: "screens.secrets.kinds.env", file: "screens.secrets.kinds.file" };
 export const DELIVERY_KEYS: Record<Secret["delivery"], MessageKey> = { always: "screens.secrets.deliveries.always", ask: "screens.secrets.deliveries.ask" };
 
-/** 開いた欄の見出しの段。プロジェクトの設定では、節の見出し（h2）の中に開く */
+/** ID のツール。値を登録しないツールと、一覧に無い ID は null */
+export const registeredTool = (id: string | null): RegisteredTool | null => SECRET_TOOLS.find((tool): tool is RegisteredTool => tool.id === id && "names" in tool) ?? null;
+/** 名前が決まったツールの名前なら、そのツール */
+export const toolNamed = (name: string): RegisteredTool | null => registeredTool(toolOfName(name.trim()));
+
+/** 開いた欄と詳細の見出しの段。プロジェクトの設定では、節の見出し（h2）の中に開く */
 export const headingOf = (holder: SecretHolder) => (holder.holder === "project" ? "h3" : "h2");
 
 /** 渡す先に選べるプロジェクト。チームの置き場は、そのチームのものだけ */

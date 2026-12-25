@@ -107,6 +107,7 @@
     "mission_scenarios": "Use guided setup scenarios in mission sessions",
     "local_browser": "Let AI operate Chrome on your PC",
     "session_move": "Resume a stopped session on another PC",
-    "context_extension": "Ask whether to extend when a conversation nears its limit"
+    "context_extension": "Ask whether to extend when a conversation nears its limit",
+    "element_pick": "Pick an element in a shared document and add it to a message"
   }
 }

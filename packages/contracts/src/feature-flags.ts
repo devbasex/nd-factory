@@ -45,6 +45,8 @@ export const FEATURE_FLAGS = {
   session_move: { descriptionKey: "feature_flag.session_move", defaultValue: false, kind: "release", removeBy: "2027-03-24", issue: "#2247" },
   // 会話の量の上限の延長（docs/nd-factory/context-extension.md）。始める指示の名乗りの印・待ちの受け取りと一覧・答えの操作
   context_extension: { descriptionKey: "feature_flag.context_extension", defaultValue: false, kind: "release", removeBy: "2027-03-24", issue: "#2333" },
+  // 共有文書の要素を選んで会話の指示に添える（docs/nd-factory/element-pick.md）。共有文書の「要素を選ぶ」
+  element_pick: { descriptionKey: "feature_flag.element_pick", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2362" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

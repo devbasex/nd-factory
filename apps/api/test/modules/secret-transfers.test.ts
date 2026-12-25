@@ -19,6 +19,7 @@ import { delegation, human, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, 
 // PC の認証情報の転送の確定と、確定した値の受け取り（docs/nd-factory/secret-transfer.md の「値の届け方」「守ること」の T1〜T3・T6）。
 // 値と名前は作り物だけを使う
 
+const PURPOSE = "acme の API の読み取り";
 const VALUE = "example-transfer-value";
 const AWS_CONFIG = "[profile acme]\nsso_start_url = https://acme.example.com/start\n";
 const CANDIDATES = [
@@ -27,8 +28,13 @@ const CANDIDATES = [
   candidateOf({ name: "GH_TOKEN", kind: "env", location: "~/.zshrc", bytes: null, reason: "name_not_allowed" }),
   candidateOf({ name: "ACME_SECRET_KEY", kind: "env", location: "~/.zshrc", bytes: null, reason: "secret_suffix" }),
 ];
-type Target = { candidate: number; holder: "user" | "team"; team_id: string | null; name: string; project_ids: string[]; delivery: "always" | "ask"; replace: boolean };
-const target = (candidate: number, over: Partial<Target> = {}): Target => ({ candidate, holder: "user", team_id: null, name: CANDIDATES[candidate]?.name ?? "ACME_X", project_ids: [PRJ], delivery: "ask", replace: false, ...over });
+type Target = { candidate: number; holder: "user" | "team"; team_id: string | null; name: string; project_ids: string[]; delivery: "always" | "ask"; replace: boolean; description?: string };
+const target = (candidate: number, over: Partial<Target> = {}): Target => ({ candidate, holder: "user", team_id: null, name: CANDIDATES[candidate]?.name ?? "ACME_X", project_ids: [PRJ], delivery: "ask", replace: false, description: PURPOSE, ...over });
+// 用途を送らない登録先
+const unlabelled = (candidate: number, over: Partial<Target> = {}): Target => {
+  const { description: _, ...rest } = target(candidate, over);
+  return rest;
+};
 
 const setup = () => {
   const logs: string[] = [];
@@ -128,6 +134,43 @@ describe("確定した分だけを登録する（T2）", () => {
     expect(await at.deliver(transferId, [{ index: 0, value: VALUE }])).toEqual({ result: "closed", entries: [] });
     expect((await at.transfers()).items[0]).toMatchObject({ state: "expired" });
     expect(at.encrypted).toEqual([]);
+  });
+});
+
+describe("シークレットの用途を付ける", () => {
+  it("ツールの名前には tool が付き、送った用途が一覧に出る。ほかの名前は、送った用途だけが付く", async () => {
+    const at = setup();
+    const transferId = (await at.confirm([target(0), target(1, { description: "AWS のログの読み取り" })])).item["transfer_id"] as string;
+    await at.deliver(transferId, [{ index: 0, value: VALUE }, { index: 1, value: AWS_CONFIG }]);
+    const stored = at.table.rows("secrets").filter((row) => row["name"] !== undefined && row["kind"] !== undefined);
+    expect(stored.map((row) => [row["name"], row["tool"], row["description"]]).sort()).toEqual([
+      ["ACME_API_TOKEN", undefined, PURPOSE],
+      ["AWS_CONFIG_FILE", "aws_sso", "AWS のログの読み取り"],
+    ]);
+  });
+
+  it("用途が無ければ、ツールの名前でも置き換えでもない候補を含む確定の全体を断る", async () => {
+    const at = setup();
+    expect(await at.confirm([target(1), unlabelled(0)])).toEqual(refusal(400, "description_required"));
+    expect(await at.confirm([unlabelled(1, { name: "ACME_AWS_CONFIG" })])).toEqual(refusal(400, "description_required"));
+    expect((await at.transfers()).items).toEqual([]);
+    expect(await at.confirm([unlabelled(1), unlabelled(0, { replace: true })])).toMatchObject({ ok: true });
+  });
+
+  it("用途に秘密の値の形の文字があれば、確定の行に書かずに断る", async () => {
+    const at = setup();
+    expect(await at.confirm([target(0, { description: `ghp_${"a".repeat(36)}` })])).toEqual(refusal(400, "description_looks_secret"));
+    expect((await at.transfers()).items).toEqual([]);
+  });
+
+  it("前の版が受けた、用途の列の無い確定も登録できる", async () => {
+    const at = setup();
+    const transferId = (await at.confirm([target(0)])).item["transfer_id"] as string;
+    const { descriptions, ...before } = at.table.rows("local").find((row) => row["transfer_id"] === transferId)!;
+    expect(descriptions).toEqual([PURPOSE]);
+    at.table.seed("local", before as Parameters<typeof at.table.seed>[1]);
+    expect(await at.deliver(transferId, [{ index: 0, value: VALUE }])).toMatchObject({ entries: [{ status: "registered" }] });
+    expect(await at.userSecrets()).toEqual([expect.objectContaining({ name: "ACME_API_TOKEN", description: null })]);
   });
 });
 
@@ -248,7 +291,7 @@ describe("値を残さない（T1）", () => {
     const team = (await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
     at.session({ team_id: team });
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
-    const entry = { ...target(0), team_id: null, project_ids: [PRJ], note: "acme の API を呼ぶ作業に使う" };
+    const entry = { ...unlabelled(0), team_id: null, project_ids: [PRJ], note: "acme の API を呼ぶ作業に使う" };
     await secretTransferPlansCreate(at.db, { machine_id: MCH, user_id: OWNER }, { session_id: SES, candidates: CANDIDATES, entries: [entry] }, at.now.ms, { clock: at.clock, audit, webOrigin: null });
     // 案だけでは、マシンへ渡す確定ができない
     expect(await hasSecretTransfers(at.db, MCH, at.now.ms)).toBe(false);
@@ -256,7 +299,7 @@ describe("値を残さない（T1）", () => {
     const { plan_id } = scan!["plan"] as { plan_id: string };
     const applied = await at.call(human(OWNER), "setting_plans.apply", { plan_id, index: 0, change: { kind: "secret_transfer", machine_id: MCH, scan_id: scan!["scan_id"], entries: [target(0)] } });
     expect(await at.deliver(applied.item["transfer_id"] as string, [{ index: 0, value: VALUE }])).toMatchObject({ result: "recorded", entries: [{ status: "registered" }] });
-    expect((await at.userSecrets()).map((secret) => secret["name"])).toEqual(["ACME_API_TOKEN"]);
+    expect(await at.userSecrets()).toEqual([expect.objectContaining({ name: "ACME_API_TOKEN", description: PURPOSE })]);
     expect(JSON.stringify([at.table.rows("local"), at.table.rows("audit"), at.logs])).not.toContain(VALUE);
   });
 });
@@ -273,7 +316,7 @@ describe("HTTP の経路", () => {
     user_id: OWNER,
     scan_id: `scn_${uuid(7)}`,
     state: "confirmed",
-    entries: [{ target: target(0, { project_ids: [] }), kind: "env", location: "~/.zshrc", source_name: "ACME_API_TOKEN", result: null }],
+    entries: [{ target: unlabelled(0, { project_ids: [] }), kind: "env", location: "~/.zshrc", source_name: "ACME_API_TOKEN", result: null }],
     deliver_by: "2099-01-01T00:00:00.000Z",
     delivered_at: null,
     created_at: "2026-12-11T03:04:05.000Z",
