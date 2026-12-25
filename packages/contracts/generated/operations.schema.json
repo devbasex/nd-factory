@@ -33602,6 +33602,69 @@
                               ],
                               "additionalProperties": false
                             },
+                            "operation": {
+                              "type": "object",
+                              "properties": {
+                                "step": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "number": {
+                                          "type": "integer",
+                                          "minimum": 1,
+                                          "maximum": 9007199254740991
+                                        },
+                                        "who": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 32
+                                        },
+                                        "text": {
+                                          "type": "string",
+                                          "maxLength": 500
+                                        },
+                                        "why": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "maxLength": 500
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "number",
+                                        "who",
+                                        "text",
+                                        "why"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "together": {
+                                  "maxItems": 50,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  }
+                                }
+                              },
+                              "required": [
+                                "step",
+                                "together"
+                              ],
+                              "additionalProperties": false
+                            },
                             "slot": {
                               "type": "string",
                               "minLength": 1,

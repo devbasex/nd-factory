@@ -54,6 +54,8 @@
         "approval_held": "Before approval (waiting for conflicts or other problems to be fixed)",
         "human_work": "Awaiting post-merge checks",
         "waiting_on": "Waiting for start conditions",
+        "handed": "Operation in progress",
+        "operation_answered": "Answer received",
         "release": "Awaiting a release decision",
         "stuck": "Failed",
         "repeated": "Stopped after the same failure repeated",
@@ -73,7 +75,20 @@
         "account_limit": "Waiting for account limits",
         "auth": "Waiting for sign-in to be fixed",
         "paused": "Paused",
-        "other_machine": "Running on another machine"
+        "other_machine": "Running on another machine",
+        "operations_full": "Starts after an earlier operation finishes",
+        "postponed": "Starts later"
+      },
+      "operation": {
+        "row": "Next step {{n}} ({{who}}): {{text}}",
+        "next": "Next step {{n}}",
+        "by": "Done by",
+        "why": "Why AI cannot do it",
+        "together": "Steps done together",
+        "who": {
+          "ai": "AI",
+          "human": "Person"
+        }
       },
       "holder": {
         "plan": "Waiting to join the plan",
@@ -162,6 +177,7 @@
         "verify": "Post-merge checks",
         "ci_merge": "CI and merge",
         "develop": "Development",
+        "operation": "Operations",
         "before": "Before start",
         "failed": "Failed",
         "elsewhere": "Running on another machine",
