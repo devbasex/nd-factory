@@ -712,6 +712,14 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 
   // 問いへの答えと会話の文。どのカードと欄からの操作も、フロントに 1 つの書き込みの入口を通す
   const action = useSettingsAction(client, io, { returnTo: location.pathname, failed: "local.answer.actionFailed", reload: () => void s.readInputs().catch(() => {}) });
+  // 取り下げが確定した入力。一覧を読み直すまでの間に、送信中の行へ戻したり、もう一度取り下げたりしない
+  const [withdrawnIds, setWithdrawnIds] = useState<ReadonlySet<string>>(new Set());
+  const inputs = useMemo(() => s.inputs.map((input) => (withdrawnIds.has(input.input_id) ? { ...input, state: "withdrawn" as const } : input)), [s.inputs, withdrawnIds]);
+  const withdrawInput = (inputId: string, done: MessageKey, onWithdrawn?: () => void) =>
+    action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, () => {
+      setWithdrawnIds((last) => new Set([...last, inputId]));
+      onWithdrawn?.();
+    });
   const online = io.online();
   // つながっていない間は送れない。端末に貯めて後から送ると、進んだ会話に古い指示が渡る
   const container = session === null ? null : containerOfRow(session, feed.containers);
@@ -720,7 +728,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const [preset, setPreset] = useState<ComposerPreset | null>(null);
   // 最後に送った応答の停止。一覧に出るまでの間も、止めている途中とする
   const [stopId, setStopId] = useState<string | null>(null);
-  const stopListed = stopId !== null && s.inputs.some((input) => input.input_id === stopId);
+  const stopListed = stopId !== null && inputs.some((input) => input.input_id === stopId);
   // 一覧に出たら忘れる。中継の切り替えが続いて一覧の範囲から外れた停止を、止めている途中へ戻さない
   useEffect(() => {
     if (stopListed) setStopId(null);
@@ -737,53 +745,58 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     return {
       // 端末のキャッシュの古い行には項目が無い
       openQuestions: session.open_questions ?? [],
-      inputs: s.inputs,
+      inputs,
       online,
       busy: action.busy,
       send: (questionId, values, onSent) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids }, "local.answer.sent", onSent),
-      withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, "local.answer.withdrawn"),
+      withdraw: (inputId) => withdrawInput(inputId, "local.answer.withdrawn"),
       draft: stopped ? null : appendDraft,
       kept,
     };
-  }, [session, s.inputs, online, action, machineId, containerId, currentId, stopped, refused, kept, appendDraft]);
+  }, [session, inputs, online, action, machineId, containerId, currentId, stopped, refused, kept, appendDraft]);
   // 守りの検査で止まった作り方の、別の道を選ぶ入口。問いに答えられる会話でだけ選べる
   const safetyChoices = useMemo<SafetyChoices | null>(() => {
     if (answers === null || stopped) return null;
     const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
     return {
-      inputs: s.inputs,
+      inputs,
       online,
       busy: action.busy,
       choose: (text) => action.run("local_inputs.create", { question_id: null, answers: [text] }, { ids }, "local.safety.sent"),
     };
-  }, [answers, stopped, s.inputs, online, action, machineId, containerId, currentId]);
+  }, [answers, stopped, inputs, online, action, machineId, containerId, currentId]);
   // 会話の末尾に出している設定の案。変わったら、末尾を見ている人には末尾へ送る
   const [planKey, setPlanKey] = useState("");
   const [browserKey, setBrowserKey] = useState("");
   const hasOlder = transcript.hasOlder || s.olderMore;
   // 移した先の会話ログはコピーの続きから始まるので、いつも前がある。元の PC の会話とつながる前に頼んでも何も返らず、自動の読み足しが同じ並びではもう頼まないので、読める分があると分かってから頼む
   const loadsOlder = movedFrom === undefined ? hasOlder : s.olderMore || transcript.trimmedBefore !== null;
-  const landed = useMemo(() => matchDelivered(transcript.units, s.inputs, hasOlder).landed, [transcript.units, s.inputs, hasOlder]);
-  // 押してから一覧に出るまでの、送った文。確定しなかったら、入力欄が渡した戻し方で欄へ戻す
+  const landed = useMemo(() => matchDelivered(transcript.units, inputs, hasOlder).landed, [transcript.units, inputs, hasOlder]);
+  // 押してから一覧に出るまでの、送った文。確定しなかったら、putBack で欄へ戻す。確定する前に取り消すと canceller を止め、分かり次第取り下げる
   const [sending, setSending] = useState<Sending | null>(null);
-  const restore = useRef<(() => void) | null>(null);
+  const flight = useRef<{ text: string; images: readonly File[]; putBack: () => void; canceller: AbortController } | null>(null);
   // 送った文の ID から、押した時点で決めた行の鍵を引く表と、鍵の通し番号
   const [sentKeys, setSentKeys] = useState<ReadonlyMap<string, string>>(new Map());
   const sentCount = useRef(0);
   // 画像の要約値を作っているか、一時置き場へ送っている途中。操作の送信の合間なので、action.busy と合わせて見る
   const [uploading, setUploading] = useState(false);
   const busy = action.busy || uploading;
-  const sendingListed = sending !== null && s.inputs.some((input) => input.input_id === sending.inputId);
+  const listedSending = sending === null ? undefined : inputs.find((input) => input.input_id === sending.inputId);
   useEffect(() => {
     if (sending === null || busy) return;
     if (sending.inputId === null) {
-      restore.current?.();
-      restore.current = null;
+      flight.current?.putBack();
       setSending(null);
-    } else if (sendingListed) setSending(null);
-  }, [sending, sendingListed, busy]);
+    } else if (listedSending !== undefined) {
+      // 取り下げの返事を受け取れなくても、一覧で取り下げたと分かれば、文を欄へ戻す
+      if (listedSending.state === "withdrawn" && flight.current?.canceller.signal.aborted === true) flight.current.putBack();
+      setSending(null);
+    }
+  }, [sending, listedSending, busy]);
   const sendMessage = (text: string, images: readonly File[], onFailed: () => void) => {
-    restore.current = onFailed;
+    const canceller = new AbortController();
+    const current = { text, images, putBack: onFailed, canceller };
+    flight.current = current;
     sentCount.current += 1;
     const key = `sent:new-${sentCount.current}`;
     setSending({ key, text, images: images.length, at: new Date(io.clock.epochMs()).toISOString(), inputId: null });
@@ -795,29 +808,51 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         const inputId = String(item["input_id"]);
         setSentKeys((last) => new Map([...last, [inputId, key]]));
         setSending((last) => (last === null ? null : { ...last, inputId }));
+        if (!canceller.signal.aborted) return;
+        withdrawInput(inputId, "local.message.withdrawn", () => {
+          current.putBack();
+          setSending(null);
+        });
       });
     if (images.length === 0) return create([]);
-    // 画像の要約値 → 送り先 → 直の送信 → 文の作成と続ける。どこかで止まれば、文と画像を欄へ戻す
+    // 画像の要約値 → 送り先 → 直の送信 → 文の作成と続ける。どこかで止まるか取り消せば、文を作らずに、文と画像を欄へ戻す
+    const cancelled = new Promise<never>((_resolve, reject) => canceller.signal.addEventListener("abort", () => reject(canceller.signal.reason)));
+    cancelled.catch(() => {});
     const during = async (step: () => Promise<void>) => {
       setUploading(true);
       try {
         await step();
       } catch {
-        action.setNote({ key: "local.message.image.notSent", alert: true });
+        action.setNote(canceller.signal.aborted ? { key: "local.message.withdrawn", alert: false } : { key: "local.message.image.notSent", alert: true });
       } finally {
         setUploading(false);
       }
     };
     void during(async () => {
-      const facts = await imageFactsOf(images);
+      const facts = await Promise.race([imageFactsOf(images), cancelled]);
       action.run("local_input_images.create", { images: facts }, { ids }, "local.message.sent", (item) => {
         action.setNote(null);
         const targets = (item as OneItem<"local_input_images.create">).images;
         void during(async () => {
-          await uploadImages(io.postForm, targets, images);
+          canceller.signal.throwIfAborted();
+          await Promise.race([uploadImages(io.postForm, targets, images), cancelled]);
           create(targets.map(({ image_id }) => image_id));
         });
       });
+    });
+  };
+  // 送った文が一覧に出るまでの取り消し。作成の返事の前なら覚えておき、返事が来たら取り下げる
+  const cancelSending = (putBack: (text: string, images: readonly File[]) => void) => {
+    const current = flight.current;
+    if (sending === null || current === null) return;
+    if (sending.inputId === null) {
+      current.putBack = () => putBack(current.text, current.images);
+      current.canceller.abort();
+      return;
+    }
+    withdrawInput(sending.inputId, sending.images === 0 ? "local.message.withdrawn" : "local.message.image.notReturned", () => {
+      putBack(current.text, []);
+      setSending(null);
     });
   };
   const readImages = useMemo(() => readImagesOf(transcript.units), [transcript.units]);
@@ -975,7 +1010,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const dockedControl = phoneWidth && control !== null && isProgressDocked(control) ? control : null;
 
   // 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない
-  const placed = placeSent(transcript.units, s.inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session?.state?.kind === "working" || session?.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
+  const placed = placeSent(transcript.units, inputs, hasOlder, sending, { now: io.clock.epochMs(), working: session?.state?.kind === "working" || session?.state?.kind === "asking", stopped, delayReason: delayReasonOf(machine, session), keys: sentKeys });
   const flow = arrangeFlow(shown, placed.tail);
   const misplacedIds = flow.misplaced.flatMap((row) => (row.inputId === null ? [] : [row.inputId])).join(" ");
   // Claude が読んだのに会話ログの発言に当てられない文は、1 つにつき 1 回だけ、ID と画像の枚数をログに残す。文の中身は出さない
@@ -1090,17 +1125,18 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       now={io.clock.epochMs()}
       delayReason={delayReasonOf(machine, session)}
       preset={preset}
-      inputs={s.inputs}
+      inputs={inputs}
       landed={landed}
-      history={() => sentTexts(transcript.units, s.inputs, hasOlder)}
+      history={() => sentTexts(transcript.units, inputs, hasOlder)}
       online={online}
       busy={busy}
       takesImages={machine?.input_images === true}
       send={sendMessage}
-      withdraw={(inputId, done, onWithdrawn) => action.run("local_inputs.withdraw", {}, { ids: { machine_id: machineId, input_id: inputId } }, done, onWithdrawn)}
+      sending={sending === null || listedSending !== undefined ? null : { created: sending.inputId !== null, cancel: cancelSending }}
+      withdraw={withdrawInput}
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
       stop={canStop ? stopResponse : null}
-      stopState={stopRequested ? "stopping" : responseStopOf(s.inputs, io.clock.epochMs())}
+      stopState={stopRequested ? "stopping" : responseStopOf(inputs, io.clock.epochMs())}
       covered={(panel !== null && covering) || !shownTab}
       statusLine={statusLine}
       resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />}

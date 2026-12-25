@@ -2,8 +2,9 @@ import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../i18n/context.ts";
-import { documentUrlOf } from "../screens/documents/document-url.ts";
+import { DocumentListContext, documentUrlOf, KEEP_FOCUS, type OpenDocumentUrl, urlTextOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
+import { useDocumentChoice } from "../screens/frame/document-choice.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { dockPlace, idsOfPath, isWaitingList, lastDetail, openDetails, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
@@ -42,6 +43,7 @@ export function AppFrame(props: AppFrameProps) {
   const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
   const { t } = useI18n();
   const location = useLocation();
+  const navigate = useNavigate();
   // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
   const [dragging, setDragging] = useState<number | null>(null);
   const width = dragging ?? sidePane.width;
@@ -73,10 +75,23 @@ export function AppFrame(props: AppFrameProps) {
   );
   const drawn = !paneled || placed;
   // パネルの配置では、会話はチャットのタブが、文書は文書のパネルが、承認待ち・問い合わせは承認待ちの詳細のパネルが描くので、ページにはほかのルートだけを描く
-  const documentUrl = paneled && documents !== undefined && documents.current !== null ? documentUrlOf(documents.current) : null;
+  const openUrlOf = (to: string): OpenDocumentUrl | null => {
+    const url = documentUrlOf(to);
+    return url === null || url.id === null ? null : { ...url, id: url.id };
+  };
+  const documentUrl = paneled && documents !== undefined && documents.current !== null ? openUrlOf(documents.current) : null;
+  // 今の URL が文書のルートなら、その読み方。文書を指さない URL は、サイドバーの文書の一覧を開く
+  const here = tabbed ? documentUrlOf(urlTextOf(location)) : null;
+  const documentList = here !== null && !here.names;
+  // 最後に見た文書。サイドバーの文書の一覧で、この行に印を付ける。key は、それを見た URL の履歴の値で、閉じた文書を同じ URL から覚え直さない
+  const [seen, setSeen] = useState<{ key: string | null; url: OpenDocumentUrl | null }>({ key: null, url: null });
+  const opened = here === null ? null : openUrlOf(here.to);
+  if (opened !== null && seen.key !== location.key) setSeen({ key: location.key, url: opened });
   const waitingList = isWaitingList(location);
-  // 承認待ちの一覧の URL は、覚えた配置のままサイドバーに出す。会話も承認待ちの詳細も開いていなければ、ページに一覧から選ぶ案内を出す
-  const page = !tabbed || sessions.page || (waitingList && panels.places.talk === null && lastDetail(panels.places) === null);
+  // 承認待ちと文書の一覧の URL は、覚えた配置のままサイドバーに出す。会話も承認待ちの詳細も文書も開いていなければ、ページに一覧から選ぶ案内を出す。
+  // 読んでから文書を決める URL は、決まるまでページに出す
+  const nothingOpen = panels.places.talk === null && lastDetail(panels.places) === null && seen.url === null;
+  const page = !tabbed || sessions.page || here?.settles === true || ((waitingList || documentList) && nothingOpen);
   const talk = panels.places.talk === null ? null : idsOfPath(panels.places.talk);
   // ページの描き先が、パネルの配置に付いているか。会話・文書・承認待ちの詳細を開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
   // 設定のパネルにフォーカスがある間は、会話のペインも文書のパネルも空なら案内のページを置くので、付いていれば描く
@@ -96,8 +111,34 @@ export function AppFrame(props: AppFrameProps) {
   useEffect(() => {
     if (opensList) showSideKind(shownDock, sidePane, "approvals");
   }, [opensList, location.key]);
+  // 文書の一覧も同じく、サイドバーに出している間だけ描いて読み、文書を指さない R22 の URL を開くたびに、サイドバーをその一覧に替える
+  const documentChoice = useDocumentChoice();
+  const documentsShown = activity !== null && sidePane.open && sidePane.kind === "documents";
+  const openDocumentList = (to: string): boolean => {
+    const url = documentUrlOf(to);
+    // Pull Request の版は、その文書も開くので、URL を開く
+    if (url === null || url.names || url.settles) return false;
+    documentChoice.open(url);
+    showSideKind(shownDock, sidePane, "documents");
+    return true;
+  };
+  const listOpener = useRef(openDocumentList);
+  listOpener.current = openDocumentList;
+  const [openList] = useState(() => (to: string) => listOpener.current(to));
+  const opensDocuments = activity !== null && documentList && drawn;
+  useEffect(() => {
+    if (!opensDocuments) return;
+    documentChoice.open(here!);
+    showSideKind(shownDock, sidePane, "documents");
+  }, [opensDocuments, location.key]);
+  // 印の付いた文書を、同じタブのまま一覧で選んだ版に替える。URL がその文書を指していれば、URL の版も置き換える。フォーカスは一覧に残し、隠れている文書を前に出さない
+  const retarget = (to: string) => {
+    const url = openUrlOf(to);
+    if (url === null) return;
+    if (opened?.id === url.id) return void navigate(to, { replace: true, state: KEEP_FOCUS });
+    dock.retargetDocument(url.id, to);
+  };
   // 今見ている会話のセッションのエディターのパネルを出す。開いていれば、開いた場所のまま前へ出す
-  const navigate = useNavigate();
   const openEditor = () => {
     if (talk === null) return;
     const { pathname, search } = dockPlace(panels.places, editorPanelId(talk)) ?? { pathname: panels.places.talk!, search: withPanel("", { panel: "editor" }) };
@@ -128,6 +169,7 @@ export function AppFrame(props: AppFrameProps) {
   return (
     <PanelDockContext value={shownDock}>
     <FileSearchContext value={activity === null ? null : fileSearch}>
+    <DocumentListContext value={activity === null ? null : openList}>
     <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
@@ -152,6 +194,7 @@ export function AppFrame(props: AppFrameProps) {
             session={talk}
             page={page}
             documentUrl={documentUrl}
+            onDocumentClosed={(id) => setSeen((before) => (before.url?.id === id ? { ...before, url: null } : before))}
             bodies={bodies}
             onPlaced={(kind) => {
               setPlaced(true);
@@ -161,7 +204,7 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(
-                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} files={files} paneled={paneled} width={width} onDrag={setDragging} />,
+                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} documents={hosts.documents} files={files} paneled={paneled} width={width} onDrag={setDragging} />,
                 hosts.side,
               )}
               {createPortal(props.side, hosts.session)}
@@ -173,6 +216,7 @@ export function AppFrame(props: AppFrameProps) {
                     hosts.approvals,
                   )
                 : null}
+              {documentsShown ? createPortal(<PageTitleContext value={false}>{documents?.list({ talk, choice: documentChoice, seen: seen.url, onVersion: retarget })}</PageTitleContext>, hosts.documents) : null}
               {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
               {(tabbed ? openDetails(panels.places) : []).map(({ id, place }) =>
                 detailShown[id] === undefined
@@ -202,6 +246,7 @@ export function AppFrame(props: AppFrameProps) {
       }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
+    </DocumentListContext>
     </FileSearchContext>
     </PanelDockContext>
   );

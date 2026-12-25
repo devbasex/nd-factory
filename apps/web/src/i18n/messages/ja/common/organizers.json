@@ -4,7 +4,7 @@
       "organizer_limit": "動かせるオーガナイザーの数の上限です",
       "start_failed": "起動できませんでした",
       "already_withdrawn": "先に取り下げられています",
-      "already_delivered": "もう渡した後なので取り下げられません",
+      "already_delivered": "もう渡した後なので取り消せません",
       "organizer_owner_only": "オーガナイザーの作成者だけが操作できます",
       "credential_rotation_in_progress": "資格情報を差し替えている途中です"
     }

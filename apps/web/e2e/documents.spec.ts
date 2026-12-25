@@ -3,7 +3,6 @@ import { showDocumentList } from "./support/document-panel.ts";
 import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { listOf, newWorld, serveLocal } from "./support/local-server.ts";
-import { paneled } from "./support/panel.ts";
 
 // R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。図の枠・幅・スクリプトの止まりは、本物のブラウザーでだけ確かめられる
 
@@ -134,7 +133,7 @@ test("本文が読める幅で出て、幅の広い表とコードがあって�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("スマートフォンでは一覧と本文を 1 つずつ出し、タブレットの幅では並べ、パネルの配置で描く幅ではタブで切り替える", async ({ page }, info) => {
+test("スマートフォンでは一覧と本文を 1 つずつ出し、640 px 以上ではサイドバーの一覧と本文を並べる", async ({ page }, info) => {
   await openDocument(page);
   const list = page.getByRole("navigation", { name: "文書の一覧" });
   const body = page.locator(".nd-docs-body");
@@ -142,7 +141,7 @@ test("スマートフォンでは一覧と本文を 1 つずつ出し、タブ�
     await expect(body).toBeVisible();
     await showDocumentList(page);
     await expect(list).toBeVisible();
-    await expect(body).toBeVisible({ visible: !paneled(page.viewportSize()!) });
+    await expect(body).toBeVisible();
     return;
   }
   await expect(list).toBeHidden();

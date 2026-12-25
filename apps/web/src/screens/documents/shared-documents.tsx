@@ -161,7 +161,7 @@ function Rows({ documents, current, documentTo }: { documents: readonly Document
     <ul>
       {documents.map(({ path, title, updated_at }) => (
         <li key={path}>
-          <Link to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "page" : undefined}>
+          <Link to={documentTo(path)} className="nd-docs-match" aria-current={sharedDocumentIdOf(path) === current ? "true" : undefined}>
             {title}
             {updated_at === undefined ? null : <TimeNote iso={updated_at} />}
           </Link>
@@ -274,7 +274,7 @@ export function SharedDocuments({ client, io, projectId, id, repositorySection }
   return (
     <>
       <TopBar title={t("screens.documents.sources.shared")} />
-      {side === null ? null : createPortal(<DocumentIndex back shared={section} repository={repositorySection} />, side)}
+      {side === null ? null : createPortal(<DocumentIndex shared={section} repository={repositorySection} />, side)}
       <div className="nd-docs" data-chosen data-document={id}>
         {id === null ? null : (
           <p className="nd-docs-back">
