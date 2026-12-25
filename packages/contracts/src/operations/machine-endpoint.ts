@@ -271,15 +271,16 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // runtime_container は nd ランタイムのコンテナの配布物の受け取り（#1765。知らせない版は、更新の応答の auto_update を読めない）。
 // repository_prepare はプロジェクトに足したリポジトリの .ndf/ の用意（#1601。知らせない版は prepare を知らず、応答の全体を読めない）。
 // current_settings は「設定の案」の今の設定に足した値の読み取り（#2183。知らせない版は知らない項目で応答の全体を読めないので、足した値を載せない）。
-// github_check は、結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。
+// github_check は、結果の届かない公開の文を GitHub で探す依頼 checks の受け取り（#1985。知らせない版は checks を知らず、応答の全体を読めない）。GitHub の仲立ちを外した今の版は知らせず、前の版だけが知らせる。
 // session_move は別の PC で再開するときの、再開用のコピーの受け渡し（#2247。知らせない版のマシンは、移す先に選べない）。
 // context_extension は会話の量の上限の延長の待ちと答えの受け渡し（#2333。知らせない版には、始める指示に context_extension を付けない）。
 // carry_list は移動済みのセッションの、引き継がなかったものの一覧だけに答える中継の接続（#2386。知らせない版は carry_only を知らず、応答の全体を読めない）。
 // message_cancel は、渡し始めた後の文の取り消しを添えた応答の停止の受け取り（#2375。知らせない版は message_id を知らず、応答の全体を読めないので渡さない）。
+// direct_github は、ミッションのセッションの AI が本人のログインで直に push してマージすること（#2420。知らせない版には、これまでどおり push の指示を出す）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "github_check", "session_move", "context_extension", "carry_list", "message_cancel"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "direct_github"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;

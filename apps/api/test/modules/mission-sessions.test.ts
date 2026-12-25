@@ -40,7 +40,7 @@ const setup = () => {
     await report(session, { kind: "running" });
     return session;
   };
-  const diff = (session_id: string, commit = COMMIT) => consultationDiffsCreate(w.db, MCH, { session_id, diff: { commit, base: BASE, behind: false, complete: true, files: [{ path: "themes/a/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # a\n+- 決めた\n" }] } }, w.now.ms);
+  const diff = (session_id: string, commit = COMMIT) => consultationDiffsCreate(w.db, machineRow(), { session_id, diff: { commit, base: BASE, behind: false, complete: true, files: [{ path: "themes/a/theme.md", change: "modified", patch: "@@ -1 +1,2 @@\n # a\n+- 決めた\n" }] } }, w.now.ms);
   const list = async () => (await w.read(ME, "session_containers.list", {})).items;
   return { ...w, machine, start, instructions, report, running, diff, list };
 };
@@ -87,7 +87,15 @@ describe("ミッションのセッションを始める", () => {
 });
 
 describe("区切りのコミットのマージ", () => {
-  it("新しいコミットの差分が届くと、人の確定を待たずに push とマージを指示する。同じコミットは 2 回出さない", async () => {
+  it("AI が直に push する版の nd ランタイムには、差分が届いても push を指示しない（#2420）", async () => {
+    const at = setup();
+    at.machine({ runtime_features: ["consultation", "consultation_diff", "mission", "direct_github"] });
+    const session = await at.running();
+    expect(await at.diff(session)).toBe("recorded");
+    expect(await at.instructions()).toEqual([]);
+  });
+
+  it("前の版の nd ランタイムには、新しいコミットの差分が届くと、人の確定を待たずに push とマージを指示する。同じコミットは 2 回出さない", async () => {
     const at = setup();
     const session = await at.running();
     expect(await at.diff(session)).toBe("recorded");

@@ -95,12 +95,13 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `consultation_materials` | 相談の [材料](work-repository.md#材料を足す) の写し。知らせないマシンでは、材料を選んだ相談を始めず `runtime_outdated` で断る | なし |
 | `handover` | 相談から [既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`。知らせないマシンでは、渡さず `runtime_outdated` で断る | なし |
 | `handoff` | [前のセッションから続ける](session-handoffs.md) の、引継ぎ文書の写しと、始める段階 `handoff`。知らせないマシンでは、ダイアログが更新を案内する | なし |
-| `mission` | [ミッションのセッション](work-repository.md#ミッションのセッション) の、セッションのブランチと Pull Request でのマージ。知らせないマシンでは、始めず `runtime_outdated` で断る | なし |
+| `mission` | [ミッションのセッション](work-repository.md#ミッションのセッション) を、セッションのブランチ `mission/<セッションの ID>` で始めること。知らせないマシンでは、始めず `runtime_outdated` で断る | なし |
 | `machine_stop` | フロントから [休ませる・戻す](../pc-stop.md#作った所) 指示の受け取り。知らせないマシンには、指示を渡せない | なし |
 | `runtime_container` | [nd ランタイムのコンテナ](../runtime-split.md#2-で作った形) の部分の受け取り。知らせないマシンには、更新の受け渡しの応答に自動の更新の値を載せない | なし |
 | `repository_prepare` | プロジェクトに足したリポジトリの [`.ndf/` の用意](ndf-settings.md#ndf-の用意) の受け取り。知らせないマシンには渡さず、受け取れる PC を待つ | なし |
 | `current_settings` | `nd-settings show` の [今の設定](api.md#今の設定) に足した値の読み取り。知らせない nd ランタイムへの応答には、足した値を載せない | なし |
-| `github_check` | 結果の届かない公開の文を [GitHub で探す](work-repository.md#github-の仲立ち) 依頼の受け取り。知らせないマシンには渡さず、10 分たったら本人に確かめてもらう | なし |
+| `direct_github` | ミッションのセッションの AI が、[本人のログインで直に push とマージをする](work-repository.md#clone-と-push) こと。知らせないマシンには、差分が届くたびに API が push を指示する | なし |
+| `github_check` | 前の版だけが知らせる（今の版に [仲立ち](work-repository.md#github-の仲立ち) は無い）。結果の届かない公開の文を [GitHub で探す](work-repository.md#github-の仲立ち) 依頼の受け取り。知らせないマシンには渡さず、10 分たったら本人に確かめてもらう | なし |
 | `session_move` | [別の PC で再開する](../session-move.md) ときの、再開用のコピーの受け渡しと、起こす直前の確かめ。知らせないマシンは移す先に選べず、`runtime_outdated` で断る。フィーチャートグル `session_move` が Off の間も知らせ、フロントは PC の選択を出さない | なし |
 | `context_extension` | [会話の量の上限の延長](../context-extension.md) の、待ちの送信と答えの受け取り。知らせないマシンには、始める指示に名乗りの印を付けず、待ちも受けない | なし |
 | `carry_list` | [移動済みのセッションの接続](session-editor.md#移動済みのセッションの接続) の、引き継がなかったものの一覧だけの答え。知らせないマシンでは、移動済みのセッションの接続を開く操作が `runtime_outdated` で断り、開く指示も渡さない | なし |
