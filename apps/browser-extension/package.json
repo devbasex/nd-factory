@@ -5,6 +5,7 @@
   "scripts": {
     "build": "vite build",
     "e2e": "vite build && playwright test",
+    "store-images": "vite build && node scripts/store-images.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "devDependencies": {
