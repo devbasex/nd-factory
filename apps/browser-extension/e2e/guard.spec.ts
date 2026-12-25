@@ -202,6 +202,69 @@ test.describe("範囲", () => {
   });
 });
 
+test.describe("タブを開く窓", () => {
+  const windowOf = (tab: number) => worker().evaluate(async (id) => (await chrome.tabs.get(id)).windowId, tab);
+  const pageTab = () => worker().evaluate(async (url) => (await chrome.tabs.query({ url: `${url}/*` }))[0]!.id!, nd!.origin);
+  /** 手前に、利用者の窓を出す。`popup` は、アプリの窓と同じくタブを足せない */
+  const openInFront = async (type: "normal" | "popup") => {
+    const opened = context.waitForEvent("page");
+    await worker().evaluate(async (kind) => void (await chrome.windows.create({ url: "about:blank", type: kind, focused: true })), type);
+    await opened;
+  };
+  /** つないだページのタブを、新しい窓へ移す */
+  const movePage = async (type: "normal" | "popup") => {
+    const tabId = await pageTab();
+    return worker().evaluate(async ([id, kind]) => (await chrome.windows.create({ tabId: id, type: kind }))!.id!, [tabId, type] as const);
+  };
+  /** これから開くタブの窓を、閉じたものも含めて集める。範囲を許す窓は除く */
+  const recordOpened = async () => {
+    await worker().evaluate(() => {
+      const opened: number[] = [];
+      Object.assign(globalThis, { opened });
+      chrome.tabs.onCreated.addListener(({ url, pendingUrl, windowId }) => !(pendingUrl || url)?.endsWith("/scope.html") && opened.push(windowId));
+    });
+    return () => worker().evaluate(() => (globalThis as unknown as { opened: number[] }).opened);
+  };
+
+  for (const type of ["normal", "popup"] as const) {
+    test(`手前に別の窓（${type}）があっても、確かめるタブも操作するタブも、つないだページの窓に開く`, async () => {
+      const home = await windowOf(await pageTab());
+      await openInFront(type);
+      const opened = await recordOpened();
+      await front.allow(context, staging!.origin);
+      const tab = await front.open(staging!.origin);
+      expect(await opened()).toEqual([home, home]);
+      expect(await windowOf(tab)).toBe(home);
+    });
+  }
+
+  test("つないだページが別の窓へ移ると、次のタブと、そこから開いたタブは移った先の窓に開き、前のタブは動かない", async () => {
+    const home = await windowOf(await pageTab());
+    await front.allow(context, staging!.origin);
+    const first = await front.open(staging!.origin);
+    const moved = await movePage("normal");
+    await openInFront("normal");
+    const second = await front.open(staging!.origin);
+    expect([await windowOf(first), await windowOf(second)]).toEqual([home, moved]);
+    await front.run(second, `window.open("${staging!.origin}/opened", "_blank", "width=300,height=300"), 0`);
+    await expect.poll(front.scope).toEqual({ origins: [staging!.origin], tabs: 3 });
+    const { tabs } = (await front.ask({ op: "tabs" })) as { tabs: { tab: number }[] };
+    const child = tabs.find(({ tab }) => tab !== first && tab !== second)!.tab;
+    expect(await windowOf(child)).toBe(moved);
+    expect(await marks()).toMatchObject({ groups: ["nd-factory", "nd-factory"], badges: 3 });
+  });
+
+  test("つないだページがタブを足せない窓にあれば、ふつうの窓に開く", async () => {
+    // ページが出ていった後も、ふつうの窓を残す
+    await visit(other!.origin);
+    const app = await movePage("popup");
+    await front.allow(context, staging!.origin);
+    const at = await windowOf(await front.open(staging!.origin));
+    expect(at).not.toBe(app);
+    expect(await worker().evaluate(async (id) => (await chrome.windows.get(id)).type, at)).toBe("normal");
+  });
+});
+
 test.describe("命令", () => {
   test("一覧に無い命令と、PC のファイルを渡す命令を断る", async () => {
     await front.allow(context, staging!.origin);
