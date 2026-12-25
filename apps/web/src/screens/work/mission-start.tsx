@@ -38,7 +38,7 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
   const start = (name: string, fill: string | null, folder?: string) => {
     if (picked === null || action.busy) return;
     const machine = picked.machine.machine_id;
-    const values = { machine_id: machine, web: false, name: name.trim().slice(0, SESSION_NAME_MAX), ...(folder === undefined ? {} : { folder }) };
+    const values = { machine_id: machine, name: name.trim().slice(0, SESSION_NAME_MAX), ...(folder === undefined ? {} : { folder }) };
     action.run("consultations.create", values, { ids: { project_id: projectId } }, "screens.work.mission.started", (item) => {
       const sessionId = item["session_id"];
       if (typeof sessionId === "string") void navigate(preparingPath(machine, sessionId), { state: { fill } satisfies StartFill });

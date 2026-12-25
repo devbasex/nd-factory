@@ -215,6 +215,10 @@ export type SessionManagerDeps = {
   containersAllowed?: () => boolean;
   /** ミッションのセッションにミッションシナリオを置くか（フィーチャートグル mission_scenarios）。始めるたびに引く。省くと置かない */
   usesMissionScenarios?: () => boolean;
+  /** ミッションの証明で呼ぶ API の origin。フィーチャートグル mission_token が Off なら null で、証明の置き場を作らない。省くと null */
+  missionApi?: () => string | null;
+  /** ミッションの証明を頼むのをやめ、置いた証明を消す。始めるか止める前に呼ぶ */
+  holdMissionToken?: (sessionId: string) => Promise<void>;
   /** サイドカーで、メモリ不足の強制終了が増えた。`killed` は前に数えてから増えた数、`total` はサイドカーを起動してからの数 */
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
@@ -238,6 +242,8 @@ export type SessionManager = {
    * 相談のセッションの、push していない差分（work-repository.md の「書く前の差分」）。無ければ null。相談でないか、ラベルの無い前のコンテナか、読めなければ undefined
    */
   consultationDiff(sessionId: string): Promise<ConsultationDiff | null | undefined>;
+  /** 動いているミッションのセッションの ID。コンテナが変えられないラベルから読む。Docker を使えなければ空 */
+  missions(): Promise<readonly string[]>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 承認の証拠を置くセッション（ミッションのセッション）か。コンテナが無ければ偽、Docker に聞けなければ投げる */
@@ -248,6 +254,8 @@ export type SessionManager = {
   maskOf(sessionId: string): Promise<Mask | null>;
   /** 動いているセッションのコンテナの置き場へ、クラウドの証明を書く（session.sh の `cloud`）。null なら証明を空にする。書けたら真 */
   placeCloudTokens(sessionId: string, tokens: CloudTokens | null): Promise<boolean>;
+  /** 動いているミッションのセッションのコンテナの置き場へ、証明と MCP の登録の形を書く（session.sh の `mission-token`）。null なら置き場ごと消す。できたら真 */
+  placeMissionToken(sessionId: string, token: string | null): Promise<boolean>;
   /**
    * 受け取った指示を裏で処理する。セッションごとに 1 つずつ順に進め、処理の途中の指示と、結果を送っていない指示は二重に受けない。
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
@@ -1416,6 +1424,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return placed?.code === 0;
   };
 
+  /** ミッションの証明を標準入力でコンテナの置き場へ書く。空の文字列なら、呼び方だけを置く。null なら消す */
+  const placeMissionToken = async (sessionId: string, token: string | null): Promise<boolean> => {
+    const { container } = sessionNames(sessionId, machineId);
+    const mission = (how: "write" | "remove", input: string) => docker(["exec", "--interactive", container, ...SCRIPT, "mission-token", how], { input, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    if (token === null) return (await mission("remove", ""))?.code === 0;
+    const api = deps.missionApi?.() ?? null;
+    if (api === null) return false;
+    // nd ランタイムだけが新しくなったコンテナの手順は、まだ `mission-token` を知らない
+    await replaceScript(container).catch(() => undefined);
+    return (await mission("write", JSON.stringify({ api, token })))?.code === 0;
+  };
+
   /** 渡すと決めたクラウドの証明を受け取って置く。前に置いた証明は残さない */
   const placeCloudTokens = async (i: SessionInstruction, container: string, running: boolean): Promise<void> => {
     // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した証明を残さない。
@@ -1664,7 +1684,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    * ミッションのセッションは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）。
    * ミッションのセッションには、本人のアカウントのシークレットを開発のセッションと同じ道で置き、動いている間の変更も届ける
    */
-  const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
+  const startConsultation = async (i: SessionInstruction, { theme_id, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
     const mission = missionBranchOf(i);
     await script(await execIn(names, ["clone", i.repository, ...(mission === null ? [i.branch ?? ""] : ["", mission])], LONG_MS), "clone_failed");
     const unread = await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
@@ -1674,7 +1694,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await refreshContainer(i, names.container);
     await noteMaterials(i, names.container, unread);
     // Claude Code の起動の前に置く。置けなければ始めない
-    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
+    await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings"]);
     // NDF に承認の証拠との照合を求める印。無いまま始めると、中の AI が打った承認を NDF が受けるので、置けなければ始めない
     if (mission !== null && !(await writeApprovalFile(names.container, APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text))) {
       if (signal?.aborted === true) throw new Superseded();
@@ -1683,10 +1703,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
-    // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
+    // 証明は、始めたと知らせた後に届く。案内に載せる呼び方だけを、会話の前に置く
+    if (mission !== null && (deps.missionApi?.() ?? null) !== null && !(await placeMissionToken(i.session_id, "")) && signal?.aborted !== true) deps.onProblem("mission_token_not_placed");
+    // ミッションのセッションは、6 番目にセッションのブランチを渡す（フォルダは空）
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await mustBeGranted(i);
-    await startClaude(i, names, [theme_id, web ? "yes" : "no", ...missionArgs]);
+    await startClaude(i, names, [theme_id, ...missionArgs]);
     await refreshHook(i.session_id);
     const live = i.secrets === true && (await readsLiveSecrets(names.container));
     return { session_id: i.session_id, generation: i.generation, kind: "running", ...(live ? { live_secrets: true as const } : {}) };
@@ -1745,6 +1767,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (deps.startsStopped?.() === true) throw new SessionFailure("storage_low", "");
     // 前の世代の証明は入れ替えない。渡すなら、下で受け取り直す
     deps.forgetCloudTokens(i.session_id);
+    await deps.holdMissionToken?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
     const usable = await version();
@@ -1826,6 +1849,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    */
   const halt = async (i: SessionInstruction, step?: Step): Promise<StopLeft | null> => {
     deps.forgetCloudTokens(i.session_id);
+    await deps.holdMissionToken?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     const found = await inspectContainer(names.container, i.session_id);
     let left: StopLeft | null = null;
@@ -1966,6 +1990,15 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return result?.code === 0 ? diffOf(result.stdout) : undefined;
   };
 
+  const missions = async (): Promise<string[]> => {
+    const format = `{{.Label "${SESSION_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
+    const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
+    return (result?.code === 0 ? result.stdout.split("\n") : []).flatMap((line) => {
+      const [sessionId = "", branch = ""] = line.trim().split(" ");
+      return sessionId !== "" && branch === `mission/${sessionId}` ? [sessionId] : [];
+    });
+  };
+
   const maskOfSession = async (sessionId: string): Promise<Mask | null> => {
     const known = masks.get(sessionId);
     if (known !== undefined) return known;
@@ -1981,6 +2014,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   return {
     consultationDiff,
+    missions,
     runnerOf: (sessionId, command) => async (args, opts = {}) => {
       const { cwd, ...rest } = opts;
       const inside = command === "ndf" ? ndfInSession(args) : [command, ...args];
@@ -1989,6 +2023,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOfSession(sessionId)) ?? (() => "")) : result;
     },
     placeCloudTokens: async (sessionId, tokens) => await cloudScript(sessionNames(sessionId, machineId).container, tokens === null ? "empty" : "write", tokens ?? undefined),
+    placeMissionToken,
     takesApprovalEvidence: async (sessionId) => (await inspectContainer(sessionNames(sessionId, machineId).container, sessionId))?.mission === true,
     placeApprovalEvidence: async (sessionId, evidence) => await writeApprovalFile(sessionNames(sessionId, machineId).container, approvalEvidenceFile(evidence), `${JSON.stringify(evidence)}\n`),
     maskOf: maskOfSession,

@@ -34,7 +34,7 @@ const CDP_SERVER_ERROR = -32000;
 const REFUSALS = {
   invalid: "この接続では使えない命令か、形が違う命令です",
   tab: "操作を許されていないタブです",
-  origin: "許されていないオリジンです。nd-browser connect --origin <オリジン> で頼めます",
+  origin: "操作できないページです。nd-factory のページ・ブラウザーと拡張機能のページ・PC のファイルは、頼み直しても開けません",
   failed: "Chrome が断りました",
 } as const;
 

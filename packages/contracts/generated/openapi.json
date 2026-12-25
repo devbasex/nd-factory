@@ -12192,7 +12192,6 @@
         "required": [
           "project_id",
           "machine_id",
-          "web",
           "idempotency_key"
         ],
         "additionalProperties": false
@@ -45157,7 +45156,6 @@
                           },
                           "required": [
                             "theme_id",
-                            "web",
                             "push"
                           ],
                           "additionalProperties": false

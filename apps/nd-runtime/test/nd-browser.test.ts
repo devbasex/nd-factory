@@ -167,7 +167,7 @@ describe("コンテナの中の CDP の口", () => {
     const { url } = await world.connect(connectionId(1));
     const context = (await connectOverCDP(url)).contexts()[0]!;
     const page = await context.newPage();
-    await expect(page.goto(PAGE)).rejects.toThrow("nd-browser connect --origin");
+    await expect(page.goto(PAGE)).rejects.toThrow("操作できないページ");
     // Cookie を読む命令と、別のコンテキスト
     await expect(context.cookies()).rejects.toThrow("Storage.getCookies");
     await expect(page.goBack()).rejects.toThrow("使えない命令");
