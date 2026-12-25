@@ -147,7 +147,7 @@ export function ProjectNewScreen({ client, io, role, frame, params, list, initia
       <section className="nd-empty" data-state="empty" data-reason={reason}>
         <p>{t(`screens.projectNew.empty.${reason}`, { team: teamName })}</p>
         {placed.length === 0 ? null : <PlaceList repositories={placed} places={places} />}
-        <Link className="nd-link-block" to={githubSettingsPath(teamId)}>
+        <Link className="nd-link-block" to={githubSettingsPath(teamId, projectsPath(teamId, true))}>
           {t("screens.projectNew.actions.addRepositories")}
         </Link>
         {otherTeams.map((team) => (

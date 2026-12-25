@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { saveGithubFlow, takeGithubReturn } from "../app/github-flow.ts";
+import { hasGithubReturn, saveGithubFlow, takeGithubReturn } from "../app/github-flow.ts";
 import type { ListRow, OpNamed, RouteClient, ScreenIo } from "../app/operations.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import type { StatusBadgeProps } from "../ui/status-badge.tsx";
@@ -41,8 +41,11 @@ type Verified = Extract<ResultOf<OpNamed<"github_installations.verify">>, { ok: 
 type Candidate = Verified["installations"][number];
 type CandidateRepository = Candidate["repositories"][number];
 
-// 初めのチェック。もう結んだ導入は今の結びで許したものだけ、初めて結ぶ導入はすべてを選んで出す
-const initiallyChosen = (candidate: Candidate, repo: CandidateRepository): boolean => !candidate.linked || repo.linked;
+// リポジトリの名前（owner/name の name）が合うか。GitHub の名前は大文字と小文字を区別しない
+const isNamed = (repo: CandidateRepository, name: string | null | undefined): boolean => repo.name.slice(repo.name.indexOf("/") + 1).toLowerCase() === name?.toLowerCase();
+
+// 初めのチェック。今の結びで許したものと、GitHub で作成したもの（ndf-home の設定から来たとき）だけを選んで出す
+const initiallyChosen = (repo: CandidateRepository, wanted: string | null | undefined): boolean => repo.linked || isNamed(repo, wanted);
 
 /**
  * 戻ったときに、選ぶ欄を出さずにそのまま結ぶ導入。導入が 1 つで、ほかのチームと結んだリポジトリが無く、GitHub で選んだリポジトリだけを許したとき
@@ -55,6 +58,12 @@ export function autoLinked(found: Pick<Verified, "installations">, single: boole
   return only.selection === "selected" || single ? only : null;
 }
 
+// 作成したリポジトリだけを足して、そのまま結ぶ導入。そのリポジトリが 1 つに決まり、ほかのチームと結んでいないとき
+const homeLinked = (found: Verified, wanted: string | null): Candidate | null => {
+  const having = found.installations.filter((i) => i.repositories.some((repo) => isNamed(repo, wanted)));
+  return having.length === 1 && !having[0]!.repositories.some((repo) => isNamed(repo, wanted) && repo.elsewhere) ? having[0]! : null;
+};
+
 // 結びから外すと使えなくなるもの（「リポジトリ: プロジェクト（使い方）」の並び）
 const lostUses = (candidate: Candidate, chosen: (repo: CandidateRepository) => boolean): { repository: string; project: string; as: CandidateRepository["uses"][number]["as"] }[] =>
   candidate.repositories.filter((r) => r.linked && !chosen(r)).flatMap((r) => r.uses.map((use) => ({ repository: r.name, ...use })));
@@ -65,20 +74,29 @@ const ENTRIES = [
   { url: "authorize_url", label: "screens.projectNew.github.connect" },
 ] as const;
 
+// ndf-home の設定の中で結ぶ形。入口を 1 つにし、GitHub を別のウィンドウで開く
+type HomeConnect = {
+  label: MessageKey;
+  // GitHub で作成したリポジトリの名前。まだ作成していなければ null
+  wanted: string | null;
+};
+
 export type GithubConnectProps = {
   client: RouteClient<"R9">;
   io: ScreenIo;
   teamId: string;
   returnTo: string;
   ready: boolean;
-  onLinked: () => void;
+  // 渡すのは、今回新しく結んだリポジトリの名前
+  onLinked: (added: string[]) => void;
   // GitHub から戻る先のパス。無ければ設定の「チーム」の GitHub との接続の項目。セットアップ（R18）と、会話の設定の案のカード（R17）は自分へ戻す
   back?: string;
   // 戻ったときに確かめた導入が 1 つなら、GitHub ですべてを許していても、選ぶ欄を出さずに結ぶ（セットアップ）
   linkSingle?: boolean;
+  home?: HomeConnect;
 };
 
-export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, back, linkSingle = false }: GithubConnectProps) {
+export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, back, linkSingle = false, home }: GithubConnectProps) {
   const { t } = useI18n();
   const online = io.online();
   const [verified, setVerified] = useState<Verified | null>(null);
@@ -98,13 +116,38 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
   };
   const recheck = () => (pressed.current === null ? action.recheck() : action.recheckAs(pressed.current.done, pressed.current.onConfirmed));
 
+  // 開いたまま行き先を待つウィンドウと、元のタブに戻ったときに移る認可の URL
+  const opened = useRef<Window | null>(null);
+  const returning = useRef<string | null>(null);
   const start = (entry: (typeof ENTRIES)[number]["url"]) =>
     run("github_installations.start", {}, ids, "screens.projectNew.github.leaving", (item) => {
       const { state, [entry]: url } = item;
       if (typeof state !== "string" || typeof url !== "string") return;
-      saveGithubFlow(window.sessionStorage, teamId, state, back);
-      window.location.assign(url);
+      saveGithubFlow(window.sessionStorage, teamId, state, back, home?.wanted);
+      const away = opened.current;
+      opened.current = null;
+      // ウィンドウを開けなければ、同じタブで移る
+      if (away === null || away.closed) {
+        window.location.assign(url);
+        return;
+      }
+      away.location.replace(url);
+      returning.current = item["authorize_url"] as string;
     });
+  // 押した時に空のウィンドウを開く。URL を受け取ってから開くと、ポップアップの止めに掛かる
+  const startAway = () => {
+    setKept(null);
+    setVerified(null);
+    setToggled(new Set());
+    opened.current = window.open("about:blank", "_blank");
+    start("install_url");
+  };
+  // 始められなかったら、行き先の無いウィンドウを閉じる
+  useEffect(() => {
+    if (action.busy) return;
+    opened.current?.close();
+    opened.current = null;
+  }, [action.busy]);
 
   const receive = () => {
     const returned = takeGithubReturn(window.sessionStorage, teamId);
@@ -117,6 +160,18 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
     const values = { state, code, ...(installationId === undefined ? {} : { installation_id: installationId }) };
     run("github_installations.verify", values, ids, "screens.projectNew.github.choose", (item) => {
       const found = item as Verified;
+      if (home !== undefined) {
+        const { wanted } = home;
+        const only = homeLinked(found, wanted);
+        if (only !== null) {
+          send(found.state, only);
+          return;
+        }
+        // GitHub で許していないか、名前を変えて作成した。読めるものから選べるように出す
+        if (wanted !== null && !found.installations.some((i) => i.repositories.some((repo) => isNamed(repo, wanted)))) action.setNote({ key: "screens.work.home.notAllowed", alert: false, params: { name: wanted } });
+        setVerified(found);
+        return;
+      }
       const auto = autoLinked(found, linkSingle);
       if (auto !== null) send(found.state, auto, auto.repositories);
       else setVerified(found);
@@ -129,14 +184,31 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
     received.current = true;
     receive();
   });
+  // 別のウィンドウの GitHub から元のタブに戻ったら、押さずに続ける。GitHub が戻りを渡していればそれを受け取り、
+  // 入っている App の設定のページのように戻さないときは、認可のページを通って（許可済みなら操作は無い）読み直す
+  useEffect(() => {
+    const onBack = () => {
+      const url = returning.current;
+      if (url === null || document.visibilityState !== "visible") return;
+      returning.current = null;
+      if (hasGithubReturn(window.sessionStorage)) receive();
+      else window.location.assign(url);
+    };
+    window.addEventListener("focus", onBack);
+    document.addEventListener("visibilitychange", onBack);
+    return () => {
+      window.removeEventListener("focus", onBack);
+      document.removeEventListener("visibilitychange", onBack);
+    };
+  });
 
-  const chosenIn = (candidate: Candidate) => (repo: CandidateRepository) => initiallyChosen(candidate, repo) !== toggled.has(repo.repository_id);
-  const send = (state: string | undefined, candidate: Candidate, chosen = candidate.repositories.filter(chosenIn(candidate))) => {
+  const isChosen = (repo: CandidateRepository) => initiallyChosen(repo, home?.wanted) !== toggled.has(repo.repository_id);
+  const send = (state: string | undefined, candidate: Candidate, chosen = candidate.repositories.filter(isChosen)) => {
     const values = { state, installation_id: candidate.installation_id, repository_ids: chosen.map((r) => r.repository_id) };
     run("github_installations.link", values, ids, "screens.projectNew.github.linked", () => {
       setVerified(null);
       setToggled(new Set());
-      onLinked();
+      onLinked(chosen.filter((r) => !r.linked || isNamed(r, home?.wanted)).map((r) => r.name));
     });
   };
   // 使っているリポジトリを外すときに使えなくなるものは、押す前にボタンの上へ並べてあるので、確かめずに送る（戻すには、もう一度チェックして結ぶ）
@@ -170,23 +242,37 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
 
   return (
     <section aria-label={t("screens.projectNew.github.title")} data-section="github">
-      <h2>{t("screens.projectNew.github.title")}</h2>
+      {home === undefined ? <h2>{t("screens.projectNew.github.title")}</h2> : null}
       <ActionNotes action={{ ...action, recheck }} online={online} part="github-note" />
+      {verified === null && kept !== null ? <KeptNote onRestore={restore} /> : null}
+      {home === undefined ? null : (
+        <p ref={entries}>
+          <Button variant={home.wanted === null ? "normal" : "primary"} needsConnection={!online} disabled={action.busy} onClick={startAway}>
+            {t(home.label)}
+          </Button>
+        </p>
+      )}
       {verified === null ? (
-        <>
-          {kept === null ? null : <KeptNote onRestore={restore} />}
-          <p>{t("screens.projectNew.github.lead")}</p>
-          <p ref={entries}>
-            {ENTRIES.map(({ url, label }) => (
-              <Button key={url} needsConnection={!online} disabled={action.busy} onClick={() => {
-                  setKept(null);
-                  start(url);
-                }}>
-                {t(label)}
-              </Button>
-            ))}
-          </p>
-        </>
+        home === undefined ? (
+          <>
+            <p>{t("screens.projectNew.github.lead")}</p>
+            <p ref={entries}>
+              {ENTRIES.map(({ url, label }) => (
+                <Button
+                  key={url}
+                  needsConnection={!online}
+                  disabled={action.busy}
+                  onClick={() => {
+                    setKept(null);
+                    start(url);
+                  }}
+                >
+                  {t(label)}
+                </Button>
+              ))}
+            </p>
+          </>
+        ) : null
       ) : (
         <div ref={cancel.box}>
           {verified.installations.map((candidate) => (
@@ -194,7 +280,7 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
               <legend>{t("screens.projectNew.github.allow", { account: candidate.account })}</legend>
               {candidate.repositories.map((repo) => (
                 <label key={repo.repository_id}>
-                  <input type="checkbox" name="allowed_repositories" value={repo.name} checked={chosenIn(candidate)(repo)} onChange={() => toggle(repo.repository_id)} />
+                  <input type="checkbox" name="allowed_repositories" value={repo.name} checked={isChosen(repo)} onChange={() => toggle(repo.repository_id)} />
                   <span>{repo.name}</span>
                   {/* 結んだ導入のうち今の結びで許していないもの（結んだ後に GitHub で増えたものを含む）。オフで出すので、気付けるように印を付ける */}
                   {candidate.linked && !repo.linked ? (
@@ -204,11 +290,11 @@ export function GithubConnect({ client, io, teamId, returnTo, ready, onLinked, b
                   ) : null}
                 </label>
               ))}
-              <LostUses candidate={candidate} chosen={chosenIn(candidate)} />
+              <LostUses candidate={candidate} chosen={isChosen} />
               <Button
                 variant="primary"
                 needsConnection={!online}
-                disabled={action.busy || !candidate.repositories.some(chosenIn(candidate))}
+                disabled={action.busy || !candidate.repositories.some(isChosen)}
                 onClick={() => link(candidate)}
               >
                 {t("screens.projectNew.github.link")}

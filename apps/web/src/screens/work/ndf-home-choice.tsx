@@ -1,17 +1,23 @@
 import { isSameRepository, NDF_HOME_NAME, type NdfHomeFound, ndfHomePlan } from "@nd-factory/contracts/ndf-home";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation } from "react-router";
+import { waitingHomeReturn } from "../../app/github-flow.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { myWorkPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { GithubConnect } from "../project-new-github.tsx";
 import { PrivateRepositoryChoice } from "../shared/private-repository.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { NdfHomeCreate } from "./ndf-home-create.tsx";
 
 // ndf-home にするリポジトリの選び方（docs/nd-factory/detail/work-repository.md の「ndf-home を作る・つなぐ」）。登録と、別のリポジトリへの変更が使う
+
+/** GitHub で作成したリポジトリの名前。GitHub から戻って読み込み直した後も続ける */
+export const useCreatedHome = () => useState<string | null>(() => waitingHomeReturn(window.sessionStorage)?.wanted ?? null);
 
 export type HomeChoiceProps = {
   client: RouteClient<"R14">;
@@ -21,6 +27,11 @@ export type HomeChoiceProps = {
   // 今の ndf-home。登録の前は null。候補に出さず、一覧でも選べなくする
   current: string | null;
   busy: boolean;
+  // 端末のデータを開き終えたか。GitHub からの戻りは、開き終えてから確かめる
+  ready: boolean;
+  // GitHub で作成したリポジトリの名前。結ぶまで持つ
+  created: string | null;
+  onCreated: (name: string | null) => void;
   // 今あるものから選んだリポジトリを決めるボタン
   submitLabel: MessageKey;
   onPick: (repository: string) => void;
@@ -28,7 +39,7 @@ export type HomeChoiceProps = {
 
 // 作るか、つなぐか、空のものをそのまま使うか（docs/nd-factory/mission-work.md の「専用のリポジトリ」）。1 人だけのチームの導入で読める
 // ndf-home の名前のリポジトリを読み、印のあるものは新しく作らずにつなぐ。印の無い、中身のあるものには書き込まず、空いている名前で作る
-function HomePlan({ client, io, teamId, returnTo, current, onPick, busy }: Omit<HomeChoiceProps, "submitLabel"> & { returnTo: string }) {
+function HomePlan({ client, io, teamId, returnTo, current, onPick, busy, created, onCreated }: Omit<HomeChoiceProps, "submitLabel" | "ready"> & { returnTo: string }) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R14", NdfHomeFound[]> => ({
@@ -50,7 +61,7 @@ function HomePlan({ client, io, teamId, returnTo, current, onPick, busy }: Omit<
     return (
       <div data-part="ndf-home-plan" data-plan="create">
         {unmarked === undefined ? null : <p className="nd-note">{t("screens.work.home.unmarked", { repository: unmarked.github_repo })}</p>}
-        <NdfHomeCreate key={plan.name} name={plan.name} />
+        <NdfHomeCreate key={plan.name} name={created ?? plan.name} onOpened={onCreated} />
       </div>
     );
   }
@@ -66,16 +77,30 @@ function HomePlan({ client, io, teamId, returnTo, current, onPick, busy }: Omit<
   );
 }
 
-export function HomeChoice({ submitLabel, ...props }: HomeChoiceProps) {
+export function HomeChoice({ submitLabel, ready, ...props }: HomeChoiceProps) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
-  const { client, io, teamId, current, busy, onPick } = props;
-  return (
-    <>
-      <h3>{t("screens.work.home.title")}</h3>
-      <HomePlan {...props} returnTo={returnTo} />
+  const { client, io, teamId, current, busy, onPick, created, onCreated } = props;
+  // 今結んだリポジトリ。選んでおき、作る・つなぐ案は出さない
+  const [linked, setLinked] = useState<string | null>(null);
+  const onLinked = (added: string[]) => {
+    onCreated(null);
+    setLinked(added.length === 1 ? added[0]! : null);
+  };
+  // GitHub との接続の 3 つの操作は、どちらのルートの表にもある
+  const connect = (
+    <GithubConnect
+      key="connect"
+      client={client as unknown as RouteClient<"R9">}
+      {...{ io, teamId, returnTo, ready, onLinked }}
+      back={myWorkPath}
+      home={{ wanted: created, label: created === null ? "screens.work.connectMore" : "screens.work.home.allow" }}
+    />
+  );
+  const existing = (
+    <div key="existing">
       <h3>{t("screens.work.home.existing")}</h3>
-      <PrivateRepositoryChoice {...{ client, io, teamId, returnTo }} words="screens.work" name="work_repository" registered={current === null ? [] : [current]}>
+      <PrivateRepositoryChoice key={linked} {...{ client, io, teamId, returnTo }} words="screens.work" name="work_repository" registered={current === null ? [] : [current]} initial={linked}>
         {(picked) => (
           <p>
             <Button variant="primary" needsConnection={!io.online()} disabled={busy} onClick={() => onPick(picked)}>
@@ -84,6 +109,18 @@ export function HomeChoice({ submitLabel, ...props }: HomeChoiceProps) {
           </p>
         )}
       </PrivateRepositoryChoice>
+    </div>
+  );
+  return (
+    <>
+      {linked === null ? (
+        <>
+          <h3>{t("screens.work.home.title")}</h3>
+          <HomePlan {...props} returnTo={returnTo} />
+        </>
+      ) : null}
+      {/* 作成した後は、続きのボタンを作成のすぐ下に出す */}
+      {created === null ? [existing, connect] : [connect, existing]}
     </>
   );
 }

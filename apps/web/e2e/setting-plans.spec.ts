@@ -218,7 +218,10 @@ test("チームの作成・GitHub App の接続・プロジェクトの作成・
   await expect(github.locator('[data-link-installation="acme"] input')).toHaveCount(3, { timeout: 15_000 });
   await expect(page).toHaveURL(new RegExp(`${URL_OF}$`));
   expect(callsOf(w, "github_installations.link")).toEqual([]);
-  await github.getByLabel("acme/private-notes").uncheck();
+  // まだ結んでいない導入は、すべてオフで出す
+  await expect(github.getByLabel("acme/private-notes")).not.toBeChecked();
+  await github.getByLabel("acme/docs").check();
+  await github.getByLabel("acme/site").check();
   await github.getByRole("button", { name: "選んだリポジトリを接続" }).click();
   await expect(github).toHaveCount(0);
   expect(callsOf(w, "github_installations.link")).toEqual([expect.objectContaining({ team_id: TEAM, installation_id: 1001, repository_ids: [2001, 2002] })]);
