@@ -93,8 +93,7 @@ button { font: inherit; color: inherit }
 .abar .badge { position: absolute; top: 9px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--pri) }
 .abar .num { position: absolute; top: 4px; right: 2px; min-width: 16px; padding: 0 3px; border-radius: 8px; background: var(--pri); color: var(--onpri); font-size: 11px; line-height: 16px; text-align: center }
 .phone .abar { display: none }
-.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--muted) }
-.shead > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.place { position: sticky; top: 0; z-index: 1; overflow: hidden; margin: 0; padding: 8px 12px 4px; background: var(--side); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap }
 .group.side { background: var(--side) }
 .tree { display: grid; font-size: 13px }
 .tree [role=treeitem] { display: flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 8px; border: 0; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
@@ -597,14 +596,16 @@ function tabHtml(g, pid) {
   const title = esc(KINDS[x.k].title(x.p));
   return `<div class="tab${sel ? " on" : ""}${x.preview ? " preview" : ""}" draggable="true" data-drag="panel:${pid}" role="presentation"><button type="button" role="tab" aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-tab="${pid}" title="${title}">${dot}<span>${title}</span></button><button type="button" class="x" aria-label="${title} を閉じる" data-close="${pid}">×</button></div>`;
 }
+// サイドバーは、タブの列も題も「⋯」も出さない。中身の題は読み上げの領域の名前に残し、どのセッションの作業場所かはツリーの上の 1 行に出す
+const sideName = () => KINDS[S.panels[S.g.side.a].k].title({}).split(": ")[0];
+function sideBody() {
+  const { a } = S.g.side;
+  const place = S.panels[a].k === "workspace" && followed() ? `<p class="place" data-part="place">${esc(KINDS.workspace.title({}))}</p>` : "";
+  return place + content(a);
+}
 function sideHtml() {
-  const g = S.g.side;
-  return `<section class="group side${S.focus === "side" ? " focus" : ""}" data-group="side" aria-label="${PANES.side}">
-    <div class="shead"><span data-part="side-title">${esc(KINDS[S.panels[g.a].k].title({}))}</span>
-      <button type="button" class="gmenu" aria-haspopup="menu" aria-label="サイドバーの操作" data-menu="side">⋯</button></div>
-    <div class="body" data-body="side">${content(g.a)}</div>
-    ${openMenu === "side" ? `<div class="menu" role="menu" data-part="menu"><button type="button" role="menuitem" data-op="fold">サイドバーを畳む</button>
-      <button type="button" role="menuitem" data-op="reset">初めの配置に戻す</button></div>` : ""}
+  return `<section class="group side${S.focus === "side" ? " focus" : ""}" data-group="side" aria-label="${sideName()}">
+    <div class="body" data-body="side">${sideBody()}</div>
   </section>`;
 }
 function groupHtml(g) {
@@ -660,7 +661,7 @@ function setFocus(el) {
     S.lastChat = g.a;
     // 作業場所・検索・文書の一覧も今見ている会話に合わせる
     const sg = S.g.side;
-    if (S.side.open && ["workspace", "search", "doclist"].includes(S.panels[sg.a].k)) { dock.querySelector("[data-body=side]").innerHTML = content(sg.a); dock.querySelector("[data-part=side-title]").textContent = KINDS[S.panels[sg.a].k].title({}); }
+    if (S.side.open && ["workspace", "search", "doclist"].includes(S.panels[sg.a].k)) { dock.querySelector("[data-body=side]").innerHTML = sideBody(); }
     // 今見ている会話に合わせる進捗だけを描き直す
     const pg = groupOf(find("progress") ?? "");
     const body = pg && pg.a === find("progress") ? dock.querySelector(`[data-body="${pg.id}"]`) : null;
@@ -799,7 +800,6 @@ function menuOp(op, pid) {
   else if (op === "max" && g) { S.max = S.max === g.id ? null : g.id; S.focus = g.id; }
   else if (op === "close" && pid) { close(pid); return; }
   else if (op === "terminal") { open("terminal"); return; }
-  else if (op === "fold") S.side.open = false;
   else if (op === "reset") reset();
   render();
 }
@@ -874,6 +874,8 @@ function resize(id, delta) {
   if (next.side < 10 || next.sub < 10 || next.term < 10 || next.term > 80 || next.side + next.sub > 75) return;
   S.size = next;
 }
+// 境目を押したまま動かしたときに、隣の行のドラッグや文字の選択を始めない
+dock.addEventListener("mousedown", (e) => { if (e.target.closest("[data-sash]")) e.preventDefault(); });
 dock.addEventListener("pointerdown", (e) => {
   const sash = e.target.closest("[data-sash]"); if (!sash) return;
   const id = sash.dataset.sash; const box = sash.parentElement.getBoundingClientRect();

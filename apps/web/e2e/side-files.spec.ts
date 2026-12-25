@@ -68,7 +68,8 @@ async function open(page: Page, path: string): Promise<Opened> {
 
 const icon = (page: Page, name: string) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name, exact: true });
 const side = (page: Page) => page.locator("#side");
-const sideTitle = (page: Page) => page.locator('[data-layout-panel="side"]');
+// どのセッションの作業場所かの 1 行
+const sideTitle = (page: Page) => side(page).locator(".nd-files-place");
 const tree = (page: Page) => page.getByRole("tree", { name: "作業場所のファイル" });
 const node = (page: Page, path: string) => tree(page).locator(`[data-file="${path}"]`);
 const names = (page: Page) => tree(page).getByRole("treeitem").evaluateAll((items) => items.map((item) => item.getAttribute("data-file")));
@@ -110,7 +111,7 @@ async function expectClean(page: Page, at: string): Promise<void> {
 test.describe("サイドバーを横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
 
-  test("会話を替えると、ツリーがそのセッションの作業場所に替わり、題にセッションの名前を出す。前のセッションの接続は切る", async ({ page }) => {
+  test("会話を替えると、ツリーがそのセッションの作業場所に替わり、ツリーの上にセッションの名前を出す。前のセッションの接続は切る", async ({ page }) => {
     const { world, alpha, beta } = await openWorkspace(page);
     await expect(sideTitle(page)).toHaveText("作業場所: alpha");
     // フォルダーを先に、名前の順に並べ、開いたフォルダーの中だけを読む
@@ -133,11 +134,31 @@ test.describe("サイドバーを横に並べる幅", () => {
     expect(opsOf(beta, "list")).toEqual([{ op: "list", path: "" }]);
   });
 
+  test("ツリーを下まで送っても、どのセッションの作業場所かが上端に残る", async ({ page }) => {
+    await openWorkspace(page);
+    await node(page, "src").click();
+    await expect(node(page, "src/env.ts")).toBeVisible();
+    const top = (await sideTitle(page).boundingBox())!.y;
+    // 見本のファイルは少ないので、欄を低くして送れるようにする
+    const list = side(page).locator(".nd-side-files");
+    await list.evaluate((element) => Object.assign(element.style, { flex: "none", blockSize: "100px" }));
+    await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(sideTitle(page)).toBeInViewport({ ratio: 1 });
+    expect(Math.abs((await sideTitle(page).boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+    // 送った行が、名前の行の上に透けて重ならない
+    const front = await sideTitle(page).evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return document.elementFromPoint(box.x + 12, box.y + box.height / 2) === element;
+    });
+    expect(front).toBe(true);
+  });
+
   test("会話を開いていなければ、作業場所にも検索にも選ぶ文を出し、「セッションを選ぶ」で一覧に替える", async ({ page }) => {
     await open(page, "/me");
     await icon(page, "作業場所").click();
     await expect(side(page)).toContainText("会話を開くと、そのセッションの作業場所を出します");
-    await expect(sideTitle(page)).toHaveText("作業場所");
+    await expect(sideTitle(page)).toHaveCount(0);
     await icon(page, "検索").click();
     await expect(side(page)).toContainText("会話を開くと、そのセッションの作業場所を探します");
     await side(page).getByRole("button", { name: "セッションを選ぶ" }).click();
@@ -180,6 +201,7 @@ test.describe("サイドバーを横に並べる幅", () => {
         await icon(page, name).click();
         await expect(block).toHaveAttribute("data-editor-block", reason);
         await expect(block).toContainText(text);
+        await expect(sideTitle(page)).toHaveCount(name === "作業場所" ? 1 : 0);
         await expect(tree(page)).toHaveCount(0);
         await expect(field(page, "ファイルの名前")).toHaveCount(0);
       }

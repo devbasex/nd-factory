@@ -60,7 +60,7 @@ await page.setViewportSize({ width: 1280, height: 800 });
 await open("fresh");
 check("初めの配置は、サイドバー・メインペイン・サブペインの 3 つ", (await groups()) === 3, String(await groups()));
 check("初めの配置のタブ", JSON.stringify(await tabs()) === JSON.stringify(["nd-factory: パネルの設計", "進捗"]), JSON.stringify(await tabs()));
-check("初めのサイドバーはセッション", (await page.locator("[data-part=side-title]").innerText()) === "セッション");
+check("初めのサイドバーはセッション", (await pane("side").getAttribute("aria-label")) === "セッション");
 check("URL は会話を指す", (await url()).startsWith("/m/my-pc/c/devc/sessions/s1"), await url());
 
 // 3. セッションのタブ: 一覧で選ぶとプレビューのタブで開き、次に選ぶと入れ替わる。ダブルクリックで固定する
@@ -129,7 +129,7 @@ await page.click("[data-setting=machines]");
 check("設定の項目は URL に出る", (await url()) === "/me?item=machines", await url());
 await tab("nd-factory: パネルの設計").click();
 await page.click(".msg [data-doc=d1]");
-check("会話の共有文書の URL を押すと、メインペインのタブで開き、サイドバーは替わらない", (await pane("main").locator("[role=tab][aria-selected=true]").innerText()) === "パネルの配置の比較" && (await groups()) === 3 && (await page.locator("[data-part=side-title]").innerText()) === "セッション");
+check("会話の共有文書の URL を押すと、メインペインのタブで開き、サイドバーは替わらない", (await pane("main").locator("[role=tab][aria-selected=true]").innerText()) === "パネルの配置の比較" && (await groups()) === 3 && (await pane("side").getAttribute("aria-label")) === "セッション");
 check("URL は共有文書を指す", (await url()) === "/p/acme/docs?doc=d1", await url());
 await page.click("#back");
 check("「戻る」で前に開いた中身へ戻る", (await url()).startsWith("/m/my-pc/c/devc/sessions/s1"), await url());
@@ -176,7 +176,8 @@ check("スマートフォンでは分ける操作が無い", (await page.locator
 await page.setViewportSize({ width: 1280, height: 800 });
 await open("fresh");
 const ab = (k) => page.locator(`#abar [data-ab=${k}]`);
-const sideTitle = () => page.locator("[data-part=side-title]").innerText();
+// 作業場所はツリーの上の 1 行、ほかの中身は読み上げの領域の名前
+const sideTitle = async () => ((await visible("[data-part=place]")) ? page.locator("[data-part=place]").innerText() : pane("side").getAttribute("aria-label"));
 const sideShown = () => page.locator(".group.side").isVisible();
 check("アイコンに名前とツールチップがある", (await ab("workspace").getAttribute("aria-label")) === "作業場所" && (await ab("workspace").getAttribute("title")) === "作業場所" && (await ab("settings").getAttribute("aria-label")) === "設定");
 check("今の中身のアイコンを押した印", (await ab("sessions").getAttribute("aria-pressed")) === "true");
@@ -210,10 +211,8 @@ await ab("sessions").click();
 await page.click("[data-session=s2]");
 await ab("workspace").click();
 check("会話を替えると作業場所もそのセッションに替わる", (await sideTitle()) === "作業場所: ai-plugins: リリースの準備", await sideTitle());
-await page.locator(".group.side [data-menu]").click();
-check("サイドバーの「⋯」に、ほかのペインへ移す項目が無い", (await page.locator("[data-part=menu] button").allInnerTexts()).join() === "サイドバーを畳む,初めの配置に戻す");
-await page.keyboard.press("Escape");
-check("サイドバーの題はドラッグできない", (await page.locator(".group.side [draggable=true]:not([data-session])").count()) === 0);
+check("サイドバーにタブの列と「⋯」が無い", (await page.locator(".group.side :is([data-tabbar], [role=tab], [data-menu])").count()) === 0);
+check("サイドバーの中身はペインの上端から始まる", (await page.locator("[data-body=side]").boundingBox()).y - (await pane("side").boundingBox()).y <= 1);
 await dragTo(tab("ai-plugins").locator("xpath=.."), "side", 0.5, 0.5);
 check("サイドバーへは、ほかのパネルを落とせない", (await tabsIn("main")).join().includes("ai-plugins") && (await sideTitle()).startsWith("作業場所"));
 await ab("settings").click();

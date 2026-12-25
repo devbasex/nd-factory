@@ -111,8 +111,7 @@ button.plain { border-color: transparent; background: transparent }
 .abar button[aria-pressed=true] { border-left-color: var(--pri); color: var(--text) }
 .abar .sep { width: 28px; margin: 4px 0; border-top: 1px solid var(--border) }
 .abar .grow { flex: 1 }
-.shead { display: flex; align-items: center; min-height: 36px; padding-left: 12px; background: var(--side); border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 700; color: var(--muted); flex: none }
-.shead span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.place { position: sticky; top: 0; z-index: 1; overflow: hidden; margin: 0; padding: 8px 12px 4px; background: var(--side); font-weight: 600; text-overflow: ellipsis; white-space: nowrap }
 .side { flex: 1; overflow: auto; background: var(--side); font-size: 13px }
 .side .field { width: calc(100% - 16px); min-height: var(--target); margin: 6px 8px 0; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface) }
 [data-side=off] .sb-cell, [data-side=off] .sb-sash { display: none }
@@ -206,7 +205,6 @@ button.plain { border-color: transparent; background: transparent }
       <button type="button" aria-label="設定" title="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>
     </nav>
     <div class="cell sb-cell" style="flex:20 1 0"><section class="group" aria-label="サイドバー">
-      <div class="shead"><span id="sidetitle">作業場所: sample-app</span><button type="button" class="gmenu" aria-label="サイドバーの操作">⋯</button></div>
       <nav class="side" id="side" aria-label="作業場所と検索"></nav>
     </section></div>
     <div class="sash sb-sash" role="separator" aria-label="パネルの境目"></div>
@@ -284,13 +282,12 @@ function side() {
     <li data-open="apps/web/test/login.test.ts" data-line="4"><b>apps/web/test/login.test.ts</b><code>4:  it("disables … <mark>login.google</mark>")</code></li></ul>
     <p style="padding:6px 10px;color:var(--muted);font-size:12px">2 件・2 ファイル（作業場所の中だけ。.git と node_modules は探さない）</p>`;
   const scene = document.getElementById('scene').value;
-  return `<div class="tree" role="tree" aria-label="作業場所のファイル">` + tree.map((t) =>
+  return `<p class="place" id="place">作業場所: sample-app</p><div class="tree" role="tree" aria-label="作業場所のファイル">` + tree.map((t) =>
     `<div role="treeitem" ${t.f ? `data-open="${t.p}" data-line="1"` : 'aria-expanded="true"'} aria-selected="${t.p === st.file}" style="padding-left:${t.d * 12}px">${t.f ? '' : '▾ '}${base(t.p)}${t.ai && (scene === 'conflict' || scene === 'diff') && t.p === st.file ? '<span class="ai">AI が変更</span>' : ''}</div>`).join('') + `</div>`;
 }
 // サイドバー: アイコンで作業場所と検索を切り替え、今の中身をもう一度押すと畳む
 function renderSide() {
   document.getElementById('side').innerHTML = side();
-  document.getElementById('sidetitle').textContent = st.side === 'search' ? '検索' : '作業場所: sample-app';
   root.dataset.side = st.sideOpen ? 'on' : 'off';
   document.querySelectorAll('[data-ab]').forEach((b) => b.setAttribute('aria-pressed', String(st.sideOpen && b.dataset.ab === st.side)));
 }

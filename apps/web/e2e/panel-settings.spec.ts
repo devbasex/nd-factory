@@ -44,12 +44,12 @@ async function openFromAccount(page: Page, row: string): Promise<void> {
 
 test("アカウントのメニューの「設定」「シークレット」「通知」で、会話のタブを残したまま設定のパネルのその項目が開く", async ({ page }) => {
   const chatPath = await openConversation(page);
-  expect(await groups(page)).toEqual([["session"], ["chat"]]);
+  expect(await groups(page)).toEqual([["side"], ["chat"]]);
 
   // 「設定」は、会話のペインのタブに設定のパネルを開く。会話のタブは閉じない
   await openFromAccount(page, 'a[href="/me"]');
   await expect.poll(() => pathOf(page)).toBe("/me");
-  await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"]]);
+  await expect.poll(() => groups(page)).toEqual([["side"], ["chat", "settings"]]);
   await expect(settings(page).locator('.nd-settings[data-settings="me"]')).toBeVisible();
   await expect(tab(page, "settings")).toHaveText("設定");
 
@@ -57,7 +57,7 @@ test("アカウントのメニューの「設定」「シークレット」「�
   const content = group(page, "chat").locator(".dv-content-container");
   const box = (await content.boundingBox())!;
   await tab(page, "settings").dragTo(content, { targetPosition: { x: box.width - 8, y: box.height / 2 } });
-  await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["settings"]]);
+  await expect.poll(() => groups(page)).toEqual([["side"], ["chat"], ["settings"]]);
 
   // 「シークレット」「通知」は、会話を見たまま、同じ設定のパネルのその項目を開く
   for (const item of ["secrets", "notifications"]) {
@@ -65,7 +65,7 @@ test("アカウントのメニューの「設定」「シークレット」「�
     await expect.poll(() => pathOf(page)).toBe(`/me?item=${item}`);
     await expect(itemBody(page, item)).toBeVisible();
     await expect(conversation(page)).toBeVisible();
-    expect(await groups(page)).toEqual([["session"], ["chat"], ["settings"]]);
+    expect(await groups(page)).toEqual([["side"], ["chat"], ["settings"]]);
   }
 
   // 会話のタブを選ぶと、URL は会話へ戻り、設定のパネルは開いたまま残る
@@ -77,7 +77,7 @@ test("アカウントのメニューの「設定」「シークレット」「�
   await expect.poll(() => pathOf(page)).toBe("/me?item=notifications");
   // 設定のタブの「×」で閉じると、URL は会話へ戻る。確認は出さない
   await tab(page, "settings").locator(".dv-default-tab-action").click();
-  await expect.poll(() => groups(page)).toEqual([["session"], ["chat"]]);
+  await expect.poll(() => groups(page)).toEqual([["side"], ["chat"]]);
   await expect.poll(() => pathOf(page)).toBe(chatPath);
   await expect(conversation(page)).toBeVisible();
 });
@@ -95,7 +95,7 @@ test("今の設定の URL（?item= など）を直に開くと、設定のパネ
     await expect(settings(page).locator(`.nd-settings[data-settings="${tabOf}"]`)).toBeVisible();
     if (item !== null) await expect(itemBody(page, item)).toBeVisible();
     // 設定のパネルは会話のペインのタブに開き、URL は開いたまま変えない。開いた会話が無いので、会話のペインには案内のページを置く
-    await expect.poll(() => groups(page)).toEqual([["session"], ["page", "settings"]]);
+    await expect.poll(() => groups(page)).toEqual([["side"], ["page", "settings"]]);
     expect(pathOf(page)).toBe(path);
   }
 });
@@ -132,7 +132,7 @@ test("つながらない間は、チームの項目を設定のパネルの中�
   await expect(settings(page).getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
   await expect(settings(page).locator(".nd-settings")).toHaveCount(0);
   // 会話のタブは残り、選べば同じ会話を出す
-  expect(await groups(page)).toEqual([["session"], ["chat", "settings"]]);
+  expect(await groups(page)).toEqual([["side"], ["chat", "settings"]]);
   await tab(page, "chat").click();
   await expect.poll(() => pathOf(page)).toBe(chatPath);
   await expect(conversation(page)).toBeVisible();
@@ -158,7 +158,7 @@ test("幅が 640 px と 1024 px を跨いでも、設定の入力の途中の値
     expect(await box.evaluate((element, old) => element === old, before), `${width}`).toBe(true);
     await expect(page.locator("main")).toHaveCount(1);
   }
-  await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "settings"]]);
+  await expect.poll(() => groups(page)).toEqual([["side"], ["chat", "settings"]]);
   await tab(page, "chat").click();
   await expect.poll(() => pathOf(page)).toBe(chatPath);
   await expect(conversation(page)).toBeVisible();

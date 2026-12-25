@@ -250,7 +250,7 @@ function DocumentSlot({ api, containerApi, params }: IDockviewPanelProps<{ to: s
 // サイドバーの中身は、サイドバー（side）が描く
 const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, run: DetailSlot, waiting: DetailSlot, editor: Slot, settings: Slot };
 
-// パネルを閉じる操作。種類ごとの閉じ方（サイドバーを畳む・横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
+// パネルを閉じる操作。種類ごとの閉じ方（横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
 
 /**
@@ -261,7 +261,6 @@ const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
 function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
   const { t } = useI18n();
   const close = useContext(CloseContext);
-  const sideKind = useContext(SideKindContext);
   const [title, setTitle] = useState(api.title);
   // パネルのパラメーター（初めに渡した値と、後から変えた値を合わせたもの）。api.getParameters は後から変えた値だけを返す
   const previewNow = () => isPreview({ params: containerApi.getPanel(api.id)?.params });
@@ -288,7 +287,7 @@ function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
     else toggleMaximized(api.group);
   };
   return (
-    <div className="dv-default-tab" data-layout-tab={kind === "side" ? sideKind : kind} data-layout-panel={api.id} data-preview={preview ? "true" : undefined} onAuxClick={(event) => event.button === 1 && onClose(event)} onDoubleClick={onDoubleClick}>
+    <div className="dv-default-tab" data-layout-tab={kind} data-layout-panel={api.id} data-preview={preview ? "true" : undefined} onAuxClick={(event) => event.button === 1 && onClose(event)} onDoubleClick={onDoubleClick}>
       <span className="dv-default-tab-content" title={kind === "waiting" || kind === "run" ? title : undefined}>
         {title}
       </span>
@@ -324,22 +323,20 @@ const pinOf = (panel: Pick<IDockviewPanel, "params"> | undefined): string | null
   return typeof pin === "string" ? pin : null;
 };
 
-const isMovable = ({ api }: Pick<IDockviewPanel, "api">): boolean => isPanelKind(api.component) && PANEL_KINDS[api.component].movable;
-
-/** ペインの右上の「⋯」。別のペインへ移す・最大化する・閉じる・初めの配置に戻すを、キーボードからも選べるようにする */
+/** ペインの右上の「⋯」。別のペインへ移す・最大化する・閉じる・初めの配置に戻すを、キーボードからも選べるようにする。タブの列を出さないサイドバーには描かない */
 function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActionsProps) {
   const { t } = useI18n();
   const close = useContext(CloseContext);
   const reset = useContext(ResetContext);
   const homeNow = useContext(HomeContext);
   const form = useContext(FormContext);
-  if (activePanel === undefined) return null;
+  if (activePanel === undefined || activePanel.api.component === "side") return null;
   const kind = activePanel.api.component;
   const others = containerApi.groups.filter((other) => other !== group && other.api.isVisible);
   const maximized = group.api.isMaximized();
   const title = titleOf(activePanel);
   // 出ていないペインも行き先に出す。2 列の形では、別のペインへ移す項目を出さない
-  const targets = form === "desktop" && isMovable(activePanel) ? MOVE_PANES.filter((pane) => pane !== group.id) : [];
+  const targets = form === "desktop" ? MOVE_PANES.filter((pane) => pane !== group.id) : [];
   return (
     <Menu className="nd-layout-menu" label="⋯" name={t("frame.panels.menuOf", { name: title })}>
       {(done) => (
@@ -376,7 +373,7 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
             ) : null}
             {isPanelKind(kind) && PANEL_KINDS[kind].closable ? (
               <MenuItem icon="close" onSelect={() => (done(), close(activePanel))} data-control="close">
-                {t(kind === "side" ? "frame.side.close" : "frame.panels.close")}
+                {t("frame.panels.close")}
               </MenuItem>
             ) : null}
           </MenuGroup>
@@ -396,11 +393,8 @@ const ResetContext = createContext<() => void>(() => {});
 // その種類の今の出現場所。「⋯」に出す
 const HomeContext = createContext<(kind: PanelKindId) => PaneId>((kind) => homeOf({}, kind));
 
-// サイドバーに出している中身。タブの印に使う
-const SideKindContext = createContext<SideKindId>("session");
-
-/** サイドバーからか、サイドバーへのドラッグか。サイドバーは動かさず、ほかの種類も入れないので、枠を出さず、落としても動かさない */
-const touchesSide = (event: DockviewWillDropEvent | DockviewWillShowOverlayLocationEvent): boolean => event.group?.id === "side" || event.getData()?.groupId === "side";
+/** サイドバーへのドラッグか。ほかの種類は入れないので、枠を出さず、落としても動かさない */
+const isOverSide = (event: DockviewWillDropEvent | DockviewWillShowOverlayLocationEvent): boolean => event.group?.id === "side";
 
 /** ポインターの下のペイン。落とす位置を決める口（dropPositionResolver）は、どのペインの上かを渡さない */
 function paneUnder(api: DockviewApi, { clientX: x, clientY: y }: { clientX: number; clientY: number }): string | undefined {
@@ -483,12 +477,10 @@ export type PanelLayoutProps = {
   dock: PanelDock & { state: DockState };
   // サイドバーを開いているか。畳んでいる間は配置から外す
   sideOpen: boolean;
-  // サイドバーに出している中身。タブの題にする
+  // サイドバーに出している中身。題を、読み上げの領域の名前にする
   sideKind: SideKindId;
   // 初めの配置の大きさ（今のサイドバーと、会話の横のパネルの幅）
   widths: InitialWidths;
-  // サイドバーを畳む
-  onCloseSide: () => void;
   // 進捗・実行の詳細・承認待ちの詳細・エディターのパネルが出している場所
   panels: DockPanels;
   // 会話のペインに出す会話。最後にフォーカスのあった会話で、まだ無ければ null
@@ -529,7 +521,6 @@ export function PanelLayout({
   sideOpen,
   sideKind,
   widths,
-  onCloseSide,
   panels,
   session,
   documentUrl,
@@ -600,11 +591,7 @@ export function PanelLayout({
     if (kind === "page") return latest.current.pageTitle;
     if (kind === "document" && panel.title !== undefined && panel.title !== panel.id) return panel.title;
     if (isDetailTabId(panel.id)) return latest.current.detailTitleOf(panel.id) ?? latest.current.t(PANEL_KINDS[dockKindOfPanel(panel.id)].title);
-    if (kind === "side") {
-      // 作業場所は、どのセッションのものかを題に出す
-      const name = latest.current.sideKind === "workspace" && latest.current.session !== null ? latest.current.nameOf(latest.current.session) : null;
-      return name === null ? latest.current.t(PANEL_KINDS[latest.current.sideKind].title) : latest.current.t("frame.panels.workspaceOf", { name });
-    }
+    if (kind === "side") return latest.current.t(PANEL_KINDS[latest.current.sideKind].title);
     if (kind === "editor" && isDockPanelId(panel.id)) {
       const opened = idsOfPath(dockPlace(latest.current.panels.places, panel.id)?.pathname ?? "");
       const name = opened === null ? null : latest.current.nameOf(opened);
@@ -780,15 +767,19 @@ export function PanelLayout({
       if (api !== null) closeDocument(api, panel);
     } else if (kind === "settings") {
       if (api !== null) onCloseSettings(afterSettings(api));
-    } else if (kind === "side") onCloseSide();
-    else if (isDockPanelId(panel.id)) panels.close(panel.id);
+    } else if (isDockPanelId(panel.id)) panels.close(panel.id);
   };
-  // サイドバーを、開閉に合わせて出し入れする
+  // サイドバーを、開閉に合わせて出し入れする。中身はアクティビティバーで選ぶので、タブの列を出さない。
+  // 覚えた配置は、列を出した形のものや、サイドバーを最大化したものがあるので、開き直したときもここで合わせる
   const syncSide = (api: DockviewApi) => {
     const panel = api.getPanel("side");
-    if (latest.current.sideOpen && panel === undefined) {
-      api.addPanel({ id: "side", component: "side", position: { referenceGroup: openPane(api, "side", form) }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
-    } else if (!latest.current.sideOpen && panel !== undefined) api.removePanel(panel);
+    if (!latest.current.sideOpen) {
+      if (panel !== undefined) api.removePanel(panel);
+      return;
+    }
+    const { group } = panel ?? api.addPanel({ id: "side", component: "side", position: { referenceGroup: openPane(api, "side", form) }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
+    group.header.hidden = true;
+    if (group.api.isMaximized()) group.api.exitMaximized();
   };
   // 足すタブを、プレビューのタブにするか。一覧の行のダブルクリックで固定を求められていれば（panel-dock.ts の pinPanel）、固定して開く
   const isNewPreview = (id: string): boolean => {
@@ -954,22 +945,15 @@ export function PanelLayout({
       // 枠ごと外れて Dockview が片付く間は、閉じたのではない
       if (dock.state.api === api && panel.api.component === "document") latest.current.onDocumentClosed(panel.id);
     });
-    // サイドバーは、題もタブの列もドラッグできない
-    api.onWillDragPanel(({ panel, nativeEvent }) => {
-      if (!isMovable(panel)) nativeEvent.preventDefault();
-    });
-    api.onWillDragGroup(({ group, nativeEvent }) => {
-      if (!group.panels.every(isMovable)) nativeEvent.preventDefault();
-    });
     api.onWillShowOverlay((event) => {
       // 2 列の形では、ペインの中身・サイドバーへのドロップも、重ねる枠を出さず、落としても動かさない
-      if (touchesSide(event) || (form === "tablet" && !isReorder(event))) return event.preventDefault();
+      if (isOverSide(event) || (form === "tablet" && !isReorder(event))) return event.preventDefault();
       // 落ちるペインの名前を、重ねる枠に書く（ui/ui.css）
       const pane = event.group?.id ?? "";
       if (isPaneId(pane)) root.current?.style.setProperty("--nd-drop-pane", JSON.stringify(latest.current.t(PANES[paneAt(pane, event.position)].title)));
     });
     api.onWillDrop((event) => {
-      if (touchesSide(event)) return event.preventDefault();
+      if (isOverSide(event)) return event.preventDefault();
       const pane = event.group?.id ?? "";
       if (event.kind !== "content" || !isPaneId(pane)) return;
       const target = paneAt(pane, event.position);
@@ -1091,7 +1075,7 @@ export function PanelLayout({
   }, []);
 
   // タブにフォーカスして Delete で閉じる。Dockview のタブの列も Delete と Backspace でパネルを閉じるので、その前（捕まえる側）で受け、
-  // 種類ごとの閉じ方（サイドバーを畳む・横のパネルを閉じる・チャットのタブを外す）へつなぐ。閉じられない種類（ページ）は閉じない
+  // 種類ごとの閉じ方（横のパネルを閉じる・チャットのタブを外す）へつなぐ。閉じられない種類（ページ）は閉じない
   const closing = useRef(closePanel);
   closing.current = closePanel;
   useEffect(() => {
@@ -1118,7 +1102,6 @@ export function PanelLayout({
         <CloseContext value={closePanel}>
           <ResetContext value={dock.reset}>
           <HomeContext value={homeNow}>
-          <SideKindContext value={sideKind}>
           <FormContext value={form}>
             <div className="nd-panels-root" ref={root}>
               <DockviewReact
@@ -1137,7 +1120,6 @@ export function PanelLayout({
               />
             </div>
           </FormContext>
-          </SideKindContext>
           </HomeContext>
           </ResetContext>
         </CloseContext>

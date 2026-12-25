@@ -4000,6 +4000,20 @@ input.nd-head-name {
 .nd-editor-tab[data-preview="true"] {
   font-style: italic;
 }
+/* どのセッションの作業場所か。ツリーを送っても上端に残し、長い名前はサイドバーの幅で切る。送った行を上にのぞかせないよう、欄（.nd-side-files）の余白まで広げる */
+.nd-files-place {
+  position: sticky;
+  inset-block-start: calc(-1 * var(--space-1));
+  z-index: 1;
+  overflow: hidden;
+  margin: calc(-1 * var(--space-1));
+  margin-block-end: 0;
+  padding: calc(2 * var(--space-1)) calc(var(--space-2) + var(--space-1)) var(--space-1);
+  background: var(--color-side);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* 作業場所のツリーと検索。サイドバーと、スマートフォンの幅のページの両方に出す */
 .nd-files-none,
 .nd-files-fields {
@@ -4682,9 +4696,9 @@ li[data-step-state="done"] .nd-setup-no {
 /* パネルの配置の枠（Dockview）の色。Dockview の CSS の変数（--dv-*）を今の色のトークンへ当てる 1 か所（panel-layout.md の「色」）。
    明暗と配色テーマはトークンが替えるので、枠も同じ色で替わる。Dockview の持つテーマの色は使わない（screens/frame/panel-layout.tsx がテーマの名前に当てる） */
 .nd-panels {
-  /* 組の背景は、640 px 未満の並びのページの背景と同じ色にする。選ばれているタブの色（--nd-tab-ground）とつながる */
+  /* 組の背景は、640 px 未満の並びのページの背景と同じ色にする。選ばれているタブの色とつながる */
   --dv-group-view-background-color: var(--color-ground);
-  /* タブの列は中身の背景（--color-ground・--color-side）のどちらとも違う色にし、選ばれているタブを中身とつなげて浮かせる */
+  /* タブの列は中身の背景（--color-ground）と違う色にし、選ばれているタブを中身とつなげて浮かせる */
   --dv-tabs-and-actions-container-background-color: var(--color-selected);
   /* タブの形と色は、タブの中の .dv-default-tab が描く（下の「タブの形」） */
   --dv-activegroup-visiblepanel-tab-background-color: transparent;
@@ -4806,12 +4820,6 @@ li[data-step-state="done"] .nd-setup-no {
   }
   /* タブの形（panel-layout.md の「動かし方」）。押せる所（.dv-tab）は列の高さいっぱいに保ち、上に間を空けて、中の .dv-default-tab にタブの形を描く。
      選ばれているタブは上の左右の角を丸め、上と左右に細い枠を付け、下は中身とつなげて中身の背景の色にする。選ばれていないタブは列の色のまま */
-  .nd-panels .dv-groupview {
-    --nd-tab-ground: var(--color-ground);
-  }
-  .nd-panels .dv-groupview:has(> .dv-content-container .nd-side) {
-    --nd-tab-ground: var(--color-side);
-  }
   .nd-panels .dv-tabs-container > .dv-tab {
     padding: var(--space-1) 0 0;
   }
@@ -4834,7 +4842,7 @@ li[data-step-state="done"] .nd-setup-no {
     background: var(--color-hover);
   }
   .nd-panels .dv-tab.dv-active-tab .dv-default-tab {
-    background: var(--nd-tab-ground);
+    background: var(--color-ground);
     box-shadow:
       inset 0 1px 0 var(--color-border),
       inset 1px 0 0 var(--color-border),

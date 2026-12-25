@@ -644,22 +644,30 @@ function WaitingSideScreen({ deps, state, io }: Pick<ScreenProps, "deps" | "stat
   );
 }
 
-/** 作業場所のツリーと検索（docs/nd-factory/panel-layout.md の「作業場所と検索」）。会話のルート（R17）の操作で読む */
-function SideFilesScreen({ deps, state, io, ...props }: Pick<ScreenProps, "deps" | "state" | "io"> & Omit<SideFilesProps, "client" | "io" | "name">) {
+/** 作業場所のツリーと検索（docs/nd-factory/panel-layout.md の「作業場所と検索」）。会話のルート（R17）の操作で読む。named なら、どのセッションの作業場所かをツリーの上に出す */
+function SideFilesScreen({ deps, state, io, named = false, ...props }: Pick<ScreenProps, "deps" | "state" | "io"> & Omit<SideFilesProps, "client" | "io" | "name"> & { named?: boolean }) {
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const i18n = useI18n();
   const feed = useContext(SessionFeedContext);
   // 別の PC で再開したセッションは、再開した先の作業場所を出す
   const talk = props.talk === null ? null : currentPlaceIn(feed, props.talk);
   const name = talk === null ? null : sessionNameOf([...feed.rows, ...feed.movedAway], talk, i18n);
+  const place = named && props.kind === "workspace" && name !== null ? i18n.t("frame.panels.workspaceOf", { name }) : null;
   return (
-    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
-      {(used) => (
-        <Suspense fallback={<Loading />}>
-          <SideFiles {...props} client={client} io={used} talk={talk} name={name} />
-        </Suspense>
+    <>
+      {place === null ? null : (
+        <p className="nd-files-place" title={place}>
+          {place}
+        </p>
       )}
-    </GuardedScreen>
+      <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+        {(used) => (
+          <Suspense fallback={<Loading />}>
+            <SideFiles {...props} client={client} io={used} talk={talk} name={name} />
+          </Suspense>
+        )}
+      </GuardedScreen>
+    </>
   );
 }
 
@@ -899,7 +907,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         run: (path) => <RunPanelScreen deps={deps} state={state} io={io} path={path} />,
         detailTitleOf: (id) => feed.bell?.find(({ key }) => key === itemOfDetail(id))?.title ?? null,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
-        files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,
+        files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen named deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,
         nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),
         currentOf,
         linksKnown: feed.kind !== "loading",

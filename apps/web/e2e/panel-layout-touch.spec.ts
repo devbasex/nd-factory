@@ -34,22 +34,23 @@ const center = async (page: Page, selector: string) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
 
-test("タッチの端末で、タブを指で押さえて別のペインのタブの列へ落とすとそのタブになり、端へ落としても分かれず、出ていないペインの側の端へ落とすと現れる。サイドバーは動かない", async ({ page }) => {
+test("タッチの端末で、タブを指で押さえて別のペインのタブの列へ落とすとそのタブになり、端へ落としても分かれず、出ていないペインの側の端へ落とすと現れる。サイドバーの上端へは落とせない", async ({ page }) => {
   await page.goto(`${DUMMY}/`);
   const href = await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href");
   await page.goto(`${DUMMY}${href}?panel=queue`);
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-  expect(await groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+  expect(await groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
   const tabs = '.nd-panels .dv-groupview:has([data-layout-tab="chat"]) .dv-void-container';
-  await touchDrag(page, await center(page, '.nd-panels .dv-tab:has([data-layout-tab="session"])'), await center(page, tabs));
-  expect(await groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
   const progressTab = '.nd-panels .dv-tab:has([data-layout-tab="progress"])';
+  const side = (await page.locator("#side").boundingBox())!;
+  await touchDrag(page, await center(page, progressTab), { x: side.x + side.width / 2, y: side.y + 8 });
+  expect(await groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
   await touchDrag(page, await center(page, progressTab), await center(page, tabs));
-  await expect.poll(() => groups(page)).toEqual([["session"], ["chat", "progress"]]);
+  await expect.poll(() => groups(page)).toEqual([["side"], ["chat", "progress"]]);
   const content = (await page.locator('.nd-panels .dv-groupview:has([data-layout-tab="chat"]) .dv-content-container').boundingBox())!;
   const dropAt = async (x: number, y: number) => touchDrag(page, await center(page, progressTab), { x: content.x + content.width * x, y: content.y + content.height * y });
   await dropAt(0.05, 0.5);
-  expect(await groups(page)).toEqual([["session"], ["chat", "progress"]]);
+  expect(await groups(page)).toEqual([["side"], ["chat", "progress"]]);
   await dropAt(0.9, 0.5);
-  await expect.poll(() => groups(page)).toEqual([["session"], ["chat"], ["progress"]]);
+  await expect.poll(() => groups(page)).toEqual([["side"], ["chat"], ["progress"]]);
 });

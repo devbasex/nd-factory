@@ -16,7 +16,7 @@ const loadPanelLayout = () => (panelLayoutModule ??= import("../../screens/frame
 if (typeof window !== "undefined" && window.matchMedia?.(PANELS_MEDIA).matches) void loadPanelLayout();
 const PanelLayout = lazy(loadPanelLayout);
 
-type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "onCloseSide" | "panels" | "session" | "page" | "documentUrl" | "onDocumentClosed" | "bodies" | "onPlaced" | "onDetailShown" | "form"> & Pick<FrameSideProps, "sidePane"> & {
+type FrameHostsProps = Pick<PanelLayoutProps, "hosts" | "dock" | "panels" | "session" | "page" | "documentUrl" | "onDocumentClosed" | "bodies" | "onPlaced" | "onDetailShown" | "form"> & Pick<FrameSideProps, "sidePane"> & {
   paneled: boolean;
   sessions: FrameSessions | undefined;
   settings: SettingsPanel | null;
@@ -45,7 +45,7 @@ function SingleHosts({ hosts, dock, settings }: Pick<PanelLayoutProps, "hosts" |
 }
 
 // サイドバーと会話（と会話の横のパネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
-export function FrameHosts({ paneled, form, hosts, dock, sidePane, sessions, settings, onSettingsShown, onCloseSide, panels, session, page, documentUrl, onDocumentClosed, bodies, onPlaced, onDetailShown }: FrameHostsProps) {
+export function FrameHosts({ paneled, form, hosts, dock, sidePane, sessions, settings, onSettingsShown, panels, session, page, documentUrl, onDocumentClosed, bodies, onPlaced, onDetailShown }: FrameHostsProps) {
   const { t } = useI18n();
   if (!paneled) return <SingleHosts hosts={hosts} dock={dock} settings={settings?.focus === "settings"} />;
   // 読み込むまでは描き先を付けないので、中身も描かない（drawn が偽のまま）
@@ -60,7 +60,6 @@ export function FrameHosts({ paneled, form, hosts, dock, sidePane, sessions, set
         sideOpen={sidePane.open}
         sideKind={sidePane.kind}
         widths={{ session: sidePane.width, dock: keptPanelWidth("queue") }}
-        onCloseSide={onCloseSide}
         panels={panels}
         session={session}
         page={page}

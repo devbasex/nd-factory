@@ -28,7 +28,7 @@ type FrameSidePanelProps = Pick<FrameSideProps, "sidePane"> & {
   onDrag: (width: number | null) => void;
 };
 
-/** 作業場所のツリーか検索。題は、パネルの配置ではタブが出すので渡さない */
+/** 作業場所のツリーか検索。題は、パネルの配置では出さず、アクティビティバーの選ばれたアイコンと、読み上げの領域の名前で分かるので渡さない */
 function SideFilesSlot({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="nd-side-files">
@@ -38,7 +38,7 @@ function SideFilesSlot({ title, children }: { title?: string; children: ReactNod
   );
 }
 
-/** 承認待ちか文書の一覧。中身は枠が host へ描く。題は、パネルの配置ではタブが出すので渡さない */
+/** 承認待ちか文書の一覧。中身は枠が host へ描く。題は、パネルの配置では出さず、アクティビティバーの選ばれたアイコンと、読み上げの領域の名前で分かるので渡さない */
 function SideList({ title, kind, host }: { title?: string; kind: "approvals" | "documents"; host: HTMLElement }) {
   return (
     <section className={`nd-side-${kind}`}>
