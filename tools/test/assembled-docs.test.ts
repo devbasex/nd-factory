@@ -124,11 +124,11 @@ it("落ちたときの文に、足したものごとの書く場所と、Git か
     expect(report).toContain(line);
 });
 
-it("ci.yml の必須のジョブ check が、Pull Request の履歴を取って検査を打つ", () => {
+it("ci.yml のcheck-static が、Pull Request の履歴を取って検査を打つ", () => {
   const ci = parse(readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8")) as {
-    jobs: { check: { steps: { uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, string> }[] } };
+    jobs: { "check-static": { steps: { uses?: string; run?: string; if?: string; with?: Record<string, unknown>; env?: Record<string, string> }[] } };
   };
-  const { steps } = ci.jobs.check;
+  const { steps } = ci.jobs["check-static"];
   expect(steps.find(({ uses }) => uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
   expect(steps.find(({ run }) => run?.includes("assembled-docs.ts"))).toEqual({
     name: expect.any(String) as string,

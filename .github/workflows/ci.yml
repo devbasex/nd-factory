@@ -46,11 +46,62 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/checks/src/ci-schedule.ts scope "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
-  check:
+  # 静的な検査と文書の断片の検査。単体テスト（check-test）と並べて動かし、必須のチェックは、下のまとめのジョブ `check` が報告する（#1953）。
+  # 手順を分けてあるのは、どれが長いかを実行の記録で読めるようにするため
+  check-static:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # まとめの文書の検査が、基点と先端の分岐点からの差を読む
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: lint
+        run: npm run lint
+      - name: 型検査
+        run: npm run typecheck
+      - name: 生成物の差
+        run: npm run generate:check
+      - name: 置き場の間の依存の向き
+        run: npm run deps-check
+      - name: 使っていないファイル・書き出し・依存
+        run: npm run knip
+      - name: 拡張機能を束ねる
+        run: npm run build -w apps/browser-extension
+      - name: まとめの文書を Git に足していないか
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
+          DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node tools/checks/src/assembled-docs.ts "$DIFF_BASE" "$DIFF_HEAD"
+      - name: NDF を固定の点で置く
+        run: |
+          dir="$RUNNER_TEMP/ndf"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
+          git -C "$dir" checkout -q FETCH_HEAD
+          echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
+      - name: 文書の断片と用語集の結合のテスト
+        run: npm run test:integration -- assembled-docs
+
+  # 単体テストとスタックのテストを 3 つのシャードに分けて打つ。1 つのジョブでは単体テストだけで 397〜521 秒かかり、7 分に収まらない（#1953）
+  check-test:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       # DB の用意の手順を pg の実装で打つテストの相手。イメージは要約値で固定し、Renovate が新しい要約値の Pull Request で上げる。
       # メジャー版は本番の Aurora と同じにする（infra/lib/progress-db.ts。tools/test/version-pins.test.ts が確かめる）。
@@ -77,8 +128,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # まとめの文書の検査が、基点と先端の分岐点からの差を読む
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -97,29 +146,26 @@ jobs:
           done
           docker logs pg-auth-timeout
           exit 1
-      - name: lint・型検査・生成物の差・単体テストとスタックのテスト
-        run: npm run check
-      - name: 置き場の間の依存の向き
-        run: npm run deps-check
-      - name: 使っていないファイル・書き出し・依存
-        run: npm run knip
-      - name: 拡張機能を束ねる
-        run: npm run build -w apps/browser-extension
-      - name: まとめの文書を Git に足していないか
-        if: ${{ github.event_name == 'pull_request' }}
+      - name: 単体テストとスタックのテスト
         env:
-          DIFF_BASE: ${{ github.event.pull_request.base.sha }}
-          DIFF_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: node tools/checks/src/assembled-docs.ts "$DIFF_BASE" "$DIFF_HEAD"
-      - name: NDF を固定の点で置く
-        run: |
-          dir="$RUNNER_TEMP/ndf"
-          git init -q "$dir"
-          git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
-          git -C "$dir" checkout -q FETCH_HEAD
-          echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
-      - name: 文書の断片と用語集の結合のテスト
-        run: npm run test:integration -- assembled-docs
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: npm run test -- --shard="$SHARD_INDEX/$SHARD_TOTAL"
+
+  # 必須のチェック `check`。分けたジョブが失敗・取り消し・スキップでも必ず動き、どれかが成功でなければ落ちる。
+  # 例外は、全体の回が既に成功したコミットの定期の回で、このジョブごと飛ばす。
+  # 手順に条件と continue-on-error を付けない（tools/test/ci-definition.test.ts が確かめる）
+  check:
+    needs: [schedule-scope, check-static, check-test]
+    if: ${{ always() && needs.schedule-scope.outputs.full != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: シャードの結果を判定する
+        env:
+          SHARD_RESULT: ${{ needs.check-test.result }}
+          STATIC_RESULT: ${{ needs.check-static.result }}
+        run: '[[ "$SHARD_RESULT" == "success" && "$STATIC_RESULT" == "success" ]]'
 
   synth:
     needs: [schedule-scope]
