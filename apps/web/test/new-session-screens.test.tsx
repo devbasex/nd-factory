@@ -86,7 +86,7 @@ describe("新しいセッションのダイアログ", () => {
   });
   // auths はマシンの ID から認証の状態。null は読めない
   // authsRead は、NDF の認証の答えを返すまで待たせる
-  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => []) => {
+  const show = async (feed: SessionFeed, auths: (machineId: string) => unknown[] | null = () => READY, secrets: (repository: string) => unknown[] | null = () => [], isPrivate: (repository: string) => boolean | null = () => null, authsRead: Promise<void> = Promise.resolve(), clouds: () => unknown[] | null = () => [], handoffs: () => unknown[] | null = () => [], owned: readonly { team_id: string }[] = [{ team_id: TEAM }]) => {
     const call = vi.fn(async (name: string, items: readonly Record<string, unknown>[]) => {
       if (name === "ndf_auths.get") await authsRead;
       if (name === "session_handoffs.list") {
@@ -110,7 +110,7 @@ describe("新しいセッションのダイアログ", () => {
     });
     const { host } = render(
       <NewSessionWriterContext value={{ client: { call }, io: IO } as never}>
-        <NewSessionDialog open onClose={() => {}} feed={feed} teamId={TEAM} owned={[{ team_id: TEAM }]} />
+        <NewSessionDialog open onClose={() => {}} feed={feed} teamId={TEAM} owned={owned} />
         <Where />
       </NewSessionWriterContext>,
     );
@@ -166,6 +166,35 @@ describe("新しいセッションのダイアログ", () => {
     expect(existingIn(host)?.textContent).toContain("サーバー");
     await pick(field("リポジトリ"), "acme/docs");
     expect(existingIn(host)).toBeNull();
+  });
+
+  describe("セッションの種類の切り替え（#2373）", () => {
+    const kinds = (host: HTMLElement) => [...host.querySelectorAll('[data-part="session-kind"] button')].map((b) => b.getAttribute("aria-pressed"));
+    const toProject = (host: HTMLElement) => click(host.querySelector('[data-part="session-kind"] button'));
+    const createLink = (host: HTMLElement) => host.querySelector('a[href="/projects?team=team_a&new=1"]');
+    const none = (owned?: readonly { team_id: string }[]) => show(feedOf({ projects: [], repositories: [], teams: [{ team_id: TEAM, name: "acme" }] as never, machines: [machine("acme-pc")] as never }), undefined, undefined, undefined, undefined, undefined, undefined, owned);
+
+    it("プロジェクトがあれば「プロジェクト」、1 つも無ければ「ミッションモード」を初めから選ぶ", async () => {
+      expect(kinds((await show(feedOf())).host)).toEqual(["true", "false"]);
+      expect(kinds((await none()).host)).toEqual(["false", "true"]);
+    });
+
+    it("プロジェクトが無いときも「プロジェクト」へ切り替えられ、案内と「プロジェクトを作成」を出し、始めさせない", async () => {
+      const { host } = await none();
+      expect(createLink(host)).toBeNull();
+      toProject(host);
+      expect(kinds(host)).toEqual(["true", "false"]);
+      expect(host.querySelector('[data-part="no-projects"]')).not.toBeNull();
+      expect(createLink(host)).not.toBeNull();
+      expect(buttonNamed(host, "開始")?.disabled).toBe(true);
+    });
+
+    it("プロジェクトを作れない人には、案内だけを出す", async () => {
+      const { host } = await none([]);
+      toProject(host);
+      expect(host.querySelector('[data-part="no-projects"]')).not.toBeNull();
+      expect(createLink(host)).toBeNull();
+    });
   });
 
   it("選べないマシンは理由を出し、空きの多いマシンを初めから選ぶ", async () => {
