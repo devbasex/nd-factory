@@ -1604,7 +1604,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
   };
 
-  const execIn = async (names: Names, command: readonly string[], timeoutMs: number): Promise<CommandResult> => await run(["exec", names.container, ...SCRIPT, ...command], timeoutMs);
+  const execIn = async (names: Names, command: readonly string[], timeoutMs: number, options: readonly string[] = []): Promise<CommandResult> => await run(["exec", ...options, names.container, ...SCRIPT, ...command], timeoutMs);
+  /** 会話を起こす手順 `start` を打つ。延長に答えられる印があれば、セッションの中継にそれを名乗らせる（context-extension.md） */
+  const startClaude = async (i: SessionInstruction, names: Names, more: readonly string[] = []): Promise<string> =>
+    await script(await execIn(names, ["start", i.session_id, i.repository, ...more], START_MS, i.context_extension === true ? ["--env", "ND_CONTEXT_EXTENSION=1"] : []), "claude_failed");
 
   /**
    * Claude Code を起動する前に、手順と AI の CLI と NDF を今の版にし、設定と対話の言語を渡す。対話の言語は、指示に無ければ前に置いたものを消す。
@@ -1682,7 +1685,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await mustBeGranted(i);
-    await script(await execIn(names, ["start", i.session_id, i.repository, theme_id, web ? "yes" : "no", ...missionArgs], START_MS), "claude_failed");
+    await startClaude(i, names, [theme_id, web ? "yes" : "no", ...missionArgs]);
     await refreshHook(i.session_id);
     return { session_id: i.session_id, generation: i.generation, kind: "running" };
   };
@@ -1788,7 +1791,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
     await mustBeGranted(i);
-    await script(await execIn(names, ["start", i.session_id, i.repository], START_MS), "claude_failed");
+    await startClaude(i, names);
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
     const facts = repositoryFactsOf(cloned);

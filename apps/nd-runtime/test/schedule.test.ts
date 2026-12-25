@@ -57,6 +57,12 @@ function view(over: Partial<SendView> = {}): SendView {
 }
 
 describe("nextSend", () => {
+  it("上限の延長の待ちと結果は、会話を送らない設定でも、ほかのどれよりも先にハートビートで送る", () => {
+    const over = { contextExtensionsDue: true, answerResultsDue: true, answersDue: true, inputsDue: true, hasPending: true };
+    for (const paused of [false, true]) expect(nextSend(view({ ...over, paused }), T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view({ ...over, contextExtensionsDue: false }), T0 + sec(2)).kind).toBe("answer_results");
+  });
+
   it("フロントからの入力は、会話のチャンクと量の上限の待ちより先に、結果から送る。70 秒を過ぎたハートビートと一時停止の間は先に送らない", () => {
     const busy = { inputsDue: true, hasPending: true, lastRoundAtMs: T0 - sec(100), chunksBlockedUntilMs: T0 + sec(30) };
     expect(nextSend(view({ ...busy, resultsDue: true }), T0 + sec(2)).kind).toBe("results");

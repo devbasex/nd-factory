@@ -39,6 +39,8 @@ export type SendView = {
   wakePending: boolean;
   /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わったセッションのキューか承認待ちがある */
   unreported: boolean;
+  /** 会話の量の上限の延長の、まだ知らせていない待ちか結果があるか、答えを受け取りに行く。期限が 3 分なので、ほかのどの要求よりも先にハートビートで送る。会話を送らない設定でも送る */
+  contextExtensionsDue?: boolean;
   /** フロントからの入力があると知らされて、まだ受け取っていない */
   inputsDue?: boolean;
   /** まだ返していない、入力の結果がある */
@@ -126,6 +128,8 @@ type SendOrder = readonly (readonly [DueFlag, RequestKind])[];
 
 /** 会話より先に送るもの。会話を送らない設定（`paused` が真）でも送る */
 const BEFORE_CONVERSATIONS: SendOrder = [
+  // フロントの人が 3 分の期限の中で答える（docs/nd-factory/context-extension.md の「時間の割り当て」）
+  ["contextExtensionsDue", "heartbeat"],
   ["answerResultsDue", "answer_results"],
   ["answersDue", "answers"],
   // コンテナの中のコマンドが、結果を 60 秒まで待っている

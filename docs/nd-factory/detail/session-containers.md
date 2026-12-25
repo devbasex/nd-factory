@@ -6,6 +6,7 @@ covers:
   - "apps/nd-runtime/src/session-generations.ts"
   - "apps/api/src/modules/local/containers.ts"
   - "apps/api/src/modules/local/context-extensions.ts"
+  - "apps/nd-runtime/src/context-extensions.ts"
   - "apps/api/src/modules/local/project-sessions.ts"
   - "apps/api/src/modules/local/session-carries.ts"
   - "apps/api/src/modules/local/session-moves.ts"
@@ -50,7 +51,7 @@ flowchart LR
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 別の PC で再開するときの行 | `modules/local/session-moves.ts`・`modules/local/containers.ts` | 移す準備・取りやめ・失敗・起こしてよいかの確かめで、元の PC と移す先の行をそろえて書き換える（[2 台で動かさない守り](../session-move.md#2-台で動かさない守り)） |
 | 再開用のコピー | `modules/local/session-carries.ts`・`modules/local/containers.ts` | コピーの [受け渡し](../session-move.md#コピーの受け渡し) と、[消す時](../session-move.md#置き場と消える時)。[PC ごとの切り替え](machines.md#読み出し) を切ったときの消去と、定期ジョブの仕事もここに持つ |
-| 会話の量の上限の延長 | `modules/local/context-extensions.ts` | 切り替えの待ちをコンテナの行に最新の 1 つだけ持ち、持ち主の答えと NDF の結果を受け渡す（[渡す値の形](../context-extension.md#渡す値の形)） |
+| 会話の量の上限の延長 | `modules/local/context-extensions.ts`・`src/context-extensions.ts`・`src/run/areas/context-extensions.ts` | API は、切り替えの待ちをコンテナの行に最新の 1 つだけ持ち、持ち主の答えと NDF の結果を受け渡す。nd ランタイムは、コンテナの NDF の待ちを見つけて送り、答えを渡す（[渡す値の形](../context-extension.md#渡す値の形)） |
 | 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡しと伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 
@@ -84,14 +85,14 @@ sequenceDiagram
 | `session_runs.dismiss` | 止まった実行を [一覧から外す](web-navigation.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_runs` に Issue の番号と時刻を 30 件まで持つ。最終更新がその時刻より後の実行は、また一覧に出る。止まっているセッションでは、止まる間に進んだ最終更新がまだ届いていないので、押した時刻までを外す |
 | `session_queue_items.dismiss` | 実行の無い止まったキューの項目（リリースの失敗など）を [対処済みにする](web-navigation.md#止まった実行の対処)。指示は残さず、コンテナの行の `dismissed_items` に項目のリポジトリ・名前・理由を 30 件まで持つ。同じ項目の前の印は置き換える。キューの項目は、リポジトリ・名前・理由のそろうものを指す（NDF は、失敗したリリースと、同じ種別を出すかの質問を、同じリポジトリ・名前で並べる）。フロントが見せた理由の項目が今のキューに無ければ 409 `state_mismatch`。理由の違う失敗は、また一覧に出る |
 | `session_queue_order.update` | [順番待ちの並び順](session-queues.md#順番待ちの並び順) を変える頼みを、行の `queue_order` に最新の 1 つだけ持つ |
-| `session_context_extensions.answer` | [会話の量の上限の延長](../context-extension.md#api-とフロント) の待ちに答える。答えは 1 つだけで、先に届いた方が通る。今の nd ランタイムとフロントはまだ使わない |
+| `session_context_extensions.answer` | [会話の量の上限の延長](../context-extension.md#api-とフロント) の待ちに答える。答えは 1 つだけで、先に届いた方が通る。フロントのトーストが使う |
 | `session_containers.list` | 自分のマシンの分だけを返す。[短いセッション ID](session-claude.md#短いセッション-id) の番号を `short_id` で返し、無ければ null にする。範囲を選んだ委任も読める（[ndf-home の分](work-repository.md#会話を残す長さ) を除く）。本人が読んだとき、残して 10 秒以内の指示があれば、そのマシンへ知らせる（[理由](machine-inputs.md#手元の会話へ送る操作)）。[別の PC で再開する](../session-move.md#サービスの側) ための、移す先と移す前の PC・使えるコピーの期限と宛先と外した数、移した先の行が受け取ったコピーの外した数も返す。使えるコピーは停止中の行に、受け取ったコピーは移した先の行にだけ付け、どちらもフィーチャートグル `session_move` が Off の間は付けない。動いている行には、本人のログインにだけ、[延長の待ち](../context-extension.md#api-とフロント) も付ける。本人のログインには、承認待ちが変わったと分かる値 `approvals_mark` を添える（[使い方](web-data.md#承認待ちの読み直し)） |
 | `/v1/machine/session_instructions/list` | 終わっていない指示を、終わったと知らせるまで同じ形で返す。`editors` を付けた nd ランタイムには、開いたセッションのエディターの nd ランタイム用の接続チケットを 1 回だけ添える。`browsers` を付けた nd ランタイムには、[手元の Chrome への接続](browser-connections.md) のチケットを同じように添える。持ち主が席を持つ、使用するチームの一覧も添える。[ndf-home のリポジトリの相談](work-repository.md#相談のコンテナ)・実行の続きを始める指示・[既存のプロジェクトへ伝える](work-repository.md#既存のプロジェクトへ伝える) 指示 `hand`（渡す文を添えて 1 回だけ）は、扱えると答えた nd ランタイムにだけ返す。始める指示には、要る [クラウドの CLI](secrets.md#aws-と-google-cloud) を添え、[クラウドの 1 時間の証明](secrets.md#渡し方) を渡すと決めたものには、受け取れると答えた nd ランタイムにだけ印を付ける。相談を始める指示には、写しを作れると答えた nd ランタイムにだけ、選んだ [材料](work-repository.md#材料を足す) のうち持ち主に今も見えるものを添える |
 | `/v1/machine/session_secrets/list` | 始める途中か [今の組をまだ置いていない](secrets.md#届ける道) 動いているセッション 1 つに渡す [シークレット](secrets.md#コンテナへの展開) の今の組を、要求の公開鍵で包み、版を添えて返す。動いているセッションの組がすべて消えていれば、空の組を返して前の値を消させる。渡せなければ、理由を付けずに `sealed` を null で返す |
 | `/v1/machine/cloud_tokens/list` | 始める途中か動いているセッション 1 つに渡す [クラウドの 1 時間の証明](secrets.md#渡し方) を、要求の公開鍵で包んで返す。渡せないときの形はシークレットと同じ |
 | `/v1/machine/session_reports/create` | 今の世代の指示の知らせだけを行に当てる。前の世代の知らせには `closed` を返す。動いた知らせには、クローンで分かった NDF の設定の有無（`.ndf/` にコミットしたファイルがあるか）と、リモートのブランチ（最後のコミットの新しい順に 30 個まで）と、セッションに連携した GitHub のアカウントの名前（`github_login`。読めなければ付けない）を添える。再開でもクローンを確かめ直して知らせ、値の無い知らせでは前の値を残す。`session_containers.list` が `repository_facts` で返し、[新しいセッション](web-screens.md#セッションを始めてから指示するまで) が使う。シークレットを置けた知らせは [届ける道](secrets.md#届ける道) に書く |
 | `/v1/machine/session_carries/claim` | Claude Code を起こす直前に、今の世代の始める指示で起こしてよいかを答える（`granted` か `closed`）。別の PC から移す準備の途中なら、要求の照合と同じトランザクションで元の行を移動済み（`moved`）にする。このマシンに無いセッションは 404。nd ランタイムは、移している途中のセッションと、フィーチャートグル `session_move` が On の間のすべての始める指示で呼ぶ（Off の間の例外は [受け取り方](machines.md#再開用のコピーの受け取り方)）。断られるか、60 秒の間に答えが届かなければ起こさない |
-| `/v1/machine/session_carries/create`・`complete`・`get`・`settle` | [再開用のコピー](../session-move.md#コピーの受け渡し) の送り先と受け取り先を、期限 10 分の署名した URL で渡し、置き終えたことと受け取り終えたことを受ける。`create` と `complete` は元の PC が、`get` と `settle` は移した先の PC が呼ぶ。コピーを作らないと決めた PC の `create` と `complete` には `closed` を返す。`settle` は、元の PC の移動済みの行に、受け取り終えた印（`carry_settled`）を残す。コピーの行は消えるので、元の PC に残る分を消してよいかを後から見分けるためである。コピーが期限か切り替えで先に消えていても、移した先は戻し終えてから知らせるので、印を付ける。印は一覧に出さない |
+| `/v1/machine/session_carries/create`・`complete`・`get`・`settle` | [再開用のコピー](../session-move.md#コピーの受け渡し) の送り先と受け取り先を、期限 10 分の署名した URL で渡し、置き終えたことと受け取り終えたことを受ける。`create` と `complete` は元の PC が、`get` と `settle` は移した先の PC が呼ぶ。コピーを作らないと決めた PC の `create` と `complete` には `closed` を返す。`settle` は、元の PC の移動済みの行に、受け取り終えた印（`carry_settled`）を残す。コピーの行は消えるので、元の PC に残る分を消してよいかを後から見分けるためである。コピーが期限か切り替えで先に消えていても、移した先は戻し終えてから知らせるので、印を付ける。印は一覧に出さず、同じ PC へもう一度移すと、行ごと作り直されて消える |
 
 - 始める・停止・再開・[再起動](session-restarts.md#再起動)・削除と、止まった実行の続き・一覧から外すことは、持ち主本人のログインだけが行える。ほかの人には 404、委任には 403 を返す
 - 同じ指示をもう一度受けても、行を書かずに今の状態を返す。途中で別の指示が来たら、nd ランタイムは今の段階の終わりで前の指示をやめる

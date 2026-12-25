@@ -8,6 +8,7 @@ export const AUTH = "https://acme-test.auth.example.com";
 export const API = "https://api.example.com";
 export const CLIENT_ID = "example-app-client";
 const SUB = "example-user-sub";
+const LOGIN_CODE = "example-code";
 export const USER_ID = "usr_01935b4e-7c2a-7d10-8f3e-00000000b001";
 export const CREATED_AT = "2026-01-02T03:04:05.000Z";
 
@@ -32,10 +33,18 @@ export const SELF = {
   version: 1,
 };
 
-/** サインインのページを開き、Google を選ぶ。戻りの完了は呼んだ側がフロントの表示で待つ */
+/**
+ * サインインのページを開き、Google を選び、認可の頁から認可コードを持って戻った頁を読み込むまで待つ（finishLogin が true の差し替えで使う）。
+ * 往復を待たずに返すと、2 回の頁の読み込みが、呼んだ側の最初の表示の確認の時間に入り、遅いランナーで落ちる。
+ * 戻りの後の表示は、呼んだ側が待つ
+ */
 export async function signIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
-  await page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }).click();
+  // フロントは戻るとすぐに認可コードを URL から消すので、押す前から移動を待つ
+  await Promise.all([
+    page.waitForURL((url) => url.searchParams.get("code") === LOGIN_CODE),
+    page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }).click(),
+  ]);
 }
 
 /** Service Worker の取得は差し替えを通らないので、設定の値の保存が済んでからサインインの頁の移動を始める */
@@ -131,7 +140,7 @@ export async function stubNetwork(page: Page, opts: StubOptions): Promise<Record
       }
       // Google でのログインを終えた体で、認可コードを持たせて戻り先へ返す
       const back = new URL(url.searchParams.get("redirect_uri") ?? "/");
-      back.searchParams.set("code", "example-code");
+      back.searchParams.set("code", LOGIN_CODE);
       back.searchParams.set("state", url.searchParams.get("state") ?? "");
       return route.fulfill({
         status: 200,

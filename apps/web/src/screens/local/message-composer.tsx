@@ -82,6 +82,8 @@ export type MessageComposerProps = {
   preset?: ComposerPreset | null;
   /** 送る。欄は押した時点で空にするので、確定しなかったら onFailed を呼んで文を戻させる */
   send(text: string, images: readonly File[], onFailed: () => void): void;
+  /** 送ってから一覧に出るまでの文の取り消し。無ければ null。created は作成が確定したか。確定する前でも、ほかの操作を待たずに取り消せる */
+  sending?: { created: boolean; cancel(putBack: (text: string, images: readonly File[]) => void): void } | null;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
   withdraw(inputId: string, done: MessageKey, onWithdrawn?: () => void): void;
   /** 許可か承認を待っている間の、答えるページの行き先。待っていなければ null */
@@ -116,7 +118,7 @@ const isFromSession = (input: LocalInput): boolean => input.origin === "session_
 /** 書きかけの置き場での、入力欄の名前 */
 const MESSAGE_DRAFT = "message";
 
-export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
+export function MessageComposer({ inputs, landed, history, online, busy, takesImages, working, stopped, resumable, movedAway = false, runningPath = null, now, delayReason, preset = null, send, sending = null, withdraw, approvalPath, stop, stopState, covered = false, statusLine = null, resume = null, alert = null, activity = null, kept = NO_KEPT_DRAFTS, commands = null, recognizer = browserRecognizer() }: MessageComposerProps) {
   const { t } = useI18n();
   const id = useId();
   const [text, setText] = useState(() => {
@@ -134,7 +136,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   // 話した文字は欄に入れるだけで、送るのは人である（voice-input.md の「送り方」）
   const voice = useVoice({ make: recognizer, text, setText, box, online });
   const touch = useMedia(TOUCH);
-  // スマートフォンの幅では、案内文を短くし、止めるボタンの下に潜らせない
+  // スマートフォンの幅では、案内文を短くし、欄のボタンの下に潜らせない
   const narrow = useMedia(NARROW_MEDIA);
   // パネルの配置のチャットのタブ。並べた会話へ取り違えて送らないよう、空の欄にセッションの名前を出す（docs/nd-factory/panel-layout.md の「セッションのタブ」）
   const tab = useContext(SessionTabContext);
@@ -166,8 +168,17 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   useEffect(() => {
     setError((last) => (last === "local.message.tooLong" && problemOf(text, 0) === last ? last : null));
   }, [text, images]);
-  // 取り下げを送っている途中。ほかの操作が終わっても残るので、busy と合わせて見る
+  // 取り消しを頼んでから、送信か取り下げが終わるまで
   const [withdrawing, setWithdrawing] = useState(false);
+  useEffect(() => {
+    if (!busy) setWithdrawing(false);
+  }, [busy]);
+  // 書きかけの文は消さず、その後ろへ戻す
+  const putBack = (returned: string, files: readonly File[]) => {
+    if (returned.trim() !== "") setText((last) => appendTo(last, returned));
+    attachments.add(files);
+    box.current?.focus({ preventScroll: true });
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
@@ -177,17 +188,11 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     const invalid = problemOf(text, images.length);
     setError(invalid);
     if (invalid !== null) return;
-    setWithdrawing(false);
     // 押した時点で欄を空にする。履歴の文を送ったときは、たどる前の書きかけの文を欄に戻す
     setText(draftOf(recall));
     setRecall(null);
     attachments.clear();
-    send(text, images, () => {
-      // 送っている間に書いた文は消さず、その後ろへ戻す
-      if (text.trim() !== "") setText((last) => appendTo(last, text));
-      attachments.add(images);
-      box.current?.focus({ preventScroll: true });
-    });
+    send(text, images, () => putBack(text, images));
   };
   // 文も一緒に写したとき（表計算のセルなど）は、文の貼り付けとして扱う
   const onPaste = (event: ClipboardEvent) => {
@@ -258,35 +263,41 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     // 画像は取り下げると一時置き場からも消えるので、欄へは戻せない
     withdraw(input.input_id, input.images === undefined ? done : "local.message.image.notReturned", () => {
       // 別のセッションから届いた文は人の文でないので、欄へ戻さない
-      if (input.answers.length > 0 && !isFromSession(input)) setText((last) => appendTo(last, input.answers.join("\n")));
-      box.current?.focus({ preventScroll: true });
+      putBack(isFromSession(input) ? "" : input.answers.join("\n"), []);
     });
   };
-  // 欄が空のときだけ、送るボタンの代わりに出す。渡す前の文があれば、応答の停止より先に取り下げる
-  const halt =
-    !empty
-      ? null
+  const cancelSending = () => {
+    setWithdrawing(true);
+    sending?.cancel(putBack);
+  };
+  // 止めるボタン。渡す前の文があれば、応答の停止より先に取り消す。作成の返事を待つ間は busy でも押せる
+  const cancelDisabled = withdrawing || (busy && sending?.created !== false);
+  const halt = stopped
+    ? null
+    : sending !== null
+      ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: cancelDisabled, press: cancelSending } as const)
       : waiting !== undefined
-        ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: busy, press: () => pullBack(waiting, "local.message.withdrawn") } as const)
+        ? ({ key: "withdraw", labelKey: "local.message.withdraw", disabled: cancelDisabled, press: () => pullBack(waiting, "local.message.withdrawn") } as const)
         : stop !== null || stopping
           ? ({ key: "stop", labelKey: "local.message.stop", disabled: busy || stopping, press: () => stop?.() } as const)
           : null;
-  // Esc で、停止のボタンと同じ停止を送る（#1163。Claude Code と同じ）。書きかけの文は残す。
+  // Esc は、止めるボタンと同じことをする（#1163・#2374）。書きかけの文は残す。
   // window で受けるのは、document とフロントの中の部品（ダイアログ・メニュー・設定の面）が Esc を受けて閉じた後に見るため
   // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない
-  const escStop = online && !busy && !stopping && !voice.recording && (tab?.focused ?? true) ? stop : null;
+  const takesEsc = !voice.recording && (tab?.focused ?? true);
+  const escPress = online && takesEsc && halt !== null && !halt.disabled ? halt.press : null;
   useEffect(() => {
-    if (escStop === null) return;
+    if (escPress === null) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       // 変換中の Esc・押し続け・ダイアログやメニューが受けた Esc では止めない
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat) return;
       if (document.querySelector("dialog[open]") !== null) return;
       event.preventDefault();
-      escStop();
+      escPress();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [escStop]);
+  }, [escPress]);
   const progress: MessageKey | null = busy && withdrawing ? "local.message.withdrawing" : stopping ? "local.message.stopping" : stopState;
   const sent = messages.filter((input, i): input is LocalInput & { state: keyof typeof STATES } => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1));
   const failed = sent.find((input) => input.state === "failed");
@@ -381,11 +392,38 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   // 停止中は、待っている文の取り下げと再開の案内をここに出す。動いている間の文は、会話の末尾の行で分かる
   const last = stopped ? sent.at(-1) : undefined;
   const line = alert ?? own() ?? (last === undefined ? activity : sentLine(last));
+  const escHint = takesEsc && !touch;
   // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
   const described = [...(error === "local.message.tooLong" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
   return (
     <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} onDragOver={stopped ? undefined : onDragOver} onDrop={stopped ? undefined : onDrop} noValidate>
       {line}
+      {halt === null ? null : (
+        <div className="nd-halt">
+          {escHint ? (
+            <span className="nd-note" id={`${id}-esc`}>
+              {t("local.message.escHint")}
+            </span>
+          ) : null}
+          {/* 取り消しと停止で key を分け、押している間に替わったら、離しても次の操作を押したことにしない */}
+          <Button
+            key={halt.key}
+            needsConnection={!online}
+            disabled={halt.disabled}
+            aria-describedby={escHint ? `${id}-esc` : undefined}
+            onClick={(event) => {
+              halt.press();
+              // キーボードで押したときは、押せなくなるボタンから欄へフォーカスを移す
+              if (event.detail === 0) box.current?.focus({ preventScroll: true });
+            }}
+          >
+            <Icon>
+              <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" />
+            </Icon>
+            {t(halt.labelKey)}
+          </Button>
+        </div>
+      )}
       {stopped ? (
         <>
           {movedAway ? null : runningPath === null ? (
@@ -451,33 +489,14 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
               {...(commands === null ? {} : menu.fieldProps)}
             />
             {voice.mic}
-            {voice.done ?? (halt === null ? (
-              <Button key="send" type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t(touch ? "local.message.send" : "local.message.keys")}>
+            {voice.done ?? (
+              <Button type="submit" variant="primary" needsConnection={!online} disabled={busy || attachments.checking || empty} title={t(touch ? "local.message.send" : "local.message.keys")}>
                 <Icon>
                   <path d="M12 19V5M6 11l6-6 6 6" />
                 </Icon>
                 <span className="nd-visually-hidden">{t("local.message.send")}</span>
               </Button>
-            ) : (
-              // 送るボタンと key を分ける。同じ要素のまま type が submit に替わると、その押下で送ってしまう
-              <Button
-                key={halt.key}
-                variant="primary"
-                needsConnection={!online}
-                disabled={halt.disabled}
-                title={t(halt.labelKey)}
-                onClick={(event) => {
-                  halt.press();
-                  // キーボードで押したときは、押せなくなるボタンから欄へフォーカスを移す
-                  if (event.detail === 0) box.current?.focus({ preventScroll: true });
-                }}
-              >
-                <Icon>
-                  <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" />
-                </Icon>
-                <span className="nd-visually-hidden">{t(halt.labelKey)}</span>
-              </Button>
-            ))}
+            )}
             {voice.said}
           </div>
           {approvalPath === null ? null : (

@@ -4,7 +4,7 @@
       "organizer_limit": "The limit of running organizers is reached",
       "start_failed": "Could not start",
       "already_withdrawn": "It had already been withdrawn",
-      "already_delivered": "It was already delivered, so it cannot be withdrawn",
+      "already_delivered": "It was already delivered, so it cannot be cancelled",
       "organizer_owner_only": "Only the person who started this organizer can do this",
       "credential_rotation_in_progress": "Credentials are being rotated"
     }

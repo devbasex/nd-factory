@@ -84,14 +84,16 @@ test("会話・文書・承認待ちの詳細・設定はメインペインに�
   await expect(page.locator(".nd-docs-body")).toBeVisible();
   await openMaterial(page);
   await openSettings(page);
-  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "documents", "document", "waiting", "settings"], ["progress"]]);
+  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "document", "waiting", "settings"], ["progress"]]);
+  // プレビューのタブは種類ごとに 1 つで、文書は承認待ちの詳細とも会話とも入れ替わらない
+  for (const kind of ["chat", "document", "waiting"]) await expect(page.locator(`.nd-panels ${kindTab(kind)}[data-preview="true"]`)).toHaveCount(1);
 
   // 設定をサブペインへ動かしても、入口からそのタブへ移り、増えない
   await moveTo(page, kindTab("settings"), "sub");
   await layoutTab(page, "progress").click();
   await openSettings(page);
   await expect(layoutTab(page, "settings")).toHaveClass(/dv-active-tab/);
-  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "documents", "document", "waiting"], ["progress", "settings"]]);
+  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "document", "waiting"], ["progress", "settings"]]);
 });
 
 test("文書をサブペインへ動かすと、次の文書もサブペインに開く。読み直しても同じで、ほかの種類は変わらず、「⋯」に今の出現場所が出る", async ({ page }) => {
@@ -100,7 +102,7 @@ test("文書をサブペインへ動かすと、次の文書もサブペイン�
   await expect(page.locator(".nd-docs-body")).toBeVisible();
   expect(await homeText(page, kindTab("document"))).toBe("文書はメインペインに開きます");
   await moveTo(page, kindTab("document"), "sub");
-  await expect.poll(() => panes(page)).toEqual([["session"], ["chat", "documents"], ["progress", "document"]]);
+  await expect.poll(() => panes(page)).toEqual([["session"], ["chat"], ["progress", "document"]]);
   expect(await homeText(page, kindTab("document"))).toBe("文書はサブペインに開きます");
   expect(await homes(page)).toEqual({ document: "sub" });
   await paneOf(page, kindTab("document")).locator(".nd-layout-menu > .nd-menu-button").click();
@@ -112,11 +114,11 @@ test("文書をサブペインへ動かすと、次の文書もサブペイン�
   await closeTab(page, "document");
   await expect(layoutTab(page, "document")).toHaveCount(0);
   await page.goto(`${DUMMY}${API}`);
-  await expect.poll(() => panes(page)).toEqual([["session"], ["chat", "documents"], ["progress", "document"]]);
+  await expect.poll(() => panes(page)).toEqual([["session"], ["chat"], ["progress", "document"]]);
   // 会話・設定・承認待ちの詳細は、メインペインのまま
   await openSettings(page);
   await openMaterial(page);
-  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "documents", "settings", "waiting"], ["progress", "document"]]);
+  await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "settings", "waiting"], ["progress", "document"]]);
 });
 
 test("承認待ちの詳細はメインペインに開き、会話のタブを 1 回押すと会話へ戻る。サブペインへ動かすと会話と並び、次の詳細もそこに開く", async ({ page }) => {
@@ -184,7 +186,7 @@ test("「初めの配置に戻す」で、タブは減らずに初期値のペ�
   const sash = page.locator('.nd-panels .dv-sash[role="separator"]').last();
   await sash.focus();
   await page.keyboard.press("ArrowLeft");
-  await expect.poll(() => panes(page)).toEqual([["session"], ["documents"], ["settings"], ["document", "chat"]]);
+  await expect.poll(() => panes(page)).toEqual([["session"], ["settings"], ["document", "chat"]]);
   expect(await homes(page)).toEqual({ document: "sub", settings: "terminal", chat: "sub" });
   await layoutTab(page, "settings").click();
   await expect(page).toHaveURL(/\/me$/);
@@ -192,7 +194,7 @@ test("「初めの配置に戻す」で、タブは減らずに初期値のペ�
   await page.locator('.nd-layout-menu [data-control="maximize"]').click();
 
   await reset(page, kindTab("settings"));
-  await expect.poll(async () => (await panes(page)).map((kinds) => [...kinds].sort())).toEqual([["session"], ["chat", "document", "documents", "settings"], ["progress"]]);
+  await expect.poll(async () => (await panes(page)).map((kinds) => [...kinds].sort())).toEqual([["session"], ["chat", "document", "settings"], ["progress"]]);
   await expect(page).toHaveURL(new RegExp(`${idOf(first)}$`));
   await expect(layoutTab(page, "chat")).toHaveClass(/dv-active-tab/);
   await expect(flow(page)).toBeVisible();
@@ -258,11 +260,14 @@ test("別のペインの、隠れているタブを押すと、1 回でそのタ
   await expect.poll(() => panes(page)).toEqual([["approvals"], ["chat", "waiting", "settings"], ["progress"]]);
 });
 
-test("英語でも、「⋯」に今の出現場所が出る。承認待ちの詳細の名前も英語で出る", async ({ browser }) => {
+test("英語でも、「⋯」に今の出現場所が出る。承認待ちの詳細と文書の名前も英語で出る", async ({ browser }) => {
   const page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 800 } });
   await openTalk(page);
   expect(await homeText(page, kindTab("chat"))).toBe("Conversation opens in Main pane");
   await openMaterial(page);
   expect(await homeText(page, kindTab("waiting"))).toBe("Request detail opens in Main pane");
+  await page.goto(`${DUMMY}${DESIGN}`);
+  await expect(page.locator(".nd-docs-body")).toBeVisible();
+  expect(await homeText(page, kindTab("document"))).toBe("Document opens in Main pane");
   await page.close();
 });

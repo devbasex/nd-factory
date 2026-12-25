@@ -1,4 +1,0 @@
-{
-  "reason": "会話の量の上限の延長に答える操作は、フロントのトーストを作るまで（#2335）、どのページからも呼ばない",
-  "operations": ["session_context_extensions.answer"]
-}

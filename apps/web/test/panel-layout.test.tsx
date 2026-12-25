@@ -46,7 +46,8 @@ function open(first: LayoutForm, start = TALK) {
     const hosts = usePanelHosts();
     const location = useLocation();
     go = useNavigate();
-    const documentUrl = documentUrlOf(urlTextOf(location));
+    const url = documentUrlOf(urlTextOf(location));
+    const documentUrl = url === null || url.id === null ? null : { ...url, id: url.id };
     const talk = isSessionPath(location.pathname);
     const onWaiting = location.pathname === "/approvals";
     const places: DockPlaces = { ...NO_PLACES, pinned, url: onWaiting ? DETAIL : null, talk: talk ? location.pathname : onWaiting ? start : null, progress: talk && progress ? at(location.pathname) : null, details: waiting ? { [DETAIL]: at("/approvals") } : {} };
@@ -65,9 +66,10 @@ function open(first: LayoutForm, start = TALK) {
         panels={panels}
         session={talk ? { ...SESSION, session_id: location.pathname.split("/").at(-1)! } : null}
         documentUrl={documentUrl}
+        onDocumentClosed={() => {}}
         page={!talk && !onWaiting && documentUrl === null}
         pageTitle="ホーム"
-        bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, documentList: () => null, detailTitleOf: () => null }}
+        bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, detailTitleOf: () => null }}
         onSideWidth={() => {}}
         settingsOpen={settings}
         focus="talk"
@@ -119,7 +121,7 @@ describe("2 列の形", () => {
     expect(groups()).toEqual([["side"], [CHAT, "progress", "settings", DETAIL]]);
     go("/p/prj_1/docs?doc=doc_1");
     expect(groups()).toHaveLength(2);
-    expect(groups()[1]).toEqual(expect.arrayContaining([CHAT, "documents", "document:prj_1?doc=doc_1"]));
+    expect(groups()[1]).toEqual(expect.arrayContaining([CHAT, "document:prj_1?doc=doc_1"]));
   });
 
   it("文書だけを開いた所から会話を開いても、文書と同じ組のタブに足す", () => {
@@ -127,6 +129,36 @@ describe("2 列の形", () => {
     go(TALK);
     expect(groups()).toHaveLength(2);
     expect(groups()[1]).toEqual(expect.arrayContaining([CHAT, "document:prj_1?doc=doc_1"]));
+  });
+
+  it.each(["tablet", "desktop"] as const)("文書はプレビューのタブで開いて次の文書と入れ替わり、固定した文書と承認待ちの詳細は残る（%s）", (form) => {
+    const { api, dock, go, show } = open(form);
+    show({ waiting: true });
+    const docs = () => api.panels.filter((panel) => panel.api.component === "document").map(({ id, params }) => [id, params?.["preview"]]);
+    const idOf = (n: number) => `document:prj_1?doc=doc_${n}`;
+    go("/p/prj_1/docs?doc=doc_1");
+    expect(docs()).toEqual([[idOf(1), true]]);
+    go("/p/prj_1/docs?doc=doc_2");
+    expect(docs()).toEqual([[idOf(2), true]]);
+    // 版を替えても、同じタブのプレビューのまま
+    go("/p/prj_1/docs?doc=doc_2&ref=commit:abc");
+    expect(docs()).toEqual([[idOf(2), true]]);
+    // 開く前に届いたダブルクリックは、開くときに固定する
+    act(() => dock.pinPanel(idOf(3)));
+    go("/p/prj_1/docs?doc=doc_3");
+    expect(docs()).toEqual([[idOf(3), false]]);
+    go("/p/prj_1/docs?doc=doc_4");
+    expect(docs()).toEqual([[idOf(3), false], [idOf(4), true]]);
+    expect(api.getPanel(DETAIL)).toBeDefined();
+    expect(api.getPanel(CHAT)).toBeDefined();
+  });
+
+  it("形を替えると、前の形で固定した文書は固定のまま、プレビューの文書はプレビューのまま引き継ぐ", () => {
+    const shown = open("desktop", "/p/prj_1/docs?doc=doc_1");
+    act(() => shown.dock.pinPanel("document:prj_1?doc=doc_1"));
+    shown.go("/p/prj_1/docs?doc=doc_2");
+    shown.show({ form: "tablet" });
+    expect(shown.api.panels.filter((panel) => panel.api.component === "document").map(({ params }) => params?.["preview"])).toEqual([false, true]);
   });
 
   it("「⋯」に、別のペインへ移す項目を出さず、閉じる項目は出す", () => {
@@ -238,6 +270,7 @@ describe("つながる会話のタブ", () => {
           panels={panels}
           session={idsOf(id)}
           documentUrl={null}
+          onDocumentClosed={() => {}}
           page={false}
           pageTitle="ホーム"
           bodies={{
@@ -247,7 +280,7 @@ describe("つながる会話のタブ", () => {
             linksKnown: known,
             hasDraft: (ids) => drafts.includes(ids.session_id),
             document: () => null,
-            documentList: () => null,
+           
             detailTitleOf: () => null,
           }}
           onSideWidth={() => {}}
@@ -464,7 +497,7 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
     shown.show({ form: "tablet", waiting: true });
     shown.show({ form: "desktop", waiting: true });
     expect(shown.groups()).toHaveLength(2);
-    expect(shown.groups()[1]).toEqual(expect.arrayContaining([CHAT, "documents", "document:prj_1?doc=doc_1", DETAIL]));
+    expect(shown.groups()[1]).toEqual(expect.arrayContaining([CHAT, "document:prj_1?doc=doc_1", DETAIL]));
   });
 
   it("1024 px 以上で閉じた会話は、2 列の形に前に覚えた配置があっても開き直さない", async () => {

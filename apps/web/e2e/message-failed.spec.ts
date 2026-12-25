@@ -54,7 +54,7 @@ test("渡せなかった文を、欄へ戻して送り直せ、消せる。消�
   await expect(page.locator(".nd-composer textarea")).toHaveValue("");
   await expect.poll(() => named(world, "local_inputs.create").map((item) => item["answers"])).toEqual([["文 1"]]);
 
-  await page.locator(".nd-composer").getByRole("button", { name: "消す" }).click();
+  await page.locator(".nd-composer").getByRole("button", { name: "消す", exact: true }).click();
   await expect(messages(page)).toHaveCount(0);
   expect(named(world, "local_inputs.withdraw").map((item) => item["input_id"])).toEqual(rows.map((row) => row["input_id"]));
   await page.reload();
