@@ -6,6 +6,8 @@ import { openDB } from "idb";
 
 export const CACHE_PREFIX = "nd-shell-";
 const CONFIG_PATH = "/config.json";
+/** 配布物の置き場。開くと移動として届くが、フロントの殻でなくファイルを返す */
+const DOWNLOADS_PATH = "/downloads/";
 const CONFIG_SEQ_HEADER = "x-nd-config-seq";
 // 版をまたいで同じものを開き、サインアウトでも消さない。番号が戻ると新しい値を古いと判定する
 const SEQ_DB = "nd-config-seq";
@@ -16,7 +18,7 @@ export function classifyRequest(
   origin: string,
 ): "shell" | "asset" | "config" | "network" {
   const { url, mode, method } = req;
-  if (method !== "GET" || url.origin !== origin || url.pathname === "/signed-out") return "network";
+  if (method !== "GET" || url.origin !== origin || url.pathname === "/signed-out" || url.pathname.startsWith(DOWNLOADS_PATH)) return "network";
   if (url.pathname === CONFIG_PATH) return "config";
   if (mode === "navigate") return "shell";
   return url.search === "" && precache.has(url.pathname) ? "asset" : "network";

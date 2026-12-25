@@ -22,7 +22,7 @@ test.beforeEach(async () => {
     serveSite("other.localhost"),
     serveSite("github.com"),
   ]);
-  ({ context, id } = await openChrome([`${nd!.origin}/*`], [`--host-resolver-rules=MAP *github.com 127.0.0.1:${new URL(github!.origin).port}`]));
+  ({ context, id } = await openChrome([`${nd!.origin}/*`], { args: [`--host-resolver-rules=MAP *github.com 127.0.0.1:${new URL(github!.origin).port}`] }));
   const page = await visit(nd!.origin);
   await addOrigin(context, id, page);
   front = await new Front(page).listen();

@@ -81,7 +81,7 @@ const answered = async (asking: Promise<string | null>): Promise<string> => {
 };
 
 /** この Chrome の登録の ID。登録が無ければ、`nameOf` の名前で登録する */
-async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
+export async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
   const public_key = await answered(askPublicKey());
   const { items } = await call<{ items: readonly ListRow<"local_browsers.list">[] }>(client, "local_browsers.list", {});
   const own = items.find((browser) => browser.public_key === public_key);

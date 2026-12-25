@@ -1,5 +1,6 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version as latest } from "virtual:nd-browser-extension";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { BrowserBar, BrowserCard } from "../src/screens/local/browser-connection.tsx";
@@ -218,6 +219,14 @@ describe("カードから接続する", () => {
     expect(FakeWorker.all).toEqual([]);
     expect(got("connect")).toEqual([]);
     expect(buttonNamed(host, "接続")!.disabled).toBe(false);
+  });
+
+  it("拡張機能が配布中のものより古ければ、「接続」と一緒に更新の手順を出す", async () => {
+    const { host, card } = open();
+    await until(() => expect(card()?.querySelector('[data-part="update-guide"]')?.textContent).toContain("chrome://extensions"));
+    expect(buttonNamed(host, "接続")!.disabled).toBe(false);
+    act(() => document.documentElement.setAttribute(MARK, latest));
+    await until(() => expect(card()?.querySelector('[data-part="update-guide"]')).toBeNull());
   });
 
   it("「接続しない」は、断ったことを API へ伝える", async () => {

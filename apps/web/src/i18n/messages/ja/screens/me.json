@@ -186,10 +186,16 @@
         "removed": "Chrome の登録を削除しました。もう一度登録すると、また使えます",
         "guide": {
           "title": "使っている PC の Chrome は、次の手順で登録できます",
-          "install": "拡張機能「nd-factory Chrome 接続」をインストールします",
-          "open": "インストールの手順を開く",
-          "use": "このページで拡張機能のアイコンを押し、「この nd-factory を使う」を選びます",
-          "register": "ここに出る「この Chrome を登録」を押します"
+          "download": "拡張機能をダウンロード",
+          "unzip": "次の zip を取得して展開します",
+          "load": "Chrome で chrome://extensions を開いて「デベロッパー モード」をオンにし、「パッケージ化されていない拡張機能を読み込む」で、展開したフォルダーを選びます",
+          "use": "このページで拡張機能「nd-factory Chrome 接続」のアイコンを押し、「この nd-factory を使う」を選んで許可します。この Chrome の登録まで自動で終わります"
+        },
+        "update": {
+          "title": "拡張機能の新しいバージョンがあります。次の手順で更新できます。登録はそのまま使えます",
+          "replace": "Chrome に読み込んだフォルダーの中身を、展開したファイルで置き換えます",
+          "reload": "chrome://extensions を開いて「更新」を押します",
+          "reopen": "このページを読み込み直します"
         }
       },
       "machines": {

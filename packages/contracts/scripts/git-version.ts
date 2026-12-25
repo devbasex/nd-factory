@@ -28,12 +28,13 @@ export type CommitVersion = { readonly commit: string; readonly version: string 
 
 /**
  * ref から最初の親だけを辿った、paths を変えたコミット（新しい順）と、その比べる値のバージョン。
- * 時刻はコミットの時刻の分で、前のものと同じ分か戻っていれば、前の次の分にする。どのコミットも、前のものより必ず新しくなる
+ * 時刻はコミットの時刻の分で、前のものと同じ分か戻っていれば、前の次の分にする。どのコミットも、前のものより必ず新しくなる。
+ * changed を渡すと、その正規表現（POSIX）に当たる行を変えたコミットだけにする
  */
-export function commitVersions(root: string, paths: readonly string[] = [], ref = "HEAD"): CommitVersion[] {
+export function commitVersions(root: string, paths: readonly string[] = [], ref = "HEAD", changed?: string): CommitVersion[] {
   ensureHistory(root);
   let last = 0;
-  return git(root, ["log", "--first-parent", "--reverse", "--format=%H %ct", ref, "--", ...paths])
+  return git(root, ["log", "--first-parent", "--reverse", "--format=%H %ct", ...(changed === undefined ? [] : [`-G${changed}`]), ref, "--", ...paths])
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {

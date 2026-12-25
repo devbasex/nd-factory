@@ -3,18 +3,21 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+type LaunchOptions = Omit<NonNullable<Parameters<typeof chromium.launchPersistentContext>[1]>, "channel" | "env">;
+
 const DIST = join(import.meta.dirname, "..", "..", "dist");
 
 type Preferences = { extensions?: { settings?: Record<string, { runtime_granted_permissions?: unknown }> } };
 
 /** 拡張機能を入れた Chromium を開き、拡張機能の ID と一緒に返す */
-async function launch(profile: string, args: string[]): Promise<{ context: BrowserContext; id: string }> {
+async function launch(profile: string, extension: string, { args = [], ...options }: LaunchOptions): Promise<{ context: BrowserContext; id: string }> {
   const context = await chromium.launchPersistentContext(profile, {
+    ...options,
     // 拡張機能は、headless 専用の Chromium（既定）では動かない
     channel: "chromium",
     // 拡張機能の文言の言語は、OS の環境変数で決まる
     env: { ...process.env, LANGUAGE: "ja" },
-    args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, "--enable-unsafe-extension-debugging", ...args],
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, "--enable-unsafe-extension-debugging", ...args],
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
   return { context, id: new URL(worker.url()).host };
@@ -22,11 +25,12 @@ async function launch(profile: string, args: string[]): Promise<{ context: Brows
 
 /**
  * 拡張機能を入れた Chromium を開く。Chrome の許可の窓はテストから押せないので、`allowed` の pattern を「前に許可の窓で許した」と
- * プロファイルに書いておく。Chrome は、前に許して今は外れているオリジンを、窓を出さずに足す。ほかのオリジンでは本物の窓が出る
+ * プロファイルに書いておく。Chrome は、前に許して今は外れているオリジンを、窓を出さずに足す。ほかのオリジンでは本物の窓が出る。
+ * `extension` は拡張機能のフォルダーで、省くと束ねた dist/
  */
-export async function openChrome(allowed: string[], args: string[] = []): Promise<{ context: BrowserContext; id: string }> {
+export async function openChrome(allowed: string[], { extension = DIST, ...options }: LaunchOptions & { extension?: string } = {}): Promise<{ context: BrowserContext; id: string }> {
   const profile = mkdtempSync(join(tmpdir(), "nd-extension-"));
-  const first = await launch(profile, args);
+  const first = await launch(profile, extension, options);
   await first.context.close();
   // 拡張機能の設定を置くファイルは、OS で違う
   const written = ["Preferences", "Secure Preferences"].filter((name) => {
@@ -40,7 +44,7 @@ export async function openChrome(allowed: string[], args: string[] = []): Promis
     return true;
   });
   expect(written, "拡張機能の設定がプロファイルにある").toHaveLength(1);
-  return launch(profile, args);
+  return launch(profile, extension, options);
 }
 
 /** 本物のアイコンの窓。`run` は窓の中で式を評価し、`closed` は窓が閉じると解ける */

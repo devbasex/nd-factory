@@ -30,8 +30,9 @@ describe("保存から返すかの判定", () => {
     expect(classify("/config.json")).toBe("config");
   });
 
-  it("サインアウトの戻り・API・一覧に無い URL・書き込みはネットワークへ渡す", () => {
+  it("サインアウトの戻り・配布物・API・一覧に無い URL・書き込みはネットワークへ渡す", () => {
     expect(classify("/signed-out", { mode: "navigate" })).toBe("network");
+    expect(classify("/downloads/nd-browser-extension-0123456789ab.zip", { mode: "navigate" })).toBe("network");
     expect(classify("/v1/projects/list", { origin: "https://api.example.invalid" })).toBe("network");
     expect(classify("/v1/users/get", { origin: "https://api.example.invalid", mode: "navigate" })).toBe("network");
     expect(classify("/assets/other.js")).toBe("network");
