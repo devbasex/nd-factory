@@ -90,7 +90,10 @@ const runRow = (page: Page, issue: number) => host(page, "progress").locator(`[d
 // 動いている実行の行は、開いた中の「詳細」から開く
 async function openRun(page: Page, issue: number): Promise<void> {
   const link = runRow(page, issue).locator('[data-part="row-detail"]');
-  if (!(await link.isVisible())) await runRow(page, issue).locator("summary").click();
+  const fold = runRow(page, issue).locator("summary");
+  // 進捗のタブへ替わる途中は、開いた行の中も見えない。行が見えてから、開いているかを決める
+  await fold.waitFor();
+  if (!(await link.isVisible())) await fold.click();
   await link.click();
 }
 const MERGE_TITLE = "請求の API の本番へのマージ";
@@ -803,17 +806,25 @@ test.describe("実行の詳細のタブ", () => {
 
   test("実行の詳細を開いても、同じセッションのキューを 2 度読まない", async ({ page }) => {
     const world = twoSessions();
-    const reads = () => world.calls.filter((c) => c.name === "session_queues.list" && c.item["session_id"] === CONTAINER);
+    // 開いた実行を添えて読んだ回数。応答の実行の題に入れ、フロントに届いた回数をタブの題で見る
+    const own = () => world.calls.filter((c) => c.name === "session_queues.list" && c.item["session_id"] === CONTAINER && c.item["run"] !== undefined).length;
+    const [queued] = (world.replies["session_queues.list"] as { items: { queue: { runs: Row[] } }[] }).items;
+    const { queue } = queued!;
+    world.replies["session_queues.list"] = (item: Row) =>
+      listOf([item["run"] === undefined ? queued! : { ...queued!, queue: { ...queue, runs: queue.runs.map((run) => ({ ...run, title: `読み出し ${own()}` })) } }]);
+    const arrived = async () => Number(/読み出し (\d+)$/.exec((await layoutTab(page, "run").textContent()) ?? "")?.[1] ?? 0);
     await page.clock.install();
     await open(page, `${FIRST}?panel=queue`, world);
     await openRun(page, 569);
     await expect(runOf(page, 569)).toBeVisible();
-    await expect.poll(() => reads().some((c) => c.item["run"] !== undefined)).toBe(true);
-    const own = () => reads().filter((c) => c.item["run"] !== undefined).length;
+    await expect.poll(arrived).toBeGreaterThanOrEqual(1);
     const before = own();
-    // 会話・進捗・詳細の 3 つが見えていても、10 秒の間隔ごとに 1 回だけ読む
-    await page.clock.runFor(30_000);
-    await expect.poll(own).toBeGreaterThanOrEqual(before + 3);
+    // 会話・進捗・詳細の 3 つが見えていても、10 秒の間隔ごとに 1 回だけ読む。
+    // 前の読み出しが終わるまで次を読まないので、時計は 1 間隔ずつ、応答がフロントに届いてから進める
+    for (const count of [1, 2, 3]) {
+      await page.clock.runFor(10_000);
+      await expect.poll(arrived).toBeGreaterThanOrEqual(before + count);
+    }
     expect(own()).toBeLessThanOrEqual(before + 4);
   });
 });
