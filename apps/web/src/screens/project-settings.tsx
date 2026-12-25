@@ -1,11 +1,9 @@
-import type { ResultOf } from "@nd-factory/contracts/operation";
-import type { OPERATIONS } from "@nd-factory/contracts/operations";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { githubSettingsPath } from "../app/github-flow.ts";
-import type { FrameState, ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
+import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
-import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import { reasonKey } from "../i18n/translate.ts";
 import { documentsPath, projectSettingsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
@@ -16,40 +14,32 @@ import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { PendingBadge } from "../ui/pending-badge.tsx";
 import { SelectField } from "../ui/select-field.tsx";
-import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
 import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
 import { CloudFederationSection } from "./cloud-federation.tsx";
+import type { Project, ProjectDetail, ProjectItemProps, Repository } from "./project-item.ts";
+import { NameSection, PlaceChoice, SharedDocumentsSection } from "./project-name-place.tsx";
+import { NeedPanel, PROJECT_ITEMS, type ProjectItemId, type RowFacts, rowSummaries, TRANSFER_STATES } from "./project-rows.tsx";
 import { SessionImageSection } from "./project-session-image.tsx";
-import { SecretList } from "./secrets.tsx";
-import { PaneHeading } from "./settings/settings-pane.tsx";
+import type { Secret } from "./secret-parts.tsx";
+import { type SecretAsk, SecretList } from "./secrets.tsx";
+import { type SettingsItem, SettingsFrame, useOpenItem } from "./settings/settings-frame.tsx";
+import { PaneHeading, usePaneFocus } from "./settings/settings-pane.tsx";
 import { DocumentListLink } from "./documents/document-list-link.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { isPlaceRefusal, PlaceList, PlaceRefusal, projectNames, useDocumentPlaces } from "./shared/document-places.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
-import { PrivateRepositoryChoice } from "./shared/private-repository.tsx";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
-// プロジェクトの設定（R28）。名前・リポジトリ（主・サブ）・共有文書の置き場・シークレット・クラウドの連携・割り当てたチーム・移す先と状態（web-screens.md の「決めたことと理由」）。
+// プロジェクトの設定（R28）。8 つの項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」）。項目は 1 つだけ開き、よくする操作は行のボタンから始める。
 // オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
-
-type GetOp = Extract<(typeof OPERATIONS)[number], { name: "projects.get" }>;
-type Project = Extract<ResultOf<GetOp>, { ok: true }>["item"];
-type Transfer = NonNullable<Project["transfer"]>;
-type Repository = ListRow<"repositories.list">;
-type Detail = { project: Project | null; repositories: Repository[] };
-
-const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
-  stopping: { tone: "running", key: "screens.projectSettings.transferStates.stopping" },
-  waiting: { tone: "waiting", key: "screens.projectSettings.transferStates.waiting" },
-  withdrawn: { tone: "neutral", key: "screens.projectSettings.transferStates.withdrawn" },
-};
 
 const teamNameOf = (frame: FrameState, teamId: string): string => frame.teams?.find((t) => t.team_id === teamId)?.name ?? teamId;
 
@@ -64,50 +54,8 @@ function withdrawPending(io: ScreenIo, pending: PendingEntry | null, action: Set
   });
 }
 
-function NameSection({ project, owner, action, online }: { project: Project; owner: boolean; action: SettingsAction; online: boolean }) {
-  const { t } = useI18n();
-  const [name, setName] = useState(project.name);
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const submit = () => {
-    const invalid = fieldErrorsOf(checkFields("projects.update", { name }));
-    if (invalid !== null) {
-      setErrors(invalid);
-      return;
-    }
-    setErrors({});
-    action.run("projects.update", { name }, { ids: { project_id: project.project_id }, check: { version: project.version } }, "screens.projectSettings.states.renamed");
-  };
-  return (
-    <section aria-label={t("screens.projectSettings.sections.name")} data-section="name">
-      <h2>{t("screens.projectSettings.sections.name")}</h2>
-      {owner ? (
-        <>
-          <TextField label={t("fields.projects_update.name.label")} value={name} onChange={setName} errorKey={errors["name"]} saved={project.name} />
-          <p>
-            <Button needsConnection={!online} disabled={action.busy} onClick={submit}>
-              {t("screens.projectSettings.actions.rename")}
-            </Button>
-          </p>
-        </>
-      ) : (
-        <p data-part="name">{project.name}</p>
-      )}
-    </section>
-  );
-}
-
-type RepositoriesProps = {
-  project: Project;
-  repositories: readonly Repository[];
-  owner: boolean;
-  action: SettingsAction;
-  client: RouteClient<"R28">;
-  io: ScreenIo;
-  returnTo: string;
-};
-
-// リポジトリの一覧と、持ち主にだけ出す足す・外す。主は外せない
-function RepositoriesSection({ project, repositories, owner, action, client, io, returnTo }: RepositoriesProps) {
+// リポジトリの一覧と、持ち主にだけ出す文書の場所・外す。主は外せない。足すのは、行のボタンが AddRepository を開く
+function RepositoriesSection({ project, repositories, owner, action, io }: ProjectItemProps & { repositories: readonly Repository[] }) {
   const { t } = useI18n();
   const online = io.online();
   const sorted = [...repositories].sort((a, b) => Number(b.primary) - Number(a.primary));
@@ -117,7 +65,6 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
 
   return (
     <section aria-label={t("screens.projectSettings.sections.repositories")} data-section="repositories">
-      <h2>{t("screens.projectSettings.sections.repositories")}</h2>
       <ul className="nd-queue">
         {sorted.map((r) => (
           <li key={r.repo_id} className="nd-queue-row" data-repository={r.github_repo}>
@@ -140,9 +87,6 @@ function RepositoriesSection({ project, repositories, owner, action, client, io,
       </ul>
       {owner || sorted.some((r) => !r.primary) ? <p className="nd-note">{t("screens.projectSettings.items.subNote")}</p> : null}
       {owner && sorted.some((r) => !r.primary) ? <p className="nd-note">{t("screens.projectSettings.items.removeNote")}</p> : null}
-      {owner ? (
-        <AddRepository key={project.team_id} project={project} registered={repositories} action={action} client={client} io={io} returnTo={returnTo} />
-      ) : null}
     </section>
   );
 }
@@ -178,15 +122,8 @@ function DocumentPlaces({ repository, action, online, onSaved }: { repository: R
   );
 }
 
-// リポジトリを足す。候補は、割り当てたチームが結んだ GitHub App の導入のうち使えるものから読む（メンバーには出さないので読まない）
-function AddRepository({
-  project,
-  registered,
-  action,
-  client,
-  io,
-  returnTo,
-}: Omit<RepositoriesProps, "repositories" | "owner"> & { registered: readonly Repository[] }) {
+// リポジトリを足す欄。候補は、割り当てたチームが結んだ GitHub App の導入のうち使えるものから、行のボタンを押したときに読む
+function AddRepository({ project, registered, action, client, io, returnTo }: ProjectItemProps & { registered: readonly Repository[] }) {
   const { t } = useI18n();
   const online = io.online();
   const spec = useMemo(() => installationsSpec<"R28">(project.team_id, returnTo), [project.team_id, returnTo]);
@@ -220,7 +157,7 @@ function AddRepository({
     action.run("repositories.add", values, { ids: { project_id: project.project_id } }, "screens.projectSettings.states.added", () => setRepo(""));
   };
 
-  if (installations.kind === "loading" || places.loading) return null;
+  if (installations.kind === "loading" || places.loading) return <Loading />;
   const refusal = <PlaceRefusal repositories={[sent]} places={places} />;
   if (candidates === null) {
     return (
@@ -245,6 +182,7 @@ function AddRepository({
   return (
     <div data-part="add">
       {refusal}
+      <p className="nd-note">{t("screens.projectSettings.items.subNote")}</p>
       <SelectField
         label={t("fields.repositories_add.github_repo.label")}
         value={repo}
@@ -255,55 +193,6 @@ function AddRepository({
       <FieldAlert field="github_repo" errorKey={errors["github_repo"]} />
       <p className="nd-note">{t(online ? "screens.projectSettings.items.addNote" : "common.needsConnection")}</p>
     </div>
-  );
-}
-
-// 共有文書の置き場。決めるのは持ち主だけ。候補は GitHub から読むので、選ぶと押してから出す
-function SharedDocumentsSection({ project, repositories, owner, action, client, io, returnTo }: RepositoriesProps) {
-  const { t } = useI18n();
-  const [choosing, setChoosing] = useState(false);
-  const place = project.shared_document_repository;
-  const online = io.online();
-  const save = (github_repo: string | null) =>
-    action.run(
-      "shared_document_places.update",
-      { github_repo },
-      { ids: { project_id: project.project_id }, check: { version: project.version } },
-      github_repo === null ? "screens.sharedDocuments.removed" : "screens.sharedDocuments.saved",
-      () => setChoosing(false),
-    );
-  return (
-    <section aria-label={t("screens.sharedDocuments.title")} data-section="shared-documents">
-      <h2>{t("screens.sharedDocuments.title")}</h2>
-      <p className="nd-note">{t("screens.sharedDocuments.lead")}</p>
-      <p data-part="place">{place ?? t("screens.sharedDocuments.none")}</p>
-      {owner ? (
-        <>
-          <p>
-            <Button aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
-              {t(place === null ? "screens.sharedDocuments.open" : "screens.sharedDocuments.change")}
-            </Button>
-            {place === null ? null : (
-              <Button needsConnection={!online} disabled={action.busy} onClick={() => save(null)}>
-                {t("screens.sharedDocuments.remove")}
-              </Button>
-            )}
-          </p>
-          {place === null ? null : <p className="nd-note">{t("screens.sharedDocuments.keepNote")}</p>}
-          {choosing ? (
-            <PrivateRepositoryChoice {...{ client, io, returnTo }} teamId={project.team_id} words="screens.sharedDocuments" name="shared_document_repository" registered={repositories.map((r) => r.github_repo)}>
-              {(picked) => (
-                <p>
-                  <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={() => save(picked)}>
-                    {t("screens.sharedDocuments.save")}
-                  </Button>
-                </p>
-              )}
-            </PrivateRepositoryChoice>
-          ) : null}
-        </>
-      ) : null}
-    </section>
   );
 }
 
@@ -362,7 +251,6 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
   const state = transfer === null ? null : TRANSFER_STATES[transfer.state];
   return (
     <section aria-label={t("screens.projectSettings.sections.assignment")} data-section="assignment">
-      <h2>{t("screens.projectSettings.sections.assignment")}</h2>
       <DetailList
         items={[
           { name: t("screens.projectSettings.items.team"), value: teamNameOf(frame, project.team_id) },
@@ -424,7 +312,7 @@ function AssignmentSection({ read, project, frame, owner, action, pending, withd
   );
 }
 
-// 危険な操作。元に戻せない操作だけを入れ、ほかの節と枠と色で分ける（web-settings.md の「設定」）。
+// 危険な操作。元に戻せない操作だけを入れ、ほかの操作と枠と色で分ける（web-settings.md の「設定」）。
 // 永久にアーカイブするは確定待ちの操作で、確定すると見えなくなるので最初のページへ移る
 function DangerSection({ read, project, action, locked }: { read: LostSecrets; project: Project; action: SettingsAction; locked: boolean }) {
   const { t } = useI18n();
@@ -454,7 +342,6 @@ function DangerSection({ read, project, action, locked }: { read: LostSecrets; p
   };
   return (
     <section className="nd-danger" aria-label={t("screens.projectSettings.sections.danger")} data-section="danger">
-      <h2>{t("screens.projectSettings.sections.danger")}</h2>
       <h3>{t("screens.projectSettings.archive.heading")}</h3>
       <p>{t("screens.projectSettings.archive.lead")}</p>
       <p>
@@ -485,17 +372,25 @@ function DangerSection({ read, project, action, locked }: { read: LostSecrets; p
   );
 }
 
+// 行のボタンが、項目を開かずに行のすぐ下に出す欄
+type Choice = "repositories" | "shared-documents";
+// 次に描いたらフォーカスを移す所。opened は、その項目が開くのを待つとき。無ければ、押した所が消えてフォーカスを失ったときだけ移す
+type Goal = { at: string; opened?: ProjectItemId };
+
 export function ProjectSettingsScreen({ client, io, frame, params, list }: RouteScreenProps<"R28"> & { list: string }) {
   const { t } = useI18n();
   const location = useLocation();
   const projectId = params["projectId"] ?? "";
   // 戻り先。ほかの項目を開いても読み直さないよう、今の URL の検索の値は入れない
   const returnTo = projectSettingsPath(projectId);
+  const visit = location.state as { fromList?: unknown; created?: unknown } | null;
   // プロジェクトを作るから確定して移ったときは「作りました」を出す
-  const created = (location.state as { created?: unknown } | null)?.created === true;
+  const created = visit?.created === true;
+  // 一覧から開いたときと、作った後は、見出しへフォーカスを移す
+  const heading = usePaneFocus(projectId, visit?.fromList === true || created ? null : projectId);
 
   const spec = useMemo(
-    (): ReadSpec<"R28", Detail> => ({
+    (): ReadSpec<"R28", ProjectDetail> => ({
       reads: [
         { op: "projects.get", item: { project_id: projectId } },
         { op: "repositories.list", item: { project_id: projectId }, pages: "all" },
@@ -514,60 +409,204 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   const read = useScreenRead(spec, client, io);
   const reload = read.reload;
   const action = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.projectSettings.states.failed", reload });
-  const onRejected = useCallback((reason: string) => action.setNote({ key: reasonKey(reason), alert: true }), [action.setNote]);
+  const { setNote } = action;
+  // 最後に変えた項目。結果をその行のすぐ下に出す
+  const [changed, setChanged] = useState<ProjectItemId>("assignment");
+  const actionAt = (item: ProjectItemId): SettingsAction => ({
+    ...action,
+    run: (...args) => {
+      setChanged(item);
+      action.run(...args);
+    },
+    setNote: (note) => {
+      setChanged(item);
+      setNote(note);
+    },
+  });
+  // 確定待ちの件が後の送信で拒まれた理由は、確定待ちを出していた項目「所属チーム」に出す
+  const onRejected = useCallback(
+    (reason: string) => {
+      setChanged("assignment");
+      setNote({ key: reasonKey(reason), alert: true });
+    },
+    [setNote],
+  );
   const detail = read.kind === "rows" ? read.value : null;
   const project = detail?.project ?? null;
   const pending = usePendingEntry(io.device, projectId, reload, onRejected);
   const withdrawalPending = usePendingEntry(io.device, project?.transfer?.transfer_id ?? "", reload, onRejected);
-  const owner = frame.role(project) === "owner";
+  const role = frame.role(project);
+  const owner = role === "owner";
   const online = io.online();
 
-  let body;
+  // 項目の中で読むものを、行の印と今の値と、足りないものの欄に使う
+  const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
+  const [imagePull, setImagePull] = useState<RowFacts["imagePull"]>(null);
+  const { open, show } = useOpenItem(true);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [asked, setAsked] = useState<SecretAsk | null>(null);
+  const [goal, setGoal] = useState<Goal | null>(null);
+  // 開く項目が替わったら、行の下の欄と、前の項目の結果を消す
+  useEffect(() => {
+    setChoice(null);
+    setAsked(null);
+    setNote(null);
+  }, [open, setNote]);
+  useEffect(() => {
+    if (goal === null || (goal.opened !== undefined && goal.opened !== open)) return;
+    setGoal(null);
+    if (goal.opened === undefined && document.activeElement !== null && document.activeElement !== document.body) return;
+    heading.current?.closest("[data-settings]")?.querySelector<HTMLElement>(goal.at)?.focus();
+  }, [goal, open, heading]);
+
+  const openItem = (item: ProjectItemId) => {
+    show(item);
+    setGoal({ at: `[data-item="${item}"] .nd-settings-head`, opened: item });
+  };
+  const editName = () => {
+    show("name");
+    setGoal({ at: '[data-item="name"] .nd-settings-body input', opened: "name" });
+  };
+  // 登録の欄か、値の無いシークレットの値の欄を開く。フォーカスは、欄を開いたシークレットの一覧が移す
+  const askSecret = (secretId: string | null) => {
+    setAsked({ secretId });
+    show("secrets");
+  };
+  const toggleChoice = (next: Choice) => setChoice(choice === next ? null : next);
+
+  let notice: ReactNode = null;
+  let items: readonly SettingsItem[] = [];
+  let body: ReactNode = null;
   if (read.kind === "loading") body = <Loading />;
   else if (read.kind === "error") body = <ErrorNotice code="unavailable" onRetry={reload} />;
   else if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") body = <EmptyState kind="notFound" nextTo="/" />;
   else if (detail === null || project === null) body = <EmptyState kind="offlineNotCached" nextTo="/" />;
   else {
-    const primary = detail.repositories.find((r) => r.primary);
-    body = (
+    const { repositories } = detail;
+    const primary = repositories.find((r) => r.primary);
+    const summaries = rowSummaries(t, { project, repositories, teamName: teamNameOf(frame, project.team_id), secrets, imagePull, pending: pending !== null || withdrawalPending !== null });
+    const propsAt = (item: ProjectItemId): ProjectItemProps => ({ project, owner, action: actionAt(item), client, io, returnTo, read });
+    const lost: LostSecrets = { client, io, returnTo };
+
+    const bodies: Readonly<Record<ProjectItemId, ReactNode>> = {
+      repositories: <RepositoriesSection {...propsAt("repositories")} repositories={repositories} />,
+      secrets: (
+        <section aria-label={t("settings.secrets.title")} data-section="secrets">
+          <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} onList={setSecrets} ask={open === "secrets" ? asked : null} />
+        </section>
+      ),
+      "shared-documents": <SharedDocumentsSection {...propsAt("shared-documents")} />,
+      "session-image": owner && primary !== undefined ? <SessionImageSection projectId={project.project_id} repository={primary.github_repo} client={client} io={io} returnTo={returnTo} onPull={setImagePull} /> : null,
+      "cloud-federation": project.cloud_federation === null ? null : <CloudFederationSection {...propsAt("cloud-federation")} federation={project.cloud_federation} />,
+      name: <NameSection key={`${project.project_id}:${project.version}`} {...propsAt("name")} />,
+      assignment: (
+        <AssignmentSection
+          read={lost}
+          project={project}
+          frame={frame}
+          owner={owner}
+          action={actionAt("assignment")}
+          pending={pending}
+          withdrawalPending={withdrawalPending}
+          onWithdrawPending={(entry) => withdrawPending(io, entry, actionAt("assignment"), reload)}
+        />
+      ),
+      danger: owner && pending === null ? <DangerSection read={lost} project={project} action={actionAt("danger")} locked={action.busy || action.left !== null} /> : null,
+    };
+    const place = project.shared_document_repository;
+    const quicks: Readonly<Partial<Record<ProjectItemId, ReactNode>>> = {
+      repositories: (
+        <Button aria-label={t("screens.projectSettings.actions.addOf")} aria-expanded={choice === "repositories"} onClick={() => toggleChoice("repositories")}>
+          {t("screens.projectSettings.actions.add")}
+        </Button>
+      ),
+      secrets: (
+        <Button aria-label={t("screens.secrets.add")} needsConnection={!online} disabled={secrets === null} onClick={() => askSecret(null)}>
+          {t("screens.secrets.create")}
+        </Button>
+      ),
+      "shared-documents": (
+        <Button aria-label={t(place === null ? "screens.sharedDocuments.openOf" : "screens.sharedDocuments.changeOf")} aria-expanded={choice === "shared-documents"} onClick={() => toggleChoice("shared-documents")}>
+          {t(place === null ? "screens.sharedDocuments.open" : "screens.sharedDocuments.change")}
+        </Button>
+      ),
+      name: (
+        <Button aria-label={t("screens.projectSettings.actions.editName")} onClick={editName}>
+          {t("screens.projectSettings.actions.edit")}
+        </Button>
+      ),
+    };
+    const choices: Readonly<Record<Choice, () => ReactNode>> = {
+      repositories: () => <AddRepository key={project.team_id} {...propsAt("repositories")} registered={repositories} />,
+      "shared-documents": () => (
+        <PlaceChoice
+          {...propsAt("shared-documents")}
+          repositories={repositories}
+          onSaved={() => {
+            setChoice(null);
+            setGoal({ at: '[data-item="shared-documents"] [data-part="quick"] button' });
+          }}
+        />
+      ),
+    };
+    const belowOf = (item: ProjectItemId): ReactNode => {
+      const chosen = owner && choice === item ? choices[choice]() : null;
+      // 共有文書の置き場だからと断られた理由は、リポジトリを追加する欄が対象と次の操作を添えて出す
+      const noted = changed === item && (action.note !== null || action.left !== null) && !(chosen !== null && isPlaceRefusal(action));
+      return chosen === null && !noted ? null : (
+        <>
+          {chosen}
+          {noted ? <ActionNotes action={action} online={online} /> : null}
+        </>
+      );
+    };
+
+    const shown = (Object.keys(PROJECT_ITEMS) as ProjectItemId[]).filter((item) => bodies[item] !== null);
+    items = shown.map((item) => ({ id: item, title: PROJECT_ITEMS[item], ...summaries[item], body: bodies[item], quick: owner ? quicks[item] : undefined, below: belowOf(item) }));
+    notice = (
       <div data-state="rows">
         {created ? (
           <p className="nd-note" role="status" data-created="">
             {t("screens.projectSettings.states.created")}
           </p>
         ) : null}
-        {/* 共有文書の置き場だからと断られた理由は、リポジトリを追加する欄が対象と次の操作を添えて出す */}
-        {isPlaceRefusal(action) ? null : <ActionNotes action={action} online={online} />}
-        <NameSection key={`${project.project_id}:${project.version}`} project={project} owner={owner} action={action} online={online} />
-        <RepositoriesSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />
-        <SharedDocumentsSection project={project} repositories={detail.repositories} owner={owner} action={action} client={client} io={io} returnTo={returnTo} />
-        <section aria-label={t("settings.secrets.title")} data-section="secrets">
-          <h2>{t("settings.secrets.title")}</h2>
-          <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} />
-        </section>
-        {owner && primary !== undefined ? <SessionImageSection projectId={project.project_id} repository={primary.github_repo} client={client} io={io} returnTo={returnTo} /> : null}
-        {project.cloud_federation === null ? null : <CloudFederationSection project={project} federation={project.cloud_federation} owner={owner} action={action} online={online} />}
-        <AssignmentSection
-          read={{ client, io, returnTo }}
-          project={project}
-          frame={frame}
-          owner={owner}
-          action={action}
-          pending={pending}
-          withdrawalPending={withdrawalPending}
-          onWithdrawPending={(entry) => withdrawPending(io, entry, action, reload)}
-        />
-        {owner && pending === null ? <DangerSection read={{ client, io, returnTo }} project={project} action={action} locked={action.busy || action.left !== null} /> : null}
+        {owner ? (
+          <NeedPanel shown={shown} summaries={summaries} secrets={secrets} onOpen={(item) => (item === "secrets" ? askSecret(null) : openItem(item))} onPutValue={askSecret} />
+        ) : (
+          <p className="nd-note" role="note" data-part="owner-only">
+            {t("settings.team.ownerOnly")}
+          </p>
+        )}
       </div>
     );
   }
 
+  const teamId = project?.team_id ?? frame.projectTeams?.get(projectId);
   return (
     <>
-      <PaneHeading to={list} opened={projectId} list={t("settings.team.projects")}>
-        {project?.name ?? projectNameOf(frame, projectId)}
-      </PaneHeading>
-      {body}
+      <SettingsFrame
+        tab="projects"
+        {...(teamId === undefined ? {} : { teamId })}
+        detail
+        notice={
+          <>
+            <div ref={heading} className="nd-project-heading">
+              <PaneHeading to={list} opened={projectId} list={t("settings.team.projects")}>
+                {project?.name ?? projectNameOf(frame, projectId)}
+              </PaneHeading>
+              {project === null ? null : (
+                <p className="nd-note" data-part="project-team">
+                  {teamNameOf(frame, project.team_id)} ・ {t(owner ? "settings.team.roles.owner" : "settings.team.roles.member")}
+                </p>
+              )}
+            </div>
+            {notice}
+          </>
+        }
+        items={items}
+      >
+        {body}
+      </SettingsFrame>
       <AskDialog action={action} />
     </>
   );

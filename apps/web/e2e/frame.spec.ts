@@ -252,7 +252,7 @@ test("プロジェクトが 2 つ以上なら、アカウントのメニュー �
   await settings.locator(`[data-opens="${projects[1]!.project_id}"]`).click();
   await expect(page).toHaveURL(`/p/${projects[1]!.project_id}/settings`);
   // 見本のデータは、どのプロジェクトの設定も同じ見本を返す
-  await expect(settings.locator('[data-section="repositories"]')).toBeVisible();
+  await expect(settings.locator('[data-item="repositories"]')).toBeVisible();
 });
 
 test("幅 360 px のヘッダーは横にはみ出さず、アカウントのマークを含むどのマークも 44 px 以上で押せる（#995）", async ({ page }) => {

@@ -1,6 +1,4 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
-import type { ResultOf } from "@nd-factory/contracts/operation";
-import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
@@ -10,14 +8,12 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { CLOUD_COMMANDS } from "./cloud-guide.ts";
+import type { Project, ProjectItemProps } from "./project-item.ts";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import type { SettingsAction } from "./shared/settings-action.ts";
 
-// プロジェクトの設定の、クラウドの連携の節（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）。クラウドごとに決め、消せる。
-// 決めるのは持ち主だけで、メンバーには値だけを出す。連携を使わない設置では、呼び手が節ごと出さない
+// プロジェクトの設定の項目「クラウドの連携」の中身（docs/nd-factory/detail/secrets.md の「1 時間の証明（OIDC）」）。クラウドごとに決め、消せる。
+// 決めるのは持ち主だけで、メンバーには値だけを出す。連携を使わない設置では、呼び手が行ごと出さない
 
-type GetOp = Extract<(typeof OPERATIONS)[number], { name: "projects.get" }>;
-type Project = Extract<ResultOf<GetOp>, { ok: true }>["item"];
 type Federation = NonNullable<Project["cloud_federation"]>;
 type Delivery = NonNullable<Federation["aws"]>["delivery"];
 // 欄の名前と、保存済みの値。先頭の欄が、そのクラウドの連携を決める（空なら連携しない）
@@ -37,10 +33,11 @@ const FIELDS: Readonly<Record<CloudName, (federation: Federation) => readonly Fi
   ],
 };
 
-type CloudProps = { project: Project; federation: Federation; cloud: CloudName; action: SettingsAction; online: boolean };
+type CloudProps = ProjectItemProps & { federation: Federation; cloud: CloudName };
 
-function CloudForm({ project, federation, cloud, action, online }: CloudProps) {
+function CloudForm({ project, federation, cloud, action, io }: CloudProps) {
   const { t } = useI18n();
+  const online = io.online();
   const fields = FIELDS[cloud](federation);
   const setting = federation[cloud];
   const [texts, setTexts] = useState<Readonly<Record<string, string>>>(() => Object.fromEntries(fields.map(({ name, saved }) => [name, saved])));
@@ -135,11 +132,11 @@ function CloudValues({ federation, cloud }: { federation: Federation; cloud: Clo
   );
 }
 
-export function CloudFederationSection({ project, federation, owner, action, online }: Omit<CloudProps, "cloud"> & { owner: boolean }) {
+export function CloudFederationSection(props: Omit<CloudProps, "cloud">) {
   const { t } = useI18n();
+  const { federation, owner } = props;
   return (
     <section aria-label={t("screens.cloudFederation.title")} data-section="cloud-federation">
-      <h2>{t("screens.cloudFederation.title")}</h2>
       <p className="nd-note">{t("screens.cloudFederation.lead")}</p>
       <p className="nd-note">{t("screens.cloudFederation.risk")}</p>
       {(["aws", "gcp"] as const).map((cloud) => (
@@ -147,7 +144,7 @@ export function CloudFederationSection({ project, federation, owner, action, onl
           <h3>{t(`screens.cloudFederation.clouds.${cloud}`)}</h3>
           {owner ? (
             // 保存した値が変わったときだけ欄を作り直し、もう一方のクラウドの書きかけを残す
-            <CloudForm key={JSON.stringify(federation[cloud])} {...{ project, federation, cloud, action, online }} />
+            <CloudForm key={JSON.stringify(federation[cloud])} {...props} cloud={cloud} />
           ) : (
             <CloudValues {...{ federation, cloud }} />
           )}

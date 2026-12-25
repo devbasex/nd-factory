@@ -64,6 +64,7 @@ async function archiveProject(page: Page, { id, name }: Project, origin: string)
   assertVerifyName(name);
   const pane = projectsPane(page);
   await pane.locator(`[data-opens="${id}"]`).click();
+  await pane.locator('[data-item="danger"] .nd-settings-head').click();
   await pane.locator('[data-section="danger"]').getByRole("button", { name: "永久にアーカイブ", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel(/確認のため/).fill(name);

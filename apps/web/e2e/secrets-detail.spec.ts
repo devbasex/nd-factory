@@ -32,7 +32,7 @@ const button = (page: Page, name: string) => area(page).getByRole("button", { na
 const box = (page: Page, name: string) => area(page).getByRole("checkbox", { name, exact: true });
 const newValue = (page: Page) => area(page).getByLabel("新しい値");
 const updates = (server: Server) => server.world.calls.filter((call) => call.name === "secrets.update").map((call) => call.item);
-const PROJECT_PAGE = { project: true, path: `/p/${SECRETS_PROJECT}/settings` };
+const PROJECT_PAGE = { project: true, path: `/p/${SECRETS_PROJECT}/settings?item=secrets` };
 
 /** 変更の応答を待たせる。返す関数で放す */
 function holdUpdates(server: Server): () => void {
