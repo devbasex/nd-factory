@@ -42,6 +42,9 @@ type OpenRow = BrowserConnectionRow & { readonly state: "open"; readonly link: L
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 
+/** 本人・AI・API が終わらせたのではなく、途切れただけの切れ方。8 時間を数え続け、フロントが自動でつなぎ直せる */
+const INTERRUPTIONS: ReadonlySet<BrowserEndReason | null> = new Set(["lost", "unreachable"]);
+
 const isOpen = (row: BrowserConnectionRow): row is OpenRow => row.state === "open" && row.link !== null;
 const editorIdOf = (link: Link): Id<"edt"> => link.editor_id as Id<"edt">;
 const endsAt = (link: Pick<Link, "opened_at">): number => Date.parse(link.opened_at) + BROWSER_CONNECTION_MAX_MS;
@@ -122,16 +125,16 @@ async function isSignedBy(publicKey: string, text: string, signature: string): P
   }
 }
 
-/** 8 時間を数え始めた時刻。中継が切れただけのつなぎ直しでは、前の時刻から数え続ける */
+/** 8 時間を数え始めた時刻。途切れただけのつなぎ直しでは、前の時刻から数え続ける */
 function openedAt({ state, link, end_reason }: BrowserConnectionRow, nowMs: number): string {
-  const isContinued = link !== null && (state === "open" || end_reason === "lost") && nowMs < endsAt(link);
+  const isContinued = link !== null && (state === "open" || INTERRUPTIONS.has(end_reason)) && nowMs < endsAt(link);
   return isContinued ? link.opened_at : new Date(nowMs).toISOString();
 }
 
 /** 頼みを、本人が選んだ Chrome とつなぎ、フロント用のチケットを 1 回だけ返す */
 function openHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
-    const item = raw as ConnectionTarget & { readonly local_browser_id: string; readonly challenge: string; readonly signature: string };
+    const item = raw as ConnectionTarget & { readonly local_browser_id: string; readonly challenge: string; readonly signature: string; readonly resume?: true };
     const session = await openableSession(deps, ctx, item, "browser_relay_unavailable");
     if (!session.ok) return session.refused;
     const { principal, machine, container, access } = session;
@@ -146,8 +149,12 @@ function openHandler(deps: LocalDeps): Handler {
 
     const nowMs = ctx.clock.epochMs();
     const now = ctx.clock.iso();
+    const ended = await endOf(access, row, nowMs);
+    // 自動のつなぎ直しは、続いている接続か、途切れただけの接続に限る
+    const isInterrupted = isOpen(row) ? ended === null || INTERRUPTIONS.has(ended) : INTERRUPTIONS.has(row.end_reason);
+    if (item.resume === true && !isInterrupted) return refuse(409, "browser_connection_closed");
     // 前のページの接続が残っていれば切る。同じ接続の両端は、いつも 1 組だけにする
-    const replaced = isOpen(row) ? ((await endOf(access, row, nowMs)) ?? "replaced") : null;
+    const replaced = isOpen(row) ? (ended ?? "replaced") : null;
     if (isOpen(row)) await cutLink(access, editorIdOf(row.link));
     const opened_at = openedAt(row, nowMs);
     const linkExpiresAtMs = Math.min(nowMs + EDITOR_LINK_TTL_MS, endsAt({ opened_at }));

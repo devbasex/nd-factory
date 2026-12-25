@@ -58,9 +58,10 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open" })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "idle" })]), list([])] },
   }),
   // つなぐ。challenge は一覧の値、signature はそれへの拡張機能の署名。ticket は 1 回だけ渡し、60 秒で切れる。冪等キーを持たない（応答のチケットを残さない）。
+  // resume は、中継が途切れたか 1 本の上限が近いときの、フロントの自動のつなぎ直し。本人・AI・API が終わらせた接続なら browser_connection_closed で断る。
   // browser_challenge_used は使い終わった値、browser_signature_invalid は登録した鍵と合わない署名、local_browser_not_registered は登録していない Chrome
   human("browser_connections.open", ["F30"], "browser_connections.list", AUDIT, {
-    item: z.strictObject({ ...CONNECTION, local_browser_id: idOf("lbr"), challenge: browserChallenge, signature: browserSignature }),
+    item: z.strictObject({ ...CONNECTION, local_browser_id: idOf("lbr"), challenge: browserChallenge, signature: browserSignature, resume: z.literal(true).optional() }),
     sameTarget: ["connection_id"],
     result: okItem(
       z.strictObject({
@@ -75,7 +76,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     ),
     reasons: [
       ...reasons,
-      ...(["browser_relay_unavailable", "containers_unavailable", "team_not_enabled", "repo_not_in_project", "local_browser_not_registered", "browser_challenge_used", "browser_signature_invalid"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
+      ...(["browser_relay_unavailable", "containers_unavailable", "team_not_enabled", "repo_not_in_project", "local_browser_not_registered", "browser_challenge_used", "browser_signature_invalid", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
     ],
     examples: {
       normal: [one({ connection_id: ID, session_id: SESSION, origins: ["https://staging.example.com"], relay_url: "wss://relay.example.com/acme-dev-ws", ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2026-01-03T00:02:00.000Z", link_expires_at: "2026-01-03T00:16:00.000Z" })],

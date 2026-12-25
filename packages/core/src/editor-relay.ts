@@ -30,9 +30,10 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
  * 項目の種類。ファイルの操作（files）は、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。中身と答えの形は editor-files.ts にある。
  * 手元の Chrome の操作（browser）の中身と答えの形は browser-relay.ts にある。
  * 別の PC で再開したときに引き継がなかったものの一覧（carry）の形は、contracts の session-carry.ts にある。9 はターミナルパネルの設計（terminal-panel.md）が使う。
+ * browserStream は、手元の Chrome の接続が途切れをまたいで続きを合わせる通で、形は contracts の browser-extension.ts にある。
  * 1〜7 は code-server の形で使っていた番号で、前の版の相手と取り違えないよう使い回さない
  */
-export const RELAY_KINDS = { files: 8, browser: 10, carry: 11 } as const;
+export const RELAY_KINDS = { files: 8, browser: 10, carry: 11, browserStream: 12 } as const;
 
 /**
  * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
@@ -90,6 +91,8 @@ export type RelayEndpointOptions = {
   readonly retransmitMs?: number;
   /** この間隔で、中身の無い包みを流す。相手は項目の無い包みとして受け、受け取りを返すので、中継の両方の接続に通が流れる。省くと流さない */
   readonly keepAliveMs?: number;
+  /** 鍵を交わした後、keepAliveMs の 3 回分の間、相手から何も届かなければ呼ぶ */
+  readonly onSilent?: () => void;
 };
 
 export class RelayProtocolError extends Error {
@@ -99,6 +102,8 @@ export class RelayProtocolError extends Error {
 const CURVE = { name: "ECDH", namedCurve: "P-256" } as const;
 const INFO = { browser: "nd-factory/editor-relay/v1/browser-to-runtime", runtime: "nd-factory/editor-relay/v1/runtime-to-browser" } as const;
 const ITEM_HEADER_BYTES = 9;
+/** 続けて何回、何も届かなければ、途切れたとみなすか */
+const SILENT_TICKS = 3;
 const RAW = 0;
 const DEFLATED = 1;
 
@@ -299,9 +304,13 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
     }, bundleMs);
   };
 
-  // 送り待ちがあるときは、その通か送り直しが流れている
+  let silentTicks = 0;
   const keepAlive = (): void => {
-    if (keys === null || outbox.length > 0) return;
+    if (keys === null) return;
+    silentTicks += 1;
+    if (silentTicks > SILENT_TICKS) return options.onSilent?.();
+    // 送り待ちがあるときは、その通か送り直しが流れている
+    if (outbox.length > 0) return;
     sending = sending.then(async () => {
       await seal([]);
       pump();
@@ -379,6 +388,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
       if (keys !== null) schedule();
     },
     async receive(text) {
+      silentTicks = 0;
       const step = async (): Promise<void> => {
         const data = DATA_FRAME.exec(text);
         if (data !== null) {

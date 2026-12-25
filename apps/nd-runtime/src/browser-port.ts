@@ -34,7 +34,21 @@ export type PortInputLine = z.infer<typeof portInputLine>;
 /** 使い終わったことを知らせてから、フロントが切るのを待つ長さ（ミリ秒）。過ぎたら口の側から切る */
 const FINISH_WAIT_MS = 3_000;
 
-const CLOSED = "PC の Chrome との接続が切れました";
+/** 答えの届かないまま切れた命令への誤り。送信や申込を、AI が確かめずにやり直さないようにする */
+const CLOSED = "PC の Chrome との接続が切れました。この命令が実行されたかは分かりません。やり直す前に、ページの状態を確かめてください";
+/** 上の誤りをクライアントが受け取るのを待つ長さ（ミリ秒） */
+const LEAVE_WAIT_MS = 1_000;
+
+/** 待っている命令の誤りを送り終えてから閉じる。閉じ返さないクライアントは待たない */
+async function dismiss(socket: WebSocket): Promise<void> {
+  // 誤りを作るのは、断った後のマイクロタスク
+  await new Promise((resolve) => setImmediate(resolve));
+  const left = new Promise((resolve) => socket.once("close", resolve));
+  socket.close();
+  const timer = setTimeout(() => socket.terminate(), LEAVE_WAIT_MS);
+  await left;
+  clearTimeout(timer);
+}
 
 /** 1 行の JSON を形で読む。読めなければ null */
 export function lineOf<T>(line: string, shape: z.ZodType<T>): T | null {
@@ -135,7 +149,6 @@ export async function browserPortCommand(connectionId: string, input: Readable, 
     return 0;
   } finally {
     for (const one of waiting.values()) one.reject(new Error(CLOSED));
-    active.now?.socket.terminate();
     server.closeAllConnections();
     server.close();
     lines.close();
@@ -143,5 +156,6 @@ export async function browserPortCommand(connectionId: string, input: Readable, 
     input.destroy();
     // 後からつないだ接続の控えは消さない
     if (url !== null && (await readBrowserState(statePath))?.url === url) await rm(statePath, { force: true });
+    if (active.now !== null) await dismiss(active.now.socket);
   }
 }

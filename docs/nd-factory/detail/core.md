@@ -36,7 +36,7 @@ covers:
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)）。シナリオに無い問いと、定義の問いが済む前と上限の後の掘り下げを受けない。掘り下げを終える 3 つのわけ（`none`・`limit`・`user`）を分け、残った問いと点を `ai: true` で残す。秘密の形の文字があれば、伏せ字と同じ形で見て何も足さない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードを、マシンの公開鍵だけが開ける暗号文にする。Web Crypto だけを使う |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts` | エディターの中継の両端の運び方と、接続チケットの表、中継に載せるファイルの操作の要求と答えの形。受け持ちは [セッションのエディター](session-editor.md) と [エディターのファイルの操作](session-editor-files.md) にある。運び方は Web Crypto と CompressionStream だけを使う |
-| 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)） |
+| 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |
 
 1 モジュールを 1 ファイルにし、まとめて書き出すファイルを置かない。フロントは、この中のブラウザーで動くもの（時計・ID・ログ・伏せ字・認証コードの暗号化・エディターの中継の運び方とファイルの操作の形・手元の Chrome の操作の読み書き・[ndf設定の規則](ndf-settings.md#守り)・[既存のプロジェクトへ渡す前の検査](work-repository.md#既存のプロジェクトへ伝える)）だけを使う。[拡張機能](browser-extension.md#拡張機能の骨組み) にも同じ制限を掛ける。まとめて書き出すと、ブラウザーで動かす束に Node.js の組み込みが混ざる。
 

@@ -1,5 +1,5 @@
-import { execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
+import { type ChildProcessByStdio, execFileSync, spawn } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
 import { EDITOR_PROTOCOL, EDITOR_TICKET_PROTOCOL_PREFIX } from "@nd-factory/core/editor-relay";
 import { type RawData, type WebSocket, WebSocketServer } from "ws";
 
@@ -14,34 +15,36 @@ import { type RawData, type WebSocket, WebSocketServer } from "ws";
 // フロントの Worker の WebSocket は Playwright の差し替えに掛からないので、本物のサーバーで受ける。応答の形が wss だけを許すので、その場で作った証明書を使う
 
 const source = (file: string): string => JSON.stringify(new URL(`../../../nd-runtime/src/${file}`, import.meta.url).href);
-/** nd ランタイムの代わりに、接続の指示 1 件を渡す。docker exec の代わりに、口をこのプロセスで動かす。apps/* どうしは import しないので、パスで渡す */
+/** nd ランタイムの代わりに、標準入力の 1 行ごとに接続の指示 1 件を渡し、持つ接続が無くなったら終わる。docker exec の代わりに、口をこのプロセスで動かす。apps/* どうしは import しないので、パスで渡す */
 const RUNTIME = `
+import { createInterface } from "node:readline";
 import { Duplex, PassThrough } from "node:stream";
 import { createBrowserLinks } from ${source("browser-links.ts")};
 import { browserPortCommand, readBrowserState } from ${source("browser-port.ts")};
-const [statePath, relay_url, session_id, connection_id, ticket] = process.argv.slice(1);
+const [statePath] = process.argv.slice(1);
 const links = createBrowserLinks({
   exec: async (args) => {
     const [input, output] = [new PassThrough(), new PassThrough()];
-    void browserPortCommand(args.at(-1), input, output, statePath).then(() => { output.end(); console.log(JSON.stringify({ ended: true })); process.exit(0); });
+    void browserPortCommand(args.at(-1), input, output, statePath).then(() => void output.end());
     return { stream: Duplex.from({ readable: output, writable: input }), kill: () => void input.end() };
   },
   container: (id) => id,
   log: () => undefined,
   now: Date.now,
 });
-links.accept([{ session_id, connection_id, relay_url, ticket }]);
-const timer = setInterval(async () => {
+createInterface({ input: process.stdin }).on("line", (line) => links.accept([JSON.parse(line)]));
+let [known, started] = [null, false];
+setInterval(async () => {
   const state = await readBrowserState(statePath);
-  if (state === null) return;
-  clearInterval(timer);
-  console.log(JSON.stringify({ url: state.url }));
+  if (state !== null && state.url !== known) console.log(JSON.stringify({ url: (known = state.url) }));
+  started ||= links.size() > 0;
+  if (started && state === null && links.size() === 0) process.exit(0);
 }, 20);
 `;
 
 export const TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 
-/** コンテナの側の 1 回の接続。url は口が置いた控えの URL で、Playwright の connectOverCDP に渡せる */
+/** コンテナの側の 1 回の接続。途切れてつなぎ直しても同じものが続く。ended は、nd ランタイムが接続を終えると解ける。url は口が置いた控えの URL で、Playwright の connectOverCDP に渡せる */
 export type ContainerSide = { url: Promise<string>; ended: Promise<void>; hasUrl(): boolean };
 export type BrowserRelay = {
   /** フロントに渡す中継の URL */
@@ -50,10 +53,12 @@ export type BrowserRelay = {
   readonly tickets: string[];
   /** 中継を通った通 */
   readonly frames: string[];
-  /** API が nd ランタイムへ接続の指示を渡したのと同じにする */
+  /** API が nd ランタイムへ接続の指示を渡したのと同じにする。同じ接続の nd ランタイムが動いていれば、そこへ渡す */
   instruct(sessionId: string, connectionId: string): ContainerSide;
+  /** フロントの側の中継が切れるたびに呼ぶ */
+  onLost(listener: () => void): void;
   /** API か期限が、中継の両方の接続を切ったのと同じにする */
-  cut(): void;
+  cut(side?: "front" | "runtime"): void;
   close(): void;
 };
 
@@ -65,9 +70,10 @@ export async function serveBrowserRelay(): Promise<BrowserRelay> {
   const plain = createHttpServer();
   const tickets: string[] = [];
   const frames: string[] = [];
+  const losses = new EventEmitter();
   const sides: { front?: WebSocket; runtime?: WebSocket } = {};
-  const cut = () => {
-    for (const side of Object.values(sides)) side.terminate();
+  const cut = (side?: "front" | "runtime") => {
+    for (const socket of side === undefined ? Object.values(sides) : [sides[side]]) socket?.terminate();
   };
   const linkSide = (own: "front" | "runtime", peer: "front" | "runtime") => (socket: WebSocket) => {
     sides[own] = socket;
@@ -80,6 +86,7 @@ export async function serveBrowserRelay(): Promise<BrowserRelay> {
     socket.on("close", () => {
       if (sides[own] !== socket) return;
       delete sides[own];
+      if (own === "front") losses.emit("lost");
       sides[peer]?.terminate();
     });
   };
@@ -92,31 +99,38 @@ export async function serveBrowserRelay(): Promise<BrowserRelay> {
   new WebSocketServer({ server: plain }).on("connection", linkSide("runtime", "front"));
   for (const server of [secure, plain]) await once(server.listen(0, "127.0.0.1"), "listening");
   const portOf = (server: typeof secure | typeof plain) => (server.address() as AddressInfo).port;
-  const children = new Set<ReturnType<typeof spawn>>();
+  const running = new Map<string, { child: ChildProcessByStdio<Writable, Readable, null>; side: ContainerSide }>();
   return {
     url: `wss://localhost:${portOf(secure)}/acme-test-ws`,
     tickets,
     frames,
     instruct(sessionId, connectionId) {
+      const instruction = `${JSON.stringify({ session_id: sessionId, connection_id: connectionId, relay_url: `ws://127.0.0.1:${portOf(plain)}/acme-test-ws`, ticket: TICKET })}\n`;
+      const before = running.get(connectionId);
+      if (before !== undefined) {
+        before.child.stdin.write(instruction);
+        return before.side;
+      }
       const statePath = join(mkdtempSync(join(root, "container-")), "nd-browser.json");
-      const child = spawn(process.execPath, ["--input-type=module", "-e", RUNTIME, "--", statePath, `ws://127.0.0.1:${portOf(plain)}/acme-test-ws`, sessionId, connectionId, TICKET], { stdio: ["ignore", "pipe", "inherit"] });
-      children.add(child);
+      const child = spawn(process.execPath, ["--input-type=module", "-e", RUNTIME, "--", statePath], { stdio: ["pipe", "pipe", "inherit"] });
+      child.stdin.write(instruction);
       let known = false;
-      const ended = once(child, "close").then(() => undefined);
+      const ended = once(child, "close").then(() => void running.delete(connectionId));
       const url = new Promise<string>((resolve) => {
         createInterface({ input: child.stdout }).on("line", (line) => {
-          const said = JSON.parse(line) as { url?: string };
-          if (said.url === undefined) return;
           known = true;
-          resolve(said.url);
+          resolve((JSON.parse(line) as { url: string }).url);
         });
       });
-      return { url, ended, hasUrl: () => known };
+      const side = { url, ended, hasUrl: () => known };
+      running.set(connectionId, { child, side });
+      return side;
     },
+    onLost: (listener) => void losses.on("lost", listener),
     cut,
     close() {
       cut();
-      for (const child of children) child.kill();
+      for (const { child } of running.values()) child.kill();
       for (const server of [secure, plain]) server.close().closeAllConnections();
     },
   };
