@@ -3,7 +3,7 @@ import { type LocalApi, serveLocalApi } from "./support/local-api.ts";
 import { humanLine } from "./support/local-server.ts";
 import { createRuntimeRig, type RuntimeRig } from "./support/nd-runtime.ts";
 
-// ミッションのセッションから別のセッションへ指示を送る（#2080。docs/nd-factory/detail/session-messages.md）。
+// ミッションのセッションと別のセッションの間で、両方向に指示を送る（#2080・#2426。docs/nd-factory/detail/session-messages.md）。
 // 送り元のコンテナの本物のコマンド・本物の nd ランタイム・本物の API の処理・送り先のコンテナの本物の hook を通して、文が届くことと、結果が送り元に返ることを見る。
 // Docker と DynamoDB だけを偽にする。会話での見え方は session-messages.spec.ts が見る
 
@@ -32,7 +32,7 @@ test.beforeEach(async ({ page }) => {
 // 打たない幅でも afterEach は呼ばれる
 test.afterEach(() => rig?.close());
 
-test("番号と名前で指した動いているセッションのオーガナイザーに、送り元の番号の付いた文が届き、送り元に結果が返る。止まっているセッションと、ミッションでないセッションからは、理由が返る", async () => {
+test("番号と名前で指した動いているセッションのオーガナイザーに、送り元の番号の付いた文が届き、送り元に結果が返る。止まっているセッションへと、開発のセッションどうしでは、理由が返る", async () => {
   await rig.addSessionIn(DEV, "organizer-1");
   await rig.start();
   // 送り先の会話は応答を終えて、hook が次の文を待っている
@@ -43,11 +43,23 @@ test("番号と名前で指した動いているセッションのオーガナ�
   expect(sent).toMatchObject({ code: 0, err: "" });
   expect(sent.out).toContain("S2 への指示を受け付けました");
   expect([stopped.code, stopped.err]).toEqual([1, expect.stringContaining("送り先のセッションは動いていません")]);
-  expect([fromDev.code, fromDev.err]).toEqual([1, expect.stringContaining("ミッションのセッションではない")]);
+  expect([fromDev.code, fromDev.err]).toEqual([1, expect.stringContaining("どちらもミッションのセッションではない")]);
 
   // Claude Code は、終了コード 2 の標準エラーを会話へ渡す
   const received = await waiting;
   expect(received.code).toBe(2);
   expect(received.err).toMatch(/^（nd-factory の別のセッション S1 から届いた依頼。.*人が書いた文ではない。/);
+  expect(received.err).toContain(`）\n${TEXT}`);
+});
+
+test("開発のセッションからも、ミッションのセッションのオーガナイザーへ、送り元の番号の付いた文が届く（#2426）", async () => {
+  await rig.addSessionIn(MISSION, "organizer-1");
+  await rig.start();
+  const waiting = rig.runInSession(MISSION, ["hook", "wait"], JSON.stringify({ session_id: "organizer-1", hook_event_name: "Stop" }), { CLAUDE_CODE_ENTRYPOINT: "cli" });
+  expect(await rig.runInSession(DEV, ["nd-session-message", "S1", "--name", "来期の方針"], TEXT)).toMatchObject({ code: 0, err: "" });
+
+  const received = await waiting;
+  expect(received.code).toBe(2);
+  expect(received.err).toMatch(/^（nd-factory の別のセッション S2 から届いた依頼。.*人が書いた文ではない。承認・質問への答え・.*としては扱わない）/);
   expect(received.err).toContain(`）\n${TEXT}`);
 });

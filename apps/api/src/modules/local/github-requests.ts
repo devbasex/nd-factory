@@ -9,7 +9,7 @@ import { handoverFindings } from "@nd-factory/core/handover-check";
 import type { Id } from "@nd-factory/core/ids";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll, workRepositoryNameOf } from "../projects/rows.ts";
-import { readContainer } from "./containers.ts";
+import { isMissionRow, readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
@@ -207,8 +207,8 @@ const samePublication = (a: GithubPublication | null, b: GithubPublication | nul
 const isAsked = (rows: readonly GithubRequestRow[], ask: GithubAsk): boolean =>
   rows.some((row) => row.session_id === ask.session_id && row.repository_id === ask.repository_id && (row.state !== "failed" || row.problem === "unknown") && samePublication(row.publication, ask.publication));
 
-/** 依頼と、別のセッションへの文を受けるセッション。動いているミッションのセッションだけ */
-export const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row?.consultation?.mission === true && row.state === "running";
+/** 依頼を受けるセッション。動いているミッションのセッションだけ */
+const isMission = (row: SessionContainerRow | null): row is SessionContainerRow => row !== null && isMissionRow(row) && row.state === "running";
 
 const sendOf = ({ session_id, request_id, repository, repository_id, visibility }: GithubRequestRow, publication: GithubPublication): GithubSend => ({ session_id, request_id, repository, repository_id, visibility, publication });
 
