@@ -1148,8 +1148,10 @@ function typeText(where: string, schema: JsonSchema): string {
   if (Array.isArray(schema["enum"])) return `列挙（${schema["enum"].map(literalText).join("・")}）`;
   const anyOf = schema["anyOf"];
   if (Array.isArray(anyOf)) {
-    const others = (anyOf as JsonSchema[]).filter((s) => s["type"] !== "null");
-    if (others.length === 1 && others.length < anyOf.length) return `${typeText(where, others[0] ?? {})} か null`;
+    // null は並びの最後に書き、同じ文になる選択肢は 1 つにまとめる
+    const members = anyOf as JsonSchema[];
+    const texts = members.filter((s) => s["type"] !== "null").map((s) => typeText(where, s));
+    return [...new Set(texts), ...(texts.length < members.length ? ["null"] : [])].join(" か ");
   }
   switch (schema["type"]) {
     case "string":

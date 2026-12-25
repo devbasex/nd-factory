@@ -25,6 +25,9 @@ type Send = SettingsAction["run"];
 // やめた詳細の欄と、その入力
 type KeptField = { secretId: string; field: OpenField };
 
+/** 開く欄。secretId があればその値の欄、無ければ登録の欄 */
+export type SecretAsk = { readonly secretId: string | null };
+
 type Props<R extends SecretRoute> = {
   client: RouteClient<R>;
   io: ScreenIo;
@@ -33,11 +36,13 @@ type Props<R extends SecretRoute> = {
   // 登録・変更・削除を出すか。チームとプロジェクトは持ち主だけ
   editable: boolean;
   returnTo: string;
-  // 読めた数を設定の項目の行へ返す。読めていなければ null
-  onCount?: (count: number | null) => void;
+  // 読めた一覧を設定の項目の行へ返す。読めていなければ null
+  onList?: (list: readonly Secret[] | null) => void;
+  // 項目の行と足りないものの欄が、外から開くよう頼む欄。同じものを 2 度は開かない
+  ask?: SecretAsk | null;
 };
 
-export function SecretList<R extends SecretRoute>({ client, io, frame, holder, editable, returnTo, onCount }: Props<R>) {
+export function SecretList<R extends SecretRoute>({ client, io, frame, holder, editable, returnTo, onList, ask = null }: Props<R>) {
   const { t } = useI18n();
   const spec: ReadSpec<R, Secret[]> = {
     // どのルートもこの操作を持つが、型の引数のままでは絞れない
@@ -65,8 +70,9 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
   // 開いた後に切れたら、読めている一覧は出したままにする
   const rows = read.kind === "offline" && read.value !== null ? read.value : rowsOf(read);
   const list = Array.isArray(rows) ? rows : null;
-  const count = list?.length ?? null;
-  useEffect(() => onCount?.(count), [count, onCount]);
+  // 一覧は描くたびに作り直されることがあるので、中身が変わったときだけ返す。値は一覧に入っていない
+  const listed = JSON.stringify(list);
+  useEffect(() => onList?.(list), [listed, onList]);
   const save = useInstantSave<Secret, R>(client, io, {
     returnTo,
     routeProjectId: holder.holder === "project" ? holder.project_id : null,
@@ -139,6 +145,13 @@ export function SecretList<R extends SecretRoute>({ client, io, frame, holder, e
     setFocusAt({ at: FIELD, lost: false });
   };
   const replace = (secret: Secret) => openRow(secret.secret_id, { part: "value", text: "", kind: secret.kind });
+  useEffect(() => {
+    if (ask === null) return;
+    const secret = list?.find((one) => one.secret_id === ask.secretId);
+    if (secret === undefined) openNew();
+    else replace(secret);
+    // 頼まれたときの 1 回だけ開く。一覧を読み直しても開き直さない
+  }, [ask]);
   const restore = () => {
     if (kept === null) return;
     action.setNote(null);

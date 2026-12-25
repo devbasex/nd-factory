@@ -1,5 +1,5 @@
 import { SESSION_DOCKERFILE_PATH, type SessionDockerfileViolation, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { provideNodeBuffer } from "../app/node-buffer.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -31,7 +31,15 @@ function sessionFor(containers: readonly Container[], { projectId, repository }:
 /** このリポジトリの Dockerfile を変えた、最後の変更。取り下げたものは除く（一覧は新しい順） */
 const latestDockerfilePull = (changes: Changes, repository: string): Pull | undefined => changes.pulls.find((p) => p.dockerfile !== undefined && p.state !== "withdrawn" && p.repository.toLowerCase() === repository.toLowerCase());
 
-export function SessionImageSection({ projectId, repository, client, io, returnTo }: Target & { client: RouteClient<"R28">; io: ScreenIo; returnTo: string }) {
+type Shared = {
+  client: RouteClient<"R28">;
+  io: ScreenIo;
+  returnTo: string;
+  // 最後の Pull Request を項目の行へ返す。無ければ "none"、読めていないか、作れるセッションが無くて分からなければ null
+  onPull: (pull: Pull | "none" | null) => void;
+};
+
+export function SessionImageSection({ projectId, repository, client, io, returnTo, onPull }: Target & Shared) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R28", Container[]> => ({
@@ -47,20 +55,19 @@ export function SessionImageSection({ projectId, repository, client, io, returnT
   const container = containers === null ? null : sessionFor(containers, { projectId, repository });
   return (
     <section aria-label={t("screens.projectSettings.sessionImage.title")} data-section="session-image">
-      <h2>{t("screens.projectSettings.sessionImage.title")}</h2>
       <p className="nd-note">{t("screens.projectSettings.sessionImage.lead", { repository, path: SESSION_DOCKERFILE_PATH })}</p>
       {containers === null ? null : container === null ? (
         <p className="nd-note" data-part="session-image-no-session">
           {t("screens.projectSettings.sessionImage.noSession", { repository })}
         </p>
       ) : (
-        <DockerfileEditor key={`${container.machine_id}/${container.session_id}`} projectId={projectId} container={container} client={client} io={io} returnTo={returnTo} />
+        <DockerfileEditor key={`${container.machine_id}/${container.session_id}`} projectId={projectId} container={container} client={client} io={io} returnTo={returnTo} onPull={onPull} />
       )}
     </section>
   );
 }
 
-function DockerfileEditor({ projectId, container, client, io, returnTo }: { projectId: string; container: Container; client: RouteClient<"R28">; io: ScreenIo; returnTo: string }) {
+function DockerfileEditor({ projectId, container, client, io, returnTo, onPull }: Shared & { projectId: string; container: Container }) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R28", Changes | null> => ({
@@ -75,6 +82,11 @@ function DockerfileEditor({ projectId, container, client, io, returnTo }: { proj
   const { reload } = read;
   const changes = read.kind === "rows" ? read.value : null;
   const latest = changes === null ? undefined : latestDockerfilePull(changes, container.repository);
+  const shown = changes === null ? null : (latest ?? "none");
+  useEffect(() => {
+    onPull(shown);
+    return () => onPull(null);
+  }, [shown, onPull]);
   usePollWhile(reload, latest !== undefined && pullStatusOf(latest) === "waiting" && io.online(), WAIT_RELOAD_MS, io);
   const action = useSettingsAction(client, io, { returnTo, routeProjectId: projectId, failed: "screens.projectSettings.states.failed", reload });
   const [text, setText] = useState("");

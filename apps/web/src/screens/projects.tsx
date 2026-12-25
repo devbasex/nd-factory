@@ -8,6 +8,7 @@ import { ErrorNotice } from "../ui/error-notice.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { includesWords } from "./frame/search-candidates.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { repositoriesLine } from "./project-item.ts";
 import { type ProjectDraft, ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
 import { type Transfer, TransferRow } from "./project-transfer-row.tsx";
@@ -97,7 +98,7 @@ function TeamProjects({ team, rows, filtering, onCreate }: { team: Team; rows: r
               >
                 {name}
               </Link>
-              {primary === undefined ? null : <span className="nd-note">{[primary, ...(subs === 0 ? [] : [t("screens.projects.subs", { count: subs })])].join(" ・ ")}</span>}
+              {primary === undefined ? null : <span className="nd-note">{repositoriesLine(t, primary, subs)}</span>}
             </li>
           ))}
         </ul>
@@ -226,19 +227,9 @@ export function ProjectsScreen({ client, io, frame, self }: RouteScreenProps<"R2
 
 /**
  * R28 1 つのプロジェクトの設定。見えるかはサーバーが決め、見えないプロジェクトは無いものと同じに出す。
- * 枠が読んだ割り当て先のチームは、「チーム」の区分と、戻る一覧の先頭を決めるのに使う
+ * 枠が読んだ割り当て先のチームは、戻る一覧の先頭を決めるのに使う
  */
 export function ProjectScreen(props: RouteScreenProps<"R28">) {
   const projectId = props.params["projectId"] ?? "";
-  const teamId = props.frame.projectTeams?.get(projectId);
-  // 一覧から開いたときと、作った後は、見出しへフォーカスを移す
-  const visit = useLocation().state as { fromList?: unknown; created?: unknown } | null;
-  const box = usePaneFocus(projectId, visit?.fromList === true || visit?.created === true ? null : projectId);
-  return (
-    <SettingsFrame tab="projects" items={[]} {...(teamId === undefined ? {} : { teamId })}>
-      <div ref={box}>
-        <ProjectSettingsScreen key={projectId} {...props} list={projectsPath(teamId)} />
-      </div>
-    </SettingsFrame>
-  );
+  return <ProjectSettingsScreen key={projectId} {...props} list={projectsPath(props.frame.projectTeams?.get(projectId))} />;
 }

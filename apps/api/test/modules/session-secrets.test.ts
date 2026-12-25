@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DecryptCommand } from "@aws-sdk/client-kms";
+import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
 import { sessionSecrets, sessionSecretsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -108,6 +109,29 @@ describe("セッションへ渡すシークレット", () => {
     expect(w.table.rows("secrets").find((r) => r["sk"] === `SECRET#${before}`)).not.toHaveProperty("tool");
     const { secrets } = (await w.receive(await w.started())) as { secrets: { name: string; value: string }[] };
     expect(new Map(secrets.map(({ name, value }) => [name, value]))).toEqual(new Map([["ACME_OLD", "old-value-123"], ["NPM_TOKEN", "npm-value-123"]]));
+  });
+
+  it("AWS の開始 URL とリージョンで登録したものは、2 つから組み立てた設定ファイルを AWS_CONFIG_FILE で渡し、1 つを変えるとその分だけが変わる", async () => {
+    const w = setup();
+    const value = { start_url: "https://acme.awsapps.example/start", region: "us-west-2" };
+    const secret_id = await w.secret("project", "AWS_CONFIG_FILE", undefined, { kind: "file", value });
+    expect(await w.receive(await w.started())).toMatchObject({ secrets: [{ name: "AWS_CONFIG_FILE", kind: "file", value: awsSsoConfig(value) }] });
+    const update = (sent: object, version: number) => w.read(ME, "secrets.update", { holder: "project", project_id: PRJ, secret_id, value: sent, version });
+    expect(await update({ region: "eu-west-1" }, 1)).toMatchObject({ ok: true });
+    expect(await update({ start_url: "https://acme-next.awsapps.example/start" }, 2)).toMatchObject({ ok: true });
+    expect(await w.receive(await w.started())).toMatchObject({ secrets: [{ value: awsSsoConfig({ start_url: "https://acme-next.awsapps.example/start", region: "eu-west-1" }) }] });
+  });
+
+  it("設定ファイルを貼った前からの登録は、値を入れ直さずに、貼った中身のまま渡す", async () => {
+    const w = setup();
+    const pasted = "[profile acme]\nsso_session = acme\n[sso-session acme]\nsso_start_url = https://acme.awsapps.example/start\n";
+    const secret_id = await w.secret("team", "AWS_CONFIG_FILE", pasted, { kind: "file" });
+    // tool も value_updated_at も持たない、前の版が書いた行
+    const { value_updated_at: _at, ...before } = w.table.rows("secrets").find((r) => r["sk"] === `SECRET#${secret_id}`)!;
+    w.table.seed("secrets", before);
+    expect(before).not.toHaveProperty("sso_region");
+    expect((await w.read(ME, "secrets.list", { holder: "team", team_id: TEAM })).items).toMatchObject([{ tool: "aws_sso", has_value: true, sso_region: null }]);
+    expect(await w.receive(await w.started())).toMatchObject({ secrets: [{ name: "AWS_CONFIG_FILE", kind: "file", value: pasted }] });
   });
 
   it("公開リポジトリで選ばずに始めると、何も渡さない", async () => {

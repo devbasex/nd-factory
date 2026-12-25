@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, type ComponentProps, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -106,7 +106,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }:
         browsers.push({ ...item, local_browser_id: BROWSER });
         return { ok: true, item: browsers[0] };
       case "browser_connections.open":
-        Object.assign(row, { state: "open", end_reason: null });
+        Object.assign(row, { state: "open", challenge: "d".repeat(43), end_reason: null });
         return { ok: true, item: { connection_id: CONNECTION, session_id: SES, origins: row["origins"], relay_url: RELAY_URL, ticket: TICKET } };
       case "browser_connections.close":
         Object.assign(row, { state: "closed", end_reason: item["reason"] });
@@ -136,12 +136,19 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} }:
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => time.now },
   } as unknown as ScreenIo;
+  const place = { client, io, machineId: MACHINE, sessionId: SES, returnTo: "/" };
+  function Session() {
+    const [elsewhere, setElsewhere] = useState<ComponentProps<typeof BrowserBar>["elsewhere"]>(null);
+    return (
+      <>
+        <BrowserBar {...place} elsewhere={elsewhere} />
+        <BrowserBar {...place} sessionId="ses_01935b4e-7c2a-7d10-8f3e-00000000e266" elsewhere={null} />
+        <BrowserCard {...place} onShown={() => {}} onElsewhere={setElsewhere} />
+      </>
+    );
+  }
   const { host } = render(
-    <>
-      <BrowserBar sessionId={SES} />
-      <BrowserBar sessionId="ses_01935b4e-7c2a-7d10-8f3e-00000000e266" />
-      <BrowserCard client={client} io={io} machineId={MACHINE} sessionId={SES} returnTo="/" onShown={() => {}} />
-    </>,
+    <Session />,
     createI18n(locale, "UTC", () => NOW),
   );
   const sent = (name: string) => calls.filter((call) => call.name === name).map(({ item }) => item);
@@ -264,7 +271,10 @@ describe("接続している間", () => {
     const { host, sent, bars, connect } = open();
     await connect();
     worker().say({ type: "closed" });
+    // API がまだ「つながっている」と返す間も、別のページの接続とは出さない
+    await until(() => expect(sent("browser_connections.list").length).toBeGreaterThan(2));
     await until(() => expect(buttonNamed(host, "再接続")).toBeDefined());
+    expect(host.textContent).toContain("Chrome との接続が切れました");
     expect(bars()).toHaveLength(0);
     expect(got("disconnect")).toHaveLength(1);
     expect(sent("browser_connections.close")).toEqual([]);
@@ -357,12 +367,35 @@ describe("AI が後からオリジンを頼む", () => {
   }, 15_000);
 });
 
+describe("別のページでつながっている間", () => {
+  it.each([true, false])("カードもインストールの手順も出さず、帯の「切断」で API から切る（拡張機能と話せる: %s）", async (talks) => {
+    if (!talks) document.documentElement.removeAttribute(MARK);
+    const { host, sent, card, bars } = open({ state: "open" });
+    await until(() => expect(bars()).toHaveLength(1));
+    expect(bars()[0]!.querySelector("p")!.textContent).toBe("別のページで Chrome に接続しています");
+    expect(card()).toBeNull();
+    click(buttonNamed(host, "切断"));
+    await until(() => expect(card()?.textContent).toContain("Chrome との接続が切れました"));
+    expect(bars()).toHaveLength(0);
+    expect(sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "page" }]);
+    expect(host.querySelector('[data-part="install-guide"]') === null).toBe(talks);
+  });
+
+  it("「切断」を断られたら、帯に理由を出し、つながったままと分かる", async () => {
+    const { host, card, bars } = open({ state: "open" }, { refuse: { "browser_connections.close": "not_found" } });
+    await until(() => expect(bars()).toHaveLength(1));
+    click(buttonNamed(host, "切断"));
+    await until(() => expect(bars()[0]?.querySelector('[role="alert"]')).toBeTruthy());
+    expect(card()).toBeNull();
+  });
+});
+
 describe("切れた後のカード", () => {
   it.each([
     { end_reason: "busy", text: "別の nd-factory のページ" },
     { end_reason: "idle", text: "15 分" },
     { end_reason: "max_duration", text: "8 時間" },
-    { end_reason: "machine_offline", text: "切断" },
+    { end_reason: "lost", text: "Chrome との接続が切れました" },
   ])("理由（$end_reason）と「再接続」を出す", async ({ end_reason, text }) => {
     const { host, card } = open({ state: "closed", end_reason });
     await until(() => expect(card()?.textContent).toContain(text));

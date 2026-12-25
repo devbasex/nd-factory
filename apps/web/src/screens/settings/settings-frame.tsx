@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useId, useState } from "react";
-import { generatePath, Link, useSearchParams } from "react-router";
+import { generatePath, Link, useLocation, useSearchParams } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -26,6 +26,10 @@ export type SettingsItem = {
   state: ItemState | null;
   // 行に出す今の値。分からなければ null
   value: ReactNode;
+  // 行の右に置く、よくする操作のボタン
+  quick?: ReactNode;
+  // 開かずに、行のすぐ下に出す中身（候補の一覧・変えた結果）。無ければ null
+  below?: ReactNode;
 } & (
   | { body: ReactNode }
   // 開かずに、行の右のリンクからほかのページへ移る項目
@@ -50,7 +54,7 @@ const TABS: readonly { tab: SettingsTab; key: MessageKey }[] = [
   { tab: "saas", key: "settings.tabs.saas" },
 ];
 
-// 開いていない区分の項目。項目の行を持たない区分（プロジェクト・ndf設定・SaaS 管理）は、区分の名前だけで探す
+// 開いていない区分の項目。項目の行を持たない区分（ndf設定・SaaS 管理）と、どれの項目かが決まらない区分（プロジェクト）は、区分の名前だけで探す
 const ITEMS_OF: Readonly<Record<SettingsTab, readonly { id: string; title: MessageKey }[]>> = { me: ME_ITEMS, machines: MACHINE_ITEMS, projects: [], team: TEAM_ITEMS, ndf: [], saas: [] };
 
 /** 要対応の項目を開く URL。アカウントのメニューの一番上の 1 件も使う */
@@ -62,6 +66,23 @@ export function attentionPath(a: Attention, teamId: string | null): string {
   return `${base}?${query}`;
 }
 
+/** 開いている項目（?item=）と、開く項目の入れ替え（null は閉じる）。keepState は、一覧から開いたページで、戻り先を見分ける履歴の state を残すとき */
+export function useOpenItem(keepState = false): { open: string | null; show: (id: string | null) => void } {
+  const [search, setSearch] = useSearchParams();
+  const state: unknown = useLocation().state;
+  const show = (id: string | null) =>
+    setSearch(
+      (before) => {
+        const next = new URLSearchParams(before);
+        if (id === null) next.delete("item");
+        else next.set("item", id);
+        return next;
+      },
+      { replace: true, ...(keepState ? { state } : {}) },
+    );
+  return { open: search.get("item"), show };
+}
+
 export type SettingsFrameProps = {
   tab: SettingsTab;
   // チームの区分で開くチーム。無ければ枠が決めたチーム
@@ -71,11 +92,13 @@ export type SettingsFrameProps = {
   // 項目より上に出す知らせ（メンバーへの「変えられるのはオーナーだけ」など）
   notice?: ReactNode;
   items: readonly SettingsItem[];
-  // 項目の行にしない中身（ndf設定・プロジェクト）
+  // 一覧から開いた 1 つのもの（プロジェクト）の設定か。足りないものは、ページが自分の欄に 1 つずつ出すので、次に必要な対応には重ねない
+  detail?: boolean;
+  // 項目の行にしない中身（ndf設定・プロジェクトの一覧・読めないときの表示）
   children?: ReactNode;
 };
 
-export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all, children }: SettingsFrameProps) {
+export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all, detail = false, children }: SettingsFrameProps) {
   const { t } = useI18n();
   const flags = useContext(FeatureFlagsContext);
   // 隠した項目は描かないので、中身の読み出しも送らない
@@ -89,23 +112,16 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
   const service = serviceVersion();
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
-  const [search, setSearch] = useSearchParams();
-  const open = search.get("item");
-  const machine = search.get("machine");
+  const machine = useSearchParams()[0].get("machine");
+  const { open, show } = useOpenItem(detail);
   // 次の対応は、この区分の要対応の項目を先にし、無ければほかの区分の要対応を出す
-  const here = items.find((item) => item.state === "action");
+  const here = detail ? undefined : items.find((item) => item.state === "action");
   const elsewhere = here === undefined ? attention.find((a) => a.tab !== tab) : undefined;
+  // 足りないものの欄のあるページで、ほかの区分にも対応が無ければ、「対応が必要な設定はありません」とは言わない
+  const quiet = detail && items.length > 0 && elsewhere === undefined;
   const toggle = (id: string) => {
     setQuery("");
-    setSearch(
-      (before) => {
-        const next = new URLSearchParams(before);
-        if (open === id) next.delete("item");
-        else next.set("item", id);
-        return next;
-      },
-      { replace: true },
-    );
+    show(open === id ? null : id);
   };
   // チームの区分は、開くチームが無ければ null
   const paths: Readonly<Record<SettingsTab, string | null>> = { me: routePath("R14"), machines: routePath("R19"), projects: place.projects ?? routePath("R27"), team: teamId === null ? null : generatePath(routePath("R9"), { teamId }), ndf: routePath("R23"), saas: routePath("R26") };
@@ -130,29 +146,31 @@ export function SettingsFrame({ tab, teamId: shown, selector, notice, items: all
     <div className="nd-settings" data-settings={tab}>
       <h1 className="nd-settings-title">{t("settings.title")}</h1>
       <input className="nd-settings-find" type="search" aria-label={t("settings.find.label")} placeholder={t("settings.find.label")} value={query} onChange={(event) => setQuery(event.target.value)} />
-      <section className="nd-settings-next" aria-label={t("settings.next.title")} data-part="next">
-        {here !== undefined ? (
-          <>
-            <p>
-              <strong>{t(here.title)}</strong>
-            </p>
-            <Button variant="primary" onClick={() => toggle(here.id)}>
-              {t("settings.next.act")}
-            </Button>
-          </>
-        ) : elsewhere !== undefined ? (
-          <>
-            <p>
-              <strong>{t(elsewhere.key)}</strong>
-            </p>
-            <Link className="nd-button" data-variant="primary" to={attentionPath(elsewhere, teamId)}>
-              {t("settings.next.act")}
-            </Link>
-          </>
-        ) : (
-          <p className="nd-note">{t("settings.next.none")}</p>
-        )}
-      </section>
+      {quiet ? null : (
+        <section className="nd-settings-next" aria-label={t("settings.next.title")} data-part="next">
+          {here !== undefined ? (
+            <>
+              <p>
+                <strong>{t(here.title)}</strong>
+              </p>
+              <Button variant="primary" onClick={() => toggle(here.id)}>
+                {t("settings.next.act")}
+              </Button>
+            </>
+          ) : elsewhere !== undefined ? (
+            <>
+              <p>
+                <strong>{t(elsewhere.key)}</strong>
+              </p>
+              <Link className="nd-button" data-variant="primary" to={attentionPath(elsewhere, teamId)}>
+                {t("settings.next.act")}
+              </Link>
+            </>
+          ) : (
+            <p className="nd-note">{t("settings.next.none")}</p>
+          )}
+        </section>
+      )}
       <div className="nd-settings-columns">
         <nav className="nd-settings-tabs" aria-label={t("settings.tabs.label")}>
           <ul>
@@ -264,12 +282,27 @@ function ItemRow({ item, open, onToggle }: { item: SettingsItem; open: boolean; 
       </li>
     );
   }
+  const toggle = (
+    <button type="button" className="nd-settings-head" aria-expanded={open} aria-controls={body} onClick={onToggle}>
+      {head}
+      {item.state === null ? null : <small data-part="item-state">{t(STATE_KEYS[item.state])}</small>}
+    </button>
+  );
   return (
     <li {...row}>
-      <button type="button" className="nd-settings-head" aria-expanded={open} aria-controls={body} onClick={onToggle}>
-        {head}
-        {item.state === null ? null : <small data-part="item-state">{t(STATE_KEYS[item.state])}</small>}
-      </button>
+      {item.quick == null ? (
+        toggle
+      ) : (
+        <div className="nd-settings-quick">
+          {toggle}
+          <span data-part="quick">{item.quick}</span>
+        </div>
+      )}
+      {item.below == null ? null : (
+        <div className="nd-settings-below" data-part="below">
+          {item.below}
+        </div>
+      )}
       {/* 閉じた項目も描いておき、中の読み出しが行の状態と値を返せるようにする */}
       <div id={body} className="nd-settings-body" hidden={!open}>
         {item.body}

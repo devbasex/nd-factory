@@ -54,7 +54,7 @@ const byButton =
 const USAGE_CASE: RoleCase = { path: teamItem("usage"), read: (p) => inItem("usage")(p).locator('[data-section="usage"]'), manage: byButton("usage", "上限額を保存する") };
 const ROLE_CASES: readonly RoleCase[] = [
   { path: teamItem("members"), read: (p) => inItem("members")(p).locator('[data-section="seats"] [data-seat]').first(), manage: byButton("members", "招待してリンクをコピー") },
-  { path: `/p/${PROJECT_A}/settings`, read: (p) => projectPane(p).locator('[data-section="name"]'), manage: (p) => projectPane(p).getByRole("button", { name: "移管", exact: true }) },
+  { path: `/p/${PROJECT_A}/settings?item=assignment`, read: (p) => projectPane(p).locator('[data-section="assignment"]'), manage: (p) => projectPane(p).getByRole("button", { name: "移管", exact: true }) },
   { path: `/projects?team=${TEAM_A}&new=1`, read: (p, role) => projectPane(p).locator(role === "owner" ? "[data-candidate]" : "[data-member]").first(), manage: (p) => projectPane(p).getByRole("button", { name: "作成", exact: true }) },
   { path: teamItem("secrets"), read: (p) => inItem("secrets")(p).locator("[data-secret]").first(), manage: byButton("secrets", "シークレットを登録") },
   // サーバーの側ができるまで出ない項目は確かめない（#958）
@@ -73,6 +73,6 @@ for (const { path, read, manage } of ROLE_CASES) {
     await page.goto(at("member"));
     await expect(read(page, "member")).toBeVisible();
     await expect(manage(page, "member")).toHaveCount(0);
-    if (path.startsWith("/t/")) await expect(note).toHaveText("変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。");
+    if (path.startsWith("/t/") || path.startsWith("/p/")) await expect(note).toHaveText("変更できるのはオーナーだけです。メンバーには、見られる項目だけを表示しています。");
   });
 }

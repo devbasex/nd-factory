@@ -136,7 +136,7 @@ sequenceDiagram
 
 普通のリポジトリのファイルなので、オーガナイザーが Issue から `ndf run` で変え、宛て先のブランチへのマージで効く。相談のほかのセッションの Claude への案内に、置き場所と守りの決まりと、検査の打ち方を足している。コンテナに置く nd ランタイムの `session-dockerfile`（`node "$HOME/.local/state/nd-runtime/nd-runtime.mjs" session-dockerfile [<ファイル>]`）が、外れた行と決まりを出し、外れがあれば 1 で終わる。
 
-人は、[プロジェクトの設定](web-settings.md)（`project-settings.tsx`）の「セッションのイメージ」の項目（`project-session-image.tsx`。プロジェクトのオーナーにだけ出す）から変える。保存すると、[ndf設定のリポジトリの変更](ndf-settings.md#リポジトリの変更) と同じ `ndf_setting_pulls.create` で、`.ndf/session.Dockerfile` を書く Pull Request になる（Value 13）。API と MCP からも同じ操作で行える（Value 4）。戻せる操作なので、確かめのモーダルは出さない。
+人は、[プロジェクトの設定](web-settings.md)（`project-settings.tsx`）の「セッションのイメージ」の項目（`project-session-image.tsx`。プロジェクトのオーナーにだけ出す）から変える。保存すると、[ndf設定のリポジトリの変更](ndf-settings.md#リポジトリの変更) と同じ `ndf_setting_pulls.create` で、`.ndf/session.Dockerfile` を書く Pull Request になる（Value 13）。API と MCP からも同じ操作で行える（Value 4）。戻せる操作なので、確かめのモーダルは出さない。項目の行には、Dockerfile を変えた最後の Pull Request の状態を出し（取り下げたものは除く）、印の決まりは [項目の行](../project-settings.md#項目の行) にある。
 
 - **Pull Request を作るのは、持ち主の主リポジトリのセッション（相談でないもの）がある PC である**。最も新しく動いたセッションを使う。無ければ、セッションを始めるよう案内する。リポジトリの変更は、持ち主の GitHub のログインで PC が出すためである
 - **保存の前に、同じ [守り](#守り) の検査をフロントで掛け**、外れた行と決まりを出して送らない。API（主リポジトリのセッションか・検査）と nd ランタイム（検査）も、受けたときにもう一度掛ける。検査の部品（`dockerfile-ast`）は読むときに Node.js の `Buffer` を使うので、フロントは広く使われる互換の部品（`buffer`）を置いてから打つ
