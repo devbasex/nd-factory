@@ -300,9 +300,9 @@ async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, auditOf, log } = exchange;
+  const { auth, json, deps, approvals, auditOf, log, runtime } = exchange;
   if (!approvalAnswersRequest.safeParse(json).success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, log) }));
+  return commitAndReply(exchange, [auditOf()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, supportsFeature(runtime, "approval_evidence"), log) }));
 }
 
 async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResponse> {

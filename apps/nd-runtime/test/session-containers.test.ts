@@ -2975,6 +2975,51 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     expect(other.calls.filter((c) => c.includes(FILE))).toEqual([["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", FILE]]);
   });
 
+  describe("承認の証拠の置き場（#2418）", () => {
+    const APPROVALS = "/opt/nd-session/approvals";
+    const EVIDENCE = { version: 1, request_id: "d".repeat(64), kind: "release", repository: "acme/notes", issue: 12, pull_request: null, head: null, answer: "approved", answered_at: "2026-12-25T00:00:00.000Z" } as const;
+
+    it("ミッションのセッションには、照合を求める印を Claude Code の起動の前に root で置き、証拠も root で置く", async () => {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      expect((await process(m, consulting(MISSION)))[0]?.kind).toBe("running");
+      const at = docker.calls.findIndex((c) => c.includes(`${APPROVALS}/mode`));
+      expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+      expect(at).toBeLessThan(docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
+      expect(docker.inputs.find((c) => c.args.includes(`${APPROVALS}/mode`))?.input).toBe("all\n");
+
+      expect(await m.takesApprovalEvidence(SES)).toBe(true);
+      expect(await m.placeApprovalEvidence(SES, EVIDENCE)).toBe(true);
+      const placed = docker.inputs.find((c) => c.args.includes(`${APPROVALS}/${EVIDENCE.request_id}.json`));
+      expect(placed?.args.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
+      expect(JSON.parse(placed?.input ?? "")).toEqual(EVIDENCE);
+    });
+
+    it.each([
+      ["開発のセッション", instruction()],
+      ["ミッションでない相談", consulting()],
+    ])("置き場も印も置かず、証拠も求めない: %s", async (_name, given) => {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      expect((await process(m, given))[0]?.kind).toBe("running");
+      expect(docker.calls.flat().filter((arg) => arg.includes(APPROVALS))).toEqual([]);
+      expect(await m.takesApprovalEvidence(SES)).toBe(false);
+    });
+
+    it("印を置けなければ、Claude Code を起動しない", async () => {
+      const docker = fakeDocker();
+      const runner: CommandRunner = async (args, opts) => (args.includes(`${APPROVALS}/mode`) ? bad(1, "") : await docker.runner(args, opts));
+      expect(await process(manager(docker, { docker: runner }), consulting(MISSION))).toMatchObject([{ kind: "failed", problem: { code: "container_failed" } }]);
+      expect(docker.calls.some((c) => c.includes("start") && c.includes("acme/notes"))).toBe(false);
+    });
+
+    it("証拠を書けなければ、書けなかったと返す", async () => {
+      const docker = fakeDocker();
+      const runner: CommandRunner = async (args, opts) => (args.includes(`${APPROVALS}/${EVIDENCE.request_id}.json`) ? bad(1, "") : await docker.runner(args, opts));
+      expect(await manager(docker, { docker: runner }).placeApprovalEvidence(SES, EVIDENCE)).toBe(false);
+    });
+  });
+
   it("シナリオの定義を置けなければ記録に残し、ミッションのセッションは始める", async () => {
     const docker = fakeDocker();
     const problems: string[] = [];

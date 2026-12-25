@@ -1,7 +1,9 @@
 ---
 covers:
   - ".github/workflows/ndf-contract.yml"
+  - "apps/nd-runtime/src/approval-evidence.ts"
   - "ndf-pin.json"
+  - "packages/contracts/src/approval-evidence.ts"
   - "tools/checks/src/ndf-contract-check.ts"
   - "tools/checks/src/ndf-contract-fetch.ts"
 ---
@@ -17,6 +19,8 @@ nd-factory は、`ndf run` の引数と結果の JSON のうち、NDF が契約�
 | 使う形 | `packages/contracts/src/ndf-run.ts` | 打つ引数の配列・読む項目・訳す `result` の値。nd ランタイムがこのまま使う（[ランナー](runner.md)） |
 | 取得 | `ndf-contract-fetch.ts` | 公開のリポジトリから、1 つのコミットの `run.args.schema.json`・`run.result.schema.json` と、その `$ref` が指すファイル（`approval-material.schema.json`・`usage.schema.json` など）を辿って、資格情報なしで取る。形の版の値は、同じコミットのコード（`run/report.py` の `STATUS_VERSION`・`queue/status.py` の `STATE_FORMAT`）から読む |
 | 照合 | `ndf-contract-check.ts` | 固定の点と、NDF の先端の両方を、使う形と比べる |
+| 承認の証拠の形 | `packages/contracts/src/approval-evidence.ts`・`packages/contracts/schema/approval-evidence.schema.json` | nd ランタイムが書き、NDF が読む [承認の証拠](#承認の証拠) の形。JSON Schema は zod の定義から作る |
+| 承認の証拠を組む | `apps/nd-runtime/src/approval-evidence.ts` | 本人の答えと、人が読んだ資料から証拠を組む |
 
 ## 照合の流れ
 
@@ -48,6 +52,36 @@ flowchart LR
 | --- | --- |
 | `metrics.status_version` が、読める値か | 進みを訳さず、読めないと示す。`ndf supervisor --status` なら、承認を無いと読まず、読めないと示す（[結果の訳し方](runner.md#結果の訳し方)） |
 | `ndf --version` が、[答えを打てる版](runner.md#答えを打てる版) か | `answer_unavailable`。フロントからの答えだけを打たない |
+
+## 承認の証拠
+
+ほかの契約とは向きが逆で、nd-factory が書き、NDF が読む。ミッションのセッションの AI が自分で打った承認を、NDF が見分けるためである（[承認に答えられないことの確かめ](../mission-freedom.md#承認に答えられないことの確かめ)）。NDF の照合は ai-plugins で作る。
+
+| ファイル（コンテナの `/opt/nd-session/approvals/`） | 中身 |
+| --- | --- |
+| `mode` | `all` と改行。あれば、開発の承認の答え方の全部に証拠を求める。無ければ、照合せずに今までどおり動く |
+| `<依頼の ID>.json` | 証拠 1 件。形は [JSON Schema](../../../packages/contracts/schema/approval-evidence.schema.json) が決める。同じ依頼へ答え直したら置き換える |
+
+置き場は root の 755、ファイルは root の 644 で、中の利用者は読めるが、書くことも、消すことも、置き場ごと差し替えることもできない。開発のセッションとミッションでない相談には、置き場も作らない。
+
+`mode` は、ミッションのセッションを始める・再開するたびに、Claude Code を起こす前に置く。置けなければ始めない（[始める段階](session-containers.md#指示と知らせ)）。nd ランタイムを更新しても、動いているセッションには置かない。次に再開するまで `mode` は無く、証拠だけが置かれる。
+
+| 項目 | 中身 |
+| --- | --- |
+| `version` | 1。形を変えるときに上げる。知らない版なら、証拠が無いものとして扱う |
+| `request_id` | 依頼の ID。`ndf ask` の質問は質問の ID（16 進の 32 字）、ほかの承認は、人が読んだ資料の要約値（64 字）。NDF は要約値を計算しなくても、`kind`・`repository`・`issue`・`pull_request`・`head` で照らせる。ただし `pull_request` には、下に書く例外がある |
+| `kind` | `design`（設計）・`release`（リリースと本番へのマージ）・`irreversible`（取り返しのつかない操作）・`other`（そのほかの、人だけが答える承認） |
+| `repository`・`issue` | 依頼のリポジトリと Issue の番号。Issue を持たないリリースと質問では、`issue` が null |
+| `pull_request`・`head` | 承認する Pull Request の URL と、先頭のコミット。`head` は、人が読んだ資料に無ければ null。`pull_request` は、1 つに決まらなければ null |
+| `answer` | 承認は `approved`、却下は `request_changes`。質問は選んだ選択肢の名前で、文だけで答えたら null |
+| `answered_at` | 本人が答えた時刻（UTC） |
+
+- 理由の文と利用者の名前は書かない。質問の選択肢に添えた文も書かないので、その文が本人のものかは証拠から分からない
+- 証拠の材料は、答えの要約値と合った依頼から取る。次の項目の `pull_request` を除き、要約値に入る値だけを使う。質問の `links` と `decide` は要約値に入らず、人が読んだ後に中の AI が書き換えられるので使わない。質問の資料は先頭のコミットを持たないので、`ndf ask` で問う設計の承認では `head` が null になる
+- `ndf run` が待つ Issue の承認の `pull_request` は、本人が読んだものとは保証されない。要約値に入らない進みの項目（`ndf run --status` の `pr`）から取るので、人が読んだ後に変わっても、要約値は変わらず答えが通る。`pr` が null のときだけ、要約値に入る資料から取る。`head` は要約値に入るので、照合では `head` を頼りにする。`head` が null の証拠では、`pull_request` が合うことだけを、本人がその Pull Request を承認した根拠にしない
+- 証拠を書くのは、人だけが答える承認だけである。オーガナイザーも答えられる質問（戻し方を持つもの）と検証依頼には書かない。NDF も、その 2 つには照合を求めない
+- `ndf` を打つ前に書く。書けないか、API が答えた時刻を知らせなければ、`ndf` を打たずに `launch_failed` を理由の文と一緒に返し、フロントで答え直せる待ちへ戻す
+- 答えを渡した後も、証拠は消さない。コンテナを作り直すと消える
 
 ## 異常系
 

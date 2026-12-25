@@ -283,9 +283,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // message_cancel は、渡し始めた後の文の取り消しを添えた応答の停止の受け取り（#2375。知らせない版は message_id を知らず、応答の全体を読めないので渡さない）。
 // account_secrets はミッションのセッションへの、アカウントのシークレットの全部の受け取り（#2413。分けて届く組を受け取る。知らせない版のマシンでは、渡さずに始める）。
 // direct_github は、ミッションのセッションの AI が本人のログインで直に push してマージすること（#2420。知らせない版には、これまでどおり push の指示を出す）。
+// approval_evidence は、承認の答えに付けた答えた時刻の受け取り（#2418。知らせない版は answered_at を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、nd ランタイムの client.ts で知らせる名前から外す
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "approval_evidence"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -496,12 +497,15 @@ export type WantedApproval = z.infer<typeof wantedApproval>;
 export const APPROVAL_ANSWERS_MAX = 64;
 export const approvalAnswersRequest = z.strictObject({});
 const answerIdent = { answer_id: uuid, ...approvalIdent, digest: sha256Hex };
+// 答えた時刻。ミッションのセッションに置く承認の証拠に書く。使える機能 approval_evidence を知らせない版は知らない項目で応答の全体を読めないので、付けない
+const answeredAt = { answered_at: utcDateTime.optional() };
 // 人が読んだ承認（digest）への答え。その承認を待たなくなるまで、同じ形で返す
 export const approvalAnswer = z.discriminatedUnion("kind", [
-  z.strictObject({ ...answerIdent, kind: z.literal("approval"), word: z.enum(["approved", "request_changes"]), reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable() }),
+  z.strictObject({ ...answerIdent, ...answeredAt, kind: z.literal("approval"), word: z.enum(["approved", "request_changes"]), reason: z.string().min(1).max(ANSWER_REASON_MAX).nullable() }),
   // `ndf ask` の質問への回答。コンテナの中で `ndf ask answer` を打つ。渡せなければ結果の issue は null
   z.strictObject({
     ...answerIdent,
+    ...answeredAt,
     kind: z.literal("ask"),
     question_id: askMaterial.shape.question_id,
     option: askOption.shape.label.nullable(),
