@@ -71,7 +71,7 @@ nd-factory が回す開発（B）のための機能で、[開発者モード](#�
 - 開いているタブへ CDP の命令を送れる。同じ作りの前例に [Playwright の拡張機能](https://playwright.dev/mcp/configuration/browser-extension) がある。ただし、つなぐ相手は同じ PC で動く Playwright MCP で、移動先を絞る設定の説明も無いので、そのままは使わない
 - 使える CDP の領域は[決まっていて](https://developer.chrome.com/docs/extensions/reference/api/debugger)、`Browser` は無い。ブラウザー全体への命令には、コンテナの側の口が代わりに答える
 - つないでいる間、Chrome がすべてのウィンドウに警告の帯を出す。帯の「キャンセル」で利用者が切れる（同じ文書）
-- 入れるときに「すべてのウェブサイト上にある自分の全データの読み取りと変更」に当たる[警告](https://developer.chrome.com/docs/extensions/reference/permissions-list)が出る。入れる案内で、先に理由を伝える
+- 入れるときに「すべてのウェブサイト上にある自分の全データの読み取りと変更」に当たる[警告](https://developer.chrome.com/docs/extensions/reference/permissions-list)が出る。[ストアで配るとき](#配り方) の案内では、先に理由を伝える
 
 **C を採らない理由**は、手間と範囲の広さである。
 
