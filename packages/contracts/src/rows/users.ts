@@ -212,11 +212,10 @@ const browserOrigin = z
   .max(300)
   .regex(/^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/)
   .refine((value) => URL.canParse(value) && new URL(value).origin === value, { message: "オリジンの形でない" });
-const ORIGINS_MAX = 100;
-export const localBrowserOrigins = z
-  .array(browserOrigin)
-  .max(ORIGINS_MAX)
-  .refine((origins) => new Set(origins).size === origins.length, { message: "オリジンが重なる" });
+export const LOCAL_BROWSER_ORIGINS_MAX = 100;
+/** 数の上限の無い形。拡張機能が知らせる、つないでから頼まれたオリジンの全部に使う */
+export const askedBrowserOrigins = z.array(browserOrigin).refine((origins) => new Set(origins).size === origins.length, { message: "オリジンが重なる" });
+export const localBrowserOrigins = askedBrowserOrigins.max(LOCAL_BROWSER_ORIGINS_MAX);
 
 // 登録した手元の Chrome（USER#<利用者> / LOCAL_BROWSER#<拡張機能の公開鍵>。docs/nd-factory/local-browser.md の「接続の保存」）。上書き。
 // 公開鍵を鍵に入れ、同じ拡張機能を 2 行にしない（2 行あると、1 行を消しても使えたままになる）。

@@ -140,9 +140,7 @@ describe("中継の $default と $disconnect", () => {
     await w.handler(message("browser-conn-1=", "d2.1.0:QUJD"));
     expect(w.posted).toEqual([]);
     expect(new Set(w.deleted)).toEqual(new Set(["browser-conn-1=", "runtime-conn-1="]));
-    // 片付ける側が期限切れと中継の切断を見分けられるよう、行は残す。切断の知らせが届いても同じ
-    await w.handler(disconnect("browser-conn-1="));
-    expect((await w.store.editor(w.tickets.editorId))?.linkExpiresAtMs).toBe(w.now);
+    expect(await w.store.editor(w.tickets.editorId)).toBeNull();
   });
 
   it("延ばした期限の内は渡し続ける", async () => {

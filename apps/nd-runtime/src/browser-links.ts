@@ -161,7 +161,7 @@ export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted"> & { rea
     };
     // 前の接続は、つなぎ始める前に替える
     const created = kept === null ? create(connection) : null;
-    // 操作の無い間も、中継の無通信の上限で切れないようにする。API の期限は延ばさない
+    // 操作の無い間も、中継の無通信の上限で切れないようにする。API の期限はフロントが延ばす
     const relayOptions = { keepAliveMs: RELAY_LIMITS.keepAliveMs, ...deps.relayOptions };
     relay = await openRelayLink(connection, { ...deps, relayOptions }, { name: "browser", onItems, onClosed: () => void (relay !== null && link?.detach(relay)) });
     if (created === null) return;
