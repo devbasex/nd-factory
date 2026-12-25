@@ -209,6 +209,10 @@
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
 | `session_containers.delete` | 要素ごと | `/sessions` |
+| `session_editors.open` | 要素ごと | `/sessions` |
+| `session_editors.close` | 要素ごと | `/sessions` |
+| `session_editors.extend` | 要素ごと | `/sessions` |
+| `local_inputs.create` | 要素ごと | `/m/{machine_id}/c/{container_id}/sessions/{session_id}` |
 | `consultations.push` | 閉じる | `/` |
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |

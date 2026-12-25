@@ -66,6 +66,11 @@
       "noHeartbeat": "No connection from the machine yet",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
       "hiddenNote": "Conversations started with `ND_RUNTIME_NO_RELAY` and conversations started while paused are not shown here"
+    },
+    "runOn": {
+      "label": "Run on:",
+      "withOs": "{{machine}} ({{os}})",
+      "offline": "This machine is offline now. Check its power and network before you run the command"
     }
   }
 }

@@ -3,7 +3,7 @@ import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { isSessionRun } from "@nd-factory/contracts/ndf-run";
 import { questionOpenedAt } from "@nd-factory/contracts/local-question";
 import { failurePlace } from "@nd-factory/contracts/queue-failures";
-import type { BrowserApproval } from "@nd-factory/contracts/rows/local";
+import type { BrowserApproval, TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
@@ -23,7 +23,7 @@ type MachineRow = Pick<ListRow<"machines.list">, "machine_id" | "name" | "dev_co
 
 /**
  * 並べる種類。この 9 つだけを並べ、終わったことの知らせは並べない。question は `ndf ask` と標準の質問、verification は `ndf ask` の検証依頼、
- * permission は端末で選ぶ許可など、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行、
+ * permission は端末での選択（ツールの許可など）、browser は会話のコマンドが待つブラウザーでの承認、interrupted は失敗でなく途中で中断した実行、
  * resume は捌く会話が無いセッションの失敗をまとめた再開の案内（#1656）
  */
 export const BELL_KINDS = ["approval", "question", "verification", "permission", "browser", "failure", "interrupted", "login", "resume"] as const;
@@ -43,7 +43,8 @@ type BellAbout =
   | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null }
   // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
-  | { type: "permission" }
+  // choice は、端末の選択画面の種類。種類を送らない版の nd ランタイムの会話では other
+  | { type: "permission"; choice: TerminalWaitingKind }
   | { type: "browser"; approval: BrowserApproval }
   // run は、続きを流すか一覧から外せる実行。セッションのリポジトリの実行でなければ null。item は、run が無いときに対処済みにできるキューの項目
   // escalated は、捌く者が人へ回したわけと、人がすること（#1507）
@@ -193,7 +194,7 @@ function sessionItems({ answerable, now }: BellContext): BellItem[] {
     }
     // 端末の印とブラウザーでの承認は、同じコンテナの `ndf run` の会話にも付くことがあるので、人が話す会話だけに数える
     if (row.row.role !== "organizer") return items;
-    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, since: state.terminal_waiting_since ?? null, about: { type: "permission" } });
+    if (state?.terminal_waiting === true) items.push({ ...base, kind: "permission", key: `permission:${row.key}`, title: null, since: state.terminal_waiting_since ?? null, about: { type: "permission", choice: state.terminal_waiting_kind ?? "other" } });
     const approval = state?.browser_approval;
     if (approval !== undefined && Date.parse(approval.expires_at) > now) {
       items.push({ ...base, kind: "browser", key: `browser:${row.key}/${approval.code}`, title: approval.command, since: approval.since ?? null, about: { type: "browser", approval } });

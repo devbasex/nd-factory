@@ -9,7 +9,7 @@ import { type Id, parseId } from "@nd-factory/core/ids";
 import { createProjectsOfTeams, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
-import { parsed, userOf } from "./rows.ts";
+import { missionNumbersOf, parsed, userOf } from "./rows.ts";
 
 // 操作の記録の読み出し（F20。docs/nd-factory/detail/api.md の「記録の読み出し」）。
 // 読むのは、チームに今割り当てたプロジェクトの区切りだけ。利用者の区切りの行は、どのチームでの操作かを持たないので返さない
@@ -74,19 +74,29 @@ async function clientNameOf(db: Db, userId: Id<"usr">, delegationId: Id<"dlg">):
   return read.ok ? read.row.client_name : delegationId;
 }
 
-// 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む。
+// 記録の行のほかから引いた、主体の表示の材料。鍵は、利用者・委任・ミッションのセッションの ID
+type ActorFacts = { readonly names: ReadonlyMap<string, string>; readonly clients: ReadonlyMap<string, string>; readonly numbers: ReadonlyMap<string, number> };
+
 // 主体の行は知らない項目も持てるため、返す項目を 1 つずつ写す（I9）
-function viewOf(rows: readonly AuditRow[], names: ReadonlyMap<string, string>, clients: ReadonlyMap<string, string>) {
+function actorOf(row: AuditRow, { names, clients, numbers }: ActorFacts) {
+  const userId = userOf(row);
+  if (userId === null) return { kind: "system" };
+  const person = { kind: row.actor.kind, user_id: userId, display_name: names.get(userId) ?? "" };
+  if (row.actor.kind === "human") return person;
+  if (row.actor.kind === "mission") return { ...person, session_short_id: numbers.get(row.actor.session_id ?? "") ?? null };
+  const delegationId = delegationOf(row);
+  return { ...person, delegation_id: delegationId, client_name: clients.get(delegationId ?? "") ?? delegationId };
+}
+
+// 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む
+function viewOf(rows: readonly AuditRow[], facts: ActorFacts) {
   const summary = rows.find((row) => row.item_index === undefined);
   const row = summary ?? rows[0]!;
-  const userId = userOf(row);
   const projects = [...new Set(rows.map((r) => r.project_id))];
-  const person = { kind: row.actor.kind, user_id: userId, display_name: names.get(userId ?? "") ?? "" };
-  const delegationId = delegationOf(row);
   return {
     record_id: row.audit_id,
     occurred_at: row.at,
-    actor: userId === null ? { kind: "system" } : row.actor.kind === "human" ? person : { ...person, delegation_id: delegationId, client_name: clients.get(delegationId ?? "") ?? delegationId },
+    actor: actorOf(row, facts),
     entry: ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">],
     operation: row.operation,
     target: row.target_ids[0] ?? (projects.length === 1 ? projects[0] : null) ?? null,
@@ -96,7 +106,7 @@ function viewOf(rows: readonly AuditRow[], names: ReadonlyMap<string, string>, c
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
-// 認可は、project_id があればそのプロジェクトを、無ければチームを照らし終えている。持ち主はすべて、メンバーは自分と自分の委任の記録だけを読む
+// 認可は、project_id があればそのプロジェクトを、無ければチームを照らし終えている。持ち主はすべて、メンバーは自分と、自分の委任と、自分のミッションのセッションの AI の記録だけを読む
 const auditRecordsListHandler: Handler = async (raw, ctx) => {
   const item = raw as ListItem;
   if (item.cursor !== undefined && !isCursor(item.cursor)) return refuse(400, "item_invalid");
@@ -146,7 +156,8 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
     return user === null || delegationId === null ? [] : [[delegationId, user] as const];
   }));
   const clients = new Map(await Promise.all([...delegations].map(async ([delegationId, user]) => [delegationId, await clientNameOf(ctx.db, user, delegationId)] as const)));
-  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, names, clients)), next_cursor: next }, writes: [] };
+  const numbers = await missionNumbersOf(ctx.db, shown.map((rows) => rows[0]!));
+  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, { names, clients, numbers })), next_cursor: next }, writes: [] };
 };
 
 export const createAuditHandlers = (): Readonly<Record<string, Handler>> => ({ "audit_records.list": auditRecordsListHandler });

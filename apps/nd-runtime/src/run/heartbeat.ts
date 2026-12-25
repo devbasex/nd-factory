@@ -13,7 +13,7 @@ import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
 import type { Link, Step } from "./link.ts";
-import type { Notices } from "./notices.ts";
+import { type Notices, waitFields } from "./notices.ts";
 import type { Queues } from "./queues.ts";
 import type { Readings } from "./readings.ts";
 import type { Sessions } from "./sessions.ts";
@@ -87,7 +87,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     const blocked = blockedSessions().map(
       ({ session: { open_questions: _closed, ...session } }): HeartbeatSession => ({
         ...session,
-        state: { kind: "waiting", at: readAt, terminal_waiting: true, terminal_waiting_since: notices.waiting("organizer").get(session.container_id) ?? readAt },
+        state: { kind: "waiting", at: readAt, ...waitFields(notices.waiting("organizer").get(session.container_id)!) },
       }),
     );
     const present = listed.map((notice): HeartbeatSession => {

@@ -21,6 +21,7 @@ import {
   sessionContainerKey,
   type SessionContainerState,
 } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -86,7 +87,7 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
     const machine = (await readOwnerMachines(ctx.db, principal.userId)).find((m) => m.state !== "deleted" && m.machine_id === wanted);
     if (machine === undefined) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
-    if (principal.kind === "human") await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
+    if (isSelf(principal)) await markViewed(deps, ctx.db, principal.userId, machine.machine_id, place, nowMs);
     const row = await readValues(ctx.db, machine.machine_id, place);
     if (row === null || row.expire_at * 1000 <= nowMs) return EMPTY_LIST;
     const schema = row.definitions_digest === null ? null : await readSchema(ctx.db, machine.machine_id, row.definitions_digest);

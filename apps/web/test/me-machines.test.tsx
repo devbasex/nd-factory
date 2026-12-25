@@ -282,6 +282,7 @@ describe("R19 の自分のマシン", () => {
     click(buttonNamed(machineItem(host)!, "更新の手順"));
     await until(() => expect(dialog()?.textContent).toContain(DOWNLOAD.sha256));
     expect(dialog()!.textContent).toContain("node nd-runtime.mjs install");
+    expect(dialog()!.querySelector('[data-part="run-on-machine"]')?.textContent).toContain("acme-pc");
   });
 
   it("登録解除は「使わなくなった」を選んでおき、確認を残して、確認の後に machines.delete を送る（#1543）", async () => {
@@ -1409,6 +1410,7 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     const viewOnly = row(others(host), "web-dev-1")!;
     expect(viewOnly.querySelector('[data-part="dev-container-input"]')!.textContent).toContain("次にすること");
     expect(viewOnly.querySelector('[data-part="dev-container-input"] pre')!.textContent).toContain("dev-containers input on");
+    expect(viewOnly.querySelector('[data-part="run-on-machine"]')?.textContent).toContain("acme-pc");
     expect(buttonNamed(viewOnly, "表示を終了する")).toBeDefined();
     expect(buttonNamed(viewOnly, "会話を表示する")).toBeUndefined();
     // コマンドは、段 1 が済んだ行のそばだけに出す

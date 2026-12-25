@@ -668,12 +668,13 @@ test("設定に、実行の場所の項目と、サーバーの側の無い項�
   await expect(main(page).locator('[data-item="execution"]')).toHaveCount(0);
 });
 
-test("監査ログは記録の項目を出し、メンバーには自分と自分の委任の記録だけを出して主体の絞り込みを出さない", async ({ page }) => {
+test("監査ログは記録の項目を出し、メンバーには自分と、自分の委任と、自分のミッションのセッションの AI の記録だけを出して主体の絞り込みを出さない", async ({ page }) => {
   await page.goto(auditUrl);
-  await expect(main(page).locator("[data-record]")).toHaveCount(4);
+  await expect(main(page).locator("[data-record]")).toHaveCount(5);
+  await expect(main(page).locator("[data-record]").first()).toContainText("acme のミッションのセッション S12 の AI");
   await expect(main(page).getByLabel("実行者")).toBeVisible();
   await page.goto(`${auditUrl}&role=member`);
-  await expect(main(page).locator("[data-record]")).toHaveCount(2);
+  await expect(main(page).locator("[data-record]")).toHaveCount(3);
   await expect(main(page).getByLabel("実行者")).toHaveCount(0);
   await expect(main(page).getByLabel("操作元")).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);

@@ -6,7 +6,7 @@ import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { decidedValue } from "@nd-factory/core/feature-flags";
 import { isNdfSettingWritable } from "@nd-factory/core/ndf-setting";
 import { readDefinitions, readSettingValues } from "../local/ndf-settings.ts";
-import { readsOwnMachines } from "../local/visibility.ts";
+import { readsOwnLocal } from "../local/visibility.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { loadAll } from "../projects/rows.ts";
 
@@ -40,7 +40,7 @@ const isFlagDefinition = (definition: NdfSettingDefinition): boolean => isNdfFla
 
 // 呼んだ人のマシンごとの、NDF のフラグの定義と、今効いている値（どちらも「PC だけ」の場所。nd ランタイムが組み立てたイメージの NDF の答え）
 export async function readNdfFlagMachines({ principal, db, clock }: HandlerContext): Promise<OwnMachine[]> {
-  if (!readsOwnMachines(principal)) return [];
+  if (!readsOwnLocal(principal)) return [];
   const nowMs = clock.epochMs();
   return Promise.all(
     (await readOwnerMachines(db, principal.userId)).map(async ({ machine_id, name }) => {

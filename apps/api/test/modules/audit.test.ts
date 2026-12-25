@@ -1,6 +1,7 @@
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type AuditRow, auditCodec } from "@nd-factory/contracts/rows/audit";
+import { machineCodec, type MachineRow, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { projectCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec, delegationCodec, userCodec } from "@nd-factory/contracts/rows/users";
@@ -21,7 +22,7 @@ const T0 = Date.parse("2026-12-10T03:04:05.000Z");
 const AT = "2026-12-01T00:00:00.000Z";
 const INC = "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b";
 const uuid = (n: number) => `01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}`;
-const id = <K extends "usr" | "team" | "prj" | "dlg" | "lane">(kind: K, n: number) => `${kind}_${uuid(n)}` as Id<K>;
+const id = <K extends "usr" | "team" | "prj" | "dlg" | "mch" | "ses">(kind: K, n: number) => `${kind}_${uuid(n)}` as Id<K>;
 const [OWNER, MEMBER, OUTSIDER] = [id("usr", 1), id("usr", 2), id("usr", 3)];
 const [TEAM, OTHER_TEAM, NO_TEAM] = [id("team", 1), id("team", 2), id("team", 0xdead)];
 const [WEB, API, OTHER, NO_PROJECT] = [id("prj", 1), id("prj", 2), id("prj", 3), id("prj", 0xdead)];
@@ -32,6 +33,8 @@ const delegation = (userId: Id<"usr">, projectIds: Id<"prj">[], clientName = "ac
 const humanActor = (userId: string) => ({ kind: "human", user_id: userId });
 // 記録の委任の主体は委任の ID までで、クライアントの名前を持たない（名前は委任の行から引く）
 const delegationActor = (userId: string) => ({ kind: "delegation", user_id: userId, delegation_id: id("dlg", 9) });
+
+const missionActor = (userId: string, n: number) => ({ kind: "mission", user_id: userId, session_id: id("ses", n) });
 
 type View = { record_id: string; occurred_at: string; actor: Record<string, unknown>; entry: string; operation: string; target: string | null; result: Record<string, unknown> };
 type Reply = { ok: true; items: View[]; next_cursor: string | null };
@@ -84,6 +87,13 @@ function world() {
   }
   table.setIndex("projects", "team-projects", table.rows("projects").map(({ current_team_id, project_id }) => ({ current_team_id, project_id })));
 
+  // 持ち主のマシンと、その下のミッションのセッション
+  const seedSession = (userId: Id<"usr">, n: number, over: { machine?: number; short_id?: number } = {}) => {
+    const machineId = id("mch", over.machine ?? 1);
+    table.seed("local", writeRow(machineCodec, { ...base, user_id: userId, machine_id: machineId, name: "acme-pc", fingerprint: "fp", token_sha256: { current: "a".repeat(64), retired: [] }, recent_jtis: [], state: "online", created_at: AT, last_heartbeat_at: AT } as MachineRow));
+    table.seed("local", writeRow(sessionContainerCodec, { ...base, machine_id: machineId, session_id: id("ses", n), project_id: WEB, team_id: TEAM, repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: AT, updated_at: AT, ...(over.short_id === undefined ? {} : { short_id: over.short_id }) }));
+  };
+
   let seq = 0;
   // n 分に起きた記録を 1 行置く
   const seed = (minute: number, over: Partial<AuditRow> = {}) => {
@@ -104,7 +114,7 @@ function world() {
     return reply as Reply;
   };
   const ids = async (principal: Principal, item: object = {}) => (await list(principal, item)).items.map((r) => r.record_id);
-  return { table, lines, seed, seedDelegation, call, list, ids };
+  return { table, lines, seed, seedDelegation, seedSession, call, list, ids };
 }
 
 describe("操作の記録を読む（S11-1）", () => {
@@ -138,6 +148,30 @@ describe("操作の記録を読む（S11-1）", () => {
     expect(items[2]).toMatchObject({ entry: "scheduled", actor: { kind: "system" } });
   });
 
+  it("ミッションのセッションの AI の記録は、利用者とセッションの番号を返す。どのマシンのセッションでも引く", async () => {
+    const w = world();
+    w.seedSession(OWNER, 1, { machine: 1, short_id: 12 });
+    w.seedSession(OWNER, 2, { machine: 2, short_id: 13 });
+    w.seed(1, { actor: missionActor(OWNER, 1), channel: "mcp" });
+    w.seed(2, { actor: missionActor(OWNER, 2), channel: "api" });
+    const { items } = await w.list(human(OWNER));
+    const actor = { kind: "mission", user_id: OWNER, display_name: "name-owner" };
+    expect(items.map((r) => [r.actor, r.entry])).toEqual([
+      [{ ...actor, session_short_id: 13 }, "api"],
+      [{ ...actor, session_short_id: 12 }, "mcp"],
+    ]);
+  });
+
+  it("ミッションのセッションが消えたか、番号が無いか、ほかの人のものなら、番号を null にして返す", async () => {
+    const w = world();
+    w.seedSession(OWNER, 1);
+    w.seedSession(MEMBER, 2, { machine: 2, short_id: 5 });
+    for (const [minute, n] of [[1, 1], [2, 2], [3, 3]] as const) w.seed(minute, { actor: missionActor(OWNER, n) });
+    const { items } = await w.list(human(OWNER));
+    expect(items.map((r) => r.actor)).toEqual(items.map(() => ({ kind: "mission", user_id: OWNER, display_name: "name-owner", session_short_id: null })));
+    expect(items).toHaveLength(3);
+  });
+
   it("廃止したスプリントの操作の前の記録も、操作の名前と結果のまま読める（#632）", async () => {
     const w = world();
     const auditId = w.seed(1, { operation: "sprints.create", target_ids: [`spr_${uuid(0x77)}`] });
@@ -158,9 +192,10 @@ describe("操作の記録を読む（S11-1）", () => {
     const a = w.seed(1);
     const b = w.seed(2, { project_id: API, actor: humanActor(MEMBER) });
     const c = w.seed(3, { actor: delegationActor(MEMBER), channel: "api" });
+    const d = w.seed(4, { project_id: API, actor: missionActor(MEMBER, 1), channel: "mcp" });
     const owner = human(OWNER);
     expect(await w.ids(owner, { project_id: WEB })).toEqual([c, a]);
-    expect(await w.ids(owner, { actor: MEMBER, project_id: API })).toEqual([b]);
+    expect(await w.ids(owner, { actor: MEMBER, project_id: API })).toEqual([d, b]);
     expect(await w.ids(owner, { actor: MEMBER, project_id: WEB })).toEqual([c]);
     expect(await w.ids(owner, { entry: "api" })).toEqual([c]);
     // 両端を含む。秒までの時刻でも同じ
@@ -230,14 +265,16 @@ describe("見える範囲（I2）", () => {
     expect(await w.ids(human(OWNER))).toEqual([theirs]);
   });
 
-  it("メンバーは自分と自分の委任の記録だけを読み、ほかの人で絞っても 0 件", async () => {
+  it("メンバーは自分と、自分の委任と、自分のミッションのセッションの AI の記録だけを読み、ほかの人で絞っても 0 件", async () => {
     const w = world();
     w.seed(1);
     const own = w.seed(2, { actor: humanActor(MEMBER) });
     const delegated = w.seed(3, { actor: delegationActor(MEMBER) });
     w.seed(4, { actor: { kind: "runner", project_id: WEB } });
-    expect(await w.ids(human(MEMBER))).toEqual([delegated, own]);
-    expect(await w.ids(human(MEMBER), { project_id: WEB })).toEqual([delegated, own]);
+    const mission = w.seed(5, { actor: missionActor(MEMBER, 1) });
+    w.seed(6, { actor: missionActor(OWNER, 2) });
+    expect(await w.ids(human(MEMBER))).toEqual([mission, delegated, own]);
+    expect(await w.ids(human(MEMBER), { project_id: WEB })).toEqual([mission, delegated, own]);
     expect((await w.list(human(MEMBER), { actor: OWNER })).items).toEqual([]);
   });
 
@@ -253,8 +290,9 @@ describe("秘密と個人情報（I9）", () => {
     const w = world();
     w.seed(1, { actor: { ...humanActor(OWNER), email: "ops@example.com", mcp_client_name: "example-secret" } });
     w.seed(2, { actor: { ...delegationActor(OWNER), token: "example-secret" } });
+    w.seed(3, { actor: { ...missionActor(OWNER, 1), token: "example-secret" } });
     const reply = await w.list(human(OWNER));
-    expect(reply.items).toHaveLength(2);
+    expect(reply.items).toHaveLength(3);
     expect(JSON.stringify(reply) + w.lines.join("\n")).not.toMatch(/ops@example\.com|example-secret/);
   });
 

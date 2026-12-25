@@ -1,6 +1,7 @@
 import type { ContextExtensionAnswered, ContextExtensionOutcome, ContextExtensionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { ContextExtension, ContextExtensionAnswer } from "@nd-factory/contracts/rows/local/context-extension";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -35,9 +36,9 @@ const answerHandler =
   async (raw, ctx) => {
     const item = raw as { readonly machine_id: string; readonly session_id: string; readonly wait_id: string; readonly answer: ContextExtensionAnswer };
     const { principal } = ctx;
-    const own = principal.kind === "human" ? await ownSession(ctx, item) : null;
+    const own = isSelf(principal) ? await ownSession(ctx, item) : null;
     const row = own === null ? null : await readContainer(ctx.db, own.machine.machine_id, own.sessionId);
-    if (principal.kind !== "human" || row === null) return refuse(404, "not_found");
+    if (!isSelf(principal) || row === null) return refuse(404, "not_found");
     const held = row.context_extension;
     if (row.state !== "running" || held?.wait_id !== item.wait_id) return refuse(409, "state_mismatch");
     const { wait_id, answer } = item;

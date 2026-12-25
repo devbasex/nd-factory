@@ -48,7 +48,7 @@ export const FEATURE_FLAGS = {
   context_extension: { descriptionKey: "feature_flag.context_extension", defaultValue: true, kind: "release", removeBy: "2027-03-24", issue: "#2333" },
   // 共有文書の要素を選んで会話の指示に添える（docs/nd-factory/element-pick.md）。共有文書の「要素を選ぶ」
   element_pick: { descriptionKey: "feature_flag.element_pick", defaultValue: true, kind: "release", removeBy: "2027-03-25", issue: "#2362" },
-  // ミッションの証明の発行（docs/nd-factory/mission-freedom.md の「証明の発行」）。セッションなどの操作がまだ証明を通さないので Off にする。通して使えるようにする「ミッションの証明 6」で On にする
+  // ミッションの証明の発行（docs/nd-factory/mission-freedom.md の「証明の発行」）。案まで作り本人が確定する操作の案がまだそろわないので Off にする。使えるようにする「ミッションの証明 6」で On にする
   mission_token: { descriptionKey: "feature_flag.mission_token", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2498" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
