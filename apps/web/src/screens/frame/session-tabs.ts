@@ -1,5 +1,5 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
-import { chatPanelId, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
+import { chatPanelId, type DockKind, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
 import type { OpenHome } from "./panes.ts";
 
 // チャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）を Dockview に開く・入れ替える・固定する。
@@ -11,7 +11,7 @@ export type CurrentOf = (ids: SessionIds) => SessionIds;
 /** 2 つの会話が、つながる 1 本の会話のものか */
 export const isSameTalk = (a: SessionIds, b: SessionIds, currentOf: CurrentOf): boolean => chatPanelId(currentOf(a)) === chatPanelId(currentOf(b));
 
-/** チャットのタブと承認待ちの詳細のタブのパラメーター。preview が真のタブは、次に開いた同じ種類の中身と入れ替わる */
+/** チャットのタブと詳細のタブのパラメーター。preview が真のタブは、次に開いた同じ種類の中身と入れ替わる */
 type PreviewParams = { preview?: boolean };
 
 /** プレビューのタブか */
@@ -24,7 +24,7 @@ export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
 
 /** 次に開いた中身と入れ替わるプレビューのタブを種類ごとに 1 つだけにし、ほかは閉じずに固定する。前の配置か前の形から引き継いだタブが重なったときに当たる */
 export function keepOnePreview(api: DockviewApi): void {
-  for (const tabs of [chatTabs(api), detailTabs(api)]) for (const panel of tabs.filter(isPreview).slice(1)) pinTab(panel);
+  for (const tabs of [chatTabs(api), detailTabs(api, "waiting"), detailTabs(api, "run")]) for (const panel of tabs.filter(isPreview).slice(1)) pinTab(panel);
 }
 
 /** 会話のペイン（チャットのタブかページを持つペイン）か */
@@ -123,5 +123,5 @@ export function removePage(api: DockviewApi): void {
 /** 開いているチャットのタブ（左上のペインから順に） */
 export const chatTabs = (api: DockviewApi): IDockviewPanel[] => api.panels.filter((panel) => panel.api.component === "chat");
 
-/** 開いている承認待ちの詳細のタブ（左上のペインから順に） */
-export const detailTabs = (api: DockviewApi): IDockviewPanel[] => api.panels.filter((panel) => panel.api.component === "waiting");
+/** 開いている、その種類の詳細のタブ（左上のペインから順に） */
+export const detailTabs = (api: DockviewApi, kind: DockKind): IDockviewPanel[] => api.panels.filter((panel) => panel.api.component === kind);

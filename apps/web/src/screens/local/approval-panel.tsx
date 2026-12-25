@@ -11,7 +11,7 @@ import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useRestartAsk } from "../shared/restart-ask.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
+import { useReloadOnChange, useReloadOnMark, useShownReload } from "../shared/visible-reload.ts";
 import { approvalKey, type BellItem, blocksConversation, waitingPath } from "../frame/bell-items.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isOpenAsk } from "./queue-ask.ts";
@@ -34,7 +34,7 @@ export type SessionApprovals = {
 };
 
 /** この会話で待っている承認を読む。承認の一覧はプロジェクトごとなので、見られるプロジェクトの分を読んでから絞る */
-export function useSessionApprovals({ client, io, frame, session }: { client: LocalClient; io: ScreenIo; frame: FrameState; session: SessionRow | null }): SessionApprovals {
+export function useSessionApprovals({ client, io, frame, session, hiddenToo = false }: { client: LocalClient; io: ScreenIo; frame: FrameState; session: Pick<SessionRow, "machine_id" | "container_id"> | null; hiddenToo?: boolean }): SessionApprovals {
   const { pathname } = usePlace();
   const ids = frame.projectTeams === null ? null : [...frame.projectTeams.keys()].sort().join(" ");
   const projects = useCallback(async () => (ids === null ? { kind: "failed" as const } : { kind: "ok" as const, projectIds: ids === "" ? [] : ids.split(" ") }), [ids]);
@@ -50,7 +50,7 @@ export function useSessionApprovals({ client, io, frame, session }: { client: Lo
   );
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
-  useVisibleReload(reload, io);
+  useShownReload(reload, io, hiddenToo);
   useReloadOnChange(ids, reload);
   // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、回答待ちにだけ残らない
   const { bell } = useContext(SessionFeedContext);

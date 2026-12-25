@@ -4567,7 +4567,7 @@ li[data-step-state="done"] .nd-setup-no {
     --nd-bar-height: 0px;
     /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
     --nd-visible-height: 100cqb;
-    /* 進捗・承認待ちの詳細・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
+    /* 進捗・実行の詳細・承認待ちの詳細・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
     --nd-panel-space: var(--space-6);
   }
   .nd-panels .nd-slot,
@@ -4603,6 +4603,12 @@ li[data-step-state="done"] .nd-setup-no {
     block-size: 100%;
     overflow-y: auto;
     border-inline-start: 0;
+  }
+  /* 実行の詳細は、会話から離して本文の欄の中に描く。スクロールは本文の欄が受け持ち、読んでいた位置を保つ（panel-layout.tsx の DetailSlot） */
+  .nd-panels .nd-body .nd-panel {
+    block-size: auto;
+    min-block-size: 100%;
+    overflow-y: visible;
   }
   .nd-panels .nd-panel-toggle {
     position: static;
@@ -4657,8 +4663,8 @@ li[data-step-state="done"] .nd-setup-no {
   .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
     font-style: italic;
   }
-  /* 承認待ちの詳細の題は問いの 1 文で長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
-  .nd-panels [data-layout-tab="waiting"] .dv-default-tab-content {
+  /* 承認待ちの詳細の題は問いの 1 文、実行の詳細の題は Issue の題で長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
+  .nd-panels :is([data-layout-tab="waiting"], [data-layout-tab="run"]) .dv-default-tab-content {
     overflow: hidden;
     max-inline-size: 9rem;
     text-overflow: ellipsis;

@@ -23,10 +23,10 @@ describe("ペインの下限", () => {
 });
 
 describe("パネルの種類", () => {
-  it("出現場所の初期値は、サイドバーの中身がサイドバー、進捗がサブペイン、ほかはメインペイン。動かした種類だけが動かした先になる", () => {
+  it("出現場所の初期値は、サイドバーの中身がサイドバー、進捗と実行の詳細がサブペイン、ほかはメインペイン。動かした種類だけが動かした先になる", () => {
     const at = (pane: string) => (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((kind) => homeOf({}, kind) === pane);
     expect(at("side")).toEqual(["side", ...SIDE_KINDS]);
-    expect(at("sub")).toEqual(["progress"]);
+    expect(at("sub")).toEqual(["progress", "run"]);
     expect(at("main")).toEqual(["chat", "page", "documents", "document", "waiting", "editor", "settings"]);
     expect([homeOf({ chat: "sub" }, "chat"), homeOf({ chat: "sub" }, "document")]).toEqual(["sub", "main"]);
   });

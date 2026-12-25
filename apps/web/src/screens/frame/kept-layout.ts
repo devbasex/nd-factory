@@ -2,13 +2,14 @@ import type { SerializedDockview } from "dockview-react";
 import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, RETIRED_PANEL_ID, type SideKindId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
+import { runPanelOfUrl } from "./dock-places.ts";
 import type { PaneSizes } from "./panes.ts";
 import { movedLayouts, PREVIOUS_VERSION } from "./previous-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置く。
 // サイドバーの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトでも残し、版が違っても読む。
 // 動かした種類の出現場所も、ID を含まない見え方だけの値なので、サインアウトで残す。
-// 覚えるのはペインの並び・大きさ・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
+// 覚えるのはペインの並び・大きさ・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書と実行の詳細のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -31,8 +32,9 @@ export const OLD_SIDE_KEY = "nd-side-pane";
 
 const SIDE_INITIAL: KeptSide = { open: true, width: SIDE_WIDTH.default, kind: "session" };
 
-/** 文書のパネルなら、覚えた URL が R22 の URL で、文書のタブではその文書を指すか。ほかの種類では真 */
+/** 文書のパネルと実行の詳細なら、覚えた URL が、その文書か実行を指すか（文書の一覧では、R22 の URL か）。ほかの種類では真 */
 function pointsRight(kind: string, id: string, params: { to?: unknown } | undefined): boolean {
+  if (kind === "run") return typeof params?.to === "string" && runPanelOfUrl(params.to) === id;
   if (kind !== "documents" && kind !== "document") return true;
   const url = typeof params?.to === "string" ? documentUrlOf(params.to) : null;
   return url !== null && (kind === "documents" || url.id === id);
@@ -51,7 +53,7 @@ function hasPanes(value: unknown): value is SerializedDockview {
   return typeof grid?.root === "object" && grid.root !== null && typeof panels === "object" && panels !== null && inPanes(grid.root);
 }
 
-/** 覚えた形か。ペインの並びを持ち、パネルがどれも今の種類（サイドバーの中身のほか）でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書・承認待ちの詳細）を含む */
+/** 覚えた形か。ペインの並びを持ち、パネルがどれも今の種類（サイドバーの中身のほか）でその種類の id を持ち、URL の中身を描くパネル（チャットのタブ・ページ・文書・承認待ちの詳細・実行の詳細）を含む */
 function isLayout(value: unknown): value is SerializedDockview {
   if (!hasPanes(value)) return false;
   const kinds = Object.entries(value.panels).map(([id, panel]) => {

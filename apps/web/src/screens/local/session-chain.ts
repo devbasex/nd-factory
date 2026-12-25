@@ -1,4 +1,4 @@
-import type { ListRow } from "../../app/operations.ts";
+import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { conversationKey } from "./kept-draft.ts";
 
 // 中継（ndf relay）が切り替えた会話を 1 本に組む部分（docs/nd-factory/detail/local-conversation.md の「続きの会話」）。
@@ -92,6 +92,16 @@ const SPAN = 1e13;
 export type MessagePage<T = MessageRow> = { kind: "ok"; items: readonly T[]; next: string | null } | { kind: "notFound" } | { kind: "error" };
 /** 1 本にした並びの中の 1 件。seq は並び全体で通した連番、continued は続きの会話のもの */
 type ChainMessage = MessageRow & { continued?: true };
+/** 応答の 1 件の読み方。404 は登録解除・本人でない・セッションが消えた、のどれでも「見つかりません」にする */
+export function pageOf<T>(reply: Awaited<ReturnType<RouteClient<"R17">["call"]>>, index = 0): MessagePage<T> {
+  if (reply.kind !== "response") return { kind: "error" };
+  if (!reply.result.ok) return reply.status === 404 ? { kind: "notFound" } : { kind: "error" };
+  const first = reply.result.results[index] as { ok: boolean; status?: number; items?: readonly T[]; next_cursor?: string | null } | undefined;
+  if (first === undefined) return { kind: "error" };
+  if (!first.ok) return first.status === 403 || first.status === 404 ? { kind: "notFound" } : { kind: "error" };
+  return { kind: "ok", items: first.items ?? [], next: first.next_cursor ?? null };
+}
+
 type ReadOne = (place: Place, item: { direction: "older" | "newer"; cursor?: string }) => Promise<MessagePage>;
 // key は会話の鍵。別の PC で再開した会話は ID が変わらないので、ID だけでは見分けられない
 type Link = { place: Place; key: string; order: number; lastChunkAt: string | null; continued: boolean };

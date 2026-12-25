@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { type DockPanelId, isDetailPanelId } from "../src/ui/panels.ts";
-import { BY_FOCUS, dockPlace, type DockPlaces, lastDetail, NO_PLACES, openDetails, openDocks, placeAt, restored, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
+import { BY_FOCUS, dockPlace, type DockPlaces, lastDetail, lastDetailTab, NO_PLACES, openDetails, openDocks, placeAt, restored, shownRun, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
 
 // 会話の横のパネルが、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）
 const A = "/m/mch_1/c/dev-0/sessions/organizer-1";
 const B = "/m/mch_1/c/dev-0/sessions/organizer-2";
+const RUN = "?panel=run&repo=acme-app&issue=5";
+const RUN_ID = "run:dev-0/acme-app/%235" as const;
 const at = (path: string, state: unknown = null) => {
   const [pathname, search] = path.split("?") as [string, string?];
   return { pathname, search: search === undefined ? "" : `?${search}`, state, key: path };
@@ -18,7 +20,10 @@ const shown = (places: DockPlaces, id: DockPanelId) => {
 describe("URL が指すパネル", () => {
   it.each([
     [`${A}?panel=queue`, "progress"],
-    [`${A}?panel=run&id=run-1`, "progress"],
+    [`${A}?panel=run&repo=acme-app&issue=5`, "run:dev-0/acme-app/%235"],
+    [`${A}?panel=talk&talk=t1&repo=acme-app&issue=5`, "run:dev-0/acme-app/%235"],
+    [`${A}?panel=run&repo=-&name=minor`, "run:dev-0/-/minor"],
+    [`${A}?panel=talk&talk=t2`, "run:dev-0//talk%3At2"],
     [`${A}?panel=approval&id=acme-app/1`, "waiting:approval:acme-app/1"],
     [`${A}?panel=question&id=q1`, "waiting:approval:q1"],
     [`${A}?panel=verification&id=v1`, "waiting:approval:v1"],
@@ -51,25 +56,14 @@ describe("進捗の「合わせる」と「固定」", () => {
     const pinned = { ...visit(`${A}?panel=queue`), pinned: true };
     const moved = placeAt(pinned, at(B));
     expect(shown(moved, "progress")).toBe(`${A}?panel=queue`);
-    const run = placeAt(moved, at(`${A}?panel=run&id=run-1`));
-    expect([run.talk, run.pinned, shown(run, "progress")]).toEqual([B, true, `${A}?panel=run&id=run-1`]);
+    // 固定した進捗から実行の詳細を開いても、見ている会話も固定も替わらない
+    const run = placeAt(moved, at(`${A}${RUN}`));
+    expect([run.talk, run.pinned, shown(run, "progress"), shown(run, RUN_ID)]).toEqual([B, true, `${A}?panel=queue`, `${A}${RUN}`]);
   });
 
   it("固定と違うセッションの進捗を開いたら、固定を外してそのセッションに替える", () => {
     const places = placeAt({ ...visit(`${A}?panel=queue`), pinned: true }, at(`${B}?panel=queue`));
     expect([places.pinned, shown(places, "progress")]).toEqual([false, `${B}?panel=queue`]);
-  });
-
-  it("実行の詳細から会話へ戻ると進捗の一覧に戻し、設定を開いただけなら実行の詳細のまま残す", () => {
-    const run = `${A}?panel=run&id=run-1`;
-    expect(shown(visit(run, A), "progress")).toBe(`${A}?panel=queue`);
-    expect(shown(visit(run, "/me"), "progress")).toBe(run);
-  });
-
-  it("フォーカスが実行の詳細から同じ会話のタブへ移っただけなら、実行の詳細のまま残す", () => {
-    const places = placeAt(visit(A, `${A}?panel=run&id=run-1`), at(A, BY_FOCUS));
-    expect(places.url).toBeNull();
-    expect(shown(places, "progress")).toBe(`${A}?panel=run&id=run-1`);
   });
 
   it("進捗を閉じていれば、会話を替えても開かない", () => {
@@ -123,6 +117,44 @@ describe("承認待ちの詳細の場所", () => {
   });
 });
 
+describe("実行の詳細の場所", () => {
+  it("進捗と別に開き、進捗は一覧のまま残る。その実行の会話も、同じ詳細の中で開く", () => {
+    const places = visit(`${A}?panel=queue`, `${A}${RUN}`, `${A}?panel=talk&talk=t1&repo=acme-app&issue=5`);
+    expect(openDocks(places).map(({ id }) => id)).toEqual(["progress", RUN_ID]);
+    expect(shown(places, "progress")).toBe(`${A}?panel=queue`);
+    expect(shown(places, RUN_ID)).toBe(`${A}?panel=talk&talk=t1&repo=acme-app&issue=5`);
+  });
+
+  it("ほかの会話か承認待ちの詳細へ移っても、会話を閉じても、開いた実行のまま残る", () => {
+    const places = withoutSession(visit(`${A}${RUN}`, B, "/approvals?item=approval%3Aa1"), A, B);
+    expect(shown(places, RUN_ID)).toBe(`${A}${RUN}`);
+    expect(lastDetailTab(places)?.id).toBe("waiting:approval:a1");
+  });
+
+  it("開いている詳細を選び直しても、見ている会話を替えず、会話を閉じた後なら会話を開き直さない", () => {
+    expect(placeAt(visit(`${A}${RUN}`, B), at(`${A}${RUN}`)).talk).toBe(B);
+    const left = withoutSession(visit(`${A}${RUN}`), A, null);
+    expect(placeAt(left, at(`${A}${RUN}`, BY_FOCUS)).talk).toBeNull();
+    // 初めて開いた実行は、そのセッションの会話も開く
+    expect(visit(B, `${A}${RUN}`).talk).toBe(A);
+  });
+
+  it("進捗の一覧で印を付ける行は、最後に見た実行。ほかのセッションの進捗では付けず、実行の会話を読んでいる間も実行の行に付ける", () => {
+    const places = visit(`${A}${RUN}`, `${A}?panel=talk&talk=t1&repo=acme-app&issue=5`, B);
+    expect(shownRun(places, "dev-0")).toBe(RUN);
+    expect(shownRun(places, "dev-1")).toBe("");
+    expect(shownRun({ ...places, run: null }, "dev-0")).toBe("");
+    expect(shownRun(visit(`${A}?panel=talk&talk=t2`), "dev-0")).toBe("");
+  });
+
+  it("覚えた配置で開いていた実行を、覚えた URL で開き直す。フォーカスは移さない", () => {
+    const kept = { progress: true, pin: null, talk: B, details: [], runs: [{ id: RUN_ID, to: `${A}${RUN}` }] };
+    const places = restored(NO_PLACES, kept);
+    expect([places.talk, shown(places, "progress"), shown(places, RUN_ID)]).toEqual([B, `${B}?panel=queue`, `${A}${RUN}`]);
+    expect(places.runs[RUN_ID]!.state).toEqual(BY_FOCUS);
+  });
+});
+
 describe("エディターの場所", () => {
   const C = "/m/mch_1/c/dev-1/sessions/organizer-3";
 
@@ -168,7 +200,7 @@ describe("会話を閉じた後の場所", () => {
 
 describe("覚えた配置を開き直す", () => {
   it("固定したセッションの進捗を開き直し、URL が指すものを先にする", () => {
-    const kept = { progress: true, pin: A, talk: B, details: [] };
+    const kept = { progress: true, pin: A, talk: B, details: [], runs: [] };
     const places = restored(NO_PLACES, kept);
     expect([places.talk, places.pinned, shown(places, "progress")]).toEqual([B, true, `${A}?panel=queue`]);
     const opened = restored(visit(`${B}?panel=queue`), kept);
@@ -176,7 +208,7 @@ describe("覚えた配置を開き直す", () => {
   });
 
   it("開いていた承認待ちの詳細を、id が指す行で開き直す。利用者が開いたのではないので、フォーカスの移動と同じ印を付ける。URL が指す詳細は URL のまま", () => {
-    const kept = { progress: false, pin: null, talk: null, details: ["waiting:approval:acme-app/1", "waiting:approval:a2"] as const };
+    const kept = { progress: false, pin: null, talk: null, details: ["waiting:approval:acme-app/1", "waiting:approval:a2"] as const, runs: [] };
     const places = restored(visit("/approvals?item=approval%3Aa2&tab=diff"), kept);
     expect(shown(places, "waiting:approval:acme-app/1")).toBe("/approvals?item=approval%3Aacme-app%2F1");
     expect(places.details["waiting:approval:acme-app/1"]!.state).toEqual(BY_FOCUS);
@@ -185,14 +217,14 @@ describe("覚えた配置を開き直す", () => {
 
   it("前の形から引き継いだ進捗は、覚えた配置に依らず、固定しているかを前の形のままにする", () => {
     const now = visit(`${A}?panel=queue`);
-    const kept = { progress: true, talk: A, details: [] };
+    const kept = { progress: true, talk: A, details: [], runs: [] };
     expect(restored({ ...now, pinned: true }, { ...kept, pin: null }, { focus: null }).pinned).toBe(true);
     expect(restored(now, { ...kept, pin: A }, { focus: null }).pinned).toBe(false);
   });
 
   it("前の形から引き継いだパネルは、フォーカスのあったものだけがフォーカスを受ける", () => {
     const now = visit(`${A}?panel=queue`, `${A}?panel=approval&id=acme-app/1`);
-    const kept = { progress: true, pin: null, talk: A, details: [] };
+    const kept = { progress: true, pin: null, talk: A, details: [], runs: [] };
     const detail = "waiting:approval:acme-app/1";
     const stays = (focus: DockPanelId | null) => {
       const { progress, details } = restored(now, kept, { focus });

@@ -54,6 +54,11 @@ describe("パネルの配置を覚える", () => {
     expect(of({ page: { id: "page", contentComponent: "page" } })).not.toBeNull();
     // 会話を閉じて承認待ちの詳細だけを開いた配置も、開き直せる
     expect(of({ "waiting:approval:a1": { id: "waiting:approval:a1", contentComponent: "waiting" } })).not.toBeNull();
+    // 実行の詳細は、覚えた URL がその実行を指すときだけ残す
+    const run = (to?: string) => of({ "run:ses_1/web/%235": { id: "run:ses_1/web/%235", contentComponent: "run", params: { to } } });
+    expect(run("/m/mch_1/c/ses_1/sessions/s1?panel=run&repo=web&issue=5")).not.toBeNull();
+    expect(run("/m/mch_1/c/ses_1/sessions/s1?panel=run&repo=web&issue=6")).toBeNull();
+    expect(run()).toBeNull();
     expect(of({ chat: { id: "chat", contentComponent: "chat" } })).toBeNull();
     expect(of({ [CHAT]: LAYOUT.panels[CHAT], "progress:2": { id: "progress:2", contentComponent: "progress" } })).toBeNull();
   });

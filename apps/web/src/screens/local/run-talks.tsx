@@ -8,7 +8,7 @@ import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
 import { SearchLink } from "../shared/place.tsx";
-import { withPanel } from "./side-panel.tsx";
+import { runSearchOf, withPanel } from "./side-panel.tsx";
 import { UnitView } from "./unit-view.tsx";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）を、進捗のパネルの中で読むだけの形で開く（#1458。
@@ -174,7 +174,9 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
   }, [client, place, talkId, cursor]);
   useForegroundPolling(read, TALK_POLL_MS);
   const units = useMemo(() => (talkId === null ? [] : unitsOf(rows.map((row) => asMessage(talkId, row)))), [rows, talkId]);
-  const back = found?.run == null ? withPanel(search, { panel: "queue" }) : withPanel(search, { panel: "run", repo: found.run.repo, issue: String(found.run.issue) });
+  const run = runSearchOf(search);
+  // どの実行の会話かが URL にあれば、開いた詳細へ戻る
+  const back = run !== "" ? run : found?.run == null ? withPanel(search, { panel: "queue" }) : withPanel(search, { panel: "run", repo: found.run.repo, issue: String(found.run.issue) });
   const backLink = (
     <p>
       <SearchLink search={back}>{t("local.queue.talk.back")}</SearchLink>

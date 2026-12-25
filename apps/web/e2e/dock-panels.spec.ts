@@ -3,10 +3,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { signIn, stubNetwork } from "./support/network.ts";
+import { SELF, signIn, stubNetwork } from "./support/network.ts";
 import { layoutTab, paneled, waitingRows } from "./support/panel.ts";
 
-// 進捗のパネルと承認待ちの詳細のタブ（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」、#1645・#2330）。1024 px 以上で、
+// 進捗のパネルと、承認待ちの詳細・実行の詳細のタブ（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」、#1645・#2330・#2109）。1024 px 以上で、
 // 会話の資料と一覧がそれぞれのパネルで開き、進捗がフォーカスした会話に合わせ、固定すると変わらない。
 // 640〜1023 px は会話と同じ組のタブになり（panel-layout.spec.ts）、640 px 未満は 1 つずつ出す。承認待ちの一覧は、640 px 以上のサイドバーにも出し（#2107）、ベルからも開く（#2169）
 
@@ -43,9 +43,10 @@ function twoSessions(): LocalWorld {
     world.chunksOf[id] = lines.chunks;
   });
   const run = { repo: "-", issue: 569, title: "請求の一覧", result: "running", step: "code", reason: null, pr: null, usd: 0.4, started_at: at, updated_at: at, steps: null };
+  const runs = [run, { ...run, issue: 570, title: "請求の締め" }];
   world.replies = {
     "projects.list": listOf(PROJECTS.filter((row) => row["project_id"] === PROJECT)),
-    "session_queues.list": listOf([{ machine_id: MACHINE, session_id: CONTAINER, queue: { status_version: "1", state: "running", concurrency: 1, running: 1, items: [], runs: [run] }, received_at: at }]),
+    "session_queues.list": listOf([{ machine_id: MACHINE, session_id: CONTAINER, queue: { status_version: "1", state: "running", concurrency: 1, running: 2, items: [], runs }, received_at: at }]),
     "approvals.list": listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])))),
     "notices.list": listOf([]),
     // 件数は、チームとセッションのコンテナも読み終えてから決まる
@@ -81,22 +82,33 @@ async function choose(page: Page, kind: string, control: string): Promise<void> 
   await groupOf(page, kind).locator(".nd-layout-menu > .nd-menu-button").click();
   await groupOf(page, kind).locator(`[data-control="${control}"]`).click();
 }
+// 実行の詳細の URL の後ろの値と、開いているパネル・タブ・進捗の一覧の行
+const RUN = "?panel=run&repo=-&issue=569";
+const runOf = (page: Page, issue: number) => host(page, "run").getByRole("complementary", { name: `実行の詳細: #${issue}` });
+const runTab = (page: Page, issue: number) => page.locator(`.nd-panels [data-layout-panel="run:${CONTAINER}/-/%23${issue}"]`);
+const runRow = (page: Page, issue: number) => host(page, "progress").locator(`[data-entry="-/#${issue}"]`);
+// 動いている実行の行は、開いた中の「詳細」から開く
+async function openRun(page: Page, issue: number): Promise<void> {
+  const link = runRow(page, issue).locator('[data-part="row-detail"]');
+  if (!(await link.isVisible())) await runRow(page, issue).locator("summary").click();
+  await link.click();
+}
 const MERGE_TITLE = "請求の API の本番へのマージ";
 const chatTab = (page: Page, id: Id) => page.locator(`.nd-panels [data-layout-tab="chat"][data-layout-panel$="/${id}"]`);
 
 test.describe("会話の横にパネルが並ぶ幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上の幅だけで見る");
 
-  for (const [search, name] of [
-    ["?panel=queue", "進捗"],
-    ["?panel=run&repo=-&issue=569", "実行の詳細"],
+  for (const [search, kind, name] of [
+    ["?panel=queue", "progress", "進捗"],
+    [RUN, "run", "実行の詳細: #569 請求の一覧"],
   ] as const) {
-    test(`会話の URL の ${search.split("&")[0]} は、進捗のパネルで開き、会話も見えたまま`, async ({ page }) => {
+    test(`会話の URL の ${search.split("&")[0]} は、${name.split(":")[0]}のパネルで開き、会話も見えたまま`, async ({ page }) => {
       await open(page, `${FIRST}${search}`);
-      await expect(host(page, "progress").getByRole("complementary", { name, exact: true })).toBeVisible();
-      await expect(layoutTab(page, "progress")).toHaveClass(/dv-active-tab/);
+      await expect(host(page, kind).getByRole("complementary", { name, exact: true })).toBeVisible();
+      await expect(layoutTab(page, kind)).toHaveClass(/dv-active-tab/);
       expect(new URL(page.url()).search).toBe(search);
-      await expect(groupOf(page, "progress").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+      await expect(groupOf(page, kind).locator('[data-layout-tab="chat"]')).toHaveCount(0);
       await expect(flow(page)).toContainText("発言 1");
     });
   }
@@ -222,10 +234,12 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page).toHaveURL(SECOND);
     await expect(flow(page)).toContainText("発言 2");
     await expect(progressOf(page)).toHaveText(`固定中: ${NAMES["organizer-1"]}`);
-    // 固定した進捗の中を進んでも、見ている会話は替わらない
-    await host(page, "progress").locator(".nd-run-fold > summary").click();
-    await host(page, "progress").locator('[data-part="row-detail"]').click();
-    await expect(host(page, "progress").getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
+    // 固定した進捗から実行の詳細を開いても、見ている会話も固定も替わらない
+    await openRun(page, 569);
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect(flow(page)).toContainText("発言 2");
+    await layoutTab(page, "progress").click();
+    await expect(progressOf(page)).toHaveText(`固定中: ${NAMES["organizer-1"]}`);
     await expect(flow(page)).toContainText("発言 2");
     await chatTab(page, "organizer-2").click();
     await expect(page).toHaveURL(SECOND);
@@ -252,10 +266,9 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(page).toHaveURL(SECOND);
   });
 
-  test("設定を開いても進捗のパネルは残り、選ぶと URL がそのパネルへ移る。設定を閉じると前に見ていた所へ戻る", async ({ page }) => {
-    const detail = "?panel=run&repo=-&issue=569";
-    await open(page, `${FIRST}${detail}`);
-    await expect(host(page, "progress").getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
+  test("設定を開いても実行の詳細のパネルは残り、選ぶと URL がそのパネルへ移る。設定を閉じると前に見ていた所へ戻る", async ({ page }) => {
+    await open(page, `${FIRST}${RUN}`);
+    await expect(runOf(page, 569)).toBeVisible();
     const openSettings = async () => {
       // サイドバーが承認待ちの一覧の間も押せる、アクティビティバーの人のマークから開く
       await page.locator('[data-activity-item="account"]').click();
@@ -264,12 +277,12 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
       await expect(host(page, "settings").locator(".nd-settings")).toBeVisible();
     };
     const closeSettings = () => layoutTab(page, "settings").locator(".dv-default-tab-action").click();
-    // 設定の間も、進捗のパネルは開いていた実行の詳細のまま残る
+    // 設定の間も、実行の詳細は開いたまま残る
     await openSettings();
-    await expect(host(page, "progress").getByRole("complementary", { name: "実行の詳細" })).toBeVisible();
+    await expect(runOf(page, 569)).toBeVisible();
     await expect(page.locator("#main")).toHaveCount(1);
-    await layoutTab(page, "progress").click();
-    await expect(page).toHaveURL(`${FIRST}${detail}`);
+    await layoutTab(page, "run").click();
+    await expect(page).toHaveURL(`${FIRST}${RUN}`);
     await expect(layoutTab(page, "settings")).toHaveCount(1);
     await layoutTab(page, "settings").click();
     await expect(page).toHaveURL("/me");
@@ -673,4 +686,145 @@ test("640 px 未満では、進捗も資料も会話の中に 1 つずつ開き�
   await page.goto("/approvals");
   await expect(waitingRows(page)).toHaveCount(OPEN.length);
   await expect(page.locator(".nd-chat-flow, .nd-panels")).toHaveCount(0);
+});
+
+// 実行の詳細の、実行ごとのタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」、#2109）
+test.describe("実行の詳細のタブ", () => {
+  test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上の幅だけで見る");
+
+  test("行を押すとサブペインのプレビューのタブで開き、題はその実行の題。次の実行と入れ替わり、ダブルクリックで固定すると並んで残る", async ({ page }) => {
+    await open(page, `${FIRST}?panel=queue`);
+    await openRun(page, 569);
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect(runOf(page, 569)).toBeFocused();
+    await expect(page).toHaveURL(`${FIRST}${RUN}`);
+    await expect(layoutTab(page, "run")).toHaveText("#569 請求の一覧");
+    await expect(runTab(page, 569)).toHaveAttribute("data-preview", "true");
+    await expect(host(page, "run").locator('[data-part="run-session"]')).toHaveText(`セッション: ${NAMES["organizer-1"]}`);
+    // 進捗と同じサブペイン。会話は見えたまま
+    await expect(groupOf(page, "run:").locator('[data-layout-tab="progress"]')).toHaveCount(1);
+    await expect(groupOf(page, "run:").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    await expect(flow(page)).toContainText("発言 1");
+    const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+
+    // 進捗は一覧のまま残り、最後に見た実行の行に印が付く
+    await layoutTab(page, "progress").click();
+    await expect(runRow(page, 569).locator('[data-part="row-detail"]')).toHaveAttribute("aria-current", "true");
+    await openRun(page, 570);
+    await expect(runOf(page, 570)).toBeVisible();
+    await expect(layoutTab(page, "run")).toHaveText(["#570 請求の締め"]);
+    // 「戻る」で前の実行へ戻る（間の、進捗のタブへ移ったことは履歴に積まない）
+    await page.goBack();
+    await expect(page).toHaveURL(`${FIRST}?panel=queue`);
+    await page.goForward();
+    await expect(runOf(page, 570)).toBeVisible();
+
+    await runTab(page, 570).dblclick();
+    await expect(runTab(page, 570)).not.toHaveAttribute("data-preview");
+    await layoutTab(page, "progress").click();
+    await openRun(page, 569);
+    await expect(layoutTab(page, "run")).toHaveText(["#570 請求の締め", "#569 請求の一覧"]);
+    // 開いている実行をもう一度選ぶと、増やさずにそのタブへ移り、フォーカスも移す
+    await layoutTab(page, "progress").click();
+    await openRun(page, 570);
+    await expect(runOf(page, 570)).toBeFocused();
+    await expect(layoutTab(page, "run")).toHaveCount(2);
+    // 閉じると、その行の印を外す
+    await runTab(page, 570).locator(".dv-default-tab-action").click();
+    await layoutTab(page, "progress").click();
+    await expect(runRow(page, 570).locator('[data-part="row-detail"]')).not.toHaveAttribute("aria-current");
+  });
+
+  test("進捗だけをメインペインへ動かすと、一覧と詳細が並ぶ。読み直しても同じ", async ({ page }) => {
+    await open(page, `${FIRST}?panel=queue`);
+    await openRun(page, 569);
+    await expect(runOf(page, 569)).toBeVisible();
+    await layoutTab(page, "progress").click();
+    await choose(page, "progress", "move-to-main");
+    const shown = async () => {
+      await expect(groupOf(page, "progress").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+      await expect(groupOf(page, "run:").locator('[data-layout-tab="progress"]')).toHaveCount(0);
+      await expect(runRow(page, 569)).toBeVisible();
+      await expect(runOf(page, 569)).toBeVisible();
+    };
+    await shown();
+    // 次の実行も、進捗を見たままサブペインの詳細に開く
+    await openRun(page, 570);
+    await expect(runOf(page, 570)).toBeVisible();
+    await expect(runRow(page, 570)).toBeVisible();
+    await expect(layoutTab(page, "run")).toHaveText(["#570 請求の締め"]);
+    await openRun(page, 569);
+    await shown();
+    await page.reload();
+    await shown();
+    await expect(layoutTab(page, "run")).toHaveText(["#569 請求の一覧"]);
+  });
+
+  test("会話を替えても、会話のタブを閉じても、詳細の実行は替わらない。タブを選んでも会話は開き直さない", async ({ page }) => {
+    await open(page, `${FIRST}${RUN}`);
+    await expect(runOf(page, 569)).toBeVisible();
+    await listed(page, "organizer-2").click();
+    await expect(page).toHaveURL(SECOND);
+    await expect(flow(page)).toContainText("発言 2");
+    await expect(chatTab(page, "organizer-1")).toHaveCount(0);
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect(host(page, "run").locator('[data-part="run-session"]')).toHaveText(`セッション: ${NAMES["organizer-1"]}`);
+    await layoutTab(page, "run").click();
+    await expect(page).toHaveURL(`${FIRST}${RUN}`);
+    await expect(flow(page)).toContainText("発言 2");
+    // URL が詳細を指したまま、最後の会話のタブを閉じる
+    await layoutTab(page, "chat").click({ button: "middle" });
+    await expect(layoutTab(page, "chat")).toHaveCount(0);
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect(page).toHaveURL(`${FIRST}${RUN}`);
+    await expect(page.locator("#main")).toHaveCount(1);
+    // 詳細も閉じると、残るものが無いので一覧へ移る
+    await layoutTab(page, "run").locator(".dv-default-tab-action").click();
+    await expect(layoutTab(page, "run")).toHaveCount(0);
+    await expect(page).toHaveURL("/");
+  });
+
+  test("承認待ちの詳細を開いても実行の詳細と入れ替わらず、実行を替えても承認待ちの詳細は残る", async ({ page }) => {
+    await open(page, `${FIRST}?panel=queue`);
+    await openRun(page, 569);
+    await expect(runTab(page, 569)).toHaveAttribute("data-preview", "true");
+    await bell(page).click();
+    await waitingRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
+    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect(layoutTab(page, "run")).toHaveText(["#569 請求の一覧"]);
+    await layoutTab(page, "progress").click();
+    await openRun(page, 570);
+    await expect(layoutTab(page, "run")).toHaveText(["#570 請求の締め"]);
+    await expect(layoutTab(page, "waiting")).toHaveText([MERGE_TITLE]);
+    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
+  });
+
+  test("実行の詳細を開いても、同じセッションのキューを 2 度読まない", async ({ page }) => {
+    const world = twoSessions();
+    const reads = () => world.calls.filter((c) => c.name === "session_queues.list" && c.item["session_id"] === CONTAINER);
+    await page.clock.install();
+    await open(page, `${FIRST}?panel=queue`, world);
+    await openRun(page, 569);
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect.poll(() => reads().some((c) => c.item["run"] !== undefined)).toBe(true);
+    const own = () => reads().filter((c) => c.item["run"] !== undefined).length;
+    const before = own();
+    // 会話・進捗・詳細の 3 つが見えていても、10 秒の間隔ごとに 1 回だけ読む
+    await page.clock.runFor(30_000);
+    await expect.poll(own).toBeGreaterThanOrEqual(before + 3);
+    expect(own()).toBeLessThanOrEqual(before + 4);
+  });
+});
+
+test("英語でも、実行の詳細のタブと、セッションの名前が英語で出る", async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 1024, "1024 px 以上の幅だけで見る");
+  const world = twoSessions();
+  world.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
+  await open(page, `${FIRST}${RUN}`, world);
+  await expect(host(page, "run").getByRole("complementary", { name: "Run details: #569 請求の一覧", exact: true })).toBeVisible();
+  await expect(host(page, "run").locator('[data-part="run-session"]')).toHaveText(`Session: ${NAMES["organizer-1"]}`);
+  await groupOf(page, "run:").locator(".nd-layout-menu > .nd-menu-button").click();
+  await expect(page.locator('[data-part="panel-home"]')).toHaveText("Run details opens in Sub pane");
 });

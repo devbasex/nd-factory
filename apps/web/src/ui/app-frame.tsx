@@ -5,7 +5,7 @@ import { useI18n } from "../i18n/context.ts";
 import { documentUrlOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { dockPlace, idsOfPath, isWaitingList, lastDetail, openDetails, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
+import { dockPlace, idsOfPath, isWaitingList, lastDetail, lastDetailTab, openDetailTabs, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
 import { withPanel } from "../screens/local/side-panel.tsx";
 import { PlaceContext } from "../screens/shared/place.tsx";
@@ -14,13 +14,14 @@ import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
 import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx";
 import { FrameHeader, type FrameHeaderProps } from "./frame/frame-header.tsx";
 import { FrameHosts } from "./frame/frame-hosts.tsx";
+import { FrameRun } from "./frame/frame-run.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { type DetailPanelId, editorPanelId, PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
+import { type DetailTabId, editorPanelId, isRunPanelId, PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
-// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・承認待ちの詳細）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・承認待ちの詳細・実行の詳細）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
@@ -84,9 +85,9 @@ export function AppFrame(props: AppFrameProps) {
   const pageOpen = page || settingsFocused;
   if (!pageOpen && pagePlaced) setPagePlaced(false);
   const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
-  // 承認待ちの詳細のタブの題（中身が読めたもの）と、見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
-  const [detailTitles, setDetailTitles] = useState<Readonly<Partial<Record<DetailPanelId, string | null>>>>({});
-  const [detailShown, setDetailShown] = useState<Readonly<Partial<Record<DetailPanelId, boolean>>>>({});
+  // 詳細のタブ（承認待ちの詳細・実行の詳細）の題（中身が読めたもの）と、見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
+  const [detailTitles, setDetailTitles] = useState<Readonly<Partial<Record<DetailTabId, string | null>>>>({});
+  const [detailShown, setDetailShown] = useState<Readonly<Partial<Record<DetailTabId, boolean>>>>({});
   const bodies = { ...chatBodies(sessions, banner, dockPanels, detailTitles), ...documentBodies(documents, banner) };
   // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
   const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
@@ -174,27 +175,28 @@ export function AppFrame(props: AppFrameProps) {
                   )
                 : null}
               {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
-              {(tabbed ? openDetails(panels.places) : []).map(({ id, place }) =>
-                detailShown[id] === undefined
-                  ? null
-                  : createPortal(
-                      <FrameWaiting
-                        place={place}
-                        owner={!pageOpen && documentUrl === null && talk === null && lastDetail(panels.places)?.id === id}
-                        pointed={panels.places.url === id}
-                        titleFree={!settingsFocused}
-                        shown={detailShown[id]}
-                        banner={banner}
-                        onTitle={(title) => setDetailTitles((before) => ({ ...before, [id]: title }))}
-                        onEdit={() => dock.pinDetail(id)}
-                        onGone={() => panels.close(id)}
-                      >
-                        {sessions?.waiting()}
-                      </FrameWaiting>,
-                      hosts.dock(id),
-                      id,
-                    ),
-              )}
+              {(tabbed ? openDetailTabs(panels.places) : []).map(({ id, place }) => {
+                const shown = detailShown[id];
+                if (shown === undefined) return null;
+                const props = {
+                  place,
+                  owner: !pageOpen && documentUrl === null && talk === null && lastDetailTab(panels.places)?.id === id,
+                  pointed: panels.places.url === id,
+                  titleFree: !settingsFocused,
+                  shown,
+                  banner,
+                  onTitle: (title: string | null) => setDetailTitles((before) => ({ ...before, [id]: title })),
+                  onGone: () => panels.close(id),
+                };
+                const detail = isRunPanelId(id) ? (
+                  <FrameRun {...props}>{sessions?.run(place.pathname)}</FrameRun>
+                ) : (
+                  <FrameWaiting {...props} onEdit={() => dock.pinDetail(id)}>
+                    {sessions?.waiting()}
+                  </FrameWaiting>
+                );
+                return createPortal(detail, hosts.dock(id), id);
+              })}
               {settings?.body != null && (settingsFocused || (paneled && settingsShown)) ? createPortal(<FrameSettings body={settings.body} focused={settingsFocused} banner={banner} />, hosts.settings) : null}
             </>
           ) : null}

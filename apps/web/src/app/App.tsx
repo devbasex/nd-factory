@@ -21,9 +21,10 @@ import { AnsweredContext, WaitingSide } from "../screens/waiting-list.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
+import { RunDetailScreen } from "../screens/local/run-detail.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
-import { isWaitingList } from "../screens/frame/dock-places.ts";
+import { idsOfPath, isWaitingList } from "../screens/frame/dock-places.ts";
 import { withPanel } from "../screens/local/side-panel.tsx";
 import { useLastOpened } from "../screens/shared/last-opened.ts";
 import type { SideFilesProps } from "../screens/local/side-files.tsx";
@@ -599,6 +600,22 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   );
 }
 
+/** 実行の詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）1 つの中身。会話のルート（R17）の操作で、会話のタブから離して描く */
+function RunPanelScreen({ deps, state, io, path }: Pick<ScreenProps, "deps" | "state" | "io"> & { path: string }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  const source = useContext(FrameSourceContext);
+  const deviceOpening = useContext(DeviceOpeningContext);
+  const ids = idsOfPath(path);
+  if (ids === null) return null;
+  const params = { machineId: ids.machine_id, containerId: ids.container_id, sessionId: ids.session_id };
+  const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => <RunDetailScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+    </GuardedScreen>
+  );
+}
+
 const APPROVALS_ROUTE = ROUTES.find((route) => route.id === "R16")!;
 
 /** 承認待ちの詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）1 つの中身。R16 のページと同じ部品で描き、出す行は中身が読む場所（PlaceContext）で決まる */
@@ -842,6 +859,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           </PanelLocation>
         ),
         waiting: () => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} />,
+        run: (path) => <RunPanelScreen deps={deps} state={state} io={io} path={path} />,
         detailTitleOf: (id) => feed.bell?.find(({ key }) => key === itemOfDetail(id))?.title ?? null,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,

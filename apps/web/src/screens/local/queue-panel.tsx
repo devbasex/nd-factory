@@ -53,7 +53,9 @@ import {
 } from "./queue-view.ts";
 import { type AskNow, askedEntry, askNow } from "./queue-ask.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
-import { SearchLink } from "../shared/place.tsx";
+import { runPanelOf } from "../frame/dock-places.ts";
+import { PanelDockContext } from "../frame/panel-dock.ts";
+import { SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -217,6 +219,16 @@ function useEntryTitle(): (entry: QueueEntry) => string | null {
   return ({ issue, title }) => title ?? (issue === null ? null : t("local.queue.titleUnread"));
 }
 
+/** 実行の題（番号と Issue の題）を引く。キューに無ければ null */
+export function useRunTitle(): (queue: SessionQueue | null, repo: string | null, name: string | null) => string | null {
+  const nameOf = useEntryName();
+  const titleOf = useEntryTitle();
+  return (queue, repo, name) => {
+    const entry = findEntry(queue, repo, name);
+    return entry === null ? null : [nameOf(entry), titleOf(entry)].filter((part) => part !== null).join(" ");
+  };
+}
+
 /** 行の今の状態。組ごとに決めた 1 つの短い語だけにし、理由の全文は実行の詳細で出す */
 function useStatus(): (entry: QueueEntry) => string {
   const { t } = useI18n();
@@ -318,13 +330,20 @@ type RowProps = {
  * fold があれば名前を押すと下に開き（実行中の工程の一覧）、無ければ実行の詳細を開く。ラベルを押すと、元の状況の文を行の下に開く。
  * action は人が次にすること（回答する・対処する）で、あればラベルの欄に置く
  */
-// 進捗の隣のタブで開いている中身（実行の詳細か資料）を開いた URL の後ろの値。無ければ空
+// 最後に見た中身（実行の詳細のパネルか、1 つずつ出す幅の隣のタブの資料）を開いた URL の後ろの値。無ければ空
 const OpenedContext = createContext("");
 
 function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, itemRef, dragging = false }: RowProps) {
   const head = [idText, tag, name].filter((part) => part !== null && part !== "").join(" ");
-  // 隣のタブで開いている中身の行。進捗へ戻っても、どの行の詳細かが見て分かるよう印を付ける
+  // 最後に見た中身の行。一覧と詳細が離れていても、どの行の詳細かが見て分かるよう印を付ける
   const current = samePanel(to, useContext(OpenedContext));
+  // 行をダブルクリックしたら、実行の詳細のタブを固定する
+  const dock = useContext(PanelDockContext);
+  const { pathname } = usePlace();
+  const pinRun = () => {
+    const id = runPanelOf({ pathname, search: to });
+    if (id !== null) dock?.pinDetail(id);
+  };
   // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
   const idField =
     idText === null ? null : (
@@ -348,14 +367,14 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
       {handle}
       {idField}
       {fold === null ? (
-        <SearchLink className="nd-run-line" search={to} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
+        <SearchLink className="nd-run-line" search={to} onDoubleClick={pinRun} aria-current={current ? "true" : undefined} aria-label={head === "" ? undefined : head}>
           {line}
         </SearchLink>
       ) : (
         <details className="nd-run-fold">
           <summary className="nd-run-line">{line}</summary>
           {fold}
-          <SearchLink className="nd-note" data-part="row-detail" search={to} aria-current={current ? "true" : undefined}>
+          <SearchLink className="nd-note" data-part="row-detail" search={to} onDoubleClick={pinRun} aria-current={current ? "true" : undefined}>
             {head === "" ? null : <span className="nd-visually-hidden">{head} </span>}
             <OpenDetail />
           </SearchLink>
@@ -754,7 +773,7 @@ export function QueuePanelBody({
   now: number;
   place?: QueuePlace | null;
   triage?: FailureTriageRow;
-  // 隣のタブで開いている中身を開いた URL の後ろの値。その行に印を付ける
+  // 最後に見た中身（実行の詳細か、隣のタブの資料）を開いた URL の後ろの値。その行に印を付ける
   opened?: string;
   // 順番待ちの並び順を動かせるときの様子と動かし方（#1580）。動かせなければ null で、動かす手を出さない
   ordering?: QueueOrdering | null;
@@ -937,8 +956,8 @@ export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
   );
 }
 
-/** 実行の詳細の中身。waiting は QueuePanelBody と同じ。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
-export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, triage = {} }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; triage?: FailureTriageRow }) {
+/** 実行の詳細の中身。back は進捗へ戻るリンクを出すか。waiting は QueuePanelBody と同じ。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
+export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, triage = {}, back: goesBack = true }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; triage?: FailureTriageRow; back?: boolean }) {
   const { t } = useI18n();
   const nameOf = useEntryName();
   const titleOf = useEntryTitle();
@@ -948,7 +967,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
   // 確認の Issue の詳細では、元の Issue が進捗の行に出ていれば、検証依頼はその Issue の詳細から開く（進捗の行と同じ）
   const ask = found === null ? null : askNow(found, waiting, known, (of, issue) => findEntry(queue, of, `#${issue}`, halted) !== null);
   const entry = found === null ? null : askedEntry(found, ask);
-  const back = (
+  const back = !goesBack ? null : (
     <p>
       <SearchLink search={withPanel(search, { panel: "queue" })}>{t("local.queue.run.back")}</SearchLink>
     </p>
@@ -1061,7 +1080,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
           </ol>
         </section>
       )}
-      {run === null || entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={(run.steps ?? []).filter((step) => step.state !== "pending").map((step) => step.id)} repo={run.repo} issue={entry.issue} search={search} />}
+      {run === null || entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={(run.steps ?? []).filter((step) => step.state !== "pending").map((step) => step.id)} repo={repo ?? run.repo} issue={entry.issue} search={search} />}
     </div>
   );
 }

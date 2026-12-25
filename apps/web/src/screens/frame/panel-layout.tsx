@@ -32,7 +32,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
-import { type DetailPanelId, dockKindOfPanel, type DockPanelId, homeOf, type HostedKindId, type InitialWidths, isContentKind, isDetailPanelId, isDockPanelId, isPaneId, isPanelKind, kindName, type LayoutForm, MOVE_PANES, paneLimits, PANEL_KINDS, type PanelHomes, type PanelKindId, type PaneId, PANES, type SessionIds, sessionOfPanel, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
+import { type DetailPanelId, type DetailTabId, dockKindOfPanel, type DockPanelId, homeOf, type HostedKindId, type InitialWidths, isContentKind, isDetailTabId, isDockPanelId, isPaneId, isPanelKind, isRunPanelId, kindName, type LayoutForm, MOVE_PANES, paneLimits, PANEL_KINDS, type PanelHomes, type PanelKindId, type PaneId, PANES, type RunPanelId, type SessionIds, sessionOfPanel, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, type DocumentUrl, documentUrlOf, urlTextOf } from "../documents/document-url.ts";
 import { sessionPath } from "../local/session-nav.tsx";
@@ -40,7 +40,7 @@ import { isWide } from "../local/side-panel.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type Place, PlaceContext } from "../shared/place.tsx";
 import { addCarried, type CarriedPanels, carriedFrom, focusCarried, focusedDock, isDockKind, selectCarried } from "./carried-panels.ts";
-import { BY_FOCUS, dockPlace, type DockPanels, idsOfPath, isByFocus, isSessionPath, lastDetail, openDocks } from "./dock-places.ts";
+import { BY_FOCUS, dockPlace, type DockPanels, idsOfPath, isByFocus, isSessionPath, lastDetailTab, openDocks, talkDocks } from "./dock-places.ts";
 import { documentTabs, documentUrlOfPanel, showDocument } from "./document-tabs.ts";
 import { keepHomes, keepLayout, keepSizes, keptHomes, keptLayout, keptSizes } from "./kept-layout.ts";
 import { type DockState, hidePanel, type PanelDock } from "./panel-dock.ts";
@@ -49,10 +49,10 @@ import { dropPosition, fitPanes, moveToPane, type OpenHome, openPane, paneAt, ty
 import { SessionTabContext } from "./session-tab.ts";
 import { chatTabs, type CurrentOf, detailTabs, dropPreviews, holdsTalk, isPreview, isSameTalk, keepOnePreview, mergeTabs, pinTab, removePage, showPage, showSession, tabOfTalk } from "./session-tabs.ts";
 
-// パネルの配置（docs/nd-factory/panel-layout.md）。パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・承認待ちの詳細・エディター・設定を Dockview のパネルに描き、
+// パネルの配置（docs/nd-factory/panel-layout.md）。パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・実行の詳細・承認待ちの詳細・エディター・設定を Dockview のパネルに描き、
 // ドラッグ・「⋯」の項目・キーボードで別のペインへ動かす・大きさを変える・閉じる・最大化する（「動かし方」）。ペインは増やさず分けない（panes.ts）。サイドバーは動かさない。配置は端末に覚える（kept-layout.ts）。
 // 2 列の形（640〜1023 px）では、サイドバーと、ほかのすべてをまとめた 1 つのペインだけにし、別のペインへ移す操作を出さない（「幅ごとの形」）。どちらの形で描くかは枠が選ぶ（ui/app-frame.tsx）。
-// 会話はセッションごとの、文書は文書ごとの、承認待ちの詳細は一覧の行ごとのタブで開き、URL はフォーカスのあるパネルの中身を指す（「セッションのタブ」「文書のパネル」「URL と戻る」）
+// 会話はセッションごとの、文書は文書ごとの、承認待ちの詳細は一覧の行ごとの、実行の詳細は実行ごとのタブで開き、URL はフォーカスのあるパネルの中身を指す（「セッションのタブ」「文書のパネル」「URL と戻る」）
 
 // 色は ui/ui.css の .nd-panels が今のトークンへ当てる。Dockview の持つテーマの色は使わない
 const THEME: DockviewTheme = { name: "nd", className: "nd-panels" };
@@ -63,7 +63,7 @@ const storage = () => window.localStorage;
 const SASH_STEP = 16;
 
 // 描き先と、描き先をパネルへ付けたことを知らせる口
-const HostsContext = createContext<{ hosts: PanelHosts; placed: (kind: PanelKindId) => void; detailShown: (id: DetailPanelId, shown: boolean) => void } | null>(null);
+const HostsContext = createContext<{ hosts: PanelHosts; placed: (kind: PanelKindId) => void; detailShown: (id: DetailTabId, shown: boolean) => void } | null>(null);
 
 function Slot({ api }: IDockviewPanelProps) {
   const { hosts, placed } = useContext(HostsContext)!;
@@ -74,12 +74,12 @@ function Slot({ api }: IDockviewPanelProps) {
 }
 
 /**
- * 承認待ちの詳細のタブの中身。描き先へ枠が描く。見えているかを枠へ知らせ、見えない間の読み直しを止める。読んでいた位置は、見えるようになったら戻す
+ * 詳細のタブ（承認待ちの詳細・実行の詳細）の中身。描き先へ枠が描く。見えているかを枠へ知らせ、見えない間の読み直しを止める。読んでいた位置は、見えるようになったら戻す
  */
 function DetailSlot({ api }: IDockviewPanelProps) {
   const { hosts, placed, detailShown } = useContext(HostsContext)!;
   const { shown, box, onScroll } = useShownBody(api);
-  const id = api.id as DetailPanelId;
+  const id = api.id as DetailTabId;
   useLayoutEffect(() => detailShown(id, shown), [id, shown]);
   // 中身は portal で描き、スクロールの事象がこの部品の React の木を通らないので、文書の事象で受ける
   useEffect(() => {
@@ -89,7 +89,7 @@ function DetailSlot({ api }: IDockviewPanelProps) {
   }, []);
   return (
     <div className="nd-slot" ref={box}>
-      <HostSlot host={hosts.dock(id)} onPlaced={() => placed("waiting")} />
+      <HostSlot host={hosts.dock(id)} onPlaced={() => placed(api.component as PanelKindId)} />
     </div>
   );
 }
@@ -106,8 +106,8 @@ type TabBodies = {
   document: (projectId: string, owner: boolean) => ReactNode;
   // list は、リポジトリの節に出すリポジトリと版の URL。gone は、プロジェクトが見つからないか、見る権限が無くなったときに呼ぶ
   documentList: (projectId: string, list: string, owner: boolean, gone: () => void) => ReactNode;
-  // 承認待ちの詳細のタブの題（その行の題）。まだ分からないか、見られない依頼では null
-  detailTitleOf: (id: DetailPanelId) => string | null;
+  // 詳細のタブの題（その行か実行の題）。まだ分からないか、見られない依頼では null
+  detailTitleOf: (id: DetailTabId) => string | null;
 };
 // talk は、会話のペインで見ている会話のパス（PanelLayout の ownerTalk）。URL がページか文書を指す間は null。
 // settings は、設定のパネルにフォーカスがあるか。その間は、帯と読み飛ばしの行き先を設定のパネルが持つ
@@ -252,7 +252,7 @@ function DocumentListSlot({ api, containerApi, params }: IDockviewPanelProps<{ t
 }
 
 // サイドバーの中身は、サイドバー（side）が描く
-const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, documents: DocumentListSlot, document: DocumentSlot, progress: Slot, waiting: DetailSlot, editor: Slot, settings: Slot };
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, documents: DocumentListSlot, document: DocumentSlot, progress: Slot, run: DetailSlot, waiting: DetailSlot, editor: Slot, settings: Slot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（サイドバーを畳む・横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
@@ -293,7 +293,7 @@ function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
   };
   return (
     <div className="dv-default-tab" data-layout-tab={kind === "side" ? sideKind : kind} data-layout-panel={api.id} data-preview={preview ? "true" : undefined} onAuxClick={(event) => event.button === 1 && onClose(event)} onDoubleClick={onDoubleClick}>
-      <span className="dv-default-tab-content" title={kind === "waiting" ? title : undefined}>
+      <span className="dv-default-tab-content" title={kind === "waiting" || kind === "run" ? title : undefined}>
         {title}
       </span>
       {closable ? (
@@ -493,7 +493,7 @@ export type PanelLayoutProps = {
   widths: InitialWidths;
   // サイドバーを畳む
   onCloseSide: () => void;
-  // 進捗・承認待ちの詳細・エディターのパネルが出している場所
+  // 進捗・実行の詳細・承認待ちの詳細・エディターのパネルが出している場所
   panels: DockPanels;
   // 会話のペインに出す会話。最後にフォーカスのあった会話で、まだ無ければ null
   session: SessionIds | null;
@@ -517,8 +517,8 @@ export type PanelLayoutProps = {
   onCloseSettings: (next: TalkTarget) => void;
   // 設定のパネルが見えているか（ペインで選んでいるタブか）が変わった
   onSettingsShown: (shown: boolean) => void;
-  // 承認待ちの詳細が見えているか（ペインで選んでいるタブか）が変わった
-  onDetailShown: (id: DetailPanelId, shown: boolean) => void;
+  // 詳細のタブが見えているか（ペインで選んでいるタブか）が変わった
+  onDetailShown: (id: DetailTabId, shown: boolean) => void;
   // 中身の描き先をパネルへ付けた後に、付けるたびに 1 度呼ぶ。中身は文書に付いた描き先へ描き始め、描いた直後に大きさを測る部品が文書の外で測らないようにする
   onPlaced: (kind: PanelKindId) => void;
 };
@@ -578,6 +578,8 @@ export function PanelLayout({
       openPane(api, homeNow(kind), form);
   // 最後に会話にフォーカスのあったペイン。会話を閉じた後に、代わりに見る会話を選ぶのに使う
   const lastTalk = useRef<IDockviewPanel["group"] | null>(null);
+  // 会話のペインで最後に見せた会話のパス
+  const talkShown = useRef<string | null>(null);
   // 配置を URL に合わせて変えている間は真。その間のフォーカスの移動では URL を変えない。覚えた配置を開き直してから初めて URL に合わせるまでも真
   const quiet = useRef(true);
   const quietly = (change: () => void) => {
@@ -591,14 +593,14 @@ export function PanelLayout({
   };
 
   // パネルの題を、今の言語と名前で付け直す。チャットのタブはセッションの名前（一覧にまだ無ければ「セッション」）、ページは URL のルートの題、
-  // 文書は読めた題（読めるまでは「文書」）、承認待ちの詳細はその行の題（分かるまでは種類の名前）、エディターは開いたセッションの名前を添えた題
+  // 文書は読めた題（読めるまでは「文書」）、承認待ちの詳細と実行の詳細はその行と実行の題（分かるまでは種類の名前）、エディターは開いたセッションの名前を添えた題
   const titleNow = (panel: IDockviewPanel): string => {
     const kind = panel.api.component;
     const ids = sessionOfPanel(panel.id);
     if (ids !== null) return latest.current.nameOf(ids) ?? latest.current.t(PANEL_KINDS.chat.title);
     if (kind === "page") return latest.current.pageTitle;
     if (kind === "document" && panel.title !== undefined && panel.title !== panel.id) return panel.title;
-    if (isDetailPanelId(panel.id)) return latest.current.detailTitleOf(panel.id) ?? latest.current.t(PANEL_KINDS.waiting.title);
+    if (isDetailTabId(panel.id)) return latest.current.detailTitleOf(panel.id) ?? latest.current.t(PANEL_KINDS[dockKindOfPanel(panel.id)].title);
     if (kind === "side") {
       // 作業場所は、どのセッションのものかを題に出す
       const name = latest.current.sideKind === "workspace" && latest.current.session !== null ? latest.current.nameOf(latest.current.session) : null;
@@ -638,7 +640,7 @@ export function PanelLayout({
     if (!content.contains(hosts.settings)) content.append(hosts.settings);
   };
   // 最後にフォーカスのあった会話のチャットのタブか、URL が指すほかのルートのページか文書のタブを開く。
-  // URL が横のパネルを指していれば、会話はペインの中で見せるだけにし、フォーカスを横のパネルへ移しただけなら、会話と同じペインで見ている文書や設定を隠さない。URL が設定を指す間は、会話と文書のタブをそのまま残し、どちらにもタブが無ければ、案内を出すページを置く
+  // URL が横のパネルを指していれば、会話はペインの中で見せるだけにし、フォーカスを横のパネルへ移しただけか、同じ会話の実行の詳細を開いたなら、会話と同じペインで見ている進捗・文書・設定を隠さない。URL が設定を指す間は、会話と文書のタブをそのまま残し、どちらにもタブが無ければ、案内を出すページを置く
   const showTalk = (api: DockviewApi) => {
     const { session: ids, documentUrl: url, page: onPage, pageTitle: title, panels: shown, focus: target, t: text, location: at } = latest.current;
     const openHome = homeIn(api);
@@ -649,7 +651,12 @@ export function PanelLayout({
       showDocument(api, url, { list: text(PANEL_KINDS.documents.title), document: text(PANEL_KINDS.document.title) }, openHome);
       removePage(api);
     } else if (ids === null) removePage(api);
-    else showSession(api, ids, latest.current.nameOf(ids) ?? text(PANEL_KINDS.chat.title), shown.places.url === null ? "active" : isByFocus(at) ? "kept" : "visible", openHome, latest.current.currentOf, latest.current.linksKnown);
+    else {
+      const { url: dockUrl, talk } = shown.places;
+      const keeps = isByFocus(at) || (dockUrl !== null && isRunPanelId(dockUrl) && talkShown.current === talk);
+      showSession(api, ids, latest.current.nameOf(ids) ?? text(PANEL_KINDS.chat.title), dockUrl === null ? "active" : keeps ? "kept" : "visible", openHome, latest.current.currentOf, latest.current.linksKnown);
+      talkShown.current = talk;
+    }
   };
   // 今の URL が、この文書のタブ（文書の一覧なら一覧）を指しているか
   const isDocumentOwner = (panel: IDockviewPanel): boolean => {
@@ -714,7 +721,7 @@ export function PanelLayout({
   // 閉じた会話の中身を出していた横のパネルを、残った会話か一覧に替える
   const settle = (api: DockviewApi) => {
     const { places, leave } = latest.current.panels;
-    const paths = new Set([places.talk, ...openDocks(places).map(({ place }) => place.pathname)]);
+    const paths = new Set([places.talk, ...talkDocks(places).map(({ place }) => place.pathname)]);
     for (const path of paths) {
       const ids = path === null ? null : idsOfPath(path);
       if (ids !== null && tabOfTalk(api, ids, latest.current.currentOf) === undefined) leave(path!, nextTalk(api));
@@ -731,7 +738,9 @@ export function PanelLayout({
   // チャットのタブを閉じる。URL の会話を閉じたら、残ったチャットのタブへ移り（URL は置き換える）、無ければ R2 の一覧へ移る
   const closeChat = (api: DockviewApi, panel: IDockviewPanel) => {
     const at = idsOfPath(latest.current.location.pathname);
-    const onUrl = at !== null && isSameTalk(at, sessionOfPanel(panel.id)!, latest.current.currentOf);
+    // 実行の詳細は、会話のタブを閉じても残すので、URL も詳細を指したままにする
+    const { url } = latest.current.panels.places;
+    const onUrl = at !== null && (url === null || !isRunPanelId(url)) && isSameTalk(at, sessionOfPanel(panel.id)!, latest.current.currentOf);
     quietly(() => api.removePanel(panel));
     const next = nextTalk(api);
     settle(api);
@@ -752,12 +761,12 @@ export function PanelLayout({
       void latest.current.navigate(documentUrlOfPanel(next), { replace: true, state: FOCUS_MOVED });
     }
   };
-  // 設定のタブを閉じた後に見るタブ。前に見ていたページか文書か会話が開いていればそれ、無ければ承認待ちの詳細・ページ・残ったチャットか文書のタブの順
+  // 設定のタブを閉じた後に見るタブ。前に見ていたページか文書か会話が開いていればそれ、無ければ詳細のタブ・ページ・残ったチャットか文書のタブの順
   const afterSettings = (api: DockviewApi): TalkTarget => {
     const { session: ids, documentUrl: url, page: onPage, panels: shown } = latest.current;
-    const waiting = lastDetail(shown.places)?.place;
+    const detail = lastDetailTab(shown.places)?.place;
     const kept = onPage ? api.getPanel("page") : url !== null ? api.getPanel(url.id ?? "documents") : ids !== null ? tabOfTalk(api, ids, latest.current.currentOf) : undefined;
-    if (kept === undefined && waiting !== undefined) return { to: `${waiting.pathname}${waiting.search}`, state: BY_FOCUS };
+    if (kept === undefined && detail !== undefined) return { to: `${detail.pathname}${detail.search}`, state: BY_FOCUS };
     const next = [kept, api.getPanel("page"), ...chatTabs(api), ...documentTabs(api), api.getPanel("documents")].find((panel) => panel !== undefined);
     if (next === undefined || next.id === "page") return "page";
     if (next.api.component === "chat") return idsOfPath(pathOf(next))!;
@@ -782,24 +791,27 @@ export function PanelLayout({
       api.addPanel({ id: "side", component: "side", position: { referenceGroup: openPane(api, "side", form) }, title: latest.current.t(PANEL_KINDS[latest.current.sideKind].title), inactive: true });
     } else if (!latest.current.sideOpen && panel !== undefined) api.removePanel(panel);
   };
-  // 横のパネルを、出現場所に足す。承認待ちの詳細はプレビューのタブにし、入れ替える前のプレビューのタブ（replaced）と同じペインなら同じ場所に置く
+  // 横のパネルを、出現場所に足す。詳細のタブはプレビューのタブにし、入れ替える前のプレビューのタブ（replaced）と同じペインなら同じ場所に置く
   const addDock = (api: DockviewApi, id: DockPanelId, replaced: IDockviewPanel | undefined): IDockviewPanel => {
     const kind = dockKindOfPanel(id);
     const group = homeIn(api)(kind);
     const position = { referenceGroup: group, ...(replaced?.group === group ? { index: group.panels.indexOf(replaced) } : {}) };
-    const params = kind === "waiting" ? { preview: dock.state.pinning !== id } : {};
+    const params = isDetailTabId(id) ? { preview: dock.state.pinning !== id } : {};
     dock.state.pinning = null;
     return api.addPanel({ id, component: kind, title: latest.current.t(PANEL_KINDS[kind].title), params, inactive: true, position });
   };
   // 横のパネルを、開いている場所に合わせて出し入れする
   const showDocks = (api: DockviewApi) => {
     const { places, close } = latest.current.panels;
-    // 次の行の詳細を開いたら、前のプレビューのタブと入れ替える
-    const opening = places.url !== null && isDetailPanelId(places.url) && api.getPanel(places.url) === undefined;
-    const replaced = opening ? detailTabs(api).find(isPreview) : undefined;
+    // 次の行か実行の詳細を開いたら、同じ種類の前のプレビューのタブと入れ替える
+    const opening = places.url !== null && isDetailTabId(places.url) && api.getPanel(places.url) === undefined;
+    const replaced = opening ? detailTabs(api, dockKindOfPanel(places.url!)).find(isPreview) : undefined;
     const open = openDocks(places).filter(({ id }) => id !== replaced?.id);
-    for (const { id } of open) {
+    for (const { id, place } of open) {
       const panel = api.getPanel(id) ?? addDock(api, id, replaced);
+      // 実行の詳細は id から URL を作れないので、開き直せるよう URL を覚える
+      const to = isRunPanelId(id) ? `${place.pathname}${place.search}` : undefined;
+      if (to !== undefined && panel.params?.["to"] !== to) panel.api.updateParameters({ to });
       if (!panel.group.api.isVisible) api.exitMaximizedGroup();
       // 中身が開いた直後にフォーカスを移せるよう、描き先をすぐにパネルへ付ける（Slot も同じ所へ付け直す）
       // 既にパネルの中（Slot の位置）にあれば動かさない。動かすと Slot の位置の外へ出て、Slot の箱の下にずれる
@@ -808,7 +820,7 @@ export function PanelLayout({
       if (!content.contains(host)) content.append(host);
     }
     for (const panel of api.panels.filter((left) => isDockKind(left.api.component) && !open.some(({ id }) => id === left.id))) hidePanel(api, panel);
-    if (replaced !== undefined) close(replaced.id as DetailPanelId);
+    if (replaced !== undefined) close(replaced.id as DetailTabId);
     const progress = api.getPanel("progress");
     const pin = places.pinned ? (places.progress?.pathname ?? null) : null;
     if (progress !== undefined && pinOf(progress) !== pin) progress.api.updateParameters({ pin });
@@ -925,8 +937,10 @@ export function PanelLayout({
       const progress = api.getPanel("progress");
       const pin = pinOf(progress);
       lastTalk.current = api.groups.find(holdsTalk) ?? null;
-      const details = detailTabs(api).map(({ id }) => id as DetailPanelId);
-      panels.restore({ details, progress: progress?.group.api.isVisible === true, pin: pin !== null && isSessionPath(pin) ? pin : null, talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
+      talkShown.current = nextTalk(api);
+      const details = detailTabs(api, "waiting").map(({ id }) => id as DetailPanelId);
+      const runs = detailTabs(api, "run").map(({ id, params }) => ({ id: id as RunPanelId, to: String(params?.["to"]) }));
+      panels.restore({ details, runs, progress: progress?.group.api.isVisible === true, pin: pin !== null && isSessionPath(pin) ? pin : null, talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
     });
     dock.state.api = api;
     reportShown(api);

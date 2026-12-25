@@ -39,6 +39,10 @@
       "workspace": "作業場所",
       "workspaceOf": "作業場所: {{name}}",
       "search": "検索",
+      "run": {
+        "session": "セッション: {{name}}",
+        "name": "{{kind}}: {{name}}"
+      },
       "progress": {
         "open": "進捗のパネルを開く",
         "following": "今見ている会話: {{name}}",
