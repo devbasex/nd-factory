@@ -1,6 +1,7 @@
 ---
 covers:
   - "apps/web/public/**"
+  - "apps/web/src/app/app-window.ts"
 ---
 # アプリとして開く
 
@@ -42,7 +43,22 @@ Chrome がインストールできると判じる条件と、nd-factory の値�
 - **開いていたページ**: どのページも URL だけで開ける（[ページのルートと操作](web-routes.md)）。承認資料のパネルや会話も URL の値で開き直せる
 - **サインイン・端末の写し・送る前の操作**: [端末のデータ](web-data.md) の IndexedDB にある。Chrome と Edge のアプリの窓は、インストールしたプロファイルのタブと IndexedDB・Cookie を共有する
 
-本物のアプリの窓は試験のブラウザーでは作れないので、窓の種類は実機で確かめる。
+アプリの窓は、e2e では Chromium の CDP（`PWA.install` と `PWA.launch`）で作れる（`apps/web/e2e/browser-connection.spec.ts`）。OS のアイコンや通知など、OS と結び付く所は実機で確かめる。
+
+## アプリの窓からブラウザーのタブで開く
+
+[PC の Chrome の接続専用のページ](browser-card.md#接続専用のページ) だけは、アプリの窓でなくブラウザーのタブで開く。`scope` が `/` なので、フロントの URL はどれもアプリの範囲に入り、ふつうのリンクではアプリの窓から出られない。`app/app-window.ts` の `openInBrowserTab` が、**空のタブ（`about:blank`）を開いてから、そのタブを目的の URL へ移す**。
+
+| 開き方 | どこで開くか |
+| --- | --- |
+| `target="_blank"` と `rel="noopener"` | 別のアプリの窓。範囲の中の新しいタブは、アプリの窓へ渡される |
+| `window.open(<URL>)` | 別のアプリの窓。`opener` を残しても、範囲の中の URL なら同じアプリの窓として開く |
+| `window.open("about:blank")` の後に移す | ブラウザーのタブ。空のタブは範囲に入らず、開いた後の移動は新しいタブを作らないので渡されない |
+
+- 渡されるのが新しいタブを作る移動だけであることは、[Chrome の公式の文書](https://developer.chrome.com/docs/capabilities/pwa-navigation-management) にある。アプリの窓から開いたときの行き先は [Chromium のコード](https://chromium.googlesource.com/chromium/src/+/main/chrome/browser/ui/web_applications/navigation_capturing_process.cc) で読み、3 つの開き方を Playwright の Chromium に入れたアプリで試した（2026-12-25）
+- `manifest` は変えない。`handle_links` や `scope` を変えると、通知やほかのリンクをアプリで開けなくなる
+- 開いたタブから元の窓を操作できないよう、移す前に `opener` を外す
+- ほかのブラウザーや後の版で開けないことに備え、カードに「リンクをコピー」を必ず置く
 
 ## 端末とブラウザーの違い
 

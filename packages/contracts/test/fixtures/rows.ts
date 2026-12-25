@@ -85,6 +85,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
+import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
@@ -603,6 +604,22 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       machine_id: id("mch", 9),
       signed_key: "header.payload.signature",
       updated_at: AT,
+    },
+  },
+  mission_token: {
+    schema: missionTokenRow,
+    keyOf: missionTokenKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      user_id: id("usr", 1),
+      session_id: id("ses", 1),
+      machine_id: id("mch", 9),
+      session_started_at: AT,
+      tokens: [{ secret_sha256: "a".repeat(64), expires_at: AT }],
+      expire_at: 1_900_000_000,
     },
   },
   github_request: {

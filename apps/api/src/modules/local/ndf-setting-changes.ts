@@ -16,6 +16,7 @@ import {
   ndfUserSettingsKey,
   type NdfUserSettingsRow,
 } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -31,7 +32,6 @@ import { ownMachine } from "./inputs.ts";
 import { readDefinitions } from "./ndf-settings.ts";
 import { duePulls, isExpiredPull, pullCreateHandler, pullResultsCreate, pullsForMachine, readPulls, withdrawnPull } from "./ndf-setting-pulls.ts";
 import { ANY, patchedRow } from "./rows.ts";
-import { isSelf } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定の変更（#752。detail/ndf-settings.md の「正本と受け渡し」）。ユーザーの設定はここが正本で、すぐ保存する。

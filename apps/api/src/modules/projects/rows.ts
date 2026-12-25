@@ -1,6 +1,7 @@
 import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
 import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
+import { isSelf } from "@nd-factory/core/auth";
 import type { ScopeReader, Target, TeamId } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -8,7 +9,6 @@ import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
 import { failed } from "../teams/rules.ts";
 import { ownerSeatUnchanged, requireOwner, seatOf } from "../teams/seats-of.ts";
-import { isSelf } from "../local/visibility.ts";
 
 // プロジェクトの表の行の読みと、認可の読み手
 
@@ -110,9 +110,9 @@ export async function projectTargetOf(db: Db, value: unknown): Promise<Target | 
   return { kind: "project", projectId, teamId: (project.row.current_team_id as TeamId | undefined) ?? null };
 }
 
-// 操作した人。委任なら委任した人
+// 操作した人。委任なら委任した人、ミッションの証明ならその本人
 export function personOf(ctx: HandlerContext): Id<"usr"> {
-  if (!isSelf(ctx.principal) && ctx.principal.kind !== "delegation") throw new Error("人・ミッションの証明・委任の主体だけが呼べる操作");
+  if (!isSelf(ctx.principal) && ctx.principal.kind !== "delegation") throw new Error("本人か委任の主体だけが呼べる操作");
   return ctx.principal.userId;
 }
 

@@ -1,5 +1,6 @@
 import { type MachineNdfPull, NDF_CHANGE_BATCH_MAX, type NdfPullResult } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, NDF_PC_PLACE, type NdfDockerfileChange, ndfPullCodec, ndfPullKey, type NdfPullRow, type NdfRepositoryChange, type SessionContainerRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -15,7 +16,6 @@ import { ownMachine } from "./inputs.ts";
 import { githubReady } from "./ndf-auths.ts";
 import { ndfSettingsViewed, readDefinitions } from "./ndf-settings.ts";
 import { patchedRow } from "./rows.ts";
-import { isSelf } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定のリポジトリの変更（#752。detail/ndf-settings.md の「リポジトリの変更」）。まとめて 1 つの変更として残し、nd ランタイムが Pull Request にする。

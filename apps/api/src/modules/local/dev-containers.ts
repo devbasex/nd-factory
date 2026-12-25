@@ -1,5 +1,6 @@
 import type { ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { type DevContainer, type DevContainerRequest, devContainersCodec, devContainersKey, type DevContainersRow, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -11,7 +12,7 @@ import { documentPlaceOf } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { ANY } from "./rows.ts";
-import { EMPTY_LIST, isSelf, readsOwnLocal } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 開発コンテナの一覧（#792。dev-containers.md）。どれが持ち主のものかは nd ランタイムが決め、ここは届いた一覧を残して持ち主に返し、持ち主が選んだ会話の表示を nd ランタイムへ渡す

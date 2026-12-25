@@ -104,7 +104,8 @@ export const primaryRepositoryKey = (row: Pick<PrimaryRepositoryRow, "team_id" |
 const githubId = z.int().min(1);
 
 // GitHub App の導入を結ぶ流れの取引（TEAM#<チーム> / GHFLOW#<取引>）。上書き。結ぶと消え、残りは TTL で消える。
-// candidates は、結ぶ人の GitHub の token で読めると確かめた導入とリポジトリで、戻りを確かめた後だけ持つ
+// candidates は、結ぶ人の GitHub の token で読めると確かめた導入とリポジトリで、戻りを確かめた後だけ持つ。
+// ミッションの証明で始めた流れは、session_sub が "mission"、session_id がミッションのセッションの ID
 export const githubFlowRow = overwriteRow(1, {
   flow_id: uuid,
   team_id: idOf("team"),

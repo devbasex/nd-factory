@@ -1,6 +1,7 @@
 import { assignmentCodec, projectCodec, type ProjectRow, TRANSFER_PENDING } from "@nd-factory/contracts/rows/projects";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, type Condition, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
@@ -83,7 +84,7 @@ export const transfersListHandler =
   (_deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as { readonly team_id: Id<"team">; readonly limit?: number; readonly cursor?: string };
-    if (ctx.principal.kind !== "human" || ctx.authz.role !== "owner") return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
+    if (!isSelf(ctx.principal) || ctx.authz.role !== "owner") return { result: { ok: true, items: [], next_cursor: null }, writes: [] };
     const incoming = (await transferring(ctx.db, item.team_id)).flatMap(({ row }) => {
       const transfer = transferOf(row);
       const from = row.current_team_id as Id<"team"> | undefined;

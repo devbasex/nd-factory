@@ -2,6 +2,7 @@ import { CHUNK_LIMIT, runTalkChunkRequest, type RunTalkChunkResponse } from "@nd
 import { RUN_TALK_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, talkChunkCodec, talkChunkKey, talkChunkPrefix, type TalkChunkRow, talkViewCodec, talkViewKey, type TalkViewRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -11,7 +12,7 @@ import { load } from "../projects/rows.ts";
 import { ownSession } from "./inputs.ts";
 import { addStoredBytes, judgeStorage } from "./quota.ts";
 import { ANY } from "./rows.ts";
-import { EMPTY_LIST, isSelf } from "./visibility.ts";
+import { EMPTY_LIST } from "./visibility.ts";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）の会話ログを、開いたときだけ届ける（#1458。session-queues.md の「実行の会話の履歴」）。
 // 手元の会話の行（SESSION#…）を作らず、別の行（TALK#…）に置くので、セッションの一覧・検索・通知・承認待ち・問い合わせの頼む先・セッションの数は、この行を読まない

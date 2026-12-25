@@ -1,6 +1,7 @@
 import { SESSION_EDITORS_MAX, type SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionContainerRow, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
+import { isSelf, type SelfPrincipal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -15,7 +16,6 @@ import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { isMoveOn } from "./session-carries.ts";
-import { isSelf, type SelfPrincipal } from "./visibility.ts";
 import { type ConnectionApi, wakeMachines } from "./wake.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）の、API の側。

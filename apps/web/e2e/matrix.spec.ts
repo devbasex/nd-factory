@@ -16,16 +16,16 @@ type Expectation = {
   // 写しが無い slow は、読み込み中を出してから view を出す
   loadingFirst: boolean;
   view: View;
-  // 端末のデータベースの確定待ちの数
-  pending: number;
-  // 枠の帯を見るか。R1 は枠の外に出るので帯を見ない
+  // 端末のデータベースの確定待ちの数。端末のデータを開かない R29 は null で、見ない
+  pending: number | null;
+  // 枠の帯を見るか。R1 と R29 は枠の外に出るので帯を見ない
   framed: boolean;
   offline: boolean;
 };
 
 // 設計の「オンラインの空と見つからないの出し方」の表のルートの種類
 // feed は、枠のセッションの一覧を使う R2・R18・R23・R25 と、枠のプロジェクトとチームの一覧を使う R27。一覧に「見つからない」は無いので、読めなかったときの表示になる
-type ReadKind = "none" | "list" | "target" | "setting" | "feed";
+type ReadKind = "none" | "list" | "target" | "setting" | "feed" | "name";
 
 const READ_KIND: Record<RouteId, ReadKind> = {
   R1: "none",
@@ -51,9 +51,11 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   // 枠が読んだプロジェクトとチームを並べる
   R27: "feed",
   R28: "target",
+  // セッションの名前だけを読む。名前には空の場面が無い
+  R29: "name",
 };
 
-const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset" };
+const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset", name: "rows" };
 
 // 機能のページの出し方。オフラインでは読み直さず、「読める」ルートは組の準備で作った写しを、「読めない」ルートは「つながると読めます」を出す
 function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
@@ -66,7 +68,7 @@ function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
 }
 
 function expectedFor(route: RouteDef, combo: Combo): Expectation {
-  const base = { pending: combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1", offline: combo.connection === "offline" };
+  const base = { pending: route.id === "R29" ? null : combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1" && route.id !== "R29", offline: combo.connection === "offline" };
   const view = viewFor(route, combo);
   // 読み出しが無いときは待たない。機能のページはオフラインでは読み直さない
   const reads = view !== "signin" && combo.connection !== "offline";
@@ -169,7 +171,7 @@ function viewLocator(page: Page, route: RouteDef, view: View) {
 async function expectCombo(page: Page, route: RouteDef, url: string, expected: Expectation): Promise<void> {
   await expect(page.getByRole("heading", { level: 1 }), url).toBeVisible();
   // 確定待ちの数を見てから、フロントの表示を見る
-  await expect.poll(() => outboxCount(page), { message: `確定待ちの数 ${url}` }).toBe(expected.pending);
+  if (expected.pending !== null) await expect.poll(() => outboxCount(page), { message: `確定待ちの数 ${url}` }).toBe(expected.pending);
   // 文書の一覧（R22）は、共有文書とリポジトリの文書の節がそれぞれ読み込み中を出す。最初の 1 つで見る
   if (expected.loadingFirst) await expect(placeOf(page, route).locator('[data-state="loading"]').first(), `読み込み中 ${url}`).toBeVisible();
   if (expected.loadingFirst) await releaseSlow(page, `読み込み中を終える ${url}`);
@@ -182,7 +184,7 @@ async function expectCombo(page: Page, route: RouteDef, url: string, expected: E
   if (expected.view === "notFound") await expect(target, url).toContainText(missing);
   if (expected.view === "offlineNotCached") await expect(target, url).toContainText("オンラインになると表示できます");
 
-  if (!expected.framed) return;
+  if (!expected.framed || expected.pending === null) return;
   const banner = page.locator(".nd-banner");
   if (!expected.offline && expected.pending === 0) {
     await expect(banner, `帯 ${url}`).toHaveCount(0);

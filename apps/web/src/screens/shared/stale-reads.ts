@@ -8,7 +8,7 @@ import type { RouteId } from "../../routes/route-table.ts";
 type CallableName = Parameters<RouteClient<RouteId | "frame">["call"]>[0];
 
 // 読む操作の動詞。操作の表の access が "read" の操作と同じ組であることは、テストが操作の表と照らす
-type ReadVerb = "get" | "list" | "history" | "search";
+type ReadVerb = "get" | "get_session" | "list" | "history" | "search";
 type ReadName = Extract<CallableName, `${string}.${ReadVerb}`>;
 type WriteName = Exclude<CallableName, ReadName>;
 

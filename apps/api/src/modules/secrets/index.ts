@@ -18,6 +18,7 @@ import {
 import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type StoredVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -25,7 +26,6 @@ import { humanContextOf } from "../operate.ts";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { createProjectsOfTeams, load, loadAll, loadProject, type Loaded, ownedProject, ownedTeam, personOf, projectUnchanged, repositoriesOf } from "../projects/rows.ts";
 import { cloudDeliveries } from "../local/session-clouds.ts";
-import { isSelf } from "../local/visibility.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, winningSecrets } from "./delivery.ts";
@@ -58,7 +58,7 @@ const NOT_FOUND = refuse(404, "not_found");
 async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place | null> {
   if (item.holder === "team") return { holderId: item.team_id, guards: [] };
   // 利用者の置き場は、委任には見せない
-  if (item.holder === "user") return ctx.principal.kind === "human" ? { holderId: ctx.principal.userId, guards: [] } : null;
+  if (item.holder === "user") return isSelf(ctx.principal) ? { holderId: ctx.principal.userId, guards: [] } : null;
   const teamId = (await loadProject(ctx.db, item.project_id))?.row.current_team_id as Id<"team"> | undefined;
   if (teamId === undefined || (await seatOf(ctx.db, teamId, personOf(ctx))) === null) return null;
   return { holderId: item.project_id, teamId, guards: [] };

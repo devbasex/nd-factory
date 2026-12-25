@@ -1,5 +1,6 @@
 import type { SessionMessageRefusal, SessionMessageRequest, SessionMessageResponse } from "@nd-factory/contracts/machine-endpoint";
 import { localInputCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -12,7 +13,7 @@ import { isMissionRow, readContainer } from "./containers.ts";
 import { INPUT_TTL_SECONDS, ownSession, readInputs } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { isMovedAway, readSessions } from "./rows.ts";
-import { EMPTY_LIST, isSelf } from "./visibility.ts";
+import { EMPTY_LIST } from "./visibility.ts";
 
 // セッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。送り元か送り先のどちらかはミッションのセッションである（docs/nd-factory/detail/session-messages.md）。
 // 送り元を信じず、持ち主・送り元と送り先の種類・送り先の番号と名前と状態をここで照らす（I48）。自分では書かず、書き込みを返す

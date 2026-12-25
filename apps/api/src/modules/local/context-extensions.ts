@@ -1,6 +1,7 @@
 import type { ContextExtensionAnswered, ContextExtensionOutcome, ContextExtensionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { ContextExtension, ContextExtensionAnswer } from "@nd-factory/contracts/rows/local/context-extension";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -10,7 +11,6 @@ import { readContainers } from "./consultations.ts";
 import { patched, readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
-import { isSelf } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 会話の量の上限の延長の待ちと答え（docs/nd-factory/context-extension.md の「渡す値の形」）。待ちはセッションのコンテナの行に最新の 1 つだけを持ち、

@@ -181,6 +181,9 @@
     },
     "admin": {
       "title": "SaaS admin"
+    },
+    "browserPage": {
+      "title": "Chrome connection"
     }
   }
 }

@@ -193,6 +193,17 @@ describe("GitHub App の導入を結ぶ（#259）", () => {
     expect(await w.one(human(OWNER), "github_installations.link", { team_id: TEAM, state, installation_id: 1001, repository_ids: [2001], idempotency_key: w.key() })).toEqual(failure(409, "github_flow_invalid"));
   });
 
+  it("ミッションの証明でも結べる。流れは始めたミッションのセッションのもので、ほかのミッションのセッションと本人のログインからは続けられない", async () => {
+    const w = world();
+    const mission = (n: number): Principal => ({ kind: "mission", userId: OWNER, sessionId: `ses_${uuid(n)}` });
+    const { state } = (await w.one(mission(1), "github_installations.start", { team_id: TEAM, idempotency_key: w.key() })).item;
+    for (const other of [mission(2), human(OWNER)]) {
+      expect(await w.one(other, "github_installations.verify", { team_id: TEAM, state, code: "code-owner", idempotency_key: w.key() })).toEqual(failure(409, "github_flow_invalid"));
+    }
+    expect(await w.link(mission(1), "owner", [2001])).toMatchObject({ ok: true });
+    expect(await w.one(human(OWNER), "github_installations.list", { team_id: TEAM })).toMatchObject({ items: [{ repositories: ["acme/Web"] }] });
+  });
+
   it("戻りの URL の installation_id を書き換えても、本人から見えない導入と読めないリポジトリを結べない", async () => {
     const w = world();
     const { state } = (await w.one(human(SECOND_OWNER), "github_installations.start", { team_id: TEAM, idempotency_key: w.key() })).item;

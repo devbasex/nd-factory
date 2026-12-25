@@ -101,6 +101,20 @@ export type Principal =
   | { readonly kind: "db_prep"; readonly projectId: Id<"prj">; readonly prepId: string }
   | { readonly kind: "patrol" };
 
+export type SelfPrincipal = Extract<Principal, { kind: "human" } | { kind: "mission" }>;
+
+// 本人として扱う主体（本人のログインと、本人のミッションのセッションの AI）か。ミッションの証明に閉じる操作は、認可（authorize）が先に断る
+export function isSelf(principal: Principal): principal is SelfPrincipal {
+  return principal.kind === "human" || principal.kind === "mission";
+}
+
+// 本人だけが呼べる操作の主体と、その利用者。認可がほかの主体を断つので、投げるのは実装の誤りのとき
+export function selfOf(principal: Principal): SelfPrincipal {
+  if (!isSelf(principal)) throw new Error("本人の主体だけが呼べる操作");
+  return principal;
+}
+export const selfIdOf = (principal: Principal): Id<"usr"> => selfOf(principal).userId;
+
 // sessionRevokedAt は、operation が sessions.delete で要求のセッションの取り消しの行があったときだけその revoked_at、ほかは null。
 // session_ended は、署名・claim・期限を通した人の token のセッションが既に断たれているときだけ（取り消しの行がある（sessions.delete を除く）・
 // 対応の行が無い（sessions.create を除く）・auth_time が対応の行の bound_auth_time より前。docs/nd-factory/detail/contracts.md の「エラーの形」の 401 の本文）
@@ -145,7 +159,7 @@ type CredentialRecord = { readonly secretSha256: string; readonly expiresAt: str
 // 手元のマシンの行の読んだ値（#7）
 export type MachineRecord = CredentialRecord;
 
-// ミッションの証明の行の読んだ値
+// ミッションの証明の行の読んだ値の 1 つ。差し替えの間は、今の証明と 1 つ前の証明の 2 つがある
 export type MissionRecord = CredentialRecord;
 
 // 行の読み手（ポート）。どれも表の本体を強い整合で読む。中身は行の持ち主の子が書く（core から apps へ依存しない）
@@ -180,7 +194,7 @@ export type AuthReaders = {
   // apps/api の閉じた読み手（entries/api-fn.ts）がまだ持つため、型に任意で残す。読み手の中身を書く #11 がその読み手と一緒に外す
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
   machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
-  mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<MissionRecord | null>;
+  mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<readonly MissionRecord[] | null>;
 };
 
 export type AuthDeps = {
@@ -416,8 +430,9 @@ async function mission(token: string, deps: AuthDeps): Promise<Outcome> {
   const userId = parsed === null ? null : parseId("usr", parsed.first);
   const sessionId = parsed === null ? null : parseId("ses", parsed.second);
   if (parsed === null || userId === null || sessionId === null) return unauthorized("shape");
-  const row = await deps.readers.mission(userId, sessionId);
-  if (row === null) return unauthorized("signature");
+  const rows = await deps.readers.mission(userId, sessionId);
+  const row = rows?.find(({ secretSha256 }) => secretMatches(parsed.secret, secretSha256));
+  if (row === undefined) return unauthorized("signature");
   return credentialFault(parsed.secret, row, deps.clock) ?? ok({ kind: "mission", userId, sessionId });
 }
 

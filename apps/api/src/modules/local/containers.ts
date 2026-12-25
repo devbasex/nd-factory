@@ -33,6 +33,7 @@ import {
 } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
+import { isSelf } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -67,7 +68,7 @@ import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { missionSender } from "./missions.ts";
 import { markQueueViewed } from "./queue-views.ts";
 import { purgeTalks } from "./run-talks.ts";
-import { EMPTY_LIST, isSelf, readsOwnLocal } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, isMoveOn, usableCarries } from "./session-carries.ts";
 import { cancelMove, failedMoveWrites, isAwaited, moveWrites, openSourceOf, retireTargetOf } from "./session-moves.ts";

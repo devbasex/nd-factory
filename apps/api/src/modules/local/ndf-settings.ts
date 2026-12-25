@@ -21,6 +21,7 @@ import {
   sessionContainerKey,
   type SessionContainerState,
 } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
@@ -29,7 +30,7 @@ import { readOwnerMachines } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { ANY } from "./rows.ts";
-import { EMPTY_LIST, isSelf, readsOwnLocal } from "./visibility.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // ndf設定（#752。detail/ndf-settings.md）。nd ランタイムが読んだ NDF の値と定義を残し、持ち主に返す。効いている値と決めたスコープは NDF の答えのままで、ここでは計算しない

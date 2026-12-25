@@ -5,6 +5,7 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
 import { localBrowserCodec, localBrowserOrigins } from "@nd-factory/contracts/rows/users";
+import { isSelf } from "@nd-factory/core/auth";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -24,7 +25,7 @@ import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
 import type { LinkClosing, LinkOpener } from "./relay-links.ts";
 import { isExpired } from "./rows.ts";
-import { EMPTY_LIST, isSelf } from "./visibility.ts";
+import { EMPTY_LIST } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md）の、API の側。中継・チケットの表・切る条件は、セッションのエディター（editors.ts）と同じものを使う。

@@ -28,6 +28,7 @@ import { createImageStore } from "../modules/local/input-images.ts";
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
+import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import type { EditorAccess } from "../modules/local/editors.ts";
@@ -111,8 +112,8 @@ export function tableNamesOf(env: Readonly<Record<string, string | undefined>>):
   return Object.fromEntries(TABLE_PURPOSES.map((purpose) => [purpose, env[tableEnvOf(purpose)] ?? ""])) as TableNames;
 }
 
-// 認証の行の読み手のうち、ミッションの証明は、発行する道ができるまで（#2498）「無い」を返す。委任・マシンは、行の持ち主の子（#7・#11）が書くまで「無い」を返す（その token を通さない）。
-// 利用者の 3 つ（userOfSubject・sessionRevocation・cognitoIdentity）は、設定がそろえば利用者のモジュールの読み手で置き換える
+// 認証の行の読み手のうち、委任・マシンは、行の持ち主の子（#7・#11）が書くまで「無い」を返す（その token を通さない）。
+// 利用者の 3 つ（userOfSubject・sessionRevocation・cognitoIdentity）とミッションの証明は、設定がそろえば、それぞれのモジュールの読み手で置き換える
 const closedReaders: AuthReaders = {
   userOfSubject: async () => null,
   sessionRevocation: async () => null,
@@ -412,9 +413,9 @@ export function machineEndpointDepsOf(env: Readonly<Record<string, string | unde
 }
 
 // 既定の依存。時計・文書のクライアント・createDb・ログ・利用者とチームの 19 の操作・プロジェクトの 21 の操作・通知と通知先の 7 の操作・操作の記録の読み出し・手元のマシンの 4 つの操作・手元の会話の読み出しの 2 つの操作のハンドラーの表を組む。
-// 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つの認証の読み手・席の読み手を本物にする。
+// 環境変数がそろえば、Cognito の照らし（createCognitoCheck）・管理ポート・利用者の 3 つとミッションの証明の認証の読み手・席の読み手を本物にする。
 // そろわなければ Cognito の照らしを持たずに組み（人の token を 401 で断つ）、ハンドラーは呼ばれない。
-// Webhook の秘密は持たず、委任・マシン・ミッションの証明の読み手は「無い」を返す
+// Webhook の秘密は持たず、委任・マシンの読み手は「無い」を返す
 export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>, client?: DynamoDBDocumentClient, clients: ApiClients = {}): ApiDeps {
   const clock: Clock = createClock();
   const db = createDb(client ?? dynamoDocumentClient(), tableNamesOf(env));
@@ -443,6 +444,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         : {
             ...closedReaders,
             ...createAuthReaders(db, cognitoAdmin, settings.config.idpNames),
+            mission: createMissionReader(db),
           },
     clock,
   };

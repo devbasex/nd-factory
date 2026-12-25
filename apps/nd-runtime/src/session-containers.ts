@@ -10,7 +10,6 @@ import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile
 import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
 import { commitSha, githubLogin, utcDateTime } from "@nd-factory/contracts/values";
 import { z } from "zod";
-import type { GateSession } from "./github-gate.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { dropOwnBuildCache } from "./build-cache.ts";
 import { type CommandResult, type CommandRunner, receiveFile } from "./command.ts";
@@ -231,10 +230,6 @@ export type SessionManager = {
    * 相談のセッションの、push していない差分（work-repository.md の「書く前の差分」）。無ければ null。相談でないか、ラベルの無い前のコンテナか、読めなければ undefined
    */
   consultationDiff(sessionId: string): Promise<ConsultationDiff | null | undefined>;
-  /** 動いているミッションのセッションと、その ndf-home のリポジトリ。コンテナが変えられないラベルから読む。Docker を使えなければ空 */
-  missions(): Promise<readonly GateSession[]>;
-  /** マシンの GitHub のログイン。仲立ちだけが使い、記録にもログにも書かない。無いか読めなければ null */
-  githubToken(): Promise<string | null>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
   runnerOf(sessionId: string, command: string): CommandRunner;
   /** 動いているセッションの出力から、渡したシークレットの値を伏せる。渡した値が分からなければ null（その出力は送らない） */
@@ -431,11 +426,13 @@ export async function containerImage(docker: CommandRunner, container: string, t
   return found?.code === 0 ? found.stdout.trim() || null : null;
 }
 
+/** GitHub のログインの、コンテナの中の場所 */
+const GITHUB_LOGIN_DIR = `${HOME}/.config/gh`;
 /** 認証ボリュームの中の置き場と、コンテナの中の場所（machine-auth.md の「認証情報の置き場」） */
 const AUTH_MOUNTS = [
   ["claude-accounts", `${HOME}/.claude/ndf/accounts`],
   ["claude-shared", `${HOME}/.claude/ndf/shared`],
-  ["gh", `${HOME}/.config/gh`],
+  ["gh", GITHUB_LOGIN_DIR],
   ["codex", `${HOME}/.codex`],
   ["kiro", `${HOME}/.local/share/kiro-cli`],
 ] as const;
@@ -443,9 +440,6 @@ const AUTH_MOUNTS = [
 const volume = (src: string, dst: string, more = ""): string[] => ["--mount", `type=volume,src=${src},dst=${dst}${more}`];
 type AuthPlace = (typeof AUTH_MOUNTS)[number][0];
 const authMounts = (auth: string, places: readonly AuthPlace[] = AUTH_MOUNTS.map(([sub]) => sub)): string[] => AUTH_MOUNTS.flatMap(([sub, dst]) => (places.includes(sub) ? volume(auth, dst, `,volume-subpath=${sub}`) : []));
-/** 相談のコンテナに渡す認証情報。Claude のログインだけで、GitHub・Codex・Kiro のログインは渡さない（mission-work.md の I39） */
-const CONSULTATION_AUTH: readonly AuthPlace[] = ["claude-accounts", "claude-shared"];
-
 /** セッションの ID を持つラベル。コンテナとボリュームに付ける */
 export const SESSION_LABEL = `${LABEL}.session`;
 
@@ -512,7 +506,8 @@ const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== nu
 // secrets は、シークレットの置き場を持つか。この機能より前に作ったコンテナは持たない
 // memory は、メモリの上限（バイト）
 // consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
-type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
+// github は、GitHub のログインの置き場をマウントしているか。前の版が作った相談のコンテナは持たない
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly github: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
 /** セッションに使うイメージ。dockerfile はコンテナのラベルに付けるプロジェクトの Dockerfile の要約値、problem は共通のイメージに戻した理由 */
 type ProjectChoice = { readonly image: string; readonly dockerfile: string; readonly problem?: ProjectImageProblem };
 const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
@@ -671,7 +666,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -1418,10 +1413,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     if (!received) throw new SessionFailure("secrets_unavailable", "");
   };
 
-  // ---- 相談のリポジトリの受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」） ----
+  // ---- 相談の材料の受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」） ----
 
   /**
-   * 相談の作業場所と GitHub の間を、受け渡しのボリュームで渡す。GitHub のログインを渡す一時のコンテナには、相談の作業場所をマウントしない。
+   * GitHub から読んだ材料を、受け渡しのボリュームで相談の作業場所へ渡す。GitHub のログインを渡す一時のコンテナには、相談の作業場所をマウントしない。
    * 作業場所をマウントする一時のコンテナは、ログインもネットワークも持たない
    */
   const withExchange = async <T>(i: SessionInstruction, tag: string, work: (steps: { github: ExchangeStep; workplace: ExchangeStep }) => Promise<T>): Promise<T> => {
@@ -1442,40 +1437,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     }
   };
 
-  /**
-   * GitHub の今の先端を、相談の作業場所の origin へ取り込む。手元のコミットと書きかけは変えない。
-   * ミッションのセッションは既定のブランチを取り込み、初めて取り込むときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）
-   */
-  const refreshUpstream = async (github: ExchangeStep, workplace: ExchangeStep, i: SessionInstruction): Promise<void> => {
-    const mission = missionBranchOf(i);
-    await github(["consult-fetch", i.repository, mission === null ? (i.branch ?? "") : ""], "clone_failed");
-    await workplace(["consult-import", i.repository, ...(mission === null ? [] : [mission])], "clone_failed");
-  };
-
-  /** 人が確かめたコミットだけを、新しい clone から push する */
-  const push = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+  /** 相談のセッションの AI は自分で push する。前の API が残した push の指示には、しないことだけを知らせる */
+  const refusePush = async (_i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("push");
-    if (i.consultation === undefined || i.commit === undefined) throw new SessionFailure("push_failed", "");
-    if (i.team_id === undefined || !teams.includes(i.team_id)) throw new SessionFailure("team_not_enabled", "");
-    const { commit } = i;
-    const tag = await ensureImage();
-    await withExchange(i, tag, async ({ github, workplace }) => {
-      await workplace(["consult-export", i.repository, commit], "push_failed");
-      step("push");
-      // 人が読んだ差分の元。GitHub の先端がこれと違えば、consult-push が止める
-      const base = i.base === undefined ? "" : (i.base ?? "none");
-      // ミッションのセッションは、セッションのブランチへ push し、Pull Request で既定のブランチへマージする
-      const mission = missionBranchOf(i);
-      const command = mission === null ? ["consult-push", i.repository, commit, i.branch ?? "", base] : ["mission-push", i.repository, commit, mission];
-      const pushed = await github(command, "push_failed").catch(async (error: unknown) => {
-        // ほかの所で書かれていたら、自動では選ばない。GitHub の今の先端を作業場所へ取り込み、次の差分で取り込みを求める（作業場所の先頭は変えない）
-        if (error instanceof SessionFailure && error.code === "push_conflict") await refreshUpstream(github, workplace, i).catch(() => deps.onProblem("consultation_upstream_not_read"));
-        throw error;
-      });
-      const branch = /^branch: (.+)$/m.exec(pushed)?.[1] ?? "";
-      await workplace(["consult-pushed", i.repository, branch, commit], "push_failed").catch(() => deps.onProblem("consultation_push_not_marked"));
-    });
-    return { session_id: i.session_id, generation: i.generation, kind: "pushed" };
+    throw new SessionFailure("push_failed", "GitHub へは、このセッションの AI が直に push します。会話で頼んでください");
   };
 
   /**
@@ -1531,18 +1496,18 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * 今あるコンテナ。シークレットの置き場か相談のラベルが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる。
+   * 今あるコンテナ。シークレットの置き場か、相談のラベルかログインが足りなければ消して null を返す。クラウドの CLI は作り直さず、動いているコンテナへ入れる。
    * 止まっているコンテナが今のものと違うプロジェクトの Dockerfile から作られていて、今のプロジェクトのイメージを用意できていれば、作り直す（project-images.md の「動いているセッション」）
    */
   const usableContainer = async (i: SessionInstruction, names: Names, chosen: ProjectChoice): Promise<Inspected | null> => {
     const found = await inspectContainer(names.container, i.session_id);
     if (found === null) return null;
     const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
-    // 相談のラベルの無い前のコンテナでは、差分を読めない
-    const lacksConsult = i.consultation !== undefined && !found.consult;
+    // 相談のラベルの無い前のコンテナでは差分を読めず、ログインの無い前のコンテナでは GitHub・Codex・Kiro を使えない
+    const lacksConsult = i.consultation !== undefined && !(found.consult && found.github);
     const otherDockerfile = !found.running && chosen.problem === undefined && found.dockerfile !== chosen.dockerfile;
     if (!lacksSecrets && !lacksConsult && !otherDockerfile) return found;
-    // 置き場とラベルは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
+    // 置き場・ラベル・マウントは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
     await halt(i);
     if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
     await must("container_failed", ["rm", "--force", names.container]);
@@ -1606,7 +1571,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1"] : []),
       ...(i.consultation === undefined || i.secrets === true ? ["--tmpfs", SECRETS_TMPFS] : []),
       ...volume(names.work, WORK),
-      ...authMounts(names.auth, i.consultation === undefined ? undefined : CONSULTATION_AUTH),
+      ...authMounts(names.auth),
       ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
       image,
     ]);
@@ -1676,14 +1641,14 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * 相談のセッション。作業場所へ持ち込むのは GitHub から取った中身と、人が選んだ材料の写しだけで、サイドカーは付けない。
+   * 相談のセッション。開発のセッションと同じに、コンテナの中で本人のログインで取得する。サイドカーは付けない。
+   * ミッションのセッションは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）。
    * ミッションのセッションには、本人のアカウントのシークレットを開発のセッションと同じ道で置き、動いている間の変更も届ける
    */
   const startConsultation = async (i: SessionInstruction, { theme_id, web, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
-    const unread = await withExchange(i, tag, async ({ github, workplace }) => {
-      await refreshUpstream(github, workplace, i);
-      return await copyMaterials(i, github, workplace);
-    });
+    const mission = missionBranchOf(i);
+    await script(await execIn(names, ["clone", i.repository, ...(mission === null ? [i.branch ?? ""] : ["", mission])], LONG_MS), "clone_failed");
+    const unread = await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
     await restoreCarry(i, names.container, step);
     await placeValues(i, names.container, running, keepsValues, step);
     step("claude");
@@ -1691,11 +1656,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await noteMaterials(i, names.container, unread);
     // Claude Code の起動の前に置く。置けなければ始めない
     await must("container_failed", ["exec", "--user", "0", names.container, ...SCRIPT, "consult-settings", web ? "yes" : "no"]);
-    // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
-    const mission = missionBranchOf(i);
     // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
+    // ミッションのセッションは、7 番目にセッションのブランチを渡す（フォルダは空）
     const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
     await mustBeGranted(i);
     await startClaude(i, names, [theme_id, web ? "yes" : "no", ...missionArgs]);
@@ -1956,7 +1920,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (i.kind === "start" || i.kind === "stop" || i.kind === "delete") await deps.carryIn?.release(i.session_id);
       // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
       if ((i.kind === "start" || i.kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
-      report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? push(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
+      report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? refusePush(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
     } catch (error) {
       if (i.carry === true) await deps.carryIn?.release(i.session_id);
       if (error instanceof Superseded || signal?.aborted === true) return;
@@ -1978,15 +1942,6 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return result?.code === 0 ? diffOf(result.stdout) : undefined;
   };
 
-  const missions = async (): Promise<GateSession[]> => {
-    const format = `{{.Label "${LABEL}.session"}} {{.Label "${CONSULT_REPO_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
-    const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
-    return (result?.code === 0 ? result.stdout.split("\n") : []).flatMap((line) => {
-      const [sessionId = "", home = "", branch = ""] = line.trim().split(" ");
-      return branch === `mission/${sessionId}` && home !== "" ? [{ sessionId, home }] : [];
-    });
-  };
-
   const maskOfSession = async (sessionId: string): Promise<Mask | null> => {
     const known = masks.get(sessionId);
     if (known !== undefined) return known;
@@ -2000,20 +1955,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     return masks.get(sessionId) ?? null;
   };
 
-  const githubToken = async (): Promise<string | null> => {
-    const prepared = await prepareAuth(false).catch(() => null);
-    if (prepared === null) return null;
-    const args = oneOff(prepared.tag, ["--cap-drop", "ALL", "--network", "none", ...authMounts(prepared.auth, ["gh"])], ["github-token"]);
-    refuseUnsafeArgs(args);
-    const result = await docker(args, { timeoutMs: SHORT_MS }).catch(() => null);
-    const token = result?.code === 0 ? result.stdout.trim() : "";
-    return /^\S+$/.test(token) ? token : null;
-  };
-
   return {
     consultationDiff,
-    missions,
-    githubToken,
     runnerOf: (sessionId, command) => async (args, opts = {}) => {
       const { cwd, ...rest } = opts;
       const inside = command === "ndf" ? ndfInSession(args) : [command, ...args];

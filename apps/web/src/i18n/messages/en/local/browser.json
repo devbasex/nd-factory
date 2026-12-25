@@ -5,7 +5,10 @@
       "elsewhere": "Chrome is connected on another page",
       "ended": {
         "lost": "The Chrome connection was lost",
-        "busy": "Another nd-factory page is connected to Chrome. Disconnect on that page, then connect again"
+        "busy": "Another nd-factory page is connected to Chrome. Disconnect on that page, then connect again",
+        "disconnected": "Chrome was disconnected",
+        "idle": "Chrome was disconnected after 15 minutes without activity",
+        "maxDuration": "Chrome was disconnected because 8 hours have passed since it was connected"
       },
       "waiting": "Connecting to Chrome. If the extension window opens, allow access there",
       "widen": "The AI is asking to control more sites",
@@ -26,7 +29,16 @@
       "on": "The AI can control Chrome",
       "scope": "{{origins}} / {{tabs}} tabs",
       "disconnect": "Disconnect",
-      "disconnectFailed": "Could not disconnect Chrome. Try again"
+      "disconnectFailed": "Could not disconnect Chrome. Try again",
+      "openPage": "Open in browser",
+      "copyLink": "Copy link",
+      "page": {
+        "session": "Session: {{name}}",
+        "noName": "Unnamed session",
+        "noRequest": "Waiting for the AI to ask to control Chrome",
+        "keepOpen": "Keep this tab open so the AI can keep working",
+        "guideTitle": "Follow these steps in Chrome on this PC to connect"
+      }
     }
   }
 }

@@ -70,7 +70,7 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
     if (relayPolling) return;
     relayPolling = true;
     void (async () => {
-      let found = await readAreas((area) => area.readMissions?.());
+      let found = false;
       for (const place of await sessions.places()) {
         const reading = await readRelay(place, signal);
         if (await readAreas((area) => area.readRequests?.(reading, place))) found = true;
