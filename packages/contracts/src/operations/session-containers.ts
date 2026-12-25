@@ -535,7 +535,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
   // 動いているセッションのエディターを開く。持ち主本人だけで、委任は 403、ほかの人とほかの人のマシンは 404。持ち主がセッションのチームに今も席を持ち、
   // そのチームをこのマシンで使用することも確かめる。動いていないセッションは state_mismatch。
   // 移動済みのセッションだけは、フィーチャートグル session_move が On なら、引き継がなかったものの一覧だけに答える接続を開ける。冪等キーを持たない（応答のチケットを残さない）
-  humanEditor("session_editors.open", ["F30"], "session_containers.list", {}, {
+  humanEditor("session_editors.open", ["F30"], "session_containers.list", missionClosed("/sessions", "per_item"), {
     item: z.strictObject(TARGET),
     sameTarget: ["session_id"],
     result: okItem(editorOpened),
@@ -546,7 +546,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     },
   }),
   // エディターを閉じ、中継の両方の接続を切る。もう閉じたエディターも、同じ結果を返す
-  humanEditor("session_editors.close", ["F30"], "session_containers.list", {}, {
+  humanEditor("session_editors.close", ["F30"], "session_containers.list", missionClosed("/sessions", "per_item"), {
     item: z.strictObject({ ...TARGET, editor_id: idOf("edt") }),
     sameTarget: ["editor_id"],
     result: okItem(z.strictObject({ editor_id: idOf("edt") })),
@@ -554,7 +554,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
   }),
   // フロントがパネルを開いている間、結んだ接続の期限を今から 15 分へ延ばす（10 分ごとに呼ぶ）。持ち主本人だけで、ほかの人とほかの人のマシンは 404。
   // もう閉じたか期限を過ぎたエディターは editor_closed（延ばさない。フロントは開き直す）
-  humanEditor("session_editors.extend", ["F30"], "session_containers.list", {}, {
+  humanEditor("session_editors.extend", ["F30"], "session_containers.list", missionClosed("/sessions", "per_item"), {
     item: z.strictObject({ ...TARGET, editor_id: idOf("edt") }),
     sameTarget: ["editor_id"],
     result: okItem(z.strictObject({ editor_id: idOf("edt"), link_expires_at: at })),

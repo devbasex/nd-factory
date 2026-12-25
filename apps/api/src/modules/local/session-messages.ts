@@ -1,5 +1,6 @@
 import type { SessionMessageRefusal, SessionMessageRequest, SessionMessageResponse } from "@nd-factory/contracts/machine-endpoint";
 import { localInputCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isSelf } from "@nd-factory/core/auth";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -74,7 +75,7 @@ async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContaine
 
 /** 送り元のセッション 1 つから送った文と状態を、送った順に返す。文は送り先のマシンの入力の行だけが持つので、持ち主のマシンの行から引く。本人のログインでなければ空 */
 export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
-  const own = ctx.principal.kind === "human" ? await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }) : null;
+  const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }) : null;
   if (own === null) return EMPTY_LIST;
   const userId = own.machine.user_id as Id<"usr">;
   const machines = await readOwnerMachines(ctx.db, userId);

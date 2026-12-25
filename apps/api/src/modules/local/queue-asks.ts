@@ -133,8 +133,8 @@ type MessageOf = { readonly machineId: Id<"mch">; readonly conversation: ListedS
 /** 会話へ仕組みが組んだ文（出所の既定は ask_conversation）を送る、会話への文の行と操作の記録の行 */
 export const askConversationWrites = ({ origin = "ask_conversation", ...message }: MessageOf & { readonly origin?: InputOrigin }): TransactItem[] => messageWrites({ ...message, columns: { origin } });
 
-/** 会話への文の行と操作の記録の行。columns は、仕組みが組んだ文なら出所、人の文なら持ち主の呼び名 */
-export function messageWrites({ machineId, conversation, text, columns, clock, audit }: MessageOf & { readonly columns: Pick<LocalInputRow, "origin" | "owner_name"> }): TransactItem[] {
+/** 会話への文の行と操作の記録の行。columns は、仕組みが組んだ文なら出所、別のセッションの文なら送り元、人の文なら持ち主の呼び名 */
+export function messageWrites({ machineId, conversation, text, columns, clock, audit }: MessageOf & { readonly columns: Pick<LocalInputRow, "origin" | "from_session" | "owner_name"> }): TransactItem[] {
   const input_id = newId("inp", clock);
   const row = rowToCreate(localInputCodec, {
     version: 1,

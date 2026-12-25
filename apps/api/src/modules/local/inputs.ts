@@ -13,12 +13,13 @@ import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
 import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
+import { missionSender } from "./missions.ts";
 import { isExpired, isPcConversation, readSession } from "./rows.ts";
 import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 手元の入力（フロントからの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
-// 作る・取り下げるのはマシンの持ち主本人のログインだけ（I31。委任は操作の印 human_only で認可が断つ）。答えと文はログに出さない
+// 作る・取り下げるのはマシンの持ち主本人のログインと、そのミッションの証明だけ（I31。委任は操作の印 human_only で認可が断つ）。ミッションの証明の文には、送り元のセッションの印を必ず付ける。答えと文はログに出さない
 
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
 export const INPUT_TTL_SECONDS = 86_400;
@@ -43,7 +44,7 @@ async function machineOf(db: Db, userId: Id<"usr">, value: unknown): Promise<Mac
   return machine === null || machine.state === "deleted" ? null : machine;
 }
 
-// 呼んだ人のマシン。会話とセッションの操作が使い、ミッションの証明はまだ通さない（#2497）
+// 呼んだ人のマシン。会話とセッションの読み出しが使い、範囲に手元のマシンを選んだ委任も通す
 export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
   return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
 }
@@ -109,7 +110,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
     if ((await hiddenContainers(ctx)).has(String(body["container_id"]))) return { result: NOT_FOUND, writes: [] };
     const nowMs = ctx.clock.epochMs();
     const rows = (await readInputs(ctx.db, machine.machine_id, nowMs)).filter((row) => row.container_id === body["container_id"] && row.session_id === body["session_id"]);
-    if (ctx.principal.kind === "human" && rows.some((row) => row.state === "pending" && nowMs - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
+    if (isSelf(ctx.principal) && rows.some((row) => row.state === "pending" && nowMs - Date.parse(row.created_at) < WAKE_WINDOW_MS)) {
       await wakeMachines(deps, ctx.db, ctx.principal.userId, { type: "input", machineId: machine.machine_id });
     }
     const items = rows.map((row) => {
@@ -120,7 +121,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
   };
 }
 
-type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "message_id" | "command" | "images" | "origin">;
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "message_id" | "command" | "images" | "origin" | "from_session">;
 type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
 type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: LocalSessionRow };
 const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
@@ -166,7 +167,7 @@ async function createInput(ctx: HandlerContext, { machine, session }: OpenSessio
     container_id: session.container_id,
     session_id: session.session_id,
     ...input,
-    ...(input.question_id === null && input.interrupt !== true ? await ownerNameColumn(ctx.db, machine.user_id as Id<"usr">) : {}),
+    ...(input.question_id === null && input.interrupt !== true && input.from_session === undefined ? await ownerNameColumn(ctx.db, machine.user_id as Id<"usr">) : {}),
     state: "pending",
     created_at: ctx.clock.iso(),
     expire_at: Math.floor(ctx.clock.epochMs() / 1000) + INPUT_TTL_SECONDS,
@@ -190,7 +191,7 @@ const isAllowedCommand = (session: LocalSessionRow, answers: readonly string[]):
 };
 
 // 受けた入力の欄。画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文。形が違えば null
-type InputFields = { readonly questionId: string | null; readonly answers: string[]; readonly imageIds: string[]; readonly withOrigin: Pick<SessionInput, "origin"> };
+type InputFields = { readonly questionId: string | null; readonly answers: string[]; readonly imageIds: string[]; readonly withOrigin: Pick<SessionInput, "origin" | "from_session"> };
 const inputFieldsOf = (item: unknown): InputFields | null => {
   const body = record(item);
   const questionId = body["question_id"] === null ? null : String(body["question_id"]);
@@ -213,8 +214,11 @@ const textInputOf = ({ questionId, answers, withOrigin }: InputFields, session: 
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
 export function localInputsCreateHandler(deps: LocalDeps): Handler {
   return async (item, ctx) => {
-    const fields = inputFieldsOf(item);
-    if (fields === null) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
+    const given = inputFieldsOf(item);
+    if (given === null) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
+    const sender = await missionSender(ctx);
+    if (sender === null) return { result: NOT_FOUND, writes: [] };
+    const fields = { ...given, withOrigin: { ...given.withOrigin, ...sender } };
     const open = await openSession(item, ctx);
     if (!open.ok) return { result: open.result, writes: [] };
     if (fields.questionId !== null && open.session.open_questions?.includes(fields.questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
