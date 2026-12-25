@@ -32,7 +32,7 @@
         "withdrawn": "Cleaning up after withdrawal"
       },
       "actions": {
-        "rename": "Rename",
+        "saveName": "Save",
         "remove": "Remove from project",
         "transfer": "Move",
         "withdraw": "Withdraw",
@@ -64,6 +64,7 @@
       },
       "states": {
         "renamed": "Renamed",
+        "renameUndone": "Restored the previous name",
         "added": "Added the repository",
         "removed": "Removed the repository from the project. It is still on GitHub",
         "transferred": "Started moving the assignment",

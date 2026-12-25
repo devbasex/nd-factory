@@ -22,8 +22,10 @@
         "open": "Check who can read it on GitHub"
       },
       "save": "Use this repository",
-      "saved": "Set the location for shared documents",
+      "saved": "Set the location for shared documents. Even if you undo this, documents created in the meantime stay in this repository and do not move to the previous location",
+      "undone": "Restored the previous location for shared documents. Documents created in the meantime do not move to it",
       "removed": "Removed the location for shared documents",
+      "removeUndone": "Restored the location for shared documents",
       "noRepositories": "There are no repositories to choose yet. Connect the GitHub App",
       "connect": "Connect the GitHub App and choose repositories",
       "connectMore": "Add a repository that is not listed",
