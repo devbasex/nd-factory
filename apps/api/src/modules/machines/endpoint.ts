@@ -300,9 +300,9 @@ async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, auditOf, log } = exchange;
+  const { auth, json, deps, approvals, auditOf, log, runtime } = exchange;
   if (!approvalAnswersRequest.safeParse(json).success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [auditOf()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, log) }));
+  return commitAndReply(exchange, [auditOf()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, supportsFeature(runtime, "approval_evidence"), log) }));
 }
 
 async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResponse> {
@@ -625,11 +625,11 @@ async function browserConnectionCreate(exchange: Exchange): Promise<HttpResponse
 
 // セッションの AI が、直前の接続が切れた理由と時刻を読む（nd-browser status）
 async function browserConnectionGet(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, auditOf, nowMs } = exchange;
+  const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
   const request = browserConnectionsGetRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const { session_id } = request.data;
-  const status = await local.browserConnectionStatus(deps.db, auth.row, session_id, nowMs);
+  const status = await local.browserConnectionStatus(deps.db, auth.row, session_id, nowMs, supportsFeature(runtime, "browser_finished"));
   if (status === null) return problem(404, "feature_disabled");
   return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => status);
 }

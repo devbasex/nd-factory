@@ -79,7 +79,7 @@ export const SETTING_PLAN_OPERATIONS = [
     examples: { normal: [list([planOf(1, {})])], edge: [list([planOf(2, { direct: true, changes: [DIRECT] })]), list([{ plan_id: PLAN(3), direct: false, changes: IMPORTED, created_at: "2026-01-03T00:00:00.000Z", expires_at: "2026-01-04T00:00:00.000Z" }]), list([])] },
   }),
   // 案の変更を 1 件確定する。選んだ変更の数だけ要素を並べる。退会の確定は、書き込みの前にサインインの利用者を消すので、外へ働きかける印を持つ
-  human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id"], ...SYNC_OUTBOUND, ...missionClosed("/") }, {
+  human("setting_plans.apply", ["F43"], "setting_plans.list", { ...IDEMPOTENT, auditKeys: ["plan_id", "team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id", "secret_id"], ...SYNC_OUTBOUND, ...missionClosed("/") }, {
     item: applyItem,
     sameTarget: ["plan_id", "index"],
     // 変更の種類ごとに呼ぶ操作（projects.create・session_containers.create・secret_transfers.create・ndf_setting_changes.create・repositories.add・shared_document_places.update など）の理由。もう確定した・案の後に値が変わった・種類か対象が案と違うときは state_mismatch
@@ -90,7 +90,7 @@ export const SETTING_PLAN_OPERATIONS = [
       { code: "description_looks_secret", status: 400, when: "always" },
     ],
     // team_id などは、作ったか変えた対象の ID（無ければ無い）。transfer_id は、PC から転送か、プロジェクトの移し。repo_id と new_repo_id は、ndf-home の前と後のリポジトリ
-    result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), session_id: idOf("ses").optional(), transfer_id: z.union([idOf("stf"), idOf("trf")]).optional(), destination_id: idOf("dst").optional(), invitation_id: idOf("inv").optional(), repo_id: idOf("repo").optional(), new_repo_id: idOf("repo").optional() })),
+    result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), session_id: idOf("ses").optional(), transfer_id: z.union([idOf("stf"), idOf("trf")]).optional(), destination_id: idOf("dst").optional(), invitation_id: idOf("inv").optional(), repo_id: idOf("repo").optional(), new_repo_id: idOf("repo").optional(), secret_id: idOf("sec").optional() })),
     examples: { normal: [one({ plan_id: PLAN(1), index: 0, team_id: TEAM })], edge: [] },
   }),
   // 控えとの差分から選んだ項目を、どのセッションにも結ばない取り込みの案にする（#2165）。案の中身は、サーバーが控えを読み直して作る。

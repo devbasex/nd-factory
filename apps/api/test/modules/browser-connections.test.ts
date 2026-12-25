@@ -15,7 +15,7 @@ import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS } from "@nd-factory/core/edito
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEditorRelayHandler } from "../../src/entries/editor-relay-fn.ts";
 import { forgetLinkedForTest } from "../../src/modules/editors/relay.ts";
-import { BROWSER_CONNECTION_MAX_MS, browserConnectionsCreate, browserConnectionStatus, browserInstructions, settleBrowserConnections } from "../../src/modules/local/browser-connections.ts";
+import { browserConnectionsCreate, browserConnectionStatus, browserInstructions, settleBrowserConnections } from "../../src/modules/local/browser-connections.ts";
 import { containersHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { type EditorAccess, editorInstructions } from "../../src/modules/local/editors.ts";
 import { closeLinks } from "../../src/modules/local/relay-links.ts";
@@ -96,7 +96,7 @@ async function setup({ isOn = true, hasRelay = true, canReadConnections = true }
     const browser = await relayHandler({ headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${browserTicket}`, Origin: APP_ORIGIN }, requestContext: context("$connect", "browser-conn=") });
     return [runtime.statusCode, browser.statusCode];
   };
-  const status = () => browserConnectionStatus({ flags: { isOn: async () => true }, editors: access }, w.db, machineRow(), SES, w.now.ms);
+  const status = (readsFinished = true) => browserConnectionStatus({ flags: { isOn: async () => true }, editors: access }, w.db, machineRow(), SES, w.now.ms, readsFinished);
   /** 操作の無い間に nd ランタイムが流す、中身の無い通 */
   const keepAlive = () => relayHandler({ headers: {}, body: "d1.1.0:QUJD", requestContext: context("$default", "runtime-conn=") });
   const drop = () => relayHandler({ headers: {}, requestContext: context("$disconnect", "browser-conn=") });
@@ -378,14 +378,20 @@ describe("AI の頼み", () => {
     expect(await at.shown(next)).toMatchObject({ state: "requested", origins: [ORIGIN] });
   });
 
-  it("前の世代のセッションと、止まったセッションからは受けない。オリジンは 100 個まで", async () => {
+  it("前の世代のセッションと、止まったセッションからは受けない", async () => {
     const at = await setup();
     const missing = { ok: false, status: 404, reason: "not_found" };
     expect(await at.ask([ORIGIN], true, { generation: 2 })).toEqual(missing);
-    await at.ask(Array.from({ length: 100 }, (_, n) => `https://a${String(n)}.example.com`));
-    expect(await at.ask()).toEqual({ ok: false, status: 409, reason: "browser_origins_limit" });
     at.session({ state: "stopped" });
     expect(await at.ask()).toEqual(missing);
+  });
+
+  it("オリジンが 100 個を超えても断らず、古いものから外して、新しく頼まれたものを見せる", async () => {
+    const at = await setup();
+    const many = Array.from({ length: 100 }, (_, n) => `https://a${String(n)}.example.com`);
+    const connection_id = await at.asked(many);
+    expect(await at.asked([ORIGIN])).toBe(connection_id);
+    expect((await at.shown(connection_id))?.["origins"]).toEqual([...many.slice(1), ORIGIN]);
   });
 });
 
@@ -456,46 +462,31 @@ describe("期限", () => {
     expect(at.events()).toEqual(expect.arrayContaining([{ event: "disconnected", origins: [ORIGIN], reason: end_reason }]));
   };
 
-  it("延ばさないまま 15 分たつと切る", async () => {
+  it("フロントが延ばし続ける間は、15 分や 8 時間が過ぎても切れない", async () => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    for (let minutes = 0; minutes < 24 * 60; minutes += 5) {
+      at.now.ms += 5 * 60_000;
+      await at.keepAlive();
+      expect(await at.extend(connection_id)).toEqual({ ok: true, item: { connection_id, link_expires_at: new Date(at.now.ms + EDITOR_LINK_TTL_MS).toISOString() } });
+    }
+    await at.settle();
+    expect(at.relay.deleted).toEqual([]);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open", end_reason: null });
+  });
+
+  it("延ばされないまま 15 分たったら、残った接続を途切れたものとして切る", async () => {
     const at = await setup();
     const connection_id = await at.linked();
     at.now.ms += EDITOR_LINK_TTL_MS - 1;
     await at.settle();
     expect(at.relay.deleted).toEqual([]);
     at.now.ms += 1;
-    await ends(at, connection_id, "idle");
+    await ends(at, connection_id, "lost");
     expect([...at.relay.deleted].sort()).toEqual(BOTH);
   });
 
-  it("定期の通は期限を延ばさない。期限の後の通で中継が先に切れても、理由は操作なしのまま残る", async () => {
-    const at = await setup();
-    const connection_id = await at.linked();
-    for (let minutes = 0; minutes < 12; minutes += 4) {
-      at.now.ms += 4 * 60_000;
-      await at.keepAlive();
-    }
-    expect(at.relay.deleted).toEqual([]);
-    at.now.ms += 4 * 60_000;
-    await at.keepAlive();
-    await at.drop();
-    expect(new Set(at.relay.deleted)).toEqual(new Set(BOTH));
-    await ends(at, connection_id, "idle");
-  });
-
-  it("延ばし続けても、つないでから 8 時間で切る。最後の延長も 8 時間より先へは延びない", async () => {
-    const at = await setup();
-    const connection_id = await at.linked();
-    const until = at.now.ms + BROWSER_CONNECTION_MAX_MS;
-    while (at.now.ms + EDITOR_LINK_TTL_MS < until) {
-      at.now.ms += 10 * 60_000;
-      expect(await at.extend(connection_id)).toEqual({ ok: true, item: { connection_id, link_expires_at: new Date(Math.min(at.now.ms + EDITOR_LINK_TTL_MS, until)).toISOString() } });
-    }
-    at.now.ms = until;
-    await ends(at, connection_id, "max_duration");
-    expect([...at.relay.deleted].sort()).toEqual(BOTH);
-  });
-
-  it("中継が切れただけのつなぎ直しでは、8 時間を数え直さない。本人が切った後は数え直す", async () => {
+  it("途切れただけのつなぎ直しでは、初めにつないだ時刻を変えない。本人が切った後は今の時刻にする", async () => {
     const at = await setup();
     const connection_id = await at.linked();
     const openedAt = new Date(at.now.ms).toISOString();
@@ -518,7 +509,7 @@ describe("期限", () => {
     expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "unreachable" });
   });
 
-  it("フロントが中継へつながないままチケットが切れたら、15 分を待たずに切れたと出す", async () => {
+  it("フロントが中継へつながないままチケットが切れたら、期限を待たずに切れたと出す", async () => {
     const at = await setup();
     const connection_id = await at.asked();
     await at.open(connection_id);
@@ -534,7 +525,7 @@ describe("自動のつなぎ直し（resume）", () => {
   const RESUME = { resume: true };
   const closed = refusal(409, "browser_connection_closed");
 
-  it("途切れた接続と、つながっている接続を、8 時間を数え直さずにつなぎ、nd ランタイムへ新しいチケットを渡す", async () => {
+  it("途切れた接続と、つながっている接続を、初めにつないだ時刻を変えずにつなぎ、nd ランタイムへ新しいチケットを渡す", async () => {
     const at = await setup();
     const connection_id = await at.linked();
     const opened_at = new Date(at.now.ms).toISOString();
@@ -563,7 +554,7 @@ describe("自動のつなぎ直し（resume）", () => {
     expect(await at.shown(connection_id)).toMatchObject({ opened_at });
   });
 
-  it.each(["page", "icon", "banner"])("終わらせた接続（%s）は、つなぎ直さない", async (reason) => {
+  it.each(["page", "finished", "icon", "banner"])("終わらせた接続（%s）は、つなぎ直さない", async (reason) => {
     const at = await setup();
     const connection_id = await at.linked();
     await at.close(connection_id, reason);
@@ -575,14 +566,22 @@ describe("自動のつなぎ直し（resume）", () => {
     expect(await at.open(await at.asked(), RESUME)).toEqual(closed);
   });
 
-  it.each([
-    ["操作の無い 15 分", EDITOR_LINK_TTL_MS],
-    ["つないでから 8 時間", BROWSER_CONNECTION_MAX_MS],
-  ])("%sで切れた接続は、つなぎ直さない", async (_name, ms) => {
+  it("つないでから 8 時間が過ぎて途切れ、15 分延ばされなかった接続も、つなぎ直せる", async () => {
     const at = await setup();
     const connection_id = await at.linked();
-    at.now.ms += ms;
+    at.now.ms += 9 * 60 * 60_000;
     at.machine(MCH, OWNER, { containers: "ready", last_heartbeat_at: new Date(at.now.ms).toISOString() });
+    expect(await at.open(connection_id, RESUME)).toMatchObject({ ok: true });
+  });
+
+  it.each(["idle", "max_duration"])("前の版が時間で切った行（%s）は読め、自動ではつなぎ直さない", async (end_reason) => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    await at.close(connection_id);
+    const row = at.table.rows("local").find((found) => found["connection_id"] === connection_id)!;
+    at.table.seed("local", { ...row, end_reason } as never);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason });
+    expect(await at.status()).toMatchObject({ ended: { reason: end_reason } });
     expect(await at.open(connection_id, RESUME)).toEqual(closed);
   });
 
@@ -611,16 +610,27 @@ describe("直前に切れた理由", () => {
     const at = await setup();
     await at.linked();
     at.now.ms += EDITOR_LINK_TTL_MS;
-    const idle = { reason: "idle", ended_at: new Date(at.now.ms).toISOString() };
-    expect(await at.status()).toEqual({ ended: idle, waiting: false });
+    const lost = { reason: "lost", ended_at: new Date(at.now.ms).toISOString() };
+    expect(await at.status()).toEqual({ ended: lost, waiting: false });
     await at.settle();
     at.now.ms += 60_000;
-    expect(await at.status()).toEqual({ ended: idle, waiting: false });
+    expect(await at.status()).toEqual({ ended: lost, waiting: false });
 
     const next = await at.asked();
-    expect(await at.status()).toEqual({ ended: idle, waiting: true });
+    expect(await at.status()).toEqual({ ended: lost, waiting: true });
     await at.close(next, "refused");
     expect(await at.status()).toEqual({ ended: { reason: "refused", ended_at: new Date(at.now.ms).toISOString() }, waiting: false });
+  });
+});
+
+describe("AI が使い終わった理由", () => {
+  it("本人の「切断」と見分けて残し、読めない前の版の nd ランタイムには page で返す", async () => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    expect(await at.close(connection_id, "finished")).toMatchObject({ ok: true });
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "finished" });
+    expect((await at.status())?.ended?.reason).toBe("finished");
+    expect((await at.status(false))?.ended?.reason).toBe("page");
   });
 });
 
@@ -636,8 +646,8 @@ describe("エンドポイント machine", () => {
     // 席が無いと、最初のハートビートがセッションを止める
     e.table.seed("teams", writeRow(seatCodec, { schema_version: 1, version: 1, incarnation: INC, team_id: TEAM, user_id: machineSide.OWNER, role: "member", added_at: at } as never));
     let { token, nonce } = await machineSide.register(e);
-    const post = async (path: string, body: unknown) => {
-      const response = await machineSide.send(e, { path, token, nonce, body });
+    const post = async (path: string, body: unknown, features?: string) => {
+      const response = await machineSide.send(e, { path, token, nonce, body, ...(features === undefined ? {} : { features }) });
       nonce = machineSide.serverNonceOf(response) || nonce;
       const parsed = machineSide.bodyOf(response);
       if (typeof parsed["token"] === "string") token = parsed["token"];
@@ -676,6 +686,16 @@ describe("エンドポイント machine", () => {
     const { token, nonce } = await machineSide.register(off);
     const refused = await machineSide.send(off, { path: "/v1/machine/browser_connections/get", token, nonce, body: { session_id: SES } });
     expect([refused.statusCode, machineSide.bodyOf(refused)["reason"]]).toEqual([404, "feature_disabled"]);
+  });
+
+  it("AI が使い終わった理由は、読めると知らせた nd ランタイムにだけ、そのまま返す", async () => {
+    const { e, post } = await environment();
+    await post(CREATE, { session_id: SES, generation: 1, purpose: PURPOSE, origins: [ORIGIN] });
+    const row = e.table.rows("local").find((found) => String(found["sk"]).startsWith(BROWSER_CONNECTION_PREFIX))!;
+    e.table.seed("local", { ...row, state: "closed", end_reason: "finished" } as never);
+    const read = async (features?: string) => (await post("/v1/machine/browser_connections/get", { session_id: SES }, features)).body["ended"];
+    expect(await read("editor")).toMatchObject({ reason: "page" });
+    expect(await read("editor,browser_finished")).toMatchObject({ reason: "finished" });
   });
 
   it("接続の指示は、受け取れると知らせた nd ランタイムにだけ載せる", async () => {

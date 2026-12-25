@@ -5,10 +5,14 @@
 **できているのは、次のものだけである。** 残りの今の動きは [ndf-home のリポジトリとテーマ](detail/work-repository.md) にある。[作りの Issue](#作りの-issue-の分け方) が終わるごとに、そちらを書き直す。開発のセッション（チャットモード）の決まりは変えない。
 
 - 順 1: [アカウントのシークレットをすべて渡す](#アカウントのシークレットをすべて渡す) 所
-- 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](#外すものの一覧) の 1・3・4・15・19 行目が当たる
-- 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](#外すものの一覧) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
-- 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/session-containers.md#証明の受け取りと差し替え)。フィーチャートグル `mission_token` の既定は On で、AI は `curl` で API を直に呼べる。MCP からは [まだ呼べない](detail/session-containers.md#証明の受け取りと差し替え)。[設定の案](detail/api.md#設定の案) の種類と PC から転送の案は、まだ絞っていないので、前の案の道も残る
-- 順 10 のうち、K6 と K7 の操作を [設定の案](#k6-と-k7-の設定の案) として出し、本人が確定する所
+- 順 2: Web の検索と閲覧を、いつも使えるようにする所。[外すものの一覧](mission-freedom-removals.md) の 7 行目が当たる
+- 順 3: MCP・コネクタ・claude.ai の道具を断つ管理の設定を置かず、前に置いたものを消す所。[外すものの一覧](mission-freedom-removals.md) の 6 行目が当たる
+- 順 4: [承認の証拠](#承認の証拠) を nd ランタイムが置く所。NDF はまだ照らさないので（順 5）、証拠の無い承認も通る
+- 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](mission-freedom-removals.md) の 1・3・4・15・19 行目が当たる
+- 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](mission-freedom-removals.md) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
+- 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグル `mission_token` の既定は On で、AI は `curl` で API を直に呼べる。MCP からは [まだ呼べない](detail/mission-tokens.md#置き場)。[設定の案](detail/api.md#設定の案) の種類と PC から転送の案は、まだ絞っていないので、前の案の道も残る
+- 順 10 のうち、K6 と K7 の操作を [設定の案](mission-setting-plans.md) として出し、本人が確定する所
+- 順 13 のうち、[手元の Chrome](#手元の-chrome-で外すこと) のサイトとタブの範囲と、接続を時間で切る期限を外す所。[外すものの一覧](mission-freedom-removals.md) の 27 行目と、10 行目の一部が当たる
 
 ## 先に見てほしいこと
 
@@ -40,11 +44,16 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | # | 残る道 | 起きること | 狭める方法 |
 | --- | --- | --- | --- |
 | R1 | 本人の GitHub のログインで、承認を待たずに直にマージする・リリースを作る・ブランチの保護を変える | リリースの承認を通らずに反映される。3 行目で許すと決めたことの裏返しである | GitHub のブランチの保護で、GitHub App のチェック `nd-factory/approval` を必須にする。チェックを出せるのを、この App だけに指定する。リポジトリの管理者は、保護ごと外せる |
-| R2 | NDF のファイルか、セッションの間で共有する Claude Code の設定（`claude-shared`）を書き換え、照合を外す | 開発のセッションの `ndf` が、証拠の無い承認を受ける | R1 と同じチェックが、マージの所で止める。設定の共有は開発のセッションどうしでも同じで、今もある |
-| R3 | ミッションの AI の文を受けた開発のセッションの AI が、自分で `--approve` を打つ | 同上 | 文に、承認ではないと書いた印が付く。開発のセッションの AI が自分で打てることは、[受け入れた限界](detail/runner.md#受け入れた限界) である |
+| R2 | NDF のファイルか、セッションの間で共有する Claude Code の設定（`claude-shared`）を書き換え、照合を外す | ミッションのセッションの `ndf` が、証拠の無い承認を受ける | R1 と同じチェックが、マージの所で止める。設定の共有は開発のセッションどうしでも同じで、今もある |
+| R3 | ミッションの AI の文を受けた開発のセッションの AI が、自分で `--approve` を打つ | 開発のセッションの `ndf` は証拠を求めないので、承認を受ける | 文に、承認ではないと書いた印が付く。開発のセッションの AI が自分で打てることは、[受け入れた限界](detail/runner.md#受け入れた限界) である |
 | R4 | つないだ Chrome のページから nd-factory の token を取り出し、印の無い要求を送る | K1 の答えは [パスキー](#手元の-chrome-で開いた-nd-factory) で止まる。K6〜K8 のうち答えのほかは、本人の要求と見分けられずに通る | 操作の記録に残る。パスキーを採らなければ、K1 の答えも通る |
 | R5 | 本人が、AWS の管理者の鍵や Google のパスワードをアカウントのシークレットに入れる | 運用者なら DB を直に書き換えられる。Google として別にサインインもできる | 渡すのは本人が登録したものだけである |
 | R6 | AI が承認のページを開いてパスキーの窓を出し、本人が中身を見ずに触れる | 承認になる | 窓を出すのは本人の端末で、触れるのも本人である |
+| R7 | 本人の GitHub のログインで、Issue のチェック `- [x]`・`## 進行` の行・レビューの承認・マージを付ける | NDF は、開発のセッションでもミッションのセッションでも、今までどおり承認と読む。AI が付けたものと本人が付けたものを見分けない | 狭めない。オーナーが受け入れた（2026-12-25）。代わりの確認も注意の文も足さない。見分けたくなったら、[AI の名義を分ける](#ai-と本人の操作を見分けたいとき) |
+
+### AI と本人の操作を見分けたいとき
+
+オーナーの方針（2026-12-25）: **AI と本人の操作を見分けたいときは、人の確認や操作を足さず、AI の名義（GitHub App など）を分ける。** 名義が同じまま見分けようとすると、本人が付けた印にも確認の 1 操作が増える。この方針は [プロジェクトの指針](../../.ndf/policy.md#進め方) にもある。
 
 ### オーナーに決めてほしいこと
 
@@ -63,7 +72,8 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | ログイン | Claude・GitHub・Codex・Kiro（開発のセッションと同じマウント） | 変えない |
 | GitHub | 本人のログインで直に使う。止めるのは GitHub だけ | 変えない |
 | ndf-home | 開発のセッションと同じ `clone`。AI が push・マージする | 変えない |
-| Web・MCP・コネクタ・claude.ai の道具 | 断つ | 何も断たない |
+| Web の検索と閲覧 | 使える | 変えない |
+| MCP・コネクタ・claude.ai の道具 | 断たない | 変えない |
 | Docker・`ndf supervisor`・`ndf run` | 無し | 有り |
 | nd-factory の操作 | AI が本人の権限で API を直に呼べる。案を書き、本人が確定する道も残る | AI が本人の権限で直に行う。K6〜K8 だけが残る |
 | 案内 | 守ることの一覧 | 場所と道具の説明 |
@@ -79,69 +89,6 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | **使わないものをコードごと消す（採る）** | 規則・カード・一時のコンテナ・テストがまとめて無くなる。ミッションと開発の違いが減る | 仲立ちに戻すには、Git の履歴から戻す |
 | 仲立ちを残し、すべて通す設定にする | 変更が小さい | 仲立ちが知らない要求（LFS・releases の添付など）は通らず、「できない」が残る |
 | 利用者が選べるようにする | 守りたい人に合う | 新しい制約を足すことになり、2 つの作りを保ち続ける |
-
-## 外すものの一覧
-
-1〜14 は Issue の表の行、15〜30 は数え直しで見つけた行である。数えたのは次の 3 つである。
-
-- コード: `apps`・`packages` の `consultation` と `mission` の分岐（32 ファイル）と、`session.sh` の全部の手順
-- 案内の文: `session.sh` の案内、ミッションシナリオの手順書、設計の文書
-- NDF 12.11.0: hook の表（`guards.json`）の 24 個と、45 個の Skill の `SKILL.md`（縛りの語で絞り込んで読んだ。参照の文書 `references/` は数えていない）
-
-「消す」は、どのセッションからも使われなくなるコードを指す。テストの場所は、`apps/nd-runtime/test`（nd）・`apps/api/test/modules`（api）・`apps/web/e2e` と `apps/web/test`（web）・`packages`（pkg）と略す。
-
-**1・3・4・5・15・19 の行はできた。** この 6 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
-
-### Issue の表の行
-
-| # | 外すもの | 外し方 | 変えるファイル | 消すコード | 直すテスト |
-| --- | --- | --- | --- | --- | --- |
-| 1 | GitHub のログインと仲立ち（I44・I45） | 開発のセッションと同じ認証の置き場をマウントする。`git` と `gh` の差し替えをやめる | `session-containers.ts`（`CONSULTATION_AUTH`・`createContainer`）・`session.sh`（`start`） | `github-gate.ts`・`github-links.ts`・`github-rules.ts`、`session.sh` の `github_gate_setup` と `github-links` | nd: `session-containers`（ログインが見えることへ逆にする）。`github-gate`・`github-gate.integration`・`github-rules` は消す |
-| 2 | 書き込み先の許可・公開の宛先の確定（I39・I47） | 直に書けるので要らない | `local-session.tsx`・`operations/index` | API と契約の `github-requests.ts`、nd の `run/areas/github-requests.ts`、フロントの `github-requests.tsx`、`machine` の経路の対応する操作 | nd: `github-requests-run`、api: `github-requests`、web: `github-requests` は消す |
-| 3 | 既定のブランチへの push・ndf-home の外のマージ・ブランチの削除・タグの拒否 | 1 と一緒に無くなる。GitHub の保護だけが止める | 1 と同じ | 1 と同じ | nd: `github-rules` は消す。`mission-git` に、既定のブランチへ push できるテストを足す |
-| 4 | Codex・Kiro のログイン | 1 と同じマウントで渡る | `session-containers.ts` | `CONSULTATION_AUTH` | nd: `session-containers` |
-| 5 | シークレット | [アカウントのシークレットをすべて渡す](#アカウントのシークレットをすべて渡す) | `session-secrets.ts`・`containers.ts`・`secrets/delivery.ts`・nd の `session-containers.ts`（`SECRETS_TMPFS`）・フロントの `session-secrets.tsx`・`session-control.tsx` | `takesLiveSecrets` の相談の条件、`resumable` の相談の断り | api: `session-secrets`・`mission-sessions`（渡さないテストを逆にする）、nd: `session-containers`、web: `session-control`・`mission-session` |
-| 6 | MCP・コネクタ・claude.ai の道具・Design・外で動くエージェント | 管理の設定ファイルを置かず、前に置いたものは再開のときに消す。[#2381](https://github.com/devbasex/nd-factory/issues/2381) のコネクタの選択は、ミッションでは「すべて」にする | nd の `session-containers.ts`・`session.sh` | `consult-settings` | nd: `session-containers`・`run`（管理の設定が無いことへ逆にする） |
-| 7 | Web の検索と閲覧 | 6 と同じ。`web` の値は受けても使わない | フロントの `mission-start.tsx`・`theme-list.tsx`・`theme.tsx`、`containers.ts` | 契約と行の `consultation.web`（前の行は読める形に残す） | web: `mission-session`・`mission-pages`、api: `mission-sessions` |
-| 8 | Docker のサイドカー・`ndf supervisor`・`ndf run`・Issue の作成 | 開発のセッションと同じ始め方を通す。`NDF_ASK_SCREEN=1` も渡し、中の `ndf` の承認を nd-factory のフロントで受ける | nd の `session-containers.ts`（`startConsultation`）・`session.sh`（`start`）・`session-project.ts` | `startConsultation` の専用の分岐 | nd: `session-containers`・`run`・`sessions` |
-| 9 | 設定の変更の確定（I47） | [ミッションの証明](#ミッションの証明) で、AI が API と MCP を直に呼ぶ。設定の案は K6 と K7 だけに残す | `operation.ts`・`authorize.ts`・`setting-plans.ts`・`operations/setting-proposals.ts`・フロントの設定の案のカード | 設定の案の、K6・K7 のほかの種類 | pkg: `core/authorize`・`operations`、api: `setting-plans`・`setting-plans-create`、nd: `setting-plans`・`setting-plans-run`、web: `setting-plans` |
-| 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](#手元の-chrome-で外すこと) に書く | `cdp-commands.ts`・拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | ミッションの接続での遮断の規則 | 拡張機能: `guard.spec`（どのセッションの接続でも通る）、pkg: `cdp-commands`、api: `browser-connections`、web: `browser-connection` |
-| 11 | ndf-home が `private` でないと止める（I38） | 開始・再開・文の送信・push を止めない。会話の見出しに 1 行だけ知らせる | `containers.ts`・`consultations.ts`・`inputs.ts`・`session-messages.ts`・nd の `prepareAccess` | `repository_not_private` を返す所のうち、登録と設定の控えのほか。`must_be_private` | api: `consultations`・`mission-sessions`・`session-messages`（止まることから、続くことへ逆にする） |
-| 12 | 別のセッションとのやり取り（I48） | 本人のどのセッションとも、ミッションのセッションから両方向に送れる。開発のセッションどうしは、今のまま送れない。送る条件の案内を消す。送り元の印は残す（K8） | `session-messages.ts`（API・nd）・`containers.ts`（`sessionNumberLists`）・`session.sh` | `not_mission`・`text_blocked`・`repository_not_private` の断り | api と nd: `session-messages`、web: `session-messages`・`session-message-send` |
-| 13 | `consult_guide` の行いの縛り | [新しい案内](#新しい案内) に書き直す | `session.sh` | `consult_guide` の相談の文、`onboarding_guide` の縛り | nd: `mission-git`（案内のテスト）・`session-containers` |
-| 14 | NDF の hook と Skill の縛り | [ai-plugins で要る変更](#ai-plugins-で要る変更) と、`NDF_HOOK_OFF` で止める | `session.sh`（`start`） | 無し | nd: `run`（渡す環境変数） |
-
-### 数え直しで見つけた行
-
-| # | 外すもの | 今の場所 | 外し方と直すテスト |
-| --- | --- | --- | --- |
-| 15 | 取得と push を別のコンテナが行い、AI は commit しかできない | `session.sh` の `consult-fetch`・`consult-import`・`consult-export`・`consult-push`・`mission-push`・`consult-pushed`、nd の `refreshUpstream`・`push`、API の `missionPushWrites` | `clone` と AI の push に替えて消す。nd: `consultation-git` は書く前の差分のテストだけを残し、`mission-git` は直の push のテストへ書き直す |
-| 16 | 書く前の差分と、人が読んだコミットだけを書く決まり | `consultation-diffs.ts`（API・nd）・`consult-diff`・`consultations.push` | 消す。api: `consultations`、nd: `consultation-diffs`。差分は、開発のセッションと同じ差分の欄で読める |
-| 17 | 人が読んだ文だけを Issue にする「既存のプロジェクトへ伝える」 | `handovers.ts`・`handover-check.ts`・`consult-issue`・`consultations.hand` | 消す。AI が `gh` で直に作る。api: `handovers`、nd: `consultation-issue`、pkg: `core/handover-check` は消す |
-| 18 | 選んだプロジェクトの写しだけを読む | `consultation-materials.ts`・`consult-material`・`consult-materials`・`consult-notes` | 消す。どのリポジトリも直に読める。nd: `consultation-materials` は消す |
-| 19 | 1 回に 1 つ問う・ブランチを移らない・ぶつかりは必ず聞く・頼まれたことだけ書く・断られたら別の方法を試さない | `consult_guide` | 13 と一緒に消す |
-| 20 | 手元の Chrome の案内を渡さない | `session_guide` | 場所と道具の説明だけの案内を渡す。nd: `nd-browser` |
-| 21 | 共有文書・承認の行・担当者・再開・Dockerfile・プロジェクトのイメージの案内を渡さない | `session_guide` | 開発のセッションと同じ道具の説明を渡す。nd: `session-containers` |
-| 22 | バトラー・計画・キュー・中断した実行の続き・待機モード・止まった後の自動の再開を使わない | `session.sh` の `start`、API の `continueRun`・`orderQueue`、nd の `schedule.ts` と `polls.ts` | 相談の分岐を外す。api: `containers`・`local`、nd: `session-standby-script`・`schedule` |
-| 23 | 引継ぎの写しを受けない | `session-handoffs.ts`（API・nd） | 分岐を外す。中身は本人だけに見せる（I36）。api と nd: `session-handoffs` |
-| 24 | NDF の設定の取り込み（`ndf_setting_pulls`）を断る・設定の一覧から外す | `ndf-setting-pulls.ts`・`ndf-settings-view.ts` | 分岐を外す。api: `ndf-setting-pulls`、web: `ndf-settings-view` |
-| 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | 本人が書けるすべてにする。確定の 1 回も 9 と同じく無くす。api: `secret-scans` |
-| 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | ミッションでは案内も断りも外す。ログと操作の記録に値を書かない決まりは、nd-factory の側の守りなので変えない。nd: `onboarding-command`、api: `setting-plans-create` |
-| 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | ミッションの接続では、セッションが動いている間は切らない。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections` |
-| 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | [シナリオへの当たり](#ミッションシナリオへの当たり) に書く。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |
-| 29 | Google の中継を、相談のセッションでは使わない（設計だけで、まだ無い） | [Google アカウント](google-account.md) | 作るときに、アカウントの連携ならミッションでも使えるようにする |
-| 30 | テーマの相談（`theme_id` を付ける形）と、相談だけの使える機能・断る理由 | `consultations.create`・`runtime_outdated` の相談の分岐 | フロントから始める所はもう無い。最後の Issue で消す。api: `consultations`・`containers` |
-
-不変条件は、[設計書の表](design.md#不変条件) に、消す・直す先を書いた。
-
-| 不変条件 | これから |
-| --- | --- |
-| I38 | 登録と設定の控えだけに絞る（K10） |
-| I39・I44・I45 | 消す。ミッションのセッションだけに掛かる決まりで、開発のセッションには今も無い |
-| I46 | 変えない（K2） |
-| I47 | 「割り当てと見られる範囲を変える操作と、消すと戻せない操作の確定は、フロントの本人の操作だけで起きる」に直す（K6・K7） |
-| I48 | 「別のセッションから入る文は、送り元か送り先がミッションのセッションである、同じ持ち主の動いているセッションの間だけで届き、答え・命令・承認にならない」に直す |
-| 新しい 1 つ | 「開発の承認の答えは、本人の操作だけで起き、AI の要求からは起きない」を、承認の守りの Issue で足す |
 
 ## 作りの決めごと
 
@@ -226,6 +173,8 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | トグルを Off にしても、発行済みの証明は期限（長くて 1 時間）まで通る | トグルが止めるのは発行だけである。すぐ断つには、セッションを止める |
 | 発行したセッションの ID を [操作の記録](detail/api.md#操作の記録) に残す。token は、記録にもログにも出さない | だれのどのセッションへ渡したかを、後から追える |
 
+nd ランタイムが証明を受け取り、差し替え、コンテナへ置く決まりは、[ミッションの証明の受け取りと差し替え](detail/mission-tokens.md) にある。
+
 #### 人に限る操作を 1 つずつ見た結果
 
 設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update` は、印を付けないので開く。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
@@ -237,7 +186,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | 形を変えて開く（K8） | 5 | `local_inputs.create`・`local_input_images.create`・`session_editors.open`・`session_editors.close`・`session_editors.extend` | 文は、いつも `session_message` の出所で残し、問いの ID を受けない。エディターと端末は、ミッションのセッションのものだけを開く |
 | 案まで作り、本人が確定（K6） | 9 | `projects.create`・`project_transfers.create`・`project_transfers.accept`・`projects.archive`・`invitations.create`・`shared_document_places.update`・`work_repositories.create`・`work_repositories.update`・`work_repositories.delete` | プロジェクトをチームに割り当てる・変える・外すか、見られる人が増える（P2） |
 | 案まで作り、本人が確定（K7） | 4 | `users.delete`・`teams.delete`・`machines.delete`・`session_containers.delete` | 消すと戻せない（C3・C4）。最後の 1 つは、push していない作業が無ければ AI が直に消せる |
-| 要らなくなり消す | 4 | `consultations.push`・`consultations.hand`・`github_requests.answer`・`github_requests.dismiss` | 2・16・17 行目 |
+| 要らなくなり消す | 4 | `consultations.push`・`consultations.hand`・`github_requests.answer`・`github_requests.dismiss` | [外すものの一覧](mission-freedom-removals.md) の 2・16・17 行目 |
 | 案の確定なので、本人だけ | 3 | `setting_plans.apply`・`setting_plans.import`・`setting_plans.revert` | K6 と K7 の確定に使う。案にしない変更は、元の操作を直に呼べる |
 | 開く | 70 | 残りの全部。下の表 | 本人がフロントでできる操作で、承認にも P・C にも当たらない |
 
@@ -262,41 +211,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 - チームとプロジェクトのシークレットを `session_secrets.give` でミッションのセッションへ渡すことは断る（K5）。開発のセッションへは、本人と同じに渡せる
 - 承認の守りは、フィーチャートグルと設定では切れない。SaaS オーナーの AI は `saas_flags.update` を呼べるためである
 
-#### K6 と K7 の設定の案
-
-上の表の K6 と K7 を、AI が [設定の案](detail/api.md#設定の案) として書き、本人が会話のカードで確定する。確定は、フロントのふだんのページと同じ操作を本人の権限で通す（I14・I46）。K6 のうちプロジェクトの作成は、[前からある種類](detail/api.md#プロジェクトを作る案と-github-app-の接続) を使う。
-
-| 種類 | 確定で呼ぶ操作 |
-| --- | --- |
-| `project_transfer`・`project_transfer_accept` | `project_transfers.create`・`project_transfers.accept` |
-| `project_archive` | `projects.archive` |
-| `invitation_create` | `invitations.create` |
-| `shared_document_place` | `shared_document_places.update`。リポジトリが null なら外す |
-| `work_repository_create`・`work_repository_update`・`work_repository_delete` | `work_repositories.create`・`work_repositories.update`・`work_repositories.delete` |
-| `account_delete`・`team_delete`・`machine_delete`・`session_delete` | `users.delete`・`teams.delete`・`machines.delete`・`session_containers.delete` |
-
-| 決まり | 理由 |
-| --- | --- |
-| カードに、対象の呼び名を出す。戻せない変更（K7 の 4 つと、アーカイブ・ndf-home のリポジトリの変更と解除）には、失うものと、元に戻せないことも出す | 本人が、何を失うかを読んでから確定する |
-| セッションの削除の案は、push していない作業の数を案の行に残し、カードに出す。数が分からなければ、未保存の変更があれば削除せずに残ると書く | 失う作業を、確定の前に知らせる |
-| 案を受けるときは、外へ働きかけない。リポジトリを登録できるかの GitHub への問い合わせ・Cognito の利用者の削除・PC の接続の切断は、確定だけが行う | 案を出しただけで、何かが変わることを防ぐ。マシンの API の関数は、そのための権限も持たない |
-| 退会の案を受けるときに確かめるのは、最後の持ち主であるチームが無いことだけである。ほかの理由は確定が断る | マシンの API の関数が触れる行を増やさない |
-| 退会の確定は、Cognito の利用者を消す直前に、本人のログインが生きているかを照らし直す | 外へ働きかけるほかの操作と同じ守りにする |
-| 退会は、選んだ変更の最後に送る。確定したら、サインアウトしてサインインのページへ移る | 先に退会すると、残りの変更を送れない |
-
-移しの ID は [今の設定](detail/api.md#今の設定) に出さない。AI が移しの受け入れの案を書くには、`project_transfers.list` を読む [ミッションの証明](#ミッションの証明) を使う。
-
-#### 案の後に値が変わったとき
-
-[設定の案](detail/api.md#設定の案) のどの種類の [確定](detail/api.md#確定する) にも当たる。
-
-| 決まり | 理由 |
-| --- | --- |
-| 案の「変える前の値」と今の値を、フロントの操作を呼ぶ前に照らす。違えば、サインインの利用者の削除や PC の接続の切断も行わずに断る。「元に戻す」も同じ順にする | 確定を断ったのに、戻せない処理だけが済むことを防ぐ |
-| 違うときは、案を受けるときと同じ、外へ働きかけない呼び方で操作の断る理由を見る。あればその理由を返し、無ければ 409 `state_mismatch` を返す | 見えなくなった対象は、値が変わったことも知らせず 404 にする（I2） |
-| 同じ案で先に確定した変更が、残りの変更の「変える前の値」を変えたら、案の行の値と呼び名を新しいものに揃え、残りも確定できるようにする。揃えるのは、アカウントの値（表示名の変更と退会など）と、チームとプロジェクトの名前（名前の変更と、削除・アーカイブ・移管など）である | 本人が同じ案で確定した変更は、ほかでの変更ではない。人の確認の段を足さずに、選んだ変更をすべて通す |
-| ほかの値を 1 つの案で 2 回変えるときは、後の変更を `state_mismatch` で断り、カードに理由を出す | 同じ値を 2 回変える案に、使い道が無い |
-| 揃えるのは、確定した変更に書いてある項目だけである。対話の言語を選んでいない人が、表示の言語と対話の言語を別々の変更にした案で、表示の言語を先に確定すると、対話の言語の変更は `state_mismatch` で断る。1 つの変更にまとめれば、どちらも確定できる | 対話の言語は、選ぶまで [表示の言語に従う](detail/users-and-teams.md#対話の言語) ので、表示の言語と一緒に今の値が変わる |
+K6 と K7 の操作を AI が案として書き、本人が確定する決まりは、[K6 と K7 の設定の案](mission-setting-plans.md) にある。
 
 ### 手元の Chrome で外すこと
 
@@ -329,17 +244,17 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 
 | Issue | 今の前提 | 直し方 |
 | --- | --- | --- |
-| [#2184](https://github.com/devbasex/nd-factory/issues/2184) 初期設定 | 設定ごとに案を出し、確定を待つ | 頼まれた設定を、AI が直に変えて結果を伝える |
-| [#2186](https://github.com/devbasex/nd-factory/issues/2186) プロジェクトの追加 | 案のカードを順に確定する | チームを決めるカードを 1 回だけ残す（K6）。リポジトリ・シークレット・`.ndf/` は AI が直に進める |
-| [#2187](https://github.com/devbasex/nd-factory/issues/2187) シークレットの入力のカード | 値を会話に書かせない | カードは、値を貼りやすくする手段として残す。会話で受け取った値も、AI が登録できる |
-| [#2188](https://github.com/devbasex/nd-factory/issues/2188) 接続の確認 | ミッションに値が無いので、プロジェクトのセッションで打つ | アカウントのシークレットは、ミッションのセッションで確かめる。チームとプロジェクトのものは、今の設計のまま |
+| [#2183](https://github.com/devbasex/nd-factory/issues/2183) 初期設定 | 設定ごとに案を出し、確定を待つ | 頼まれた設定を、AI が直に変えて結果を伝える |
+| [#2188](https://github.com/devbasex/nd-factory/issues/2188) プロジェクトの追加 | 案のカードを順に確定する | チームを決めるカードを 1 回だけ残す（K6）。リポジトリ・シークレット・`.ndf/` は AI が直に進める |
+| [#2184](https://github.com/devbasex/nd-factory/issues/2184) シークレットの入力のカード | 値を会話に書かせない | カードは、値を貼りやすくする手段として残す。会話で受け取った値も、AI が登録できる |
+| [#2186](https://github.com/devbasex/nd-factory/issues/2186) 接続の確認 | ミッションに値が無いので、プロジェクトのセッションで打つ | アカウントのシークレットは、ミッションのセッションで確かめる。チームとプロジェクトのものは、今の設計のまま |
 | [#2200](https://github.com/devbasex/nd-factory/issues/2200) | 上の 4 つと同じ前提 | 確定を待つ手順を、K6 と K7 だけに絞る |
 
 オンボーディングの「作り始める」のカードは、要件を読んで直す場所として残す。確定を待つのは、プロジェクトを作る 1 回だけになる（K6）。1 回に 1 つ問う・掘り下げの数の上限は、シナリオを選んだときの進め方で、利用者はいつでも抜けられる。
 
 ## 承認に答えられないことの確かめ
 
-守りの芯は 2 つである。**API は、人の要求と AI の要求を見分けて答えを受ける。NDF は、API が受けた答えの証拠があるときだけ、承認を受ける。**
+守りの芯は 2 つである。**API は、人の要求と AI の要求を見分けて答えを受ける。ミッションのセッションの NDF は、API が受けた答えの証拠があるときだけ、`ndf` で打たれた承認を受ける。** GitHub に付いた印は、この守りに入れない（[R7](#塞げない道)）。
 
 | 道 | 今 | 塞ぎ方 | 落ちるべきテスト |
 | --- | --- | --- | --- |
@@ -347,9 +262,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | 別の主体になる（ログインをつなぐ・サインインを作る） | 委任とミッションの証明は 403。K8 の 3 つを閉じてある | 今のまま | 発行した証明で 3 つを呼ぶ。403 でなければ落ちる |
 | `ndf ask answer`・`--approve` | コンテナの中の AI が、直に打てる | [承認の証拠](#承認の証拠) と照合する | 証拠の無い承認・別の依頼の証拠・先頭のコミットが違う証拠で打つ。受ければ落ちる |
 | 手元の Chrome で開いた nd-factory | 拡張機能がページごと止める | ページは開け、答えだけを断る（[下](#手元の-chrome-で開いた-nd-factory)） | 拡張機能の e2e で、つないだタブから承認のボタンを押す。答えが残れば落ちる |
-| GitHub の Issue のチェック `- [x]` と `## 進行` の行 | NDF が、`decide: 設計の承認` のチェックを、だれが付けたかを見ずに承認と読む。開発のセッションの AI は今も付けられる | 証拠のあるチェックだけを承認と読む。人が GitHub で直に付けたチェックは、フロントの承認待ちに 1 回出して確かめる | AI が本人のログインでチェックを付ける。証拠が無いのに設計の承認が済めば落ちる |
 | GitHub のコメント | 承認と読む所は、`ask`・`run`・`queue` を grep して 0 件だった | 今のまま。コメントから承認を読む変更を止めるテストを足す | 「承認する」とコメントする。承認が済めば落ちる |
-| GitHub のレビューの承認と、人のマージ | プロジェクトの設定によっては、NDF が承認と読む | レビューとマージをしたのが本人の名前なら、証拠を求める。別の人の名前なら、そのまま読む | 本人のログインの AI がレビューを承認する。証拠が無いのに済めば落ちる |
 | 別のセッションへの文 | 送り元の印が付き、答えにならない | 今のまま。ミッションの証明で送る文にも、同じ印を付けてある | ミッションの証明で `local_inputs.create` に問いの ID を付ける。受けるか、印の無い行が残れば落ちる |
 | 別のセッションの端末に打つ | ミッションの証明では、開発のセッションのものを断る | つないだタブから開いたときも断る | ミッションの証明と、つないだタブから開く。403 でなければ落ちる |
 | AI が立てたオーガナイザーとバトラー | 承認の 3 種は 403（`organizerMayAnswer`） | 今のまま | 今のテストが見る |
@@ -357,19 +270,18 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 ### 承認の証拠
 
 1. 本人がフロントで答え、API が `approvals.answer` で受ける
-2. nd ランタイムは、今と同じく答えを受け取り、コンテナの `/opt/nd-session/approvals/` に証拠を **root で** 書く。中の利用者は読むだけである
+2. nd ランタイムは、今と同じく答えを受け取り、ミッションのセッションなら、コンテナの `/opt/nd-session/approvals/` に証拠を **root で** 書く。中の利用者は読むだけである。書けなければ `ndf` を打たず、理由を添えて答えの前の待ちへ戻す
 3. nd ランタイムが `ndf run --approve` か `ndf ask answer` を打つ
-4. NDF が、証拠と照らしてから承認を受ける
+4. NDF が、証拠と照らしてから承認を受ける（順 5。まだ無い）
+
+証拠の形・ファイルの名前・書く条件は、ai-plugins が読む契約として [NDF の契約の照合](detail/ndf-contract.md#承認の証拠) に書いた。
 
 | 決めること | 決めたこと |
 | --- | --- |
 | 証拠の中身 | 依頼の ID・承認の種類・Pull Request・先頭のコミット・答え・答えた時刻。理由の文と利用者の名前は書かない |
-| 照合を求めるとき | 置き場の `mode` のファイルで決める。`all` は答え方の全部、`github` は Issue・レビュー・マージの読み方だけに照合を求める。ファイルが無い所（nd-factory の外）では、今のまま。nd ランタイムが root で書き、ミッションのセッションは `all`、開発のセッションは `github` にする |
-| 開発のセッション | `--approve` の打ち方は変えない。Issue のチェックとレビューの読み方だけは、開発のセッションにも要る。ミッションの AI が付けたチェックを読むのは、開発のセッションの NDF だからである |
-| 開発のセッションが証拠を読む所 | nd ランタイムが、そのプロジェクトの設計の承認の証拠を、同じ置き場に書く |
+| 照合を求めるとき | 置き場の `mode` のファイルで決める。中身は `all` で、`ndf` で打つ答え方の全部に照合を求める。ファイルが無い所（開発のセッションと、nd-factory の外）では、今のまま。nd ランタイムが root で、ミッションのセッションにだけ、会話を起こす前に置く。置けなければ始めない |
+| 開発のセッション | 証拠も `mode` も置かず、動きを変えない |
 | 環境変数にしない理由 | AI が自分で打つ `ndf` の環境変数は、AI が外せる。root のファイルは外せない。NDF のファイルごと書き換える道は残る（R2） |
-
-「開発のセッションの決まりは変えない」との関係: 開発のセッションで変わるのは、人が GitHub で直に付けたチェックの確かめが 1 回増えることだけである。これを足さないと、K1 を守れない。
 
 ### 手元の Chrome で開いた nd-factory
 
@@ -395,6 +307,8 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 | 印だけで断る | 手数は増えないが、R4 が残る。Q1 のほかの案として残した |
 
 ## 作りの Issue の分け方
+
+「行」は、[外すものの一覧](mission-freedom-removals.md) の行の番号である。K の番号は [外さないもの](#外さないもの)、Q の番号は [オーナーに決めてほしいこと](#オーナーに決めてほしいこと) にある。
 
 | 順 | 作るもの | 行 | 待つもの | 終わったと分かること |
 | --- | --- | --- | --- | --- |
@@ -423,8 +337,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 
 | まとまり | 変更 | 当たる所（12.11.0） |
 | --- | --- | --- |
-| A 承認の証拠 | `ndf run --approve`・`ndf supervisor --approve`・`ndf ask answer` が、証拠の置き場があれば照合する。リリース・設計・取り返しのつかない操作の種類だけに掛ける | `domains/ask`・`domains/run`・`domains/queue` |
-| A 承認の証拠 | Issue のチェック・`## 進行` の行・レビューの承認・人のマージを承認と読む所で、証拠を求める。無ければ、承認待ちとして出す | `criteria_marks.py`・`design_gate.py`・`start_conditions.py`・`run/on_github.py` |
+| A 承認の証拠 | `ndf run --approve`・`ndf supervisor --approve`・`ndf ask answer` が、[`mode` のファイル](detail/ndf-contract.md#承認の証拠) があれば、証拠と照合する。リリース・設計・取り返しのつかない操作の種類だけに掛ける | `domains/ask`・`domains/run`・`domains/queue` |
 | B hook | ミッションのセッションでは、下の hook を止める。`NDF_HOOK_OFF` に名前を並べれば今の版でも止まるので、nd-factory が先に渡す。名前の一覧を持たずに済むよう、「止めるものだけを外す」値を足す | `contracts/hooks/guards.json`・`hooks/tables.py` |
 | B Skill | ミッションのセッションと分かる環境変数を見て、行いの縛りを読ませない。`chrome-cdp`（対象のオリジンの Cookie だけ・利用者のタブを触らない）、`theme`（1 回に 1 つ問う・推測を書かない）、`ndf-policies`（依頼が無ければしないこと）、`pr`（既定のブランチへ直にコミットしない・push の前の同意）、`official-skills-autoloader`（導入の前の同意）、`satellite`（頼まれた範囲だけ行う）、`issue-discovery`（明示の指示だけ）、`out-of-scope`・`worktree`・`backlog-refinement`・`requirements-design` の途中の確かめ。`release` は、本番の承認（K1）のほかの確かめだけ | 各 Skill の `SKILL.md` |
 | B 残すもの | 承認ゲートの答えを人が行うことと、共通原則の C3〜C5。どちらも K1 と K7 に当たる | `contracts/data/ndf-common-principles.md` |

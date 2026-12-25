@@ -158,6 +158,8 @@ const TABLE_TYPES = ["AWS::DynamoDB::Table", "AWS::DynamoDB::GlobalTable"];
 // サブネット・SG・VPC・管理の役割の秘密の器など）のすべてに当てる。参照先を消そうとすると使用中として拒まれるか、
 // 残した資源が読めなくなるため
 const RETAINED_ROOT_TYPES = [...TABLE_TYPES, "AWS::S3::Bucket", "AWS::RDS::DBCluster", "AWS::RDS::DBInstance"];
+// 持ち主が消すことを承認した資源。定義を外す前に消す方針を反映しておく。空のエディターの置き場（#1982）だけで、定義を外すときに一緒に消す
+const APPROVED_TO_DELETE = /^EditorBucket[0-9A-F]{8}$/;
 
 // 値の中の参照（Ref か Fn::GetAtt）が指す論理 ID をすべて集める
 function refsIn(value: unknown, out: Set<string>): void {
@@ -237,7 +239,7 @@ export function stackRuleViolations(template: Template): StackRuleViolation[] {
       const scaling = p.ServerlessV2ScalingConfiguration as { MinCapacity?: unknown } | undefined;
       if (scaling?.MinCapacity !== 0) out.push({ rule: "aurora_min", id });
     }
-    if (retained.has(id) && (r.DeletionPolicy !== "Retain" || r.UpdateReplacePolicy !== "Retain")) {
+    if (retained.has(id) && !APPROVED_TO_DELETE.test(id) && (r.DeletionPolicy !== "Retain" || r.UpdateReplacePolicy !== "Retain")) {
       out.push({ rule: "deletable", id });
     }
     if (TABLE_TYPES.includes(r.Type) && !pitrEnabled(r)) out.push({ rule: "pitr", id });

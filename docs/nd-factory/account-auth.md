@@ -193,7 +193,7 @@ Claude アカウント・Codex・Kiro には「この PC では使わない」�
 | ログインする・外す | 今の `ndf_auth_logins.*` と `ndf_auths.delete`。R14 で使うのは `ndf_auth_logins.*` だけで、外すのは R19 で行う |
 | 「この PC では使わない」を替える | `ndf_auths.update`。印は PC ごとに、種類と Claude アカウントの名前で持つ |
 
-どの操作も、本人のログインだけに許す。ほかの人には 404 を返す。印は在ることも見せないので、印を読み書きする `ndf_auths.get` と `ndf_auths.update` は、委任にも 404 を返す。印は nd ランタイムに渡さない。
+どの操作も、本人のログインと [ミッションの証明](mission-freedom.md#証明で通る操作) だけに許す。ほかの人には 404 を返す。印は在ることも見せないので、印を読み書きする `ndf_auths.get` と `ndf_auths.update` は、委任にも 404 を返す。印は nd ランタイムに渡さない。
 
 ## 決定 5: PC ごとに違うアカウント
 

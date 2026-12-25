@@ -226,7 +226,7 @@ test("終わりのページの「残りの設定を続ける」を 1 回押す�
   await expect(page.locator(".nd-composer textarea")).toHaveValue("");
   // 始めるのはミッションのセッション 1 つだけで、会話への文も設定も送らない
   expect(written(world)).toEqual(["consultations.create"]);
-  expect(world.calls.find((c) => c.name === "consultations.create")?.item).toMatchObject({ project_id: WORK, machine_id: machine, web: false });
+  expect(world.calls.find((c) => c.name === "consultations.create")?.item).toMatchObject({ project_id: WORK, machine_id: machine });
 });
 
 test("ndf-home がまだ無ければ、終わりのページに ndf-home を作成して接続する案内を出す", async ({ page }) => {

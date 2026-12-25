@@ -6,6 +6,7 @@ import { restrictBootstrapTemplate } from "../lib/app-bootstrap-template.ts";
 import type { GuardConfig } from "../lib/assembly-check.ts";
 import {
   type AwsCli,
+  approvedDataLoss,
   checkBootstrapVersion,
   checkExecutionRole,
   checkPolicyDocuments,
@@ -325,6 +326,39 @@ describe("runDeployGuard", () => {
     expect(fake.commands()).not.toContain("dynamodb scan");
   });
 
+  describe("持ち主が承認した資源（#1982）", () => {
+    const NOW = Date.parse("2026-01-10T00:00:00Z");
+    const OLD_BUCKET = { Type: "AWS::S3::Bucket", DeletionPolicy: "Delete" };
+    const guardWith = (approved: unknown[], world: World) => {
+      const value = JSON.stringify({ prefix: "acme", environment: "test", pipeline: { approved_data_loss: approved } });
+      const fake = fakeAws({ object: templateText(), value, ...world });
+      return { fake, run: runDeployGuard(realAssembly(), withValue(value), fake.aws, NOW) };
+    };
+    const approval = { id: "OldBucket", type: "AWS::S3::Bucket", until: "2026-01-12T00:00:00Z" };
+
+    it("期限の内の承認がある資源を消す反映を通し、通した資源を記録に出す", async () => {
+      await expect(guardWith([approval], { deployed: deployedWith({ OldBucket: OLD_BUCKET }) }).run).resolves.toBeUndefined();
+      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("承認で通すもの: OldBucket（AWS::S3::Bucket）");
+    });
+
+    it("承認した資源と一緒に、承認の無い資源を消す反映は止め、承認の無い資源だけを示す", async () => {
+      const deployed = deployedWith({ OldBucket: OLD_BUCKET, OtherBucket: OLD_BUCKET });
+      await expect(guardWith([approval], { deployed }).run).rejects.toThrow(/自動では反映しない（OtherBucket（AWS::S3::Bucket））/);
+    });
+
+    it("期限の過ぎた承認では止める", async () => {
+      const deployed = deployedWith({ OldBucket: OLD_BUCKET });
+      await expect(guardWith([{ ...approval, until: "2026-01-09T00:00:00Z" }], { deployed }).run).rejects.toThrow(/OldBucket/);
+    });
+
+    it("db-users は、承認があれば利用者の行を数えずに通す", async () => {
+      const users = { id: "OldDbUsersTable", type: "AWS::DynamoDB::GlobalTable", until: approval.until };
+      const { fake, run } = guardWith([users], { deployed: movedUsersTable(), scan: ok({ Count: 1 }) });
+      await expect(run).resolves.toBeUndefined();
+      expect(fake.commands()).not.toContain("dynamodb scan");
+    });
+  });
+
   it("db-users でない表を置き換える反映は、利用者の行を数えずに止まる（#187）", async () => {
     const template = JSON.parse(templateText()) as { Resources: Record<string, { Type: string; Properties: Record<string, unknown> }> };
     const [id, table] = Object.entries(template.Resources).find(
@@ -489,6 +523,30 @@ describe("replacedDataResources", () => {
   it("形の違うテンプレートは、安全側で空にせず投げる", () => {
     expect(() => replacedDataResources("{}", DEPLOYED, USERS)).toThrow(/テンプレート/);
     expect(() => replacedDataResources(templateOf({ Data: { Type: "AWS::S3::Bucket", Properties: [] } }), DEPLOYED, USERS)).toThrow(/テンプレート/);
+  });
+});
+
+describe("approvedDataLoss", () => {
+  const NOW = Date.parse("2026-01-10T00:00:00Z");
+  const settingsOf = (until: unknown) => ({ pipeline: { approved_data_loss: [{ id: "Data", type: "AWS::S3::Bucket", until }] } });
+
+  it.each([
+    ["ちょうど 7 日後", "2026-01-17T00:00:00Z", 1],
+    ["7 日より後", "2026-01-17T00:00:01Z", 0],
+    ["今と同じ", "2026-01-10T00:00:00Z", 0],
+    ["日時でない", "いつまでも", 0],
+    ["無い", undefined, 0],
+  ])("期限が%sなら、承認は %s → %i 件", (_name, until, count) => {
+    expect(approvedDataLoss(settingsOf(until), NOW)).toHaveLength(count);
+  });
+
+  it("設定に承認が無ければ空", () => {
+    expect(approvedDataLoss({ prefix: "acme" }, NOW)).toEqual([]);
+  });
+
+  it("論理 ID が同じでも、種類が違う承認では通さない", () => {
+    const deployed = templateOf({ Data: { Type: "AWS::S3::Bucket" } });
+    expect(replacedDataResources(deployed, templateOf({}), USERS, [{ id: "Data", type: "AWS::KMS::Key" }])).toEqual(["Data（AWS::S3::Bucket）"]);
   });
 });
 

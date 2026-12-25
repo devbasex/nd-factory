@@ -33,6 +33,9 @@
 | `pipeline.branch` | `pipeline` があれば必須 | 起点のブランチ。英数字と `.` `_` `-` `/` だけを使う | 同上 |
 | `pipeline.notify_emails` | 任意 | 実行の失敗の通知の宛先 | 同上 |
 | `pipeline.distribution_key_generation` | 任意 | 配布キーの世代（1 以上の整数）。無ければ 1。1 つ上げると、次の反映で新しい配布キーを作り、その次の反映で手元のマシンを登録し直さずに替える。2 つ以上一度に上げず、替えた後は下げない（[pipeline-approval.md の「配布キーを替える手順と戻し方」](pipeline-approval.md#配布キーを替える手順と戻し方)） | アプリのスタック（配布キー・応答の署名） |
+| `pipeline.approved_data_loss` | 任意 | 持ち主が置き換えか削除を承認した、データを持つ資源の配列。反映の直前の検査が、書いた資源だけを通す。反映が済んだら消す（[pipeline-approval.md の「データを持つ資源を置き換えるか消す反映」](pipeline-approval.md#データを持つ資源を置き換えるか消す反映)）。無ければ、データを持つ資源を置き換えるか消す反映をすべて止める | 反映のパイプライン（反映の直前の検査） |
+| `pipeline.approved_data_loss[].id`・`type` | `pipeline.approved_data_loss` に書くなら必須 | 反映済みのテンプレートの論理 ID と種類（例 `AWS::S3::Bucket`）。両方が同じ資源だけを通す | 同上 |
+| `pipeline.approved_data_loss[].until` | `pipeline.approved_data_loss` に書くなら必須 | 承認の期限。UTC の日時（例 `2026-01-31T00:00:00Z`）で、反映の時点から 7 日以内にする。過ぎたものと 7 日より先のものは通さない | 同上 |
 | `pipeline.check_role` | 任意 | オーガナイザーのセッションが反映の結果を読む[確認のロール](../nd-factory/detail/pipeline.md#確認のロール)を作る。無ければ作らない。本番の環境には書かない。1 時間の証明の発行者が公開されてから書く | 同上 |
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |

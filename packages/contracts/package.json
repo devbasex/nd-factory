@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./settings": "./src/settings.ts",
+    "./approval-evidence": "./src/approval-evidence.ts",
     "./browser-extension": "./src/browser-extension.ts",
     "./cdp-commands": "./src/cdp-commands.ts",
     "./cloud-federation": "./src/cloud-federation.ts",
@@ -40,6 +41,7 @@
     "./relay-rules": "./src/relay-rules.ts",
     "./data": "./src/data.ts",
     "./aws-sso": "./src/aws-sso.ts",
+    "./connectors": "./src/connectors.ts",
     "./secret-tools": "./src/secret-tools.ts",
     "./secret-rules": "./src/secret-rules.ts",
     "./secret-shapes": "./src/secret-shapes.ts",

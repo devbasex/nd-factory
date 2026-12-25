@@ -138,7 +138,6 @@
           "repository_facts": null,
           "consultation": {
             "theme_id": "thm_01935b4e-7c2a-7d10-8f3e-00000000c001",
-            "web": false,
             "push": {
               "commit": "0123456789abcdef0123456789abcdef01234567",
               "state": "failed",

@@ -41,7 +41,7 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
   const machine = (over: Partial<MachineRow> = {}, machineId: Id<"mch"> = MCH) => w.machine(machineId, OWNER, { containers: "ready", runtime_version: "0.20.0", runtime_features: ["consultation", "consultation_diff"], ...over });
   machine();
   machine({}, MCH2);
-  const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, web: true, ...over });
+  const consult = (over: object = {}) => w.call(ME, "consultations.create", { project_id: WORK, theme_id: THEME, machine_id: MCH, ...over });
   const list = async () => (await w.read(ME, "session_containers.list", {})).items;
   const machineRow = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
   const instructions = async (withConsultations = true, withMaterials = false) => (await sessionInstructions(w.db, machineRow(), { withTeams: false, withSecrets: true, withConsultations, withRuns: true, withClis: false, withMaterials, nowMs: w.now.ms })).instructions;
@@ -77,11 +77,11 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
 };
 
 describe("相談を始める", () => {
-  it("テーマと Web を使うかを指示に添え、テーマごとに 1 つだけ作る", async () => {
+  it("テーマを指示に添え、テーマごとに 1 つだけ作る。前の版のフロントが送る web は使わない（#2415）", async () => {
     const at = setup();
     const first = await at.consult({ web: false });
     expect(first).toMatchObject({ ok: true, item: { state: "preparing" } });
-    expect(await at.instructions()).toEqual([{ session_id: first.item["session_id"], generation: 1, kind: "start", repository: "acme/Notes", branch: null, confirmed: null, consultation: { theme_id: THEME, web: false } }]);
+    expect(await at.instructions()).toEqual([{ session_id: first.item["session_id"], generation: 1, kind: "start", repository: "acme/Notes", branch: null, confirmed: null, consultation: { theme_id: THEME, web: true } }]);
     // 別のマシンを選んでも、今ある相談を返す
     expect((await at.consult({ machine_id: MCH2 })).item).toEqual(first.item);
     expect((await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).item["session_id"]).not.toBe(first.item["session_id"]);
