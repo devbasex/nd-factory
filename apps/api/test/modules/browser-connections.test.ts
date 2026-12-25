@@ -15,7 +15,7 @@ import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS } from "@nd-factory/core/edito
 import { beforeEach, describe, expect, it } from "vitest";
 import { createEditorRelayHandler } from "../../src/entries/editor-relay-fn.ts";
 import { forgetLinkedForTest } from "../../src/modules/editors/relay.ts";
-import { BROWSER_CONNECTION_MAX_MS, browserConnectionsCreate, browserInstructions, settleBrowserConnections } from "../../src/modules/local/browser-connections.ts";
+import { BROWSER_CONNECTION_MAX_MS, browserConnectionsCreate, browserConnectionStatus, browserInstructions, settleBrowserConnections } from "../../src/modules/local/browser-connections.ts";
 import { containersHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { type EditorAccess, editorInstructions } from "../../src/modules/local/editors.ts";
 import { closeLinks } from "../../src/modules/local/relay-links.ts";
@@ -96,6 +96,9 @@ async function setup({ isOn = true, hasRelay = true, canReadConnections = true }
     const browser = await relayHandler({ headers: { "Sec-WebSocket-Protocol": `${EDITOR_PROTOCOL}, ${EDITOR_TICKET_PROTOCOL_PREFIX}${browserTicket}`, Origin: APP_ORIGIN }, requestContext: context("$connect", "browser-conn=") });
     return [runtime.statusCode, browser.statusCode];
   };
+  const status = () => browserConnectionStatus({ flags: { isOn: async () => true }, editors: access }, w.db, machineRow(), SES, w.now.ms);
+  /** 操作の無い間に nd ランタイムが流す、中身の無い通 */
+  const keepAlive = () => relayHandler({ headers: {}, body: "d1.1.0:QUJD", requestContext: context("$default", "runtime-conn=") });
   const drop = () => relayHandler({ headers: {}, requestContext: context("$disconnect", "browser-conn=") });
   // 頼む → つなぐ → 両端を結ぶ
   const linked = async (connection?: string): Promise<string> => {
@@ -107,7 +110,7 @@ async function setup({ isOn = true, hasRelay = true, canReadConnections = true }
   };
   const records = () => w.table.rows("audit").filter((row) => row["browser"] !== undefined);
   const events = () => records().map((row) => row["browser"]);
-  return { ...w, store, relay, access, chrome, register, local_browser_id, ask, asked, list, shown, openItem, send, open, close, extend, deliver, settle, link, drop, linked, records, events };
+  return { ...w, store, relay, access, chrome, register, local_browser_id, ask, asked, list, shown, openItem, send, open, close, extend, deliver, settle, link, drop, keepAlive, status, linked, records, events };
 }
 
 type At = Awaited<ReturnType<typeof setup>>;
@@ -422,6 +425,21 @@ describe("期限", () => {
     expect([...at.relay.deleted].sort()).toEqual(BOTH);
   });
 
+  it("定期の通は期限を延ばさない。期限の後の通で中継が先に切れても、理由は操作なしのまま残る", async () => {
+    const at = await setup();
+    const connection_id = await at.linked();
+    for (let minutes = 0; minutes < 12; minutes += 4) {
+      at.now.ms += 4 * 60_000;
+      await at.keepAlive();
+    }
+    expect(at.relay.deleted).toEqual([]);
+    at.now.ms += 4 * 60_000;
+    await at.keepAlive();
+    await at.drop();
+    expect(new Set(at.relay.deleted)).toEqual(new Set(BOTH));
+    await ends(at, connection_id, "idle");
+  });
+
   it("延ばし続けても、つないでから 8 時間で切る。最後の延長も 8 時間より先へは延びない", async () => {
     const at = await setup();
     const connection_id = await at.linked();
@@ -470,6 +488,33 @@ describe("期限", () => {
   });
 });
 
+describe("直前に切れた理由", () => {
+  it("一度も切れていなければ null で、許可を待つ頼みがあることを添える", async () => {
+    const at = await setup();
+    expect(await at.status()).toEqual({ ended: null, waiting: false });
+    const connection_id = await at.asked();
+    expect(await at.status()).toEqual({ ended: null, waiting: true });
+    await at.linked(connection_id);
+    expect(await at.status()).toEqual({ ended: null, waiting: false });
+  });
+
+  it("行に書く前でも後でも、最後に切れた理由と時刻だけを返す", async () => {
+    const at = await setup();
+    await at.linked();
+    at.now.ms += EDITOR_LINK_TTL_MS;
+    const idle = { reason: "idle", ended_at: new Date(at.now.ms).toISOString() };
+    expect(await at.status()).toEqual({ ended: idle, waiting: false });
+    await at.settle();
+    at.now.ms += 60_000;
+    expect(await at.status()).toEqual({ ended: idle, waiting: false });
+
+    const next = await at.asked();
+    expect(await at.status()).toEqual({ ended: idle, waiting: true });
+    await at.close(next, "refused");
+    expect(await at.status()).toEqual({ ended: { reason: "refused", ended_at: new Date(at.now.ms).toISOString() }, waiting: false });
+  });
+});
+
 describe("エンドポイント machine", () => {
   const CREATE = "/v1/machine/browser_connections/create";
   const environment = async () => {
@@ -512,6 +557,16 @@ describe("エンドポイント machine", () => {
     const { e, post } = await environment();
     expect(await post(CREATE, { session_id: SES, generation: 1, purpose: PURPOSE, origins: [ORIGIN], ...over })).toMatchObject({ status: 400, body: { reason: "body_invalid" } });
     expect(e.table.rows("audit").filter((row) => row["operation"] === "machine.browser_connections.create")).toEqual([]);
+  });
+
+  it("切れた理由の読み取りは、目的・オリジン・接続の ID を返さず、フィーチャートグルが Off なら断る", async () => {
+    const { post } = await environment();
+    await post(CREATE, { session_id: SES, generation: 1, purpose: PURPOSE, origins: [ORIGIN] });
+    expect(await post("/v1/machine/browser_connections/get", { session_id: SES })).toEqual({ status: 200, body: { ended: null, waiting: true, request_interval_seconds: expect.any(Number) } });
+    const off = await machineSide.newEnv();
+    const { token, nonce } = await machineSide.register(off);
+    const refused = await machineSide.send(off, { path: "/v1/machine/browser_connections/get", token, nonce, body: { session_id: SES } });
+    expect([refused.statusCode, machineSide.bodyOf(refused)["reason"]]).toEqual([404, "feature_disabled"]);
   });
 
   it("接続の指示は、受け取れると知らせた nd ランタイムにだけ載せる", async () => {

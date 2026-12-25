@@ -182,6 +182,40 @@ describe("createRelayEndpoint", () => {
     expect(got.map((item) => new TextDecoder().decode(item.data))).toEqual(["hello"]);
   });
 
+  it("中身の無い包みを定期に流し、知らない前の版の相手も、項目の無い包みとして受けて受け取りを返す。その後の操作も通る", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const toRuntime: Wire = { frames: [] };
+    const toBrowser: Wire = { frames: [] };
+    const [gotByBrowser, gotByRuntime]: [RelayItem[], RelayItem[]] = [[], []];
+    const quiet = { bundleMs: NEVER, retransmitMs: NEVER };
+    // 前の版は、定期に流すことを知らない端と同じ
+    const browser = await createRelayEndpoint("browser", { send: (t) => toRuntime.frames.push(t) }, (items) => gotByBrowser.push(...items), quiet);
+    const runtime = await createRelayEndpoint("runtime", { send: (t) => toBrowser.frames.push(t) }, (items) => gotByRuntime.push(...items), { ...quiet, keepAliveMs: RELAY_LIMITS.keepAliveMs });
+    const p: Pair = { browser, runtime, toRuntime, toBrowser, gotByBrowser, gotByRuntime };
+    opened.push(p);
+    // 鍵を交わすまでは流さない
+    vi.advanceTimersByTime(RELAY_LIMITS.keepAliveMs);
+    expect(toBrowser.frames).toEqual([]);
+    await handshake(p);
+    await settle(p);
+    for (let round = 0; round < 3; round += 1) {
+      vi.advanceTimersByTime(RELAY_LIMITS.keepAliveMs);
+      await runtime.flush();
+      expect(await deliver(toBrowser, browser)).toEqual([expect.stringMatching(/^d\d+\.1\.\d+:/)]);
+      await browser.flush();
+      expect(await deliver(toRuntime, runtime)).toEqual([expect.stringMatching(/^a\d+$/)]);
+    }
+    expect(gotByBrowser).toEqual([]);
+    runtime.send({ channel: 1, kind: RELAY_KINDS.browser, data: text("request") });
+    browser.send({ channel: 1, kind: RELAY_KINDS.browser, data: text("reply") });
+    await settle(p);
+    expect([gotByBrowser, gotByRuntime].map((items) => items.map((item) => new TextDecoder().decode(item.data)))).toEqual([["request"], ["reply"]]);
+    runtime.close();
+    vi.advanceTimersByTime(RELAY_LIMITS.keepAliveMs * 3);
+    await runtime.flush();
+    expect(toBrowser.frames).toEqual([]);
+  });
+
   it("公開鍵の返し（H）より先に中身の通が届いても、捨てずに待ち、鍵を交わしてから開く", async () => {
     const p = await pair();
     opened.push(p);

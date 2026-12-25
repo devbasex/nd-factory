@@ -1,4 +1,4 @@
-import { browserConnectionsCreateResponse } from "@nd-factory/contracts/machine-endpoint";
+import { browserConnectionsCreateResponse, browserConnectionsGetResponse } from "@nd-factory/contracts/machine-endpoint";
 import { type BrowserConnectionAsk, type BrowserConnectionOutcome, browserConnectionAsksOf, writeBrowserConnectionOutcome } from "../../nd-browser.ts";
 import { createWithdrawableQueue } from "../../session-messages.ts";
 import type { RunArea } from "../area.ts";
@@ -8,7 +8,7 @@ import type { SendFailure, Step } from "../link.ts";
 /** API がこの操作をまだ持たないか、フィーチャートグルが Off（`feature_disabled`）。どちらも 404 で返る */
 const NOT_OFFERED = 404;
 
-/** セッションの中の `nd-browser connect` の頼み（detail/nd-browser.md）。1 件ずつ API へ送り、結果をコンテナへ書き戻す */
+/** セッションの中の `nd-browser` の頼み（つなぐ・直前に切れた理由を読む。detail/nd-browser.md）。1 件ずつ API へ送り、結果をコンテナへ書き戻す */
 export function createArea({ base: { log, signal }, link: { exchange, finish }, sessions }: RunContext): RunArea {
   const asks = createWithdrawableQueue<BrowserConnectionAsk>();
 
@@ -22,9 +22,21 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   const refusalOf = (failed: SendFailure): BrowserConnectionOutcome | null =>
     failed.kind !== "rejected" ? null : failed.status === NOT_OFFERED ? { result: "unavailable" } : { result: "failed", status: failed.status };
 
+  type Answer = { readonly outcome: BrowserConnectionOutcome | null; readonly failed: SendFailure | null };
+  const readStatus = async (session_id: string): Promise<Answer> => {
+    const { data, failed } = await exchange("browser_connections", "browser_connections/get", { session_id }, browserConnectionsGetResponse);
+    if (data === null) return { outcome: refusalOf(failed), failed };
+    return { outcome: { result: "status", ended: data.ended, waiting: data.waiting }, failed };
+  };
+
   const doBrowserConnections = async (): Promise<Step> => {
     const item = asks.next();
     if (item === null) return {};
+    if ("op" in item) {
+      const { outcome, failed } = await readStatus(item.session_id);
+      if (outcome !== null) await settle(item, outcome);
+      return await finish(outcome?.result === "unavailable" ? null : failed);
+    }
     const generation = sessions.generations.of(item.session_id);
     if (generation === null) {
       await settle(item, { result: "restart" });

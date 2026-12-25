@@ -215,6 +215,7 @@
   "machine.github_requests.update": null,
   "machine.session_messages.create": null,
   "machine.browser_connections.create": null,
+  "machine.browser_connections.get": null,
   "machine.settings_backups.get": null,
   "machine.settings_backups.update": null,
   "machine.organizer_wipes.create": null

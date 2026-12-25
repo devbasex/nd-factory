@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { browserEvent, browserReply } from "@nd-factory/contracts/browser-extension";
 import type { BrowserConnectionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { BROWSER_EVENT_CHANNEL, browserBody, browserItem } from "@nd-factory/core/browser-relay";
-import type { RelayItem } from "@nd-factory/core/editor-relay";
+import { RELAY_LIMITS, type RelayItem } from "@nd-factory/core/editor-relay";
 import { lineOf, type PortInputLine, portRequestLine } from "./browser-port.ts";
 import type { EditorExec, EditorLinkDeps } from "./editor.ts";
 import { openRelayLink, type RelayLink } from "./relay-link.ts";
@@ -54,7 +54,9 @@ export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted">): Brows
         if (reply !== null) write({ id: item.channel, reply });
       }
     };
-    relay = await openRelayLink(connection, deps, { name: "browser", onItems, onClosed: link.close });
+    // 操作の無い間も、中継の無通信の上限で切れないようにする。フロントのページは裏に回るので、こちらから流す。API の期限は延ばさない
+    const relayOptions = { keepAliveMs: RELAY_LIMITS.keepAliveMs, ...deps.relayOptions };
+    relay = await openRelayLink(connection, { ...deps, relayOptions }, { name: "browser", onItems, onClosed: link.close });
     if (closed) return relay.close();
     port = await deps.exec(browserPortArgs(deps.container(connection.session_id), connection.connection_id)).catch(() => null);
     if (port === null) {

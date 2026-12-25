@@ -111,7 +111,7 @@ import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOp
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
-import { browserPurpose } from "../rows/local/browser-connections.ts";
+import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
@@ -209,6 +209,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfMessage("machine", "machine.session_messages.create", "write", { auditKeys: ["machine_id", "session_id", "to_session_id", "input_id"] }),
   // セッションの AI が、手元の Chrome への接続を頼む。どのセッションのどの接続を、どのオリジンで頼んだかを残し、目的の文は残さない
   selfBrowser("machine", "machine.browser_connections.create", "write", { auditKeys: ["machine_id", "session_id", "connection_id"] }),
+  // セッションの、直前の接続が切れた理由と時刻を読む。どのセッションの分を読んだかだけを残す
+  selfBrowser("machine", "machine.browser_connections.get", "write", { auditKeys: ["machine_id", "session_id"] }),
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
   selfBackup("machine", "machine.settings_backups.get", "write"),
   selfBackup("machine", "machine.settings_backups.update", "write"),
@@ -629,6 +631,12 @@ export const SESSION_EDITORS_MAX = 16;
 export const browserConnectionsCreateRequest = z.strictObject({ ...containerIdent, purpose: browserPurpose, origins: localBrowserOrigins.min(1) });
 export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
 export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
+// セッションの、直前の接続が切れた理由と時刻（machine.browser_connections.get）。切れた接続が無ければ null。waiting は、本人の許可を待っている頼みがあること。
+// 目的・オリジン・接続の ID は返さない
+export const browserConnectionsGetRequest = z.strictObject({ session_id: idOf("ses") });
+export const browserConnectionStatus = z.strictObject({ ended: z.strictObject({ reason: browserEndReason, ended_at: utcDateTime }).nullable(), waiting: z.boolean() });
+export type BrowserConnectionStatus = z.infer<typeof browserConnectionStatus>;
+export const browserConnectionsGetResponse = z.strictObject({ ...browserConnectionStatus.shape, request_interval_seconds: requestIntervalSeconds });
 // 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
 export const browserConnectionInstruction = z.strictObject({ session_id: idOf("ses"), connection_id: idOf("bcn"), relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
 export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstruction>;
