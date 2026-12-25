@@ -2,7 +2,7 @@ import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createLogger } from "@nd-factory/core/log";
-import { lazy, memo, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, lazy, memo, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { FrameState, ListRow, OneItem, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
@@ -769,6 +769,8 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 会話の末尾に出している設定の案。変わったら、末尾を見ている人には末尾へ送る
   const [planKey, setPlanKey] = useState("");
   const [browserKey, setBrowserKey] = useState("");
+  // 別のページでつながっている、手元の Chrome への接続。カードが読み、帯が出す
+  const [browserElsewhere, setBrowserElsewhere] = useState<ComponentProps<typeof BrowserBar>["elsewhere"]>(null);
   const hasOlder = transcript.hasOlder || s.olderMore;
   // 移した先の会話ログはコピーの続きから始まるので、いつも前がある。元の PC の会話とつながる前に頼んでも何も返らず、自動の読み足しが同じ並びではもう頼まないので、読める分があると分かってから頼む
   const loadsOlder = movedFrom === undefined ? hasOlder : s.olderMore || transcript.trimmedBefore !== null;
@@ -1271,7 +1273,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           />
           {browserOn ? (
             <Suspense fallback={null}>
-              <BrowserBar sessionId={containerId} />
+              <BrowserBar client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} elsewhere={browserElsewhere} />
             </Suspense>
           ) : null}
         </div>
@@ -1350,7 +1352,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 {container?.consultation?.mission === true ? <SessionMessages client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} /> : null}
                 {browserOn ? (
                   <Suspense fallback={null}>
-                    <BrowserCard client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} onShown={setBrowserKey} />
+                    <BrowserCard client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={location.pathname} onShown={setBrowserKey} onElsewhere={setBrowserElsewhere} />
                   </Suspense>
                 ) : null}
               </ConversationFlow>

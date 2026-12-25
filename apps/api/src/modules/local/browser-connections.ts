@@ -68,7 +68,10 @@ function endedReason({ link }: OpenRow, editor: EditorLink | null, nowMs: number
   if (editor === null) return "lost";
   if (nowMs >= editor.linkExpiresAtMs) return "idle";
   // フロントのチケットが切れた後は、nd ランタイムだけがつないでも結べない
-  return link.runtime_ticket === "pending" && nowMs - Date.parse(link.linked_at) >= EDITOR_TICKET_TTL_MS ? "unreachable" : null;
+  if (nowMs - Date.parse(link.linked_at) < EDITOR_TICKET_TTL_MS) return null;
+  if (link.runtime_ticket === "pending") return "unreachable";
+  // フロントが中継へつなぐ前に、ページを閉じるか読み直した。チケットが切れたので、もうつながらない
+  return editor.connections.browser === undefined ? "lost" : null;
 }
 
 /** 開いている行だけ、終わった理由を引く。開いていない行と、まだ続いている行は null */

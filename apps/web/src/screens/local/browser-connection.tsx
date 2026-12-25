@@ -20,15 +20,14 @@ const POLL_MS = 5_000;
 /** 切れた接続のカードを出しておく長さ。過ぎても、AI がもう一度頼めば新しいカードが出る */
 const ENDED_SHOWN_MS = 60 * 60_000;
 
-/** つながっていない接続の見出し。表に無い理由は、切断したとだけ出す */
+/** つながっていない接続の見出し。表に無い理由は、切れたとだけ出す */
 const ENDED_TITLES: Partial<Record<NonNullable<BrowserConnection["end_reason"]>, MessageKey>> = {
   refused: "local.browser.ended.refused",
   busy: "local.browser.ended.busy",
   idle: "local.browser.ended.idle",
   max_duration: "local.browser.ended.maxDuration",
 };
-const titleOf = ({ state, end_reason }: BrowserConnection): MessageKey =>
-  state === "requested" ? "local.browser.asked" : state === "open" ? "local.browser.elsewhere" : ((end_reason && ENDED_TITLES[end_reason]) ?? "local.browser.ended.other");
+const titleOf = ({ state, end_reason }: BrowserConnection): MessageKey => (state === "requested" ? "local.browser.asked" : ((end_reason && ENDED_TITLES[end_reason]) ?? "local.browser.ended.other"));
 
 const joined = (origins: readonly string[]): string => origins.join(" ・ ");
 
@@ -40,22 +39,27 @@ type CardProps = {
   returnTo: string;
   /** 出しているカードが変わったら呼ぶ。会話を末尾まで見ている人に、カードの全体を見せるため */
   onShown: (key: string) => void;
+  /** 別のページでつながっている接続が変わったら呼ぶ。無ければ null。帯（BrowserBar）が出す */
+  onElsewhere: (connectionId: ConnectionId | null) => void;
 };
+type ConnectionId = BrowserConnection["connection_id"];
 
-/** 出すカード。無ければ null */
-type Shown = { kind: "connect" | "waiting"; row: BrowserConnection } | { kind: "widen"; row: BrowserConnection; origins: readonly string[] };
-function shownOf(row: BrowserConnection | undefined, link: BrowserLink | null, nowMs: number): Shown | null {
+/** 出すもの。無ければ null。elsewhere はカードでなく帯に出す */
+type Shown = { kind: "connect" | "waiting" | "elsewhere"; row: BrowserConnection } | { kind: "widen"; row: BrowserConnection; origins: readonly string[] };
+/** `held` は、このページが接続を持っていた間に読んだ 1 回だけの値。つなぐたびに替わるので、同じなら、このページで切れた接続である */
+function shownOf(row: BrowserConnection | undefined, link: BrowserLink | null, held: string | null, nowMs: number): Shown | null {
   if (row === undefined) return null;
   if (link?.connection_id === row.connection_id) {
     if (link.scope === null) return { kind: "waiting", row };
     const origins = row.origins.filter((origin) => !link.asked.includes(origin));
     return origins.length === 0 ? null : { kind: "widen", row, origins };
   }
+  if (row.state === "open") return row.challenge === held ? { kind: "connect", row: { ...row, state: "closed" } } : { kind: "elsewhere", row };
   return row.state === "closed" && nowMs - Date.parse(row.updated_at) > ENDED_SHOWN_MS ? null : { kind: "connect", row };
 }
 
 /** 会話の末尾のカード。AI が頼んだ接続を、本人がつなぐ・つなぎ直す・断る */
-export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShown }: CardProps) {
+export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShown, onElsewhere }: CardProps) {
   const { t } = useI18n();
   const spec = useMemo(
     (): ReadSpec<"R17", BrowserConnection[]> => ({
@@ -74,10 +78,15 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const [connecting, setConnecting] = useState(false);
   const [failure, setFailure] = useState<MessageKey | null>(null);
   // 新しい順に返る。生きている頼みか接続は、1 つのセッションに 1 つだけ
-  const shown = shownOf(valueOf(read)?.[0], link, io.clock.epochMs());
-  const key = shown === null ? "" : `${shown.row.connection_id}/${shown.kind}/${shown.row.state}`;
+  const latest = valueOf(read)?.[0];
+  const [held, setHeld] = useState<string | null>(null);
+  if (latest !== undefined && link?.connection_id === latest.connection_id && latest.challenge !== held) setHeld(latest.challenge);
+  const shown = shownOf(latest, link, held, io.clock.epochMs());
+  const elsewhere = shown?.kind === "elsewhere" ? shown.row.connection_id : null;
+  const key = shown === null || elsewhere !== null ? "" : `${shown.row.connection_id}/${shown.kind}/${shown.row.state}`;
   useEffect(() => onShown(key), [key, onShown]);
-  if (shown === null) return null;
+  useEffect(() => onElsewhere(elsewhere), [elsewhere, onElsewhere]);
+  if (shown === null || shown.kind === "elsewhere") return null;
 
   const online = io.online();
   const { row } = shown;
@@ -153,11 +162,13 @@ function Card({ title, row, origins, children }: { title: MessageKey; row: Brows
   );
 }
 
-/** 会話の上の帯。このセッションの AI が Chrome を操作できる間だけ出し、1 回で切る */
-export function BrowserBar({ sessionId }: { sessionId: string }) {
+type BarProps = Pick<CardProps, "client" | "io" | "machineId" | "sessionId" | "returnTo"> & { elsewhere: ConnectionId | null };
+
+/** 会話の上の帯。このセッションの AI が Chrome を操作できる間だけ出し、1 回で切る。別のページでつながっている間は、そのことだけを出す */
+export function BrowserBar({ elsewhere, ...place }: BarProps) {
   const { t } = useI18n();
   const link = useBrowserLink();
-  if (link === null || link.scope === null || link.session_id !== sessionId) return null;
+  if (link === null || link.scope === null || link.session_id !== place.sessionId) return elsewhere === null ? null : <ElsewhereBar {...place} connectionId={elsewhere} />;
   const { origins, tabs } = link.scope;
   return (
     <div className="nd-browser-bar" role="status" data-part="browser-bar">
@@ -167,6 +178,24 @@ export function BrowserBar({ sessionId }: { sessionId: string }) {
       <Button variant="primary" onClick={() => disconnectBrowser("page")}>
         {t("local.browser.disconnect")}
       </Button>
+    </div>
+  );
+}
+
+/** 別のページでつながっている接続の帯。このページは接続を持たないので、API から切る */
+function ElsewhereBar({ client, io, machineId, sessionId, returnTo, connectionId }: Omit<BarProps, "elsewhere"> & { connectionId: ConnectionId }) {
+  const { t } = useI18n();
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.browser.disconnectFailed" });
+  const online = io.online();
+  const disconnect = () => action.run("browser_connections.close", { reason: "page" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: connectionId } }, "local.browser.ended.other", () => action.setNote(null));
+  return (
+    <div className="nd-browser-bar" role="status" data-part="browser-bar">
+      <p>{t("local.browser.elsewhere")}</p>
+      <Button needsConnection={!online} disabled={action.busy} onClick={disconnect}>
+        {t("local.browser.disconnect")}
+      </Button>
+      <ActionNotes action={action} online={online} />
+      <AskDialog action={action} />
     </div>
   );
 }
