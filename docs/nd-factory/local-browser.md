@@ -4,7 +4,7 @@
 
 nd-factory が回す開発（B）のための機能で、[開発者モード](#開発者モード) だけが nd-factory 自体の開発（A）のためのものである。運ぶ道は [セッションのエディター](detail/session-editor.md) の中継の上に作る。
 
-**拡張機能は、サイト・タブ・Cookie の載る知らせを絞らない。** セッションの種類でも分けない（オーナーの決定）。1 回許せば、GitHub を含むどのサイトも開ける。絞るのは [操作してよい範囲](#操作してよい範囲) に書いたものだけである。
+**拡張機能は、サイトとタブを絞らず、AI の側が頼んだ知らせは Cookie が載っていても渡す。** セッションの種類でも分けない（オーナーの決定）。1 回許せば、GitHub を含むどのサイトも開ける。絞るのは [操作してよい範囲](#操作してよい範囲) に書いたものだけである。
 
 ## オーナーの要望
 
@@ -171,7 +171,7 @@ sequenceDiagram
 | --- | --- |
 | 頼み | 操作してよいタブの一覧（`tabs`）・新しいタブを開く（`open`）・タブを閉じる（`close`）・CDP の命令（`command`）・使い終わった知らせ（[`finish`](detail/nd-browser.md#コンテナの中の口)。拡張機能へは渡さない） |
 | 答え | 結果か、断った理由。`invalid` は形が違うか一覧に無い命令、`tab` は操作の外のタブ、`origin` は nd-factory のように開かないページ、`failed` は Chrome が返した誤り |
-| 知らせ | タブが増えた・減った、CDP のイベント |
+| 知らせ | タブが増えた・減った、CDP のイベント（[AI の側が頼んだものだけ](detail/browser-extension.md#拡張機能の中の接続)） |
 
 タブを開く・閉じるを CDP の命令と分けたのは、`Target` の命令を受けると、操作の外に置いたタブも選べるためである。`Target.createTarget` と `Target.closeTarget` には、口が `open` と `close` に替えて答える。
 
@@ -211,7 +211,7 @@ sequenceDiagram
 | --- | --- |
 | `Network.getCookies`・`Storage` の全部 | Cookie と、保存された中身を直に読む命令で、まだ足していない（[Cookie](#cookie-の取り出し)）。Cookie の値は、通信の知らせからはもう読める |
 | `Network.loadNetworkResource` | 操作の外に置いた nd-factory の中身を読める |
-| `DOM.setFileInputFiles` | PC のファイルをページに読ませられる |
+| `DOM.setFileInputFiles` | PC のファイルをページに読ませる命令で、まだ足していない。ファイルは、ドラッグの命令ではもう渡せる（[受け入れた危険](detail/browser-extension.md#受け入れた危険)） |
 | `Target.setAutoAttach` のほかの `Target` と、`Browser` の全部 | 操作の外に置いたタブを選べる。`setAutoAttach` は、操作しているタブの中の、別のオリジンの埋め込みへつなぐのに要る |
 | `Page.getNavigationHistory`・`Page.navigateToHistoryEntry` | つなぐ前に開いた URL を読める。戻るときに Chrome が前のページを残していると、通信が出ず、nd-factory への移動を止める規則に当たらない見込みである。Playwright の `goBack` は使えなくなる |
 | `Fetch` の全部 | 記録に出なかった。Playwright の `route` は使えない |
@@ -284,7 +284,7 @@ sequenceDiagram
 
 ## Cookie の取り出し
 
-「すべてのサイト」を許した Chrome では、AI は Cookie を読める。拡張機能が、操作しているタブの通信の知らせ（`Network.requestWillBeSentExtraInfo` など）を、Cookie の値が載ったまま渡すためである。GitHub を含むどのサイトの Cookie も、どのセッションでも、別の許しを求めない。拡張機能の窓には「Cookie も読めます」と出す。Cookie は切った後もログインに使え、この危険は [受け入れた](detail/browser-extension.md#受け入れた危険)。
+「すべてのサイト」を許した Chrome では、AI は Cookie を読める。拡張機能が、AI の側が `Network.enable` を頼んだタブの通信の知らせ（`Network.requestWillBeSentExtraInfo` など）を、Cookie の値が載ったまま渡すためである。GitHub を含むどのサイトの Cookie も、どのセッションでも、別の許しを求めない。拡張機能の窓には「Cookie も読めます」と出す。Cookie は切った後もログインに使え、この危険は [受け入れた](detail/browser-extension.md#受け入れた危険)。
 
 残るのは、Cookie を直に読む命令（`Network.getCookies` など）だけで、[作る順](#作る順) の 5 で足す。今の Skill は、対象のオリジンの Cookie を取り出し、コンテナの headless の Chromium で多くの操作を回す。通信を待たずに、要る分をまとめて取り出せるようにする。
 

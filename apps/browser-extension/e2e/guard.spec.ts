@@ -243,8 +243,10 @@ test.describe("命令", () => {
     await expect.poll(async () => (await front.tabs()).some((one) => one.tab === tab)).toBe(false);
   });
 
-  test("Cookie の載る知らせも渡す", async () => {
+  test("Cookie の載る知らせも、頼んだタブの分だけ渡す", async () => {
     await front.allow(context, staging!.origin);
+    const unasked = await front.open(`${staging!.origin}/cookie`);
+    await front.command(unasked, "Page.reload");
     const tab = await front.open(`${staging!.origin}/cookie`);
     await front.command(tab, "Network.enable");
     await front.run(tab, `fetch("/redirect?to=/cookie").then(() => new Promise((resolve) => { new WebSocket(location.origin.replace("http", "ws")).onclose = resolve; }))`);
@@ -252,6 +254,9 @@ test.describe("命令", () => {
     for (const method of ["Network.requestWillBeSentExtraInfo", "Network.responseReceivedExtraInfo", "Network.webSocketWillSendHandshakeRequest"]) {
       await expect.poll(async () => JSON.stringify(await front.events(method)), method).toContain(COOKIE);
     }
+    await front.run(unasked, `fetch("/cookie").then(() => ${settle})`);
+    const events = (await front.answers()).flatMap((one) => (one.type === "nd-extension:event" && one.event.event === "cdp" ? [one.event] : []));
+    expect(events.filter((event) => event.tab === unasked)).toEqual([]);
   });
 });
 

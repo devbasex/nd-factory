@@ -23,6 +23,8 @@ type Tab = {
   adopted: Promise<void>;
   /** 相手が Target.setAutoAttach で、中の埋め込みの知らせを求めたセッション。値は、止めたまま渡すか */
   readonly watched: Map<Session, boolean>;
+  /** 相手が `<領域>.enable` で頼んだ領域。セッションごとに持つ */
+  readonly enabled: Map<Session, Set<string>>;
   readonly children: Map<string, Child>;
 };
 type Connection = {
@@ -45,6 +47,8 @@ type Refusal = Extract<BrowserReply, { ok: false }>;
 
 /** 操作しているタブの中の、別のプロセスの埋め込みと Worker。止めておき、守りを掛けてから動かす */
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { type: "worker" }] };
+/** 守りのために、拡張機能がどのセッションでも有効にする領域（`protect`）。相手が頼むまで、知らせを送らない。ほかの領域の知らせは、相手が頼んだときにしか Chrome から来ない */
+const GUARD_DOMAINS = new Set(["Network", "Page"]);
 /** Chrome は、30 秒なにも起きない Service Worker を止める */
 const KEEP_AWAKE_MS = 20_000;
 /** つなぐときに、開いているタブを集めるのを待つ長さ。答えないタブは、答えたときに加わる */
@@ -183,7 +187,7 @@ function adopt(connection: Connection, tabId: number, isMade = false): Promise<v
     before.isMade ||= isMade;
     return before.adopted;
   }
-  const tab: Tab = { ready: false, isMade, adopted: Promise.resolve(), watched: new Map(), children: new Map() };
+  const tab: Tab = { ready: false, isMade, adopted: Promise.resolve(), watched: new Map(), enabled: new Map(), children: new Map() };
   connection.tabs.set(tabId, tab);
   return (tab.adopted = guardTab(connection, tabId, tab));
 }
@@ -273,6 +277,9 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
     watchChildren(connection, request.tab, tab, session, params);
     return { ok: true, result: {} };
   }
+  const [domain = "", action] = method.split(".");
+  // 有効にした直後の知らせは、答えより先に来る
+  if (action === "enable") tab.enabled.set(session, new Set(tab.enabled.get(session)).add(domain));
   const result = await cdp(request.tab, session, method, params);
   // 待つ間に操作の外に出たタブの中身は渡さない
   return tabs.get(request.tab) === tab ? { ok: true, result } : refusal("tab");
@@ -286,6 +293,12 @@ function isKnown(tab: Tab, session: Session): boolean {
   if (session === null) return true;
   const child = tab.children.get(session);
   return child !== undefined && tab.watched.has(child.parent);
+}
+/** 相手が頼んだ知らせか。Target の知らせは、相手の Target.setAutoAttach で決まる */
+function isAsked(tab: Tab, session: Session, method: string): boolean {
+  if (method === "Target.attachedToTarget" || method === "Target.detachedFromTarget") return tab.watched.has(session);
+  const domain = method.split(".")[0]!;
+  return !GUARD_DOMAINS.has(domain) || tab.enabled.get(session)?.has(domain) === true;
 }
 const resume = (tabId: number, session: string) => void cdp(tabId, session, "Runtime.runIfWaitingForDebugger").catch(ignore);
 
@@ -336,12 +349,12 @@ chrome.debugger.onEvent.addListener(({ tabId, sessionId }, method, given) => {
   if (method === "Page.frameNavigated" && isLocked((params["frame"] as { url: string }).url, lockedOf(connection))) return void lose(connection, tabId);
   const shown = tab.ready && isKnown(tab, session);
   if (method === "Target.attachedToTarget") addChild(connection, tabId, tab, session, params);
-  const isChildEvent = method === "Target.attachedToTarget" || method === "Target.detachedFromTarget";
-  if (shown && (!isChildEvent || tab.watched.has(session))) emit(connection, { event: "cdp", tab: tabId, session, method, params });
+  if (shown && isAsked(tab, session, method)) emit(connection, { event: "cdp", tab: tabId, session, method, params });
   if (method === "Target.detachedFromTarget") {
     tab.children.get(params["sessionId"] as string)?.settle();
     tab.children.delete(params["sessionId"] as string);
     tab.watched.delete(params["sessionId"] as string);
+    tab.enabled.delete(params["sessionId"] as string);
   }
 });
 
