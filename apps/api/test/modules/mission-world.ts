@@ -106,7 +106,7 @@ export function setupAccount(options: Parameters<typeof world>[0] = {}) {
   w.table.seed("saas", writeRow(saasOwnerCodec, { ...base, user_id: OWNER, added_at: AT }));
   w.table.seed("saas", writeRow(saasOwnerMarkCodec, { ...base, owners: 1, assigned_at: AT }));
   for (const name of ["local_browser", "session_move"]) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
-  w.machine(MCH, OWNER, { runtime_version: "2026.1201.1200", runtime_features: ["runtime_update", "secret_transfer"] });
+  w.machine(MCH, OWNER, { runtime_version: "2026.1201.1200", runtime_features: ["runtime_update", "secret_transfer", "secret_check"] });
   const row = (table: Parameters<typeof w.table.row>[0], pk: string, sk: string) => w.table.row(table, { pk, sk });
   const machine = () => row("local", `USER#${OWNER}`, `MACHINE#${MCH}`);
   const project = () => row("projects", `PROJECT#${PRJ}`, "PROJECT");

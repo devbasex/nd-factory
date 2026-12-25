@@ -89,6 +89,7 @@ const ACCOUNT_ROWS: readonly Row<Account>[] = [
   ["secrets.create", { ...secret, value: "example-value" }],
   ["secrets.update", async (w) => ({ ...(await secretOf(w)), description: "社内のレジストリ", project_ids: [PRJ], delivery: "ask", version: 1 })],
   ["secrets.delete", async (w) => ({ ...(await secretOf(w)), version: 1 })],
+  ["secret_checks.create", async (w) => ({ project_id: PRJ, secret_id: await made(w, "secrets.create", { ...secret, tool: "npm", value: "example-value" }, "secret_id") })],
   ["secret_scans.create", { machine_id: MCH }],
   [
     "secret_transfers.create",

@@ -62,6 +62,8 @@ import ndfSettingChangesWithdraw from "@nd-factory/contracts/generated/dummy/ndf
 import ndfSettingPullsCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_pulls.create.json";
 import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scans.create.json";
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
+import secretChecksCreate from "@nd-factory/contracts/generated/dummy/secret_checks.create.json";
+import secretChecksList from "@nd-factory/contracts/generated/dummy/secret_checks.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
 import settingPlansImport from "@nd-factory/contracts/generated/dummy/setting_plans.import.json";
@@ -357,11 +359,13 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_setting_pulls.create": ndfSettingPullsCreate as DummyDoc,
   "secret_scans.list": secretScansList as DummyDoc,
   "secret_scans.create": secretScansCreate as DummyDoc,
+  "secret_checks.list": secretChecksList as DummyDoc,
   "secret_transfers.list": secretTransfersList as DummyDoc,
   "setting_plans.list": settingPlansList as DummyDoc,
   "setting_plans.apply": settingPlansApply as DummyDoc,
   "setting_plans.import": settingPlansImport as DummyDoc,
   "setting_plans.revert": settingPlansRevert as DummyDoc,
+  "secret_checks.create": secretChecksCreate as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,
   "ndf_auths.delete": ndfAuthsDelete as DummyDoc,
