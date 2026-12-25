@@ -14,7 +14,10 @@ import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker
 // 中継の端の Worker と拡張機能の間で頼みと答えを運び、操作してよいかは決めない。ほかの会話へ移っても続け、ページを閉じるか読み直すと切れる。
 // 命令・URL・ページの中身・チケット・署名は、ログにも端末にも残さない
 
-type Client = RouteClient<"R17">;
+/** 接続を持てるページのルート。会話（R17）と、接続専用のページ（R29） */
+export type ConnectionRoute = "R17" | "R29";
+type Client = RouteClient<"R17"> | RouteClient<"R29">;
+type ConnectionOp = Extract<Parameters<RouteClient<"R17">["call"]>[0], Parameters<RouteClient<"R29">["call"]>[0]>;
 export type BrowserConnection = ListRow<"browser_connections.list">;
 type Opened = OneItem<"browser_connections.open">;
 type Disconnected = Extract<ConnectionAnswer, { type: "nd-extension:disconnected" }>["reason"];
@@ -68,8 +71,9 @@ export const addOrigins = (origins: readonly string[]): void => live?.ask(origin
 export const skipOrigins = (origins: readonly string[]): void => void (live && update(live, { asked: [...live.link.asked, ...origins] }));
 
 /** 読む・書くを 1 件呼び、確定した結果を返す。断られたら ConnectError を投げる */
-async function call<T>(client: Client, name: Parameters<Client["call"]>[0], item: object): Promise<T> {
-  const reply = await client.call(name, [item as never]);
+async function call<T>(client: Client, name: ConnectionOp, item: object): Promise<T> {
+  // name は両方のルートにある操作に絞ってある。ルートごとの型の違うクライアントは、そのままでは呼べない
+  const reply = await (client as RouteClient<"R17">).call(name, [item as never]);
   const verdict = reply.kind === "aborted" ? null : classifyDirect(reply, false);
   if (verdict?.kind === "confirmed") return verdict.item as T;
   throw new ConnectError(verdict?.kind === "rejected" ? verdict.reason : null);

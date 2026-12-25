@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type BrowserRelay, type ContainerSide, serveBrowserRelay, TICKET } from "./support/browser-relay.ts";
-import { downloadExtension, openDownloadedChrome, openExtensionChrome, pressScope, withoutFolderPicker } from "./support/chrome-extension.ts";
+import { downloadExtension, newFolder, openDownloadedChrome, openExtensionChrome, pressScope, withoutFolderPicker } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, signInSaved, stubNetwork } from "./support/network.ts";
@@ -20,6 +20,8 @@ const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e265";
 const CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01";
 const NEXT_CONNECTION = "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc02";
 const SESSION = `/m/${MACHINE}/c/${SES}/sessions/claude-1`;
+const PAGE = `/m/${MACHINE}/c/${SES}/browser`;
+const NAME = "ログインの改善";
 /** 一覧を読み直す間隔（ミリ秒） */
 const READ_EVERY = 5_000;
 /** 読み直しの、次の 1 回を待つ長さ（ミリ秒） */
@@ -61,6 +63,7 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
       browsers.push(row);
       return { ok: true, item: row };
     },
+    "browser_connections.get_session": { ok: true, item: { session_id: SES, name: NAME } },
     "browser_connections.list": () => listOf([{ ...connection }]),
     "browser_connections.open": ({ challenge, signature, local_browser_id }: Row) => {
       if (challenge !== connection["challenge"]) return { ok: false, status: 409, reason: "browser_challenge_used" };
@@ -99,6 +102,15 @@ async function openSession(page: Page, { world }: Api, enter: (page: Page, path:
   await expect(page.locator(".nd-composer")).toBeVisible({ timeout: 15_000 });
 }
 
+/** 接続専用のページを開く */
+async function openBrowserPage(page: Page, { world }: Api, enter: (page: Page, path: string) => Promise<unknown>): Promise<void> {
+  await stubNetwork(page, { loginReady: true, finishLogin: true });
+  await serveLocal(page, world);
+  await enter(page, PAGE);
+  await expect(page.locator('[data-part="browser-page"]')).toContainText(NAME, { timeout: 15_000 });
+}
+
+const status = (page: Page) => page.locator('[data-part="browser-status"]');
 const card = (page: Page) => page.locator('[data-part="browser-card"]');
 const bar = (page: Page) => page.locator('[data-part="browser-bar"]');
 const toast = (page: Page) => page.locator(".nd-toast");
@@ -238,6 +250,52 @@ test.describe("拡張機能を入れた Chromium", () => {
     api.askAgain();
     await nextRead(page);
     await expect(card(page)).toContainText(ASKED);
+  });
+
+  test("接続専用のページからつなぎ、会話を開いたまま操作でき、「切断」と会話の帯で切れて、「再接続」で続きから操作できる", async ({ baseURL }) => {
+    test.slow();
+    const site = sites[0]!.origin;
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [site], relay, baseURL!);
+    const talk = await context.newPage();
+    await openSession(talk, api);
+    await page.bringToFront();
+    await openBrowserPage(page, api, openSignedIn);
+    await sound(page, "browser-page");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const operate = async () => {
+      inContainer = await chromium.connectOverCDP(await api.container!.url);
+      const tab = await inContainer.contexts()[0]!.newPage();
+      await tab.goto(site);
+      await tab.getByRole("button").click();
+      await expect(tab.getByRole("button")).toHaveText("clicked");
+    };
+
+    const opened = context.waitForEvent("page");
+    await button("接続").click();
+    await pressScope(await opened, "allow");
+    await expect(status(page)).toHaveText("AI が Chrome を操作できます");
+    await operate();
+    await sound(page, "browser-page");
+    await page.bringToFront();
+    await button("切断").click();
+    await expect(status(page)).toHaveText("Chrome から切断しました");
+    await api.container!.ended;
+    await inContainer!.close();
+
+    // 前に許した範囲なので、窓は出ない
+    await button("再接続").click();
+    await expect(status(page)).toHaveText("AI が Chrome を操作できます");
+    await operate();
+
+    await talk.bringToFront();
+    await expect(bar(talk)).toContainText("別のページで Chrome に接続しています", { timeout: NEXT_READ });
+    await bar(talk).getByRole("button", { name: "切断" }).click();
+    await api.container!.ended;
+    await expect(bar(talk)).toHaveCount(0);
+    await page.bringToFront();
+    await expect(status(page)).toHaveText("Chrome から切断しました", { timeout: NEXT_READ });
+    await expect(button("再接続")).toBeEnabled();
   });
 
   test("AI が nd-browser close を打つと、切れて、カードも帯もトーストも残らない", async ({ baseURL }) => {
@@ -458,6 +516,53 @@ test.describe("拡張機能を入れた Chromium", () => {
     await api.container!.ended;
     expect(api.container!.hasUrl()).toBe(false);
   });
+});
+
+test("接続専用のページは、サインインの後に同じページへ戻り、会話の中身も枠の一覧も読まない", async ({ page, baseURL }) => {
+  const api = apiOf(true, ["https://staging.example.com"], null, baseURL!);
+  await openBrowserPage(page, api, signIn);
+  expect(new URL(page.url()).pathname).toBe(PAGE);
+  await expect(page.locator('[data-part="install-guide"]')).toBeVisible();
+  await sound(page, "browser-page");
+  await expect.poll(() => sent(api, "browser_connections.list").length, { timeout: 2 * NEXT_READ }).toBeGreaterThan(1);
+  expect([...new Set(api.world.calls.map(({ name }) => name))].sort()).toEqual(["browser_connections.get_session", "browser_connections.list"]);
+});
+
+test("インストールしたアプリの窓のカードの「ブラウザーで開く」は、会話を残したまま、専用のページをブラウザーのタブで開く", async ({ baseURL, locale, viewport }) => {
+  test.skip(viewport?.width !== 1280, "アプリの窓は PC だけにある");
+  const context = await chromium.launchPersistentContext(newFolder(), { channel: "chromium", baseURL: baseURL!, locale: locale!, serviceWorkers: "block", args: ["--enable-devtools-pwa-handler"] });
+  try {
+    const first = context.pages()[0]!;
+    const api = apiOf(true, ["https://staging.example.com"], null, baseURL!);
+    // アプリの窓は CDP が開くので、開く前にすべてのページを差し替えておく
+    await stubNetwork(context as unknown as Page, { loginReady: true, finishLogin: true, samples: true });
+    await serveLocal(context as unknown as Page, api.world);
+    await signIn(first, SESSION);
+    await expect(card(first).getByRole("button", { name: "接続の準備" })).toBeVisible({ timeout: 15_000 });
+    const manifestId = `${baseURL!}/`;
+    const cdp = await context.newCDPSession(first);
+    await cdp.send("PWA.install", { manifestId, installUrlOrBundleUrl: manifestId });
+    await cdp.send("PWA.changeAppUserSettings", { manifestId, linkCapturing: true, displayMode: "standalone" });
+    const launched = context.waitForEvent("page");
+    await cdp.send("PWA.launch", { manifestId, url: `${baseURL!}${SESSION}` });
+    const app = await launched;
+    const standalone = (page: Page) => page.evaluate(() => matchMedia("(display-mode: standalone)").matches);
+    const open = card(app).getByRole("button", { name: "ブラウザーで開く" });
+    await expect(open).toBeVisible({ timeout: 15_000 });
+    expect(await standalone(app)).toBe(true);
+    await expect(card(app).getByRole("button", { name: "リンクをコピー" })).toBeVisible();
+    await expect(card(app).getByRole("button", { name: "接続", exact: true })).toHaveCount(0);
+
+    const opened = context.waitForEvent("page");
+    await open.click();
+    const page = await opened;
+    await expect(page.locator('[data-part="browser-page"]')).toContainText(NAME, { timeout: 15_000 });
+    expect(new URL(page.url()).pathname).toBe(PAGE);
+    expect(await standalone(page)).toBe(false);
+    expect(new URL(app.url()).pathname).toBe(SESSION);
+  } finally {
+    await context.close();
+  }
 });
 
 test("フィーチャートグル local_browser が Off なら、頼みがあっても、カードも帯も出さず、操作も呼ばない", async ({ page, baseURL }) => {

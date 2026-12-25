@@ -5,7 +5,10 @@
       "elsewhere": "別のページで Chrome に接続しています",
       "ended": {
         "lost": "Chrome との接続が切れました",
-        "busy": "別の nd-factory のページが Chrome に接続しています。そのページで切断してから、もう一度接続してください"
+        "busy": "別の nd-factory のページが Chrome に接続しています。そのページで切断してから、もう一度接続してください",
+        "disconnected": "Chrome から切断しました",
+        "idle": "操作が 15 分無かったので、Chrome から切断しました",
+        "maxDuration": "接続してから 8 時間たったので、Chrome から切断しました"
       },
       "waiting": "Chrome に接続しています。拡張機能のウィンドウが開いたら許可してください",
       "widen": "AI が操作するサイトの追加を求めています",
@@ -26,7 +29,16 @@
       "on": "AI が Chrome を操作できます",
       "scope": "{{origins}} / タブ {{tabs}}",
       "disconnect": "切断",
-      "disconnectFailed": "Chrome から切断できませんでした。もう一度実行してください"
+      "disconnectFailed": "Chrome から切断できませんでした。もう一度実行してください",
+      "openPage": "ブラウザーで開く",
+      "copyLink": "リンクをコピー",
+      "page": {
+        "session": "セッション: {{name}}",
+        "noName": "名前の無いセッション",
+        "noRequest": "AI が Chrome の操作を求めるのを待っています",
+        "keepOpen": "このタブを開いたままにすると、AI が操作を続けられます",
+        "guideTitle": "このPC の Chrome で次の手順を行うと接続できます"
+      }
     }
   }
 }
