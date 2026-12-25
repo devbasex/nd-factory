@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { designMockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
-import { askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
+import { mockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
+import { type ApprovalGate, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -51,7 +51,8 @@ export type TriageOutcome = z.infer<typeof resultFile>;
 
 const USAGE = `使い方:
   nd-approvals answer <digest> --word <回答の語> [--option <選択肢>] [--text <文>] [--step <番号>]
-      自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）
+      自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）。
+      要求の承認・設計の承認・リリースの承認・取り返しのつかない操作には、オーガナイザーもバトラーも回答できない。人へ出す
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
       人へ出す。資料は language・title・decide（決めること。1 文）・recommendation（option と reason。理由は 2 文まで）・
       points（要点。1〜5 個で 1 つ 1 文）・options（2〜4 個の label と description。description は選ぶと利用者に何が起きるか。
@@ -60,8 +61,9 @@ const USAGE = `使い方:
       evidence（読む資料を読む順に。kind・ref・title・note。kind は ${RELAY_DOCUMENT_KINDS.join("・")} のどれか。
       ref は owner/name#番号[:節の見出し]・owner/name:<パス>[:行[-行]]・owner/name@<SHA>。リンクと中身（変わるファイル・CI の結果・
       節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
-      設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
-      モックが無ければ no_mock に無い理由を書く。どちらも無ければ断られる
+      要求の承認と設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
+      モックが無ければ no_mock に無い理由（見た目を変えないなら、そのこと）を書く。
+      どちらも無ければ断られる
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
@@ -382,7 +384,7 @@ function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | n
  * サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする。
  * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く。
  * askLabels は依頼の元の質問の選択肢の名前（質問でなければ null）で、取り次ぎの資料が断られたときに使える選択肢を添える。
- * design は設計の承認の差分（設計の承認でなければ null）で、モックのリンクが無くて断られたときに直し方を添える（#1698）
+ * asked は依頼の区分と設計の差分（依頼が分からなければ null）で、要求の承認か設計の承認がモックのリンクが無くて断られたときに直し方を添える（#1698・#2560）
  */
 export async function outcomeOf(
   item: PlacedTriage,
@@ -390,11 +392,11 @@ export async function outcomeOf(
   retract: (questionId: string, reason: string) => Promise<string | null>,
   issue: string | null = null,
   askLabels: readonly string[] | null = null,
-  design: { readonly diff: string | null } | null = null,
+  asked: { readonly gate: ApprovalGate; readonly diff: string | null } | null = null,
 ): Promise<TriageOutcome> {
   if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
   if (result.result === "refused") {
-    const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && design !== null ? designMockProblem(item.relay, design.diff) : null)) : null;
+    const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && asked !== null ? mockProblem(asked.gate, item.relay, asked.diff) : null)) : null;
     return text === null ? result : { ...result, text };
   }
   if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };

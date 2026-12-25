@@ -1,4 +1,5 @@
 import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, retractAsk, triagesOf, writeTriageOutcome } from "../approval-triages.ts";
 import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
@@ -60,8 +61,9 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
         const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
         // 断られた取り次ぎの資料に、元の質問の使える選択肢を添える（#1489）
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
-        const design = found?.step === "approve_design" ? { diff: found.material?.diff ?? null } : null;
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, design), signal);
+        // 断られた要求の承認と設計の承認に、モックの直し方を添える（#1698・#2560）
+        const asked = found === undefined ? null : { gate: gateOf(found.step), diff: found.material?.diff ?? null };
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, asked), signal);
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       readSoon();
