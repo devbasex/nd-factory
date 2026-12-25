@@ -10,7 +10,7 @@
 
 「消す」は、どのセッションからも使われなくなるコードを指す。テストの場所は、`apps/nd-runtime/test`（nd）・`apps/api/test/modules`（api）・`apps/web/e2e` と `apps/web/test`（web）・`packages`（pkg）と略す。
 
-**1・3・4・5・15・19 の行はできた。** この 6 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
+**1・3・4・5・6・15・19 の行はできた。** この 7 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
 
 ## Issue の表の行
 

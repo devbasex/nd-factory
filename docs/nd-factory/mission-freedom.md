@@ -6,6 +6,7 @@
 
 - 順 1: [アカウントのシークレットをすべて渡す](#アカウントのシークレットをすべて渡す) 所
 - 順 2: Web の検索と閲覧を、いつも使えるようにする所。[外すものの一覧](mission-freedom-removals.md) の 7 行目が当たる
+- 順 3: MCP・コネクタ・claude.ai の道具を断つ管理の設定を置かず、前に置いたものを消す所。[外すものの一覧](mission-freedom-removals.md) の 6 行目が当たる
 - 順 4: [承認の証拠](#承認の証拠) を nd ランタイムが置く所。NDF はまだ照らさないので（順 5）、証拠の無い承認も通る
 - 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](mission-freedom-removals.md) の 1・3・4・15・19 行目が当たる
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](mission-freedom-removals.md) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
@@ -72,7 +73,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | GitHub | 本人のログインで直に使う。止めるのは GitHub だけ | 変えない |
 | ndf-home | 開発のセッションと同じ `clone`。AI が push・マージする | 変えない |
 | Web の検索と閲覧 | 使える | 変えない |
-| MCP・コネクタ・claude.ai の道具 | 断つ | 何も断たない |
+| MCP・コネクタ・claude.ai の道具 | 断たない | 変えない |
 | Docker・`ndf supervisor`・`ndf run` | 無し | 有り |
 | nd-factory の操作 | 案を書き、本人が確定する | AI が本人の権限で直に行う。K6〜K8 だけが残る |
 | 案内 | 守ることの一覧 | 場所と道具の説明 |
