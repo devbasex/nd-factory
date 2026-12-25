@@ -4,6 +4,7 @@ import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepos
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
 import { allowedDomainCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "./rows/users.ts";
+import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
@@ -20,10 +21,10 @@ import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
 import { globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, userFlagCodec } from "./rows/saas.ts";
 
-// サービスの 13 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
+// サービスの 14 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
 
-export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas"] as const;
+export const TABLE_PURPOSES = ["users", "teams", "projects", "sprints", "events", "decisions", "notices", "usage", "audit", "idempotency", "local", "secrets", "saas", "connectors"] as const;
 
 export type TablePurpose = (typeof TABLE_PURPOSES)[number];
 
@@ -282,6 +283,8 @@ export const TABLES = defineTables([
       { name: "saas_owner", skPattern: new RegExp(`^OWNER#${ID}$`), codec: saasOwnerCodec, writes: "append" },
     ],
   }),
+  // コネクタ。書き込みの確認と証明の行が TTL で消える
+  table("connectors", { ttl: true, rows: CONNECTOR_ROWS }),
 ]);
 
 // 行の種類の名前から RowCodec を引く
