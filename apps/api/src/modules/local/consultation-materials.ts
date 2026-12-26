@@ -1,6 +1,7 @@
 import { type ConsultationMaterial } from "@nd-factory/contracts/machine-endpoint";
 import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
-import { branchName, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, type QueueItem, type QueueRun, type SessionQueueRow, sessionQueueCodec, sessionQueueKey } from "@nd-factory/contracts/rows/local";
+import { pickItems } from "@nd-factory/contracts/queue-order";
+import { branchName, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, type QueueRun, type SessionQueueRow, sessionQueueCodec, sessionQueueKey } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { readOwnerMachines } from "../machines/rows.ts";
@@ -35,7 +36,7 @@ async function progressOf(db: Db, userId: string, projectId: string, nowMs: numb
   const sessions = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id)))).flat().filter((row) => row.project_id === projectId && row.consultation === undefined && !isMovedAway(row));
   const queues = await Promise.all(sessions.map((row) => load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: row.machine_id, session_id: row.session_id }), "local")));
   const live = queues.flatMap((q) => (q === null || q.row.expire_at * 1000 <= nowMs ? [] : [q.row.queue]));
-  const items: QueueItem[] = live.flatMap((q) => q.items).slice(0, QUEUE_ITEMS_MAX);
+  const items = pickItems(live.flatMap((q) => q.items), QUEUE_ITEMS_MAX);
   const runs: QueueRun[] = live
     .flatMap((q) => q.runs)
     .sort(byUpdated)

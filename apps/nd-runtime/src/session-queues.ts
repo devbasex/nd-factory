@@ -1,7 +1,9 @@
 import { posix } from "node:path";
 import { NDF_SUPERVISOR_NAMES, type NdfSupervisorName, ndfTakesOrder } from "@nd-factory/contracts/ndf-run";
+import { omittedItems, pickItems } from "@nd-factory/contracts/queue-order";
 import {
   QUEUE_ITEMS_MAX,
+  QUEUE_OMITTED_MAX,
   QUEUE_OUTPUT_MAX,
   QUEUE_REASON_MAX,
   QUEUE_RUNS_MAX,
@@ -196,6 +198,8 @@ const queueItemSchema = z.looseObject({
   reason: looseText,
   title: looseText,
   position: looseInt,
+  // 計画の全体で何番目に始まる見込みか（devbasex/ai-plugins#7228）。返さない前の NDF では無い
+  start_position: looseInt,
   // 確認の Issue が確かめる元の Issue の番号の一覧（#1580）。返さない前の NDF では無い
   verifies: z.array(z.unknown()).nullish().catch(null),
   // 項目が無い（前の NDF）と、形の違うものを分ける
@@ -300,7 +304,7 @@ function operationOf(raw: z.infer<typeof queueItemSchema>["operation"]): Pick<Qu
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { kind, name, repo, result, reason, title, position, waits, verifies, holder, operation } = parsed.data;
+  const { kind, name, repo, result, reason, title, position, start_position, waits, verifies, holder, operation } = parsed.data;
   const item = queueItem.safeParse({
     kind: word(kind),
     repo: repoName(repo),
@@ -310,6 +314,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     reason: reason == null ? null : safeText(inScreenWords(reason), QUEUE_REASON_MAX),
     title: title == null ? null : safeText(title, QUEUE_TITLE_MAX),
     position: atLeast(position, 1),
+    ...(start_position != null && start_position >= 1 ? { start_position } : {}),
     ...verifiesOf(verifies),
     ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
     ...operationOf(operation),
@@ -480,7 +485,9 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
   const { metrics, items } = output.data;
-  const planned = items.flatMap((raw) => queueItemOf(raw) ?? []).slice(0, QUEUE_ITEMS_MAX);
+  const all = items.flatMap((raw) => queueItemOf(raw) ?? []);
+  const planned = pickItems(all, QUEUE_ITEMS_MAX);
+  const omitted = omittedItems(all, planned).slice(0, QUEUE_OMITTED_MAX);
   // 送る名前（ディレクトリの名前）ごとの clone のパス。origin を読むのに使い、送らない
   const clones = new Map(items.flatMap((raw) => queueItemSchema.safeParse(raw).data?.repo ?? []).map((path) => [repoName(path), path] as const));
   // 同じ名前の作業場所は 1 つにまとめる。送る値はディレクトリの名前で分けるため
@@ -490,7 +497,7 @@ async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks) } };
+  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks), ...(omitted.length === 0 ? {} : { omitted }) } } };
 }
 
 /**

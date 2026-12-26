@@ -1,7 +1,7 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { failureStage, isEscalated, isGaveUpStop, isLoginStop, isPlanWaitStop, isStrayStop, itemOwner, type StopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
-import { isOrderable } from "@nd-factory/contracts/queue-order";
+import { byStart, isOrderable } from "@nd-factory/contracts/queue-order";
 import type { FailureAsk } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -63,7 +63,10 @@ export type QueueEntry = {
   group: QueueGroup;
   state: StateLabel;
   reason: string | null;
+  /** リポジトリの中の並び順（NDF の position） */
   position: number | null;
+  /** 行に出す、計画の全体で何番目に始まる見込みかの番号。NDF が返さない・始まらない理由がある・順番待ちでないなら null（numbered） */
+  start: number | null;
   waits: WaitLabel[];
   run: QueueRun | null;
   /** 失敗でなく、途中で中断した実行か。stop はセッションの停止、lost は進めていたプロセスが消えた（理由は分からない） */
@@ -163,6 +166,14 @@ const WAIT_KEYS: Readonly<Record<string, MessageKey>> = {
   other_machine: "local.queue.wait.other_machine",
   operations_full: "local.queue.wait.operations_full",
   postponed: "local.queue.wait.postponed",
+  outside_scope: "local.queue.wait.outside_scope",
+  open_pulls: "local.queue.wait.open_pulls",
+  merge_full: "local.queue.wait.merge_full",
+  environment: "local.queue.wait.environment",
+  foreign: "local.queue.wait.foreign",
+  leaving: "local.queue.wait.leaving",
+  disk: "local.queue.wait.disk",
+  filter_fault: "local.queue.wait.filter_fault",
 };
 
 const PAUSED_STATES = new Set(["paused", "pausing"]);
@@ -241,6 +252,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     state: running && paused ? { key: "local.queue.result.paused" } : state,
     reason: resumed ? run.reason : item.reason,
     position: item.position ?? run?.position ?? null,
+    start: item.start_position ?? null,
     waits: (item.waits ?? []).map((wait) => waitOf(wait, item)),
     run,
     interrupted: null,
@@ -280,6 +292,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     state: known === undefined ? { text: run.result } : { key: known.key },
     reason: run.continue_problem ?? run.reason,
     position: run.position ?? null,
+    start: null,
     waits: [],
     run,
     interrupted: run.result === "lost" ? "lost" : run.interrupted === true ? "stop" : null,
@@ -310,7 +323,7 @@ const MOVING_GROUPS: ReadonlySet<QueueGroup> = new Set(["running", "ci_merge", "
  */
 function haltedEntry(entry: QueueEntry, planned: boolean): QueueEntry {
   if (!MOVING_GROUPS.has(entry.group)) return entry;
-  const order = entry.group === "running" || entry.group === "ci_merge" ? {} : { position: null, waits: [], reason: null };
+  const order = entry.group === "running" || entry.group === "ci_merge" ? {} : { position: null, start: null, waits: [], reason: null };
   return { ...entry, ...order, group: "paused", state: { key: "local.queue.result.paused" }, interrupted: planned ? null : "stop", orderable: false };
 }
 
@@ -358,6 +371,9 @@ function judgedEntry(entry: QueueEntry, triage: FailureTriage | null, live: bool
   }
   return { ...entry, actionable: false, ...(entry.group === "failed" ? { group: "waiting_on" as const } : {}) };
 }
+
+/** スロットの空きを待つ組か（回答の送信待ちを含む） */
+export const isQueuedGroup = (group: QueueGroup): boolean => group === "waiting" || group === "answered";
 
 /** スロットの空きを待つ行（回答の送信待ちを含む） */
 export const queuedEntries = ({ waiting, answered }: QueueView["groups"]): QueueEntry[] => [...waiting, ...answered];
@@ -432,6 +448,28 @@ export function entriesIn(groups: QueueView["groups"], card: QueueCard): QueueEn
 }
 
 /**
+ * 順番待ちの行を、始まる見込みの順に並べ、出す番号を決める（#2625）。NDF が見込みの順を返さない版では、順番待ちのリポジトリが 1 つなら、その中の並び順が
+ * そのまま計画の全体の順なので番号に使う。2 つ以上なら、どちらの枝にも 1 番目が並んで次に始まるものを誤って読ませるので、番号を出さない
+ */
+function numbered(waiting: readonly QueueEntry[]): QueueEntry[] {
+  const sorted = waiting.toSorted((a, b) => byStart({ position: a.position, start_position: a.start ?? undefined }, { position: b.position, start_position: b.start ?? undefined }));
+  const isWhole = sorted.every((entry) => entry.start === null && entry.repo === sorted[0]?.repo);
+  return isWhole ? sorted.map((entry) => ({ ...entry, start: entry.position })) : sorted;
+}
+
+/** 上限のために届かなかった項目の、リポジトリごとの数。card と held（着手前の、条件を待つ行の側か）で、行と同じ所に分ける。halted は queueView と同じ */
+export function omittedIn(queue: SessionQueue, card: QueueCard, held: boolean, halted: boolean): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const { repo, result, verifies, count } of queue.omitted ?? []) {
+    const known = ITEM_RESULTS[result]?.group ?? "other";
+    const group = halted && MOVING_GROUPS.has(known) ? "paused" : known;
+    const isHeld = card === "before" && !isQueuedGroup(group);
+    if (cardOf({ group, release: false, verifies: verifies === true ? [] : null, built: false, run: null }) === card && isHeld === held) counts.set(repo, (counts.get(repo) ?? 0) + count);
+  }
+  return counts;
+}
+
+/**
  * キューを組に分ける。キューの行を先に、キューに無い実行を後に置き、順番待ちと前工程待ちは並び順に並べる。halted は、セッションのコンテナが
  * 止まっているか（session-list.ts の isHalted）、再開した後の値がまだ届いていないか（同じく isBeforeResume）。帯・パネル・「承認待ち・問い合わせ」の失敗と中断の一覧は、どれもここで決めた組と状態を使う。
  * triage は失敗の捌きの今の様子で、渡すと、受け持つ者がいる失敗を人が手を打てるものにしない（コンテナが動いている間だけ）。件数と組だけを使う所は渡さない
@@ -456,7 +494,8 @@ export function queueView(queue: SessionQueue, halted = false, triage: FailureTr
   const groups = Object.fromEntries(GROUPS.map((g) => [g, [] as QueueEntry[]])) as Record<QueueGroup, QueueEntry[]>;
   const entries = (halted ? [...fromItems.map((e) => haltedEntry(e, true)), ...fromRuns.map((e) => haltedEntry(e, false))] : [...fromItems, ...fromRuns]).map((entry) => judgedEntry(entry, triage, !halted));
   for (const entry of entries) groups[entry.group].push(entry);
-  for (const group of [groups.waiting, groups.blocked]) group.sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER));
+  groups.waiting = numbered(groups.waiting);
+  groups.blocked.sort(byStart);
   // 同時実行に数えるのは、スロットを使っている実行の組（running）の行だけ。動いている確認の Issue も含む。CI とマージを待つ実行とリリース（ci_merge）と、ほかのマシンが流している Issue（elsewhere）は、
   // このセッションのスロットを使わないので数えない（NDF の metrics.running と同じ数え方。#1674）。NDF の数（queue.running）は、キューに無い実行を含まないので使わない。
   // 計画の中断とコンテナの停止で止まった分は、上で中断の組へ移してある
@@ -578,7 +617,7 @@ export function stepNow(run: QueueRun): { label: string; place: { at: number; to
 }
 
 /** リポジトリの名前。キューに無い実行では分からない（nd ランタイムが `-` を送る）ので null */
-export const repoLabel = (entry: QueueEntry): string | null => (entry.repo === "-" ? null : entry.repo);
+export const repoLabel = (entry: Pick<QueueEntry, "repo">): string | null => (entry.repo === "-" ? null : entry.repo);
 
 /**
  * 行のリポジトリの GitHub の owner/name。nd ランタイムが送っていればそれを、無ければ（前の nd ランタイムの行）、短い名前と同じ名前の
@@ -663,14 +702,16 @@ export const orderOf = (entries: readonly QueueEntry[], repo: string): string[] 
 
 /**
  * 順番待ちの行に、フロントで動かした並び順（リポジトリごとの名前の並び）を当てる。そのリポジトリの並べ替えられる行を、元の行のあった場所へ names の順に置き直す。
- * NDF の結果が届くまで、動かした順をすぐ見せるのに使う。names に無い行（後から足された行）は、元の順で後ろに置く
+ * NDF の結果が届くまで、動かした順をすぐ見せるのに使う。names に無い行（後から足された行）は、元の順で後ろに置く。
+ * 番号は、番号のある行へ上から付け直す。始まらない理由のある行には付けない
  */
 export function withOrders(entries: readonly QueueEntry[], orders: ReadonlyMap<string, readonly string[]>): QueueEntry[] {
   const placed = new Map<string, QueueEntry[]>();
   for (const [repo, names] of orders) {
     const rows = entries.filter((entry) => entry.orderable && entry.repo === repo);
     const rank = (entry: QueueEntry): number => (names.includes(entry.name) ? names.indexOf(entry.name) : names.length + rows.indexOf(entry));
-    placed.set(repo, [...rows].sort((a, b) => rank(a) - rank(b)));
+    const starts = rows.flatMap((entry) => entry.start ?? []);
+    placed.set(repo, [...rows].sort((a, b) => rank(a) - rank(b)).map((entry) => (entry.start === null ? entry : { ...entry, start: starts.shift()! })));
   }
   return entries.map((entry) => (entry.orderable && placed.has(entry.repo) ? placed.get(entry.repo)!.shift()! : entry));
 }

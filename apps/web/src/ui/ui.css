@@ -3322,6 +3322,9 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.nd-queue-more {
+  padding: var(--space-1) var(--space-2);
+}
 /* 隣のタブで詳細を開いている行。「承認待ち・問い合わせ」の選んだ行と同じ印にする */
 .nd-run-row[data-current="true"] {
   background: var(--color-hover);

@@ -33861,6 +33861,11 @@
                                 }
                               ]
                             },
+                            "start_position": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
                             "waits": {
                               "anyOf": [
                                 {
@@ -34059,6 +34064,43 @@
                             "title",
                             "position",
                             "waits"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+
+                      "omitted": {
+                        "minItems": 1,
+                        "maxItems": 60,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "repo": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128,
+                              "pattern": "^[^/]+$"
+                            },
+                            "result": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "verifies": {
+                              "type": "boolean",
+                              "const": true
+                            },
+                            "count": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "repo",
+                            "result",
+                            "count"
                           ],
                           "additionalProperties": false
                         }

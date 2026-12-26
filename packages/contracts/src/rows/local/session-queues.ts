@@ -94,6 +94,9 @@ export const queueItem = z.strictObject({
   title: z.string().max(QUEUE_TITLE_MAX).nullable(),
   title_missing: titleMissing.optional(),
   position: z.int().min(1).nullable(),
+  // 計画の全体で何番目に始まる見込みか（NDF が返す値。devbasex/ai-plugins#7228）。position はリポジトリの中の順だけを表す。
+  // 順番待ちでない項目・始まらない理由のある項目と、返さない前の NDF・前の nd ランタイムでは無い（#2625）
+  start_position: z.int().min(1).optional(),
   waits: z.array(queueWait).max(8).nullable(),
   // リポジトリの GitHub の owner/name。nd ランタイムが clone の origin から読む。読めないものと前の nd ランタイムでは無い（フロントは repo から引く）
   github: githubRepo.optional(),
@@ -192,6 +195,9 @@ export const queueRun = z.strictObject({
   ...queueSlotShape,
 });
 export type QueueRun = z.infer<typeof queueRun>;
+// 上限のために送らなかったキューの項目の数。リポジトリ・状態・確認の Issue か（verifies）ごとに数える（#2625）
+export const QUEUE_OMITTED_MAX = 60;
+const queueOmitted = z.strictObject({ repo: queueRepo, result: queueWord, verifies: z.literal(true).optional(), count: z.int().min(1) });
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
 // どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、フロントの案内に使う。前の nd ランタイムは送らない。
 // unread は、キューか実行のどちらかを読めなかったときにだけ付く。読めた分だけを持ち、無いとは言えない。項目を持たない前の NDF と見分ける
@@ -203,6 +209,8 @@ export const sessionQueue = z.strictObject({
   concurrency: z.int().min(1).nullable(),
   running: z.int().min(0).nullable(),
   items: z.array(queueItem).max(QUEUE_ITEMS_MAX),
+  // 項目を絞ったときだけ付く。前の nd ランタイムは、絞っても付けない
+  omitted: z.array(queueOmitted).min(1).max(QUEUE_OMITTED_MAX).optional(),
   runs: z.array(queueRun).max(QUEUE_RUNS_MAX),
   // 計画の判断（`ndf supervisor`）の会話の要約。`ndf supervisor --status` が会話の対応（talks）を返さない NDF と、前の nd ランタイムでは付かない（#1458）
   talks: z.array(queueTalk).max(QUEUE_TALKS_MAX).optional(),
@@ -213,6 +221,7 @@ export const sessionQueue = z.strictObject({
   outside_assignee: z.strictObject({ none: z.int().min(0), others: z.int().min(0) }).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
+export type QueueOmitted = z.infer<typeof queueOmitted>;
 
 // セッションのキューの行（MACHINE#<マシン> / QUEUE#<セッションの ID>）。nd ランタイムが送った最新の値で丸ごと上書きし、セッションを削除すると消す
 export const sessionQueueRow = overwriteRow(1, {
