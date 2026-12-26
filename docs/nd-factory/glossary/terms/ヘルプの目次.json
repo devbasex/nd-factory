@@ -1,0 +1,6 @@
+{
+  "term": "ヘルプの目次",
+  "context": "platform",
+  "meaning": "ヘルプに載せる文書の一覧のデータ（`docs/nd-factory/help.json`）。文書のリポジトリとパス・分類・題・1 行の説明・読む人を持つ。フロントの表示・CI の検査・NDF の巡回が、同じデータを読む（#2619）",
+  "source": "docs/nd-factory/help.md"
+}
