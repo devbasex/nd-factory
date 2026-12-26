@@ -335,7 +335,7 @@ test("R14 は、長いメールアドレスが 2 つあっても「設定済み�
   expect(signout.x).toBe(list.x);
 });
 
-test("古い版の知らせが出ても、折り返して高くなっても、送っても、知らせと左ペインの上端が、上端に固定したヘッダーの下端にそろう（#757・#760）", async ({ page }) => {
+test("古い版の知らせが出ても、折り返して高くなっても、送っても、知らせとサイドバーの上端が、上端に固定したヘッダーの下端にそろう（#757・#760）", async ({ page }) => {
   const edges = () =>
     page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();

@@ -23,7 +23,7 @@ import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
 
 // 会話（R17）の見出し（docs/nd-factory/detail/local-conversation.md の「見出し」）。名前（押すとその場で直せる）・短いセッション ID・状態・置き場・ブランチと、
-// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・補助パネルの開閉を置く
+// 「再開」・「⋯」（表示・ツール・セッション・削除）・エディター・進捗を開くボタンを置く
 
 type MachineRow = ListRow<"machines.list">;
 type SessionRow = ListRow<"local_sessions.list">;
@@ -120,7 +120,7 @@ type HeadProps = {
   noticesDocked: boolean;
   // コンテナの一覧を読み直す
   reload: () => void;
-  // 補助パネルを開閉するボタン
+  // 進捗を開くボタン
   panelToggle: ReactNode;
   // セッションのエディターのパネルを開くボタン。開けない会話と、スマートフォンの幅では null
   editorButton?: ReactNode;

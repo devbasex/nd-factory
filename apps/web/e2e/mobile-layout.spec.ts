@@ -60,7 +60,7 @@ async function readableChars(page: Page): Promise<number> {
 }
 
 for (const width of [360, 390]) {
-  test(`会話の見出し ${width}: 名前が 10 字以上読め、「⋯」と補助パネルの開閉が同じ大きさと形で、重ならない`, async ({ page }) => {
+  test(`会話の見出し ${width}: 名前が 10 字以上読め、「⋯」と「進捗」のボタンが同じ大きさと形で、重ならない`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await openChat(page, { name: LONG_NAME });
     for (const colorScheme of SCHEMES) {

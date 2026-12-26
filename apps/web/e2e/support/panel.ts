@@ -9,8 +9,8 @@ export const PANELS_MIN_WIDTH = 640;
  */
 export const paneled = ({ width }: { width: number }): boolean => width >= PANELS_MIN_WIDTH;
 
-/** 会話の見出しの、横のパネルを開くボタン。パネルの配置で描く幅では「進捗」、ほかの幅では「補助パネル」 */
-export const panelToggle = (page: Page) => page.getByRole("button", { name: paneled(page.viewportSize()!) ? "進捗" : "補助パネル", exact: true });
+/** 会話の見出しの、進捗を開くボタン。どの幅でも同じ名前 */
+export const panelToggle = (page: Page) => page.getByRole("button", { name: "進捗", exact: true });
 
 /** パネルの配置の、種類ごとのタブ */
 export const layoutTab = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"])`);

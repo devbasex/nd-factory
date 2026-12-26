@@ -7,11 +7,8 @@
       "question": "Decision material",
       "verification": "Verification request",
       "editor": "Editor",
-      "talk": "Run conversation"
-    },
-    "sidePanel": {
-      "name": "Side panel",
-      "open": "Open the side panel"
+      "talk": "Run conversation",
+      "tabs": "Switch panels"
     }
   }
 }

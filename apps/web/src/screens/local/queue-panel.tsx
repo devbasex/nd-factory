@@ -66,7 +66,7 @@ import { PanelDockContext } from "../frame/panel-dock.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
-// 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
+// 会話の見出しの進捗の帯と、進捗と実行の詳細のパネル（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // 操作は、順番待ちの並び順を変えること（#1580）と、計画に無い自分の Issue を計画に入れること（#2616）だけ。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 type ApprovalRow = ListRow<"approvals.list">;

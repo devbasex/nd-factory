@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { smallTargets } from "./support/measure.ts";
 import { closePanel, paneled, PANELS_MIN_WIDTH, panelToggle } from "./support/panel.ts";
 
-// 会話の横のパネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
+// 会話の横のパネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」、#955）
 
 const DUMMY = "http://localhost:4174";
 const panel = (page: Page) => page.locator(".nd-panel");

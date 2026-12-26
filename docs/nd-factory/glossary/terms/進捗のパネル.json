@@ -2,5 +2,8 @@
   "term": "進捗のパネル",
   "context": "platform",
   "meaning": "セッションのキューと実行の進みを出すパネル。行を押すと、実行の詳細を別のタブで開く。最後にフォーカスのあった会話に合わせ、1 つのセッションに固定することもできる",
+  "deprecated": [
+    "補助パネル"
+  ],
   "source": "docs/nd-factory/detail/panel-layout.md"
 }
