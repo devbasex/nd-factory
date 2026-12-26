@@ -93,6 +93,13 @@ export function createConnectedSessionReader(db: Db): AuthReaders["connectedSess
   };
 }
 
+/** 登録済みのこの Chrome が、セッションに今つながっているか。登録していないか、つながりを確かめられなければ偽 */
+export async function isConnectedBrowser(deps: Pick<LocalDeps, "editors">, db: Db, { machine_id, session_id }: Target, localBrowserId: string | null, nowMs: number): Promise<boolean> {
+  if (localBrowserId === null || deps.editors === undefined) return false;
+  const open = (await readConnections(db, machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === session_id && isOpen(row) && row.link.runtime_ticket === "issued" && row.link.local_browser_id === localBrowserId);
+  return (await Promise.all(open.map((row) => endOf(deps.editors, row, nowMs)))).includes(null);
+}
+
 // ---- 持ち主本人の操作 ----
 
 type Target = { readonly machine_id: string; readonly session_id: string };

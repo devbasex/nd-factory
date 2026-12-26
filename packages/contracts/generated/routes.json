@@ -855,6 +855,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/acceptance_tests/start",
+    "operation": "acceptance_tests.start",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/browser_connections/list",
     "operation": "browser_connections.list",
     "endpoint": "user"

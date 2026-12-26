@@ -1299,6 +1299,15 @@ describe("runCommand: フロントから会話へ送る文", () => {
     expect(text).not.toMatch(/nd-factory の(フロント|画面)から/);
   });
 
+  it.each([
+    ["acceptance_start", "テスト開始"],
+    ["acceptance_drop", "このテストは要らない"],
+  ] as const)("受け入れテストの依頼（%s）を読めると名乗って受け取り、分かれた文を改行でつないで「%s」の出所で渡す（#2686）", async (origin, label) => {
+    const { harness, relay } = await started("idle", [inputOf(1, { answers: ["見本の頭", "見本の続き"], origin })]);
+    await harness.runUntil(() => placed(relay));
+    expect(((await take(relay)) as { text: string }).text).toBe(`（nd-factory が送った依頼。人が書いた文ではない。出所: 「${label}」を ops が押した）\n見本の頭\n見本の続き`);
+  });
+
   it("別のセッションから届いた文は、人の印とも仕組みの文の印とも違う、送り元の短いセッション ID を書いた 1 行を付けて渡す（#2080）", async () => {
     const { harness, relay } = await started("idle", [inputOf(1, { answers: ["#12 を流して"], origin: "session_message", from_short_id: 12 })]);
     await harness.runUntil(() => placed(relay));

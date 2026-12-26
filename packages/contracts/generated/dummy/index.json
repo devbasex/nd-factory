@@ -121,6 +121,7 @@
   "session_editors.close": "session_editors.close.json",
   "session_editors.extend": "session_editors.extend.json",
   "acceptance_tests.list": "acceptance_tests.list.json",
+  "acceptance_tests.start": "acceptance_tests.start.json",
   "browser_connections.list": "browser_connections.list.json",
   "browser_connections.get_session": "browser_connections.get_session.json",
   "browser_connections.open": "browser_connections.open.json",

@@ -11,6 +11,7 @@
     "session_queue_order.update": { "sameTarget": ["session_id", "repo"] },
     "session_own_issues.get": {},
     "acceptance_tests.list": {},
+    "acceptance_tests.start": { "sameTarget": ["github", "test_id"] },
     "session_queue_issues.add": { "sameTarget": ["session_id", "github", "number"] },
     "machine.run_talk_messages.create": { "pending": true },
     "machine.acceptance_tests.create": { "pending": true }

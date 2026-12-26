@@ -25,7 +25,11 @@ export const isAskFor = (input: LocalInputRow, containerId: string, text: string
  * バトラーの会話は role に butler を渡して引く
  */
 export function conversationOf(container: SessionContainerRow, sessions: readonly ListedSessionRow[], nowMs: number, role: LocalRole = "organizer"): ListedSessionRow | null {
-  if (container.state !== "running") return null;
+  return container.state === "running" ? talkOf(container, sessions, nowMs, role) : null;
+}
+
+/** セッションの、その役の今の会話。止まっている間と再開の途中も引く（再開すると、同じ会話が続く） */
+export function talkOf(container: Pick<SessionContainerRow, "session_id">, sessions: readonly ListedSessionRow[], nowMs: number, role: LocalRole = "organizer"): ListedSessionRow | null {
   return currentConversationOf(sessions.filter((row) => row.container_id === container.session_id && row.role === role && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs)));
 }
 
