@@ -2025,7 +2025,7 @@ div.nd-settings-head::after {
   }
 }
 
-/* タブレットと PC: 左の列とページを並べ、下端に帯を置く */
+/* タブレットと PC: アクティビティバーとパネルの配置を並べ、下端に帯を置く */
 @media (min-width: 640px) {
   :root {
     --nd-bar-height: var(--size-bar);
@@ -2033,15 +2033,8 @@ div.nd-settings-head::after {
   }
   .nd-frame {
     display: grid;
-    /* サイドバーの幅。覚えた幅が広くても、狭い画面では本文を残す */
-    --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw));
-    grid-template-columns: var(--size-activity) var(--nd-side) minmax(0, 1fr);
-    grid-template-rows: auto 1fr auto;
-  }
-  /* 畳んでいる間は、アクティビティバーだけを残す */
-  .nd-frame[data-side="closed"] {
-    --nd-side: 0px;
     grid-template-columns: var(--size-activity) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
   }
   .nd-activity-bar {
     display: block;
@@ -3850,7 +3843,7 @@ input.nd-head-name {
   min-inline-size: var(--size-target-min);
   text-align: center;
 }
-/* 補助パネルか進捗のパネルを開くボタン */
+/* 会話から開くパネルか、進捗のパネルを開くボタン */
 .nd-panel-toggle {
   display: inline-flex;
   align-items: center;
@@ -5010,7 +5003,6 @@ li[data-step-state="done"] .nd-setup-no {
 }
 @media (min-width: 640px) {
   .nd-frame:has(> .nd-panels-root) {
-    grid-template-columns: var(--size-activity) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     block-size: 100dvh;
     min-block-size: 0;
