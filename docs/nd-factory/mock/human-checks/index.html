@@ -95,7 +95,7 @@ textarea { width: 100%; min-height: 76px; padding: 8px; border: 1px solid var(--
 </head>
 <body>
 <div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
-<label>場面 <select id="scene"><option value="start">1 会話と進捗のカード</option><option value="all">2 カードを全部開く</option><option value="detail">3 手順を読む</option><option value="manual">4 テスト手順書がある</option><option value="noguide">5 手順書なし</option><option value="mismatch">6 この環境に合わない</option><option value="sending">7 応答の途中に送った</option><option value="failed">8 届かなかった</option><option value="stopped">9 セッションが停止中</option><option value="other">10 別のセッションで始めている</option><option value="running">11 AI が進めている</option><option value="turn">12 あなたの番（URL）</option><option value="front">13 あなたの番（Chrome を前面に）</option><option value="middle">14 人の操作の後に AI が続ける</option><option value="different">15 だめ</option><option value="done">16 OK の後</option><option value="many">17 上限を超えた</option><option value="empty">18 残りが無い</option></select></label>
+<label>場面 <select id="scene"><option value="start">1 会話と進捗のカード</option><option value="all">2 カードを全部開く</option><option value="checking">3 AI の確認が残る Issue がある</option><option value="detail">4 手順を読む</option><option value="manual">5 テスト手順書がある</option><option value="noguide">6 手順書なし</option><option value="mismatch">7 この環境に合わない</option><option value="sending">8 応答の途中に送った</option><option value="failed">9 届かなかった</option><option value="stopped">10 セッションが停止中</option><option value="other">11 別のセッションで始めている</option><option value="running">12 AI が進めている</option><option value="turn">13 あなたの番（URL）</option><option value="front">14 あなたの番（Chrome を前面に）</option><option value="middle">15 人の操作の後に AI が続ける</option><option value="different">16 だめ</option><option value="done">17 OK の後</option><option value="many">18 上限を超えた</option><option value="empty">19 残りが無い</option></select></label>
 <label>今のブラウザー <select id="env"><option value="mac">macOS の Chrome</option><option value="windows">Windows の Chrome</option><option value="iphone">iPhone の Safari</option><option value="unknown">見分けられない</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="light">ライト</option><option value="dark">ダーク</option></select></label></div>
@@ -130,8 +130,10 @@ const ROWS = [
   row("h6", 2055, "認証が切れたときに、再ログインの案内が 1 回だけ届くこと", PLACES[4], "認証が切れたとき", "フロントの承認待ち・問い合わせ", "再ログインの行の数を見る", "同じ PC の行が 1 件だけ出ている"),
   row("h7", 2056, "古い設定のファイルを移しても困らないか", null),
 ];
+// AI の確認が残る Issue のテスト。済むまでカードに出さない
+const WAITING = row("h9", 2058, "書き出した CSV を、Excel で開いて読めること", PLACES[1], null, "https://staging.example.com/export", "「書き出す」を押し、保存したファイルを Excel で開く", "文字が化けず、列がずれていない");
 const S = {};
-const reset = () => Object.assign(S, { rows: structuredClone(ROWS), shown: "talk", item: null, all: false, place: "", ask: false, form: null, runs: {}, limited: false, stopped: false, copied: false });
+const reset = () => Object.assign(S, { rows: structuredClone(ROWS), shown: "talk", item: null, all: false, place: "", ask: false, form: null, runs: {}, limited: false, stopped: false, checking: false, copied: false });
 const placeOf = (r) => (r.guide ? r.guide.place : NONE);
 const env = () => ENVS[$("env").value];
 const envName = () => env()?.name ?? "見分けられないブラウザー";
@@ -167,8 +169,9 @@ function cardHtml() {
   return `<details class="group" id="card" open><summary><span>受け入れテスト</span><span class="count">${total()}</span></summary>${filter}<ul class="rows" aria-label="受け入れテスト">${items || "<li><p>この場所で行えるテストはありません。</p></li>"}</ul>${rest}${more}</details>`;
 }
 const progressHtml = () => `<div class="queue">
-  <details class="group"><summary><span>マージ後の確認</span><span>1</span></summary><p>#2060 検証環境での確認・AI が確認します</p></details>
+  <details class="group" open><summary><span>リリース</span><span>1</span></summary><p>v1.8.0・承認の前</p></details>
   ${cardHtml()}
+  <details class="group" id="verify" ${S.checking ? "open" : ""}><summary><span>マージ後の確認</span><span>${S.checking ? 2 : 1}</span></summary><p>#2060 検証環境での確認・AI が確認します</p>${S.checking ? `<p data-waiting>#${WAITING.issue} 一覧を CSV で書き出す・AI が確認しています<br><small>このあと受け入れテスト</small></p>${mock("checked", "AI の確認が済む")}` : ""}</details>
   <details class="group" open><summary><span>開発</span><span>1</span></summary><p>#2101 一覧の並びを直す・build 3/10</p></details>
   <details class="group" open><summary><span>着手前</span><span>0</span></summary><p>順番を待つ Issue はありません</p></details></div>`;
 
@@ -249,6 +252,7 @@ const put = (id, state, more = {}) => { select(id); S.runs[id] = { state, ...mor
 const SCENES = {
   start: () => {},
   all: () => { S.shown = "progress"; S.all = true; },
+  checking: () => { S.shown = "progress"; S.checking = true; },
   detail: () => select("h3"),
   manual: () => select("h8"),
   noguide: () => select("h7"),
@@ -290,6 +294,7 @@ document.querySelector(".frame").addEventListener("click", (e) => {
   else if ("unneeded" in d) send(r, { word: "unneeded" });
   else if ("send" in d) send(r, { instead: run.instead });
   else if ("withdraw" in d) delete S.runs[r.id];
+  else if (d.step === "checked") { S.checking = false; S.rows.push(WAITING); }
   else if (d.step === "resume") run.state = "running";
   else if (d.step === "turn") Object.assign(run, { state: "turn", front: placeOf(r) === PLACES[1] && env() !== null && !env().phone });
   else if (d.step) run.state = d.step;
