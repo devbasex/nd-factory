@@ -22,7 +22,7 @@ import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
-import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers } from "./verify-material.tsx";
+import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
 import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -181,7 +181,7 @@ function Answered({ approval }: { approval: Approval }) {
   const { t } = useI18n();
   const { answer, issue_request: request } = approval;
   if (answer === null) return null;
-  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? WORD_KEYS[answer.word];
+  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, ...verifyWordKeys(approval.material?.verify) }[answer.word];
   const outcome = request?.outcome;
   const [word, ...rest] = answerItems(t, answer, wordKey);
   return (
@@ -238,7 +238,7 @@ function Answers({ approval, decision, extra, restart, io }: { approval: Approva
   // オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える（#1385）
   if (approval.relay !== null) return <RelayAnswers approval={approval} relay={approval.relay} decision={decision} extra={extra} />;
   const verify = approval.material?.verify;
-  // 検証依頼は、その 3 つの答えだけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
+  // 検証依頼は、その答えの語だけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
   if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} />;
   const ask = approval.material?.ask;
   if (approval.gate === "ask" && ask !== undefined) {

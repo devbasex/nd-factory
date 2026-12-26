@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTranslator } from "../src/i18n/translate.ts";
 import type { Approval } from "../src/screens/shared/approval-material.tsx";
 import { Material } from "../src/screens/shared/approval-material.tsx";
 import type { Decision } from "../src/screens/shared/decision.tsx";
 import { MARKS_KEPT, readMarks, writeMarks } from "../src/screens/shared/verify-marks.ts";
 import { type Verify, VerifyAnswers, VerifyMaterial } from "../src/screens/shared/verify-material.tsx";
-import { DecisionOutline } from "../src/screens/shared/decision-outline.tsx";
+import { DecisionOutline, outlineOf } from "../src/screens/shared/decision-outline.tsx";
 import { AllowedDomainsContext } from "../src/ui/external-link.ts";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 
@@ -225,6 +226,55 @@ describe("検証依頼の答え", () => {
     const hint = host.querySelector("[data-part='field-hint']")!;
     expect(hint.textContent).toBe("パスワード・トークン・鍵などの秘密の値は書かないでください。書いた文は Issue に残ります");
     expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);
+  });
+});
+
+describe("受け入れテストの依頼の答え（#2717）", () => {
+  const DONE_ASK: Verify = { ...VERIFY, acceptance_test_id: "acme-row-1", has_condition: false };
+  const buttons = (verify: Verify) => [...render(<VerifyAnswers approval={APPROVAL} verify={verify} decision={decisionOf()} />).host.querySelectorAll(".nd-answer-bar button")].map((e) => e.textContent);
+
+  it.each<[string, Partial<Verify>, string[]]>([
+    ["受け入れテストで、着手の条件がある", { acceptance_test_id: "acme-row-1", has_condition: true }, ["期待どおり", "期待と違う", "できない・後で"]],
+    ["受け入れテストで、着手の条件の有無が分からない", { acceptance_test_id: "acme-row-1" }, ["期待どおり", "期待と違う", "できない・後で"]],
+    ["受け入れテストで、着手の条件が無い", DONE_ASK, ["済んだ", "できない"]],
+    ["行の ID の無い検証依頼で、着手の条件が無い", { has_condition: false }, ["期待どおり", "期待と違う", "できない・後で"]],
+  ])("%s依頼のボタン", (_name, fields, expected) => {
+    expect(buttons({ ...VERIFY, ...fields })).toEqual(expected);
+  });
+
+  it("済んだは 1 手で、期待どおりとして送る", () => {
+    const decision = decisionOf();
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={DONE_ASK} decision={decision} />);
+    click(buttonNamed(host, "済んだ"));
+    expect(decision.sent).toEqual([{ answer: "as_expected" }]);
+  });
+
+  it("できないは、理由を書くまで送らない", () => {
+    const decision = decisionOf();
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={DONE_ASK} decision={decision} />);
+    click(buttonNamed(host, "できない"));
+    click(buttonNamed(host, "できないと回答する"));
+    expect(decision.sent).toEqual([]);
+    typeInto(host.querySelector("textarea"), "ログインできない");
+    click(buttonNamed(host, "できないと回答する"));
+    expect(decision.sent).toEqual([{ answer: "cannot", reason: "ログインできない" }]);
+  });
+
+  it("着手の条件がある依頼の期待と違うは、手順を選んでも、見えたことを書くまで送らない", () => {
+    const decision = decisionOf();
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={{ ...DONE_ASK, has_condition: true }} decision={decision} />);
+    click(buttonNamed(host, "期待と違う"));
+    click(host.querySelector("input[type='radio'][value='1']"));
+    click(buttonNamed(host, "期待と違うと回答する"));
+    expect(decision.sent).toEqual([]);
+    typeInto(host.querySelector("textarea"), "一覧が開いた");
+    click(buttonNamed(host, "期待と違うと回答する"));
+    expect(decision.sent).toEqual([{ answer: "different", step: 1, reason: "一覧が開いた" }]);
+  });
+
+  it("先に出す選択肢も、ボタンと同じ 2 つにする", () => {
+    const { options } = outlineOf({ ...APPROVAL, material: { ...APPROVAL.material, verify: DONE_ASK } }, createTranslator("ja"));
+    expect(options.map(({ label }) => label)).toEqual(["済んだ", "できない"]);
   });
 });
 

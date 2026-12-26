@@ -13,7 +13,7 @@ import { useStepMarks } from "./verify-marks.ts";
 
 // `ndf ask` の検証依頼の材料と答えの欄（docs/nd-factory/detail/decisions.md の「検証依頼」）。
 // 書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、NDF の書式の順に出す。手順は、開く所・すること・こうなれば正しい、を分けて出し、
-// 印を付けながら進められる。文の中の https: の URL は、会話の Markdown と同じ開き方のリンクにする（#2601）。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つで、添える文の欄には秘密の値を書かないよう案内する
+// 印を付けながら進められる。文の中の https: の URL は、会話の Markdown と同じ開き方のリンクにする（#2601）。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つ（着手の条件の無い受け入れテストの依頼は、済んだ・できないの 2 つ）で、添える文の欄には秘密の値を書かないよう案内する
 
 export type Verify = NonNullable<NonNullable<Approval["material"]>["verify"]>;
 type VerifyWord = "as_expected" | "different" | "cannot";
@@ -26,6 +26,16 @@ export const VERIFY_WORD_KEYS = {
   different: "screens.approvalDetail.words.different",
   cannot: "screens.approvalDetail.words.cannot",
 } as const satisfies Record<VerifyWord, MessageKey>;
+
+/**
+ * 済んだ・できないの 2 つで答える依頼か（docs/nd-factory/human-checks.md の「人の番」）。受け入れテストで、着手の条件が無いものだけ。
+ * 有無が分からない依頼（has_condition の欄が無い）は含めない
+ */
+export const isDoneAsk = (verify: Verify | undefined): boolean => verify?.acceptance_test_id !== undefined && verify.has_condition === false;
+
+/** その依頼の、答えの語の文言。済んだは as_expected で送る */
+export const verifyWordKeys = (verify: Verify | undefined): Record<VerifyWord, MessageKey> =>
+  isDoneAsk(verify) ? { ...VERIFY_WORD_KEYS, as_expected: "local.verify.done", cannot: "local.verify.cannot" } : VERIFY_WORD_KEYS;
 
 /** 答えに添えた文の名前。期待どおりはメモ、期待と違うは起きたこと、できないは理由 */
 export const VERIFY_NOTE_KEYS = { as_expected: "local.verify.memo", different: "local.verify.happened", cannot: "local.verify.reason" } as const satisfies Record<VerifyWord, MessageKey>;
@@ -101,12 +111,13 @@ export function VerifyMaterial({ approvalId, verify, relayed = false }: { approv
 }
 
 /**
- * 検証依頼の答えの欄。期待どおりは 1 手で送る。期待と違うは違った手順と起きたことを、できないは理由を書くまで送らない。
+ * 検証依頼の答えの欄。期待どおり（済んだ）は 1 手で送る。期待と違うは違った手順と起きたことを、できないは理由を書くまで送らない。
  * extra は「質問する」などの、答えでないボタン
  */
 export function VerifyAnswers({ approval, verify, decision, extra }: { approval: Approval; verify: Verify; decision: Decision; extra?: ReactNode }) {
   const { t } = useI18n();
   const id = useId();
+  const wordKeys = verifyWordKeys(verify);
   // 開いた答え。期待どおりは欄を開かずに送る
   const [open, setOpen] = useAnswerDraft<"different" | "cannot" | null>("word", null);
   const [step, setStep] = useAnswerDraft<number | null>("step", null);
@@ -126,7 +137,7 @@ export function VerifyAnswers({ approval, verify, decision, extra }: { approval:
     setErrors(invalid ?? {});
     if (invalid !== null) return;
     decision.submit(values, check, [
-      { name: t("screens.decision.items.answer"), value: t(VERIFY_WORD_KEYS[word]) },
+      { name: t("screens.decision.items.answer"), value: t(wordKeys[word]) },
       ...(word === "different" ? [{ name: t("local.verify.answeredStep"), value: String(step) }] : []),
       ...(word === "as_expected" ? [] : [{ name: t(VERIFY_NOTE_KEYS[word]), value: note }]),
     ]);
@@ -168,13 +179,15 @@ export function VerifyAnswers({ approval, verify, decision, extra }: { approval:
       <div className="nd-answer-bar">
         {extra}
         <Button variant="approve" disabled={decision.locked} onClick={() => send("as_expected")}>
-          {t(VERIFY_WORD_KEYS.as_expected)}
+          {t(wordKeys.as_expected)}
         </Button>
-        <Button disabled={decision.locked} aria-pressed={open === "different"} onClick={() => choose("different")}>
-          {t(VERIFY_WORD_KEYS.different)}
-        </Button>
+        {isDoneAsk(verify) ? null : (
+          <Button disabled={decision.locked} aria-pressed={open === "different"} onClick={() => choose("different")}>
+            {t(wordKeys.different)}
+          </Button>
+        )}
         <Button disabled={decision.locked} aria-pressed={open === "cannot"} onClick={() => choose("cannot")}>
-          {t(VERIFY_WORD_KEYS.cannot)}
+          {t(wordKeys.cannot)}
         </Button>
       </div>
     </div>

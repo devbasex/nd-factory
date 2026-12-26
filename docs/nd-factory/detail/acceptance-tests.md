@@ -3,17 +3,18 @@ covers:
   - "apps/api/src/modules/local/acceptance-start-handler.ts"
   - "apps/api/src/modules/local/acceptance-starts.ts"
   - "apps/api/src/modules/local/acceptance-tests.ts"
+  - "apps/web/src/app/browser-environment.ts"
   - "packages/contracts/src/operations/acceptance-tests.ts"
 ---
 # 受け入れテストの一覧の受け渡し
 
-受け入れテストの行と見出しを nd ランタイムから受けて置き、`acceptance_tests.list` で返し、`acceptance_tests.start` で始める API の作りである。始めたテストの検証依頼の扱いも持つ。どれもフィーチャートグル `acceptance_tests`（既定は Off）の下にある。Off の間は、一覧を受けず、読む操作と始める操作を 404 `feature_disabled` で断る。
+受け入れテストの行と見出しを nd ランタイムから受けて置き、`acceptance_tests.list` で返し、`acceptance_tests.start` で始める API の作りである。始めたテストの検証依頼の扱いと、フロントが [今のブラウザーを見分ける判定](#ブラウザーの見分け) も持つ。API はどれもフィーチャートグル `acceptance_tests`（既定は Off）の下にある。Off の間は、一覧を受けず、読む操作と始める操作を 404 `feature_disabled` で断る。
 
 まだ無いものは次のとおりである。全体の設計は [受け入れテストの一覧](../human-checks.md) にある。
 
 - 一覧を読んで送る nd ランタイム
 - テストの詳細と「テスト開始」のボタン。一覧を出す進捗のカードはある（[手元の会話のページ](local-conversation.md#進捗と実行の詳細)）
-- 検証依頼に行の ID を付けて送り、答えに添えた代えたことを NDF へ渡す nd ランタイム
+- 検証依頼に行の ID と着手の条件の有無を付けて送り、答えに添えた代えたことを NDF へ渡す nd ランタイム。送るまでは、[「済んだ」「できない」の 2 つの答え](decisions.md#検証依頼) は出ない
 
 ## 受け取り
 
@@ -87,3 +88,19 @@ covers:
 - **始めた後にトグルを Off にするか、記録が消えると、依頼は承認待ち・問い合わせに戻る**。知らせていなければ、次のハートビートで 1 回だけ知らせる
 - **代えて始めたテストの答えには、要る環境と実際の環境（`substitution`）を添えて nd ランタイムへ渡す**。始めた記録は後で消えるので、答えた時点の値を答えの行に残す。代えていないテストと、行の ID の無い検証依頼の答えには、項目を付けない
 - **「後で」（できない）と答えると、答えと同じトランザクションで始めた記録を消す**。片方だけが残ると、答えたのに「テスト中」のままになる
+
+## ブラウザーの見分け
+
+フロントは、今のブラウザーの OS と端末（スマートフォン・タブレット・PC・見分けられない）を `apps/web/src/app/browser-environment.ts` で見分ける。[合うとする条件](../human-checks.md#実機に合うかの見分け) に照らし、合う・合わない・分からないを返す。権限の要る設定と場面が来たときは、ブラウザーの情報では決まらないので見分けない。この判定を呼ぶテストの詳細はまだ無い。
+
+- **`userAgentData` の OS の名前を先に見て、無いか知らない名前なら `userAgent` で見分ける**。`userAgentData` は Chrome と Edge などだけが持つためである
+- **Mac と名乗り、タッチの点が 2 つ以上あれば iPad とする**。タッチできる Mac は無いためである
+- **要る環境に OS の指定があれば、スマートフォンと PC のブラウザーでも、OS が同じときだけ合うとする**
+
+フロントの OS の見分けは、どれもこのファイルを使う。同じ見分けを何か所にも書くと、片方だけを直して食い違うためである。使う所は OS を次のようにまとめる。
+
+| 使う所 | まとめ方 |
+| --- | --- |
+| [ショートカットのキー](web-ui.md) | Apple の OS（macOS・iOS・iPadOS）なら `⌘`、ほかは `Ctrl` |
+| [手元の Chrome の登録](users-and-teams.md) | Apple の OS は macOS、Windows は Windows、ほかと見分けられないときは Linux |
+| [マシンの登録](machine-setup.md) で初めに選んでおく OS | Apple の OS は macOS、ほかと見分けられないときは Linux |
