@@ -1,3 +1,4 @@
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
@@ -65,6 +66,8 @@ export type AuditEntry = {
   // 手元の Chrome への接続を頼んだ・つないだ・切った記録だけが持つ
   readonly browser?: AuditBrowser;
   readonly contextExtension?: AuditContextExtension;
+  // 専用の操作を持たない機能を使った記録だけが持つ
+  readonly feature?: FeatureFlagName;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
   readonly saas?: readonly AuditSaasChange[];
 };
@@ -161,6 +164,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.github === undefined ? {} : { github: entry.github }),
     ...(entry.browser === undefined ? {} : { browser: entry.browser }),
     ...(entry.contextExtension === undefined ? {} : { context_extension: entry.contextExtension }),
+    ...(entry.feature === undefined ? {} : { feature: entry.feature }),
     ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {
       outcome: entry.result.outcome,

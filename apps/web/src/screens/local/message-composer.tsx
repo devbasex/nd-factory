@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { INPUT_IMAGE_TYPES } from "@nd-factory/contracts/rows/local";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
@@ -84,7 +85,8 @@ export type MessageComposerProps = {
   delayReason: MessageKey;
   preset?: ComposerPreset | null;
   /** 送る。欄は押した時点で空にするので、確定しなかったら onFailed を呼んで文を戻させる */
-  send(text: string, images: readonly File[], onFailed: () => void): void;
+  // feature は、この文を送るのに使った機能
+  send(text: string, images: readonly File[], onFailed: () => void, feature?: MessageFeature): void;
   /** 送ってから一覧に出るまでの文の取り消し。無ければ null。created は作成が確定したか。確定する前でも、ほかの操作を待たずに取り消せる */
   sending?: { created: boolean; cancel(putBack: (text: string, images: readonly File[]) => void): void } | null;
   /** 渡す前の文を取り下げるか、渡せなかった文を消す。確定したら done の文言を出し、onWithdrawn を呼ぶ */
@@ -208,7 +210,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     send(messageWith(text, elements), images, () => {
       putBack(text, images);
       attached.put((last) => [...elements, ...last]);
-    });
+    }, elements.length > 0 ? "element_pick" : undefined);
   };
   // 文も一緒に写したとき（表計算のセルなど）は、文の貼り付けとして扱う
   const onPaste = (event: ClipboardEvent) => {

@@ -71,13 +71,53 @@ export function editorPathLabel(path: string, main: string | null = null): strin
 /** リポジトリの短い名前（owner を除く） */
 export const shortRepository = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);
 
+/** ファイルの名前 */
+export const fileNameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** own を others のどれとも見分けられる所までの、後ろからのフォルダーの名前。作業場所の根なら `./` */
+function folderHint(own: readonly string[], others: readonly (readonly string[])[]): string {
+  if (own.length === 0) return "./";
+  const tail = (folders: readonly string[], n: number): string => folders.slice(-n).join("/");
+  let n = 1;
+  while (n < own.length && others.some((one) => tail(one, n) === tail(own, n))) n += 1;
+  return tail(own, n);
+}
+
+/**
+ * 同じ名前のファイルが並んだときだけ、名前の後ろに添える見分け（path から引く）。違うフォルダーと、違う作業場所（main はメインの作業場所の呼び名、実行の作業場所は `#番号`）を、この順に「·」でつなぐ。
+ * リポジトリの違いは、タブがいつも出すリポジトリの名前で見分ける
+ */
+export function fileTabHints(paths: readonly string[], main: string): ReadonlyMap<string, string> {
+  const files = paths.map((path) => {
+    const { path: inner } = splitEditorPath(path);
+    const [, run = null, rest = inner] = /^\.worktrees\/run\/(\d+)\/(.+)$/.exec(inner) ?? [];
+    return { path, name: fileNameOf(rest), place: run === null ? main : `#${run}`, folders: rest.split("/").slice(0, -1) };
+  });
+  return new Map(
+    files.flatMap((file) => {
+      const same = files.filter(({ path, name }) => path !== file.path && name === file.name);
+      const others = same.map(({ folders }) => folders).filter((folders) => folders.join("/") !== file.folders.join("/"));
+      const hints = [...(others.length === 0 ? [] : [folderHint(file.folders, others)]), ...(same.some(({ place }) => place !== file.place) ? [file.place] : [])];
+      return hints.length === 0 ? [] : [[file.path, hints.join("·")] as const];
+    }),
+  );
+}
+
+/** 変更を今は保存できない理由。会話が作業中・接続していない・AI が先に変えた。保存できるなら null */
+export function saveBlockOf({ working, linked, conflicted }: { readonly working: boolean; readonly linked: boolean; readonly conflicted: boolean }): MessageKey | null {
+  if (working) return "local.editor.close.working";
+  if (!linked) return "local.editor.close.unlinked";
+  return conflicted ? "local.editor.close.conflict" : null;
+}
+
 type Candidate = { readonly path: string; readonly place: EditorFilePlace };
+export type OpenPlan = { readonly issue: number | null; readonly candidates: readonly Candidate[] };
 
 /**
  * 開くファイルの候補と、実行の Issue。実行の Issue があれば、その作業場所を先に探す。サブリポジトリ（subs にあるもの）を指すなら、その clone の中だけを探し、
  * 主リポジトリの同じ名前のファイルを代わりに開かない。知らないリポジトリの Issue の番号は、主リポジトリの作業場所に当てない
  */
-export function openPlanOf(target: Pick<EditorFileTarget, "path" | "issue" | "repo">, main: string, subs: readonly string[]): { readonly issue: number | null; readonly candidates: readonly Candidate[] } {
+export function openPlanOf(target: Pick<EditorFileTarget, "path" | "issue" | "repo">, main: string, subs: readonly string[]): OpenPlan {
   const isSame = (one: string): boolean => one.toLowerCase() === target.repo?.toLowerCase();
   const isMain = target.repo === undefined || isSame(main);
   const sub = isMain ? undefined : subs.find(isSame);

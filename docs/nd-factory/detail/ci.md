@@ -37,7 +37,7 @@ covers:
 | `ref-check` | `tools/ref-check/` | 公開してはいけない、別の仕組みの名前 |
 | `workflow-audit` | `.github/zizmor.yml` | ワークフローの危ない書き方 |
 
-`.github/workflows/docs-pages.yml` と `tools/docs-pages/` は検査でなく、[文書の公開](#文書の公開) に使う。`.github/renovate.json` は検査でなく、[道具とイメージの版](#道具とイメージの版) を最新に保つのに使う。
+`.github/workflows/docs-pages.yml` と `tools/docs-pages/` は検査でなく、[文書の公開](#文書の公開) に使う。`.github/workflows/postgres-image.yml` も検査でなく、[テストの PostgreSQL のイメージの写し](ci-postgres-image.md) を置く。`.github/renovate.json` は検査でなく、[道具とイメージの版](#道具とイメージの版) を最新に保つのに使う。
 
 必須の検査には、ほかに [漏れの検査](leak-check.md) の `leak-check` がある。NDF が変わって壊れたことは [NDF の契約の照合](ndf-contract.md) が見つける。
 
@@ -49,7 +49,7 @@ covers:
 
 Pull Request を出すと、必須の検査が並列に動く。全部が通るまでマージできない。`e2e` は、分けたジョブの結果と、動いたテストの組を突き合わせてから通す。
 
-全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push` だけを push ごとに流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
+全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push`・[NDF の契約の照合](ndf-contract.md)・[文書の公開](#文書の公開)・[テストの PostgreSQL のイメージの写し](ci-postgres-image.md) の置き直しだけを流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
 
 ### e2e に関わらない Pull Request
 
@@ -65,6 +65,7 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 | 決められないもの（読めない・解析できない・ほかの種類・足した・消した・名前か実行の権限を変えた） | 打つ |
 
 - ジョブ `e2e-scope` が、基点と先端の分岐点からの差を `tools/checks/src/e2e-scope.ts` で読み、打つか（`e2e=true`・`e2e=false`）を出す。構文の解析に TypeScript と PostCSS を使うので、先に `npm ci` を打つ。差が 0 件のときと、`main` の定期と手動の実行では、いつも打つ
+- フロントの組み立ては [ヘルプに載せる文書](../help.md#文書の出し方) も読むが、`docs/` だけの変更では飛ばす。文書が無いこととリンク切れは、[ヘルプの目次の検査](../help.md#ci-の検査) が `check` で見つける
 - 飛ばしたジョブは GitHub も NDF も成功と数えるので、必須のチェック `e2e` は通る
 - `e2e-scope` が落ちて出力が空のときは、分けた e2e が飛ばされ、まとめのジョブが動いて失敗にする。`e2e-scope` は必須のチェックにしない（落ちたことは `e2e` に出る）
 - `e2e-screens` も `e2e-scope` を待ち、`e2e=false` のときと、`e2e-scope` が飛ばされた回（全体の回が成功したコミットの定期の回）で飛ぶ。`e2e-scope` が落ちたときは、比べなくてよいと決まっていないので動く
@@ -95,12 +96,12 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 
 ```mermaid
 flowchart LR
-  S["check-static（lint・型・生成物の差・依存の向き・knip・文書の断片の結合のテスト）"] --> C["check（まとめ）"]
+  S["check-static（lint・型・生成物の差・依存の向き・knip・文書の断片とヘルプの目次の結合のテスト）"] --> C["check（まとめ）"]
   T["check-test（3。単体テストとスタックのテスト）"] --> C
 ```
 
 - `check` は、2 つのジョブがどちらも成功のときだけ通る。失敗・取り消し・スキップは失敗にする。飛ぶのは、全体の回が既に成功したコミットの定期の回だけである
-- PostgreSQL を使うテストは、分けた 3 つのどれにも入りうるので、`check-test` はどのジョブでも PostgreSQL を起こす
+- PostgreSQL を使うテストは、分けた 3 つのどれにも入りうるので、`check-test` はどのジョブでも PostgreSQL を起こす（[イメージの用意](ci-postgres-image.md)）
 - 手元の `npm run check` に検査を足したら、`check-static` か `check-test` にも足す。抜けると、CI の定義のテストが落ちる
 
 ### 分けた e2e のまとめ
@@ -211,13 +212,14 @@ CI と開発の道具とイメージは、常に最新を使う。セッショ�
 | --- | --- | --- |
 | GitHub Actions | `.github/workflows/` の `uses:` のコミットと注の版 | 配布の最新の版 |
 | ランナーの OS | `.github/workflows/` の `runs-on:` | GitHub が出す最新の Ubuntu |
-| PostgreSQL のイメージ | `ci.yml` の 2 か所の要約値 | 本番の Aurora（`infra/lib/progress-db.ts`）と同じメジャー版の、最新の要約値。メジャー版が違うと、検査が本番と違う DB を照らす |
+| PostgreSQL のイメージ | `tools/checks/save-postgres-image.sh` の `IMAGE` の要約値 | 本番の Aurora（`infra/lib/progress-db.ts`）と同じメジャー版の、最新の要約値。メジャー版が違うと、検査が本番と違う DB を照らす |
 | Playwright のイメージ | `ci.yml` の `e2e-shard` と `e2e-screens` の版と要約値 | `@playwright/test` と同じ版。版が合わないと動かないので、`@playwright/test`・`playwright-core`・モックのビューアーの `playwright-core` と 1 つの Pull Request で上げる |
 | zizmor | `ci.yml` の `ZIZMOR_VERSION` | PyPI の最新の版。pip が索引の要約値で確かめる |
 | gitleaks | `tools/checks/install-gitleaks.sh` の `GITLEAKS_VERSION` | 配布の最新の版。配布の資産は、同じリリースのチェックサムのファイルで確かめる |
 | Node.js | `.node-version` | Lambda の実行環境（`Runtime.NODEJS_*`）と同じメジャー版の、最新の版。メジャー版が違うと、検査が本番と違う Node.js を照らす |
 | 契約を照らす NDF | `ndf-pin.json` の `ndf_ref`・`ndf_tag` | 最新の配布のタグ（`ndf--v*`）が指すコミット |
 | HTML を作る NDF | `docs-pages.yml` の `ref:` と注のタグ | 同上 |
+| ヘルプに載せる NDF の文書 | `docs/nd-factory/help-page.json` の `commit`・`tag` | 同上。上の 2 つとは別の Pull Request で上げる（[NDF の文書のバージョン](../help.md#ndf-の文書のバージョン)） |
 
 公開の前にまとめの文書を組み立てる NDF は、別に固定せず `ndf-pin.json` の `ndf_ref` を使う。
 
@@ -259,6 +261,7 @@ flowchart LR
 | 使わない語を、文書・2 つのモードのモック・フロントのコードに書かない | [使わない語の検査](repository.md#使わない語の検査) |
 | 詳細設計書の `covers:` に、受け持たないもの（テスト・README・文書など）を書かない | `tools/test/nd-factory-docs.test.ts` と、commit の前の検査 `tools/checks/src/staged-covers.ts`（`.githooks/pre-commit` が起動する）。受け持たないものの判定は `staged-covers.ts` の 1 か所に置く。断片に分けた詳細設計書は先頭の断片を読む |
 | 索引の表は名前とリンクだけにし、パスの順に並べる。どの文書もモックも索引に載せる | `tools/test/nd-factory-docs.test.ts`。断片を読む |
+| `docs/operations/` と `docs/nd-factory/manual/` の直下の文書を足したら、[ヘルプの目次](../help.md#目次のデータ) の行か、載せない文書のどちらかに書く。目次の文書のリンクを切らない | [ヘルプの目次の検査](../help.md#ci-の検査) |
 | [まとめの文書](repository.md#まとめの文書と断片)（断片から組み立てる文書と用語集の文書）を、ふだんの Pull Request が直に変えない。新しい語を `glossary.json` へ足さない | `check` の `tools/checks/src/assembled-docs.ts` |
 | nd-factory の UI を「画面」と書かず、[フロント](../glossary.md) と書く | `tools/test/screen-word.test.ts`。残してよい所は `docs/nd-factory/screen-word.json` |
 
@@ -337,7 +340,7 @@ flowchart LR
 - **gitleaks と zizmor の要約値を、このリポジトリに書かない**。Renovate は版と一緒に任意の要約値を上げられない。gitleaks は配布元のチェックサムのファイルで、zizmor は PyPI の索引の要約値で確かめる。どちらも配る側が出した値で、取得の途中の改ざんと壊れは見つかる。同じ版の資産が配布元で差し替えられたことは見つからない。gitleaks の既定の設定のファイルは、配布元が要約値を出さないので、同じ版のタグから取るだけにする
 - **mermaid-cli をルートの依存に入れない**。ブラウザーを伴う重い依存で、使うのは文書の公開だけである。`tools/docs-pages/` に lockfile ごと分け、手元と検査の `npm ci` に含めない
 - **外の Action をコミットの値で固定し、Renovate が新しい版のコミットへ上げる**。タグは後から別の中身に付け替えられ、乗っ取られると CI の権限で動く。コミットの値を自動で上げれば、最新と両立する
-- **`check-test` が使う PostgreSQL のイメージは、Docker Hub でなく `public.ecr.aws` から、要約値を固定して取る**。要約値は Renovate が上げる（[道具とイメージの版](#道具とイメージの版)）。GitHub のランナーは IP アドレスを多くの利用者と共有するので、Docker Hub はログインしない取得を断ることがある。断られると、変更に問題が無くても `check` が落ちる。`public.ecr.aws` は同じ要約値のイメージを配り、`check-test` に Docker Hub の認証情報を渡さずに済む。取得元を Docker Hub に戻すか、イメージを使う 2 か所の要約値がずれると、CI の定義のテストが落ちる
+- **`check-test` が使う PostgreSQL のイメージは、GitHub Actions のキャッシュの写しから読み、写しが無いときだけ `public.ecr.aws` から、要約値を固定して取る**。共有の IP アドレスからの匿名の取得は、どの配布元でも上限で断られることがあり、断られると `check` が落ちる。流れ・理由・採らなかった案は [テストの PostgreSQL のイメージ](ci-postgres-image.md) にある
 - **Docker Hub の認証情報は、`synth` の `npm run build:web` を打つ 2 つの手順だけに渡す**。nd ランタイムのイメージの要約値は、Docker Hub から読む。認証なしでは共有の IP の回数で断られることがある。ジョブの全体に渡すと、`npm ci` で動く依存のスクリプトからも読めるので、手順ごとに渡す。ほかの場所で読むと、CI の定義のテストが落ちる。作り方と替え方は [運用の手順](../../operations/ci-checks.md#docker-hub-の認証情報) にある
 - **依存の向きを検査にする**。[設計書の依存の向き](../design.md#依存の向き) は、1 回の便利な import で崩れる。崩れた後に直すより、入る前に止めるほうが安い
 - **使っていないコードを落とす**。AI は、前の案の関数を残しやすい。残ったものを次の AI が手本にする。モックの確認のスクリプトのように手で打つものは、import で辿れないので、`knip.jsonc` に入口として書く。モックごとのディレクトリの直下の `.mjs` をまとめて入口にするので、モックを足しても設定は直さない。代わりに、直下に残った使わないスクリプトは見つからない。nd ランタイムの `src/run/areas/` も、[置いたファイルを名前で集める](machines.md#決めたことと理由) ので、同じくまとめて入口にする。除外にはしない。除外にすると、その中の使っていないコードも見えなくなる。フロントがまだ読まない土台も、フロントが読むまでの間だけ入口に書き、読んだら外す

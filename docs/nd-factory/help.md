@@ -1,6 +1,6 @@
 # ヘルプ
 
-フロントのどこからでも開ける「ヘルプ」に、nd-factory と NDF の使い方・設置・開発の文書を並べ、同じパネルで探して読めるようにする設計である。設計の承認を待つ。**まだ作っていない。**
+フロントのどこからでも開ける「ヘルプ」に、nd-factory と NDF の使い方・設置・開発の文書を並べ、同じパネルで探して読めるようにする設計である。設計は 2026-12-26 に承認を受けた。目次のデータ・文書の取り込み・CI の検査はできた。**パネルと検索はまだ作っていない**（[作りの分け方](#作りの分け方)）。
 
 nd-factory が回す開発（B）のための製品の機能である。Issue は [#2619](https://github.com/devbasex/nd-factory/issues/2619)、見た目は [モック](mock/help/README.md) にある。文書の新しさを保つ巡回は NDF が受け持つ（[devbasex/ai-plugins#7224](https://github.com/devbasex/ai-plugins/issues/7224)）。
 
@@ -57,53 +57,89 @@ nd-factory が回す開発（B）のための製品の機能である。Issue �
 
 ### 目次のデータ
 
-`docs/nd-factory/help.json` の 1 つに置く。フロント・CI の検査・NDF の巡回が、どれもこれを読む。題や説明を、ほかの所に写さない（Value 10・13）。
+2 つのファイルに分ける。`docs/nd-factory/help.json` は、NDF の巡回が読む形（[`doc-catalog.schema.json`](https://github.com/devbasex/ai-plugins/blob/main/plugins/ndf/contracts/schemas/doc-catalog.schema.json)）の目次である。NDF は決めた項目のほかを受けないので、フロントだけが使う値は `docs/nd-factory/help-page.json` に置く。フロントと CI の検査は両方を、巡回は `help.json` だけを読む。日本語の題と説明は `help.json` だけが持ち、`help-page.json` にも、ほかの所にも写さない（Value 10・13）。
+
+`help.json`:
 
 ```json
 {
   "version": 1,
-  "repositories": {
-    "nd-factory": { "repository": "devbasex/nd-factory", "name": "nd-factory", "folders": ["docs/operations", "docs/nd-factory/manual"] },
-    "ai-plugins": {
-      "repository": "devbasex/ai-plugins", "name": "NDF", "folders": ["docs/ndf/manual"],
-      "commit": "0123456789abcdef0123456789abcdef01234567", "tag": "ndf--v1.2.3"
-    }
-  },
-  "categories": [
-    {
-      "id": "setup",
-      "title": { "ja": "セットアップ", "en": "Setup" },
-      "documents": [
-        {
-          "id": "setup-manual",
-          "repository": "nd-factory",
-          "path": "docs/operations/setup-manual.md",
-          "title": { "ja": "セットアップマニュアル", "en": "Setup manual" },
-          "summary": { "ja": "サインインから、最初のセッションを始めるまで", "en": "From signing in to starting your first session" },
-          "audience": "user",
-          "first": true
-        }
-      ]
-    }
+  "include": [
+    { "paths": ["docs/operations/*.md", "docs/nd-factory/manual/*.md"], "exclude": ["docs/operations/editor-measurement.md"] },
+    { "repository": "devbasex/ai-plugins", "paths": ["docs/ndf/manual/*.md"] }
   ],
-  "external": [{ "title": { "ja": "GitHub の公式の文書", "en": "GitHub Docs" }, "url": "https://docs.github.com/" }],
-  "excluded": [{ "repository": "nd-factory", "path": "docs/operations/editor-measurement.md", "reason": "エディターの候補を測り直すときだけ使う" }]
+  "documents": [
+    {
+      "title": "セットアップマニュアル",
+      "summary": "サインインから、最初のセッションを始めるまで",
+      "section": "セットアップ",
+      "path": "docs/operations/setup-manual.md",
+      "covers": ["apps/web/src/screens/setup/**"]
+    },
+    {
+      "title": "版とリリース",
+      "summary": "NDF のバージョンの付け方と、正式版の出し方",
+      "section": "nd-factory と NDF を直す",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/versioning-and-distribution.md",
+      "covers": ["plugins/ndf/src/ndf/domains/release/**"]
+    },
+    {
+      "title": "GitHub の公式の文書",
+      "summary": "リポジトリ・Issue・Pull Request の使い方",
+      "section": "外部の資料",
+      "external": true,
+      "url": "https://docs.github.com/"
+    }
+  ]
 }
 ```
 
 | 項目 | 決まり |
 | --- | --- |
-| `repositories.*.folders` | この直下の Markdown は、`documents` か `excluded` のどちらかに必ず載せる |
-| `commit`・`tag` | 取り込む版。`nd-factory` は持たない（フロントと同じコミットの中身を使う） |
-| `id` | URL に出る名前。重ねない。ファイルを動かしても変えない |
-| `audience` | `user`（使う人）・`operator`（設置・運用する人）・`contributor`（直す人） |
-| `first` | 最初に読む 1 本。ちょうど 1 つ |
-| `external` | 巡回も検査も、行き先が開けるかを見ない |
-| `excluded` | 載せない文書と理由 |
+| `include` | 目次に載せる範囲。`paths` に当たる文書は、`documents` か `exclude` のどちらかに必ず載せる。範囲の外の文書も、`documents` に書けば載る |
+| `documents` | 目次の行。フロントに出す順に並べる |
+| `section` | 分類の名前。分類は、`help-page.json` の `sections` の順に出す |
+| `repository` | 文書のあるリポジトリ。書かなければ nd-factory |
+| `covers` | その文書が説明する機能のコードの範囲。文書のあるリポジトリの glob で、1 つ以上書く。文書より後にここが大きく変わると、巡回が AI に読ませる |
+| `external` | 外部の資料の行。`url` を持ち、巡回も検査も行き先が開けるかを見ない |
+
+`help-page.json`:
+
+```json
+{
+  "version": 1,
+  "source": { "repository": "devbasex/ai-plugins", "commit": "0123456789abcdef0123456789abcdef01234567", "tag": "ndf--v1.2.3" },
+  "sections": [{ "section": "セットアップ", "id": "setup", "en": "Setup" }],
+  "documents": [
+    {
+      "path": "docs/operations/setup-manual.md",
+      "id": "setup-manual",
+      "audience": "user",
+      "first": true,
+      "en": { "title": "Setup manual", "summary": "From signing in to starting your first session" }
+    }
+  ],
+  "external": [{ "url": "https://docs.github.com/", "en": { "title": "GitHub Docs", "summary": "Using repositories, issues, and pull requests" } }],
+  "excluded": [{ "path": "docs/operations/editor-measurement.md", "reason": "エディターの候補を測り直すときだけ使う" }]
+}
+```
+
+| 項目 | 決まり |
+| --- | --- |
+| `source` | 取り込む NDF の文書の版（`commit` と `tag`）。nd-factory の文書は、フロントと同じコミットの中身を使うので版を持たない |
+| `sections` | 分類の `id` と英語の名前。`section` で `help.json` の分類と対にする |
+| `documents` | 文書ごとの値。`repository` と `path` で `help.json` の行と対にする |
+| `documents` の `id` | URL に出る名前。重ねない。ファイルを動かしても変えない |
+| `documents` の `audience` | `user`（使う人）・`operator`（設置・運用する人）・`contributor`（直す人） |
+| `documents` の `first` | 最初に読む 1 本。ちょうど 1 つ |
+| `en` | 英語の題と説明（分類は名前だけ）。日本語の文字は受けない |
+| `external` | 外部の資料の英語の題と説明。`url` で対にする |
+| `excluded` | `include` の `exclude` に書いた文書を載せない理由 |
 
 `docs/operations/` から載せないのは、`browser-extension-store.md`（ストアに出す 1 人だけの作業）・`ci-checks.md`（このリポジトリの持ち主の設定）・`editor-measurement.md`・`retire-accounts-table.md`（1 回だけの移行）の 4 本である。
 
-形は zod で `packages/contracts` に置き、JSON Schema を作る。巡回の側（devbasex/ai-plugins#7224）もこのファイルを読むので、項目の名前は作り始めるときに突き合わせる。NDF が先に違う形を決めていたら、nd-factory を合わせる。
+形は zod で `packages/contracts/src/help.ts` に置き、JSON Schema（[`help.schema.json`](../../packages/contracts/schema/help.schema.json)・[`help-page.schema.json`](../../packages/contracts/schema/help-page.schema.json)）を作る。`help.json` の形は NDF の形より狭く、`section` と `covers` を必ず書かせる。NDF の形が変わって合わなくなると、CI の検査が落ちる。
 
 ## 文書の出し方
 
@@ -115,9 +151,9 @@ nd-factory が回す開発（B）のための製品の機能である。Issue �
 | API に取り込み、API から返す | サインイン | API と同じ | 採らない。公開の文章のために、置き場と操作が増える |
 | 文書を組み立てる仕組み（VitePress・Docusaurus など）で別のサイトを作る | 無し | 組み立てた版 | 採らない。別のページになり、パネルに入れるには枠が要る。見た目の部品も 2 つになる |
 
-- **組み立て**: Vite のプラグインが `help.json` を読み、`virtual:nd-help` として目次と本文を渡す。拡張機能の zip を渡す今の形（`browser-extension-plugin.ts`）と同じ作りにする
-- **ai-plugins の本文**: `commit` の中身を、組み立てのときに公開のリポジトリから Git で取る。取るのは目次にある Markdown と画像だけで、`node_modules/.cache` に置いて使い回す。取れなければ組み立てを失敗させ、欠けたまま配らない。反映の準備の段は、今も組み立ての前に同じリポジトリを読んでいる（NDF の契約の照合）ので、届く先は増えない
-- **読み込み**: 本文は 1 つの塊にして、ヘルプを開いたときだけ読む。載せる今の文書 18 本は 409 KB で、gzip では 118 KB である（2026-12-26 に測った）
+- **組み立て**: Vite のプラグイン（`apps/web/scripts/help-plugin.ts`）が 2 つのデータと文書を読み、`virtual:nd-help` として、目次（`catalog`・`page`）と、文書の `id` から引く本文（`bodies`）を渡す
+- **ai-plugins の本文**: `commit` の中身を、組み立てのときに公開のリポジトリから Git で取る。取るのはファイルの一覧と、読む文書の中身だけで、`node_modules/.cache` に置いて使い回す。取れなければ組み立てを失敗させ、欠けたまま配らない。`virtual:nd-help` を読むコードが無くても、組み立ての初めに読んで確かめる。反映の準備の段は、今も組み立ての前に同じリポジトリを読んでいる（NDF の契約の照合）ので、届く先は増えない
+- **読み込み**: 本文は 1 つの塊にして、ヘルプを開いたときだけ読む。載せる今の文書 19 本（nd-factory の 16 本と ai-plugins の 3 本）は 428 KB で、gzip では 122 KB である（2026-12-26 に、組み立てと同じ部品で読んで測った）
 - **つながらないとき**: 本文の塊は、フロントのほかのファイルと一緒に端末に保存するので、読める（Value 3）。公開の文章なので、暗号化もサインアウトでの消去も要らない。画像は保存せず、代わりの文を出す
 - **API と MCP**: 操作は足さない。読むだけの公開の文書で、AI は同じファイルをリポジトリから読める（Value 4）
 
@@ -138,11 +174,11 @@ nd-factory が回す開発（B）のための製品の機能である。Issue �
 
 **`ndf-pin.json` は使わない。** 契約を照らす相手を決める値で、新しい NDF で契約か検査が食い違うと、直すまで上がらない。2026-12-26 の時点で固定は 12.4.28、正式版の最新は 12.15.0 である。上げる Pull Request（[#2624](https://github.com/devbasex/nd-factory/pull/2624)）は、NDF の契約の照合は通ったが、`check` が落ちて止まっている。文書はコードの都合を待たなくてよい。
 
-- `help.json` の `commit` と `tag` を、Renovate が正式版のタグごとに上げる。`ndf-pin.json` とは別の Pull Request になるよう、依存の名前を分ける。検査が通れば自動でマージされる
+- `help-page.json` の `commit` と `tag` を、Renovate が正式版のタグごとに上げる。`ndf-pin.json` とは別の Pull Request になるよう、依存の名前を分ける。検査が通れば自動でマージされる
 - ずれる時間は、Renovate の間隔と反映の時間の合計になる。NDF を始めた直後のセッションでは、説明が 1 つ前の版のことがある。どの版の説明かは、文書の題の下で分かる
 - コミットで固定するのは、同じコミットのフロントから、いつも同じ中身を作るためである。ツールの版ではないので、[版を固定しない](detail/session-images.md#版を固定しない) の決まりには当たらない
 
-ai-plugins に新しい文書が足されると、`folders` の検査で、版を上げる Pull Request が落ちる。その間も、前の版の文書は読める。目次の行と版の更新を 1 つの Pull Request で入れて直す。
+ai-plugins の載せる範囲に新しい文書が足されると、`include` の検査で、版を上げる Pull Request が落ちる。その間も、前の版の文書は読める。目次の行と版の更新を 1 つの Pull Request で入れて直す。
 
 ## 検索
 
@@ -162,15 +198,17 @@ ai-plugins に新しい文書が足されると、`folders` の検査で、版�
 | [Fuse.js](https://github.com/krisk/Fuse) 7.5.0 | 約 1,913 万 | Apache-2.0 | 採らない。あいまいに当てるので、関係の無い文書が混ざる |
 | [FlexSearch](https://github.com/nextapps-de/flexsearch) 0.8.212 | 約 116 万 | Apache-2.0 | 採らない。日本語の分け方は自前になる。最後の更新は 2025-09 |
 
-ダウンロードは 2026-12-18〜24 の値である。自前にする（Value 15 の「できるだけ避ける」に対する）理由は、量が少ないことにある。今の文書を 3 倍にした 54 本・約 1.2 MB でも、1 回の検索は 1 ms かからなかった（2026-12-26、Node.js 24。そろえる処理は最初の 1 回だけなので含まない）。数百本を超えるか、言い換えでも当てたくなったら、MiniSearch を比べ直す。
+ダウンロードは 2026-12-18〜24 の値である。自前にする（Value 15 の「できるだけ避ける」に対する）理由は、量が少ないことにある。今の文書を 3 倍にした 57 本・約 1.3 MB でも、語が含まれるかを全文で見る処理は、200 回の中央値で 0.1 ms かからなかった（2026-12-26、Node.js 24。そろえる処理は最初の 1 回だけなので含まない）。数百本を超えるか、言い換えでも当てたくなったら、MiniSearch を比べ直す。
 
 ## 日本語と英語
 
-- フロントの文言は、今の翻訳のファイルに日本語と英語を足す。目次の題・説明・分類は、`help.json` が両方を持つ
+- フロントの文言は、今の翻訳のファイルに日本語と英語を足す。目次の題・説明・分類は、日本語を `help.json`、英語を `help-page.json` が持つ
 - 本文の英語は、同じ場所の `<名前>.en.md` に置く。英語の表示では、あればそれを出し、無ければ日本語の本文に「This guide is available in Japanese only.」と添える。検索も、表示する本文を探す
 - 英語の本文は、要る人が出てから足す。訳は日本語の版とずれやすく、巡回する量も倍になる
 
 ## 足りない文書
+
+設計の後に、nd-factory の `workspace.md` と `own-issues.md`（自分の Issue とチケットを計画に入れる）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 3 本は目次に載せてある。
 
 フロントのルートの表・設定の項目・[パネルの種類](panel-layout.md#パネルの種類) と、今ある文書を照らした（2026-12-26）。題と 1 行の説明の案は、モックの目次にある。
 
@@ -212,15 +250,15 @@ ai-plugins に新しい文書が足されると、`folders` の検査で、版�
 
 ## CI の検査
 
-`tools/test/` に 1 つ足し、次のどれかで落とす。
+`tools/test/` の `help-catalog.test.ts` と `help-catalog.integration.test.ts` が、次のどれかで落とす。前の 1 つは、誤りの種類ごとのテストと、nd-factory の分を見る。後の 1 つは、ai-plugins を取って両方を見るので、`check-static` の結合のテストで動かす。
 
 | 落とすもの | 見る範囲 |
 | --- | --- |
-| `help.json` の形の誤り、`id` の重なり、`first` が 1 つでない | 目次の全体 |
-| 目次にあるのに無い文書、`folders` にあるのに `documents` にも `excluded` にも無い文書 | nd-factory と、`commit` の ai-plugins |
+| 2 つのデータの形の誤り（NDF の形との食い違いを含む）、`id` の重なり、`first` が 1 つでない、片方にだけある行 | 2 つのデータの全体 |
+| 目次にあるのに無い文書、`include` の `paths` に当たるのに `documents` にも `exclude` にも無い文書、何にも当たらない `covers` | nd-factory と、`commit` の ai-plugins |
 | 文書の中の切れたリンク（ファイル・見出し・画像） | 目次にある文書 |
 
-nd-factory の文書のリンクは、今の `nd-factory-docs.test.ts` が `docs/operations/` を見ている。同じ関数を使い、範囲を広げる。ai-plugins の分は、組み立てと同じ部品で取る。実在の値が混ざっていないかは、今の漏れの検査が文書も見ている。キャプチャの中の文字は検査で読めないので、撮る環境を見本のデータ（`vite` の `dummy`）だけにして防ぐ。
+リンクは、`nd-factory-docs.test.ts` が `docs/operations/` などを見るのと同じ関数（`tools/test/support/docs-text.ts`）で見る。ai-plugins の分は、組み立てと同じ部品で取る。実在の値が混ざっていないかは、今の漏れの検査が文書も見ている。キャプチャの中の文字は検査で読めないので、撮る環境を見本のデータ（`vite` の `dummy`）だけにして防ぐ。
 
 ## 作りの分け方
 
@@ -248,13 +286,12 @@ nd-factory の文書のリンクは、今の `nd-factory-docs.test.ts` が `docs
 | nd-factory と ai-plugins の両方が目次にあり、同じパネルで読めて、検索に当たる | 1・2・3 | e2e。1 で載せる直す人向けの 2 本で確かめられる |
 | 挙げた足りない文書がすべてある | 4〜8 | 目次にあり、1 の検査が通ること |
 | 実在の値が、文書とキャプチャに無い | 4〜7 | 漏れの検査と、見本のデータだけで撮ること |
-| 日本語と英語の文言がある | 1・2・3 | 翻訳のファイルの今の検査と、`help.json` の形 |
+| 日本語と英語の文言がある | 1・2・3 | 翻訳のファイルの今の検査と、`help-page.json` の形 |
 
 ## 確かめていないこと
 
 | 何を | 確かめる所 | 問題が起きたときの影響 |
 | --- | --- | --- |
-| Renovate が、同じリポジトリの 2 つの固定を別の Pull Request に分けるか | 順 1 の後の、最初の NDF の正式版 | 分かれなければ、ヘルプの NDF の版も `ndf-pin.json` と一緒に止まる。`groupName` で分ける |
+| Renovate が、同じリポジトリの 2 つの固定を別の Pull Request に分けるか | 順 1 の後の、最初の NDF の正式版 | 分かれなければ、ヘルプの NDF の版も `ndf-pin.json` と一緒に止まる。今は依存の名前で分けている。足りなければ `groupName` でも分ける |
 | 360 px の本物のヘッダーに「?」が入るか。モックでは入ったが、チームの長い名前では試していない | 順 2 の e2e | チームの名前を先に縮める |
 | 文書を全部足した後の本文の量 | 順 8 | 端末に保存する量が増える。gzip で 500 KB を超えたら、本文を文書ごとに分ける |
-| 巡回の側が決める目次の形が、上の形と合うか | 順 1 と devbasex/ai-plugins#7224 | `help.json` の項目の名前を直す。決めたことは変わらない |

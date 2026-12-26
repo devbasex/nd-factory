@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, relayTargetOf, relayUnmatched, TRIAGE_WINDOW_MS, triageReasonOf } from "../src/rows/decisions.ts";
+import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, relayTargetOf, relayUnmatched, TRIAGE_WINDOW_MS, triageReasonOf, type VerifyMaterial } from "../src/rows/decisions.ts";
 import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
 import { TRIAGE_REPEATED_NOTE, triageAskText, triageAskTriager, triageReportText } from "../src/triage.ts";
 
@@ -20,6 +20,11 @@ describe("オーガナイザーが答えてよいか", () => {
     expect(organizerMayAnswer("ask", null)).toBe(false);
     expect(organizerMayAnswer("ask", ask("設定を 1 行戻す"))).toBe(true);
     expect(organizerMayAnswer("verify", null)).toBe(true);
+  });
+
+  it("受け入れテストの行の ID の付いた検証依頼は答えられず、無いものは答えられる", () => {
+    expect(organizerMayAnswer("verify", { verify: { acceptance_test_id: "acme-row-1" } as VerifyMaterial })).toBe(false);
+    expect(organizerMayAnswer("verify", { verify: { has_condition: false } as VerifyMaterial })).toBe(true);
   });
 });
 

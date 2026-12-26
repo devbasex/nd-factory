@@ -24,6 +24,8 @@ export type FormDialogProps = {
   children?: ReactNode;
   // やめると確定のほかに並べる選択肢（見つけたものを開く、など）。やめるの前に置く
   actions?: ReactNode;
+  // 選ぶと元に戻せない選択肢。開いたときのフォーカスが当たらないよう、やめると確定の間に置く
+  riskyAction?: ReactNode;
 };
 
 // 開いたときにフォーカスする入力欄。チェックボックスとラジオは書く欄でないので含めない
@@ -35,7 +37,7 @@ export function FormDialog(props: FormDialogProps) {
   return props.open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, confirmDisabled = false, onConfirm, onClose, children, actions }: FormDialogProps) {
+function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, confirmDisabled = false, onConfirm, onClose, children, actions, riskyAction }: FormDialogProps) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -98,6 +100,7 @@ function OpenDialog({ title, body, confirmLabel, danger = false, closeLabel, con
       <div className="nd-dialog-actions">
         {actions}
         <Button onClick={onClose}>{closeLabel ?? t("common.cancel")}</Button>
+        {riskyAction}
         {onConfirm === undefined ? null : (
           <Button variant={danger ? "danger" : "primary"} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}

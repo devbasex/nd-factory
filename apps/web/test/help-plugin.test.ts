@@ -1,0 +1,82 @@
+// @vitest-environment node
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { build } from "vite";
+import { helpPlugin } from "../scripts/help-plugin.ts";
+
+// ヘルプの目次と本文の組み立て（docs/nd-factory/help.md の「文書の出し方」）。GitHub の代わりに、手元の Git のリポジトリから取る
+
+let dir: string;
+let root: string;
+let ndf: string;
+let commit: string;
+
+const write = (base: string, files: Record<string, string>) => {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(base, path)), { recursive: true });
+    writeFileSync(join(base, path), text);
+  }
+};
+const git = (...args: string[]) => execFileSync("git", ["-C", ndf, "-c", "user.name=acme", "-c", "user.email=ops@example.com", ...args], { encoding: "utf8" }).trim();
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "nd-help-"));
+  root = join(dir, "root");
+  ndf = join(dir, "ndf");
+  write(ndf, { "docs/b.md": "# NDF の本文\n" });
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-q", "-m", "a");
+  commit = git("rev-parse", "HEAD");
+  const row = { title: "題", summary: "説明", section: "使い方", covers: ["src/**"] };
+  const values = { audience: "user", en: { title: "Title", summary: "Summary" } };
+  const repository = "acme/ndf";
+  write(root, {
+    "docs/a.md": "# nd-factory の本文\n",
+    "docs/nd-factory/help.json": JSON.stringify({ version: 1, include: [], documents: [{ ...row, path: "docs/a.md" }, { ...row, repository, path: "docs/b.md" }] }),
+    "docs/nd-factory/help-page.json": JSON.stringify({
+      version: 1,
+      source: { repository, commit, tag: "ndf--v1.2.3" },
+      sections: [{ section: "使い方", id: "use", en: "Use" }],
+      documents: [{ ...values, path: "docs/a.md", id: "a", first: true }, { ...values, repository, path: "docs/b.md", id: "b" }],
+      external: [],
+      excluded: [],
+    }),
+    "main.js": 'import { bodies, catalog, page } from "virtual:nd-help"; console.log(bodies, catalog, page);',
+    "plain.js": "console.log(1);",
+  });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const OUT = "dist";
+const buildFront = (entry = "main.js", url = ndf) =>
+  build({ root, configFile: false, logLevel: "silent", plugins: [helpPlugin(root, url)], build: { outDir: OUT, rollupOptions: { input: join(root, entry) } } });
+const built = () => readdirSync(join(root, OUT, "assets")).map((name) => readFileSync(join(root, OUT, "assets", name), "utf8")).join("\n");
+
+it("目次と、両方のリポジトリの本文を、組み立てたファイルに入れる", async () => {
+  await buildFront();
+  for (const text of ["# nd-factory の本文", "# NDF の本文", "docs/b.md", "ndf--v1.2.3"]) expect(built()).toContain(text);
+});
+
+it("取った ai-plugins の本文を使い回し、次は取りに行かない", async () => {
+  await buildFront();
+  rmSync(ndf, { recursive: true });
+  await buildFront();
+  expect(built()).toContain("# NDF の本文");
+});
+
+// plain.js は virtual:nd-help を読まない。ヘルプのパネルを作る前のフロントと、読み忘れた組み立ても失敗させる
+it.each(["main.js", "plain.js"])("ai-plugins を取れなければ失敗し、何も出さない: %s", async (entry) => {
+  await expect(buildFront(entry, join(dir, "none"))).rejects.toThrow("文書を取れない");
+  expect(existsSync(join(root, OUT))).toBe(false);
+});
+
+it("目次にある ai-plugins の文書が固定したコミットに無ければ失敗し、何も出さない", async () => {
+  const path = join(root, "docs/nd-factory/help");
+  for (const file of [`${path}.json`, `${path}-page.json`]) writeFileSync(file, readFileSync(file, "utf8").replace("docs/b.md", "docs/none.md"));
+  await expect(buildFront()).rejects.toThrow("文書を取れない");
+  expect(existsSync(join(root, OUT))).toBe(false);
+});

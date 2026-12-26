@@ -915,7 +915,7 @@ describe("localTargetOf", () => {
       const target = localTargetOf(op);
       return target === null ? [] : [[op.name, target] as const];
     });
-    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "machine_session_carry.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_own_issues.get", "run_talk_messages.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_queue_issues.add", "session_context_extensions.answer", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "github_requests.list", "github_requests.answer", "github_requests.dismiss", "session_messages.list", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "setting_plans.list", "setting_plans.apply", "setting_plans.import"].map((name) => [name, { kind: "none" }]));
+    expect(targets).toEqual(["machine_teams.update", "machine_concurrency.update", "machine_session_carry.update", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_own_issues.get", "run_talk_messages.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_queue_issues.add", "session_context_extensions.answer", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "acceptance_tests.list", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "github_requests.list", "github_requests.answer", "github_requests.dismiss", "session_messages.list", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "session_secrets.give", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "setting_plans.list", "setting_plans.apply", "setting_plans.import"].map((name) => [name, { kind: "none" }]));
   });
 });
 
@@ -1529,6 +1529,17 @@ describe("手元の入力（local_inputs.*）", () => {
     });
     expect(JSON.stringify(e.table.rows("audit"))).toContain("local_inputs.create");
     expect(JSON.stringify(e.table.rows("audit"))).not.toContain("はい");
+  });
+
+  it("使った機能の名前は、操作の記録の 1 行だけに残し、入力の行と一覧には出さない（#2580）", async () => {
+    const e = opened();
+    const sent = (await create(e, { question_id: null, answers: ["色を薄くして"], feature: "element_pick" })) as { item: { input_id: string } };
+    expect(e.table.rows("audit").flatMap((row) => row["feature"] ?? [])).toEqual(["element_pick"]);
+    expect(inputRow(e, sent.item.input_id)).not.toHaveProperty("feature");
+    expect(JSON.stringify(await call(e, "local_inputs.list", sessionItem()))).not.toContain("element_pick");
+    // 受けなかった文は、使ったことにならない
+    expect(await create(e, { answers: [], feature: "onboarding" })).toMatchObject({ ok: false });
+    expect(e.table.rows("audit").filter((row) => row["feature"] !== undefined)).toHaveLength(1);
   });
 
   it("ほかの人には、答える・読む・取り下げるのどれも 404 で、行が増えない", async () => {

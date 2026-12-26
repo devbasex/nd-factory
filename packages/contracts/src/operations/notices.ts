@@ -93,6 +93,9 @@ const CREATE_FIELDS = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("slack"), webhook_url: z.string().regex(SLACK_WEBHOOK), ...showDetails }),
 ]);
 
+// via は、外へ送った通知から開いたときの、その通知先の種類。操作の記録に、使った通知のトグルの名前だけを残す
+const MARK_READ_FIELDS = z.strictObject({ via: destinationKind.optional() });
+
 export const NOTICE_OPERATIONS = [
   read("notices.list", ["F14"], {
     item: z.strictObject(pageItem),
@@ -103,7 +106,8 @@ export const NOTICE_OPERATIONS = [
   }),
   // 読み出しの notices.list は対象の ID を持たない一覧なので、書いた後の反映先（after）は置けない
   write("notices.mark_read", ["F14"], "run", {}, {
-    item: z.strictObject({ notice_id: idOf("ntc") }),
+    fields: MARK_READ_FIELDS,
+    item: itemWith(MARK_READ_FIELDS, { notice_id: idOf("ntc") }),
     sameTarget: ["notice_id"],
     result: okItem(z.strictObject({ notice_id: idOf("ntc"), read_at: at })),
     examples: { normal: [{ ok: true, item: { notice_id: `ntc_${uuid(0xf001)}`, read_at: "2026-01-02T03:04:05.000Z" } }], edge: [] },

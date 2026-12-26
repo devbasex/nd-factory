@@ -11,7 +11,7 @@ import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
 import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
 
-const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md", "packages/contracts/schema/approval-evidence.schema.json"];
+const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md", "packages/contracts/schema/approval-evidence.schema.json", "packages/contracts/schema/help.schema.json", "packages/contracts/schema/help-page.schema.json"];
 // 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
 const GENERATED = [
   `${GENERATED_DIR}/mission-scenarios.json`,
@@ -145,6 +145,7 @@ const GENERATED = [
   `${DUMMY_DIR}/session_editors.open.json`,
   `${DUMMY_DIR}/session_editors.close.json`,
   `${DUMMY_DIR}/session_editors.extend.json`,
+  `${DUMMY_DIR}/acceptance_tests.list.json`,
   `${DUMMY_DIR}/browser_connections.list.json`,
   `${DUMMY_DIR}/browser_connections.get_session.json`,
   `${DUMMY_DIR}/browser_connections.open.json`,

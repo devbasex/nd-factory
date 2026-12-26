@@ -11,6 +11,7 @@ import {
   type ApprovalMaterial,
   type ApprovalRow,
   gateOf,
+  isAcceptanceTest,
   openApprovalCodec,
   openApprovalKey,
   type OpenApprovalRow,
@@ -275,7 +276,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
     ];
   } else {
     // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときに知らせる。#1385・#1445）
-    const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, clock.epochMs());
+    const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, isAcceptanceTest(material), clock.epochMs());
     // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
     const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
     writes = [
@@ -359,14 +360,15 @@ async function approvalAnswers(github: Github, db: Db, machineId: string, withAn
 
 /**
  * 渡せなかった答え。依頼を理由と一緒に待ちへ戻し、もう一度答えられるようにする。
- * 前の答えを送り直した依頼は、だれが捌くかを決めずに作ったので（triage が無い）、戻すときにふつうの依頼と同じ決め方で決める
+ * 前の答えを送り直した依頼は、だれが捌くかを決めずに作ったので（triage が無い）、戻すときにふつうの依頼と同じ決め方で決める。
+ * 受け入れテストの検証依頼は送り直さず、作ったときに人へ出すと決めているので、ここでは決め直さない
  */
 async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result: ApprovalAnswerResult, now: string, log: Logger): Promise<"recorded" | "closed"> {
   const open = await load(db, openApprovalCodec, openApprovalKey({ machine_id: machineId, container_id: result.container_id, digest: result.digest }), "decisions");
   const approval = open === null ? null : await loadApproval(db, open.row.project_id, open.row.approval_id);
   if (approval === null || approval.row.state !== "answered" || approval.row.answer_id !== result.answer_id) return "closed";
   const container = approval.row.triage === undefined ? await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: result.container_id }), "local") : null;
-  const triage = container === null ? {} : await triageOnCreate(db, machineId as Id<"mch">, container.row, approval.row.issuer, Date.parse(now));
+  const triage = container === null ? {} : await triageOnCreate(db, machineId as Id<"mch">, container.row, approval.row.issuer, false, Date.parse(now));
   const next: ApprovalRow = { ...returnedRow(approval.row, result, now), ...triage };
   if (!(await writeAtomically(db, [replaceRead({ table: "decisions", codec: approvalCodec, read: approval, next, onConflict: "rebuild" })], log)).ok) throw new Error("答えを渡せなかったことを書けない");
   return "recorded";

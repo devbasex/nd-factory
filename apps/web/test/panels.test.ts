@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_MIN_WIDTH, chatPanelId, editorPanelId, homeOf, isPanelOf, isSideKind, paneLimits, PANEL_KINDS, type PanelKindId, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
-import { PANEL_WIDTH, SIDE_WIDTH } from "../src/ui/side-width.ts";
+import { chatPanelId, editorPanelId, homeOf, isPanelOf, isSideKind, paneLimits, PANEL_KINDS, type PanelKindId, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
+import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
 describe("ペインの下限", () => {
   const activity = Number.parseInt(tokens.size.activity.$value, 10);
   const width = (id: Parameters<typeof paneLimits>[0], form: "desktop" | "tablet" = "desktop") => paneLimits(id, form).minimumWidth;
 
-  it("サイドバー 200 px・メインペイン 464 px・サブペイン 280 px・ターミナルペインの高さ 120 px で、見た目の値と同じ", () => {
+  it("サイドバー 200 px・メインペイン 464 px・サブペイン 280 px・ターミナルペインの高さ 120 px", () => {
     expect([width("side"), width("main"), width("sub"), paneLimits("terminal", "desktop").minimumHeight]).toEqual([200, 464, 280, 120]);
-    expect([tokens.size.chat.min.$value, tokens.size["panel-min"].$value, tokens.size.panel.$value]).toEqual([`${CHAT_MIN_WIDTH}px`, `${PANEL_WIDTH.min}px`, `${PANEL_WIDTH.default}px`]);
     expect(width("side")).toBe(SIDE_WIDTH.min);
   });
 

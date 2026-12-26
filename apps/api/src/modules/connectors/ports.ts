@@ -1,4 +1,5 @@
 import type { Connector } from "@nd-factory/contracts/connectors";
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
@@ -34,6 +35,8 @@ export type ConnectorCallRecord = {
   readonly tool: string | null;
   // done は相手が答えた、tool_error は相手の道具が失敗を返した、refused は相手へ送らずに断った、failed は相手か中継の失敗
   readonly outcome: "done" | "tool_error" | "refused" | "reauth_required" | "failed";
+  // 相手が答えた呼び出しだけが持つ、種類のトグルの名前。操作の記録の feature に写し、機能の使われ方を数える（docs/nd-factory/feature-usage.md）
+  readonly feature: FeatureFlagName | null;
 };
 
 export type ConnectorRelayDeps = {

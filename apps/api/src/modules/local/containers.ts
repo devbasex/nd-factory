@@ -32,6 +32,7 @@ import {
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
+import { acceptanceTestPrefix, acceptanceTestsPrefix } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { isSelf } from "@nd-factory/core/auth";
@@ -55,7 +56,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConsultation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
-import { ANY, isMovedAway, type ListedSessionRow, readSessions } from "./rows.ts";
+import { ANY, isMovedAway, type ListedSessionRow, purgePrefix, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
@@ -1290,6 +1291,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     if (after === "deleted" && row.consultation !== undefined) await purgeConsultation(db, notice?.userId, row);
     // 実行の会話の会話ログも、セッションと一緒に消す（#1458）
     if (after === "deleted") await purgeTalks(db, machineId, row.session_id);
+    // 受け入れテストの見出しと行も消す（#2520）
+    if (after === "deleted") for (const prefix of [acceptanceTestsPrefix(row.session_id), acceptanceTestPrefix(row.session_id)]) await purgePrefix(db, machineId, prefix);
     // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す。
     // 再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
     const items: TransactItem[] =

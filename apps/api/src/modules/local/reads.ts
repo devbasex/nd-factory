@@ -24,7 +24,7 @@ const RESPONSE_BODY_LIMIT = 4 * 1024 * 1024;
 
 // 1 回の応答に入れるチャンクの応答の形（base64 の本文と、連番などの値を含む JSON）の合計のバイト数。
 // Lambda の応答の上限（6 MiB）から、要素の結果の包みと応答の包みの分に 256 KiB を残す。本文の合計と同じく要求の全体で共有する
-const RESPONSE_ENCODED_LIMIT = 6 * 1024 * 1024 - 256 * 1024;
+export const RESPONSE_ENCODED_LIMIT = 6 * 1024 * 1024 - 256 * 1024;
 
 // 要求の全体で使った量。dispatch が要求ごとに作る requestScope に置き、同じ要求の要素どうしで共有する
 type ResponseBudget = { bodyBytes: number; encodedBytes: number };

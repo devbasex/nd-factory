@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
+import { FEATURE_DISABLED, NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -67,12 +67,14 @@ const listHandler =
 const markReadHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
-    const { notice_id } = raw as { readonly notice_id: string };
+    const { notice_id, via } = raw as { readonly notice_id: string; readonly via?: DestinationRow["kind"] };
     const [read] = await newestNotices(ctx.db, personOf(ctx), (row) => row.notice_id === notice_id, 1);
     if (read === undefined || !(await deps.visibleProjects(ctx.principal)).some((id) => id === read.row.project_id)) return NOT_FOUND;
     if (read.row.read_at !== undefined) return done({ notice_id, read_at: read.row.read_at });
     const read_at = ctx.clock.iso();
-    return done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
+    const marked = done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);
+    // 通知から開いて初めて読んだときだけ、その通知を使ったと残す。読み直しでは残さない
+    return via === undefined ? marked : { ...marked, auditFeature: NOTICE_FLAGS[via] };
   };
 
 const targetView = ({ destination_id, kind, last4, fingerprint, state, created_at, ...row }: DestinationRow) => ({

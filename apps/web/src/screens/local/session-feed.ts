@@ -11,6 +11,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
+import { forgetSessionFiles } from "./editor-connection.ts";
 import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { failuresOf, hasMoving, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
@@ -292,6 +293,24 @@ function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
   return marks.length === 0 ? null : marks.sort().join();
 }
 
+/**
+ * セッションを削除したか、そのチームの席を失ったら、開いているファイルと書きかけを聞かずに消す。containers は今の値を読めた回だけ渡し、ほかは null。
+ * 前に見えていて今は見えないものだけを消すので、読めていない一覧や古い写しで書きかけを失わない @internal
+ */
+export function useForgetGoneFiles(containers: readonly ContainerRow[] | null, teams: readonly TeamRow[] | null, projects: readonly ProjectRow[] | null): void {
+  const last = useRef<{ listed: ReadonlySet<string>; seated: ReadonlySet<string> }>({ listed: new Set(), seated: new Set() });
+  useEffect(() => {
+    if (containers === null) return;
+    const before = last.current;
+    const listed = new Set(containers.map(containerKey));
+    const teamIds = new Set(teams?.map(({ team_id }) => team_id));
+    const projectIds = new Set(projects?.filter(({ team_id }) => teamIds.has(team_id)).map(({ project_id }) => project_id));
+    const seated = teams === null || projects === null ? before.seated : new Set(containers.filter(({ project_id }) => projectIds.has(project_id)).map(containerKey));
+    last.current = { listed, seated };
+    forgetSessionFiles((key) => (before.listed.has(key) && !listed.has(key)) || (before.seated.has(key) && !seated.has(key)));
+  }, [containers, teams, projects]);
+}
+
 export function useSessionFeed({ client, io, online, teams, projects, failed: frameFailed = false, followsMoves = false }: FeedSource): SessionFeed {
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
@@ -324,7 +343,8 @@ export function useSessionFeed({ client, io, online, teams, projects, failed: fr
   // 読み直すたびに写しを先に出すので、その間は前の判定を残す
   const current = useRef(false);
   const failedNow = read.kind === "rows" ? read.failedAt : null;
-  if (read.kind === "empty" || (read.kind === "rows" && !read.stale && failedNow === null)) current.current = true;
+  const isFresh = read.kind === "empty" || (read.kind === "rows" && !read.stale && failedNow === null);
+  if (isFresh) current.current = true;
   else if (read.kind !== "rows" || failedNow !== null) current.current = false;
   const live = online && current.current;
   // 読み直せなかった知らせも、読み直す間に消さない。消すと、読み直すたびに一覧が上下に動く
@@ -342,6 +362,7 @@ export function useSessionFeed({ client, io, online, teams, projects, failed: fr
   // 止まった置き場の会話は、読めていれば足す
   const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);
   useForgetRemovedMachines(io.device, value);
+  useForgetGoneFiles(isFresh ? (activeOnly?.containers ?? null) : null, teams, projects);
   const { machines, sessions, containers } = value ?? NOTHING;
   // 移動済みの行を除いたもの。元の PC に残る行は、一覧にも「承認待ち・問い合わせ」にも出さない
   const held = useMemo(() => (followsMoves ? containers.filter((c) => !isMovedRow(c)) : containers), [followsMoves, containers]);

@@ -189,6 +189,7 @@ type Handled = {
   readonly auditGithub: HandlerOutput["auditGithub"];
   readonly auditBrowser: HandlerOutput["auditBrowser"];
   readonly auditContextExtension: HandlerOutput["auditContextExtension"];
+  readonly auditFeature: HandlerOutput["auditFeature"];
   readonly auditSaas: HandlerOutput["auditSaas"];
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
   readonly attemptId: string;
@@ -208,7 +209,7 @@ const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.tab
 const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
 
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
-  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}) });
+  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
   return { element, writes, audit: auditItem(entry, op, req.deps.clock), settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
@@ -538,7 +539,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditSaas: checked.auditSaas, attemptId, afterCommit: checked.afterCommit };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditFeature: checked.auditFeature, auditSaas: checked.auditSaas, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;

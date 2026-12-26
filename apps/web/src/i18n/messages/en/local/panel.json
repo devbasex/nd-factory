@@ -11,8 +11,7 @@
     },
     "sidePanel": {
       "name": "Side panel",
-      "open": "Open the side panel",
-      "close": "Close the side panel"
+      "open": "Open the side panel"
     }
   }
 }

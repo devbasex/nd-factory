@@ -1,0 +1,76 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { HELP_PAGE_PATH, HELP_PATH, type HelpCatalog, helpCatalog, helpKey, type HelpPage, helpPage } from "../src/help.ts";
+
+// ヘルプの目次と本文を読む部品（docs/nd-factory/help.md の「文書の出し方」）。フロントの組み立てと CI の検査が使う
+
+export type HelpData = { catalog: HelpCatalog; page: HelpPage };
+/** `bodies` は、文書の id から本文の Markdown を引く */
+export type HelpContents = HelpData & { bodies: Record<string, string> };
+
+/** 固定したコミットの中身。`files` はすべてのファイルのパス、`read` は 1 つの本文 */
+export type PinnedRepository = { files: () => string[]; read: (path: string) => string };
+
+export function readHelpData(root: string): HelpData {
+  const json = (path: string): unknown => JSON.parse(readFileSync(join(root, path), "utf8"));
+  return { catalog: helpCatalog.parse(json(HELP_PATH)), page: helpPage.parse(json(HELP_PAGE_PATH)) };
+}
+
+/**
+ * 固定したコミットを `root` の node_modules/.cache に取り、使い回す。初めはファイルの一覧だけを取り、本文は読むときに Git が取る。
+ * 取れなければ投げる
+ */
+export function pinnedRepository(root: string, { repository, commit }: HelpPage["source"], url = `https://github.com/${repository}`): PinnedRepository {
+  const git = (dir: string, ...args: string[]): string => {
+    try {
+      return execFileSync("git", ["--git-dir", dir, "-c", "gc.auto=0", ...args], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      });
+    } catch (cause) {
+      throw new Error(`ヘルプに載せる ${repository} の文書を取れない（${commit}、git ${args[0]}）`, { cause });
+    }
+  };
+  const cache = join(root, "node_modules/.cache/nd-help");
+  const kept = join(cache, commit);
+  if (!existsSync(kept)) {
+    mkdirSync(cache, { recursive: true });
+    // 途中で止まった取得と、並んで動くほかの組み立ての取りかけを使わないよう、取り終えてから名前を変える
+    const work = mkdtempSync(join(cache, "fetch-"));
+    try {
+      git(work, "init", "-q", "--bare");
+      git(work, "remote", "add", "origin", url);
+      git(work, "fetch", "-q", "--depth", "1", "--no-tags", "--filter=blob:none", "origin", commit);
+      try {
+        renameSync(work, kept);
+      } catch (error) {
+        // 並んで動くほかの組み立てが先に置いた
+        if (!existsSync(kept)) throw error;
+      }
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+  return {
+    files: () => git(kept, "ls-tree", "-r", "-z", "--name-only", commit).split("\0").filter((path) => path !== ""),
+    read: (path) => git(kept, "show", `${commit}:${path}`),
+  };
+}
+
+/** 目次と、目次にある文書の本文。1 本でも読めなければ投げ、欠けたものを返さない */
+export function readHelp(root: string, url?: string): HelpContents {
+  const { catalog, page } = readHelpData(root);
+  const ids = new Map(page.documents.map((document) => [helpKey(document), document.id]));
+  const pinned = pinnedRepository(root, page.source, url);
+  const bodies = catalog.documents.flatMap((document) => {
+    if ("external" in document) return [];
+    const id = ids.get(helpKey(document));
+    if (id === undefined) throw new Error(`${HELP_PAGE_PATH} に ${document.path} の値が無い`);
+    if (document.repository !== undefined && document.repository !== page.source.repository) throw new Error(`${document.repository} の版が ${HELP_PAGE_PATH} に無い`);
+    return [[id, document.repository === undefined ? readFileSync(join(root, document.path), "utf8") : pinned.read(document.path)] as const];
+  });
+  return { catalog, page, bodies: Object.fromEntries(bodies) };
+}

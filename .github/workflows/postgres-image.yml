@@ -1,0 +1,37 @@
+name: postgres-image
+
+# ci の check-test が読む PostgreSQL のイメージの写しを、main のキャッシュに置く（#2689）。Pull Request が読めるキャッシュは自分のものと
+# main のものだけで、ci は main への push で流れない。push ごとに確かめるので、要約値を上げた後も、写しが消えた後も、次のマージで置き直る。
+# 写しがあれば、取得も書き込みもしない
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # path と key は ci.yml の check-test と同じにする（どちらかが違うと、別のキャッシュになる）
+      - name: 写しがあるかを見る
+        id: postgres-image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/postgres-image.tar
+          key: postgres-image-${{ hashFiles('tools/checks/save-postgres-image.sh') }}
+          lookup-only: true
+      - name: PostgreSQL のイメージを配布元から取る
+        if: ${{ steps.postgres-image.outputs.cache-hit != 'true' }}
+        run: tools/checks/save-postgres-image.sh "$RUNNER_TEMP/postgres-image.tar"
+      - name: PostgreSQL のイメージの写しを置く
+        if: ${{ steps.postgres-image.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/postgres-image.tar
+          key: ${{ steps.postgres-image.outputs.cache-primary-key }}

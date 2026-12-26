@@ -117,6 +117,7 @@ import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOp
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
+import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, acceptanceTest, acceptanceTestId, acceptanceTestsHeading } from "../rows/local/acceptance-tests.ts";
 import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
@@ -161,6 +162,7 @@ const { self: selfReceiving } = ownedBy("#2248");
 const { self: selfMission } = ownedBy("#2498");
 const { self: selfConnector } = ownedBy("#2537");
 const { self: selfCheck } = ownedBy("#2186");
+const { self: selfAcceptance } = ownedBy("#2520");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -229,6 +231,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   selfBrowser("machine", "machine.browser_connections.create", "write", { auditKeys: ["machine_id", "session_id", "connection_id"] }),
   // セッションの、直前の接続が切れた理由と時刻を読む。どのセッションの分を読んだかだけを残す
   selfBrowser("machine", "machine.browser_connections.get", "write", { auditKeys: ["machine_id", "session_id"] }),
+  // 受け入れテストの一覧を受ける。どのセッションの分を受けたかだけを残し、中身は残さない
+  selfAcceptance("machine", "machine.acceptance_tests.create", "write", { auditKeys: ["machine_id", "session_id"] }),
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
   selfBackup("machine", "machine.settings_backups.get", "write"),
   selfBackup("machine", "machine.settings_backups.update", "write"),
@@ -858,6 +862,31 @@ export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
 export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
+// ---- 受け入れテスト（#2520。acceptance-tests.md） ----
+
+// ハートビートに載せる、セッション 1 つの一覧の要約値と数。lists は、そのセッションで読んだリポジトリの全部で、サーバーは、ここに無いリポジトリの一覧を消す。
+// 読めなかったリポジトリは、前に読んだ要約値のまま載せる
+const acceptanceSummary = z.strictObject({ github: githubRepo, ...acceptanceTestsHeading.pick({ digest: true, total: true }).shape });
+export const acceptanceSummaries = z.strictObject({ session_id: idOf("ses"), lists: z.array(acceptanceSummary).max(ACCEPTANCE_REPOSITORIES_MAX) });
+export type AcceptanceSummaries = z.infer<typeof acceptanceSummaries>;
+export const acceptanceWanted = z.strictObject({ session_id: idOf("ses"), github: githubRepo });
+export type AcceptanceWanted = z.infer<typeof acceptanceWanted>;
+
+/** 1 つの要求で送る受け入れテストの行の数の上限。要求と DynamoDB のトランザクションの大きさの上限に収める */
+export const ACCEPTANCE_BATCH_MAX = 50;
+const isUnique = (values: readonly string[]): boolean => new Set(values).size === values.length;
+// 1 つのリポジトリの一覧（machine.acceptance_tests.create）。行を ACCEPTANCE_BATCH_MAX 件ずつ先に送り、最後の要求に見出し（heading）を添える。見出しを受けるまで、前の一覧を出す。
+// test_ids は出す行の全部で、並びの順（待っているものがある行は後ろ）。伏せ字と、欄と数の上限で切ることは、nd ランタイムが先に行う
+export const acceptanceTestsCreateRequest = z.strictObject({
+  session_id: idOf("ses"),
+  github: githubRepo,
+  tests: z.array(acceptanceTest).max(ACCEPTANCE_BATCH_MAX).refine((tests) => isUnique(tests.map(({ test_id }) => test_id)), { message: "同じ行の ID が 2 つある" }),
+  heading: acceptanceTestsHeading.extend({ test_ids: z.array(acceptanceTestId).max(ACCEPTANCE_TESTS_MAX).refine(isUnique, { message: "同じ行の ID が 2 つある" }) }).optional(),
+});
+export type AcceptanceTestsCreateRequest = z.infer<typeof acceptanceTestsCreateRequest>;
+// incomplete は、見出しの test_ids に、まだ受けていない行がある。見出しは書かないので、nd ランタイムは一覧を初めから送り直す
+export const acceptanceTestsCreateResponse = z.strictObject({ result: z.enum(["recorded", "incomplete"]), request_interval_seconds: requestIntervalSeconds });
+
 // 順番待ちの並び順の指示（#1580。session-queues.md の「順番待ちの並び順」）。API が応答に載せ、nd ランタイムが github の clone で `ndf supervisor --order` を打つ
 export const queueOrderWanted = z.strictObject({ session_id: idOf("ses"), ...queueOrder.pick({ order_id: true, repo: true, github: true, names: true }).shape });
 export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
@@ -918,6 +947,8 @@ export const heartbeatRequest = z
     node_switch_problem: nodeSwitchProblem.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
+    // 受け入れテストの一覧の要約値と数（#2520）。読めたセッションだけを載せる。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の一覧を保つ）
+    acceptance_tests: z.array(acceptanceSummaries).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
     // 計画に無い自分の Issue / チケットを読んだ結果と、計画に入れる頼みを打った結果（#2275）。2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
@@ -952,8 +983,8 @@ export const heartbeatRequest = z
     registration_jwk: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.resume_sessions !== undefined || v.context_extensions !== undefined || v.dev_containers !== undefined)) {
-      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と resume_sessions と context_extensions と dev_containers を載せない" });
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.acceptance_tests !== undefined || v.resume_sessions !== undefined || v.context_extensions !== undefined || v.dev_containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と acceptance_tests と resume_sessions と context_extensions と dev_containers を載せない" });
     }
     checkStatuses(v.statuses ?? [], ctx);
   });
@@ -1041,6 +1072,8 @@ export const heartbeatResponse = z.object({
   // nd ランタイムは、read_id と add_id を覚え、同じ頼みを 2 回行わない。前の版の nd ランタイムは、知らない項目として読み飛ばす
   own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX).optional(),
   queue_adds_wanted: z.array(queueAddWanted).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+  // 要求の acceptance_tests のうち、一覧を送ってほしいもの（要約値か数が違うか、残す期限が近い。#2520）。nd ランタイムは machine.acceptance_tests.create で送る
+  acceptance_tests_wanted: z.array(acceptanceWanted).max(SESSION_CONTAINERS_MAX * ACCEPTANCE_REPOSITORIES_MAX).optional(),
   // 延長の待ちへの答えのうち、まだ結果を受けていないもの（#2333）。期限の 60 秒後まで毎回載せる
   context_extension_answers: z.array(contextExtensionAnswered).max(SESSION_CONTAINERS_MAX).optional(),
   // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す
@@ -1386,8 +1419,9 @@ export const INPUT_BATCH_MAX = 16;
 
 // messages は会話の文を、interrupts は応答の停止を、origins はエージェントが組んだ会話の文（出所の付いた文）を受け取れる nd ランタイムだけが付ける。
 // 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける。
-// session_messages は、別のセッションから届いた文（origin が session_message）を読める nd ランタイムだけが付ける。前の版は知らない出所で応答の全体を読めなくなるので、付けない版には返さない
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional() });
+// session_messages は、別のセッションから届いた文（origin が session_message）を読める nd ランタイムだけが付ける。前の版は知らない出所で応答の全体を読めなくなるので、付けない版には返さない。
+// acceptance_tests は、「テスト開始」が送る受け入れテストの文を読める nd ランタイムだけが付ける（#2520）。その文の出所は #2686 が足し、付けない版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional(), acceptance_tests: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({

@@ -27,7 +27,7 @@ export type GitRun = (args: readonly string[]) => GitResult;
  * e2e がパスで読む `apps/api/src` と `apps/nd-runtime/src`・Playwright の設定が読む `tools/test/support`・ロックファイルと根の設定・`ci.yml` である
  */
 export const OUTSIDE_E2E: readonly { prefix: string; except?: readonly string[]; why: string }[] = [
-  { prefix: "docs/", why: "文書。文書から作る生成物は apps/web の下にある" },
+  { prefix: "docs/", why: "文書。文書から作る生成物は apps/web の下にあり、ヘルプに載せる文書は目次の検査（tools/test/help-catalog）が見る" },
   { prefix: "infra/", why: "CDK のスタック。apps・packages は infra を import しない" },
   { prefix: "apps/api/test/", why: "API の単体テスト" },
   { prefix: "apps/nd-runtime/test/", why: "nd ランタイムの単体テスト" },

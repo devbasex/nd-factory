@@ -37,7 +37,9 @@ import {
 export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5; path: string; id?: string; detail: string };
 
 const schemaNode = z.record(z.string(), z.unknown());
-const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), z.looseObject({ type: z.string(), items: z.looseObject({ type: z.string() }).optional() })) })]) });
+/** 引数 1 つの形。`items` は、並びで受ける引数（位置引数の `issues`）の 1 件の形 */
+const argNode = z.looseObject({ type: z.string(), items: z.looseObject({ type: z.unknown() }).optional() });
+const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), argNode) })]) });
 const resultSchema = z.looseObject({
   properties: z.looseObject({
     metrics: z.looseObject({ properties: schemaNode }),
@@ -81,21 +83,20 @@ function schemaError(schema: Record<string, unknown>, value: unknown, refs: read
 }
 
 /** 引数の配列を、スキーマが形を決めるオブジェクトへ直す。知らない引数はそのまま載せ、スキーマに落とさせる */
-function argsObject(args: readonly string[], properties: Record<string, { type: string; items?: { type: string } | undefined }>): Record<string, unknown> {
+function argsObject(args: readonly string[], properties: Record<string, z.infer<typeof argNode>>): Record<string, unknown> {
   const rest = args.slice(args.indexOf("run") + 1);
   const object: Record<string, unknown> = {};
-  // 番号の型は NDF の版で違う（12.16.0 から文字列）。コマンドの行では同じ字なので、スキーマの型に合わせる
-  const numeric = properties.issues?.items?.type === "integer";
-  const issues: (number | string)[] = [];
+  // 打つのは文字列なので、スキーマが整数と決めたときだけ数に直す。番号の型は NDF の版で違う（12.16.0 から、`#R番号` も受ける文字列）
+  const typed = (type: unknown, value: string | undefined) => (type === "integer" ? Number(value) : value);
+  const issues: unknown[] = [];
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith("--")) {
-      issues.push(numeric ? Number(arg) : arg);
+      issues.push(typed(properties.issues?.items?.type, arg));
       continue;
     }
     const [name = "", ...inline] = arg.split("=");
     const type = properties[name]?.type ?? "boolean";
-    const value = inline.length > 0 ? inline.join("=") : type === "boolean" ? true : rest.shift();
-    object[name] = type === "integer" ? Number(value) : value;
+    object[name] = inline.length === 0 && type === "boolean" ? true : typed(type, inline.length > 0 ? inline.join("=") : rest.shift());
   }
   return issues.length === 0 ? object : { issues, ...object };
 }

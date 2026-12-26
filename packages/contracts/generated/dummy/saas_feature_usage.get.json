@@ -27,8 +27,8 @@
           {
             "kind": "flag",
             "name": "element_pick",
-            "status": "unmeasured",
-            "uses": null,
+            "status": "recent",
+            "uses": 0,
             "days": []
           },
           {

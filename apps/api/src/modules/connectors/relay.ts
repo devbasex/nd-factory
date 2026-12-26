@@ -132,7 +132,7 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
       return send(grant.connector, usable, tool.name, args);
     };
     const { outcome, result } = await answer();
-    await deps.record({ at: clock.iso(), userId: admission.userId, sessionId: admission.sessionId, connector: grant?.connector.id ?? null, tool: tool?.name ?? null, outcome });
+    await deps.record({ at: clock.iso(), userId: admission.userId, sessionId: admission.sessionId, connector: grant?.connector.id ?? null, tool: tool?.name ?? null, outcome, feature: outcome === "done" ? (grant?.connector.flag ?? null) : null });
     return result;
   }
 

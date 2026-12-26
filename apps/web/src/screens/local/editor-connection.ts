@@ -3,6 +3,7 @@ import type { EditorFileTarget } from "@nd-factory/core/editor-relay";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { startEvery } from "../shared/poll.ts";
+import { containerKey } from "./session-list.ts";
 import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
 import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf } from "./editor-state.ts";
 
@@ -136,6 +137,8 @@ function createSessionFiles(place: FilesPlace) {
     hasRepositories: false,
     /** 検索の 2 つの欄の文。結果の行を開いて戻っても保つ */
     queries: { find: "", grep: "" },
+    /** 開いているファイルの置き場（editor-open-files.ts）が、中身を消す関数を入れる */
+    onForget: () => {},
     getState: () => state,
     subscribe(notify: () => void) {
       watchers.add(notify);
@@ -178,6 +181,13 @@ function createSessionFiles(place: FilesPlace) {
     openFile: (waiting: FileOpen) => set({ waiting }),
     /** 開く求めを受け取り終えた */
     taken: () => set({ waiting: null }),
+    /** 接続を切り、ファイルの名前と中身を捨てる */
+    forget() {
+      allowed = false;
+      disconnect();
+      set(INITIAL);
+      this.onForget();
+    },
     /** AI がそのファイルを変えたか、変えた中身を開いたか */
     mark(path: string, changed: boolean) {
       if (state.changed.has(path) === changed) return;
@@ -194,10 +204,20 @@ const kept = new Map<string, SessionFiles>();
 
 /** そのセッションの接続。初めて求めたときに作り、使う部品があるまではつながない */
 export function sessionFilesOf({ machine_id, session_id }: FilesPlace): SessionFiles {
-  const key = `${machine_id}/${session_id}`;
+  const key = containerKey({ machine_id, session_id });
   const files = kept.get(key) ?? createSessionFiles({ machine_id, session_id });
   kept.set(key, files);
   return files;
+}
+
+/** 開いているファイルと書きかけを、聞かずに消す。サインアウトではすべて、セッションを削除したか席を失ったときは isGone の当たるセッションの分 */
+export function forgetSessionFiles(isGone: (key: string) => boolean = () => true): void {
+  for (const [key, files] of kept) {
+    if (!isGone(key)) continue;
+    // 描いている部品が知らせを受けて描き直すときに、空の接続を引けるよう、先に外す
+    kept.delete(key);
+    files.forget();
+  }
 }
 
 /** 部品を描いている間、セッションの接続を使う。返すのは、接続と今の状態と、開けない理由 */

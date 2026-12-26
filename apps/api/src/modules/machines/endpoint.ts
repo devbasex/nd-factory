@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -73,6 +73,7 @@ const SETTING_PLANS_OPERATION = "machine.setting_plans.create";
 const GITHUB_REQUESTS_OPERATION = "machine.github_requests.update";
 const SESSION_MESSAGES_OPERATION = "machine.session_messages.create";
 const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
+const ACCEPTANCE_TESTS_OPERATION = "machine.acceptance_tests.create";
 const BROWSER_CONNECTIONS_OPERATION = "machine.browser_connections.create";
 const BROWSER_CONNECTION_GET_OPERATION = "machine.browser_connections.get";
 const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
@@ -619,6 +620,22 @@ async function sessionMessagesCreate(exchange: Exchange): Promise<HttpResponse> 
   });
 }
 
+// 受け入れテストの一覧の受け取り（detail/acceptance-tests.md）。行は、要求の照合と記録と 1 回のトランザクションで書く。中身はログにも操作の記録にも出さない
+async function acceptanceTestsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
+  const request = acceptanceTestsCreateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const { session_id, tests, heading } = request.data;
+  const received = await local.acceptanceTestsCreate(deps.db, auth.row, request.data, nowMs);
+  if (!received.ok) return problem(received.status, received.reason);
+  const { result, writes, afterCommit } = received;
+  return commitAndReply(exchange, [...writes, auditOf({ targetIds: { session_id } })], async () => {
+    log.info("受け入れテストの一覧を受けた", { machine_id: auth.machineId, session_id, result, tests: tests.length, total: heading?.total ?? null });
+    await afterCommit();
+    return { result };
+  });
+}
+
 // セッションの AI が手元の Chrome への接続を頼む（docs/nd-factory/detail/browser-connections.md）。行は、要求の照合と記録と 1 回のトランザクションで書く。
 // 目的の文とオリジンはログに出さず、操作の記録にはオリジンだけを残す
 async function browserConnectionCreate(exchange: Exchange): Promise<HttpResponse> {
@@ -779,6 +796,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SETTING_PLANS_OPERATION, settingPlansCreate],
   [GITHUB_REQUESTS_OPERATION, githubRequestsUpdate],
   [SESSION_MESSAGES_OPERATION, sessionMessagesCreate],
+  [ACCEPTANCE_TESTS_OPERATION, acceptanceTestsCreate],
   [BROWSER_CONNECTIONS_OPERATION, browserConnectionCreate],
   [BROWSER_CONNECTION_GET_OPERATION, browserConnectionGet],
   [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],

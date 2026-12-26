@@ -111,6 +111,7 @@
     "element_pick": "共有文書の要素を選んで、会話の指示に添える",
     "mission_token": "ミッションのセッションの AI に、本人の権限で nd-factory を操作させる",
     "connectors": "外部サービスと 1 回連携し、どのセッションの AI からも使う（コネクタ）",
-    "connectors_notion": "コネクタで Notion を使う"
+    "connectors_notion": "コネクタで Notion を使う",
+    "acceptance_tests": "受け入れテストの一覧を受け取って返す（通して使えるまでは Off）"
   }
 }
