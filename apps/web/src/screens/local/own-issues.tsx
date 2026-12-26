@@ -1,0 +1,308 @@
+import { type CollisionDetector, defaultCollisionDetection, pointerIntersection } from "@dnd-kit/collision";
+import { useDragDropMonitor, useDraggable, useDroppable } from "@dnd-kit/react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useI18n } from "../../i18n/context.ts";
+import { reasonKey } from "../../i18n/translate.ts";
+import { Button, Icon } from "../../ui/button.tsx";
+import { IssueRef, issueRefText } from "../../ui/github-ref.tsx";
+import { Menu, MenuItem } from "../../ui/menu.tsx";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { usePollWhile } from "../shared/poll.ts";
+import { AskDialog } from "../shared/settings-parts.tsx";
+import { isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, ownKey, type QueueAdds } from "./queue-adds.ts";
+import type { QueueEntry, SessionQueue } from "./queue-view.ts";
+
+// 進捗のパネルの「自分のIssue / Ticket」のカードと、着手前の順番待ちに出す「計画に入れています」の行（#2616。
+// docs/nd-factory/detail/local-conversation.md の「自分のIssue / Ticket」）。読むのは、カードを開いている間だけ
+
+/** nd ランタイムが読み終えるのを待つ間に、読み直す間隔（ミリ秒） */
+const READ_POLL_MS = 3_000;
+/** 着手前のカード全体の、落とす先としての優先度。中の順番待ちの行（2）を先に当てる */
+const ZONE_PRIORITY = 1;
+
+const refTextOf = ({ number, tracker }: Pick<OwnAdd, "number" | "tracker">): string => issueRefText(number, tracker === "redmine" ? { url: null } : null);
+const isSameGithub = (a: string | null, b: string): boolean => a?.toLowerCase() === b.toLowerCase();
+
+/** ドラッグの種類。落とした位置はリポジトリの中の順なので、行が受けるのは同じリポジトリの Issue だけ */
+export const ownDragType = (github: string | null): string => `own:${github?.toLowerCase() ?? ""}`;
+type OwnDrag = { issue: OwnIssue; tracker: OwnAdd["tracker"] };
+type DragSource = { readonly data: Readonly<Record<string, unknown>> };
+const ownDragOf = (source: DragSource | null): OwnDrag | null => (source?.data["own"] as OwnDrag | undefined) ?? null;
+
+/** 順番待ちの行の当たり判定。自分の Issue は、マウスの指す行だけに当てる。引いている行の枠で当てると、見出しに落としても重なった行に入るため */
+export const rowCollision: CollisionDetector = (input) => (ownDragOf(input.dragOperation.source) === null ? defaultCollisionDetection(input) : pointerIntersection(input));
+
+/** 番号のリンク。行き先は、読んだ結果の URL（GitHub か Redmine） */
+function OwnRef({ issue, name }: { issue: OwnIssue; name: string }) {
+  return (
+    <a className="nd-inline" href={issue.url} target="_blank" rel="noopener noreferrer">
+      {name}
+    </a>
+  );
+}
+
+/** 開いている間だけ読む。閉じても、最後に読めた値は残す。読み直しは API が 5 分覚えた結果で返る */
+function useOwnRead({ load, io }: Pick<QueueAdds, "load" | "io">, open: boolean) {
+  const [value, setValue] = useState<OwnIssues | null>(null);
+  // 読めなかった理由。reason は API が断った理由で、届かなければ null
+  const [failed, setFailed] = useState<{ reason: string | null } | null>(null);
+  const [loading, setLoading] = useState(false);
+  const latest = useRef(0);
+  const read = async (refresh: boolean) => {
+    latest.current += 1;
+    const turn = latest.current;
+    setLoading(true);
+    const next = await load(refresh);
+    // 後から始めた読み出しの結果を、前のもので上書きしない
+    if (turn !== latest.current) return;
+    setLoading(false);
+    setFailed("item" in next ? null : next);
+    if ("item" in next) setValue(next.item);
+  };
+  useEffect(() => {
+    if (open) void read(false);
+    // read は描くたびに作り直す。読むのは開いたときだけ
+  }, [open]);
+  usePollWhile(() => void read(false), open && value?.reading === true, READ_POLL_MS, io);
+  return { value, failed, reading: loading || value?.reading === true, refresh: () => void read(true) };
+}
+
+type CardProps = { own: QueueAdds; queue: SessionQueue | null };
+
+/** カード。閉じて始め、開いたときに初めて読む。読む前は件数を出さない */
+export function OwnIssuesCard({ own, queue }: CardProps) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const { value, failed, reading, refresh } = useOwnRead(own, open);
+  const summary = useRef<HTMLElement>(null);
+  const adds = new Map(own.adds.map((add) => [add.key, add]));
+  // 計画に入ったものと、着手前に「計画に入れています」と出しているものは、このカードに出さない
+  const isHere = (issue: OwnIssue): boolean => {
+    const add = adds.get(ownKey(issue));
+    return !isPlanned(queue, issue) && !(add?.state === "waiting" && add.how.kind === "plan");
+  };
+  const found = value === null || value.problem !== null || (value.reading && value.read_at === null) ? null : value;
+  const issues = (found?.issues ?? []).filter(isHere);
+  const rests = (found?.repositories ?? []).flatMap(({ rest }) => rest ?? []);
+  const total = rests.reduce((sum, { count }) => sum + count, issues.length);
+  const label = t("local.queue.own.card");
+  return (
+    <section className="nd-queue-card" data-card="own" data-later="" aria-label={label}>
+      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary ref={summary}>
+          <span data-part="card-name">
+            {label}
+            {found === null ? null : (
+              <>
+                {" "}
+                <span className="nd-note" data-part="own-count">{`${total}${rests.some((rest) => rest.at_least) ? "+" : ""}`}</span>
+              </>
+            )}
+          </span>
+        </summary>
+        {open ? (
+          <>
+            <p className="nd-note" data-part="group-note">
+              {t("local.queue.own.note")}
+            </p>
+            <div className="nd-own-tools">
+              <Button busy={reading} onClick={refresh} data-control="own-refresh">
+                {t("local.queue.own.refresh")}
+              </Button>
+              {reading ? (
+                <span className="nd-note" role="status" data-part="own-reading">
+                  {t("local.queue.own.reading")}
+                </span>
+              ) : null}
+            </div>
+            {failed === null ? null : (
+              <p className="nd-note" role="alert" data-part="own-failed">
+                {t(failed.reason === null ? "local.queue.own.failed" : reasonKey(failed.reason))}
+              </p>
+            )}
+            {value?.problem == null ? null : (
+              <p className="nd-note" role="alert" data-part="own-problem">
+                {t(`local.queue.own.problem.${value.problem}`)}
+              </p>
+            )}
+            {found === null ? null : <Repositories found={found} issues={issues} own={own} adds={adds} onPlaced={() => summary.current?.focus()} />}
+          </>
+        ) : null}
+      </details>
+      <AskDialog action={own.action} />
+    </section>
+  );
+}
+
+type RowsProps = { own: QueueAdds; adds: ReadonlyMap<string, OwnAdd>; onPlaced: () => void };
+
+/** リポジトリごとの行。並びは、最も新しく更新された Issue を持つリポジトリから */
+function Repositories({ found, issues, ...rest }: { found: OwnIssues; issues: readonly OwnIssue[] } & RowsProps) {
+  const { t } = useI18n();
+  const order = [...new Set(issues.map(({ github }) => github.toLowerCase()))];
+  const rank = (github: string): number => (order.includes(github.toLowerCase()) ? order.indexOf(github.toLowerCase()) : order.length);
+  const shown = found.repositories
+    .map((repository) => ({ ...repository, issues: issues.filter(({ github }) => isSameGithub(github, repository.github)) }))
+    .filter((repository) => repository.issues.length > 0 || repository.rest !== undefined || repository.unread !== undefined)
+    .sort((a, b) => rank(a.github) - rank(b.github));
+  if (shown.length === 0) {
+    return (
+      <p className="nd-note" data-part="card-empty">
+        {t("local.queue.own.empty")}
+      </p>
+    );
+  }
+  return (
+    <ul className="nd-local-rows">
+      {shown.map(({ github, tracker, unread, rest: more, issues: rows }) => (
+        <li key={github} className="nd-queue-repo" data-part="own-repo" data-repo={github}>
+          <span className="nd-note" data-part="repo-name">
+            {github}
+          </span>
+          {unread === undefined ? null : (
+            <p className="nd-note nd-queue-more" data-part="own-unread">
+              {t(`local.queue.own.unread.${unread}`)}
+            </p>
+          )}
+          <ul className="nd-local-rows" aria-label={github}>
+            {rows.map((issue) => (
+              <OwnRow key={ownKey(issue)} issue={issue} tracker={tracker?.kind ?? "github"} {...rest} />
+            ))}
+            {more === undefined ? null : (
+              <li className="nd-note nd-queue-more" data-part="own-more">
+                <a className="nd-inline" href={more.url} target="_blank" rel="noopener noreferrer">
+                  {t(more.at_least ? "local.queue.own.restAtLeast" : "local.queue.own.rest", { count: more.count })}
+                </a>
+              </li>
+            )}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 1 件。左端の持ち手で着手前へドラッグするか、「⋯」から計画に入れる。計画から外したリポジトリでは 1 件だけ実行し、ドラッグは受けない */
+function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
+  const { t } = useI18n();
+  const narrow = useMedia(NARROW_MEDIA);
+  const add = adds.get(ownKey(issue));
+  const name = refTextOf({ number: issue.number, tracker });
+  const isOnce = issue.reason === "repo_left";
+  const isRunning = add?.state === "waiting";
+  const canDrag = !narrow && !isOnce && own.block === null;
+  const { ref, handleRef, isDragging } = useDraggable({ id: `own:${ownKey(issue)}`, type: ownDragType(issue.github), disabled: !canDrag || own.sending, data: { own: { issue, tracker } satisfies OwnDrag } });
+  let result: ReactNode = null;
+  if (isRunning) result = <span role="status">{t("local.queue.own.running")}</span>;
+  else if (add?.state === "failed") result = <span role="alert">{t(add.how.kind === "plan" ? "local.queue.own.addFailed" : "local.queue.own.runFailed", { reason: add.problem ?? t("local.queue.own.unknown") })}</span>;
+  else if (add?.state === "absent") result = <span role="status">{t("local.queue.own.absent")}</span>;
+  return (
+    // 持ち手の無い行を登録すると、部品が行の全体を押せないボタンとして読み上げさせ、中の「⋯」も押せなくなる
+    <li ref={canDrag ? ref : undefined} className="nd-local-row nd-run-row" data-own={ownKey(issue)} data-dragging={isDragging ? "true" : undefined}>
+      {canDrag ? (
+        // マウスだけの持ち手。キーボードと支援技術は「⋯」を使うので、読み上げにもフォーカスにも出さない
+        <span ref={handleRef} className="nd-own-grip" data-part="own-grip" role="presentation" tabIndex={-1} aria-hidden="true">
+          <Icon>
+            <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
+          </Icon>
+        </span>
+      ) : null}
+      <strong data-part="row-ref">
+        <OwnRef issue={issue} name={name} />
+      </strong>
+      <span className="nd-own-title" title={issue.title}>
+        {issue.title}
+      </span>
+      <Menu label="⋯" name={t("local.queue.own.menu", { name: `${name} ${issue.title}` })} className="nd-own-menu" closeOutside>
+        {(close) => (
+          <MenuItem
+            icon={isOnce ? "resume" : "top"}
+            data-control="own-add"
+            disabled={own.sending || isRunning}
+            reason={own.block === null ? null : t(`local.queue.own.block.${own.block}`)}
+            onSelect={() => {
+              close();
+              own.add(issue, tracker, isOnce ? { kind: "run_once" } : { kind: "plan", before: null });
+              // 計画に入れた行は着手前へ移って消えるので、フォーカスをカードの見出しに残す
+              if (!isOnce) onPlaced();
+            }}
+          >
+            {t(isOnce ? "local.queue.own.runOnce" : "local.queue.own.plan")}
+          </MenuItem>
+        )}
+      </Menu>
+      {issue.reason === null && result === null ? null : (
+        <p className="nd-note nd-run-label-text" data-part="own-note">
+          {issue.reason === null ? null : <span data-part="own-reason">{t(`local.queue.own.reason.${issue.reason}`)}</span>}
+          {issue.reason === null || result === null ? null : " ・ "}
+          {result}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** 着手前のカードを、自分の Issue を落とす先にする。順番待ちの行に落とせばその前、ほかの所に落とせばそのリポジトリの末尾に入れる */
+export function PlaceZone({ own, children }: { own: QueueAdds | null; children: ReactNode }) {
+  const { ref, isDropTarget } = useDroppable({ id: "own-place", accept: (source: DragSource) => ownDragOf(source) !== null, collisionPriority: ZONE_PRIORITY, disabled: own === null, data: { before: null } });
+  useDragDropMonitor({
+    onDragEnd: ({ canceled, operation }) => {
+      const drag = ownDragOf(operation.source);
+      if (own === null || canceled || drag === null || operation.target === null) return;
+      const before = operation.target.data["before"];
+      own.add(drag.issue, drag.tracker, { kind: "plan", before: typeof before === "string" ? before : null });
+    },
+  });
+  return (
+    <div ref={ref} data-own-drop={isDropTarget ? "true" : undefined}>
+      {children}
+    </div>
+  );
+}
+
+/** 順番待ちに出す「計画に入れています」の行。repo は、キューの行と同じ枝に置くためのリポジトリの名前 */
+type PlacingRow = { key: string; repo: string; start: null; placing: OwnAdd };
+export type WaitingRow = QueueEntry | PlacingRow;
+export const isEntry = (row: WaitingRow): row is QueueEntry => !("placing" in row);
+
+/** 順番待ちの行に、入れている途中の Issue を落とした位置で足す。位置の行がもう無ければ、そのリポジトリの先頭に置く（nd ランタイムと同じ決まり） */
+export function withPlacing(entries: readonly QueueEntry[], placing: readonly OwnAdd[], githubOf: (entry: QueueEntry) => string | null): WaitingRow[] {
+  const rows: WaitingRow[] = [...entries];
+  for (const add of placing) {
+    const isOwnRepo = (row: WaitingRow): row is QueueEntry => isEntry(row) && isSameGithub(githubOf(row), add.github);
+    const repo = rows.find(isOwnRepo)?.repo ?? add.github.split("/").pop() ?? add.github;
+    const before = add.how.kind === "plan" ? add.how.before : null;
+    const named = rows.findIndex((row) => isOwnRepo(row) && row.name === before);
+    const at = before === null ? -1 : named >= 0 ? named : rows.findIndex(isOwnRepo);
+    rows.splice(at < 0 ? rows.length : at, 0, { key: `placing/${add.key}`, repo, start: null, placing: add });
+  }
+  return rows;
+}
+
+export function PlacingLine({ placing }: { placing: OwnAdd }) {
+  const { t } = useI18n();
+  const { issue, github, number, tracker } = placing;
+  const name = refTextOf(placing);
+  return (
+    <li className="nd-local-row nd-run-row" data-placing={placing.key}>
+      <strong data-part="row-ref">{issue === null ? <IssueRef repo={github} redmine={tracker === "redmine" ? { url: null } : null} number={number} /> : <OwnRef issue={issue} name={name} />}</strong>
+      <span className="nd-own-title" title={issue?.title}>
+        {issue?.title}
+      </span>
+      <span className="nd-note nd-own-placing" role="status">
+        {t("local.queue.own.adding")}
+      </span>
+    </li>
+  );
+}
+
+/** 入れた Issue が、順番待ちでなく「条件を待つ Issue」に入ったことの知らせ */
+export function HeldNote({ landed, held, githubOf }: { landed: readonly OwnAdd[]; held: readonly QueueEntry[]; githubOf: (entry: QueueEntry) => string | null }) {
+  const { t } = useI18n();
+  const moved = landed.filter((add) => held.some((entry) => entry.issue === add.number && isSameGithub(githubOf(entry), add.github)));
+  return moved.length === 0 ? null : (
+    <p className="nd-note" role="status" data-part="own-held">
+      {t("local.queue.own.held", { issues: moved.map(refTextOf).join("・") })}
+    </p>
+  );
+}

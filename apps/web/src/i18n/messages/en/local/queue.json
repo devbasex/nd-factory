@@ -237,7 +237,57 @@
       },
       "held": "Issues waiting for conditions {{count}}",
       "more_one": "{{count}} more",
-      "more_other": "{{count}} more"
+      "more_other": "{{count}} more",
+      "own": {
+        "card": "My Issues / Tickets",
+        "note": "Open issues and tickets assigned to you that are not in the plan",
+        "refresh": "Refresh",
+        "reading": "Loading",
+        "empty": "You have no issues or tickets outside the plan",
+        "failed": "Could not load. Check your network, then select Refresh",
+        "problem": {
+          "not_linked": "Could not load because no GitHub account is linked. Link GitHub on the account page",
+          "runtime_outdated": "Could not load because nd runtime on the machine is outdated. Update nd runtime",
+          "not_running": "Could not load because the session is not running. Resume the session",
+          "machine_offline": "Could not load because the machine is disconnected or paused",
+          "signed_out": "Could not load because gh is not signed in inside the session. Ask for a GitHub sign-in in the conversation",
+          "account_mismatch": "Could not load because the gh account inside the session differs from your linked GitHub account. Sign in again with the same account",
+          "unreachable": "Could not load because GitHub cannot be reached. Wait a while, then select Refresh",
+          "other": "Could not load. Wait a while, then select Refresh"
+        },
+        "unread": {
+          "no_cli": "Tickets in this repository could not be read because redmine-cli was not found. Ask for redmine-cli to be installed in the conversation",
+          "auth": "Tickets in this repository could not be read because Redmine authentication failed. Check the URL and the API key secret",
+          "forbidden": "Issues and tickets in this repository could not be read because you do not have permission",
+          "connect": "Issues and tickets in this repository could not be read because the connection failed. Check the URL and the network",
+          "not_found": "The place that holds this repository's issues and tickets was not found",
+          "other": "Issues and tickets in this repository could not be read"
+        },
+        "reason": {
+          "out_of_scope": "Outside the allowed scope",
+          "repo_not_in_plan": "Repository not in the plan",
+          "repo_left": "Repository removed from the plan"
+        },
+        "rest_one": "{{count}} more",
+        "rest_other": "{{count}} more",
+        "restAtLeast_one": "At least {{count}} more",
+        "restAtLeast_other": "At least {{count}} more",
+        "menu": "Actions for {{name}}",
+        "plan": "Add to the plan",
+        "runOnce": "Run only this issue",
+        "adding": "Adding to the plan",
+        "running": "Requesting the run",
+        "addFailed": "Could not add it to the plan. Reason: {{reason}}",
+        "runFailed": "Could not run it. Reason: {{reason}}",
+        "absent": "NDF accepted it, but it has not appeared in the progress yet",
+        "unknown": "The result could not be confirmed",
+        "held": "{{issues}} moved to \"Issues waiting for conditions\" because start conditions remain",
+        "block": {
+          "offline": "Cannot add to the plan while offline",
+          "machine": "Cannot add to the plan because the machine is disconnected or paused",
+          "halted": "Cannot add to the plan because the session is not running"
+        }
+      }
     }
   }
 }

@@ -1,5 +1,5 @@
 import { PointerActivationConstraints } from "@dnd-kit/dom";
-import { DragDropProvider, PointerSensor } from "@dnd-kit/react";
+import { DragDropProvider, PointerSensor, useDragDropMonitor } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { tokensText } from "@nd-factory/contracts/local-session-status";
 import { ndfListsQueuedRuns, supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
@@ -54,6 +54,8 @@ import {
   type WaitLabel,
   withOrders,
 } from "./queue-view.ts";
+import { HeldNote, isEntry, OwnIssuesCard, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
+import { landedAdds, placingAdds, type QueueAdds } from "./queue-adds.ts";
 import { type AskNow, askedEntry, askNow } from "./queue-ask.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
 import { runPanelOf } from "../frame/dock-places.ts";
@@ -62,7 +64,7 @@ import { SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
-// 操作は順番待ちの並び順を変えることだけ（#1580）。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
+// 操作は、順番待ちの並び順を変えること（#1580）と、計画に無い自分の Issue を計画に入れること（#2616）だけ。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 type ApprovalRow = ListRow<"approvals.list">;
 const NONE: readonly ApprovalRow[] = [];
@@ -337,6 +339,8 @@ type RowProps = {
   /** 並べ替えの部品が行の要素を知るための ref と、動かしている最中か */
   itemRef?: ((element: Element | null) => void) | undefined;
   dragging?: boolean;
+  /** 自分の Issue を落とすと、この行の前に入るか */
+  dropping?: boolean;
 };
 
 /**
@@ -347,7 +351,7 @@ type RowProps = {
 // 最後に見た中身（実行の詳細のパネルか、1 つずつ出す幅の隣のタブの資料）を開いた URL の後ろの値。無ければ空
 const OpenedContext = createContext("");
 
-function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, below = null, itemRef, dragging = false }: RowProps) {
+function Row({ id, group, idText, name, label, to, action, fold, issue = null, tag = null, handle = null, below = null, itemRef, dragging = false, dropping = false }: RowProps) {
   const head = [idText, tag, name].filter((part) => part !== null && part !== "").join(" ");
   // 最後に見た中身の行。一覧と詳細が離れていても、どの行の詳細かが見て分かるよう印を付ける
   const current = samePanel(to, useContext(OpenedContext));
@@ -377,7 +381,7 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
     </span>
   );
   return (
-    <li ref={itemRef} className="nd-local-row nd-run-row" data-entry={id} data-group={group} data-current={current ? "true" : undefined} data-dragging={dragging ? "true" : undefined}>
+    <li ref={itemRef} className="nd-local-row nd-run-row" data-entry={id} data-group={group} data-current={current ? "true" : undefined} data-dragging={dragging ? "true" : undefined} data-dropping={dropping ? "true" : undefined}>
       {handle}
       {idField}
       {fold === null ? (
@@ -578,6 +582,7 @@ function EntryRow({
   handle = null,
   itemRef,
   dragging = false,
+  dropping = false,
 }: {
   entry: QueueEntry;
   ask: AskNow | null;
@@ -587,6 +592,7 @@ function EntryRow({
   handle?: ReactNode;
   itemRef?: ((element: Element | null) => void) | undefined;
   dragging?: boolean;
+  dropping?: boolean;
 }) {
   const { t } = useI18n();
   const labelOf = useRowLabel();
@@ -623,12 +629,13 @@ function EntryRow({
       below={<NextStep operation={entry.operation} />}
       itemRef={itemRef}
       dragging={dragging}
+      dropping={dropping}
     />
   );
 }
 
 /** 行の描き方。順番待ちの並べ替えの部品が、持ち手と要素の ref を添えて描く */
-type RowRender = (entry: QueueEntry, extra?: { handle: ReactNode; itemRef: (element: Element | null) => void; dragging: boolean }) => ReactNode;
+type RowRender = (entry: QueueEntry, extra?: { handle: ReactNode; itemRef: (element: Element | null) => void; dragging: boolean; dropping: boolean }) => ReactNode;
 
 /** PC のドラッグ。持ち手を 5 px 動かしてから始め、押しただけなら「先頭へ・上へ・下へ」を開く */
 const DRAG_SENSORS = [PointerSensor.configure({ activationConstraints: () => [new PointerActivationConstraints.Distance({ value: 5 })] })];
@@ -650,7 +657,7 @@ function MoreRow({ count }: { count: number }) {
  * 枝は、先に始まる見込みの行（番号の小さい行）を持つものから並べる（#2625）。番号の無い枝どうしはリポジトリの名前の順に並べ、届いた順に頼らない。
  * リポジトリが増えても減っても、ほかの枝の並びが入れ替わらないため。枝の中の行の並びは渡された順のまま。omitted は、上限のために届かなかった数（リポジトリごと）
  */
-function RepoBranches({ entries, tree, rows, omitted }: { entries: readonly QueueEntry[]; tree: boolean; rows: (entries: readonly QueueEntry[]) => ReactNode; omitted: ReadonlyMap<string, number> }) {
+function RepoBranches<T extends Pick<QueueEntry, "repo" | "start">>({ entries, tree, rows, omitted }: { entries: readonly T[]; tree: boolean; rows: (entries: readonly T[]) => ReactNode; omitted: ReadonlyMap<string, number> }) {
   const branchOf = useBranchOf();
   const counts = [...omitted].map(([repo, count]) => ({ name: branchOf({ repo }), count }));
   const moreIn = (own: typeof counts) => <MoreRow count={own.reduce((sum, { count }) => sum + count, 0)} />;
@@ -674,44 +681,43 @@ function RepoBranches({ entries, tree, rows, omitted }: { entries: readonly Queu
  * 順番待ちの行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
  * リポジトリが 2 つ以上なら、ほかの組と同じくリポジトリの枝に分け、動かせる範囲が見て分かるようにする。動かしている間は、読み直した値で行が飛ばないよう、始めたときの並びのまま出す
  */
-function OrderedWaiting({ entries, ordering, render, tree, omitted }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender; tree: boolean; omitted: ReadonlyMap<string, number> }) {
-  const narrow = useMedia(NARROW_MEDIA);
-  const [frozen, setFrozen] = useState<readonly QueueEntry[] | null>(null);
-  const held = useRef<readonly QueueEntry[] | null>(null);
+function OrderedWaiting({ entries, ordering, render, tree, omitted }: { entries: readonly WaitingRow[]; ordering: QueueOrdering; render: RowRender; tree: boolean; omitted: ReadonlyMap<string, number> }) {
+  const [frozen, setFrozen] = useState<readonly WaitingRow[] | null>(null);
+  const held = useRef<readonly WaitingRow[] | null>(null);
   const shown = frozen ?? entries;
-  const rowsOf = (rows: readonly QueueEntry[]) =>
-    rows.map((entry) => {
-      const names = orderOf(rows, entry.repo);
-      return entry.orderable ? <SortableEntry key={entry.key} entry={entry} index={names.indexOf(entry.name)} names={names} ordering={ordering} render={render} /> : <Fragment key={entry.key}>{render(entry)}</Fragment>;
+  const rowsOf = (rows: readonly WaitingRow[]) => {
+    const own = rows.filter(isEntry);
+    return rows.map((row) => {
+      if (!isEntry(row)) return <PlacingLine key={row.key} placing={row.placing} />;
+      const names = orderOf(own, row.repo);
+      return row.orderable ? <SortableEntry key={row.key} entry={row} index={names.indexOf(row.name)} names={names} ordering={ordering} render={render} /> : <Fragment key={row.key}>{render(row)}</Fragment>;
     });
-  return (
-    <DragDropProvider
-      sensors={narrow ? NO_SENSORS : DRAG_SENSORS}
-      onDragStart={() => {
-        held.current = entries;
-        setFrozen(entries);
-      }}
-      onDragEnd={(event) => {
-        const before = held.current ?? entries;
-        held.current = null;
-        setFrozen(null);
-        const { source } = event.operation;
-        if (event.canceled || !isSortable(source)) return;
-        const repo = String(source.group);
-        const names = orderOf(before, repo);
-        const next = movedIndex(names, source.initialIndex, source.index);
-        if (!sameOrder(names, next)) ordering.move(repo, next);
-      }}
-    >
-      <RepoBranches entries={shown} tree={tree} rows={rowsOf} omitted={omitted} />
-    </DragDropProvider>
-  );
+  };
+  useDragDropMonitor({
+    onDragStart: () => {
+      held.current = entries;
+      setFrozen(entries);
+    },
+    onDragEnd: (event) => {
+      const before = held.current ?? entries;
+      held.current = null;
+      setFrozen(null);
+      const { source } = event.operation;
+      if (event.canceled || !isSortable(source)) return;
+      const repo = String(source.group);
+      const names = orderOf(before.filter(isEntry), repo);
+      const next = movedIndex(names, source.initialIndex, source.index);
+      if (!sameOrder(names, next)) ordering.move(repo, next);
+    },
+  });
+  return <RepoBranches entries={shown} tree={tree} rows={rowsOf} omitted={omitted} />;
 }
 
-/** 動かせる 1 行。並べ替えの範囲（group）はリポジトリで、ほかのリポジトリの行の間へは落とせない */
+/** 動かせる 1 行。並べ替えの範囲（group）はリポジトリで、ほかのリポジトリの行の間へは落とせない。同じリポジトリの自分の Issue も、この行の前に落とせる */
 function SortableEntry({ entry, index, names, ordering, render }: { entry: QueueEntry; index: number; names: readonly string[]; ordering: QueueOrdering; render: RowRender }) {
-  const { ref, handleRef, isDragging } = useSortable({ id: entry.key, index, group: entry.repo, type: entry.repo, accept: entry.repo });
-  return <>{render(entry, { itemRef: ref, dragging: isDragging, handle: <OrderHandle entry={entry} names={names} ordering={ordering} handleRef={handleRef} /> })}</>;
+  const githubOf = useGithubOf();
+  const { ref, handleRef, isDragging, isDropTarget } = useSortable({ id: entry.key, index, group: entry.repo, type: entry.repo, accept: [entry.repo, ownDragType(githubOf(entry))], collisionDetector: rowCollision, data: { before: entry.name } });
+  return <>{render(entry, { itemRef: ref, dragging: isDragging, dropping: isDropTarget, handle: <OrderHandle entry={entry} names={names} ordering={ordering} handleRef={handleRef} /> })}</>;
 }
 
 /** 行の左端の持ち手。PC ではドラッグで動かし、押すと（スマートフォンではタップで、キーボードでは Enter で）「先頭へ・上へ・下へ」を開く */
@@ -828,6 +834,7 @@ export function QueuePanelBody({
   triage = {},
   opened = "",
   ordering = null,
+  own = null,
 }: {
   queue: SessionQueue | null;
   waiting?: readonly ApprovalRow[];
@@ -842,8 +849,12 @@ export function QueuePanelBody({
   opened?: string;
   // 順番待ちの並び順を動かせるときの様子と動かし方（#1580）。動かせなければ null で、動かす手を出さない
   ordering?: QueueOrdering | null;
+  // 計画に無い自分の Issue / チケットの読み方と、計画に入れる頼みの様子（#2616）。持ち主でなければ null で、カードを出さない
+  own?: QueueAdds | null;
 }) {
   const { t } = useI18n();
+  const narrow = useMedia(NARROW_MEDIA);
+  const githubOf = useGithubOf();
   const branchOf = useBranchOf();
   const known = useContext(KnownReposContext);
   // そのコンテナの NDF が受ける名前で案内する
@@ -861,14 +872,28 @@ export function QueuePanelBody({
       {t("local.queue.outsideAssignee", { none: outside.none, others: outside.others })}
     </p>
   );
-  if (!hasQueue(queue)) return unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
+  const placing = placingAdds(own);
+  // ドラッグは、着手前のカードと「自分のIssue / Ticket」のカードをまたぐので、パネルの全体で受ける
+  const dragged = (children: ReactNode) => <DragDropProvider sensors={narrow ? NO_SENSORS : DRAG_SENSORS}>{children}</DragDropProvider>;
+  if (!hasQueue(queue)) {
+    const empty = unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
+    if (own === null) return empty;
+    return dragged(
+      <>
+        {empty}
+        <PlaceZone own={own}>
+          <Card card="before" count={placing.length}>
+            {placing.map((add) => <PlacingLine key={add.key} placing={add} />)}
+          </Card>
+        </PlaceZone>
+        <OwnIssuesCard own={own} queue={queue} />
+      </>,
+    );
+  }
   const view = queueView(queue, halted || beforeResume, { ...triage, nowMs: now });
   const { slots } = view;
   // リポジトリは行に出さず、2 つ以上が混ざるときは組の中の枝の見出しに、1 つだけのときはパネルの頭に 1 回だけ出す（#1674。決めた理由は local-conversation.md の「進捗と実行の詳細」）
   const shown = GROUPS.flatMap((group) => view.groups[group]);
-  const branches = [...new Set([...shown, ...(queue.omitted ?? [])].map(branchOf))];
-  const tree = branches.length > 1;
-  const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
   const isShown = (repo: string, issue: number): boolean => shown.some((entry) => entry.repo === repo && entry.issue === issue);
   const render: RowRender = (entry, extra) => {
     const ask = askNow(entry, waiting, known, isShown);
@@ -883,12 +908,16 @@ export function QueuePanelBody({
   // 動かした並びは、NDF の結果が届くまで、読み直した値に重ねて出す
   const orders = ordering?.orders ?? new Map<string, readonly string[]>();
   const queued = withOrders(before.filter(isQueued), orders);
+  const waitingRows = withPlacing(queued, placing, githubOf);
+  const branches = [...new Set([...shown, ...(queue.omitted ?? []), ...waitingRows].map(branchOf))];
+  const tree = branches.length > 1;
+  const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
   const beforeOrdering = ordering === null ? null : { ...ordering, move: (repo: string, names: readonly string[]) => ordering.move(repo, placedNames(orderOf(withOrders(view.groups.waiting, orders), repo), names)) };
   let note: string | null = null;
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
   else if (!halted && beforeResume) note = t("local.queue.beforeResume");
   else if (view.paused) note = t("local.queue.pausedRunning", { command });
-  return (
+  return dragged(
     <OpenedContext value={opened}>
     <div data-part="queue">
       <p className="nd-local-meta" data-part="queue-slots">
@@ -912,32 +941,44 @@ export function QueuePanelBody({
       {STAGE_CARDS.map((card) => {
         if (card === "before") {
           return (
-            <Card
-              key={card}
-              card={card}
-              count={before.length}
-              empty={queued.length + omittedOf(card).size === 0}
-              held={held.length + heldOmitted.size === 0 ? null : <HeldRows count={held.length}>{rowsOf(held, heldOmitted)}</HeldRows>}
-              note={
-                ordering === null ? null : (
-                  <>
-                    {ordering.problem === null ? null : (
-                      <p className="nd-note" role="alert" data-part="order-problem">
-                        {ordering.problem}
-                      </p>
-                    )}
-                    {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
-                      <p className="nd-note" data-part="order-scope">
-                        {t("local.queue.order.scope")}
-                      </p>
-                    )}
-                    <OrderAskDialog ordering={ordering} />
-                  </>
-                )
-              }
-            >
-              {beforeOrdering === null ? rowsOf(queued, omittedOf(card)) : <OrderedWaiting entries={queued} ordering={beforeOrdering} render={render} tree={tree} omitted={omittedOf(card)} />}
-            </Card>
+            <PlaceZone key={card} own={own}>
+              <Card
+                card={card}
+                count={before.length + placing.length}
+                empty={waitingRows.length + omittedOf(card).size === 0}
+                held={
+                  held.length + heldOmitted.size === 0 ? null : (
+                    <>
+                      <HeldNote landed={landedAdds(own, now)} held={held} githubOf={githubOf} />
+                      <HeldRows count={held.length}>{rowsOf(held, heldOmitted)}</HeldRows>
+                    </>
+                  )
+                }
+                note={
+                  ordering === null ? null : (
+                    <>
+                      {ordering.problem === null ? null : (
+                        <p className="nd-note" role="alert" data-part="order-problem">
+                          {ordering.problem}
+                        </p>
+                      )}
+                      {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
+                        <p className="nd-note" data-part="order-scope">
+                          {t("local.queue.order.scope")}
+                        </p>
+                      )}
+                      <OrderAskDialog ordering={ordering} />
+                    </>
+                  )
+                }
+              >
+                {beforeOrdering === null ? (
+                  <RepoBranches entries={waitingRows} tree={tree} rows={(rows) => rows.map((row) => (isEntry(row) ? render(row) : <PlacingLine key={row.key} placing={row.placing} />))} omitted={omittedOf(card)} />
+                ) : (
+                  <OrderedWaiting entries={waitingRows} ordering={beforeOrdering} render={render} tree={tree} omitted={omittedOf(card)} />
+                )}
+              </Card>
+            </PlaceZone>
           );
         }
         const rows = entriesIn(view.groups, card);
@@ -948,6 +989,7 @@ export function QueuePanelBody({
           </Card>
         );
       })}
+      {own === null ? null : <OwnIssuesCard own={own} queue={queue} />}
       {STATE_CARDS.map((card) => {
         // 行の無い組は出さない
         const rows = entriesIn(view.groups, card);
@@ -960,7 +1002,7 @@ export function QueuePanelBody({
       })}
       <JudgeTalksCard talks={queue.talks} search={search} />
     </div>
-    </OpenedContext>
+    </OpenedContext>,
   );
 }
 
