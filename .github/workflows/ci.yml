@@ -26,7 +26,7 @@ jobs:
   # Pull Request・手動では飛ばされ、出力が空なので、ほかのジョブは動く。落ちたときも出力が空になり、ほかのジョブは動く
   schedule-scope:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: read
@@ -51,7 +51,7 @@ jobs:
   check-static:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,7 +96,7 @@ jobs:
   check-test:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -158,7 +158,7 @@ jobs:
   check:
     needs: [schedule-scope, check-static, check-test]
     if: ${{ always() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: シャードの結果を判定する
@@ -170,7 +170,7 @@ jobs:
   synth:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     env:
       # 手元の資格情報や EC2 のメタデータを探しに行かない
@@ -220,7 +220,7 @@ jobs:
   e2e-scope:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       e2e: ${{ steps.scope.outputs.e2e }}
@@ -251,7 +251,7 @@ jobs:
   e2e-shard:
     needs: [e2e-scope]
     if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     # ブラウザーと、それが使うライブラリとフォントは、e2e-screens と同じイメージのものを使う。ランナーに apt で入れると、Ubuntu の置き場が遅い回に、テストの前に時間切れになる（#2149）。
     # nd ランタイムは root で動かないので、ランナーの利用者（1001）で動かす
@@ -307,7 +307,7 @@ jobs:
   e2e:
     needs: [e2e-scope, e2e-shard]
     if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: シャードの結果を判定する
@@ -345,7 +345,7 @@ jobs:
   e2e-screens:
     needs: [e2e-scope]
     if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
@@ -376,7 +376,7 @@ jobs:
   ref-check:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,7 +398,7 @@ jobs:
   # leak-check-secret.yml が行う（docs/operations/ci-checks.md）
   leak-check:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -431,7 +431,7 @@ jobs:
   workflow-audit:
     needs: [schedule-scope]
     if: ${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       # 版は Renovate が新しい版の Pull Request で上げる（.github/renovate.json の customManagers がこの行を読む）。
@@ -462,7 +462,7 @@ jobs:
   schedule-notify:
     needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit]
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: read
