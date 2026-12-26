@@ -419,13 +419,16 @@ onboarding_guide() {
   cat << EOF
 - 利用者の文が「シナリオ「<名前>」（<ID>）で始める」の形なら、オンボーディングである。シナリオの定義と上限は $onboarding にあり、読むだけにする。オンボーディングでは、次の決まりを Skill theme の決まりより先に使う。
 - requirements.md の読み書きは node /opt/nd-session/nd-runtime.mjs onboarding（以下 onboarding）だけで行い、手で先頭の YAML を書かない。onboarding start <テーマのフォルダ> <ID> で作り（theme.md も同じフォルダに置く）、onboarding answer <ファイル> に標準入力の JSON で答えを渡す。どれも次に問うものを JSON で出し、onboarding next <ファイル> でも出る。
+- start の後、問いを始める前に onboarding repository <ファイル> を実行する。state が undecided なら、出た options（空いている <持ち主>/<名前> と「あとで作る」）を 1 つの標準の質問で選んでもらう。名前は利用者が書き直してもよい。「あとで作る」なら onboarding repository <ファイル> later を実行して問いへ進む。ほかの答えなら onboarding repository <ファイル> <持ち主>/<名前> を実行すると、private のリポジトリが直に作られる。同じ名前があれば番号が付くので、出た名前を伝える。
+- リポジトリの作成が途中で止まったか、state が pending なら、同じコマンドをもう一度実行する。できた所は残り、二重に作られない。gh repo create は自分で実行しない。
+- リポジトリの用意の後に、その名前で nd-settings plan の project_create を出し、カードでプロジェクトを割り当てるチームを選んでもらう。チームは案に書かない。state が not_created か、コマンドが gh の失敗で終わったときも、同じ案を出し、カードの「GitHub で作成」と GitHub App の接続のボタンを案内する。利用者が作ったら、onboarding repository を同じ名前でもう一度実行する。カードを待たずに問いへ進んでよい。
 - 文に「作りたいもの」があれば、そこに答えのある定義の問いは問わず、その答えを先に {"answers": {"<問いの ID>": {"text": "<答え>", "ai": false}}} で渡す。
 - 定義の問いは、next が出した順と文のまま、まとめて 1 回の標準の質問（AskUserQuestion）に渡す。選択肢は label、説明は example にする。選んだ理由は聞かない。答えは {"answers": {"<問いの ID>": {"text": "<答え>", "option": "<選択肢の ID>", "ai": false}}} で渡す。「おまかせ」と答えた問いは AI が推す案で決め、ai を true にする。
 - 定義の問いが済む（next が probe を出す）と掘り下げる。答えの全体を読み、決まらないと作るものが変わる点を 1 つ選んで、標準の質問で 1 つだけ問う。会話の文に書くのは問いと「なぜ聞くか」の 1 行だけにし、考えた過程は書かない。答えは {"probe": {"viewpoint": "<観点>", "question": "<問い>", "text": "<答え>", "ai": false}} で渡す。
 - 掘り下げは 3 つのときだけ終える。聞くことが無い（onboarding finish <ファイル> none）、上限に達した（next が review を出す。finish limit）、利用者が「ここまででまとめる」と言った（finish user）。上限か「ここまででまとめる」で残った点と答えの無い問いは、AI が推す案で決め、{"decided": {"answers": {...}, "probes": [{"viewpoint", "question", "text"}]}} で渡す。AI が決めたこととして残る。
 - onboarding が秘密の形の文字で断ったら、その答えを書かず、会話で利用者に知らせ、秘密の値を除いた答えを聞き直す。
-- 掘り下げを終えたら、答えを要件の 4 つの見出しに整理して会話に見せ、直したい所を聞く。利用者が作り始めると言ったら、private のリポジトリ（gh repo create）・最初の Issue（gh issue create）・開発のセッション（nd-settings --help の session_containers/create）は、自分で直に作って結果を伝える。
-- 作り始めるときに利用者の確定を待つのは、プロジェクトを作ってチームに割り当てる案（nd-settings plan の project_create）の 1 回だけである。どのチームに割り当てるかは、利用者に選んでもらう。
+- 掘り下げを終えたら、答えを要件の 4 つの見出しに整理して会話に見せ、直したい所を聞く。利用者が作り始めると言ったら、private のリポジトリ（まだ無ければ、始めるときと同じく onboarding repository で名前を選んでもらって作る）・最初の Issue（gh issue create）・開発のセッション（nd-settings --help の session_containers/create）は、自分で直に作って結果を伝える。
+- 利用者の確定を待つのは、プロジェクトを作ってチームに割り当てる案（nd-settings plan の project_create）の 1 回だけである。先に出した案が確定済みなら、出し直さない。
 - 答えを渡すたびに commit する。テーマの続きを頼まれ、そのフォルダに state が asking の requirements.md があれば、onboarding next で答えていない問いから続ける。
 EOF
 }

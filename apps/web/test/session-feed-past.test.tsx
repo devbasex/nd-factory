@@ -110,6 +110,35 @@ describe("枠のセッションの一覧の読み出し（#1267）", () => {
     expect(new Set(statesRead())).toEqual(new Set(["active"]));
   });
 
+  it("読み直しの途中でページが見える状態へ戻ったら、その読み直しが終わった後に、5 秒を待たずにもう 1 回読む", async () => {
+    const { client, statesRead } = fakeClient();
+    let release: () => void = () => {};
+    let held: Promise<void> | null = null;
+    const slow = {
+      call: async (name: string, items: Row[]) => {
+        const found = await (client.call as unknown as (name: string, items: Row[]) => Promise<ApiReply>)(name, items);
+        if (name === "machines.list" && held !== null) await held;
+        return found;
+      },
+    } as unknown as RouteClient<"R2">;
+    render(<Probe client={slow} watch={false} />);
+    await settle();
+    const before = statesRead().length;
+    held = new Promise((resolve) => void (release = resolve));
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    await settle();
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await settle();
+    const during = statesRead().length;
+    held = null;
+    release();
+    await settle();
+    expect(during - before).toBeLessThanOrEqual(1);
+    expect(statesRead().length).toBe(before + 2);
+  });
+
   it("求められたときだけ過去のセッションを 1 回読んで一覧に足し、5 秒ごとには読み直さず、60 秒ごとに読み直す", async () => {
     const { client, statesRead } = fakeClient();
     const { rerender } = render(<Probe client={client} watch={false} />);

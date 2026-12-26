@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { readRequirementsFile } from "@nd-factory/core/requirements-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CommandRunner } from "../src/command.ts";
 import { onboardingCommand, onboardingDefinitions } from "../src/onboarding-command.ts";
 import { SECRET_SAMPLES } from "../../../packages/core/test/fixtures/secrets.ts";
 
@@ -21,10 +22,10 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-const cmd = async (args: readonly string[], input = "") => {
+const cmd = async (args: readonly string[], input = "", gh?: CommandRunner) => {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await onboardingCommand(args, { out: (line) => out.push(line), err: (line) => err.push(line), stdin: Readable.from([input]) });
+  const code = await onboardingCommand(args, { out: (line) => out.push(line), err: (line) => err.push(line), stdin: Readable.from([input]) }, gh);
   return { code, out, err, last: out.length === 0 ? null : (JSON.parse(out.at(-1) ?? "") as Record<string, unknown>) };
 };
 
@@ -91,6 +92,105 @@ describe("onboarding のコマンド", () => {
   });
 });
 
+describe("onboarding repository", () => {
+  /** GitHub の代わり。リポジトリの名前から、非公開かどうか */
+  const github = (repos: Record<string, boolean>, over: { orgs?: string[]; create?: (name: string) => { code: number; stderr: string } | null } = {}) => {
+    const made: string[][] = [];
+    const reply = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr });
+    const gh: CommandRunner = async (args) => {
+      if (args[0] === "repo") {
+        made.push([...args]);
+        const name = args[2] ?? "";
+        const refused = over.create?.(name) ?? null;
+        if (refused !== null) return reply(refused.code, "", refused.stderr);
+        repos[name] = args.includes("--private");
+        return reply(0, `https://github.com/${name}`);
+      }
+      if (args[1] === "user") return reply(0, "acme-user\n");
+      if (args[1]?.startsWith("user/memberships")) return reply(0, (over.orgs ?? []).map((org) => `${org}\n`).join(""));
+      const found = repos[(args[1] ?? "").replace("repos/", "")];
+      return found === undefined ? reply(1, "", "gh: Not Found (HTTP 404)") : reply(0, `${found}\n`);
+    };
+    return { gh, made, repos };
+  };
+  const path = () => join(root, "requirements.md");
+  const repository = async (gh: CommandRunner, ...args: string[]) => await cmd(["repository", path(), ...args], "", gh);
+  const kept = async () => readRequirementsFile(await readFile(path(), "utf8")).meta.repository;
+  beforeEach(async () => void (await cmd(["start", root, "browser-game"])));
+
+  it("持ち主ごとに、シナリオの仮の名前の空いている番号と、「あとで作る」を出す", async () => {
+    const { gh, made } = github({ "acme-user/my-game": true, "acme-user/my-game-2": false }, { orgs: ["acme"] });
+    expect((await repository(gh)).last).toEqual({ state: "undecided", options: ["acme-user/my-game-3", "acme/my-game", "あとで作る"] });
+    expect(made).toEqual([]);
+  });
+
+  it("「あとで作る」を選ぶと何も作らず、問いへ進め、後から作れる", async () => {
+    const { gh, made } = github({});
+    expect((await repository(gh, "later")).last).toEqual({ state: "later" });
+    expect(await kept()).toBe("later");
+    expect(made).toEqual([]);
+    expect((await cmd(["next", path()])).last).toMatchObject({ step: "ask", number: 1 });
+    expect((await repository(gh)).last).toMatchObject({ state: "later", options: ["acme-user/my-game", "あとで作る"] });
+    expect((await repository(gh, "acme-user/my-game")).last).toEqual({ state: "created", repository: "acme-user/my-game" });
+  });
+
+  it("README を入れた private のリポジトリを、空いている番号を付けて作り、もう一度打っても 2 つ目を作らない", async () => {
+    const { gh, made } = github({ "acme-user/my-game": true });
+    const created = { state: "created", repository: "acme-user/my-game-2" };
+    expect((await repository(gh, "acme-user/my-game")).last).toEqual(created);
+    expect((await repository(gh, "acme-user/my-game")).last).toEqual(created);
+    expect((await repository(gh)).last).toEqual(created);
+    expect(made).toEqual([["repo", "create", "acme-user/my-game-2", "--private", "--add-readme"]]);
+    expect(await kept()).toEqual({ name: "acme-user/my-game-2", created: true });
+  });
+
+  it("作った直後に止まっても、次はできたリポジトリを使い、2 つ目を作らない", async () => {
+    const { gh, made, repos } = github({});
+    const stopped: CommandRunner = async (args) => {
+      const result = await gh(args);
+      if (args[0] === "repo") throw new Error("時間切れ");
+      return result;
+    };
+    expect((await repository(stopped, "acme-user/my-game")).code).toBe(1);
+    expect(await kept()).toEqual({ name: "acme-user/my-game", created: false });
+    expect((await repository(gh, "acme-user/my-game")).last).toEqual({ state: "created", repository: "acme-user/my-game" });
+    expect(made).toHaveLength(1);
+    expect(Object.keys(repos)).toEqual(["acme-user/my-game"]);
+  });
+
+  it("gh で作れなければ名前と理由を出し、本人が GitHub で作った後は、それを使う", async () => {
+    const { gh, made, repos } = github({}, { create: () => ({ code: 1, stderr: "GraphQL: acme-user cannot create a repository for acme" }) });
+    expect((await repository(gh, "acme/my-game")).last).toEqual({ state: "not_created", repository: "acme/my-game", reason: expect.stringContaining("cannot create") });
+    repos["acme/my-game"] = true;
+    expect((await repository(gh, "acme/my-game")).last).toEqual({ state: "created", repository: "acme/my-game" });
+    expect(made).toHaveLength(1);
+  });
+
+  it("本人が GitHub で公開にして作っていれば、使わずに知らせる", async () => {
+    const { gh, repos } = github({}, { create: () => ({ code: 1, stderr: "forbidden" }) });
+    await repository(gh, "acme/my-game");
+    repos["acme/my-game"] = false;
+    const { code, err } = await repository(gh, "acme/my-game");
+    expect(code).toBe(1);
+    expect(err.join()).toContain("公開になっている");
+    expect(await kept()).toEqual({ name: "acme/my-game", created: false });
+  });
+
+  it("見えないリポジトリが同じ名前を使っていれば、次の番号で作る", async () => {
+    const { gh } = github({}, { create: (name) => (name === "acme/my-game" ? { code: 1, stderr: "GraphQL: Name already exists on this account" } : null) });
+    expect((await repository(gh, "acme/my-game")).last).toEqual({ state: "created", repository: "acme/my-game-2" });
+  });
+
+  it("GitHub を確かめられないときと、名前の形が違うときは、作らない", async () => {
+    const { gh, made } = github({});
+    const offline: CommandRunner = async () => ({ code: 1, stdout: "", stderr: "error connecting to api.github.com" });
+    expect((await repository(offline, "acme-user/my-game")).code).toBe(1);
+    expect((await repository(gh, "my game")).code).toBe(1);
+    expect(made).toEqual([]);
+    expect(await kept()).toBeUndefined();
+  });
+});
+
 describe("ミッションのセッションの案内", () => {
   const guide = async (placed: boolean): Promise<string> => {
     const mission = join(root, "mission");
@@ -116,7 +216,7 @@ describe("ミッションのセッションの案内", () => {
     const onboarding = lines.slice(start);
     const waiting = onboarding.filter((line) => line.includes("確定"));
     expect(waiting).toEqual([expect.stringContaining("project_create")]);
-    for (const direct of ["gh repo create", "gh issue create", "session_containers/create"]) expect(onboarding.filter((line) => line.includes(direct) && line.includes("直に作って"))).toHaveLength(1);
+    for (const direct of ["onboarding repository", "gh issue create", "session_containers/create"]) expect(onboarding.filter((line) => line.includes(direct) && line.includes("直に作って"))).toHaveLength(1);
   });
 
   it("Issue を作るときは本人を担当者に付け、利用者がほかの担当者を挙げたら従うことを、選べる書き方でなく決まりとして伝える（#2680）", async () => {

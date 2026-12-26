@@ -111,6 +111,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/onboarding.md",
+      "id": "onboarding",
+      "audience": "user",
+      "en": {
+        "title": "Set up a repository and project for something new",
+        "summary": "Choose what to build and a name, create a private repository and a project, then ask for development"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/own-issues.md",
       "id": "own-issues",
       "audience": "user",

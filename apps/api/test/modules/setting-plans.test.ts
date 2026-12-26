@@ -187,11 +187,11 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
     for (const change of kinds) expect(settingChange.safeParse(change).success, change.kind).toBe(false);
   });
 
-  it("プロジェクトを作るチームは、案に書いたものから変えて確定できない（P2）", async () => {
+  it("プロジェクトを作るチームは、確定で選んだものだけを見る。本人が見られないチームなら、案に何と書いてあっても 404 で断る（P2）", async () => {
     const w = setup();
     w.plan([CREATE]);
     const before = w.rows();
-    expect(await w.apply(0, { ...CREATE[0], team_id: OTHER_TEAM })).toEqual(MISMATCH);
+    expect(await w.apply(0, { ...CREATE[0], team_id: OTHER_TEAM })).toEqual(NOT_FOUND);
     expect(w.rows()).toBe(before);
   });
 });

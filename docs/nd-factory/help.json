@@ -110,6 +110,18 @@
       ]
     },
     {
+      "title": "会話から、新しく作るもののリポジトリとプロジェクトを用意するマニュアル",
+      "summary": "作るものの種類と名前を選び、非公開のリポジトリとプロジェクトを作って、開発を頼む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/onboarding.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "apps/nd-runtime/src/onboarding-*.ts",
+        "packages/contracts/src/onboarding.ts"
+      ]
+    },
+    {
       "title": "「自分のIssue / Ticket」のマニュアル",
       "summary": "計画に入っていない自分の Issue とチケットを見つけ、計画に入れる",
       "section": "使い方",
