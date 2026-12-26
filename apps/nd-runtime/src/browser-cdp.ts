@@ -36,7 +36,7 @@ const CDP_SERVER_ERROR = -32000;
 const REFUSALS = {
   invalid: "形が違う命令か、古い拡張機能では使えない命令です。利用者に、nd-factory の設定の「PC の Chrome」で拡張機能を更新するよう伝えてください",
   tab: "操作を許されていないタブです",
-  origin: "操作できないページです。nd-factory のページ・ブラウザーと拡張機能のページ・PC のファイルは、頼み直しても開けません",
+  origin: "操作できないページです。利用者が拡張機能に追加した nd-factory は、新しいタブでなら開けます。追加していない nd-factory・ブラウザーと拡張機能のページ・PC のファイルは、頼み直しても開けません",
   failed: "Chrome が断りました",
 } as const;
 

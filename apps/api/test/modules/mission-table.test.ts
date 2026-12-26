@@ -113,21 +113,21 @@ const editorOf = async (w: Sessions, session_id: string) => String((await w.read
 const talk = { machine_id: MCH, container_id: DEV, session_id: "organizer-1", question_id: null, answers: ["#12 を次に流してください"] };
 
 /** 拡張機能の代わりに署名し、AI が頼んだ接続をつなぐ要素を作る */
-async function connectionOf(w: Sessions): Promise<{ readonly target: object; readonly open: object }> {
+async function connectionOf(w: Sessions, session: string = SES): Promise<{ readonly target: object; readonly open: object }> {
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
   const public_key = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey)).toString("base64url");
   const local_browser_id = await made(w, "local_browsers.create", { name: "macOS の Chrome", os: "macos", public_key }, "local_browser_id");
   const machine = w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${MCH}` }) as unknown as MachineRow;
-  const asked = await browserConnectionsCreate({ flags: { isOn: async () => true }, editors: w.access }, w.db, machine, { session_id: SES, generation: 1, purpose: "目的の文の見本", origins: ["https://staging.example.com"] }, w.clock);
+  const asked = await browserConnectionsCreate({ flags: { isOn: async () => true }, editors: w.access }, w.db, machine, { session_id: session as typeof SES, generation: 1, purpose: "目的の文の見本", origins: ["https://staging.example.com"] }, w.clock);
   if (!asked.ok) throw new Error(asked.reason);
   await w.db.transactWrite(asked.writes);
-  const target = on(SES, { connection_id: asked.connectionId });
-  const challenge = String((await w.read(ME, "browser_connections.list", on(SES))).items[0]?.["challenge"]);
+  const target = on(session, { connection_id: asked.connectionId });
+  const challenge = String((await w.read(ME, "browser_connections.list", on(session))).items[0]?.["challenge"]);
   const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(connectionSignatureText(ORIGIN, asked.connectionId, challenge)));
   return { target, open: { ...target, local_browser_id, challenge, signature: Buffer.from(signature).toString("base64url") } };
 }
-async function connected(w: Sessions): Promise<object> {
-  const { target, open } = await connectionOf(w);
+async function connected(w: Sessions, session: string = SES): Promise<object> {
+  const { target, open } = await connectionOf(w, session);
   expect(await w.read(ME, "browser_connections.open", open)).toMatchObject({ ok: true });
   return target;
 }
@@ -319,7 +319,7 @@ describe("発行した証明で、承認に答える", () => {
 });
 
 describe("手元の Chrome のつないだタブの印を付けて、本人のログインで呼ぶ", () => {
-  const connectionId = async (w: Sessions) => String(((await connected(w)) as Record<string, unknown>)["connection_id"]);
+  const connectionId = async (w: Sessions, session: string = SES) => String(((await connected(w, session)) as Record<string, unknown>)["connection_id"]);
 
   it.each(KINDS)("%s の承認は、印があると 403 で待ちのまま残り、印の無い要求では、つないでいる間も通る", async (_what, step, gate) => {
     const { w, list, answer } = await waiting(step, gate);
@@ -327,6 +327,12 @@ describe("手元の Chrome のつないだタブの印を付けて、本人の�
     expect(await signedIn(w, ME, mark)("approvals.answer", answer)).toEqual({ status: 403, reason: "human_only", url: `${ORIGIN}/approvals?item=approval:${answer.approval_id}` });
     expect(await list()).toHaveLength(1);
     expect(await signedIn(w, ME)("approvals.answer", answer)).toMatchObject({ status: 200, item: { state: "answered" } });
+  });
+
+  it("開発のセッションの接続でも、承認は 403 で待ちのまま残る", async () => {
+    const { w, list, answer } = await waiting("release", "release");
+    expect(await signedIn(w, ME, await connectionId(w, DEV))("approvals.answer", answer)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await list()).toHaveLength(1);
   });
 
   it.each(CLOSED_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {

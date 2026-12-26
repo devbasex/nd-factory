@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { canOpen, isLocked } from "../src/guard.ts";
+import { canOpen, isLocked, type Locked } from "../src/guard.ts";
 import { fakeChrome } from "./fake-chrome.ts";
 
 // 接続のうち、本物の Chromium の e2e（e2e/guard.spec.ts）から起こせないところ
@@ -86,22 +86,22 @@ describe("接続", () => {
     expect(state.commands).not.toContainEqual([TAB, "Network.disable"]);
   });
 
-  it("規則をくぐって nd-factory のページが開いたら、知らせを渡さずに、タブを操作の外に出す", async () => {
-    const { state, events, page } = await connected();
-    events.cdp.fire({ tabId: TAB }, "Page.frameNavigated", { frame: { url: `${ND}/sessions` } });
-    expect(page.received.at(-1)).toMatchObject({ type: "nd-extension:scope", tab_count: 0 });
+  it("本人のタブで規則をくぐって nd-factory のページが開いたら、知らせを渡さずに、タブを操作の外に出す。AI のために開いたタブは操作を続ける", async () => {
+    const { state, events, page } = await connected((given) => given.open.set(USER, OTHER));
+    for (const tabId of [TAB, USER]) events.cdp.fire({ tabId }, "Page.frameNavigated", { frame: { url: `${ND}/sessions` } });
+    expect(page.received.at(-1)).toMatchObject({ type: "nd-extension:scope", tab_count: 1 });
     expect(JSON.stringify(page.received)).not.toContain("Page.frameNavigated");
-    await vi.waitFor(() => expect(state.attached).toEqual(new Set()));
+    await vi.waitFor(() => expect(state.attached).toEqual(new Set([TAB])));
     expect(state.closed).toEqual([]);
   });
 
-  it("空のまま開いた新しいタブが、守りを掛け終える前に nd-factory へ移っていたら、相手に見せない", async () => {
-    const { state, events, page } = await connected();
+  it("本人のタブから空のまま開いた新しいタブが、守りを掛け終える前に nd-factory へ移っていたら、相手に見せない", async () => {
+    const { state, events, page } = await connected((given) => given.open.set(USER, OTHER));
     const [popup, before] = [8, page.received.length];
     state.shown.set(popup, `${ND}/sessions`);
-    events.opened.fire({ sourceTabId: TAB, tabId: popup, url: "" });
+    events.opened.fire({ sourceTabId: USER, tabId: popup, url: "" });
     await vi.waitFor(() => expect(state.commands.some(([tab]) => tab === popup)).toBe(true));
-    await vi.waitFor(() => expect(state.attached).toEqual(new Set([TAB])));
+    await vi.waitFor(() => expect(state.attached).toEqual(new Set([TAB, USER])));
     expect(page.received.slice(before)).toEqual([]);
   });
 
@@ -139,6 +139,19 @@ describe("接続", () => {
     events.added.fire({ origins: [] });
     await vi.waitFor(() => expect(state.attached).toEqual(new Set([TAB])));
     expect(page.received.at(-1)).toMatchObject({ type: "nd-extension:scope", tab_count: 1 });
+  });
+
+  it("つないでいる間に足した nd-factory を外すと、要求に印が付かなくなるので、AI のために開いたタブも操作の外に出る", async () => {
+    const { state, events } = await connected();
+    const added = state.patterns;
+    state.patterns = [...added, `${OTHER}:443/*`];
+    events.added.fire({ origins: [] });
+    state.shown.set(TAB, `${OTHER}/sessions`);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(state.attached).toEqual(new Set([TAB]));
+    state.patterns = added;
+    events.removed.fire({ origins: [] });
+    await vi.waitFor(() => expect(state.attached).toEqual(new Set()));
   });
 
   it("前の Service Worker が切らずに止まったら、次に動いたときに残りを片付ける", async () => {
@@ -180,14 +193,19 @@ describe("接続", () => {
 });
 
 describe("判定", () => {
+  const LOCKED: Locked = { origins: [ND], opened: [] };
   it.each([`${ND}/a`, "https://nd.example.com./a", `blob:${ND}/1`])("%s は nd-factory のページ", (url) => {
-    expect(isLocked(url, [ND])).toBe(true);
-    expect(canOpen(url, [ND])).toBe(false);
+    expect(isLocked(url, LOCKED)).toBe(true);
+    expect(canOpen(url, LOCKED)).toBe(false);
+  });
+  it("足した nd-factory は、AI のために開いたタブでだけ開ける。印の付かない、末尾に . の付いたホストは開けない", () => {
+    const inMade: Locked = { origins: [ND], opened: [ND] };
+    expect([`${ND}/a`, "https://nd.example.com./a"].map((url) => canOpen(url, inMade))).toEqual([true, false]);
   });
   it.each([STAGING, `${ND}:8443`, "https://github.com/settings", "http://192.0.2.1:3000", "about:blank", "data:text/html,x"])("%s は開ける", (url) => {
-    expect(canOpen(url, [ND])).toBe(true);
+    expect(canOpen(url, LOCKED)).toBe(true);
   });
   it.each(["file:///etc/passwd", "chrome://settings", "chrome-extension://a/scope.html", "view-source:https://staging.example.com", "javascript:0", undefined])("%s は開けない", (url) => {
-    expect(canOpen(url, [ND])).toBe(false);
+    expect(canOpen(url, LOCKED)).toBe(false);
   });
 });

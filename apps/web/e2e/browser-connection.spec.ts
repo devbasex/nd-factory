@@ -282,10 +282,11 @@ test.describe("拡張機能を入れた Chromium", () => {
     await expect(bar(page)).toContainText("タブ 1");
     await sound(page, "browser-bar");
 
-    // 頼んでいないサイトも開け、フロント自身は開けない
+    // 頼んでいないサイトも、フロント自身も開ける
     await tab.goto(other.origin);
     await expect(tab).toHaveTitle("other.localhost");
-    await expect(tab.goto(baseURL!)).rejects.toThrow();
+    await tab.goto(baseURL!);
+    await expect(tab).toHaveTitle(/nd-factory/i);
     // 中継には、開いた URL も中身も読める形で通らない
     expect(relay.frames.filter((frame) => frame.includes("staging") || frame.includes("clicked"))).toEqual([]);
 

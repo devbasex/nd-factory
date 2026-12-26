@@ -35,7 +35,7 @@ nd-factory のセッションの AI が、この PC の Chrome を操作でき�
 許可する前に知っておくこと
 ・AI は、ログイン中のあなたとして、開いているどのタブも操作できます。ページの内容、URL、Cookie を読み、この PC のファイルをサイトに渡すこともできます。
 ・読み取った内容は、暗号化して、あなたのセッションだけに送ります。広告には使わず、販売もしません。
-・nd-factory のページは操作できません。
+・追加した nd-factory のページは、AI が新しく開いたタブでだけ操作できます。承認など、あなただけができる操作は、サーバーが断ります。
 ・接続中は、操作できるタブのアイコンに「AI」と表示し、Chrome も警告の帯を表示します。
 ・アイコンの「切断」か、帯の「キャンセル」で、いつでも切断できます。
 
@@ -59,7 +59,7 @@ How to use
 Before you allow it
 - The AI can operate every open tab, signed in as you. It can read page content, URLs, and cookies, and can give files on this PC to sites.
 - What it reads is encrypted and sent only to your own session. It is not used for advertising and is not sold.
-- nd-factory pages cannot be operated.
+- The AI can operate pages of the nd-factory you added only in tabs opened for it. The server refuses actions reserved for you, such as approvals.
 - While connected, the icon shows "AI" on tabs the AI can operate, and Chrome shows its own warning bar.
 - You can disconnect at any time with "Disconnect" in the icon window or "Cancel" on the bar.
 
@@ -109,10 +109,10 @@ This is the core of the extension. After the user allows it in the extension win
 #### `declarativeNetRequest`
 
 ```text
-A safety guard. While connected, session rules block requests from the operated tabs to nd-factory sites, so that the AI cannot press approval buttons that are reserved for the user. A session rule also adds one request header with the connection ID to requests from the operated tabs to nd-factory and its API, so that the server can refuse actions reserved for the user. Because the API runs under amazonaws.com, requests to other amazonaws.com hosts may also carry this header. The rules are removed when the connection ends. Apart from that header, we do not block or change requests to other sites, except that a page identifying itself as nd-factory by a response header is also blocked.
+A safety guard. While connected, session rules keep the user's own tabs that show nd-factory out of the AI's control, and block nd-factory sites the user has not added. A session rule also adds one request header with the connection ID to requests from the operated tabs to nd-factory and its API, so that the server can refuse actions reserved for the user. Because the API runs under amazonaws.com, requests to other amazonaws.com hosts may also carry this header. The rules are removed when the connection ends. Apart from that header, we do not block or change requests to other sites, except that a page identifying itself as nd-factory by a response header is also blocked.
 ```
 
-守りのために使う。つないでいる間だけ、操作しているタブから nd-factory のサイトへの通信を止め、人に限る承認のボタンを AI が押せないようにする。操作しているタブから nd-factory とその API への要求には、接続の ID のヘッダーを 1 つ足し、人に限る操作をサーバーが断れるようにする。API が `amazonaws.com` の下にあるので、`amazonaws.com` の下のほかのホストへの要求にも付くことがある。接続が終われば規則を外す。応答のヘッダーで nd-factory と分かるページも止める。このヘッダーのほかは、ほかのサイトへの通信を、止めも変えもしない。
+守りのために使う。つないでいる間だけ、本人が開いた nd-factory のタブを AI の操作の外に置き、本人が足していない nd-factory のサイトへの通信を止める。操作しているタブから nd-factory とその API への要求には、接続の ID のヘッダーを 1 つ足し、人に限る操作をサーバーが断れるようにする。API が `amazonaws.com` の下にあるので、`amazonaws.com` の下のほかのホストへの要求にも付くことがある。接続が終われば規則を外す。応答のヘッダーで nd-factory と分かるページも止める。このヘッダーのほかは、ほかのサイトへの通信を、止めも変えもしない。
 
 #### `webNavigation`
 
