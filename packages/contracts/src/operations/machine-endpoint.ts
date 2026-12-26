@@ -117,6 +117,7 @@ import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOp
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
+import { substitution } from "../rows/local/acceptance-environments.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, acceptanceTest, acceptanceTestId, acceptanceTestsHeading } from "../rows/local/acceptance-tests.ts";
 import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
@@ -538,6 +539,8 @@ export const approvalAnswer = z.discriminatedUnion("kind", [
     by: z.string().min(1).max(100),
     // 検証依頼の「期待と違う」で、違った手順の番号。ほかの回答には無い。検証依頼は、それを読める nd ランタイムだけが送るので、前の版には届かない
     step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
+    // 受け入れテストを、要る環境の代わりに別の環境で行ったこと。代えていない回答には無い。行の ID を付けた検証依頼への回答だけが持ち、行の ID を送る nd ランタイムはこれを読めるので、前の版には届かない
+    substitution: substitution.optional(),
   }),
 ]);
 export type ApprovalAnswer = z.infer<typeof approvalAnswer>;

@@ -1,5 +1,6 @@
 import { answerCodec, approvalCodec, type AnswerRow, type ApprovalRow, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
-import { checkIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { acceptanceStartKey } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { type Loaded, personOf } from "../projects/rows.ts";
@@ -8,7 +9,7 @@ import { displayNameOf } from "../teams/seats.ts";
 import { type AnswerFields, isVerifyWord, validAnswer } from "./answer-rules.ts";
 import { readMaterial } from "./material.ts";
 import { notWaitedOf } from "./answerable.ts";
-import { loadApproval, sessionWaits, waitingApprovals } from "./waiting.ts";
+import { loadApproval, sessionWaits, startOf, waitingApprovals } from "./waiting.ts";
 
 // approvals.answer。答えと依頼を 1 つのトランザクションで確定し、待っている印が残っていることを条件にする。委任は認可が先に拒む（I4）
 
@@ -69,19 +70,25 @@ export const approvalsAnswerHandler =
     if (approval.row.version !== item.version || approval.row.material_digest !== item.material_digest) return refuse(409, "version_mismatch");
 
     const now = ctx.clock.iso();
+    // 始めた受け入れテストの答えには、代えたことを添える。「後で」（できない）なら始めた記録を消し、まだ始めていない状態へ戻す
+    const start = await startOf(ctx.db, approval.row, ctx.clock.epochMs());
     // 回答した人の呼び名は、NDF が回答に残す（`ndf ask` の質問と検証依頼）
     const name = item.answer === "reply" || isVerifyWord(item.answer) ? await displayNameOf(ctx.db, owner) : "";
     return {
       result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
-      writes: answeredWrites(open, approval, {
-        answer_id: item.idempotency_key,
-        word: item.answer,
-        ...(item.reason === undefined ? {} : { reason: item.reason }),
-        ...(item.option === undefined ? {} : { option: item.option }),
-        ...(item.step === undefined ? {} : { step: item.step }),
-        answered_by: { kind: "human", user_id: owner },
-        ...(name === "" ? {} : { answered_by_name: name }),
-        answered_at: now,
-      }),
+      writes: [
+        ...answeredWrites(open, approval, {
+          answer_id: item.idempotency_key,
+          word: item.answer,
+          ...(item.reason === undefined ? {} : { reason: item.reason }),
+          ...(item.option === undefined ? {} : { option: item.option }),
+          ...(item.step === undefined ? {} : { step: item.step }),
+          ...(start?.row.substituted === true ? { substitution: { required: start.row.required, actual: start.row.actual } } : {}),
+          answered_by: { kind: "human", user_id: owner },
+          ...(name === "" ? {} : { answered_by_name: name }),
+          answered_at: now,
+        }),
+        ...(start === null || item.answer !== "cannot" ? [] : [deleteIfVersion({ table: "local", key: acceptanceStartKey(start.row), expect: start.stored, onConflict: "rebuild" })]),
+      ],
     };
   };

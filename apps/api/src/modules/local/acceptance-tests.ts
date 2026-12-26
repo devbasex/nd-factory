@@ -1,16 +1,18 @@
 import { type AcceptanceSummaries, type AcceptanceTestsCreateRequest, type AcceptanceWanted } from "@nd-factory/contracts/machine-endpoint";
-import { type LocalInputRow, type MachineRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
-import { ACCEPTANCE_START_PREFIX, acceptanceStart, acceptanceStartCodec, type AcceptanceStartRow, acceptanceTest, acceptanceTestCodec, acceptanceTestKey, acceptanceTestPrefix, type AcceptanceTestRow, acceptanceTestsCodec, acceptanceTestsKey, acceptanceTestsPrefix, type AcceptanceTestsRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import { type MachineRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { acceptanceStart, acceptanceTest, acceptanceTestCodec, acceptanceTestKey, acceptanceTestPrefix, type AcceptanceTestRow, acceptanceTestsCodec, acceptanceTestsKey, acceptanceTestsPrefix, type AcceptanceTestsRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { cond, putIfAbsent, rowToCreate, TRANSACT_MAX_ITEMS, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { openApprovals, stateOf } from "../decisions/waiting.ts";
 import { loadAll, personOf } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
+import { readStarts, type Started, testKeyOf } from "./acceptance-starts.ts";
 import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownSession, readInput } from "./inputs.ts";
+import { ownSession } from "./inputs.ts";
 import { RESPONSE_ENCODED_LIMIT } from "./reads.ts";
 import { ANY, isExpired, purgePrefix } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
@@ -31,43 +33,34 @@ const readHeadings = async (db: Db, machineId: string, sessionId: string, nowMs:
 const readTests = async (db: Db, machineId: string, sessionId: string, github: string): Promise<AcceptanceTestRow[]> =>
   (await loadAll<AcceptanceTestRow>(db, acceptanceTestCodec, pkOf(machineId), acceptanceTestPrefix(sessionId, github), "local")).map(({ row }) => row);
 
-// ---- 始めた記録 ----
+// ---- 答えを待つ依頼 ----
 
-type Delivery = { readonly state: LocalInputRow["state"]; readonly failure: NonNullable<LocalInputRow["failure"]> | null };
-type Started = { readonly row: AcceptanceStartRow; readonly delivery: Delivery };
-
-const startKeyOf = (github: string, testId: string): string => `${github.toLowerCase()}#${testId}`;
-
-/** 送った文が届いたか。届かないまま文の期限が切れていれば null */
-async function deliveryOf(db: Db, row: AcceptanceStartRow, nowMs: number): Promise<Delivery | null> {
-  if (row.delivered_at !== null) return { state: "delivered", failure: null };
-  const input = await readInput(db, row.machine_id, row.input_id, nowMs);
-  return input === null ? null : { state: input.state, failure: input.failure ?? null };
-}
-
-/** 持ち主が始めたテスト。始めたセッションが削除されたか、文が届かないまま期限が切れた記録は、始めていないものとして除く */
-async function readStarts(db: Db, userId: string, nowMs: number): Promise<ReadonlyMap<string, Started>> {
-  const rows = (await loadAll<AcceptanceStartRow>(db, acceptanceStartCodec, `USER#${userId}`, ACCEPTANCE_START_PREFIX, "local")).map(({ row }) => row).filter(({ expire_at }) => !isExpired(expire_at, nowMs));
-  const read = await Promise.all(
-    rows.map(async (row): Promise<Started | null> => {
-      const [container, delivery] = await Promise.all([readContainer(db, row.machine_id, row.session_id), deliveryOf(db, row, nowMs)]);
-      return container === null || delivery === null ? null : { row, delivery };
-    }),
-  );
-  return new Map(read.flatMap((started) => (started === null ? [] : [[startKeyOf(started.row.github, started.row.test_id), started] as const])));
+/**
+ * マシンのセッションが待っている、持ち主の受け入れテストの検証依頼。同じテストの依頼が 2 つ以上あれば、後から出したもの。
+ * 始めたテストの依頼は承認待ち・問い合わせに出ないので、どのセッションが出したものも引けるようにする
+ */
+async function askedTests(db: Db, userId: string, machineIds: Iterable<string>): Promise<ReadonlyMap<string, string>> {
+  const opens = (await Promise.all([...new Set(machineIds)].map((machineId) => openApprovals(db, machineId)))).flat();
+  const asked = opens.flatMap(({ approval }) => {
+    if (approval === null || stateOf(approval.row) !== "waiting") return [];
+    const { origin, acceptance_test_id, approval_id } = approval.row;
+    return origin?.owner_id !== userId || acceptance_test_id === undefined ? [] : [[testKeyOf(origin.repository, acceptance_test_id), approval_id] as const];
+  });
+  // 依頼の ID は時刻の順に並ぶ
+  return new Map(asked.sort(([, a], [, b]) => (a < b ? -1 : 1)));
 }
 
 // ---- 読み出し ----
 
 /** リポジトリ 1 つの見出しと行を、応答の形にする。行の列は、鍵と残す期限を zod（知らない列を落とす）で除く */
-function listedOf(heading: AcceptanceTestsRow, rows: readonly AcceptanceTestRow[], starts: ReadonlyMap<string, Started>) {
+function listedOf(heading: AcceptanceTestsRow, rows: readonly AcceptanceTestRow[], starts: ReadonlyMap<string, Started>, asked: ReadonlyMap<string, string>) {
   const byId = new Map(rows.map((row) => [row.test_id, row]));
   const tests = heading.test_ids.flatMap((testId) => {
     const row = byId.get(testId);
     if (row === undefined) return [];
-    const started = starts.get(startKeyOf(heading.github, testId));
-    // 答えを待つ依頼は、検証依頼が行の ID を持つようになってから入れる（#2685・#2687）
-    return [{ ...acceptanceTest.strip().parse(row), started: started === undefined ? null : acceptanceStart.strip().parse(started.row), delivery: started?.delivery ?? null, approval_id: null }];
+    const key = testKeyOf(heading.github, testId);
+    const started = starts.get(key);
+    return [{ ...acceptanceTest.strip().parse(row), started: started === undefined ? null : acceptanceStart.strip().parse(started.row), delivery: started?.delivery ?? null, approval_id: asked.get(key) ?? null }];
   });
   const { machine_id, session_id, github, read_at, total, url } = heading;
   return { machine_id, session_id, github, read_at, total, url, rest: Math.max(0, total - tests.filter(({ waiting }) => waiting === null).length), tests };
@@ -85,10 +78,12 @@ const listHandler: Handler = async (raw, ctx) => {
   const nowMs = ctx.clock.epochMs();
   const headings = (await readHeadings(ctx.db, machineId, own.sessionId, nowMs)).filter(({ github }) => item.cursor === undefined || github.toLowerCase() >= item.cursor);
   if (headings.length === 0) return EMPTY_LIST;
-  const starts = await readStarts(ctx.db, personOf(ctx), nowMs);
+  const userId = personOf(ctx);
+  const starts = await readStarts(ctx.db, userId, nowMs);
+  const asked = await askedTests(ctx.db, userId, [machineId, ...[...starts.values()].map(({ row }) => row.machine_id)]);
   const items: ReturnType<typeof listedOf>[] = [];
   for (const heading of headings) {
-    const listed = listedOf(heading, await readTests(ctx.db, machineId, own.sessionId, heading.github), starts);
+    const listed = listedOf(heading, await readTests(ctx.db, machineId, own.sessionId, heading.github), starts, asked);
     const used = usedBytes(ctx);
     const bytes = used + Buffer.byteLength(JSON.stringify(listed));
     // 1 つのリポジトリは、必ず 1 回の応答に収まる（上限の 200 件と欄の長さから）
