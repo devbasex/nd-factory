@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readRequirementsFile, RequirementsFileError, writeRequirementsFile, type RequirementsFile } from "../src/requirements-file.ts";
+import { RequirementsFileError } from "../src/requirements-body.ts";
+import { readRequirementsFile, writeRequirementsFile, type RequirementsFile } from "../src/requirements-file.ts";
 
 // requirements.md の読み書き（docs/nd-factory/onboarding.md の「途中の状態を残す」）
 

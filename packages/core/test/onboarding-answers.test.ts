@@ -100,17 +100,9 @@ describe("上限で残った点", () => {
 });
 
 describe("秘密の形の文字", () => {
-  it.each(Object.entries(SECRET_SAMPLES))("答えに %s があれば書かず、値を出さずに知らせる", (_name, secret) => {
-    const start = startRequirements(game);
-    let message = "";
-    try {
-      recordAnswers(start, game, "standard", { answers: { play: mine(`鍵は ${secret}`) } });
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toMatch(/秘密の形/);
-    expect(message).not.toContain(secret);
-    expect(() => recordAnswers(probed(0), game, "standard", { probe: { viewpoint: "security", question: "q", text: secret, ai: false } })).toThrow(OnboardingAnswerError);
-    expect(() => finishProbing(probed(0), game, "standard", "user", { decided: { probes: [{ viewpoint: "security", question: "q", text: secret }] } })).toThrow(OnboardingAnswerError);
+  it("秘密の形の文字がある答えも断らずに残す（#2392）", () => {
+    const secret = SECRET_SAMPLES["github_personal_token"] ?? "";
+    const file = recordAnswers(startRequirements(game), game, "standard", { answers: { play: mine(`鍵は ${secret}`) } });
+    expect(file.meta.answers["play"]?.text).toBe(`鍵は ${secret}`);
   });
 });
