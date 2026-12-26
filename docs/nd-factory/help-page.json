@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "source": {
+    "repository": "devbasex/ai-plugins",
+    "commit": "698570a42f2fe21870a9168e4969aef29efb1fb4",
+    "tag": "ndf--v12.17.0"
+  },
+  "sections": [
+    {
+      "section": "セットアップ",
+      "id": "setup",
+      "en": "Setup"
+    },
+    {
+      "section": "使い方",
+      "id": "use",
+      "en": "Using nd-factory"
+    },
+    {
+      "section": "開発の手順",
+      "id": "develop",
+      "en": "Developing with NDF"
+    },
+    {
+      "section": "うまくいかないとき",
+      "id": "trouble",
+      "en": "Troubleshooting"
+    },
+    {
+      "section": "設置と運用",
+      "id": "operate",
+      "en": "Installing and operating"
+    },
+    {
+      "section": "nd-factory と NDF を直す",
+      "id": "contribute",
+      "en": "Contributing"
+    },
+    {
+      "section": "外部の資料",
+      "id": "external",
+      "en": "External resources"
+    }
+  ],
+  "documents": [
+    {
+      "path": "docs/operations/setup-manual.md",
+      "id": "setup-manual",
+      "audience": "user",
+      "first": true,
+      "en": {
+        "title": "Setup manual",
+        "summary": "From signing in to starting your first session"
+      }
+    },
+    {
+      "path": "docs/operations/browser-extension.md",
+      "id": "browser-extension",
+      "audience": "user",
+      "en": {
+        "title": "Connect your Chrome",
+        "summary": "Install the extension and let the AI use your Chrome"
+      }
+    },
+    {
+      "path": "docs/operations/development-flow.md",
+      "id": "development-flow",
+      "audience": "user",
+      "en": {
+        "title": "How development flows",
+        "summary": "What happens from request to release, and what you do"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/requirement-approval.md",
+      "id": "ndf-requirement-approval",
+      "audience": "user",
+      "en": {
+        "title": "Answer the approval before work starts",
+        "summary": "Read the request, then approve it, ask for changes, or cancel it"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/workspace.md",
+      "id": "workspace",
+      "audience": "user",
+      "en": {
+        "title": "View, find, and edit workspace files",
+        "summary": "Open, read, edit, and save files in your browser"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/own-issues.md",
+      "id": "own-issues",
+      "audience": "user",
+      "en": {
+        "title": "Your issues and tickets",
+        "summary": "Find your issues and tickets outside the plan, and add them"
+      }
+    },
+    {
+      "path": "docs/operations/start-and-plan.md",
+      "id": "start-and-plan",
+      "audience": "user",
+      "en": {
+        "title": "Start a project and run a plan",
+        "summary": "From preparing a repository to working through many issues"
+      }
+    },
+    {
+      "path": "docs/operations/nd-runtime-setup.md",
+      "id": "nd-runtime-setup",
+      "audience": "user",
+      "en": {
+        "title": "Dev containers and the nd runtime",
+        "summary": "Show your own containers, and inspect the runtime"
+      }
+    },
+    {
+      "path": "docs/operations/setup.md",
+      "id": "setup",
+      "audience": "operator",
+      "en": {
+        "title": "Installation",
+        "summary": "Install nd-factory in your own AWS account"
+      }
+    },
+    {
+      "path": "docs/operations/settings.md",
+      "id": "settings",
+      "audience": "operator",
+      "en": {
+        "title": "Settings file",
+        "summary": "Where per-environment values live and what they mean"
+      }
+    },
+    {
+      "path": "docs/operations/idp-and-apps.md",
+      "id": "idp-and-apps",
+      "audience": "operator",
+      "en": {
+        "title": "Create IdP clients and apps",
+        "summary": "Clients for sign-in and GitHub integration"
+      }
+    },
+    {
+      "path": "docs/operations/pipeline-approval.md",
+      "id": "pipeline-approval",
+      "audience": "operator",
+      "en": {
+        "title": "Deployment pipeline",
+        "summary": "Stages, failures, and checks before a release"
+      }
+    },
+    {
+      "path": "docs/operations/saas-owner.md",
+      "id": "saas-owner",
+      "audience": "operator",
+      "en": {
+        "title": "SaaS owner guide",
+        "summary": "Who runs the service, and how to add or remove them"
+      }
+    },
+    {
+      "path": "docs/operations/rotate-secrets.md",
+      "id": "rotate-secrets",
+      "audience": "operator",
+      "en": {
+        "title": "Rotate secrets",
+        "summary": "Replace the secrets the service uses"
+      }
+    },
+    {
+      "path": "docs/operations/restore-data.md",
+      "id": "restore-data",
+      "audience": "operator",
+      "en": {
+        "title": "Restore data",
+        "summary": "Recover broken or deleted data from backups"
+      }
+    },
+    {
+      "path": "docs/operations/restore-secrets.md",
+      "id": "restore-secrets",
+      "audience": "operator",
+      "en": {
+        "title": "Restore secrets",
+        "summary": "Recover user secrets deleted by mistake"
+      }
+    },
+    {
+      "path": "docs/operations/develop-with-nd-factory.md",
+      "id": "develop-with-nd-factory",
+      "audience": "contributor",
+      "en": {
+        "title": "Develop nd-factory with nd-factory",
+        "summary": "Roles and first steps for this repository"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/saas-admin.md",
+      "id": "developer-mode",
+      "audience": "contributor",
+      "en": {
+        "title": "Switch developer mode",
+        "summary": "Turn it on or off for each project, and check the change log"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/plugin-development-guide.md",
+      "id": "ndf-plugin-guide",
+      "audience": "contributor",
+      "en": {
+        "title": "Plugin development guide",
+        "summary": "Add, change, and validate skills and plugins"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/versioning-and-distribution.md",
+      "id": "ndf-versioning",
+      "audience": "contributor",
+      "en": {
+        "title": "Versions and releases",
+        "summary": "How NDF is versioned and released"
+      }
+    }
+  ],
+  "external": [
+    {
+      "url": "https://code.claude.com/docs",
+      "en": {
+        "title": "Claude Code documentation",
+        "summary": "Using and configuring Claude Code"
+      }
+    },
+    {
+      "url": "https://docs.github.com/",
+      "en": {
+        "title": "GitHub Docs",
+        "summary": "Using repositories, issues, and pull requests"
+      }
+    }
+  ],
+  "excluded": [
+    {
+      "path": "docs/operations/browser-extension-store.md",
+      "reason": "ストアに出す 1 人だけが行う作業"
+    },
+    {
+      "path": "docs/operations/ci-checks.md",
+      "reason": "このリポジトリの持ち主だけが行う、検査の設定"
+    },
+    {
+      "path": "docs/operations/editor-measurement.md",
+      "reason": "エディターの候補を測り直すときだけ使う"
+    },
+    {
+      "path": "docs/operations/retire-accounts-table.md",
+      "reason": "1 回だけの移行の手順"
+    }
+  ]
+}

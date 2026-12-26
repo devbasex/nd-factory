@@ -1,0 +1,287 @@
+{
+  "version": 1,
+  "include": [
+    {
+      "paths": [
+        "docs/operations/*.md",
+        "docs/nd-factory/manual/*.md"
+      ],
+      "exclude": [
+        "docs/operations/browser-extension-store.md",
+        "docs/operations/ci-checks.md",
+        "docs/operations/editor-measurement.md",
+        "docs/operations/retire-accounts-table.md"
+      ]
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "paths": [
+        "docs/ndf/manual/*.md"
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "title": "セットアップマニュアル",
+      "summary": "サインインから、最初のセッションを始めるまで",
+      "section": "セットアップ",
+      "path": "docs/operations/setup-manual.md",
+      "covers": [
+        "apps/web/src/screens/setup/**",
+        "apps/web/src/screens/signin.tsx",
+        "apps/web/src/screens/team-create.tsx",
+        "apps/web/src/screens/me-machine-setup.tsx",
+        "apps/web/src/screens/me-ndf-auth-*",
+        "apps/web/src/screens/project-new*.tsx",
+        "apps/web/src/screens/local/new-session-dialog.tsx"
+      ]
+    },
+    {
+      "title": "手元の Chrome をつなぐ",
+      "summary": "拡張機能を入れ、AI に自分の Chrome を操作させる",
+      "section": "セットアップ",
+      "path": "docs/operations/browser-extension.md",
+      "covers": [
+        "apps/browser-extension/src/**",
+        "apps/web/src/screens/local/browser-*",
+        "apps/web/src/screens/me-local-browsers.tsx",
+        "apps/web/src/screens/shared/browser-install-guide.tsx"
+      ]
+    },
+    {
+      "title": "開発の流れ",
+      "summary": "頼んでから届くまでに何が起き、自分は何をするか",
+      "section": "使い方",
+      "path": "docs/operations/development-flow.md",
+      "covers": [
+        "apps/web/src/screens/approvals.tsx",
+        "apps/web/src/screens/approval-detail.tsx",
+        "apps/web/src/screens/waiting-*.tsx",
+        "apps/web/src/screens/local/approval-panel.tsx",
+        "apps/web/src/screens/local/queue-*",
+        "apps/web/src/screens/local/run-detail.tsx",
+        "apps/web/src/screens/shared/*material.tsx"
+      ]
+    },
+    {
+      "title": "作り始める前の承認に答える",
+      "summary": "「この内容で作ってよいか」の質問を読み、承認する・直してもらう・やめるを選ぶ",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/requirement-approval.md",
+      "covers": [
+        "plugins/ndf/contracts/workflow/run/requirement_*",
+        "plugins/ndf/src/ndf/core/requirements_*.py",
+        "plugins/ndf/src/ndf/domains/run/requirement_*.py"
+      ]
+    },
+    {
+      "title": "作業場所のファイルを見る・探す・直す",
+      "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/workspace.md",
+      "covers": [
+        "apps/web/src/screens/local/editor-*",
+        "apps/web/src/screens/local/side-files.tsx",
+        "apps/nd-runtime/src/editor*.ts"
+      ]
+    },
+    {
+      "title": "「自分のIssue / Ticket」のマニュアル",
+      "summary": "計画に入っていない自分の Issue とチケットを見つけ、計画に入れる",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/own-issues.md",
+      "covers": [
+        "apps/web/src/screens/local/own-issues.tsx",
+        "apps/web/src/screens/local/queue-adds.tsx",
+        "apps/nd-runtime/src/own-issues.ts",
+        "apps/nd-runtime/src/queue-adds.ts",
+        "apps/api/src/modules/local/own-issues.ts"
+      ]
+    },
+    {
+      "title": "プロジェクトの始め方と、開発計画の進め方",
+      "summary": "リポジトリの用意から、多くの Issue を順に進めるまで",
+      "section": "開発の手順",
+      "path": "docs/operations/start-and-plan.md",
+      "covers": [
+        "apps/web/src/screens/project-*.tsx",
+        "apps/web/src/screens/ndf-settings*",
+        "apps/web/src/screens/local/queue-*",
+        "apps/web/src/screens/local/progress-pane.ts"
+      ]
+    },
+    {
+      "title": "開発コンテナの会話を出す・nd ランタイムを調べる",
+      "summary": "自分で作ったコンテナの会話と、常駐サービスの状態",
+      "section": "うまくいかないとき",
+      "path": "docs/operations/nd-runtime-setup.md",
+      "covers": [
+        "apps/nd-runtime/setup/**",
+        "apps/nd-runtime/src/setup.ts",
+        "apps/nd-runtime/src/install.ts",
+        "apps/nd-runtime/src/command.ts",
+        "apps/nd-runtime/src/status.ts",
+        "apps/nd-runtime/src/dev-container*.ts",
+        "apps/nd-runtime/src/runtime-update.ts",
+        "apps/web/src/screens/me-dev-containers.tsx",
+        "apps/web/src/screens/me-machines.tsx"
+      ]
+    },
+    {
+      "title": "設置の手順",
+      "summary": "自分の AWS に nd-factory を設置する",
+      "section": "設置と運用",
+      "path": "docs/operations/setup.md",
+      "covers": [
+        "infra/setup/**",
+        "infra/bin/app*.ts",
+        "infra/lib/app-stack.ts",
+        "infra/lib/app-bootstrap-template.ts",
+        "packages/contracts/data/exit-codes.json"
+      ]
+    },
+    {
+      "title": "設定のファイル",
+      "summary": "環境ごとに違う値の置き場と意味",
+      "section": "設置と運用",
+      "path": "docs/operations/settings.md",
+      "covers": [
+        "packages/contracts/src/settings.ts",
+        "infra/lib/settings-file.ts",
+        "infra/settings.example.json"
+      ]
+    },
+    {
+      "title": "IdP のクライアントと App の作り方",
+      "summary": "サインインと GitHub 連携に使うクライアントを作る",
+      "section": "設置と運用",
+      "path": "docs/operations/idp-and-apps.md",
+      "covers": [
+        "apps/api/src/modules/github-idp/**",
+        "apps/api/src/modules/connectors/**",
+        "infra/lib/connector-store.ts",
+        "packages/contracts/src/connectors.ts"
+      ]
+    },
+    {
+      "title": "反映のパイプライン",
+      "summary": "反映の段、失敗したとき、リリースの前の確認",
+      "section": "設置と運用",
+      "path": "docs/operations/pipeline-approval.md",
+      "covers": [
+        "infra/lib/pipeline-stack.ts",
+        "infra/lib/confirmation-stage.ts",
+        "infra/lib/deploy-*.ts",
+        "infra/lib/check-role.ts",
+        "infra/bin/data-loss-check.ts"
+      ]
+    },
+    {
+      "title": "SaaS オーナーの手順",
+      "summary": "運営する人の決まり方と、足し方・外し方",
+      "section": "設置と運用",
+      "path": "docs/operations/saas-owner.md",
+      "covers": [
+        "apps/api/src/modules/saas/**",
+        "apps/web/src/screens/admin/**"
+      ]
+    },
+    {
+      "title": "秘密を回す手順",
+      "summary": "サービスが使う秘密を新しい値へ替える",
+      "section": "設置と運用",
+      "path": "docs/operations/rotate-secrets.md",
+      "covers": [
+        "infra/lib/secret-store.ts",
+        "infra/lib/response-key*.ts",
+        "apps/api/src/modules/oidc-signing/**",
+        "packages/contracts/src/secret-sources.ts"
+      ]
+    },
+    {
+      "title": "データを戻す手順",
+      "summary": "壊れたか、誤って消したデータを控えから戻す",
+      "section": "設置と運用",
+      "path": "docs/operations/restore-data.md",
+      "covers": [
+        "infra/lib/service-table.ts",
+        "infra/lib/progress-db.ts",
+        "packages/contracts/src/tables.ts"
+      ]
+    },
+    {
+      "title": "シークレットを控えから戻す手順",
+      "summary": "利用者のシークレットを誤って大量に消したときに戻す",
+      "section": "設置と運用",
+      "path": "docs/operations/restore-secrets.md",
+      "covers": [
+        "infra/bin/secret-store-restore.ts",
+        "infra/lib/secret-store-restore.ts"
+      ]
+    },
+    {
+      "title": "nd-factory を nd-factory で開発する",
+      "summary": "このリポジトリの Issue を流すときの役割と始め方",
+      "section": "nd-factory と NDF を直す",
+      "path": "docs/operations/develop-with-nd-factory.md",
+      "covers": [
+        ".ndf/*.json",
+        ".github/workflows/**",
+        "package.json"
+      ]
+    },
+    {
+      "title": "「開発者モード」を切り替えるマニュアル",
+      "summary": "プロジェクトごとに入れる・切る操作と、切り替えた記録の確かめ方",
+      "section": "nd-factory と NDF を直す",
+      "path": "docs/nd-factory/manual/saas-admin.md",
+      "covers": [
+        "apps/web/src/screens/admin/admin.tsx",
+        "apps/api/src/modules/saas/developer-mode*.ts"
+      ]
+    },
+    {
+      "title": "プラグイン開発ガイド",
+      "summary": "Skill とプラグインを足す・直す・検証する",
+      "section": "nd-factory と NDF を直す",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/plugin-development-guide.md",
+      "covers": [
+        ".claude-plugin/marketplace.json",
+        "plugins/ndf/manifests/**",
+        "plugins/ndf/.claude-plugin/plugin.json",
+        "plugins/ndf/.codex-plugin/plugin.json",
+        "scripts/*.sh",
+        "scripts/check-*.py"
+      ]
+    },
+    {
+      "title": "版とリリース",
+      "summary": "NDF のバージョンの付け方と、正式版の出し方",
+      "section": "nd-factory と NDF を直す",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/versioning-and-distribution.md",
+      "covers": [
+        ".claude-plugin/marketplace.json",
+        ".github/workflows/release-cd.yml",
+        ".github/workflows/ndf-release-reusable.yml",
+        "plugins/ndf/src/ndf/domains/release/**"
+      ]
+    },
+    {
+      "title": "Claude Code の公式の文書",
+      "summary": "Claude Code の使い方と設定",
+      "section": "外部の資料",
+      "external": true,
+      "url": "https://code.claude.com/docs"
+    },
+    {
+      "title": "GitHub の公式の文書",
+      "summary": "リポジトリ・Issue・Pull Request の使い方",
+      "section": "外部の資料",
+      "external": true,
+      "url": "https://docs.github.com/"
+    }
+  ]
+}
