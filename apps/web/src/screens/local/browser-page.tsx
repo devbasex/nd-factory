@@ -11,6 +11,7 @@ import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { Unread } from "../work/work-notes.tsx";
 import { type ConnectionTarget, ElsewhereBar, useSessionConnection } from "./browser-connection.tsx";
 import { disconnectBrowser } from "./browser-link.ts";
+import { BrowserPresence } from "./browser-presence.tsx";
 
 // R29 PC の Chrome の接続専用のページ（docs/nd-factory/detail/browser-card.md の「接続専用のページ」）。アプリの窓で会話しながら、ふだんの Chrome のタブで接続を持つ。
 // 枠の外に描き、会話と一覧は読まない。持ち主本人でないか、フィーチャートグル local_browser が Off なら、API がセッションの名前を 404 で断るので、接続も読まない
@@ -41,6 +42,7 @@ export function BrowserPageScreen({ client, io, params }: RouteScreenProps<"R29"
         ) : (
           <>
             <p>{session.name === null ? t("local.browser.page.noName") : t("local.browser.page.session", { name: session.name })}</p>
+            <BrowserPresence client={client} io={io} />
             <Connection client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={returnTo} />
             <p className="nd-note">{t("local.browser.page.keepOpen")}</p>
           </>

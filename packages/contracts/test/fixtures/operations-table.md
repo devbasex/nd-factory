@@ -22,6 +22,7 @@
 | `local_browsers.list` | `/v1/local_browsers/list` | F2 | ツール | — | 読む（read） |
 | `local_browsers.create` | `/v1/local_browsers/create` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `local_browsers.update` | `/v1/local_browsers/update` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
+| `local_browsers.report` | `/v1/local_browsers/report` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `local_browsers.delete` | `/v1/local_browsers/delete` | F2 | 依頼と材料の読み出しだけ（`local_browsers.list`） | `human_only` | 書く |
 | `teams.list` | `/v1/teams/list` | F3 | ツール | — | 読む（read） |
 | `teams.get` | `/v1/teams/get` | F3 | ツール | — | 読む（read） |
@@ -129,6 +130,7 @@
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
 | `browser_connections.get_session` | `/v1/browser_connections/get_session` | F30 | ツール | — | 読む（read） |
 | `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
+| `browser_connections.choose` | `/v1/browser_connections/choose` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
 | `browser_connections.extend` | `/v1/browser_connections/extend` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
 | `browser_connections.close` | `/v1/browser_connections/close` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
 | `github_requests.list` | `/v1/github_requests/list` | F43 | ツール | — | 読む（read） |
@@ -215,6 +217,7 @@
 | `session_editors.close` | 要素ごと | `/sessions` |
 | `session_editors.extend` | 要素ごと | `/sessions` |
 | `local_inputs.create` | 要素ごと | `/m/{machine_id}/c/{container_id}/sessions/{session_id}` |
+| `browser_connections.choose` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `consultations.push` | 閉じる | `/` |
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |

@@ -31,6 +31,16 @@
       "disconnectFailed": "Chrome から切断できませんでした。もう一度実行してください",
       "openPage": "ブラウザーで開く",
       "copyLink": "リンクをコピー",
+      "choices": {
+        "title": "別の PC の Chrome",
+        "connect": "「{{name}}」で接続",
+        "none": "登録した Chrome は、ほかにありません。使う PC の Chrome で、設定の「アカウント」の「PC の Chrome」から登録してください",
+        "closed": "nd-factory を開いていません。その PC の Chrome で nd-factory を開くと選べます",
+        "inUse": "ほかの接続に使っています。切断すると選べます",
+        "notAllowed": "サイトの操作をまだ許可していません。その PC の Chrome で一度接続して許可すると選べます",
+        "waiting": "「{{name}}」に接続しています",
+        "failed": "選んだ Chrome に接続できませんでした。もう一度選んでください"
+      },
       "page": {
         "session": "セッション: {{name}}",
         "noName": "名前の無いセッション",
