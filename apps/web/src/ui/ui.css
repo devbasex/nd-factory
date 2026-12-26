@@ -3301,6 +3301,42 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-run-row[data-dragging="true"] {
   opacity: 0.6;
 }
+/* 「自分のIssue / Ticket」の行（#2616）。左端の持ち手は、マウスで着手前へドラッグするときだけに使う */
+.nd-own-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3);
+}
+.nd-own-grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+  color: var(--color-muted);
+  cursor: grab;
+}
+.nd-own-title {
+  flex: 1 1 0;
+  align-self: center;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-own-placing {
+  align-self: center;
+}
+/* 落とすと入る位置。順番待ちの行の前か、着手前のカード */
+[data-own-drop="true"] > .nd-queue-card {
+  outline: 2px solid var(--color-focus);
+}
+[data-part="queue"]:has([data-own][data-dragging="true"]) .nd-run-row[data-dropping="true"] {
+  box-shadow: inset 0 3px 0 0 var(--color-focus);
+}
 /* 確認の Issue の題の前に添える、確かめる元の Issue の番号。行に収まらなければ名前の欄ごと省略する（全部はツールチップと実行の詳細で読む） */
 .nd-queue-tag {
   padding-inline: var(--space-1);
