@@ -130,6 +130,7 @@
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `acceptance_tests.list` | `/v1/acceptance_tests/list` | F31 | ツール | — | 読む（read） |
+| `acceptance_tests.start` | `/v1/acceptance_tests/start` | F31 | 依頼と材料の読み出しだけ（`acceptance_tests.list`） | `human_only` | 書く |
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
 | `browser_connections.get_session` | `/v1/browser_connections/get_session` | F30 | ツール | — | 読む（read） |
 | `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
@@ -224,6 +225,7 @@
 | `local_inputs.create` | 要素ごと | `/m/{machine_id}/c/{container_id}/sessions/{session_id}` |
 | `saas_developer_modes.update` | 閉じる | `/admin?item=developer` |
 | `browser_connections.choose` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
+| `acceptance_tests.start` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `consultations.push` | 閉じる | `/` |
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |

@@ -1,16 +1,17 @@
 import { type AcceptanceSummaries, type AcceptanceTestsCreateRequest, type AcceptanceWanted } from "@nd-factory/contracts/machine-endpoint";
-import { type LocalInputRow, type MachineRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
-import { ACCEPTANCE_START_PREFIX, acceptanceStart, acceptanceStartCodec, type AcceptanceStartRow, acceptanceTest, acceptanceTestCodec, acceptanceTestKey, acceptanceTestPrefix, type AcceptanceTestRow, acceptanceTestsCodec, acceptanceTestsKey, acceptanceTestsPrefix, type AcceptanceTestsRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import { type MachineRow, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { acceptanceStart, acceptanceTest, acceptanceTestCodec, acceptanceTestKey, acceptanceTestPrefix, type AcceptanceTestRow, acceptanceTestsCodec, acceptanceTestsKey, acceptanceTestsPrefix, type AcceptanceTestsRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { cond, putIfAbsent, rowToCreate, TRANSACT_MAX_ITEMS, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { loadAll, personOf } from "../projects/rows.ts";
+import { load, loadAll, personOf } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
+import { acceptanceStartHandler, deleteStarts, readStarts, type Started, startKeyOf } from "./acceptance-starts.ts";
 import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
-import { ownSession, readInput } from "./inputs.ts";
+import { ownSession } from "./inputs.ts";
 import { RESPONSE_ENCODED_LIMIT } from "./reads.ts";
 import { ANY, isExpired, purgePrefix } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
@@ -31,30 +32,10 @@ const readHeadings = async (db: Db, machineId: string, sessionId: string, nowMs:
 const readTests = async (db: Db, machineId: string, sessionId: string, github: string): Promise<AcceptanceTestRow[]> =>
   (await loadAll<AcceptanceTestRow>(db, acceptanceTestCodec, pkOf(machineId), acceptanceTestPrefix(sessionId, github), "local")).map(({ row }) => row);
 
-// ---- 始めた記録 ----
-
-type Delivery = { readonly state: LocalInputRow["state"]; readonly failure: NonNullable<LocalInputRow["failure"]> | null };
-type Started = { readonly row: AcceptanceStartRow; readonly delivery: Delivery };
-
-const startKeyOf = (github: string, testId: string): string => `${github.toLowerCase()}#${testId}`;
-
-/** 送った文が届いたか。届かないまま文の期限が切れていれば null */
-async function deliveryOf(db: Db, row: AcceptanceStartRow, nowMs: number): Promise<Delivery | null> {
-  if (row.delivered_at !== null) return { state: "delivered", failure: null };
-  const input = await readInput(db, row.machine_id, row.input_id, nowMs);
-  return input === null ? null : { state: input.state, failure: input.failure ?? null };
-}
-
-/** 持ち主が始めたテスト。始めたセッションが削除されたか、文が届かないまま期限が切れた記録は、始めていないものとして除く */
-async function readStarts(db: Db, userId: string, nowMs: number): Promise<ReadonlyMap<string, Started>> {
-  const rows = (await loadAll<AcceptanceStartRow>(db, acceptanceStartCodec, `USER#${userId}`, ACCEPTANCE_START_PREFIX, "local")).map(({ row }) => row).filter(({ expire_at }) => !isExpired(expire_at, nowMs));
-  const read = await Promise.all(
-    rows.map(async (row): Promise<Started | null> => {
-      const [container, delivery] = await Promise.all([readContainer(db, row.machine_id, row.session_id), deliveryOf(db, row, nowMs)]);
-      return container === null || delivery === null ? null : { row, delivery };
-    }),
-  );
-  return new Map(read.flatMap((started) => (started === null ? [] : [[startKeyOf(started.row.github, started.row.test_id), started] as const])));
+/** セッションの一覧に出ている行。見出しに無い行（受けている途中の行）は、出ていないものとする */
+async function readListedTest(db: Db, item: { readonly machine_id: string; readonly session_id: string; readonly github: string; readonly test_id: string }, nowMs: number): Promise<AcceptanceTestRow | null> {
+  const [heading, test] = await Promise.all([load<AcceptanceTestsRow>(db, acceptanceTestsCodec, acceptanceTestsKey(item), "local"), load<AcceptanceTestRow>(db, acceptanceTestCodec, acceptanceTestKey(item), "local")]);
+  return heading === null || test === null || isExpired(heading.row.expire_at, nowMs) || !heading.row.test_ids.includes(item.test_id) ? null : test.row;
 }
 
 // ---- 読み出し ----
@@ -99,9 +80,10 @@ const listHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
 };
 
-export const acceptanceTestHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
-  "acceptance_tests.list": whenFlagOn(deps.flags ?? { isOn: async () => false }, "acceptance_tests", listHandler),
-});
+export const acceptanceTestHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => {
+  const whenOn = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "acceptance_tests", handler);
+  return { "acceptance_tests.list": whenOn(listHandler), "acceptance_tests.start": whenOn(acceptanceStartHandler(deps, readListedTest)) };
+};
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
@@ -125,6 +107,7 @@ export async function acceptanceTestsWanted(deps: LocalDeps, db: Db, machine: Pi
     for (const gone of held.values()) {
       await writeAtomically(db, [{ table: "local", op: "delete", key: acceptanceTestsKey(gone), condition: ANY, onConflict: "fail" }]);
       await purgePrefix(db, machineId, acceptanceTestPrefix(session_id, gone.github));
+      await deleteStarts(db, machine.user_id, session_id, gone.github, () => true);
     }
   }
   return wanted;
@@ -162,6 +145,7 @@ export async function acceptanceTestsCreate(deps: LocalDeps, db: Db, machine: Pi
       if (heading === undefined) return;
       const gone = [...known].filter((testId) => !kept.has(testId)).map((test_id): TransactItem => ({ table: "local", op: "delete", key: acceptanceTestKey({ machine_id, session_id, github, test_id }), condition: ANY, onConflict: "fail" }));
       for (let from = 0; from < gone.length; from += TRANSACT_MAX_ITEMS) await writeAtomically(db, gone.slice(from, from + TRANSACT_MAX_ITEMS));
+      if (gone.length > 0) await deleteStarts(db, machine.user_id, session_id, github, (testId) => !kept.has(testId));
     },
   };
 }

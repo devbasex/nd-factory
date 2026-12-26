@@ -156,6 +156,7 @@ import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_e
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import acceptanceTestsList from "@nd-factory/contracts/generated/dummy/acceptance_tests.list.json";
+import acceptanceTestsStart from "@nd-factory/contracts/generated/dummy/acceptance_tests.start.json";
 import sessionOwnIssuesGet from "@nd-factory/contracts/generated/dummy/session_own_issues.get.json";
 import sessionQueueIssuesAdd from "@nd-factory/contracts/generated/dummy/session_queue_issues.add.json";
 import runTalkMessagesList from "@nd-factory/contracts/generated/dummy/run_talk_messages.list.json";
@@ -350,6 +351,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_messages.list": sessionMessagesList as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "acceptance_tests.list": acceptanceTestsList as DummyDoc,
+  "acceptance_tests.start": acceptanceTestsStart as DummyDoc,
   "session_own_issues.get": sessionOwnIssuesGet as DummyDoc,
   "session_queue_issues.add": sessionQueueIssuesAdd as DummyDoc,
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,

@@ -45,10 +45,13 @@ const inputImages = z
 // secret_transfer_plan は、PC の認証情報の転送の案を受けたので、フロントで読んで確定するよう頼む知らせ（secret-transfer.md の「相談しながら送る」）。
 // machine_added は、会話の案内で登録した PC が最初につながったことの知らせ（machine-setup.md の「会話の案内で PC を追加する」）。
 // secret_entry は、入力のカードで登録されたことと、接続の確認の結果の知らせ（mission-scenarios.md の「シークレットの入力のカード」「接続の確認」）。名前と種類と結果の種類だけを書く。
+// acceptance_start と acceptance_drop は、受け入れテストの「テスト開始」と「このテストは要らない」を押したことの依頼（human-checks.md の「送る文」）。
 // session_message は、同じ持ち主の別のセッションのオーガナイザーが書いて送った文（session-messages.md）。送り元を from_session に持つ
-export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request", "machine_added", "secret_entry", "session_message"] as const;
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request", "machine_added", "secret_entry", "acceptance_start", "acceptance_drop", "session_message"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
+/** 受け入れテストの依頼の文か。読めると名乗らない nd ランタイムには渡さない */
+export const isAcceptanceOrigin = (origin: InputOrigin | undefined): boolean => origin === "acceptance_start" || origin === "acceptance_drop";
 
 // 別のセッションから届いた文の送り元。request_id は送る依頼の ID で、送り直した依頼を二重に残さないために持つ
 export const inputFromSession = z.strictObject({ session_id: idOf("ses"), short_id: sessionNumber, request_id: uuid });

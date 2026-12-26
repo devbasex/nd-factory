@@ -21,7 +21,7 @@ const CONTEXT_MARKS = marksAfter("^");
 const HOOK_NOTICE_END = /\n+<\/system-reminder>\s*$/;
 
 // 出所ごとの、頭の 1 行に書く名前。フロントのボタンの名前と同じにする
-const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む", secrets_given: "シークレットを渡す", secret_transfer_plan: "PC から転送", github_request: "GitHub への書き込み", machine_added: "PC を登録", secret_entry: "シークレットの入力", session_message: "別のセッション" };
+const ORIGIN_LABELS: Readonly<Record<InputOrigin, string>> = { ask_conversation: "会話に対処を頼む", secrets_given: "シークレットを渡す", secret_transfer_plan: "PC から転送", github_request: "GitHub への書き込み", machine_added: "PC を登録", secret_entry: "シークレットの入力", acceptance_start: "テスト開始", acceptance_drop: "このテストは要らない", session_message: "別のセッション" };
 
 /** エージェントが組んだ文の出所。origin は知らない名前なら null、by は操作した人の呼び名（無ければ null）。session は、別のセッションから届いた文の送り元の短いセッション ID の番号 */
 export type AgentSender = { origin: InputOrigin | null; by: string | null; session?: number };

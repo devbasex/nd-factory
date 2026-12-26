@@ -22,7 +22,9 @@
       "fromAgent": {
         "plain": "Request from nd-factory (not written by a person)",
         "origin": "Request from nd-factory: a fixed message sent with \"{{origin}}\" (not written by a person)",
-        "by": "{{from}}. Sent by {{by}}'s action"
+        "by": "{{from}}. Sent by {{by}}'s action",
+        "acceptanceStart": "Start test",
+        "acceptanceDrop": "This test is not needed"
       },
       "command": "Command {{name}} {{args}}",
       "commandOutput": "Output",
