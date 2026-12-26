@@ -612,8 +612,10 @@ clone_subs() {
 # 付けないと、そのリポジトリの Issue がすべて流れる（#1161）
 sub_scope=label:nd-factory-needs
 # サブリポジトリの clone $1 を、NDF にサブリポジトリとして扱わせ、課題発見などを自動で始めさせない（#2194）。
+# clone の個人設定（scope が local）に値がもうあれば、人が巡回を戻したもの（false）を含めて書き換えない（#2682）。
 # この設定の無い版（12.8.0 より前）は断るので、記録に残して範囲だけで続ける
 mark_sub() {
+  [ "$(cd "$1" && ndf settings get queue.sub_repository 2> /dev/null < /dev/null | jq -r '.items[0].scope' 2> /dev/null)" != local ] || return 0
   (cd "$1" && ndf settings set queue.sub_repository true --scope local --by nd-factory) >> "$work/.nd/join.log" 2>&1 < /dev/null || true
 }
 # 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-claude.md の「プロジェクトの設定の写し」）。

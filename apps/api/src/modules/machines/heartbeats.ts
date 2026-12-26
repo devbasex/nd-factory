@@ -243,6 +243,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
   // 計画に無い自分の Issue / チケット（#2275）。扱えない前の版には渡さない
   const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
+  // 受け入れテストの一覧のうち、送ってほしいもの（#2520）。一時停止の間は載らない（要求の形が断る）
+  const testsWanted = await settle("受け入れテストの見出しを読めない", [], () => local.acceptanceTestsWanted(deps.db, row, request.acceptance_tests ?? [], nowMs));
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -276,6 +278,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
       ...(ownAsks.reads.length === 0 ? {} : { own_issues_wanted: ownAsks.reads }),
       ...(ownAsks.adds.length === 0 ? {} : { queue_adds_wanted: ownAsks.adds }),
+      ...(testsWanted.length === 0 ? {} : { acceptance_tests_wanted: testsWanted }),
       ...(extensionAnswers.length === 0 ? {} : { context_extension_answers: extensionAnswers }),
       ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),

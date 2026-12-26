@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MESSAGE_FEATURES } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { agentId, containerId, fileId, gapReason, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionNumber, wrapperId } from "../rows/local.ts";
@@ -169,8 +170,9 @@ const input = (n: number, over: Partial<LocalInput>): LocalInput => ({
 
 // answers が空でよいのは、画像だけの会話の文。images は会話の文にだけ付ける。どちらも外れたらハンドラーが 400 item_invalid で断る
 // origin は、フロントの仕組みが組んだ会話の文（「会話に対処を頼む」）に付ける。人が打った文と答えには付けない。
-// シークレットを渡した知らせ（secrets_given）は API だけが組むので、ここでは受けない
-const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: inputAnswers, images: z.array(idOf("img")).max(INPUT_IMAGES_MAX).optional(), origin: inputOrigin.extract(["ask_conversation"]).optional() });
+// シークレットを渡した知らせ（secrets_given）は API だけが組むので、ここでは受けない。
+// feature は、この文を送るのに使った機能。操作の記録に名前だけを残し、入力の行と会話には渡さない
+const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: inputAnswers, images: z.array(idOf("img")).max(INPUT_IMAGES_MAX).optional(), origin: inputOrigin.extract(["ask_conversation"]).optional(), feature: z.enum(MESSAGE_FEATURES).optional() });
 // 送り先を求める画像。合計の上限は refinement が JSON Schema に出ないので、ハンドラーが見る
 const IMAGE_FIELDS = z.strictObject({ images: z.array(z.strictObject(inputImageFacts)).min(1).max(INPUT_IMAGES_MAX) });
 // 画像の送り先。url へ、fields を先に、画像を最後の file の欄に入れて、multipart/form-data の POST で送る

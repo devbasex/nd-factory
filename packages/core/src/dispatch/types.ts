@@ -1,3 +1,4 @@
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { BodyFaultReason } from "@nd-factory/contracts/request-body";
 import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
@@ -109,6 +110,7 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // auditGithub は、本人が答えた GitHub への書き込みの宛先と答え（#1597）
 // auditBrowser は、手元の Chrome へつないだ・切ったときのオリジンと理由（#2261）
 // auditContextExtension は、会話の量の上限の延長の、どの待ちに何と答えたか（#2333）
+// auditFeature は、専用の操作を持たない機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
@@ -117,6 +119,7 @@ export type HandlerOutput = {
   readonly auditGithub?: AuditGithub;
   readonly auditBrowser?: AuditBrowser;
   readonly auditContextExtension?: AuditContextExtension;
+  readonly auditFeature?: FeatureFlagName;
   readonly auditSaas?: readonly AuditSaasChange[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;

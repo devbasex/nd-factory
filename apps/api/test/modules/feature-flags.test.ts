@@ -30,7 +30,7 @@ const onOf = (result: { flags: { name: string; on: boolean }[] }) => Object.from
 
 describe("feature_flags.get", () => {
   it("値の無い環境では、定義の既定値で返す", async () => {
-    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": true, "notice.slack": true, onboarding: true, mission_scenarios: true, local_browser: true, session_move: true, context_extension: true, element_pick: true, mission_token: true, connectors: false, "connectors.notion": false });
+    expect(onOf(await flagsOf(world()))).toEqual({ "notice.web_push": true, "notice.slack": true, onboarding: true, mission_scenarios: true, local_browser: true, session_move: true, context_extension: true, element_pick: true, mission_token: true, connectors: false, "connectors.notion": false, acceptance_tests: false });
   });
 
   it("呼んだ人の利用者の段が全体の値より先に効き、ほかの利用者には全体の値が効く", async () => {

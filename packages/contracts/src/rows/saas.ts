@@ -66,7 +66,6 @@ export type UsageCount = z.infer<typeof usageCount>;
 export const usageDayRow = versionlessRow(1, {
   day: z.iso.date(),
   operations: z.array(usageCount),
-  // 操作の記録から数えられないトグル（使っても操作が呼ばれないもの）は持たない
   flags: z.array(usageCount),
   counted_at: utcDateTime,
 });
@@ -75,7 +74,6 @@ export const usageDayKey = (row: Pick<UsageDayRow, "day">): RowKey => ({ pk: USA
 export const usageDayCodec = rowCodec({ latest: { version: 1, schema: usageDayRow }, writeVersion: 1, keyOf: usageDayKey });
 
 // 機能（操作かトグル）の使われ方の判定（docs/nd-factory/feature-usage.md の「使われ方の少ない機能」）。
-// low 使われ方が少ない・used 使われている・recent 出てから、判定に使う日数がたっていない・not_judged もともとめったに使わない操作などで判定しない・
-// unmeasured 操作の記録から数えられないトグル
-export const usageStatus = z.enum(["low", "used", "recent", "not_judged", "unmeasured"]);
+// low 使われ方が少ない・used 使われている・recent 出てから、判定に使う日数がたっていない・not_judged もともとめったに使わない操作などで判定しない
+export const usageStatus = z.enum(["low", "used", "recent", "not_judged"]);
 export type UsageStatus = z.infer<typeof usageStatus>;

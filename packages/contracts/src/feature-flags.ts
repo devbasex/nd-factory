@@ -54,6 +54,8 @@ export const FEATURE_FLAGS = {
   connectors: { descriptionKey: "feature_flag.connectors", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2412" },
   // コネクタの種類ごとのトグル。相手のサービスが仕様か規約を変えたときに止めるので、片付けない。Notion は、つなぐページができるまで Off にしておく
   "connectors.notion": { descriptionKey: "feature_flag.connectors_notion", defaultValue: false, kind: "ops", removeBy: null, issue: "#2412" },
+  // 受け入れテスト（docs/nd-factory/human-checks.md の「出し方」）。一覧の受け取りと読み取り。nd ランタイム・フロント・NDF の口がそろうまで通して使えないので、Off にしておく
+  acceptance_tests: { descriptionKey: "feature_flag.acceptance_tests", defaultValue: false, kind: "release", removeBy: "2027-03-26", issue: "#2520" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
@@ -62,6 +64,10 @@ export const FEATURE_FLAG_NAMES = Object.keys(FEATURE_FLAGS) as readonly Feature
 
 // 通知先の種類ごとの、通知を止める運用のフラグ。送る関数・設定の「通知」・導入の時の移行が同じ対応を引く
 export const NOTICE_FLAGS = { web_push: "notice.web_push", slack: "notice.slack" } as const satisfies Readonly<Record<"web_push" | "slack", FeatureFlagName>>;
+
+// 会話の文を送ると使ったことになるトグル。専用の操作が無いので、送る要求に名前を添える（docs/nd-factory/feature-usage.md の「トグルと操作の対応」）
+export const MESSAGE_FEATURES = ["element_pick", "onboarding", "mission_scenarios"] as const satisfies readonly FeatureFlagName[];
+export type MessageFeature = (typeof MESSAGE_FEATURES)[number];
 
 export function isFeatureFlagName(name: string): name is FeatureFlagName {
   return Object.hasOwn(FEATURE_FLAGS, name);

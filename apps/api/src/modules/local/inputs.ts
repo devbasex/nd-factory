@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { INPUT_BATCH_MAX, inputResultsRequest, inputsRequest, type InputResult, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { acceptsScreenInput, type InputImage, isSessionContainer, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type LocalSessionRow, type MachineRow } from "@nd-factory/contracts/rows/local";
@@ -77,7 +78,7 @@ export async function readInputs(db: Db, machineId: string, nowMs: number): Prom
   return rows;
 }
 
-async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
+export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
   const raw = await db.get("local", keyOf(machineId, inputId), true);
   const read = raw === null ? null : readRow(localInputCodec, raw);
   return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
@@ -223,9 +224,11 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     if (!open.ok) return { result: open.result, writes: [] };
     if (fields.questionId !== null && open.session.open_questions?.includes(fields.questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
     if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
-    if (fields.imageIds.length === 0) return await createInput(ctx, open, textInputOf(fields, open.session));
+    const feature = record(item)["feature"] as MessageFeature | undefined;
+    const used = feature === undefined ? {} : { auditFeature: feature };
+    if (fields.imageIds.length === 0) return { ...(await createInput(ctx, open, textInputOf(fields, open.session))), ...used };
     const checked = await inputImagesOf(deps, ctx, open.machine, fields.imageIds);
-    return checked.ok ? await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin }) : { result: checked.result, writes: [] };
+    return checked.ok ? { ...(await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin })), ...used } : { result: checked.result, writes: [] };
   };
 }
 

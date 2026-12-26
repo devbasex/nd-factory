@@ -81,6 +81,9 @@ export const auditRow = auditRecordRow(1, {
   browser: auditBrowser.optional(),
   // 会話の量の上限の延長に答えた要素だけが持つ
   context_extension: auditContextExtension.optional(),
+  // 専用の操作を持たない機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
+  // 表から外したトグルの名前を持つ前の行も読めるよう、名前の形だけを見る
+  feature: flagName.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
   saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
   result: auditResult,

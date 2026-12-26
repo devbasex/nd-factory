@@ -687,6 +687,12 @@ describe("承認待ちの一覧（R16）", () => {
     );
   });
 
+  it.each([["slack", { via: "slack" }], ["acme", {}]])("URL の via=%s は、知っている通知の種類のときだけ既読の要求に添える（#2580）", async (via, added) => {
+    const unread = NOTICES.find((n) => n["read_at"] === null)!;
+    const { calls } = approvalsScreen({ at: `/approvals?${new URLSearchParams({ item: `approval:${unread["target_id"] as string}`, notice: unread["notice_id"] as string, via })}` });
+    await until(() => expect(calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items)).toEqual([[{ notice_id: unread["notice_id"], ...added }]]));
+  });
+
   it("端末のデータを使えるときは、既読を送る列に置き、確定待ちの対象の行にバッジを出す", async () => {
     const pressed: { operation: string; targetId: string }[] = [];
     const unread = NOTICES.find((n) => n["read_at"] === null)!;

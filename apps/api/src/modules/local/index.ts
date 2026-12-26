@@ -7,6 +7,7 @@ import type { Logger } from "@nd-factory/core/log";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "./accept.ts";
+import { acceptanceTestHandlers, acceptanceTestsCreate, acceptanceTestsWanted } from "./acceptance-tests.ts";
 import type { CloudSigner } from "../cloud-oidc/tokens.ts";
 import { type IssuedCloudTokens, issueCloudTokens } from "./cloud-tokens.ts";
 import { contextExtensionAnswers, contextExtensionHandlers, contextExtensionsHeartbeat } from "./context-extensions.ts";
@@ -45,7 +46,7 @@ import { issueMissionToken } from "./mission-tokens.ts";
 import { buildSessionWrites, buildStatusWrites, requestIntervalOf } from "./rows.ts";
 import { retentionOf } from "./consultations.ts";
 import { claimSession } from "./session-moves.ts";
-import { type CarryAccess, type CarryAnswer, completeCarry, createCarry, getCarry, settleCarry } from "./session-carries.ts";
+import { type CarryAccess, completeCarry, createCarry, getCarry, settleCarry } from "./session-carries.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { consultationDiffsCreate, consultationDiffsListHandler } from "./consultation-diffs.ts";
 import type { GithubApp } from "../projects/github-app.ts";
@@ -89,8 +90,8 @@ export type LocalDeps = {
   readonly webOrigin?: string | null;
 };
 
-// 再開用のコピーの受け渡しの部品から、この入口が渡す依存を除いた形
-type CarryRoute<F extends (deps: LocalDeps, ...rest: never[]) => Promise<CarryAnswer>> = F extends (deps: LocalDeps, ...rest: infer Rest) => infer Answer ? (...rest: Rest) => Answer : never;
+// この入口が渡す依存を除いた、部品の形
+type WithoutDeps<F extends (deps: LocalDeps, ...rest: never[]) => unknown> = F extends (deps: LocalDeps, ...rest: infer Rest) => infer Answer ? (...rest: Rest) => Answer : never;
 
 // 手元のマシンのモジュール（エンドポイント machine）が、照合の後に呼ぶ手元の会話の部品。書き込みは返すだけで、自分では書かない
 export type LocalMachineRoutes = {
@@ -123,6 +124,9 @@ export type LocalMachineRoutes = {
   readonly ownIssuesAsks: typeof ownIssuesAsks;
   readonly ownIssuesResults: typeof ownIssuesResults;
   readonly queueAddResults: typeof queueAddResults;
+  // 受け入れテストの一覧（acceptance-tests.ts。#2520）。送ってほしい一覧を選び、知らせに無くなったリポジトリの一覧は自分で消す。受け取りは書き込みを返す
+  readonly acceptanceTestsWanted: WithoutDeps<typeof acceptanceTestsWanted>;
+  readonly acceptanceTestsCreate: WithoutDeps<typeof acceptanceTestsCreate>;
   // 会話の量の上限の延長（context-extensions.ts）。待ちと結果の受け取りは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く。答えは読むだけ
   readonly contextExtensionsHeartbeat: typeof contextExtensionsHeartbeat;
   readonly contextExtensionAnswers: typeof contextExtensionAnswers;
@@ -150,10 +154,10 @@ export type LocalMachineRoutes = {
   // 起こす直前の確かめ（session-moves.ts）。書き込みを返し、要求の照合と 1 回のトランザクションで書く
   readonly claimSession: typeof claimSession;
   // 再開用のコピーの受け渡し（session-carries.ts）。書き込みを返し、要求の照合と 1 回のトランザクションで書く
-  readonly createCarry: CarryRoute<typeof createCarry>;
-  readonly completeCarry: CarryRoute<typeof completeCarry>;
-  readonly getCarry: CarryRoute<typeof getCarry>;
-  readonly settleCarry: CarryRoute<typeof settleCarry>;
+  readonly createCarry: WithoutDeps<typeof createCarry>;
+  readonly completeCarry: WithoutDeps<typeof completeCarry>;
+  readonly getCarry: WithoutDeps<typeof getCarry>;
+  readonly settleCarry: WithoutDeps<typeof settleCarry>;
   // 相談の push していない差分（consultation-diffs.ts）。要求の照合と記録が確定した後に呼び、自分で書く
   readonly consultationDiffsCreate: typeof consultationDiffsCreate;
   // NDF の認証のログイン（ndf-auths.ts）。知らせは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
@@ -221,7 +225,7 @@ const registerOf =
   };
 
 export function createLocalMachineRoutes(deps: LocalDeps): LocalMachineRoutes {
-  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images, cancels) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null, cancels), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors, deps.carries), sessionsResume: (ctx, ident, sessionIds) => sessionsResume(deps, ctx, ident, sessionIds), restedResumes: (db, machine, mark, nowMs) => restedResumes(db, machine, mark, nowMs, deps.carries), queuesHeartbeat, firstMessagesHeartbeat, queueOrdersWanted, queueOrderResults, ownIssuesAsks, ownIssuesResults, queueAddResults, contextExtensionsHeartbeat, contextExtensionAnswers, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice, log) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice, log), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), issueMissionToken, issueConnectorProof, handoffsConsistent, sessionHandoffsCreate, claimSession, createCarry: (...args) => createCarry(deps, ...args), completeCarry: (...args) => completeCarry(deps, ...args), getCarry: (...args) => getCarry(deps, ...args), settleCarry: (...args) => settleCarry(deps, ...args), sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, hasSecretScans, secretScansList, secretScansUpdate, secretTransferPlansCreate: (...args) => secretTransferPlansCreate(deps, ...args), hasGithubRequests, githubRequestsUpdate, settingsBackupWanted, settingsBackupGet: (db, machine, nowMs) => settingsBackupGet(deps.github, db, machine, nowMs), settingsBackupUpdate, settingPlansCreate: (...args) => settingPlansCreate(deps, ...args), sessionMessageCreate, wakeForInput: (db, ownerId, machineId) => wakeMachines(deps, db, ownerId, { type: "input", machineId }), hasSecretChecks: (...args) => hasSecretChecks(deps, ...args), secretChecksList: (...args) => secretChecksList(deps, ...args), secretCheckUpdate, hasSecretTransfers, secretTransfersList, secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)), ndfSettingsViewed, queueRunViewed, runTalkViewed, runTalkChunkCreate, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfFlagsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, browserConnectionsCreate: (...args) => browserConnectionsCreate(deps, ...args), browserConnectionStatus: (...args) => browserConnectionStatus(deps, ...args), settleBrowserConnections: (...args) => settleBrowserConnections(deps.editors, ...args), browserInstructions: (db, machineId, nowMs) => browserInstructions(deps.editors, db, machineId, nowMs, deps.log), intervalFor: requestIntervalOf };
+  return { messagesCreate, retentionOf, buildSessionWrites, buildStatusWrites, buildDevContainersWrite, hasInputs, inputsList: (db, machineId, body, nowMs, images, cancels) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null, cancels), inputResultsCreate, removeInputImages: (ended) => removeImages(deps.images, ended), containersHeartbeat: (db, ident, sessions, nowMs) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors, deps.carries), sessionsResume: (ctx, ident, sessionIds) => sessionsResume(deps, ctx, ident, sessionIds), restedResumes: (db, machine, mark, nowMs) => restedResumes(db, machine, mark, nowMs, deps.carries), queuesHeartbeat, firstMessagesHeartbeat, queueOrdersWanted, queueOrderResults, ownIssuesAsks, ownIssuesResults, queueAddResults, acceptanceTestsWanted: (...args) => acceptanceTestsWanted(deps, ...args), acceptanceTestsCreate: (...args) => acceptanceTestsCreate(deps, ...args), contextExtensionsHeartbeat, contextExtensionAnswers, sessionDocumentPlaces, sessionNumberLists, sessionProjects, devContainerDocumentPlaces, sessionInstructions, sessionSecretsWanted, sessionReportsCreate: (db, machineId, reports, nowMs, notice, log) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice, log), deliverSecrets: (db, machine, request, nowMs) => deliverSecrets(db, machine, request, nowMs, deps.decrypt), issueCloudTokens: (db, machine, request, nowMs) => issueCloudTokens(db, machine, request, nowMs, deps.cloudSigner), issueMissionToken, issueConnectorProof, handoffsConsistent, sessionHandoffsCreate, claimSession, createCarry: (...args) => createCarry(deps, ...args), completeCarry: (...args) => completeCarry(deps, ...args), getCarry: (...args) => getCarry(deps, ...args), settleCarry: (...args) => settleCarry(deps, ...args), sessionHandoffGet, consultationDiffsCreate, hasAuthLogins, authLoginsList, authReportsCreate, hasSecretScans, secretScansList, secretScansUpdate, secretTransferPlansCreate: (...args) => secretTransferPlansCreate(deps, ...args), hasGithubRequests, githubRequestsUpdate, settingsBackupWanted, settingsBackupGet: (db, machine, nowMs) => settingsBackupGet(deps.github, db, machine, nowMs), settingsBackupUpdate, settingPlansCreate: (...args) => settingPlansCreate(deps, ...args), sessionMessageCreate, wakeForInput: (db, ownerId, machineId) => wakeMachines(deps, db, ownerId, { type: "input", machineId }), hasSecretChecks: (...args) => hasSecretChecks(deps, ...args), secretChecksList: (...args) => secretChecksList(deps, ...args), secretCheckUpdate, hasSecretTransfers, secretTransfersList, secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)), ndfSettingsViewed, queueRunViewed, runTalkViewed, runTalkChunkCreate, ndfSettingReportsCreate, hasNdfSettingChanges, ndfSettingsForMachine, ndfFlagsForMachine, ndfSettingResultsCreate, editorInstructions: (db, machine, nowMs) => editorInstructions(deps.editors, db, machine, nowMs, deps.log), hasPendingEditors, browserConnectionsCreate: (...args) => browserConnectionsCreate(deps, ...args), browserConnectionStatus: (...args) => browserConnectionStatus(deps, ...args), settleBrowserConnections: (...args) => settleBrowserConnections(deps.editors, ...args), browserInstructions: (db, machineId, nowMs) => browserInstructions(deps.editors, db, machineId, nowMs, deps.log), intervalFor: requestIntervalOf };
 }
 
 export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
@@ -236,6 +240,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     ...sessionContainersHandlers(deps),
     ...contextExtensionHandlers(deps),
     ...ownIssuesHandlers(deps),
+    ...acceptanceTestHandlers(deps),
     ...sessionEditorsHandlers(deps),
     ...browserConnectionHandlers(deps),
     "session_handoffs.list": sessionHandoffsListHandler,
@@ -259,7 +264,7 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
   };
 }
 
-const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["github_requests.list", "github_requests.answer", "github_requests.dismiss", "session_messages.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_secrets.give", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_own_issues.get", "session_queue_issues.add", "session_context_extensions.answer", "run_talk_messages.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "machine_session_carry.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "setting_plans.list", "setting_plans.apply", "setting_plans.import"]);
+const LOCAL_OPERATIONS: ReadonlySet<string> = new Set(["github_requests.list", "github_requests.answer", "github_requests.dismiss", "session_messages.list", "acceptance_tests.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "local_inputs.create", "local_input_images.create", "local_inputs.withdraw", "local_inputs.interrupt", "session_containers.list", "session_queues.list", "session_handoffs.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_secrets.give", "session_containers.delete", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_own_issues.get", "session_queue_issues.add", "session_context_extensions.answer", "run_talk_messages.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_editors.open", "session_editors.close", "session_editors.extend", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "ndf_auths.get", "ndf_auths.delete", "ndf_auths.update", "ndf_auth_logins.create", "ndf_auth_logins.code", "ndf_auth_logins.cancel", "machine_teams.update", "machine_concurrency.update", "machine_session_carry.update", "dev_containers.list", "dev_containers.update", "ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "secret_scans.list", "secret_scans.create", "secret_transfers.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "setting_plans.list", "setting_plans.apply", "setting_plans.import"]);
 
 // どの操作の対象も、今ある対象を指さない（none）。持ち主の照合は、チームの席でなく、ハンドラーが持ち主のパーティションを読んで行う。
 // 手元の会話の操作でなければ null（認可の読み手が、対象の無い操作として断つ）

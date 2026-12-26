@@ -141,7 +141,7 @@ test("作りたいものを書かずにシナリオを押すと、シナリオ�
   await expect(page.locator(".nd-composer textarea")).toHaveValue("新しいテーマを考えはじめます。まず、ねらいを一緒に決めてください");
   expect(sentTexts(w)).toEqual([]);
   await making.getByRole("button", { name: "自由" }).click();
-  await expect.poll(() => sentTexts(w)).toEqual([expect.objectContaining({ answers: ["シナリオ「自由」（free）で始める"] })]);
+  await expect.poll(() => sentTexts(w)).toEqual([expect.objectContaining({ answers: ["シナリオ「自由」（free）で始める"], feature: "onboarding" })]);
 });
 
 test("会話が消えても、新しいミッションのセッションの「前回の続き」から、そのテーマの続きを頼める", async ({ page }) => {
@@ -173,7 +173,7 @@ const scenariosOn = (w: LocalWorld) => {
   onboardingOn(w);
   w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "onboarding", on: true }, { name: "mission_scenarios", on: true }] } };
 };
-const SETUP_SENT = [expect.objectContaining({ machine_id: MACHINE, container_id: SESSION, question_id: null, answers: ["/nd-factory:setup"] })];
+const SETUP_SENT = [expect.objectContaining({ machine_id: MACHINE, container_id: SESSION, question_id: null, answers: ["/nd-factory:setup"], feature: "mission_scenarios" })];
 // 設定と登録を変える操作。一覧を出しても選んでも、フロントからは呼ばない
 const settingWrites = (w: LocalWorld) => w.calls.filter((c) => /^(setting_plans\.(apply|revert)|secrets\.(create|update)|users\.update|projects\.(create|update)|teams\.(create|update))$/.test(c.name));
 const openMenuItem = async (page: Page) => {

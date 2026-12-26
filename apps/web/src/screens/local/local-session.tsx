@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
@@ -60,7 +61,7 @@ import { FileSearchContext } from "../frame/panel-dock.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
 import { TalkRequestContext } from "../frame/talk-request.ts";
-import { dockKindOfPanel, STACKED_MEDIA } from "../../ui/panels.ts";
+import { dockKindOfPanel } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
 import { GithubRequests } from "./github-requests.tsx";
@@ -225,8 +226,7 @@ const UnitRow = memo(
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
 // docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）。
-// editing は、この会話のエディターを開いているか。開いている間は、会話のタブが見えていなくても読み続ける
-function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean, editing: boolean) {
+function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean) {
   const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
@@ -437,7 +437,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     setReadFor(kept);
   }, [addAgents, cache, client, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
-  const polling = useForegroundPolling(read, POLL_MS, editing || (docked && readFor !== io.device));
+  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
 
   // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
@@ -625,7 +625,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const unjoined = movedFrom !== undefined && linked !== undefined && !rows.some((row) => row.machine_id === movedFrom);
   const needsPast = unlisted || unjoined;
   useEffect(() => (needsPast ? watchPast() : undefined), [needsPast, watchPast]);
-  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, ownDocks.length > 0, ownEditor !== undefined);
+  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, ownDocks.length > 0);
   const { transcript, machine } = s;
   // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
   const session = useMemo(() => {
@@ -802,7 +802,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       setSending(null);
     }
   }, [sending, listedSending, busy]);
-  const sendMessage = (text: string, images: readonly File[], onFailed: () => void) => {
+  const sendMessage = (text: string, images: readonly File[], onFailed: () => void, feature?: MessageFeature) => {
     const canceller = new AbortController();
     const current = { text, images, putBack: onFailed, canceller };
     flight.current = current;
@@ -811,7 +811,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     setSending({ key, text, images: images.length, at: new Date(io.clock.epochMs()).toISOString(), inputId: null });
     const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
     const create = (imageIds: readonly string[]) =>
-      action.run("local_inputs.create", { question_id: null, answers: text.trim() === "" ? [] : [text], ...(imageIds.length === 0 ? {} : { images: imageIds }) }, { ids }, "local.message.sent", (item) => {
+      action.run("local_inputs.create", { question_id: null, answers: text.trim() === "" ? [] : [text], ...(imageIds.length === 0 ? {} : { images: imageIds }), ...(feature === undefined ? {} : { feature }) }, { ids }, "local.message.sent", (item) => {
         // 送ったことは行の状態で分かるので、知らせない
         action.setNote(null);
         const inputId = String(item["input_id"]);
@@ -877,14 +877,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
-  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
-  const stacked = useMedia(STACKED_MEDIA);
-  // 会話の中に描くパネルが、会話を覆うか。パネルの配置では、並ばない幅でもパネルはタブで、会話を覆わない
-  const covering = dock === null && stacked;
   // 会話のタブが見えているか。資料のタブの後ろに隠れている間は、下書きを入れた入力欄へのフォーカスを、見えるまで待つ
   const shownTab = useContext(PollingShownContext);
   // セッションのエディターを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
-  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
+  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）。
+  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
   const phoneWidth = useMedia(NARROW_MEDIA);
   const editorAllowed = isSession && container !== null && machine !== null;
   // 手元の Chrome への接続のカードと帯を出すか。頼めるのは動いているセッションで、つなげるのは持ち主だけ
@@ -900,9 +897,10 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ordering = useQueueOrder(client, io, { machineId, container, queue, receivedAt: queueRow?.received_at ?? null, block });
   // 計画に無い自分の Issue / チケット（#2616）。できるのは、並び順と同じく持ち主だけ
   const own = useQueueAdds(client, io, { container, queue, block });
-  // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
+  // 実行が動いている間は、進捗のパネルを初めから開く。開くのはパネルの配置だけ
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
-  const panel = dock === null ? ((requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !covering ? "queue" : null)) : null;
+  // 会話の中に描くパネル。描いている間は、会話を覆う
+  const panel = requested === "editor" && !editorAllowed ? null : requested;
   // パネルの配置では、フォーカスのある会話の実行が動いていれば、進捗のパネルを開く
   const offered = owner && pane.open;
   const offer = dock?.offer;
@@ -921,11 +919,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (refusedEditor !== undefined) close?.(refusedEditor);
   }, [refusedEditor, close]);
-  // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
+  // この会話で最後に見ていたパネルの、URL の後ろの値。見出しのボタンで、もう一度開く
   const seenPanel = useRef("");
   useEffect(() => {
-    if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
-  }, [panel, requested, location.search]);
+    if (panel !== null) seenPanel.current = location.search;
+  }, [panel, location.search]);
   // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る。
   // パネルの配置では、最後に見た実行の詳細のパネルが指す実行で、進捗の行の印に使う
   const contentPanel = useRef("");
@@ -934,27 +932,22 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     contentPanel.current = content;
   }, [content]);
   const now = useStatusNow(io.clock);
-  // 閉じたことを覚えるのは、パネルが会話を覆わないときだけ。覆うときは、会話へ戻るのに必ず閉じる
-  const rememberClosed = (closed: boolean) => {
-    if (!covering) pane.setClosed(closed);
-  };
-  const rememberClosedRef = useRef(rememberClosed);
-  rememberClosedRef.current = rememberClosed;
+  // 進捗を閉じたことを覚えるのも忘れるのも、パネルの配置のときだけ（覚えるのは dock-places.ts）。会話を覆うパネルは、会話へ戻るのに必ず閉じる
+  const isDocked = dock !== null;
+  const { setClosed } = pane;
+  const forgetClosed = useCallback(() => {
+    if (isDocked) setClosed(false);
+  }, [isDocked, setClosed]);
   // 作業場所のページから開いたエディター（スマートフォンの幅）は、閉じると作業場所へ戻る
   const isFromFiles = (location.state as { fromFiles?: unknown } | null)?.fromFiles === true;
   const closePanel = () => {
     if (isFromFiles) return void navigate(-1);
-    rememberClosed(true);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
   };
-  // 開閉のボタンで横に開いたときは、もう一度押せば戻せるよう、フォーカスをボタンに残す。会話を覆う幅ではボタンが隠れるので、パネルへ移す
-  const openPanel = () => {
-    rememberClosed(false);
-    void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) }, { state: { stay: !covering } });
-  };
+  const openPanel = () => void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) });
   // パネルの配置では、進捗のパネルを開くか、開いていれば中身を替えずにフォーカスを移す
   const openProgress = () => void navigate({ pathname: location.pathname, search: progressPlace?.search ?? withPanel("", { panel: "queue" }) }, { state: { focus: true } });
-  const stay = requested === null || (location.state as { stay?: unknown } | null)?.stay === true;
+  const stay = (location.state as { stay?: unknown } | null)?.stay === true;
   // 見出しのタブは URL の値だけを変える。ブラウザーの「戻る」で前のタブへ戻れるよう、履歴に積む
   const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
   const openTab = (search: string) => {
@@ -965,9 +958,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const editorPath = editorPlace?.pathname ?? location.pathname;
   const openEditorPanel = useCallback(() => {
     if (panelOf(location.search) === "editor") return;
-    rememberClosedRef.current(false);
+    forgetClosed();
     void navigate({ pathname: editorPath, search: editorSearch ?? withPanel(location.search, { panel: "editor" }) }, { state: { stay: true } });
-  }, [editorPath, location.search, editorSearch, navigate]);
+  }, [editorPath, location.search, editorSearch, navigate, forgetClosed]);
   // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、パネルでその行を開く。開いていれば、開き直さずにそのファイルへ移る
   const openInEditor = useCallback<EditorOpener>((target) => sessionFilesOf({ machine_id: machineId, session_id: containerId }).openFile({ target, preview: false }), [machineId, containerId]);
   const editorOpener = useMemo<EditorOpener | null>(
@@ -984,7 +977,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ask = (title: string) => {
     appendDraft(t("local.approval.askDraft", { title }));
     // パネルが会話を覆っていれば、閉じて入力欄を見せる
-    if (covering) closePanel();
+    if (panel !== null) closePanel();
   };
   // 会話のタブから離して描く承認待ちの詳細から頼まれたこと。会話を読み終えてから受け取る
   const [talkRequest, setTalkRequest] = useContext(TalkRequestContext) ?? [null, null];
@@ -1093,7 +1086,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       // 途中と結果は、入力欄が読み直した値から出す
       action.setNote(null);
     });
-  const onOpenQueue = () => rememberClosed(false);
   // 確定したことはフロントの変わりで分かるので、読み上げだけで伝える
   const settled = action.note !== null && SETTLED_NOTES.has(action.note.key);
   const alert =
@@ -1120,7 +1112,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const activityLine = full ? (
     <ContextLimitNotice session={session} queue={beforeResume ? null : (queueRow?.queue ?? null)} relayed={isSession} />
   ) : (
-    <SessionActivity source={activitySource} clock={io.clock} queueSearch={withPanel(location.search, { panel: "queue" })} onOpenQueue={onOpenQueue} />
+    <SessionActivity source={activitySource} clock={io.clock} queueSearch={withPanel(location.search, { panel: "queue" })} onOpenQueue={forgetClosed} />
   );
   const composer = (
     <MessageComposer
@@ -1145,7 +1137,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
       stop={stopsHanded ? cancelLast : canStop ? stopResponse : null}
       stopState={stopRequested ? "stopping" : responseStopOf(inputs, io.clock.epochMs())}
-      covered={(panel !== null && covering) || !shownTab}
+      covered={panel !== null || !shownTab}
       statusLine={statusLine}
       resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />}
       alert={alert}
@@ -1209,7 +1201,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     editor: () =>
       container === null ? null : (
         <Suspense fallback={null}>
-          <EditorPanel client={client} machine={editorMachine} container={container} working={session.state?.kind === "working"} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+          <EditorPanel client={client} machine={editorMachine} container={container} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
       ),
     talk: (search) => runContent("talk", search),
@@ -1235,7 +1227,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             control={control}
             noticesDocked={dockedControl !== null}
             reload={feed.reload}
-            panelToggle={dock === null ? <PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} /> : <ProgressOpen open={openProgress} />}
+            panelToggle={dock === null ? <PanelToggle open={openPanel} /> : <ProgressOpen open={openProgress} />}
             editorButton={
               editorAllowed && !phoneWidth ? (
                 <Button onClick={openEditorPanel} aria-pressed={panel === "editor" || editorPlace !== null} data-part="editor-open">
@@ -1245,7 +1237,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             }
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}
             // 送れなくても入力欄へは戻さない。書きかけの文を消さず、もう一度選べば送れる
-            onSend={session.role === "organizer" && !refused && !stopped ? (text) => sendMessage(text, [], () => {}) : null}
+            onSend={session.role === "organizer" && !refused && !stopped ? (text, feature) => sendMessage(text, [], () => {}, feature) : null}
             sending={busy || sending !== null}
           />
           <QueueBand
@@ -1253,7 +1245,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             halted={halted || beforeResume}
             search={location.search}
             session={isSession}
-            onOpen={onOpenQueue}
+            onOpen={forgetClosed}
             answers={answerable === undefined ? null : { count: answerables.length, path: answerable.path }}
             standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
           />
@@ -1273,7 +1265,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text) => sendMessage(text, [], () => onFill(text))} sending={busy || sending !== null} /> : null}
+          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text, feature) => sendMessage(text, [], () => onFill(text), feature)} sending={busy || sending !== null} /> : null}
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>

@@ -8,7 +8,7 @@ import { Loading } from "../../ui/loading.tsx";
 import { usePlace } from "../shared/place.tsx";
 import type { DockPanelId } from "../../ui/panels.ts";
 
-// 会話の横のパネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
+// 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
 const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "editor"] as const;
@@ -88,18 +88,17 @@ const PanelIcon = () => (
   </Icon>
 );
 
-/** 会話の横のパネルを開閉するボタン。絵はサイドバーのボタンを左右に返したもので、開いている間は右の欄を塗る */
-export function PanelToggle({ open, toggle }: { open: boolean; toggle: () => void }) {
+/** 補助パネルを開くボタン。パネルの配置で描かない幅で、会話の見出しに置く。開いている間は会話ごと隠れるので、見えるのは閉じている間だけ */
+export function PanelToggle({ open }: { open: () => void }) {
   const { t } = useI18n();
   return (
     <button
       type="button"
       className="nd-panel-toggle"
       aria-label={t("local.sidePanel.name")}
-      aria-expanded={open}
-      aria-controls={open ? PANEL_ID : undefined}
-      title={t(open ? "local.sidePanel.close" : "local.sidePanel.open")}
-      onClick={toggle}
+      aria-expanded={false}
+      title={t("local.sidePanel.open")}
+      onClick={open}
       data-part="panel-toggle"
     >
       <PanelIcon />
@@ -206,7 +205,7 @@ function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement 
     openerRef.current = document.activeElement;
   }, [refocus]);
   // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
-  // 開閉のボタンで閉じたときのように、パネルの外にあるフォーカスは、閉じても動かさない
+  // パネルの外にあるフォーカスは、閉じても動かさない
   useEffect(() => {
     const opener = openerRef.current;
     if (toTab.current) panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
@@ -219,7 +218,7 @@ function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement 
 }
 
 /**
- * 会話の横の欄。狭い幅では、会話を覆って全面に出す（形は CSS だけで変える）。dock を渡すと、パネルの配置（640 px 以上）のそのパネルの描き先へ描く。
+ * 会話から開くパネル。会話を覆って全面に出す。dock を渡すと、会話を覆わず、パネルの配置（640 px 以上）のそのパネルの描き先へ描く。
  * stay は、開いてもフォーカスを移さないか。tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
  */
 export function SidePanel({
@@ -260,7 +259,7 @@ export function SidePanel({
       <header className="nd-panel-head" hidden={!tabbed}>
         {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
         {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
-        {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
+        {/* パネルの配置では、パネルのタブで閉じる */}
         {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
       </header>
       <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
