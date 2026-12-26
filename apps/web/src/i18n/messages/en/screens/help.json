@@ -1,0 +1,20 @@
+{
+  "help": {
+    "lead": "Guides for using, installing, and developing nd-factory and NDF",
+    "first": "New here? Start with this",
+    "missing": "This guide was not found. Choose one from the contents below",
+    "externalNote": "Pages outside nd-factory. They open in a new tab",
+    "back": "← Contents",
+    "close": "Close",
+    "backToSignin": "Back to sign-in",
+    "version": "Describes {{version}}",
+    "japaneseOnly": "This guide is available in Japanese only.",
+    "steps": "Previous and next guides",
+    "previous": "Previous",
+    "next": "Next",
+    "audience": {
+      "operator": "For operators",
+      "contributor": "For contributors"
+    }
+  }
+}

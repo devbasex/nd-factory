@@ -100,6 +100,16 @@
       ]
     },
     {
+      "title": "ヘルプの使い方",
+      "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/help.md",
+      "covers": [
+        "apps/web/src/screens/help/**",
+        "apps/web/src/screens/frame/help-link.tsx"
+      ]
+    },
+    {
       "title": "プロジェクトの始め方と、開発計画の進め方",
       "summary": "リポジトリの用意から、多くの Issue を順に進めるまで",
       "section": "開発の手順",

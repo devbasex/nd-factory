@@ -134,7 +134,7 @@ describe("ルーター", () => {
       (routes) => createMemoryRouter(routes, { initialEntries: [path] }),
     );
 
-  it.each(ROUTES.map((r) => [r.path.replace(/:\w+/g, "x_1"), r.id]))("%s は %s", async (path, id) => {
+  it.each(ROUTES.map((r) => [r.path.replace(/:\w+\??/g, "x_1"), r.id]))("%s は %s", async (path, id) => {
     const { host } = render(null);
     const target = router(path);
     const host2 = document.createElement("div");

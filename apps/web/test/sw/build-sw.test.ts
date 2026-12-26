@@ -57,6 +57,14 @@ describe("事前に保存する一覧", () => {
     expect(list).not.toContain("/assets/mermaid.min-d4.js");
   });
 
+  it("ヘルプの文書の画像は、つながらない間は代わりの文を出すので載せない", async () => {
+    const image = "assets/01-signin-e5.png";
+    const manifest = JSON.stringify({ "src/screens/help/help.tsx": { file: "assets/index-a.js", assets: [image] }, "../../docs/operations/setup-manual/01-signin.png": { file: image } });
+    const list = await precacheList(await dist({ ...FILES, ".vite/manifest.json": manifest, [image]: "png" }));
+    expect(list).toContain("/assets/index-a.js");
+    expect(list).not.toContain(`/${image}`);
+  });
+
   it("参照するファイルが無ければ止める", async () => {
     const { "icon.svg": _icon, ...rest } = FILES;
     await expect(precacheList(await dist(rest))).rejects.toThrow("/icon.svg");
