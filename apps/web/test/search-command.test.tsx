@@ -200,7 +200,7 @@ describe("開いた面", () => {
     expect(press(window, "k", { ctrlKey: true }).defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(input());
     unmountAll();
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
     const mac = show();
     expect(press(window, "k", { ctrlKey: true }).defaultPrevented).toBe(false);
     expect(mac.input()).toBeNull();

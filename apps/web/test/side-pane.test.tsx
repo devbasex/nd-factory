@@ -107,7 +107,7 @@ describe("アクティビティバー", () => {
     expect(press({ ctrlKey: true })).toBe(true);
     expect([shown(host), document.activeElement === icon(host, "session")]).toEqual(["false 270 session", true]);
     unmountAll();
-    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)");
     const mac = render(<Pane />).host;
     expect([press({ ctrlKey: true }), shown(mac)]).toEqual([false, "false 270 session"]);
     expect([press({ metaKey: true }), shown(mac)]).toEqual([true, "true 270 session"]);
