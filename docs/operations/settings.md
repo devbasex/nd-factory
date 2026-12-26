@@ -40,7 +40,7 @@
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |
 | `pipeline.session_image` | 任意 | 版ごとのセッションのイメージ（arm64 と x86_64）を反映のパイプラインで組み立てて置き、PC はそれを取るだけにする（[pipeline.md の「セッションのイメージ」](../nd-factory/detail/pipeline.md#セッションのイメージ)）。無ければ置かず、PC が最初のセッションの前に組み立てる | 反映のパイプラインのスタック（イメージの段）・PC へ配る nd ランタイム |
-| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る | 同上 |
+| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る。設置ごとに 1 つにし、ほかの設置と共有しない（共有すると、片方の片付けが、もう片方の配っているイメージを消し得る） | 同上 |
 | `pipeline.dockerhub_secret` | 任意 | Docker Hub の認証情報（`username` と `token`）を入れた Secrets Manager の秘密の名前。ARN でなく名前を書き、`<prefix>/<environment>/` の外の名前にする。秘密は同じアカウントとリージョンに、人が先に作る（[pipeline-approval.md の「Docker Hub の認証情報を使う」](pipeline-approval.md#docker-hub-の認証情報を使う)）。無ければ Docker Hub を認証なしで読む | 反映のパイプラインのスタック（準備の段と、セッションのイメージの段の組み立て） |
 | `budget.monthly_usd` | 任意 | 月の予算の額（ドル）。1〜100,000 の整数。無ければ `30` | アプリのスタック（費用の見張り） |
 | `budget.scope` | 任意 | 予算が数える範囲。`tags` は資源のタグ `app-prefix` と `app-env` で絞り、`account` はアカウント全体を数える。無ければ `tags`。`tags` は 2 つのタグがアカウントのコスト配分タグとして有効なことが前提で、有効でない間は予算が費用を 0 と数え、知らせが来ない。有効にするのは組織に入っていないアカウントか組織の管理のアカウントで、請求の画面の「コスト配分タグ」で `app-prefix`・`app-env` を有効にする（タグの付いた資源ができた後でないと一覧に出ない） | アプリのスタック（費用の見張り）・設置のコマンド（足りない設定の一覧） |

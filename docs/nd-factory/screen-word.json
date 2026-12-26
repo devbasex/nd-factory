@@ -1159,6 +1159,12 @@
         "other_product"
       ]
     },
+    "packages/contracts/generated/mission-scenario-files.json": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "packages/contracts/src/hook-notice.ts": {
       "lines": 2,
       "reasons": [

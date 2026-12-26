@@ -1,4 +1,5 @@
 import { type Connector, isConnectorEndpoint } from "@nd-factory/contracts/connectors";
+import { callHttp, type OutboundResult } from "@nd-factory/core/outbound";
 import type { ConnectorRelayDeps } from "./ports.ts";
 
 // 中継が送る先を、宣言に書いた URL だけに縛る（docs/nd-factory/connectors.md の「コネクタの中継」）
@@ -13,6 +14,14 @@ export function endpointOf({ id, endpoints }: Connector, use: Connector["endpoin
 export class UndeclaredEndpointError extends Error {
   override name = "UndeclaredEndpointError";
 }
+
+/** 相手の token の更新と取り消しの URL へ、フォームの形で送る */
+export const postForm = ({ log, clock, fetch }: Pick<ConnectorRelayDeps, "log" | "clock" | "fetch">, url: string, form: Record<string, string>, idempotent: boolean): Promise<OutboundResult> =>
+  callHttp(
+    { method: "post", url, headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams(form).toString(), idempotent, peer: "connector" },
+    "http-connector-token",
+    { log, clock, ...(fetch === undefined ? {} : { fetch: async (request: Request) => fetch(request.url, { method: request.method, headers: request.headers, body: await request.text(), redirect: "manual", signal: request.signal }) }) },
+  );
 
 type Fetch = NonNullable<ConnectorRelayDeps["fetch"]>;
 

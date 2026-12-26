@@ -25,19 +25,20 @@ type RepositoryState =
   | { readonly state: "pending" | "created"; readonly repository: string }
   | { readonly state: "not_created"; readonly repository: string; readonly reason: string };
 
-async function run(gh: CommandRunner, args: readonly string[]): Promise<CommandResult> {
+/** gh を実行する。起動できないか、時間内に応答が無ければ投げる */
+export async function runGh(gh: CommandRunner, args: readonly string[], input?: string): Promise<CommandResult> {
   try {
-    return await gh(args, { timeoutMs: TIMEOUT_MS });
+    return await gh(args, { timeoutMs: TIMEOUT_MS, ...(input === undefined ? {} : { input }) });
   } catch (error) {
     throw new OnboardingAnswerError(`gh を実行できない（${error instanceof Error ? error.message : String(error)}）`, { cause: error });
   }
 }
 
-const firstLine = (text: string): string => text.trim().split("\n")[0] ?? "";
+export const firstLine = (text: string): string => text.trim().split("\n")[0] ?? "";
 
 /** GitHub にあるか。本人が見られないリポジトリは、無いものと見分けられない */
 async function lookUp(gh: CommandRunner, repository: string): Promise<"none" | "private" | "public"> {
-  const { code, stdout, stderr } = await run(gh, ["api", `repos/${repository}`, "--jq", ".private"]);
+  const { code, stdout, stderr } = await runGh(gh, ["api", `repos/${repository}`, "--jq", ".private"]);
   if (code === 0) return stdout.trim() === "true" ? "private" : "public";
   if (stderr.includes("HTTP 404")) return "none";
   throw new OnboardingAnswerError(`GitHub で ${repository} があるかを確かめられない: ${firstLine(stderr)}`);
@@ -58,9 +59,9 @@ async function freeName(gh: CommandRunner, wanted: string): Promise<string[]> {
 
 /** 本人と、本人が入っている組織。組織を読めなければ本人だけ */
 async function ownersOf(gh: CommandRunner): Promise<string[]> {
-  const me = await run(gh, ["api", "user", "--jq", ".login"]);
+  const me = await runGh(gh, ["api", "user", "--jq", ".login"]);
   if (me.code !== 0) throw new OnboardingAnswerError(`GitHub のログインを確かめられない: ${firstLine(me.stderr)}`);
-  const orgs = await run(gh, ["api", "user/memberships/orgs?state=active", "--jq", ".[].organization.login"]);
+  const orgs = await runGh(gh, ["api", "user/memberships/orgs?state=active", "--jq", ".[].organization.login"]);
   return [me.stdout.trim(), ...(orgs.code === 0 ? orgs.stdout.split("\n").filter((line) => line !== "") : [])].slice(0, OWNERS_MAX);
 }
 
@@ -89,7 +90,7 @@ export async function createRepository(current: Repository | undefined, wanted: 
   }
   for await (const name of freeNames(gh, wanted)) {
     await save({ name, created: false });
-    const { code, stderr } = await run(gh, ["repo", "create", name, "--private", "--add-readme"]);
+    const { code, stderr } = await runGh(gh, ["repo", "create", name, "--private", "--add-readme"]);
     if (code === 0) return await created(name);
     // 本人から見えないリポジトリが、同じ名前を使っている
     if (/already exists/i.test(stderr)) continue;

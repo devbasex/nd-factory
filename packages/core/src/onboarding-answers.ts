@@ -9,7 +9,6 @@ import {
   type ScenarioQuestion,
 } from "@nd-factory/contracts/onboarding";
 import { z } from "zod";
-import { secretShapeIn } from "./redact.ts";
 import type { RequirementsFile } from "./requirements-file.ts";
 
 // オンボーディングの聞き取りと掘り下げの答えを requirements.md の中身へ足す規則（docs/nd-factory/onboarding.md の「聞き取り」「掘り下げ」「途中の状態を残す」）。
@@ -63,14 +62,6 @@ export function nextStep(scenario: ScenarioDefinition, meta: RequirementsMeta, m
   return { step: "ask", number: step.number, total: step.total, questions: unanswered.slice(0, QUESTIONS_AT_ONCE) };
 }
 
-/** 秘密の形の文字があれば、どの答えかと形の名前だけで知らせる（値は出さない）。書く前に止める */
-function refuseSecrets(texts: readonly [string, string][]): void {
-  for (const [where, text] of texts) {
-    const found = secretShapeIn(text);
-    if (found !== null) throw new OnboardingAnswerError(`${where} に秘密の形（${found.name}）の文字がある。requirements.md に書かず、利用者に知らせて、秘密の値を除いた答えを聞き直す`);
-  }
-}
-
 function sameScenario(file: RequirementsFile, scenario: ScenarioDefinition): void {
   if (file.meta.scenario !== scenario.id) throw new OnboardingAnswerError(`requirements.md のシナリオは ${file.meta.scenario}（${scenario.id} ではない）`);
   if (file.meta.state !== "asking") throw new OnboardingAnswerError(`requirements.md の状態が ${file.meta.state}。聞き取りと掘り下げは asking の間だけ足せる`);
@@ -96,13 +87,11 @@ export function recordAnswers(file: RequirementsFile, scenario: ScenarioDefiniti
     const step = onboardingStepOf(scenario, file.meta, mode);
     if (step.step === "ask") throw new OnboardingAnswerError(`定義の問い ${step.question.id} がまだ。掘り下げは定義の問いが済んでから`);
     if (step.step !== "probe") throw new OnboardingAnswerError(`掘り下げは上限（${ONBOARDING_LIMITS.probes[mode]} 問）に達した。onboarding finish limit で終える`);
-    refuseSecrets([["掘り下げの問い", input.probe.question], ["掘り下げの答え", input.probe.text]]);
     return { ...file, meta: { ...file.meta, probes: [...file.meta.probes, input.probe] } };
   }
   const entries = Object.entries(input.answers);
   if (entries.length === 0) throw new OnboardingAnswerError("答えが 1 つも無い");
   for (const [id, answer] of entries) checkOption(knownQuestion(scenario, id), answer.option);
-  refuseSecrets(entries.map(([id, answer]) => [`問い ${id} の答え`, answer.text]));
   return { ...file, meta: { ...file.meta, answers: { ...file.meta.answers, ...input.answers } } };
 }
 
@@ -120,7 +109,6 @@ export function finishProbing(file: RequirementsFile, scenario: ScenarioDefiniti
   }
   if (end === "limit" && step.step !== "review") throw new OnboardingAnswerError(`掘り下げは上限（${ONBOARDING_LIMITS.probes[mode]} 問）に達していない`);
   for (const [id, answer] of decidedAnswers) checkOption(knownQuestion(scenario, id), answer.option);
-  refuseSecrets([...decidedAnswers.map(([id, answer]): [string, string] => [`問い ${id} の AI が決めた答え`, answer.text]), ...decided.probes.flatMap((p): [string, string][] => [["AI が決めた点の問い", p.question], ["AI が決めた点", p.text]])]);
   const answers = { ...file.meta.answers, ...Object.fromEntries(decidedAnswers.map(([id, answer]) => [id, { ...answer, ai: true }])) };
   const missing = questionsFor(scenario, mode).filter((q) => answers[q.id] === undefined);
   if (missing.length > 0) throw new OnboardingAnswerError(`答えの無い問い（${missing.map((q) => q.id).join("・")}）は、AI が推す案で決めて decided.answers に入れる`);

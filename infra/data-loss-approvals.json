@@ -1,1 +1,5 @@
-[{ "id": "EditorBucketC79EB8DA", "type": "AWS::S3::Bucket", "approval": "https://github.com/devbasex/nd-factory/issues/1740" }]
+[
+  { "id": "EditorBucketC79EB8DA", "type": "AWS::S3::Bucket", "approval": "https://github.com/devbasex/nd-factory/issues/1740" },
+  { "id": "ProgressDbCluster35730B42", "type": "AWS::RDS::DBCluster", "approval": "https://github.com/devbasex/nd-factory/issues/2730" },
+  { "id": "ProgressDbAdminSecretD67C11DC", "type": "AWS::SecretsManager::Secret", "approval": "https://github.com/devbasex/nd-factory/issues/2730" }
+]

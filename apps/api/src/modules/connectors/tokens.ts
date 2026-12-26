@@ -1,10 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Connector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
-import { callHttp } from "@nd-factory/core/outbound";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
-import { endpointOf } from "./endpoints.ts";
+import { endpointOf, postForm } from "./endpoints.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";
 
 // 相手の token を読み、要れば更新する（docs/nd-factory/connectors.md の「保管と更新」）。更新するのは、行に「更新中」の印を条件つきで
@@ -37,20 +36,9 @@ type RefreshOutcome =
   // 相手が token を使ったか分からない
   | { readonly kind: "uncertain" };
 
-async function requestRefresh({ log, clock, fetch }: TokenDeps, connector: Connector, clientId: string, refreshToken: string): Promise<RefreshOutcome> {
-  const { status, body } = await callHttp(
-    {
-      method: "post",
-      url: endpointOf(connector, "token"),
-      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId }).toString(),
-      // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうる
-      idempotent: false,
-      peer: "connector",
-    },
-    "http-connector-token",
-    { log, clock, ...(fetch === undefined ? {} : { fetch: async (request: Request) => fetch(request.url, { method: request.method, headers: request.headers, body: await request.text(), redirect: "manual", signal: request.signal }) }) },
-  );
+async function requestRefresh(deps: TokenDeps, connector: Connector, clientId: string, refreshToken: string): Promise<RefreshOutcome> {
+  // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうるので、冪等でない要求として送る
+  const { status, body } = await postForm(deps, endpointOf(connector, "token"), { grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId }, false);
   if (status === 429) return { kind: "untouched" };
   if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
   const response = tokenResponse.safeParse(body);

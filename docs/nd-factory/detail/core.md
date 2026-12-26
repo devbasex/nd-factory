@@ -11,6 +11,7 @@ covers:
   - "packages/core/src/log.ts"
   - "packages/core/src/outbound.ts"
   - "packages/core/src/redact.ts"
+  - "packages/core/src/requirements-body.ts"
   - "packages/core/src/requirements-file.ts"
   - "packages/core/src/onboarding-answers.ts"
   - "packages/core/src/retry.ts"
@@ -33,12 +34,13 @@ covers:
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない。応答を流れのまま読む [コネクタの中継](../connectors.md#中継の本体) だけは、この 2 つの守りだけを掛ける `fetchStream` を使う |
 | 使える量 | `usage-limit.ts` | 料金プランと使える量の判定 |
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) を読み書きする。先頭の YAML は [yaml](https://github.com/eemeli/yaml) で読み、形は形の正本の `requirementsMeta` で照らす |
-| オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)）。シナリオに無い問いと、定義の問いが済む前と上限の後の掘り下げを受けない。掘り下げを終える 3 つのわけ（`none`・`limit`・`user`）を分け、残った問いと点を `ai: true` で残す。秘密の形の文字があれば、伏せ字と同じ形で見て何も足さない |
+| 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形を読み書きする。フロントも使うので、YAML の部品を入れない |
+| オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)）。シナリオに無い問いと、定義の問いが済む前と上限の後の掘り下げを受けない。掘り下げを終える 3 つのわけ（`none`・`limit`・`user`）を分け、残った問いと点を `ai: true` で残す |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)）。Web Crypto だけを使う |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts` | エディターの中継の両端の運び方と、接続チケットの表、中継に載せるファイルの操作の要求と答えの形。受け持ちは [セッションのエディター](session-editor.md) と [エディターのファイルの操作](session-editor-files.md) にある。運び方は Web Crypto と CompressionStream だけを使う |
 | 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |
 
-1 モジュールを 1 ファイルにし、まとめて書き出すファイルを置かない。フロントは、この中のブラウザーで動くもの（時計・ID・ログ・伏せ字・認証コードの暗号化・エディターの中継の運び方とファイルの操作の形・手元の Chrome の操作の読み書き・[ndf設定の規則](ndf-settings.md#守り)・[既存のプロジェクトへ渡す前の検査](work-repository.md#既存のプロジェクトへ伝える)）だけを使う。[拡張機能](browser-extension.md#拡張機能の骨組み) にも同じ制限を掛ける。まとめて書き出すと、ブラウザーで動かす束に Node.js の組み込みが混ざる。
+1 モジュールを 1 ファイルにし、まとめて書き出すファイルを置かない。フロントは、この中のブラウザーで動くもの（時計・ID・ログ・伏せ字・認証コードの暗号化・エディターの中継の運び方とファイルの操作の形・手元の Chrome の操作の読み書き・[ndf設定の規則](ndf-settings.md#守り)・[既存のプロジェクトへ渡す前の検査](work-repository.md#既存のプロジェクトへ伝える)・[要件の 4 つの見出しの読み書き](../onboarding.md#要件の案を見せて決める)）だけを使う。[拡張機能](browser-extension.md#拡張機能の骨組み) にも同じ制限を掛ける。まとめて書き出すと、ブラウザーで動かす束に Node.js の組み込みが混ざる。
 
 ### 横断の部品の保存先の基準
 

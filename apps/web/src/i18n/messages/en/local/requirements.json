@@ -1,0 +1,35 @@
+{
+  "local": {
+    "requirements": {
+      "title": "Draft requirements",
+      "lead": "You can edit this directly. The edited text becomes the first issue.",
+      "item": "{{heading}} {{number}}",
+      "toLater": "Do later",
+      "toLaterLabel": "Do later: {{text}}",
+      "toFirst": "Build first",
+      "toFirstLabel": "Build first: {{text}}",
+      "remove": "Remove",
+      "removeLabel": "Remove: {{text}}",
+      "add": "Add a line",
+      "addLabel": "Add a line to {{heading}}",
+      "many": "There are {{count}} items to build first. Keep it to {{limit}} to see something working sooner.",
+      "aiDecided": "Decided by AI ({{count}})",
+      "aiDecidedNote": "You did not choose these. If one is wrong, edit the text above.",
+      "noRepository": "There is no repository yet. AI will ask for its name when you start.",
+      "emptyWhat": "\"{{heading}}\" is empty.",
+      "emptyFirst": "\"{{heading}}\" is empty. Add at least one item.",
+      "headingLine": "Lines starting with \"## \" cannot be used.",
+      "tooLong": "The text is too long. Keep it within {{max}} characters (now {{count}}).",
+      "begin": "Start building",
+      "beginNote": "AI creates the issue and starts a session in your project.",
+      "beginText": "Start building with these requirements.",
+      "talk": "Discuss more",
+      "talkField": "What to change",
+      "talkSend": "Send",
+      "talkText": "Please revise these requirements.",
+      "sending": "Sending.",
+      "answered": "Your response to this draft was sent.",
+      "replaced": "There is a newer draft below."
+    }
+  }
+}

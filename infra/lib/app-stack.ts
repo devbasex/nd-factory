@@ -56,7 +56,7 @@ import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
-import { addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
+import { addConnectorFunction, addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
 import { addLogGroups } from "./log-groups.ts";
 import {
   type AppResourceNames,
@@ -285,9 +285,10 @@ export class AppStack extends Stack {
     const { machineApi, local, localKey, downloads } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
-    grantConnectorProofs(machineApi, connectors);
+    grantConnectorProofs(machineApi, connectors.table);
+    addConnectorFunction(this, { names, webOrigin, connectors, localKey, tables: { users, teams, projects, local, saas, audit } });
 
-    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors], localKey });
+    this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors.table], localKey });
     this.addFeatureUsage(names, { users, projects, audit, saas });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない

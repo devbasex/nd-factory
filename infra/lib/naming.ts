@@ -104,6 +104,9 @@ export function appResourceNames(s: Naming) {
     editorTable: resourceName(s, "editor-tickets"),
     localPurgeFunction: resourceName(s, "local-purge"),
     localPurgeSchedule: resourceName(s, "local-purge"),
+    // コネクタの中継の関数と、残せない接続を消すスケジュール（docs/nd-factory/connectors.md）
+    connectorFunction: resourceName(s, "connector-fn"),
+    connectorPurgeSchedule: resourceName(s, "connector-purge"),
     // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
     migrateFunction: resourceName(s, "row-migrate"),
     // 導入の時の移行を自動で流すスケジュール（docs/nd-factory/detail/saas-admin.md の「導入の時の移行」）

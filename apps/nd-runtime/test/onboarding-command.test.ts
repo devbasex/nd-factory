@@ -8,7 +8,6 @@ import { readRequirementsFile } from "@nd-factory/core/requirements-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { onboardingCommand, onboardingDefinitions } from "../src/onboarding-command.ts";
-import { SECRET_SAMPLES } from "../../../packages/core/test/fixtures/secrets.ts";
 
 // ミッションのセッションの AI が requirements.md を書く口と、その使い方の案内（docs/nd-factory/onboarding.md の「NDF との分担」）
 
@@ -25,7 +24,7 @@ afterEach(async () => {
 const cmd = async (args: readonly string[], input = "", gh?: CommandRunner) => {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await onboardingCommand(args, { out: (line) => out.push(line), err: (line) => err.push(line), stdin: Readable.from([input]) }, gh);
+  const code = await onboardingCommand(args, { out: (line) => out.push(line), err: (line) => err.push(line), stdin: Readable.from([input]), env: {} }, gh);
   return { code, out, err, last: out.length === 0 ? null : (JSON.parse(out.at(-1) ?? "") as Record<string, unknown>) };
 };
 
@@ -69,18 +68,6 @@ describe("onboarding のコマンド", () => {
     const file = readRequirementsFile(await readFile(path, "utf8"));
     expect(file.meta.state).toBe("reviewing");
     expect(file.meta.probes.at(-1)).toEqual({ ...left, ai: true });
-  });
-
-  it("秘密の形の文字がある答えは書かず、値を出さずに 1 で終わる", async () => {
-    const path = join(root, "requirements.md");
-    await cmd(["start", root, "browser-game"]);
-    const before = await readFile(path, "utf8");
-    const secret = SECRET_SAMPLES["github_personal_token"] ?? "";
-    const { code, err } = await cmd(["answer", path], JSON.stringify({ answers: { play: { text: `token は ${secret}`, ai: false } } }));
-    expect(code).toBe(1);
-    expect(err.join("\n")).toMatch(/秘密の形/);
-    expect(err.join("\n")).not.toContain(secret);
-    expect(await readFile(path, "utf8")).toBe(before);
   });
 
   it("形の違う入力と、知らないシナリオは書かない", async () => {
@@ -201,12 +188,11 @@ describe("ミッションのセッションの案内", () => {
     return await new Promise((resolve, reject) => execFile("bash", ["-c", script], (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
   };
 
-  it("定義が置かれていれば、問いの順・掘り下げの終わり方・考えた過程を書かない・秘密を書かない決まりを伝える", async () => {
+  it("定義が置かれていれば、問いの順・掘り下げの終わり方・考えた過程を書かない決まりを伝える", async () => {
     const text = await guide(true);
     expect(text).toContain("onboarding start");
     expect(text).toContain("finish <ファイル> none");
     expect(text).toContain("考えた過程は書かない");
-    expect(text).toContain("秘密の形の文字で断ったら");
     expect(text).toContain("答えていない問いから続ける");
   });
 
@@ -216,7 +202,7 @@ describe("ミッションのセッションの案内", () => {
     const onboarding = lines.slice(start);
     const waiting = onboarding.filter((line) => line.includes("確定"));
     expect(waiting).toEqual([expect.stringContaining("project_create")]);
-    for (const direct of ["onboarding repository", "gh issue create", "session_containers/create"]) expect(onboarding.filter((line) => line.includes(direct) && line.includes("直に作って"))).toHaveLength(1);
+    for (const direct of ["onboarding repository", "onboarding issue <ファイル>", "onboarding session <ファイル> <プロジェクトの ID>"]) expect(onboarding.filter((line) => /^ {2}\d\. /.test(line) && line.includes(direct) && line.includes("直に"))).toHaveLength(1);
   });
 
   it("Issue を作るときは本人を担当者に付け、利用者がほかの担当者を挙げたら従うことを、選べる書き方でなく決まりとして伝える（#2680）", async () => {

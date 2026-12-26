@@ -7,6 +7,8 @@ import type { Db } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
 import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { describe, expect, it, vi } from "vitest";
+import { CONNECTOR_FN_GRANTS } from "../../../packages/contracts/test/fixtures/machine-tables.ts";
+import { grantedDb } from "../../../packages/core/test/fakes/granted-db.ts";
 import { createConnectorCipher } from "../src/modules/connectors/cipher.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../src/modules/saas/flags.ts";
 import { AT, base, CNN, fakeKms, fakeNotion, MCP_URL, nextTurn, setup, STORED, textsOf } from "./modules/connector-harness.ts";
@@ -42,8 +44,10 @@ async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options =
   const lines: string[] = [];
   const log = (requestId: string) => createLogger({ request_id: requestId, fn: "connector-fn", endpoint: "mcp" }, (line) => lines.push(line));
   // テストが表の失敗を差し込む口
+  // スタックが許す操作の外は拒む
+  const allowed = grantedDb(userDb, CONNECTOR_FN_GRANTS);
   const faults: { transactWrite?: Db["transactWrite"]; get?: Db["get"] } = {};
-  const db: Db = { ...userDb, get: (...args) => (faults.get ?? userDb.get)(...args), transactWrite: (...args) => (faults.transactWrite ?? userDb.transactWrite)(...args) };
+  const db: Db = { ...allowed, get: (...args) => (faults.get ?? allowed.get)(...args), transactWrite: (...args) => (faults.transactWrite ?? allowed.transactWrite)(...args) };
   const handler = createConnectorHandler(() => ({ db, flags: featureFlagsOf(db, clock, log("-")), cipher, webOrigin: "https://nd.example.com", clock, logFor: log, fetch, wait: nextTurn }));
 
   // セッションへ届いた本文のすべて
@@ -66,7 +70,7 @@ async function world({ connection = {}, expiresInMs = 3_600_000, on }: Options =
       head.push(given);
       heads.push(given);
       return new Writable({ write: (chunk: Buffer, _encoding, done) => (chunks.push(Buffer.from(chunk)), done()) });
-    });
+    }, () => 300_000);
     const text = Buffer.concat(chunks).toString();
     seen.push(text, JSON.stringify(head));
     return new Response(text === "" ? null : text, { status: head[0]!.statusCode, headers: head[0]!.headers });

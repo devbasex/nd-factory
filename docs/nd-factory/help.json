@@ -128,6 +128,7 @@
       "covers": [
         "apps/web/src/screens/local/setting-plans.tsx",
         "apps/web/src/screens/local/plan-github.tsx",
+        "apps/web/src/screens/local/requirements-card.tsx",
         "apps/nd-runtime/src/onboarding-*.ts",
         "packages/contracts/src/onboarding.ts"
       ]

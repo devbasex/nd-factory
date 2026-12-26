@@ -31,6 +31,7 @@ import enLocalOutline from "./messages/en/local/outline.json";
 import enLocalPanel from "./messages/en/local/panel.json";
 import enLocalQueue from "./messages/en/local/queue.json";
 import enLocalRender from "./messages/en/local/render.json";
+import enLocalRequirements from "./messages/en/local/requirements.json";
 import enLocalSafety from "./messages/en/local/safety.json";
 import enLocalSecretEntry from "./messages/en/local/secret-entry.json";
 import enLocalSessionActions from "./messages/en/local/session-actions.json";
@@ -100,6 +101,7 @@ import jaLocalOutline from "./messages/ja/local/outline.json";
 import jaLocalPanel from "./messages/ja/local/panel.json";
 import jaLocalQueue from "./messages/ja/local/queue.json";
 import jaLocalRender from "./messages/ja/local/render.json";
+import jaLocalRequirements from "./messages/ja/local/requirements.json";
 import jaLocalSafety from "./messages/ja/local/safety.json";
 import jaLocalSecretEntry from "./messages/ja/local/secret-entry.json";
 import jaLocalSessionActions from "./messages/ja/local/session-actions.json";
@@ -171,6 +173,7 @@ export const en = {
   ...enLocalPanel,
   ...enLocalQueue,
   ...enLocalRender,
+  ...enLocalRequirements,
   ...enLocalSafety,
   ...enLocalSecretEntry,
   ...enLocalSessionActions,
@@ -267,6 +270,7 @@ export const en = {
     ...enLocalPanel["local"],
     ...enLocalQueue["local"],
     ...enLocalRender["local"],
+    ...enLocalRequirements["local"],
     ...enLocalSafety["local"],
     ...enLocalSecretEntry["local"],
     ...enLocalSessionActions["local"],
@@ -343,6 +347,7 @@ export const ja = {
   ...jaLocalPanel,
   ...jaLocalQueue,
   ...jaLocalRender,
+  ...jaLocalRequirements,
   ...jaLocalSafety,
   ...jaLocalSecretEntry,
   ...jaLocalSessionActions,
@@ -439,6 +444,7 @@ export const ja = {
     ...jaLocalPanel["local"],
     ...jaLocalQueue["local"],
     ...jaLocalRender["local"],
+    ...jaLocalRequirements["local"],
     ...jaLocalSafety["local"],
     ...jaLocalSecretEntry["local"],
     ...jaLocalSessionActions["local"],
