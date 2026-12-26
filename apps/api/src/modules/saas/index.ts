@@ -15,8 +15,9 @@ import { addSaasOwner, getSaasUser, readOwners, removeSaasOwner, requireSaasOwne
 // SaaS 管理のモジュール（docs/nd-factory/detail/saas-admin.md）。フィーチャートグルの評価と読み出し、Off の機能の操作を断る部品、
 // SaaS オーナーだけが呼べる SaaS 管理の操作（フラグの値・SaaS オーナー・開発者モード・操作の記録）
 
+export { developerModeChecks } from "./developer-mode-check.ts";
 export { featureFlagsOf, type FeatureFlags } from "./flags.ts";
-export { firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "./owners.ts";
+export { firstSaasOwnerAtSignin, readOwners, releaseSaasOwnerOf, saasAdminOf } from "./owners.ts";
 
 // トグルが Off の機能の操作を、呼んだ人（委任なら委任した人）に効く値で 404 feature_disabled で断る。On ならそのまま handler へ渡す
 export function whenFlagOn(flags: Pick<FeatureFlags, "isOn">, name: FeatureFlagName, handler: Handler): Handler {
@@ -52,6 +53,6 @@ export function createSaasHandlers(flags: FeatureFlags, visibleProjects: Project
     "saas_developer_modes.list": developer(async (item, ctx, me) => listDeveloperModes(ctx, me, await visibleProjects(ctx.principal), item as Parameters<typeof listDeveloperModes>[3])),
     "saas_developer_modes.update": developer(async (item, ctx, me) => updateDeveloperMode(ctx, me, await visibleProjects(ctx.principal), item as Parameters<typeof updateDeveloperMode>[3])),
     "saas_audit_records.list": ownersOnly((item, ctx) => listSaasAuditRecords(ctx.db, item as Parameters<typeof listSaasAuditRecords>[1], () => visibleProjects(ctx.principal))),
-    "saas_feature_usage.get": ownersOnly((_item, ctx) => readFeatureUsage(ctx.db)),
+    "saas_feature_usage.get": ownersOnly(async (_item, ctx) => ({ result: { ok: true, item: await readFeatureUsage(ctx.db) }, writes: [] })),
   };
 }

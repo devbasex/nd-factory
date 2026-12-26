@@ -1,4 +1,4 @@
-import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type FunctionComponent, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createBrowserRouter, Link, matchPath, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
@@ -21,6 +21,7 @@ import { AnsweredContext, WaitingSide } from "../screens/waiting-list.tsx";
 import type { Locale } from "../i18n/locales.ts";
 import { type DisplaySettings, type LinkLogin, MeScreen, type SelfSource, type UnlinkCurrent } from "../screens/me.tsx";
 import { LocalSessionScreen } from "../screens/local/local-session.tsx";
+import { AcceptanceDetailScreen } from "../screens/local/acceptance-detail.tsx";
 import { RunDetailScreen } from "../screens/local/run-detail.tsx";
 import { type NewSessionDraft, NewSessionDraftContext, NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
@@ -634,8 +635,8 @@ function SessionTabScreen({ deps, state, io, ids }: { deps: AppDeps; state: Read
   );
 }
 
-/** 実行の詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）1 つの中身。会話のルート（R17）の操作で、会話のタブから離して描く */
-function RunPanelScreen({ deps, state, io, path }: Pick<ScreenProps, "deps" | "state" | "io"> & { path: string }) {
+/** 実行の詳細か受け入れテストの詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）1 つの中身。screen は中身の部品。会話のルート（R17）の操作で、会話のタブから離して描く */
+function RunPanelScreen({ deps, state, io, path, screen: Screen }: Pick<ScreenProps, "deps" | "state" | "io"> & { path: string; screen: FunctionComponent<RouteScreenProps<"R17">> }) {
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const source = useContext(FrameSourceContext);
   const deviceOpening = useContext(DeviceOpeningContext);
@@ -645,7 +646,7 @@ function RunPanelScreen({ deps, state, io, path }: Pick<ScreenProps, "deps" | "s
   const frame: FrameState = { ...frameStateOf(source, "R17", params), deviceOpening };
   return (
     <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
-      {(used) => <RunDetailScreen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
+      {(used) => <Screen client={client} io={used} role={frame.role(null)} frame={frame} self={selfIdOf(state)} params={params} />}
     </GuardedScreen>
   );
 }
@@ -966,7 +967,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           </PanelLocation>
         ),
         waiting: () => <WaitingPanelScreen deps={deps} state={state} io={io} online={online} />,
-        run: (path) => <RunPanelScreen deps={deps} state={state} io={io} path={path} />,
+        run: (path) => <RunPanelScreen deps={deps} state={state} io={io} path={path} screen={RunDetailScreen} />,
+        test: (path) => <RunPanelScreen deps={deps} state={state} io={io} path={path} screen={AcceptanceDetailScreen} />,
         detailTitleOf: (id) => feed.bell?.find(({ key }) => key === itemOfDetail(id))?.title ?? null,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen named deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,

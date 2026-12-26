@@ -2,12 +2,11 @@ import { useContext, useEffect, useMemo, useRef } from "react";
 import type { RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Loading } from "../../ui/loading.tsx";
-import { PageTitleContext } from "../../ui/top-bar.tsx";
-import { isByFocus } from "../frame/dock-places.ts";
 import { DetailTabContext } from "../frame/detail-tab.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 import { usePlace } from "../shared/place.tsx";
 import { RunPanel, type SessionApprovals, useSessionApprovals } from "./approval-panel.tsx";
+import { DetailPanel } from "./detail-panel.tsx";
 import { type KnownRepos, KnownReposContext, RunDetailBody, useRunTitle } from "./queue-panel.tsx";
 import { type QueueRow, repositoryOfRun } from "./queue-view.ts";
 import { RunTalkBody } from "./run-talks.tsx";
@@ -64,8 +63,7 @@ export function RunDetailScreen({ client, io, frame, params }: RouteScreenProps<
   const i18n = useI18n();
   const { t } = i18n;
   const feed = useContext(SessionFeedContext);
-  const place = usePlace();
-  const { search } = place;
+  const { search } = usePlace();
   const kind = panelOf(search) === "talk" ? "talk" : "run";
   const opened = { machine_id: params["machineId"] ?? "", container_id: params["containerId"] ?? "", session_id: params["sessionId"] ?? "" };
   // 別の PC で再開したセッションは、再開した先の値を読む
@@ -104,33 +102,16 @@ export function RunDetailScreen({ client, io, frame, params }: RouteScreenProps<
     if (gone) tab?.gone();
   }, [gone]);
 
-  // 行かリンクから開いたら、同じ行をもう一度押したときも、パネルへフォーカスを移す。タブを選んだだけのときと、配置を開き直したときは移さない
-  const panel = useRef<HTMLElement>(null);
-  const stays = isByFocus(place) || (place.state as { stay?: unknown } | null)?.stay === true;
-  useEffect(() => {
-    if (!stays) panel.current?.focus({ preventScroll: true });
-  }, [place.key, kind]);
-
-  const Title = useContext(PageTitleContext) ? "h1" : "h2";
   const session = sessionNameOf(rows, currentPlaceIn(feed, opened), i18n);
-  const label = t(`local.panel.${kind}`);
   return (
-    <aside ref={panel} tabIndex={-1} className="nd-panel" aria-label={title === null ? label : t("frame.panels.run.name", { kind: label, name: title })} data-panel={kind}>
-      <Title className="nd-visually-hidden">{label}</Title>
-      {session === null ? null : (
-        <p className="nd-progress-pin">
-          <span data-part="run-session">{t("frame.panels.run.session", { name: session })}</span>
-        </p>
+    <DetailPanel kind={kind} title={title} session={session}>
+      {queueRow === undefined && io.online() ? (
+        <Loading />
+      ) : (
+        <KnownReposContext value={known}>
+          <RunContent client={client} kind={kind} search={search} machineId={machineId} containerId={containerId} queueRow={queueRow ?? null} approvals={approvals} halted={halted} known={known} now={now} back={false} />
+        </KnownReposContext>
       )}
-      <div className="nd-panel-body">
-        {queueRow === undefined && io.online() ? (
-          <Loading />
-        ) : (
-          <KnownReposContext value={known}>
-            <RunContent client={client} kind={kind} search={search} machineId={machineId} containerId={containerId} queueRow={queueRow ?? null} approvals={approvals} halted={halted} known={known} now={now} back={false} />
-          </KnownReposContext>
-        )}
-      </div>
-    </aside>
+    </DetailPanel>
   );
 }

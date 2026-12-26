@@ -19,7 +19,7 @@
       // Lambda の起点。infra がパスの文字列で渡すので import では辿れない。
       // entries/api-fn.ts は HTTP の振り分けの Lambda の起点（書き出し handler。#2 の詳細設計）。
       // entries/db-prep.ts は、どこからも呼ばない。スタックから外した進行テーブルの DB の用意の関数で、#2731 が消す
-      "entry": ["src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts", "src/entries/local-purge-fn.ts", "src/entries/notify-fn.ts", "src/entries/db-prep.ts"]
+      "entry": ["src/entries/api-fn.ts", "src/entries/machine-socket-fn.ts", "src/entries/local-purge-fn.ts", "src/entries/notify-fn.ts", "src/entries/connector-fn.ts", "src/entries/db-prep.ts"]
     },
     // フロントの起点（index.html の script）は knip が vite の設定から拾う。生成するのは、ルートごとに呼べる操作の一覧
     // （src/routes/route-operations.generated.ts。ルートごとのクライアント src/app/operations.ts が読む）と、翻訳のファイルを合わせたもの

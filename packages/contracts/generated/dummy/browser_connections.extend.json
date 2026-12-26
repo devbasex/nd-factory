@@ -5,7 +5,8 @@
       "ok": true,
       "item": {
         "connection_id": "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01",
-        "link_expires_at": "2026-01-03T00:26:00.000Z"
+        "link_expires_at": "2026-01-03T00:26:00.000Z",
+        "developer_mode": false
       }
     }
   ],

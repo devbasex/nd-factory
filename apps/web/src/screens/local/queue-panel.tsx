@@ -64,9 +64,9 @@ import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./accept
 import { landedAdds, placingAdds, type QueueAdds } from "./queue-adds.tsx";
 import { type AskNow, askedEntry, askNow } from "./queue-ask.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
-import { runPanelOf } from "../frame/dock-places.ts";
+import { talkDetailOf } from "../frame/dock-places.ts";
 import { PanelDockContext } from "../frame/panel-dock.ts";
-import { SearchLink, usePlace } from "../shared/place.tsx";
+import { BackLink, SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
 // 会話の見出しの進捗の帯と、進捗と実行の詳細のパネル（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
@@ -371,7 +371,7 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
   const dock = useContext(PanelDockContext);
   const { pathname } = usePlace();
   const pinRun = () => {
-    const id = runPanelOf({ pathname, search: to });
+    const id = talkDetailOf({ pathname, search: to });
     if (id !== null) dock?.pinPanel(id);
   };
   // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
@@ -944,7 +944,7 @@ export function QueuePanelBody({
     const empty = (
       <>
         {unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>}
-        <AcceptanceCard lists={acceptance} />
+        <AcceptanceCard lists={acceptance} search={search} opened={opened} />
       </>
     );
     if (own === null) return empty;
@@ -1065,7 +1065,7 @@ export function QueuePanelBody({
         const omitted = omittedOf(card);
         return (
           <Fragment key={card}>
-            {card === "verify" ? <AcceptanceCard lists={acceptance} /> : null}
+            {card === "verify" ? <AcceptanceCard lists={acceptance} search={search} opened={opened} /> : null}
             {rows.length + omitted.size === 0 && EMPTY_NOTES[card] === undefined ? null : (
               <Card card={card} count={rows.length} empty={rows.length + omitted.size === 0}>
                 {rowsOf(rows, omitted)}
@@ -1164,10 +1164,9 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
   // 確認の Issue の詳細では、元の Issue が進捗の行に出ていれば、検証依頼はその Issue の詳細から開く（進捗の行と同じ）
   const ask = found === null ? null : askNow(found, waiting, known, (of, issue) => findEntry(queue, of, `#${issue}`, halted) !== null);
   const entry = found === null ? null : askedEntry(found, ask);
+  const { pathname } = usePlace();
   const back = !goesBack ? null : (
-    <p>
-      <SearchLink search={withPanel(search, { panel: "queue" })}>{t("local.queue.run.back")}</SearchLink>
-    </p>
+    <BackLink to={{ pathname, search: withPanel(search, { panel: "queue" }) }} text={t("local.queue.run.backShort")} label={t("local.queue.run.back")} />
   );
   if (entry === null) {
     return (
@@ -1183,10 +1182,12 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
   const github = githubOf(entry);
   return (
     <div data-part="run-detail">
-      {back}
-      <h3>
-        {entry.issue === null ? nameOf(entry) : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{nameOf(entry)}</IssueRef>} {titleOf(entry) ?? ""}
-      </h3>
+      <div className="nd-back-head">
+        {back}
+        <h3>
+          {entry.issue === null ? nameOf(entry) : <IssueRef repo={github} redmine={entry.redmine} number={entry.issue}>{nameOf(entry)}</IssueRef>} {titleOf(entry) ?? ""}
+        </h3>
+      </div>
       {missing === null ? null : (
         <p className="nd-note" data-part="title-missing">
           {missing}

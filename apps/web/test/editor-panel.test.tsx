@@ -44,7 +44,7 @@ function show(over: { machine?: MachineRow | null; container?: ContainerRow; wor
   // ファイルのタブを 1 つ開いてから描く
   const files = openFilesOf(sessionFilesOf({ machine_id: "mch_1", session_id: "ses_1" }));
   void files.open({ target: { path: "README.md", line: null, issue: null }, preview: false, talk: "/m/mch_1/c/ses_1/sessions/claude-1" }, { issue: null, candidates: [{ path: "README.md", place: "main" }] });
-  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), id: files.current()!.id, name: "認証", resume: <button data-control="resume">再開</button>, onFind: null };
+  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), id: files.current()!.id, name: "認証", resume: <button data-control="resume">再開</button>, onFind: () => {} };
   const node = ({ working = over.working ?? false, ...next }: Partial<typeof props> & { working?: boolean }) => (
     <SessionFeedContext value={feedWith(working)}>
       <EditorPanel {...props} {...next} />

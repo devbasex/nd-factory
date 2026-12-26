@@ -22,7 +22,7 @@ import { FrameRun } from "./frame/frame-run.tsx";
 import { FrameRouted, type RoutedPanels } from "./frame/frame-routed.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { byRoutedKind, containerOfFiles, type DetailTabId, type EditorPanelId, isRunPanelId, isSessionFilesId, PANELS_MEDIA, ROUTED_KINDS, STACKED_MEDIA } from "./panels.ts";
+import { byRoutedKind, containerOfFiles, type DetailTabId, type EditorPanelId, isSessionFilesId, isTalkDetailId, isTestPanelId, PANELS_MEDIA, ROUTED_KINDS, STACKED_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
 // 枠の領域（ヘッダー・サイドバー・設定とヘルプ・チャットのタブ・文書のパネル・承認待ちの詳細・実行の詳細・ファイルのタブ）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
@@ -97,7 +97,7 @@ export function AppFrame(props: AppFrameProps) {
   const pageOpen = page || routedFocused;
   if (!pageOpen && pagePlaced) setPagePlaced(false);
   const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
-  // 詳細のタブ（承認待ちの詳細・実行の詳細）の題（中身が読めたもの）と、ファイルのタブも含めて見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
+  // 詳細のタブ（承認待ちの詳細・実行の詳細・受け入れテストの詳細）の題（中身が読めたもの）と、ファイルのタブも含めて見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
   const [detailTitles, setDetailTitles] = useState<Readonly<Partial<Record<DetailTabId, string | null>>>>({});
   const [detailShown, setDetailShown] = useState<Readonly<Partial<Record<DetailTabId | EditorPanelId, boolean>>>>({});
   const bodies = { ...chatBodies(sessions, banner, dockPanels, detailTitles), ...documentBodies(documents, banner, talk) };
@@ -239,8 +239,8 @@ export function AppFrame(props: AppFrameProps) {
                   onTitle: (title: string | null) => setDetailTitles((before) => ({ ...before, [id]: title })),
                   onGone: () => panels.close(id),
                 };
-                const detail = isRunPanelId(id) ? (
-                  <FrameRun {...props}>{sessions?.run(place.pathname)}</FrameRun>
+                const detail = isTalkDetailId(id) ? (
+                  <FrameRun {...props}>{isTestPanelId(id) ? sessions?.test(place.pathname) : sessions?.run(place.pathname)}</FrameRun>
                 ) : (
                   <FrameWaiting {...props} onEdit={() => dock.pinPanel(id)}>
                     {sessions?.waiting()}

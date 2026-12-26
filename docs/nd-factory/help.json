@@ -99,6 +99,17 @@
       ]
     },
     {
+      "title": "「承認待ち・問い合わせ」に答えるマニュアル",
+      "summary": "AI が答えを待っているものを一覧から選び、読んで答え、一覧へ戻る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals.md",
+      "covers": [
+        "apps/web/src/screens/approvals.tsx",
+        "apps/web/src/screens/waiting-list.tsx",
+        "apps/web/src/screens/waiting-detail.tsx"
+      ]
+    },
+    {
       "title": "作業場所のファイルを見る・探す・直す",
       "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存する",
       "section": "使い方",
@@ -107,6 +118,18 @@
         "apps/web/src/screens/local/editor-*",
         "apps/web/src/screens/local/side-files.tsx",
         "apps/nd-runtime/src/editor*.ts"
+      ]
+    },
+    {
+      "title": "会話から、新しく作るもののリポジトリとプロジェクトを用意するマニュアル",
+      "summary": "作るものの種類と名前を選び、非公開のリポジトリとプロジェクトを作って、開発を頼む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/onboarding.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "apps/nd-runtime/src/onboarding-*.ts",
+        "packages/contracts/src/onboarding.ts"
       ]
     },
     {

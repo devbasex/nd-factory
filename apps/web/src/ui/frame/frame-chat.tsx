@@ -16,6 +16,8 @@ export type FrameSessions = {
   waiting: () => ReactNode;
   // 実行の詳細を 1 つ描く。path は、開いた実行のセッションの会話のパス
   run: (path: string) => ReactNode;
+  // 受け入れテストの詳細を 1 つ描く。path は、開いたセッションの会話のパス
+  test: (path: string) => ReactNode;
   // 枠が読んだ一覧から、承認待ちの詳細の題を引く。一覧に無いか、題の無い行では null
   detailTitleOf: (id: DetailPanelId) => string | null;
   // サイドバーに出す承認待ちの一覧を描く

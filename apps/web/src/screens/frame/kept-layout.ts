@@ -2,14 +2,14 @@ import type { SerializedDockview } from "dockview-react";
 import { isContentKind, isPaneId, isPanelKind, isPanelOf, isSideKind, type LayoutForm, MOVE_PANES, PANEL_KINDS, type PanelHomes, RETIRED_PANEL_IDS, type SideKindId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { documentUrlOf } from "../documents/document-url.ts";
-import { runPanelOfUrl } from "./dock-places.ts";
+import { talkDetailOfUrl } from "./dock-places.ts";
 import type { PaneSizes } from "./panes.ts";
 import { movedLayouts, PREVIOUS_VERSION } from "./previous-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置く。
 // サイドバーの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「サイドバーの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトでも残し、版が違っても読む。
 // 動かした種類の出現場所も、ID を含まない見え方だけの値なので、サインアウトで残す。
-// 覚えるのはペインの並び・大きさ・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書と実行の詳細のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
+// 覚えるのはペインの並び・大きさ・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書と実行の詳細と受け入れテストの詳細のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
 type LayoutStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -33,11 +33,11 @@ export const OLD_SIDE_KEY = "nd-side-pane";
 
 const SIDE_INITIAL: KeptSide = { open: true, width: SIDE_WIDTH.default, kind: "session" };
 
-/** 文書のタブと実行の詳細なら、覚えた URL がその文書か実行を指すか。ほかの種類では真 */
+/** 文書のタブと実行の詳細と受け入れテストの詳細なら、覚えた URL がその文書か実行かテストを指すか。ほかの種類では真 */
 function pointsRight(kind: string, id: string, params: { to?: unknown } | undefined): boolean {
-  if (kind !== "run" && kind !== "document") return true;
+  if (kind !== "run" && kind !== "test" && kind !== "document") return true;
   if (typeof params?.to !== "string") return false;
-  return kind === "run" ? runPanelOfUrl(params.to) === id : documentUrlOf(params.to)?.id === id;
+  return kind === "document" ? documentUrlOf(params.to)?.id === id : talkDetailOfUrl(params.to) === id;
 }
 
 /** Dockview の組がどれも、名前の決まったペインか */

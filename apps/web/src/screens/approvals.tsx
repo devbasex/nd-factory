@@ -1,5 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { RouteScreenProps } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
@@ -14,7 +13,7 @@ import { DetailTabContext } from "./frame/detail-tab.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
-import { SearchLink, usePlace } from "./shared/place.tsx";
+import { BackLink, usePlace } from "./shared/place.tsx";
 import { ApprovalWaiting, ConversationLink, ItemWaiting } from "./waiting-detail.tsx";
 import { ApprovalsNotices, type Entry, type ProjectsSource, useWaitingList, WaitingList } from "./waiting-list.tsx";
 
@@ -51,45 +50,28 @@ function ChooseWaiting() {
 function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenProps & { paned: boolean }) {
   const { t } = useI18n();
   const list = useWaitingList({ client, io, projects, keep: "approvals" });
-  const { read, feed, shownWaiting, questions, answered, setAnswered, selectedKey, hrefOf, textOf } = list;
-  // 640 px 以上で答えた標準の質問。質問が閉じて一覧から消えても、送った答えを出し続ける（承認は useWaitingList が残す）
+  const { read, feed, questions, answered, setAnswered, selectedKey, hrefOf, textOf } = list;
+  // 答えた標準の質問。質問が閉じて一覧から消えても、送った答えを出し続ける（承認は useWaitingList が残す）
   const [sent, setSent] = useState<Entry | null>(null);
   // 一覧に残っている間に見られなくなった依頼。題も材料も出さない
   const [denied, setDenied] = useState(false);
-  const selected = paned && denied ? null : (list.selected ?? (paned && sent?.key === selectedKey ? sent : null));
+  const selected = paned && denied ? null : (list.selected ?? (sent?.key === selectedKey ? sent : null));
   // 通知から開いた（?item=…&notice=…）ら、その通知を既読にする
   useNoticeRead(client, io);
   const place = usePlace();
-  const { pathname } = place;
-  const navigate = useNavigate();
-  // 答えた知らせ。at は知らせを出す行（一覧なら null）で、サイドバーからほかの行を開いたら出さない
-  const [notice, setNotice] = useState<{ text: string; at: string | null } | null>(null);
-  // 選んだ行が最後に並んでいたときの並び。一覧の読み直しは答えの確定より先に届くことがあり、そのときは答えた行がもう並んでいない
-  const lastOrder = useRef<readonly string[]>([]);
-  if (shownWaiting.some((row) => row.key === selectedKey)) lastOrder.current = shownWaiting.map((row) => row.key);
+  // 答えた知らせ。at は知らせを出す行で、ほかの行か一覧へ移ったら出さない
+  const [notice, setNotice] = useState<{ text: string; at: string } | null>(null);
   const detail = useRef<HTMLElement>(null);
   const settle = (entry: Entry, message: MessageKey) => {
-    const marks = new Map(answered).set(entry.key, entry.mark);
-    setAnswered(marks);
+    setAnswered(new Map(answered).set(entry.key, entry.mark));
     read.reload();
     feed.reload();
-    const text = t(message, { title: textOf(entry) });
-    // 640 px 以上では、答えた行の結果と知らせを出したまま残す。次の行に替えると、続けて押したときに読んでいない依頼へ答える
-    if (paned) {
-      setNotice({ text, at: entry.key });
-      setSent(closedQuestion(entry));
-      // 押したボタンは消えるので、フォーカスを詳細に留める。ほかの所を使っている間（ほかの端末で答えたとき）は奪わない
-      const active = document.activeElement;
-      if (active === document.body || detail.current?.contains(active)) detail.current?.focus({ preventScroll: true });
-      return;
-    }
-    // 640 px 未満では、次の行へ進む。下に無ければ上の行、どちらも無ければ一覧に戻る
-    const order = lastOrder.current;
-    const index = order.indexOf(entry.key);
-    const left = (key: string) => key !== entry.key && shownWaiting.some((row) => row.key === key && marks.get(key) !== row.mark);
-    const next = index < 0 ? undefined : (order.slice(index + 1).find(left) ?? order.slice(0, index).findLast(left));
-    setNotice({ text, at: next ?? null });
-    void navigate({ pathname, search: hrefOf(next ?? null) }, { replace: true });
+    // 答えた行の結果と知らせを出したまま残す。次の行に替えると、続けて押したときに読んでいない依頼へ答える
+    setNotice({ text: t(message, { title: textOf(entry) }), at: entry.key });
+    setSent(closedQuestion(entry));
+    // 押したボタンは消えるので、フォーカスを詳細に留める。ほかの所を使っている間（ほかの端末で答えたとき）は奪わない
+    const active = document.activeElement;
+    if (active === document.body || detail.current?.contains(active)) detail.current?.focus({ preventScroll: true });
   };
   const opened = selected?.key ?? null;
   // 選んだ行の材料へフォーカスを移し、初めて開いたときは頭から見せる。開いている行を一覧でもう一度選んだときも移す。
@@ -142,6 +124,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
     if (gone) tab?.gone();
   }, [gone]);
 
+  const back = paned ? null : <BackLink to={{ pathname: place.pathname, search: hrefOf(null) }} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} />;
   let body = unlistedId === null ? list.stateBody(selectedKey === null) : null;
   if (body === null) {
     body = (
@@ -153,18 +136,14 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
         )}
         {selectedKey === null ? null : (
           <section ref={detail} tabIndex={-1} className="nd-waiting-detail" aria-label={selected !== null ? textOf(selected) : t(unlistedId === null ? "screens.approvals.detail.gone" : "routes.approvals.title")} data-part="detail">
-            {paned ? null : (
-              <p>
-                <SearchLink className="nd-link-block" search={hrefOf(null)}>
-                  {t("screens.approvals.detail.back")}
-                </SearchLink>
-              </p>
-            )}
             {selected === null ? (
-              unlisted
+              <>
+                {back}
+                {unlisted}
+              </>
             ) : (
               <div key={selected.key}>
-                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} onMissing={() => setDenied(true)} />
+                <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} back={back} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} onMissing={() => setDenied(true)} />
               </div>
             )}
           </section>
@@ -188,18 +167,21 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   );
 }
 
-type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void; onMissing: () => void };
+type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; back: ReactNode; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void; onMissing: () => void };
 
 // 選んだ行の材料と答えの欄
-function WaitingDetail({ client, io, frame, entry, text, asked, onAnswered, onMissing }: WaitingDetailProps) {
+function WaitingDetail({ client, io, frame, entry, text, back, asked, onAnswered, onMissing }: WaitingDetailProps) {
   const { t } = useI18n();
   return (
     <>
       {/* 選んだ行と同じ印と問いの 1 文を先頭に出し、一覧のどの行の詳細かが見て分かるようにする。承認の依頼は、この下に資料が自分の題を出す */}
-      <h2 className="nd-waiting-head" data-part="detail-head">
-        <StatusBadge {...entry.badge} />
-        <span>{text}</span>
-      </h2>
+      <div className="nd-back-head">
+        {back}
+        <h2 className="nd-waiting-head" data-part="detail-head">
+          <StatusBadge {...entry.badge} />
+          <span>{text}</span>
+        </h2>
+      </div>
       <p className="nd-note">{t(entry.blocks)}</p>
       {entry.approval !== null ? (
         <ApprovalWaiting client={client} io={io} frame={frame} approvalId={entry.approval.id} projectId={entry.approval.projectId} onSettled={() => onAnswered("screens.approvals.notes.answered")} onRead={({ missing }) => void (missing && onMissing())} />

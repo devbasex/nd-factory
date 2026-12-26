@@ -10,6 +10,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { showTheme } from "../../ui/color-theme.ts";
+import { SelectField } from "../../ui/select-field.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import type { DisplaySettings } from "../me.tsx";
@@ -55,8 +56,8 @@ const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], 
   solo_team_create: "hidden",
   repository_add: "hidden",
 };
-// 前に書いた案の、同じ案で作るチームを指すプロジェクトの作成は、チームを確定できないので出さない
-const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !(change.kind === "project_create" && change.team_id === undefined);
+// 前に書いた案の、同じ案で作るチームを指すプロジェクトの作成は、確定できないので出さない
+const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change);
 
 const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
 const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
@@ -159,6 +160,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
               busy={action.busy}
               linked={linked}
               kept={kept}
+              teams={frame.teams}
               connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
               onConfirm={(chosen) => {
                 const { ordered, leaves } = leavingLast(chosen);
@@ -201,7 +203,7 @@ export function useAccountChanges(plans: readonly Plan[] | null, onSettings: ((s
 }
 
 type ProjectCreate = Extract<Change, { kind: "project_create" }>;
-const repositoriesOf = (change: ProjectCreate): string[] => [change.primary_repository, ...(change.sub_repositories ?? [])];
+const repositoriesOf = (change: Pick<ProjectCreate, "primary_repository" | "sub_repositories">): string[] => [change.primary_repository, ...(change.sub_repositories ?? [])];
 
 /** 今すぐ確定できるか。プロジェクトの作成は、要るリポジトリをすべて許してあるときだけ */
 function isReady(change: Change, linked: LinkedRepositories): boolean {
@@ -215,15 +217,20 @@ function needsOf(entries: readonly Entry[]): TeamNeed[] {
   const needs = new Map<string, TeamNeed>();
   for (const { change, names } of entries) {
     if (change.kind !== "project_create" || change.team_id === undefined) continue;
-    const before = needs.get(change.team_id)?.repositories ?? [];
-    needs.set(change.team_id, { teamId: change.team_id, team: names.team, repositories: [...new Set([...before, ...repositoriesOf(change)])] });
+    const before = needs.get(change.team_id);
+    needs.set(change.team_id, {
+      teamId: change.team_id,
+      team: names.team,
+      repositories: [...new Set([...(before?.repositories ?? []), ...repositoriesOf(change)])],
+      primaries: [...(before?.primaries ?? []), change.primary_repository],
+    });
   }
   return [...needs.values()];
 }
 
-/** 案に人が加えた変え方。外した変更の番号と、直した名前 */
-type Edits = { readonly skipped: readonly number[]; readonly names: Readonly<Record<number, string>> };
-const NO_EDITS: Edits = { skipped: [], names: {} };
+/** 案に人が加えた変え方。外した変更の番号と、直した名前と、選んだチームの ID */
+type Edits = { readonly skipped: readonly number[]; readonly names: Readonly<Record<number, string>>; readonly teams: Readonly<Record<number, string>> };
+const NO_EDITS: Edits = { skipped: [], names: {}, teams: {} };
 
 /** 人の変え方を、このタブに残して持つ */
 function useEdits(kept: KeptDrafts, planId: string): readonly [Edits, (next: Edits) => void] {
@@ -236,12 +243,24 @@ function useEdits(kept: KeptDrafts, planId: string): readonly [Edits, (next: Edi
   return [edits, change];
 }
 
-/** 案の変更に、人が直した名前を当てる */
-const editedEntries = (plan: Plan, { names }: Edits): Entry[] =>
+type Team = NonNullable<FrameState["teams"]>[number];
+const ownedOf = (teams: FrameState["teams"]): Team[] => (teams ?? []).filter((team) => team.my_role === "owner");
+
+/** 選ぶ前に推すチーム。持ち主のチームが、1 人だけのチーム（ndf-home のチーム）を除いて 1 つのとき */
+function suggestedTeam(owned: readonly Team[]): Team | undefined {
+  const shared = owned.filter((team) => team.solo !== true);
+  return shared.length === 1 ? shared[0] : undefined;
+}
+
+/** 案の変更に、人が直した名前と、選んだチームを当てる。案に書いてあるチームは使わない（P2） */
+const editedEntries = (plan: Plan, { names, teams }: Edits, owned: readonly Team[]): Entry[] =>
   entriesOf(plan).map((entry) => {
     const { change, index, state } = entry;
-    const name = names[index];
-    return state !== "open" || name === undefined || change.kind !== "project_create" ? entry : { ...entry, change: { ...change, name } };
+    if (state !== "open" || change.kind !== "project_create") return entry;
+    const { team_id: _, ...rest } = change;
+    const team = owned.find(({ team_id }) => team_id === teams[index]) ?? suggestedTeam(owned);
+    const picked = team === undefined ? {} : { team_id: team.team_id };
+    return { ...entry, change: { ...rest, ...picked, name: names[index] ?? change.name }, names: { ...entry.names, team: team?.name ?? null } };
   });
 
 type OpenPlanProps = {
@@ -250,16 +269,18 @@ type OpenPlanProps = {
   busy: boolean;
   linked: LinkedRepositories;
   kept: KeptDrafts;
+  teams: FrameState["teams"];
   // プロジェクトを作るチームの、GitHub App の接続の欄
   connection: (need: TeamNeed) => ReactNode;
   onConfirm: (chosen: readonly Pick<Entry, "index" | "change">[]) => void;
 };
 
 /** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成は、そろうまで送らない */
-function OpenPlan({ plan, online, busy, linked, kept, connection, onConfirm }: OpenPlanProps) {
+function OpenPlan({ plan, online, busy, linked, kept, teams, connection, onConfirm }: OpenPlanProps) {
   const { t } = useI18n();
   const [edits, setEdits] = useEdits(kept, plan.plan_id);
-  const entries = editedEntries(plan, edits);
+  const owned = ownedOf(teams);
+  const entries = editedEntries(plan, edits, owned);
   if (entries.length === 0) return <TransferPlan plan={plan} />;
   const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
   const chosen = selected.filter(({ change }) => isReady(change, linked)).map(({ index, change }) => ({ index, change: trimmed(change) }));
@@ -286,6 +307,9 @@ function OpenPlan({ plan, online, busy, linked, kept, connection, onConfirm }: O
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
             {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
+            {isSelected && change.kind === "project_create" ? (
+              <TeamField teamId={change.team_id} owned={teams === null ? null : owned} disabled={busy} onChange={(team) => setEdits({ ...edits, teams: { ...edits.teams, [index]: team } })} />
+            ) : null}
           </div>
         );
       })}
@@ -309,6 +333,21 @@ function NameField({ change, saved, onChange }: { change: Change; saved: PlanCha
   return <TextField label={t("local.settingPlans.projectName")} value={change.name} maxLength={100} {...(saved.kind === "project_create" ? { saved: saved.name } : {})} onChange={onChange} />;
 }
 
+/** 本人が選ぶ、プロジェクトを作るチーム。選ぶまで確定に含めない。owned は持ち主のチームで、読めるまでは null */
+function TeamField({ teamId, owned, disabled, onChange }: { teamId: string | undefined; owned: readonly Team[] | null; disabled: boolean; onChange: (teamId: string) => void }) {
+  const { t } = useI18n();
+  if (owned?.length === 0) return <p className="nd-note">{t("local.settingPlans.noTeam")}</p>;
+  return (
+    <SelectField
+      label={t("local.settingPlans.team")}
+      value={teamId ?? ""}
+      disabled={disabled}
+      options={[{ value: "", label: t("local.settingPlans.chooseTeam"), disabled: true }, ...(owned ?? []).map((team) => ({ value: team.team_id, label: team.name }))]}
+      onChange={onChange}
+    />
+  );
+}
+
 export function titleOf(t: I18n["t"], { change, names, before }: Described): string {
   const unknown = t("local.settingPlans.unknown");
   const [team, project, machine] = [names.team ?? unknown, names.project ?? unknown, names.machine ?? unknown];
@@ -320,6 +359,7 @@ export function titleOf(t: I18n["t"], { change, names, before }: Described): str
     case "project_create": {
       const params = { team, name: change.name, repository: change.primary_repository };
       const others = change.sub_repositories ?? [];
+      if (change.team_id === undefined) return t("local.settingPlans.changes.project_create_unassigned", { name: change.name, repositories: repositoriesOf(change).join(" ") });
       return others.length === 0 ? t("local.settingPlans.changes.project_create", params) : t("local.settingPlans.changes.project_create_with", { ...params, others: others.join(" ") });
     }
     case "project_rename":

@@ -13,13 +13,12 @@
             {
               "change": {
                 "kind": "project_create",
-                "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
                 "name": "acme-site",
                 "primary_repository": "acme/site"
               },
               "before": {},
               "names": {
-                "team": "acme",
+                "team": null,
                 "project": null,
                 "machine": null
               },

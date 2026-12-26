@@ -1,4 +1,4 @@
-import { newNdfHomeUrl } from "@nd-factory/contracts/ndf-home";
+import { newPrivateRepositoryUrl } from "@nd-factory/contracts/ndf-home";
 import { useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
@@ -22,7 +22,7 @@ export function NdfHomeCreate({ name: initial, onOpened }: NdfHomeCreateProps) {
   const trimmed = name.trim();
   const open = () => {
     if (trimmed === "") return;
-    openExternal(newNdfHomeUrl(trimmed));
+    openExternal(newPrivateRepositoryUrl(trimmed));
     onOpened?.(trimmed);
   };
   return (

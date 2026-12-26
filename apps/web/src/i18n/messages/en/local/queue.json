@@ -169,6 +169,7 @@
       "run": {
         "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
+        "backShort": "← Progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
         "started": "Started",
@@ -326,7 +327,8 @@
           "pc_browser": "PC browser",
           "os_device": "Specific OS device",
           "permission": "Settings that need permission",
-          "occasion": "When the occasion comes"
+          "occasion": "When the occasion comes",
+          "unspecified": "Place not specified"
         },
         "state": {
           "turn": "Your turn",
@@ -340,6 +342,35 @@
           "release": "Waiting for the release",
           "delivery": "Waiting for it to arrive",
           "ai_check": "AI is checking"
+        },
+        "detail": {
+          "state": "Status",
+          "ready": "Not started",
+          "held": "Cannot start yet",
+          "asked": "The organizer has asked for this check. Answer it in “Waiting for you”",
+          "waiting": "Waiting for",
+          "colon": ": ",
+          "os": {
+            "macos": "macOS",
+            "windows": "Windows",
+            "linux": "Linux",
+            "chromeos": "ChromeOS",
+            "ios": "iOS",
+            "android": "Android"
+          },
+          "issue": "Original issue",
+          "guide": "Test guide",
+          "heading": "“{{heading}}” in {{path}}",
+          "openDocument": "Open document",
+          "openGithub": "Open on GitHub",
+          "noGuide": "No test guide",
+          "noGuideNext": "This test has no guide. Read the original issue to see what to check.",
+          "steps": {
+            "open": "Where to open",
+            "do": "What to do",
+            "expect": "Expected result"
+          },
+          "notFound": "This test is not in the list. It may be finished, or the URL is wrong. Choose it again from “Acceptance tests” in “Progress”"
         }
       }
     }

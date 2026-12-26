@@ -1,10 +1,10 @@
 import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
-import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { browserConnectionsCreateRequest, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX } from "@nd-factory/contracts/rows/local/browser-connections";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { loginCodec, loginSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
@@ -18,11 +18,11 @@ import { forgetLinkedForTest } from "../../src/modules/editors/relay.ts";
 import { browserConnectionsCreate, browserConnectionStatus, browserInstructions, settleBrowserConnections } from "../../src/modules/local/browser-connections.ts";
 import { containersHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { type EditorAccess, editorInstructions } from "../../src/modules/local/editors.ts";
-import { closeLinks } from "../../src/modules/local/relay-links.ts";
+import { closeLinks, withDeveloperLinksClosed } from "../../src/modules/local/relay-links.ts";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import * as machineSide from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, mission, OWNER, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
 
 // 手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md と local-browser.md の「脅威と守り」）。振り分け・本物のハンドラー・中継の Lambda を偽の表の上で動かす
 
@@ -354,7 +354,7 @@ describe("つなぐ", () => {
     const connection_id = await at.linked();
     expect(await at.open(connection_id)).toMatchObject({ ok: true });
     expect([...at.relay.deleted].sort()).toEqual(BOTH);
-    expect(at.events()).toEqual(expect.arrayContaining([{ event: "disconnected", origins: [ORIGIN], reason: "replaced" }]));
+    expect(at.events()).toEqual(expect.arrayContaining([{ event: "disconnected", origins: [ORIGIN], reason: "replaced", developer_mode: false }]));
   });
 });
 
@@ -385,9 +385,199 @@ describe("つなぐ相手のセッションの名前", () => {
   });
 });
 
+const MODES_UPDATE = "saas_developer_modes.update";
+const seedMode = (at: At, user_id: string = OWNER, project_id: string = PRJ) => at.table.seed("saas", writeRow(developerModeCodec, { schema_version: 1, incarnation: INC, user_id, project_id, added_at: "2026-12-01T00:00:00.000Z" }));
+/** OWNER と OUTSIDER を SaaS オーナーにする */
+function seedOwners(at: At) {
+  for (const user_id of [OWNER, OUTSIDER]) at.table.seed("saas", writeRow(saasOwnerCodec, { schema_version: 1, incarnation: INC, user_id, added_at: "2026-12-01T00:00:00.000Z" }));
+  at.table.seed("saas", writeRow(saasOwnerMarkCodec, { schema_version: 1, version: 1, incarnation: INC, owners: 2, assigned_at: "2026-12-01T00:00:00.000Z" }));
+}
+const dropRow = (at: At, table: "saas" | "projects", key: { readonly pk: string; readonly sk: string | null }) => at.db.transactWrite([{ op: "delete", table, key, condition: { kind: "exists", path: "pk" } } as never]);
+/** OWNER が PRJ に開発者モードを入れた所から始める */
+async function developer() {
+  const at = await setup();
+  seedOwners(at);
+  seedMode(at);
+  const isDeveloper = (connection_id: string) => at.table.rows("local").find((row) => row["connection_id"] === connection_id)?.["developer_mode"];
+  return { ...at, isDeveloper };
+}
+
+describe("開発者モードの判定", () => {
+  it("SaaS オーナー本人が入れたプロジェクトの自分のセッションでは、つなぐ・延ばす答えと、接続の行と、つないだ・切った記録が開発者モードになる", async () => {
+    const at = await developer();
+    const connection_id = await at.asked();
+    expect((await at.open(connection_id)).item).toMatchObject({ developer_mode: true });
+    expect((await at.extend(connection_id)).item).toMatchObject({ developer_mode: true });
+    expect(at.isDeveloper(connection_id)).toBe(true);
+    await at.close(connection_id);
+    expect(at.events()).toMatchObject([{ event: "connected", developer_mode: true }, { event: "disconnected", developer_mode: true }]);
+  });
+
+  it.each<[string, (at: At) => unknown]>([
+    ["SaaS オーナーでない人（行だけが残る）", (at) => (seedMode(at), dropRow(at, "saas", saasOwnerKey({ user_id: OWNER })))],
+    ["入れていないプロジェクト", (at) => seedMode(at, OWNER, OTHER_PRJ)],
+    ["別の SaaS オーナーが入れたプロジェクト", (at) => (at.seat(TEAM, OUTSIDER, "member"), seedMode(at, OUTSIDER))],
+  ])("%s のセッションでは、開発者モードにならない", async (_name, seed) => {
+    const at = await setup();
+    seedOwners(at);
+    await seed(at);
+    const connection_id = await at.asked();
+    expect((await at.open(connection_id)).item).toMatchObject({ developer_mode: false });
+    expect((await at.extend(connection_id)).item).toMatchObject({ developer_mode: false });
+    await at.close(connection_id);
+    expect(at.events()).toMatchObject([{ event: "connected", developer_mode: false }, { event: "disconnected", developer_mode: false }]);
+  });
+
+  it("ほかのメンバーと委任への断り方は、開発者モードを入れていないときと同じになる", async () => {
+    const answers = async (at: At) => {
+      const connection_id = await at.asked();
+      const item = await at.openItem(connection_id);
+      return Promise.all([human(MEMBER), delegation(OWNER)].flatMap((who) => [at.send(item, who), at.extend(connection_id, who)]));
+    };
+    const refused = await answers(await developer());
+    expect(refused.map((r) => r.status)).toEqual([404, 404, 403, 403]);
+    expect(refused).toEqual(await answers(await setup()));
+  });
+
+  it("コンテナの頼みに開発者モードの申告を足しても受けず、開発者モードにならない", async () => {
+    const claim = { developer_mode: true };
+    expect(browserConnectionsCreateRequest.safeParse({ session_id: SES, generation: 1, purpose: PURPOSE, origins: [ORIGIN] }).success).toBe(true);
+    expect(browserConnectionsCreateRequest.safeParse({ session_id: SES, generation: 1, purpose: PURPOSE, origins: [ORIGIN], ...claim }).success).toBe(false);
+    const at = await setup();
+    const asked = await at.ask([ORIGIN], true, claim);
+    if (!asked.ok) throw new Error(asked.reason);
+    expect((await at.open(asked.connectionId)).item).toMatchObject({ developer_mode: false });
+  });
+
+  it("つないだ後に入れると、次に延ばしたときから開発者モードになる", async () => {
+    const at = await setup();
+    seedOwners(at);
+    const connection_id = await at.linked();
+    expect(await at.read(human(OWNER), MODES_UPDATE, { project_id: PRJ, on: true })).toMatchObject({ ok: true });
+    expect((await at.extend(connection_id)).item).toMatchObject({ developer_mode: true });
+    await at.read(human(OWNER), MODES_UPDATE, { project_id: PRJ, on: false });
+    expect([...at.relay.deleted].sort()).toEqual(BOTH);
+  });
+
+  it("判定した後、つなぐのが確定する前に切られたら、開発者モードでない接続になる", async () => {
+    const at = await developer();
+    const item = await at.openItem(await at.asked());
+    const { transactWrite } = at.db;
+    Object.assign(at.db, {
+      transactWrite: async (items: Parameters<typeof transactWrite>[0]) => {
+        Object.assign(at.db, { transactWrite });
+        expect(await at.read(human(OWNER), MODES_UPDATE, { project_id: PRJ, on: false })).toMatchObject({ ok: true });
+        return transactWrite(items);
+      },
+    });
+    expect((await at.send(item)).item).toMatchObject({ developer_mode: false });
+    expect(at.isDeveloper(item.connection_id)).toBe(false);
+  });
+});
+
+// 開発者モードの条件が外れる操作
+const seatVersion = (at: At, user_id: string) => at.table.row("teams", { pk: `TEAM#${TEAM}`, sk: `SEAT#${user_id}` })?.["version"];
+const projectVersion = (at: At) => at.table.row("projects", { pk: `PROJECT#${PRJ}`, sk: "PROJECT" })?.["version"];
+const HIDES: [string, (at: At) => Promise<unknown>][] = [
+  ["席を外される", (at) => (at.seat(TEAM, MEMBER, "owner"), at.read(human(MEMBER), "seats.delete", { team_id: TEAM, user_id: OWNER, version: seatVersion(at, OWNER) }))],
+  ["自分で席を外れる", (at) => (at.seat(TEAM, MEMBER, "owner"), at.read(human(OWNER), "seats.leave", { team_id: TEAM }))],
+  ["プロジェクトを永久にアーカイブする", (at) => (at.session({ state: "stopped" }), at.read(human(OWNER), "projects.archive", { project_id: PRJ, version: projectVersion(at) }))],
+  [
+    "プロジェクトを席の無いチームへ移す",
+    async (at) => {
+      at.session({ state: "stopped" });
+      at.seat(OTHER_TEAM, OWNER, "member");
+      const { item } = await at.call(human(OWNER), "project_transfers.create", { project_id: PRJ, to_team_id: OTHER_TEAM, version: projectVersion(at) });
+      await at.unseat(OTHER_TEAM, OWNER);
+      return at.read(human(OUTSIDER), "project_transfers.accept", { transfer_id: item["transfer_id"], team_id: OTHER_TEAM, version: projectVersion(at) });
+    },
+  ],
+];
+const REVOKES: typeof HIDES = [
+  ["開発者モードを切る", (at) => at.read(human(OWNER), MODES_UPDATE, { project_id: PRJ, on: false })],
+  ["SaaS オーナーを外す", (at) => at.read(human(OUTSIDER), "saas_owners.remove", { user_id: OWNER })],
+];
+
+describe("開発者モードの接続を切る", () => {
+  it.each([...REVOKES, ...HIDES])("%s と、中継の両方の接続が切れ、自動ではつなぎ直せず、開発者モードだった記録が残る", async (_name, end) => {
+    const at = await developer();
+    const connection_id = await at.linked();
+    expect(await end(at)).toMatchObject({ ok: true });
+    expect([...at.relay.deleted].sort()).toEqual(BOTH);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "developer" });
+    expect(at.events().at(-1)).toMatchObject({ event: "disconnected", reason: "developer", developer_mode: true });
+    expect(await at.open(connection_id, { resume: true })).toMatchObject({ ok: false });
+    // コンテナの AI には、本人が切ったのと同じに返す
+    expect((await at.status())?.ended).toMatchObject({ reason: "page" });
+  });
+
+  it.each(HIDES)("%s 後は、開発者モードの行が残っていても、開発者モードの接続を開けない", async (_name, end) => {
+    const at = await developer();
+    await end(at);
+    at.session();
+    expect(at.table.row("saas", developerModeKey({ user_id: OWNER, project_id: PRJ }) as { pk: string; sk: string })).toBeDefined();
+    expect(await at.open(await at.asked())).toEqual(refusal(404, "not_found"));
+    expect(at.events()).toEqual([]);
+  });
+
+  it.each([...REVOKES, ...HIDES])("%s ときも、開発者モードでない接続は、この条件では切らない", async (_name, end) => {
+    const at = await developer();
+    await dropRow(at, "saas", developerModeKey({ user_id: OWNER, project_id: PRJ }));
+    await at.linked();
+    seedMode(at);
+    expect(await end(at)).toMatchObject({ ok: true });
+    expect(at.relay.deleted).toEqual([]);
+  });
+
+  it("ほかのプロジェクトの開発者モードを切っても、切らない", async () => {
+    const at = await developer();
+    at.seat(OTHER_TEAM, OWNER, "member");
+    seedMode(at, OWNER, OTHER_PRJ);
+    await at.linked();
+    expect(await at.read(human(OWNER), MODES_UPDATE, { project_id: OTHER_PRJ, on: false })).toMatchObject({ ok: true });
+    expect(at.relay.deleted).toEqual([]);
+  });
+
+  it("同じ PC の、開発者モードでないほかの接続は、開発者モードを切っても残る", async () => {
+    const at = await developer();
+    const connection_id = await at.linked();
+    const row = at.table.rows("local").find((found) => found["connection_id"] === connection_id)!;
+    const other = "bcn_01890a5d-ac96-774b-bcce-0000000000aa";
+    at.table.seed("local", { ...row, sk: `BROWSER#${other}`, connection_id: other, developer_mode: false, link: { ...(row["link"] as object), editor_id: "edt_01890a5d-ac96-774b-bcce-0000000000aa" } } as never);
+    await at.read(human(OWNER), MODES_UPDATE, { project_id: PRJ, on: false });
+    const states = at.table.rows("local").filter((found) => String(found["sk"]).startsWith(BROWSER_CONNECTION_PREFIX)).map((found) => [found["connection_id"], found["state"]]);
+    expect(Object.fromEntries(states)).toEqual({ [connection_id]: "closed", [other]: "open" });
+  });
+
+  it("切りそこねた接続は、延ばすときに切る", async () => {
+    const at = await developer();
+    const connection_id = await at.linked();
+    await dropRow(at, "saas", developerModeKey({ user_id: OWNER, project_id: PRJ }));
+    expect(await at.extend(connection_id)).toEqual(refusal(409, "browser_connection_closed"));
+    expect([...at.relay.deleted].sort()).toEqual(BOTH);
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "developer" });
+  });
+
+  // 本物の操作は上で通す。ここは、確定の後の続きが、条件を外し得る操作のどれにも付くことだけを見る
+  it.each([MODES_UPDATE, "saas_owners.remove", "users.delete", "seats.delete", "seats.leave", "teams.delete", "project_transfers.accept", "projects.archive", "work_repositories.update", "work_repositories.delete"])("%s の確定の後に、外れた接続を切る", async (name) => {
+    const at = await developer();
+    await at.linked();
+    await dropRow(at, "projects", { pk: `PROJECT#${PRJ}`, sk: "PROJECT" });
+    const done = async () => ({ result: { ok: true, item: {} } as const, writes: [] });
+    const handlers = withDeveloperLinksClosed({ [name]: done }, (db) => ({ access: at.access, db, nowMs: at.now.ms }));
+    const out = await handlers[name]!({ user_id: OWNER }, { db: at.db, principal: human(OWNER) } as never);
+    expect(at.relay.deleted).toEqual([]);
+    await out.afterCommit?.();
+    expect([...at.relay.deleted].sort()).toEqual(BOTH);
+  });
+});
+
 describe("フィーチャートグル local_browser が Off の間", () => {
   it.each(OPERATIONS.map((op) => op.name).filter((name) => name.startsWith("browser_connections.")))("%s を feature_disabled で断る", async (name) => {
     const at = await setup({ isOn: false });
+    // On の間に入れた開発者モードの行が残っていても、答えは変わらない
+    seedOwners(at);
+    seedMode(at);
     const connection = { ...TARGET, connection_id: "bcn_01890a5d-ac96-774b-bcce-000000000001" };
     const items: Record<string, object> = {
       "browser_connections.list": TARGET,
@@ -498,8 +688,8 @@ describe("切る", () => {
     expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason: "banner" });
     expect(await at.close(connection_id)).toEqual(closed);
     expect(at.events()).toEqual([
-      { event: "connected", origins: [ORIGIN], reason: null },
-      { event: "disconnected", origins: [ORIGIN], reason: "banner" },
+      { event: "connected", origins: [ORIGIN], reason: null, developer_mode: false },
+      { event: "disconnected", origins: [ORIGIN], reason: "banner", developer_mode: false },
     ]);
     expect(await at.extend(connection_id)).toEqual(refusal(409, "browser_connection_closed"));
   });
@@ -587,7 +777,7 @@ describe("期限", () => {
     expect(await at.shown(connection_id)).toMatchObject({ state: "closed", end_reason });
     expect(await at.extend(connection_id)).toEqual(refusal(409, "browser_connection_closed"));
     expect(await at.settle()).toBe(false);
-    expect(at.events()).toEqual(expect.arrayContaining([{ event: "disconnected", origins: [ORIGIN], reason: end_reason }]));
+    expect(at.events()).toEqual(expect.arrayContaining([{ event: "disconnected", origins: [ORIGIN], reason: end_reason, developer_mode: false }]));
   };
 
   it("フロントが延ばし続ける間は、15 分や 8 時間が過ぎても切れない", async () => {
@@ -596,7 +786,7 @@ describe("期限", () => {
     for (let minutes = 0; minutes < 24 * 60; minutes += 5) {
       at.now.ms += 5 * 60_000;
       await at.keepAlive();
-      expect(await at.extend(connection_id)).toEqual({ ok: true, item: { connection_id, link_expires_at: new Date(at.now.ms + EDITOR_LINK_TTL_MS).toISOString() } });
+      expect(await at.extend(connection_id)).toEqual({ ok: true, item: { connection_id, link_expires_at: new Date(at.now.ms + EDITOR_LINK_TTL_MS).toISOString(), developer_mode: false } });
     }
     await at.settle();
     expect(at.relay.deleted).toEqual([]);
@@ -847,8 +1037,8 @@ describe("操作の記録とログ", () => {
     const opened = await at.send(item);
     await at.close(connection_id, "icon");
     expect(at.records()).toMatchObject([
-      { pk: `USER#${OWNER}`, operation: "browser_connections.open", browser: { event: "connected", origins: [ORIGIN], reason: null } },
-      { pk: `USER#${OWNER}`, operation: "browser_connections.close", browser: { event: "disconnected", origins: [ORIGIN], reason: "icon" } },
+      { pk: `USER#${OWNER}`, operation: "browser_connections.open", browser: { event: "connected", origins: [ORIGIN], reason: null, developer_mode: false } },
+      { pk: `USER#${OWNER}`, operation: "browser_connections.close", browser: { event: "disconnected", origins: [ORIGIN], reason: "icon", developer_mode: false } },
     ]);
     for (const record of at.records()) expect(record["target_ids"]).toEqual(expect.arrayContaining([SES, connection_id]));
     const audits = JSON.stringify(at.table.rows("audit"));

@@ -68,6 +68,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
   }),
   // つなぐ。challenge は一覧の値、signature はそれへの拡張機能の署名。ticket は 1 回だけ渡し、60 秒で切れる。冪等キーを持たない（応答のチケットを残さない）。
   // resume は、中継が途切れたか 1 本の上限が近いときの、フロントの自動のつなぎ直し。本人・AI・API が終わらせた接続なら browser_connection_closed で断る。
+  // developer_mode は、開発者モードの接続か（docs/nd-factory/local-browser.md の「開発者モード」）。頼みの中身によらず、API が毎回判定する。
   // browser_challenge_used は使い終わった値、browser_signature_invalid は登録した鍵と合わない署名、local_browser_not_registered は登録していない Chrome
   human("browser_connections.open", ["F30"], "browser_connections.list", AUDIT, {
     item: z.strictObject({ ...CONNECTION, local_browser_id: idOf("lbr"), challenge: browserChallenge, signature: browserSignature, resume: z.literal(true).optional() }),
@@ -81,6 +82,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
         ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
         ticket_expires_at: at,
         link_expires_at: at,
+        developer_mode: z.boolean(),
       }),
     ),
     reasons: [
@@ -88,7 +90,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
       ...(["browser_relay_unavailable", "containers_unavailable", "team_not_enabled", "repo_not_in_project", "local_browser_not_registered", "browser_challenge_used", "browser_signature_invalid", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
     ],
     examples: {
-      normal: [one({ connection_id: ID, session_id: SESSION, origins: ["https://staging.example.com"], relay_url: "wss://relay.example.com/acme-dev-ws", ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2026-01-03T00:02:00.000Z", link_expires_at: "2026-01-03T00:16:00.000Z" })],
+      normal: [one({ connection_id: ID, session_id: SESSION, origins: ["https://staging.example.com"], relay_url: "wss://relay.example.com/acme-dev-ws", ticket: "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke", ticket_expires_at: "2026-01-03T00:02:00.000Z", link_expires_at: "2026-01-03T00:16:00.000Z", developer_mode: false })],
       edge: [],
     },
   }),
@@ -102,13 +104,13 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     reasons: [...reasons, ...(["local_browser_not_registered", "local_browser_not_open", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const)],
     examples: { normal: [one({ connection_id: ID, local_browser_id: BROWSER })], edge: [] },
   }),
-  // 期限を今から 15 分へ延ばす。フロントは、つないでいる間、操作の有無によらず 5 分ごとに呼ぶ
+  // 期限を今から 15 分へ延ばす。フロントは、つないでいる間、操作の有無によらず 5 分ごとに呼ぶ。開発者モードかどうかも、つなぐときと同じに判定し直す
   human("browser_connections.extend", ["F30"], "browser_connections.list", AUDIT, {
     item: z.strictObject(CONNECTION),
     sameTarget: ["connection_id"],
-    result: okItem(z.strictObject({ connection_id: idOf("bcn"), link_expires_at: at })),
+    result: okItem(z.strictObject({ connection_id: idOf("bcn"), link_expires_at: at, developer_mode: z.boolean() })),
     reasons: [...reasons, { code: "browser_connection_closed", status: 409, when: "always" }],
-    examples: { normal: [one({ connection_id: ID, link_expires_at: "2026-01-03T00:26:00.000Z" })], edge: [] },
+    examples: { normal: [one({ connection_id: ID, link_expires_at: "2026-01-03T00:26:00.000Z", developer_mode: false })], edge: [] },
   }),
   // 切るか、頼みを断る。中継の両方の接続を切る。もう切れた接続も同じ結果を返し、途切れただけの接続なら、本人が終わらせた理由に書き替える
   human("browser_connections.close", ["F30"], "browser_connections.list", AUDIT, {

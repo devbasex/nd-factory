@@ -75,6 +75,9 @@ const verificationSchema = z.looseObject({
     preparation: text,
     steps: z.array(z.looseObject({ open: text, do: text, expect: text })).min(1).max(VERIFY_STEPS_MAX),
     rollback: text,
+    // 着手の条件の行と、受け入れテストの行の ID（devbasex/ai-plugins#7247）。条件の行の無い依頼と、ID を持たない前の NDF では無い
+    condition: z.string().nullish(),
+    acceptance_test_id: z.string().nullish(),
   }),
   ...askLifecycle,
 });
@@ -110,6 +113,8 @@ function verificationOf(raw: unknown): AskApproval | null {
     steps: r.steps.map((s) => ({ open: line(s.open), do: line(s.do), expect: line(s.expect) })),
     rollback: line(r.rollback),
     asked_at: new Date(read.asked_at).toISOString(),
+    ...(request.acceptance_test_id == null ? {} : { acceptance_test_id: request.acceptance_test_id }),
+    has_condition: request.condition != null,
   });
   if (!material.success) return null;
   const issue = Number(request.target.ref.slice(1));

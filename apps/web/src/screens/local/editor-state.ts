@@ -118,6 +118,20 @@ export function saveBlockOf({ working, linked, conflicted }: { readonly working:
   return conflicted ? "local.editor.close.conflict" : null;
 }
 
+/** ファイルのタブの今の様子。isRead は中身を読めたか、diffing は差分を見ているか */
+type FileSituation = Parameters<typeof saveBlockOf>[0] & { readonly isRead: boolean; readonly dirty: boolean; readonly diffing: boolean };
+/** メニューの項目を押せない理由。save は保存、write は本文を書き換える項目、view は本文を読むだけの項目。null は押せる */
+type MenuBlocks = { readonly save: MessageKey | null; readonly write: MessageKey | null; readonly view: MessageKey | null };
+
+/** ファイルのタブのメニューの項目を押せない理由。作業中の理由は、1 つのメニューで 1 回だけ出せるよう、どの項目も同じ文にする */
+export function menuBlocksOf({ isRead, working, linked, conflicted, dirty, diffing }: FileSituation): MenuBlocks {
+  if (!isRead) return { save: "local.editor.menu.unread", write: "local.editor.menu.unread", view: "local.editor.menu.unread" };
+  const view = diffing ? "local.editor.menu.diffing" : null;
+  if (working) return { save: "local.editor.readonly", write: "local.editor.readonly", view };
+  const save = !linked ? "local.editor.close.unlinked" : conflicted ? "local.editor.menu.conflict" : dirty ? null : "local.editor.menu.clean";
+  return { save, write: view, view };
+}
+
 type Candidate = { readonly path: string; readonly place: EditorFilePlace };
 export type OpenPlan = { readonly issue: number | null; readonly candidates: readonly [Candidate, ...Candidate[]] };
 

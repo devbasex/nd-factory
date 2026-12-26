@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from "react";
-import { DetailTabContext } from "../../screens/frame/detail-tab.ts";
+import { type DetailTab, DetailTabContext } from "../../screens/frame/detail-tab.ts";
 import { PollingShownContext } from "../../screens/shared/foreground-polling.ts";
 import { type Place, PlaceContext } from "../../screens/shared/place.tsx";
 import { PageTitleContext } from "../top-bar.tsx";
@@ -30,22 +30,21 @@ export type FrameWaitingProps = {
 const isEditing = ({ target }: FormEvent): boolean =>
   target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && (target.type === "text" || target.closest(".nd-verify-mark") !== null));
 
-/** 開いた中身が無いと分かったら、URL がほかへ移ってからタブを外す。返す関数で、無いことを知らせる */
-export function useDetailGone({ pointed, onTitle, onGone }: Pick<FrameWaitingProps, "pointed" | "onTitle" | "onGone">): () => void {
-  const [gone, setGone] = useState(false);
-  // URL が指す間は、理由を読めるように残す
+/** 詳細のタブが中身に渡す口（DetailTab）。開いた中身が無いと知らされたら、URL がほかへ移ってからタブを外し、出さないと知らされたら、すぐ外す */
+export function useDetailTab({ pointed, onTitle, onGone }: Pick<FrameWaitingProps, "pointed" | "onTitle" | "onGone">): DetailTab {
+  const [gone, setGone] = useState<"later" | "now" | null>(null);
+  // 中身が無いときは、URL が指す間は、理由を読めるように残す
   useEffect(() => {
-    if (gone && !pointed) onGone();
+    if (gone === "now" || (gone === "later" && !pointed)) onGone();
   }, [gone, pointed]);
   // 閉じた後に開き直したとき、前の題を出さない。見られなくなったものの題を残さないためである
   useEffect(() => () => onTitle(null), []);
-  return () => setGone(true);
+  return useMemo(() => ({ named: onTitle, gone: () => setGone("later"), close: () => setGone("now") }), []);
 }
 
 // 承認待ちの詳細のタブ 1 つの中身。会話の資料（R17 の ?panel=approval など）も、会話のタブから離してここに描く
 export function FrameWaiting({ place, owner, pointed, titleFree, shown, banner, onTitle, onEdit, onGone, children }: FrameWaitingProps) {
-  const gone = useDetailGone({ pointed, onTitle, onGone });
-  const tab = useMemo(() => ({ named: onTitle, gone }), []);
+  const tab = useDetailTab({ pointed, onTitle, onGone });
   return (
     <PlaceContext value={place}>
       <PollingShownContext value={shown}>

@@ -1,6 +1,6 @@
 import { faker } from "@faker-js/faker";
 import { Ajv2020 } from "ajv/dist/2020.js";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { fake, seed, setFaker } from "zod-schema-faker/v4";
 import { buildDummy, buildOpenApi, buildOperationSchemas, examplesOf } from "../scripts/artifacts.ts";
@@ -25,6 +25,20 @@ function sampleItems(op: OperationDef & { item: z.ZodType }): unknown[] {
   return Array.from({ length: ITEM_SAMPLES }, () => fake(op.item));
 }
 
+// 配列に同じ種類の文字列（頭が同じ ID・日時）が並ぶとき、最初と最後の間にあるか。
+// 数百件の ID を 1 件ずつ壊すと、壊すたびに配列の全体を検証するので、件数の 2 乗の時間が掛かる。壊し方が同じなので両端だけを壊す
+function repeatsBetween(values: readonly unknown[], index: number): boolean {
+  const kindOf = (v: unknown): string | null => {
+    if (typeof v !== "string") return null;
+    if (UTC_DATE_TIME.test(v)) return "日時";
+    return PREFIXED_ID.test(v) ? v.slice(0, v.indexOf("_")) : null;
+  };
+  const kind = kindOf(values[index]);
+  if (kind === null) return false;
+  const same = (v: unknown) => kindOf(v) === kind;
+  return values.findIndex(same) < index && index < values.findLastIndex(same);
+}
+
 // 見本の中の値を 1 か所ずつ壊した反例（時刻帯の無い日時・通貨の無い金額・頭の違う ID）
 function brokenCopies(value: unknown, path = "$"): Case[] {
   if (typeof value === "string") {
@@ -33,7 +47,7 @@ function brokenCopies(value: unknown, path = "$"): Case[] {
     return [];
   }
   if (Array.isArray(value)) {
-    return value.flatMap((v, i) => brokenCopies(v, `${path}[${i}]`).map((c) => ({ ...c, value: value.map((w, j) => (j === i ? c.value : w)) })));
+    return value.flatMap((v, i) => (repeatsBetween(value, i) ? [] : brokenCopies(v, `${path}[${i}]`)).map((c) => ({ ...c, value: value.map((w, j) => (j === i ? c.value : w)) })));
   }
   if (value === null || typeof value !== "object") return [];
   const obj = value as Record<string, unknown>;
@@ -48,13 +62,19 @@ function brokenCopies(value: unknown, path = "$"): Case[] {
   return out;
 }
 
-function compare(ops: readonly OperationDef[]): Comparison {
+type Schemas = { ajv: Ajv2020; openApi: Ajv2020 };
+
+function schemasOf(ops: readonly OperationDef[]): Schemas {
   const ajv = new Ajv2020({ strict: true, validateFormats: false });
   ajv.addSchema(buildOperationSchemas(ops), "ops");
   // openapi.json の components.schemas の要素の形。受け口 user の操作だけが載る。
   // 要素の中の $ref は文書の根からの "#/components/schemas/…" のため、components を持つ文書として足す
   const openApi = new Ajv2020({ strict: false, validateFormats: false });
   openApi.addSchema({ components: buildOpenApi(ops).components ?? {} }, "openapi");
+  return { ajv, openApi };
+}
+
+function compare(ops: readonly OperationDef[], { ajv, openApi }: Schemas = schemasOf(ops)): Comparison {
   const result: Comparison = { items: 0, openApiItems: 0, successes: 0, failures: 0, mismatches: [] };
   const check = (name: string, zod: z.ZodType, ajvSchema: object | string, cases: Case[]): number => {
     const validate = typeof ajvSchema === "string" ? ajv.getSchema(ajvSchema) : ajv.compile(ajvSchema);
@@ -112,13 +132,18 @@ function compare(ops: readonly OperationDef[]): Comparison {
 }
 
 describe("形の往復", () => {
-  // 形を書いた操作の数に比例して時間が掛かる（並べて走らせると 5 秒の既定を超える）ので、上限を延ばす
-  it("形のある操作とテスト用の操作で、zod と JSON Schema の合否が同じ", { timeout: 30_000 }, () => {
-    const shaped = OPERATIONS.filter((op) => !isPending(op.item) && !isPending(op.result));
-    const result = compare([...shaped, ...FIXTURE_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
+  // 形を書いた操作の数に比例して時間が掛かるので、1 本で全部を回さず、操作ごとに分ける。JSON Schema は全部の操作で 1 つの文書を共に使う
+  const shaped = [...OPERATIONS.filter((op) => !isPending(op.item) && !isPending(op.result)), ...FIXTURE_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS];
+  let schemas: Schemas;
+  beforeAll(() => {
+    schemas = schemasOf(shaped);
+  }, 30_000);
+
+  it.each(shaped.map((op) => [op.name, op] as const))("zod と JSON Schema の合否が同じ: %s", { timeout: 30_000 }, (_name, op) => {
+    const result = compare([op], schemas);
     expect(result.mismatches).toEqual([]);
     expect(result.items).toBeGreaterThan(0);
-    expect(result.openApiItems).toBeGreaterThan(0);
+    if (op.endpoint === "user") expect(result.openApiItems).toBeGreaterThan(0);
     expect(result.successes).toBeGreaterThan(0);
     expect(result.failures).toBeGreaterThan(0);
   });

@@ -32,7 +32,7 @@ const plan = z.strictObject({
 type Plan = z.infer<typeof plan>;
 
 const CHANGES: SettingPlanChange[] = [
-  { change: { kind: "project_create", team_id: TEAM, name: "acme-site", primary_repository: "acme/site" }, before: {}, names: { ...NO_NAMES, team: "acme" }, state: "open" },
+  { change: { kind: "project_create", name: "acme-site", primary_repository: "acme/site" }, before: {}, names: NO_NAMES, state: "open" },
   { change: { kind: "project_archive", project_id: PROJECT_A }, before: { name: "acme-web" }, names: { ...NO_NAMES, project: "acme-web" }, state: "applied" },
   { change: { kind: "machine_delete", machine_id: MACHINE, removal_kind: "no_longer_used" }, before: { name: "acme-pc" }, names: { ...NO_NAMES, machine: "acme-pc" }, state: "open" },
 ];

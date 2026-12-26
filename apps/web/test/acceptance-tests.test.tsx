@@ -122,9 +122,9 @@ describe("カードの並びと件数", () => {
     expect([issuesOf(one), entriesOf(one, "verify")]).toEqual([["#1"], ["api/#1"]]);
   });
 
-  it("行は押せない。押せるのは Issue の番号だけで、切った文には続きを読む所を添える", () => {
+  it("行はリポジトリと行の ID を持つ詳細の URL を、番号は Issue を開く。切った文には続きを読む所を添える", () => {
     const host = panel([listOf([testOf(1, { truncated: ["check"] })])]);
-    expect([...rowsOf(host)[0]!.querySelectorAll("a, button")].map((one) => one.getAttribute("href"))).toEqual(["https://github.com/acme/web/issues/1"]);
+    expect([...rowsOf(host)[0]!.querySelectorAll("a, button")].map((one) => one.getAttribute("href"))).toEqual(["https://github.com/acme/web/issues/1", "/?panel=test&repo=acme%2Fweb&item=t-1"]);
     expect(rowsOf(host)[0]!.textContent).toContain("続きは Issue で読めます");
   });
 

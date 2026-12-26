@@ -196,6 +196,10 @@
     "owner": "#2119"
   },
   {
+    "operation": "machine.feature_usage.get",
+    "owner": "#2635"
+  },
+  {
     "operation": "machine.organizer_wipes.create",
     "owner": "#10"
   }

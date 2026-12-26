@@ -2,23 +2,25 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffe
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
+import { routePath } from "../../routes/route-table.ts";
 import { talkDocks } from "../frame/dock-places.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { Loading } from "../../ui/loading.tsx";
-import { usePlace } from "../shared/place.tsx";
+import { BackLink, usePlace } from "../shared/place.tsx";
 import type { DockPanelId } from "../../ui/panels.ts";
 
 // 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
-const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "editor"] as const;
+const KINDS = ["queue", "run", "test", "talk", "approval", "question", "verification", "editor"] as const;
 export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
+const isMaterial = (kind: PanelKind): kind is MaterialPanel => kind === "approval" || kind === "question" || kind === "verification";
 
 // パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、
-// talk は実行の会話の ID（#1458）
-const PARAMS = ["panel", "repo", "issue", "name", "id", "talk", "notice", "tab", "ev"];
+// talk は実行の会話の ID（#1458）、item は受け入れテストの行の ID（#2718。リポジトリは repo に `owner/name` で入れる）
+const PARAMS = ["panel", "repo", "item", "issue", "name", "id", "talk", "notice", "tab", "ev"];
 
 /** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、検証依頼は検証依頼の手順、ほかは承認資料 */
 export const panelOfGate = (gate: string): MaterialPanel => (gate === "ask" ? "question" : gate === "verify" ? "verification" : "approval");
@@ -44,7 +46,7 @@ export function withPanel(search: string, values: { panel: PanelKind } & Readonl
 }
 
 // 中身を指す値。タブと根拠（tab・ev）と通知（notice）は、同じ中身の中の見え方なので比べない
-const TARGET_PARAMS = ["panel", "repo", "issue", "name", "id", "talk"];
+const TARGET_PARAMS = ["panel", "repo", "item", "issue", "name", "id", "talk"];
 
 /**
  * 2 つの URL の後ろの値が、進捗のほかの同じ中身（実行の詳細か資料）を指すか。進捗の行のうち、隣のタブで開いている中身の行に印を付けるのに使う。
@@ -62,6 +64,12 @@ export function runTarget(search: string): { repo: string | null; name: string |
   const params = new URLSearchParams(search);
   const issue = params.get("issue");
   return { repo: params.get("repo"), name: issue === null ? params.get("name") : `#${issue}` };
+}
+
+/** パネルの URL の値の、受け入れテストを指す値。repo は `owner/name`、id は行の ID */
+export function testTarget(search: string): { repo: string | null; id: string | null } {
+  const params = new URLSearchParams(search);
+  return { repo: params.get("repo"), id: params.get("item") };
 }
 
 /** 実行の会話の URL の後ろの値から、その実行の詳細を開く値。実行の詳細の値はそのまま返し、どの実行のものでもない会話では空 */
@@ -262,6 +270,8 @@ export function SidePanel({
       {heading}
       <header className="nd-panel-head" hidden={!tabbed && title === null}>
         {title === null ? null : back}
+        {/* 通知やリンクから資料を直に開いても、承認待ちの一覧へ行けるようにする（640 px 未満だけ。パネルの配置では一覧がサイドバーにある） */}
+        {dock === null && isMaterial(kind) ? <BackLink to={routePath("R16")} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} /> : null}
         {title}
         {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
         {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}

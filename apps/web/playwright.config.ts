@@ -113,6 +113,20 @@ const TOUCH_PROJECT = {
   use: { ...devices["Desktop Chrome"], viewport: { width: 1194, height: 834 }, hasTouch: true },
 };
 
+/** Chromium でないブラウザーの枠だけで打つ spec。幅の枠では打たない */
+const OTHER_BROWSER_SPECS = ["**/editor-paste-denied.spec.ts"];
+
+/**
+ * ブラウザーで振る舞いが分かれる所だけを打つ、WebKit と Firefox の枠。ブラウザーは CI の Playwright のイメージに入っている。
+ * 手数の目標の場面を打たないので、待ち時間の記録の幅に数えない
+ */
+const OTHER_BROWSER_PROJECTS = (["webkit", "firefox"] as const).map((name) => ({
+  name,
+  metadata: { budgetScenes: false },
+  testMatch: OTHER_BROWSER_SPECS,
+  use: { ...devices[name === "webkit" ? "Desktop Safari" : "Desktop Firefox"], viewport: { width: 1280, height: 800 } },
+}));
+
 /** ダミーの mode の配信物を出すサーバー */
 export const DUMMY_SERVER = {
   command: "npx vite build --mode dummy && npx vite preview --mode dummy",
@@ -158,9 +172,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    ...widthProjects([...SPEED_SPECS, ...MOBILE_SPECS, ...SCREEN_SPECS, ...TOUCH_SPECS], NARROW_SPECS),
+    ...widthProjects([...SPEED_SPECS, ...MOBILE_SPECS, ...SCREEN_SPECS, ...TOUCH_SPECS, ...OTHER_BROWSER_SPECS], NARROW_SPECS),
     { ...MOBILE_PROJECT, testMatch: MOBILE_SPECS },
     { ...TOUCH_PROJECT, testMatch: TOUCH_SPECS },
+    ...OTHER_BROWSER_PROJECTS,
   ],
   webServer: [PROD_SERVER, DUMMY_SERVER],
 });

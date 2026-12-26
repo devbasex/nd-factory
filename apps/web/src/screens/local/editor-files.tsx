@@ -5,8 +5,8 @@ import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { useSessionFiles } from "./editor-connection.ts";
-import { FileLabelText, hintedName, useFileLabels } from "./editor-file-label.tsx";
-import { closeOpenFile, type FileTab, isRead, lastSeenFile, openFileAt, openFilesOf, type OpenFiles, stopAsking, useOpenFiles } from "./editor-open-files.ts";
+import { FileLabelText, useFileLabels } from "./editor-file-label.tsx";
+import { type FileTab, isRead, lastSeenFile, openFileAt, openFilesOf, type OpenFiles, stopAsking, useOpenFiles } from "./editor-open-files.ts";
 import { fileNameOf, saveBlockOf } from "./editor-state.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow, currentConversation } from "./session-list.ts";
@@ -99,9 +99,8 @@ export function OpenFilesKeeper({ client }: { client: LocalClient }) {
   );
 }
 
-/** スマートフォンの幅の、題の行。押すと、そのセッションで開いているファイルの一覧を出し、選ぶと替わる。閉じるボタンは、出しているファイルを閉じる */
-export function OpenFileTitle({ containerId }: { containerId: string }) {
-  const { t } = useI18n();
+/** スマートフォンの幅の、題の行。押すと、そのセッションで開いているファイルの一覧を出し、選ぶと替わる。menuHost は、右端の「⋯」（本文と一緒に読むので、エディターのパネルが描く）の場所を受ける */
+export function OpenFileTitle({ containerId, menuHost }: { containerId: string; menuHost: (host: HTMLElement | null) => void }) {
   const rows = useOpenFiles().rows.filter(({ session_id }) => session_id === containerId);
   const labels = useFileLabels(rows, () => null);
   const current = lastSeenFile(rows, containerId);
@@ -134,9 +133,7 @@ export function OpenFileTitle({ containerId }: { containerId: string }) {
           </MenuGroup>
         )}
       </Menu>
-      <button type="button" className="nd-editor-title-close" aria-label={t("local.editor.close.tab", { name: hintedName(label) })} onClick={() => closeOpenFile(current.id)}>
-        <span aria-hidden="true">×</span>
-      </button>
+      <div className="nd-editor-title-menu" ref={menuHost} />
     </div>
   );
 }

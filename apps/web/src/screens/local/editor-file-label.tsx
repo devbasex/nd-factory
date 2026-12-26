@@ -30,8 +30,8 @@ export function useFileLabels(rows: readonly OpenFileRow[], nameOf: (ids: Sessio
   );
 }
 
-/** 見分けとリポジトリを添えた名前。ボタンの読み上げに使う */
-export const hintedName = ({ name, hint, repo }: FileLabel): string => [name, hint, repo].filter((part) => part !== null).join(" ");
+/** 見分けとリポジトリを添えた名前 */
+const hintedName = ({ name, hint, repo }: FileLabel): string => [name, hint, repo].filter((part) => part !== null).join(" ");
 
 /** タブの題。読み上げに使い、見えている文字の後ろに場所を添える。unsaved は、保存していない変更があることの文言 */
 export const tabTitle = (label: FileLabel, unsaved: string): string => [hintedName(label), ...(label.dirty ? [unsaved] : []), label.place].join(" ");

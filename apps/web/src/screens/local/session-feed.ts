@@ -328,9 +328,20 @@ export function useSessionFeed({ client, io, online, teams, projects, failed: fr
     [client],
   );
   const read = useScreenRead(SPEC, counted, io);
-  const { reload } = read;
-  useForegroundPolling(async () => {
-    if (inflight.current === 0 && io.online()) reload();
+  const { reload, reloading } = read;
+  // 読み出しの途中でページが見える状態へ戻ったら、終わった後にもう 1 回読む。捨てると、戻る前の値が次の間隔まで残る
+  const isReading = useRef(reloading);
+  const resumedWhileReading = useRef(false);
+  useEffect(() => {
+    isReading.current = reloading;
+    if (reloading || !resumedWhileReading.current) return;
+    resumedWhileReading.current = false;
+    reload();
+  }, [reloading, reload]);
+  useForegroundPolling(async (resumed) => {
+    if (!io.online()) return;
+    if (resumed && isReading.current) resumedWhileReading.current = true;
+    else if (resumed || inflight.current === 0) reload();
   }, POLL_MS);
   // つながりが変わったら、写しの表示と読み直しを切り替える
   const wasOnline = useRef(online);

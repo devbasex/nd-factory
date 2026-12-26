@@ -2,15 +2,15 @@ import { FEATURE_FLAG_NAMES, type FeatureFlagName } from "@nd-factory/contracts/
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS, type OperationName } from "@nd-factory/contracts/operations";
 import type { AuditRow } from "@nd-factory/contracts/rows/audit";
-import { FLAGS_PK, globalFlagCodec, USAGE_PK, usageDayCodec, userFlagCodec, type UsageCount, type UsageDayRow, type UsageStatus } from "@nd-factory/contracts/rows/saas";
+import { FLAGS_PK, globalFlagCodec, USAGE_PK, usageDayCodec, userFlagCodec, type FeatureUsageReport, type UsageCount, type UsageDayRow, type UsageStatus } from "@nd-factory/contracts/rows/saas";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
-import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import { decideFlag } from "@nd-factory/core/feature-flags";
 import type { Logger } from "@nd-factory/core/log";
 import { parsed as auditOf, userOf } from "../audit/rows.ts";
 import { loadAll, parsed } from "../projects/rows.ts";
+import { readOwners } from "./owners.ts";
 
 // 機能の使われ方（docs/nd-factory/feature-usage.md）。操作の記録（db-audit）から、操作とフィーチャートグルごとの使われた回数と使った人の数を日ごとに数え、
 // db-saas に 1 日 1 行で置く。読むのは SaaS オーナーとその委任だけ。利用者・チーム・プロジェクトの ID は行にも応答にもログにも出さない
@@ -177,7 +177,7 @@ async function readUsageDays(db: Db, limit: number): Promise<readonly UsageDayRo
 }
 
 /** saas_feature_usage.get。今あるトグルと操作を 1 件ずつ、判定と日ごとの数で返す */
-export async function readFeatureUsage(db: Db): Promise<HandlerOutput> {
+export async function readFeatureUsage(db: Db): Promise<FeatureUsageReport> {
   const rows = await readUsageDays(db, SHOWN_DAYS);
   const usageOf = (kind: "flag" | "operation", name: string, judged: boolean) => {
     const counts = rows.map((row) => (kind === "flag" ? row.flags : row.operations).find((count) => count.name === name));
@@ -189,5 +189,13 @@ export async function readFeatureUsage(db: Db): Promise<HandlerOutput> {
   };
   const flags = FEATURE_FLAG_NAMES.map((name) => usageOf("flag", name, true));
   const operations = COUNTED.map(({ name }) => usageOf("operation", name, JUDGED.has(name)));
-  return { result: { ok: true, item: { counted_days: rows.map((row) => row.day), judged_days: JUDGED_DAYS, low_below: LOW_BELOW, features: rows.length === 0 ? [] : [...flags, ...operations] } }, writes: [] };
+  return { counted_days: rows.map((row) => row.day), judged_days: JUDGED_DAYS, low_below: LOW_BELOW, features: rows.length === 0 ? [] : [...flags, ...operations] };
+}
+
+/**
+ * マシンの持ち主が SaaS オーナーなら、機能の使われ方。違えば null。
+ * マシンの API の関数は db-saas に Query しか許されていないので（infra/lib/app-stack.ts の grantFlagReads）、SaaS オーナーの行も 1 行の取得でなく区切りの Query で見る
+ */
+export async function featureUsageForOwner(db: Db, userId: string): Promise<FeatureUsageReport | null> {
+  return (await readOwners(db)).some(({ row }) => row.user_id === userId) ? await readFeatureUsage(db) : null;
 }

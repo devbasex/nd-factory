@@ -102,12 +102,30 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/approvals.md",
+      "id": "approvals",
+      "audience": "user",
+      "en": {
+        "title": "Answer approvals and questions",
+        "summary": "Choose an item waiting for you, read it, answer it, and return to the list"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/workspace.md",
       "id": "workspace",
       "audience": "user",
       "en": {
         "title": "View, find, and edit workspace files",
         "summary": "Open, read, edit, and save files in your browser"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/onboarding.md",
+      "id": "onboarding",
+      "audience": "user",
+      "en": {
+        "title": "Set up a repository and project for something new",
+        "summary": "Choose what to build and a name, create a private repository and a project, then ask for development"
       }
     },
     {

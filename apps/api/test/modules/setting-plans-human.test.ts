@@ -109,7 +109,8 @@ const connected = (w: World) => {
   w.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, active: 2 }));
 };
 
-type Case = { readonly operation: string; readonly change: SettingChange; readonly before?: object; readonly names: object; readonly given?: (w: World) => void; readonly check: (w: World) => unknown | Promise<unknown> };
+// chosen は、案に無く、本人が確定で選ぶ値
+type Case = { readonly operation: string; readonly change: SettingChange; readonly chosen?: object; readonly before?: object; readonly names: object; readonly given?: (w: World) => void; readonly check: (w: World) => unknown | Promise<unknown> };
 // 設計の「案まで作り、本人が確定」の全部。K6 の 9 個と K7 の 4 個
 const PLANNED = [
   ["projects.create", "project_transfers.create", "project_transfers.accept", "projects.archive", "invitations.create", "shared_document_places.update", "work_repositories.create", "work_repositories.update", "work_repositories.delete"],
@@ -118,8 +119,9 @@ const PLANNED = [
 const CASES: readonly Case[] = [
   {
     operation: "projects.create",
-    change: { kind: "project_create", team_id: TEAM, name: "新しいサイト", primary_repository: "acme/new-site" },
-    names: { team: "acme" },
+    change: { kind: "project_create", name: "新しいサイト", primary_repository: "acme/new-site" },
+    chosen: { team_id: TEAM },
+    names: {},
     check: (w) => expect(w.table.rows("projects")).toContainEqual(expect.objectContaining({ sk: "PROJECT", name: "新しいサイト", current_team_id: TEAM })),
   },
   {
@@ -235,7 +237,7 @@ describe("人が確定する操作（K6 と K7）の案", () => {
     expect(CASES.map(({ operation }) => operation)).toEqual(PLANNED);
   });
 
-  it.each(CASES.map((one) => [one.change.kind, one] as const))("%s は、案を受けても、本人が確定するまで何も変わらず、確定すると変わる", async (_kind, { operation, change, before = {}, names, given, check }) => {
+  it.each(CASES.map((one) => [one.change.kind, one] as const))("%s は、案を受けても、本人が確定するまで何も変わらず、確定すると変わる", async (_kind, { operation, change, chosen = {}, before = {}, names, given, check }) => {
     const w = setup();
     given?.(w);
     const ai = await issued(w);
@@ -245,11 +247,11 @@ describe("人が確定する操作（K6 と K7）の案", () => {
     // AI は、発行した証明で案を読めるが、元の操作を直に呼ぶことも、確定することもできない
     expect((await ai("setting_plans.list", { machine_id: MCH, session_id: SES })).items).toMatchObject([{ plan_id: plan, changes: [{ change, state: "open" }] }]);
     const { kind: _kindOf, ...target } = change;
-    for (const answer of [await ai(operation, target), await ai("setting_plans.apply", { plan_id: plan, index: 0, change })]) expect(answer).toMatchObject({ status: 403, reason: "human_only", url: expect.stringContaining("https://app.example.com/") });
+    for (const answer of [await ai(operation, { ...target, ...chosen }), await ai("setting_plans.apply", { plan_id: plan, index: 0, change: { ...change, ...chosen } })]) expect(answer).toMatchObject({ status: 403, reason: "human_only", url: expect.stringContaining("https://app.example.com/") });
     expect(w.rows()).toBe(rows);
     expect(w.outside).toEqual([]);
 
-    expect(await w.apply(plan, change)).toMatchObject({ ok: true, item: { plan_id: plan, index: 0 } });
+    expect(await w.apply(plan, { ...change, ...chosen } as SettingChange)).toMatchObject({ ok: true, item: { plan_id: plan, index: 0 } });
     await check(w);
     // サインインの利用者を消すのは退会の確定だけで、接続を切るのは PC の登録の解除の確定だけ
     expect(w.outside).toEqual(change === LEAVE ? [`google_${OWNER}`] : change === REMOVE_PC ? ["acme-connection"] : []);

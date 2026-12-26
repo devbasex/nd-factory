@@ -1,0 +1,136 @@
+import type { Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- コネクタの暗号化のポートへ渡す KMS のクライアントを作る（横断の部品に KMS の呼び出しは無い）
+import { KMSClient } from "@aws-sdk/client-kms";
+import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
+import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { appendAudit } from "@nd-factory/core/audit";
+import { type Clock, createClock } from "@nd-factory/core/clock";
+import { createDb, type Db, dynamoDocumentClient } from "@nd-factory/core/db";
+import { type Id, newId } from "@nd-factory/core/ids";
+import { createLogger, errorNameOf, type Logger } from "@nd-factory/core/log";
+import { awsClient } from "@nd-factory/core/outbound";
+import type { LambdaFunctionURLEvent } from "aws-lambda";
+import { type ConnectorCipher, createConnectorCipher } from "../modules/connectors/cipher.ts";
+import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
+import { createConnectorRelay } from "../modules/connectors/relay.ts";
+import { createConnectorStore } from "../modules/connectors/store.ts";
+import { type ConnectorCaller, readConnectorCaller, readUsableConnector } from "../modules/local/connector-proofs.ts";
+import { type FeatureFlags, featureFlagsOf } from "../modules/saas/flags.ts";
+import { tableNamesOf } from "./api-fn.ts";
+
+// コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
+// 中継の本体につなぎ、応答を少しずつ流す。スタックにはまだ無く、どこからも呼ばれない
+
+const FN = "connector-fn";
+
+export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
+  readonly db: Db;
+  readonly flags: FeatureFlags;
+  readonly cipher: ConnectorCipher;
+  readonly webOrigin: string;
+  readonly clock: Clock;
+  readonly logFor: (requestId: string) => Logger;
+};
+
+/** 種類 1 つの今の状態。トグルが Off の種類は、在ることも知らせないよう null にする */
+async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"]): Promise<ConnectorGrant | null> {
+  const usable = await readUsableConnector(db, flags, caller, connector.id);
+  if (usable.ok) return { connector, connection: usable.connection, stopped: false };
+  switch (usable.refusal) {
+    case "disabled":
+      return null;
+    case "stopped_by_team":
+      return { connector, connection: null, stopped: true };
+    case "not_connected":
+      return { connector, connection: null, stopped: false };
+    case "reauth_required":
+      return { connector, connection: usable.connection, stopped: false };
+  }
+}
+
+async function admit(deps: ConnectorFnDeps, proof: string): Promise<Admission | null> {
+  const caller = await readConnectorCaller(deps.db, deps.flags, proof, deps.clock.epochMs());
+  if (caller === null) return null;
+  const grants = await Promise.all(CONNECTORS.map((connector) => grantOf(deps, caller, connector)));
+  return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
+}
+
+/** 呼び出し 1 回を操作の記録に足す。主体は、証明を示したセッションの AI */
+const record = ({ db, clock }: ConnectorFnDeps, requestId: string, { at, userId, sessionId, projectId, connector, tool, outcome, feature }: ConnectorCallRecord): Promise<void> =>
+  appendAudit(
+    db,
+    {
+      auditId: newId("aud", clock),
+      requestId,
+      at,
+      actor: { principal: { kind: "mission", userId: userId as Id<"usr">, sessionId: sessionId as Id<"ses"> }, mcpClientName: null },
+      channel: "mcp",
+      operation: "connectors.call",
+      targetIds: {},
+      projectId: projectId as Id<"prj">,
+      result: { outcome: outcome === "done" ? "ok" : "rejected", status: 200, reasons: [] },
+      itemIndex: null,
+      connector: { connector, tool, outcome },
+      ...(feature === null ? {} : { feature }),
+    },
+    null,
+    clock,
+  );
+
+function requestOf({ rawPath, rawQueryString, headers, body, isBase64Encoded, requestContext }: LambdaFunctionURLEvent): Request {
+  const { method } = requestContext.http;
+  const url = `https://${requestContext.domainName}${rawPath}${rawQueryString === "" ? "" : `?${rawQueryString}`}`;
+  const given = new Headers(Object.entries(headers).flatMap(([name, value]) => (value === undefined ? [] : [[name, value] as [string, string]])));
+  return new Request(url, { method, headers: given, ...(body === undefined || method === "GET" || method === "HEAD" ? {} : { body: isBase64Encoded ? Buffer.from(body, "base64") : body }) });
+}
+
+/** 要求 1 つに答える。start は、状態とヘッダーを先に出して、本文の流れを返す */
+export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: LambdaFunctionURLEvent, start: (head: { statusCode: number; headers: Record<string, string> }) => Writable) => Promise<void> {
+  return async (event, start) => {
+    const ready = deps();
+    const { requestId } = event.requestContext;
+    const log = ready.logFor(requestId);
+    const relay = createConnectorRelay({
+      admit: (proof) => admit(ready, proof),
+      store: createConnectorStore(ready.db),
+      cipher: ready.cipher,
+      record: (call) => record(ready, requestId, call),
+      settingsUrl: `${ready.webOrigin}/me?item=connectors`,
+      clock: ready.clock,
+      log,
+      ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
+      ...(ready.wait === undefined ? {} : { wait: ready.wait }),
+    });
+    const response = await relay(requestOf(event));
+    const out = start({ statusCode: response.status, headers: Object.fromEntries(response.headers) });
+    if (response.body === null) {
+      // 状態とヘッダーは初めの書き込みの前に出るので、本文が無くても 1 回書く
+      out.write("");
+      out.end();
+      return;
+    }
+    try {
+      await pipeline(response.body, out);
+    } catch (error) {
+      // 投げると、Lambda が例外の文をログに残す
+      log.warn("コネクタの中継の応答を流し終えられない", { error: errorNameOf(error) });
+    }
+  };
+}
+
+function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>>): ConnectorFnDeps {
+  const webOrigin = env[API_ENV_NAMES.webOrigin];
+  const keyId = env[API_ENV_NAMES.connectorsKeyId];
+  if (!webOrigin || !keyId) throw new Error("フロントの URL かコネクタの鍵の環境変数が無い");
+  const clock = createClock();
+  const logFor = (requestId: string): Logger => createLogger({ request_id: requestId, fn: FN, endpoint: "mcp" });
+  const db = createDb(dynamoDocumentClient(), tableNamesOf(env));
+  return { db, flags: featureFlagsOf(db, clock, logFor("-")), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor };
+}
+
+// 実行環境ごとに 1 回だけ組む。フラグの読んだ値を使い回す
+let ready: ConnectorFnDeps | undefined;
+const handle = createConnectorHandler(() => (ready ??= defaultConnectorFnDeps(process.env)));
+
+export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent>((event, stream) => handle(event, (head) => awslambda.HttpResponseStream.from(stream, head)));

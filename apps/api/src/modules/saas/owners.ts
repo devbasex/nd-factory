@@ -20,7 +20,7 @@ const markKey = { pk: OWNERS_PK, sk: SAAS_OWNER_MARK_SK } as const;
 
 export const readMark = (db: Db): Promise<Loaded<SaasOwnerMarkRow> | null> => load(db, saasOwnerMarkCodec, markKey, "saas");
 
-const readOwner = (db: Db, userId: Id<"usr">): Promise<Loaded<SaasOwnerRow> | null> => load(db, saasOwnerCodec, saasOwnerKey({ user_id: userId }), "saas");
+export const readOwner = (db: Db, userId: Id<"usr">): Promise<Loaded<SaasOwnerRow> | null> => load(db, saasOwnerCodec, saasOwnerKey({ user_id: userId }), "saas");
 
 export const readOwners = (db: Db): Promise<Loaded<SaasOwnerRow>[]> => loadAll(db, saasOwnerCodec, OWNERS_PK, "OWNER#", "saas");
 

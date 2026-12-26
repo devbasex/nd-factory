@@ -75,6 +75,7 @@ import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand } from "./queue-panel.tsx";
 import { hasMoving, isQueueActive, queueCounts } from "./queue-view.ts";
+import { AcceptanceDetail } from "./acceptance-detail.tsx";
 import { RunContent } from "./run-detail.tsx";
 import { SessionQueuePanel } from "./session-queue-panel.tsx";
 import { useSessionQueue } from "./session-queue.ts";
@@ -615,10 +616,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ownPaths = new Set([location.pathname, sessionPath({ machine_id: machineId, container_id: containerId, session_id: sessionId }), ...rows.map(sessionPath)]);
   const ownDocks = dock === null ? [] : talkDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname));
   const progressPlace = ownDocks.find(({ id }) => id === "progress")?.place ?? null;
-  const requested = dock === null ? panelOf(location.search) : null;
+  // 受け入れテストの詳細は、フィーチャートグルが Off の間は出さない
+  const testsOn = useContext(FeatureFlagsContext).get("acceptance_tests") === true;
+  const kindOf = (search: string): PanelKind | null => {
+    const kind = panelOf(search);
+    return kind === "test" && !testsOn ? null : kind;
+  };
+  const requested = dock === null ? kindOf(location.search) : null;
   // 進捗の、URL の後ろの値。パネルの配置で描かない幅では、実行の詳細も同じ欄に描く
   const progressSearch = dock === null ? location.search : (progressPlace?.search ?? "");
-  const progressKind = panelOf(progressSearch);
+  const progressKind = kindOf(progressSearch);
   // 一覧に無い会話（止まった置き場の会話）を開いている間は、前の会話とのつながりを出せるよう止まった置き場の会話も読む（#1267）
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && linked === undefined;
@@ -939,14 +946,21 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const isFromFiles = (location.state as { fromFiles?: unknown } | null)?.fromFiles === true;
   // スマートフォンの幅で、開いているファイルが無いエディターは出さず、作業場所のページへ移る。そのページは最後に開いた会話のセッションに合わせるので、先に残す
   const needsTree = dock === null && requested === "editor" && editorAllowed && openFile === undefined;
+  const rememberTalk = () => Promise.resolve(device?.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId })).catch(() => undefined);
   useEffect(() => {
     if (!needsTree) return;
     if (isFromFiles) return void navigate(-1);
     return untilCleanup(
-      Promise.resolve(device?.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId })).catch(() => undefined),
+      rememberTalk(),
       () => void navigate(routePath("R2"), { replace: true, state: { showList: true, side: "workspace" } }),
     );
   }, [needsTree]);
+  // エディターのメニューの「作業場所の検索」。スマートフォンの幅ではサイドバーが無いので、検索のページへ移る。「戻る」でファイルへ戻れるよう、履歴に積む
+  const openFileSearch = () => {
+    if (fileSearch !== null) return fileSearch.open();
+    void rememberTalk().then(() => navigate(routePath("R2"), { state: { showList: true, side: "workspace", search: true, focusName: true } }));
+  };
+  const [editorMenuHost, setEditorMenuHost] = useState<HTMLElement | null>(null);
   const closePanel = () => {
     if (isFromFiles) return void navigate(-1);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
@@ -1213,11 +1227,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     editor: () =>
       container === null || openFile === undefined ? null : (
         <Suspense fallback={null}>
-          <EditorPanel key={openFile.id} client={client} machine={editorMachine} container={container} id={openFile.id} name={null} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+          <EditorPanel key={openFile.id} client={client} machine={editorMachine} container={container} id={openFile.id} name={null} menuHost={editorMenuHost} onFind={openFileSearch} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
       ),
     talk: (search) => runContent("talk", search),
     run: (search) => runContent("run", search),
+    test: (search) => <AcceptanceDetail key={search} client={client} device={device} machineId={machineId} containerId={containerId} search={search} projectId={container?.project_id ?? null} online={online} back />,
   };
   const panelBody = (kind: PanelKind, search: string) => <KnownReposContext value={knownRepos}>{panelBodies[kind](search)}</KnownReposContext>;
 
@@ -1364,7 +1379,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           onTab={openTab}
           onClose={closePanel}
           goesBack={isFromFiles}
-          title={panel === "editor" ? <OpenFileTitle containerId={containerId} /> : null}
+          title={panel === "editor" ? <OpenFileTitle containerId={containerId} menuHost={setEditorMenuHost} /> : null}
         >
           {panelBody(panel, location.search)}
         </SidePanel>
