@@ -1,8 +1,8 @@
-// 左ペインとサブペインの幅（px）の下限・上限・既定と、丸め方。左ペインは tokens.json の値と同じにする（単体テストが照合する）
+// サイドバーとサブペインの幅（px）の下限・上限・既定と、丸め方
 
 type WidthRange = { min: number; max: number };
 
-/** 左ペイン。既定は size.side */
+/** サイドバー */
 export const SIDE_WIDTH = { min: 200, max: 480, default: 270 } as const satisfies WidthRange & { default: number };
 
 /** サブペイン。上限は置く場所の広さで決まる */

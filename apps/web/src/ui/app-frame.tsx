@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../i18n/context.ts";
@@ -163,7 +163,7 @@ export function AppFrame(props: AppFrameProps) {
     <PanelDockContext value={shownDock}>
     <FileSearchContext value={activity === null ? null : fileSearch}>
     <DocumentListContext value={activity === null ? null : openList}>
-    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${sidePane.width}px` } as CSSProperties}>
+    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
