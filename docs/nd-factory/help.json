@@ -10,7 +10,8 @@
         "docs/operations/browser-extension-store.md",
         "docs/operations/ci-checks.md",
         "docs/operations/editor-measurement.md",
-        "docs/operations/retire-accounts-table.md"
+        "docs/operations/retire-accounts-table.md",
+        "docs/nd-factory/manual/acceptance-tests.md"
       ]
     },
     {
@@ -97,6 +98,17 @@
         "apps/nd-runtime/src/own-issues.ts",
         "apps/nd-runtime/src/queue-adds.ts",
         "apps/api/src/modules/local/own-issues.ts"
+      ]
+    },
+    {
+      "title": "シークレットを登録して、接続を確認するマニュアル",
+      "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/secret-entry.md",
+      "covers": [
+        "apps/web/src/screens/local/secret-entry.tsx",
+        "apps/web/src/screens/local/secret-check.tsx",
+        "apps/nd-runtime/src/secret-check.ts"
       ]
     },
     {

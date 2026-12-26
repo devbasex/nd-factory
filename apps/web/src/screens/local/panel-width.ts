@@ -1,6 +1,6 @@
 import { clampWidth, PANEL_WIDTH } from "../../ui/side-width.ts";
 
-// パネルの配置の前に、進捗などのパネルの幅を端末に置いていたキー（docs/nd-factory/detail/web-panels.md の「補助パネル」）。
+// パネルの配置の前に、進捗などのパネルの幅を端末に置いていたキー（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）。
 // 今の幅は配置とともに覚えるので、読むだけにする
 
 /** @internal */

@@ -267,7 +267,7 @@ export function SessionRow({ session, feed, team, badge, lead }: { session: List
   );
 }
 
-// 左ペインに固定する・外す。未保存の変更があるものは外せない
+// サイドバーに固定する・外す。未保存の変更があるものは外せない
 function MarkItems({ session, close }: { session: ListedSession; close: () => void }) {
   const { t, now } = useI18n();
   const marks = useContext(SessionMarksContext);

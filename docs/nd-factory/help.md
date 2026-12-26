@@ -148,7 +148,7 @@ nd-factory が回す開発（B）のための製品の機能である。Issue �
 | `external` | 外部の資料の英語の題と説明。`url` で対にする |
 | `excluded` | `include` の `exclude` に書いた文書を載せない理由 |
 
-`docs/operations/` から載せないのは、`browser-extension-store.md`（ストアに出す 1 人だけの作業）・`ci-checks.md`（このリポジトリの持ち主の設定）・`editor-measurement.md`・`retire-accounts-table.md`（1 回だけの移行）の 4 本である。
+`docs/operations/` から載せないのは、`browser-extension-store.md`（ストアに出す 1 人だけの作業）・`ci-checks.md`（このリポジトリの持ち主の設定）・`editor-measurement.md`・`retire-accounts-table.md`（1 回だけの移行）の 4 本である。`docs/nd-factory/manual/` から載せないのは、`acceptance-tests.md`（フィーチャートグルで隠している受け入れテストの使い方）の 1 本で、On にするときに目次へ移す。
 
 形は zod で `packages/contracts/src/help.ts` に置き、JSON Schema（[`help.schema.json`](../../packages/contracts/schema/help.schema.json)・[`help-page.schema.json`](../../packages/contracts/schema/help-page.schema.json)）を作る。`help.json` の形は NDF の形より狭く、`section` と `covers` を必ず書かせる。NDF の形が変わって合わなくなると、CI の検査が落ちる。
 
@@ -220,7 +220,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 ## 足りない文書
 
-設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 4 本は目次に載せてある。
+設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 5 本は目次に載せてある。
 
 フロントのルートの表・設定の項目・[パネルの種類](panel-layout.md#パネルの種類) と、今ある文書を照らした（2026-12-26）。題と 1 行の説明の案は、モックの目次にある。
 
@@ -236,7 +236,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 | `documents.md` | 共有文書、リポジトリの文書、版の選び方 | nd ランタイムの手順に、開発コンテナから出す方法だけ |
 | `mission.md` | ミッションのセッションの始め方、頼めること、本人が確定するもの、ndf-home の使い方 | セットアップマニュアルに ndf-home の作り方だけ |
 | `teams-and-projects.md` | 招待、リポジトリの追加、プロジェクトの割り当てと移管 | [セットアップマニュアル](../operations/setup-manual.md) に最初の 1 回だけ |
-| `secrets-and-logins.md` | シークレットの登録、Claude・GitHub・クラウドのログイン、サインイン方法 | セットアップマニュアルに最初の 1 回だけ |
+| `secrets-and-logins.md` | 設定のページでのシークレットの登録、Claude・GitHub・クラウドのログイン、サインイン方法 | セットアップマニュアルに最初の 1 回だけ。会話の中での登録は `secret-entry.md` |
 | `machines.md` | PC の登録と更新、休ませる・終了する・切り離すの違い（[#1772](https://github.com/devbasex/nd-factory/issues/1772) が書く） | nd ランタイムの手順に、コマンドの一部だけ |
 | `troubleshooting.md` | 会話が出ない、PC につながらない、ログインの期限が切れた | 3 つの文書の末尾に分かれている。各文書の表は残し、ここから引く |
 

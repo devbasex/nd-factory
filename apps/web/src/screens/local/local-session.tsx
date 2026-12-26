@@ -70,9 +70,10 @@ import { SettingPlans } from "./setting-plans.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
 import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
-import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody } from "./queue-panel.tsx";
+import { type KnownRepos, KnownReposContext, QueueBand } from "./queue-panel.tsx";
 import { hasMoving, isQueueActive, queueCounts } from "./queue-view.ts";
 import { RunContent } from "./run-detail.tsx";
+import { SessionQueuePanel } from "./session-queue-panel.tsx";
 import { useSessionQueue } from "./session-queue.ts";
 import { activityOf } from "./session-activity.ts";
 import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.tsx";
@@ -1195,7 +1196,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     queue: (search) => (
       <QueuePanel
         waiting={approvals.waiting}
-        queue={isSession ? <QueuePanelBody waiting={approvals.asks} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} own={own} /> : null}
+        queue={isSession ? <SessionQueuePanel client={client} device={device} machineId={machineId} containerId={containerId} waiting={approvals.asks} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} own={own} /> : null}
       />
     ),
     editor: () =>

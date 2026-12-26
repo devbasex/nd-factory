@@ -394,6 +394,10 @@ EOF
 EOF
   fi
   if [ -s "$mission" ] && [ -s "$onboarding" ]; then onboarding_guide; fi
+  # ミッションシナリオは、フィーチャートグル mission_scenarios が On のときだけ置いてある
+  if [ -s "$mission" ] && [ -d "$scenarios" ]; then
+    echo '- このセッションに渡されたシークレットで相手のサービスにつながるかは、nd-secret-check <ツールの ID> で確かめる（ID は引数なしで打つと出る）。値は引数にも会話にも書かない。出るのは結果の種類と番号か語だけで、unverified は「値が違う」ことではない。'
+  fi
   if [ -n "${2-}" ]; then
     local file="$2/theme.md"
     [ "$2" != . ] || file=theme.md
@@ -1345,9 +1349,9 @@ EOF
 approvals-entry)
   approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
   # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）と `nd-settings`（docs/nd-factory/detail/api.md の「設定の案」）と
-  # `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）と `nd-session-message`（docs/nd-factory/detail/session-messages.md）と
+  # `nd-secret-check`（docs/nd-factory/mission-scenarios.md の「接続の確認」）と `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）と `nd-session-message`（docs/nd-factory/detail/session-messages.md）と
   # `nd-browser`（docs/nd-factory/local-browser.md）も、同じ場所に同じ形で置く
-  for name in nd-approvals nd-secret-transfer nd-settings nd-storage nd-session-message nd-browser nd-aws-profile; do
+  for name in nd-approvals nd-secret-transfer nd-settings nd-secret-check nd-storage nd-session-message nd-browser nd-aws-profile; do
     entry=${approvals%/*}/$name how="runtime $name"
     # AWS のプロファイルは、置き場を書く `secrets` と同じ、このスクリプトの手順で足す
     [ "$name" != nd-aws-profile ] || how=aws-profile

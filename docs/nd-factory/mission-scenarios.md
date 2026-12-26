@@ -1,6 +1,6 @@
 # ミッションシナリオ（設計。一部を作った）
 
-ミッションのセッションで行う設定の定型の作業を、選ぶか会話で頼むだけで進められる手順書（**ミッションシナリオ**）の設計である。初めは「初期設定」「プロジェクトの追加」「シークレットの登録とテスト」の 3 つを作る。できているのは、手順書が読む [今の設定](detail/api.md#今の設定)（`nd-settings show`）と、「初期設定」の手順書と、[コンテナへの配置](#配り方) と、トグルと、[フロントの一覧](#フロントの一覧) と、[セットアップからのつなぎ](#セットアップからのつなぎ) と、[変えた値を動いているセッションへ届ける所](detail/secrets.md#値の変更と削除) と、[シークレットの入力のカード](#シークレットの入力のカード) と、[接続の確認の依頼と結果の API](#依頼と結果の-api) である。ほかの 2 つの手順書はまだ無い。トグルが On のミッションのセッションでは、開始のページか「⋯」の「設定を進める」で選ぶか、会話で頼むと「初期設定」が始まる。作る前の承認は、[作る順](#作る順) の 1 の Issue で受けた。見え方は [モック](mock/mission-scenarios/README.md) で試せる。
+ミッションのセッションで行う設定の定型の作業を、選ぶか会話で頼むだけで進められる手順書（**ミッションシナリオ**）の設計である。初めは「初期設定」「プロジェクトの追加」「シークレットの登録とテスト」の 3 つを作る。できているのは、手順書が読む [今の設定](detail/api.md#今の設定)（`nd-settings show`）と、「初期設定」の手順書と、[コンテナへの配置](#配り方) と、トグルと、[フロントの一覧](#フロントの一覧) と、[セットアップからのつなぎ](#セットアップからのつなぎ) と、[変えた値を動いているセッションへ届ける所](detail/secrets.md#値の変更と削除) と、[シークレットの入力のカード](#シークレットの入力のカード) と、[接続の確認](#接続の確認)（依頼と結果の API・コマンド・nd ランタイム）である。ほかの 2 つの手順書はまだ無い。トグルが On のミッションのセッションでは、開始のページか「⋯」の「設定を進める」で選ぶか、会話で頼むと「初期設定」が始まる。作る前の承認は、[作る順](#作る順) の 1 の Issue で受けた。見え方は [モック](mock/mission-scenarios/README.md) で試せる。
 
 nd-factory が回す開発（B）のための機能である。Issue は [#2116](https://github.com/devbasex/nd-factory/issues/2116) で、[ミッションのセッション](mission-work.md#セッションとしてのミッションモード) と [設定の案](detail/api.md#設定の案) の上に作る。
 
@@ -10,7 +10,7 @@ nd-factory が回す開発（B）のための機能である。Issue は [#2116]
 
 - カードで確定を待つのは、プロジェクトの割り当てと見られる範囲を変える操作と、消すと戻せない操作だけである（[人に限る操作](mission-freedom.md#人に限る操作を-1-つずつ見た結果)）
 - [シークレットの入力のカード](#シークレットの入力のカード) は、値を貼る手段として残す。会話で受け取った値は、AI が `secrets.create` で直に登録する
-- [接続の確認](#接続の確認) は、アカウントのシークレットなら、ミッションのセッションの AI が `nd-secret-check` を直に打てる（コマンドは [作る順](#作る順) の 4 で作る）。チームとプロジェクトのものは、使うプロジェクトのセッションで打つ
+- [接続の確認](#接続の確認) は、アカウントのシークレットなら、ミッションのセッションの AI が `nd-secret-check` を直に打てる。チームとプロジェクトのものは、使うプロジェクトのセッションで打つ
 
 「初期設定」の手順書と `nd-settings` の使い方は、この形にした。手順書に、これより多く確定を待つ所を書くと、`packages/contracts/test/mission-scenarios.test.ts` が落とす。後の 2 つの手順書も、同じ決まりで書く。
 
@@ -292,7 +292,10 @@ sequenceDiagram
 | 確認だけの一時のコンテナで打つ | 値を AI のいる所に置かずに済む。ただし、AWS のログインが残らないので 2 回になり、使う場所で動くことは分からず、コンテナの起動と片付けが増える |
 | API（Lambda）から打つ | 値を復号できる関数が、外のサービスへつなぐことになる。社内のネットワークにも届かない |
 
-- 打つのは、コンテナの中のコマンド `nd-secret-check <ツールの ID>` である。`nd-settings` と同じ場所に置き、nd ランタイムがシークレットを読み込んだ環境で起動する。AWS のログインの後など、そのセッションの AI も同じコマンドを使える
+- 打つのは、コンテナの中のコマンド `nd-secret-check <ツールの ID>` である。`nd-settings` と同じ場所に置き、nd ランタイムがシークレットを読み込んだ環境で起動する。そのセッションの AI も同じコマンドを使える。中身は `apps/nd-runtime/src/secret-check.ts`、依頼の受け渡しは `src/run/areas/secret-checks.ts` にある
+- nd ランタイムは、受けた依頼を 1 回だけ打つ。コンテナの中の打ち切りより長い 30 秒で諦め、結果を読めなければ「未確認」を返す。ログに残すのは依頼の数だけである
+- 名前を変えて登録したシークレットは、その名前を環境変数 `ND_SECRET_CHECK_NAME` で渡す。値が 2 つ以上のツールでは、どの値かが決まらないので「未確認」にする
+- 使い方の案内を渡すのは、手順書を置いたミッションのセッションだけである。トグルが Off なら手順書が無いので、案内も出ない。プロジェクトのセッションの AI には、まだ案内を渡していない
 - 操作 `secret_checks.create` は [人に限る](detail/api.md#人に限る操作)。受けるのは、本人が見られるシークレットとプロジェクトだけで、ほかは 404 にする
 - 依頼は、そのシークレットを置けた、本人の動いているセッションがあれば、次のハートビートで渡す。無ければ待たせ、セッションが始まると渡す。1 日で消える。カードには「セッションを始めると確認します」と出す
 - 渡し方が「開始時に選んだ回だけ渡す」の値は、確認のためにもセッションへ渡ることになる。カードの「登録」のそばに、渡すセッションの名前を出す
@@ -300,7 +303,7 @@ sequenceDiagram
 
 ### 依頼と結果の API
 
-依頼を受けて結果を会話へ知らせる `secret_checks.*` と `machine.secret_checks.*` を作った。操作の表・打つ相手の選び方・期限は [シークレットの管理の「接続の確認」](detail/secrets.md#接続の確認) が持つ。確認を打つ nd ランタイムとフロントの進みも、同じ所にある。
+依頼を受けて結果を会話へ知らせる `secret_checks.*` と `machine.secret_checks.*` と、確認を打つ nd ランタイムを作った。操作の表・打つ相手の選び方・期限は [シークレットの管理の「接続の確認」](detail/secrets.md#接続の確認) が持つ。フロントの進みも、同じ所にある。
 
 ### 値を出さない決まり
 
@@ -309,40 +312,41 @@ sequenceDiagram
 | 決まり | 理由 |
 | --- | --- |
 | コマンドが受けるのはツールの ID だけ。値は環境変数か置き場のファイルから読む | プロセスの一覧と会話ログに値が出ない |
-| 相手の応答とコマンドの出力は、分類に使って捨てる。コマンドが返すのは、結果の種類と、決めた一覧にある番号か語（`401`・`invalid_auth` など）だけ。nd ランタイムが API へ送るのは、結果の種類だけ | 応答が値を含むことがある。OpenAI は、誤ったキーを送ると、エラーの文にそのキーを入れて返した（2026-12-23 に作り物の値で見た） |
+| 相手の応答とコマンドの出力は、分類に使って捨てる。コマンドが返すのは、結果の種類と、決めた一覧にある番号か語（`401`・`invalid_auth` など。`secret-tools.json` に書いた見分け方の語と、コマンドが持つ `no_cli` などの語）だけ。nd ランタイムが API へ送るのは、結果の種類だけ | 応答が値を含むことがある。OpenAI は、誤ったキーを送ると、エラーの文にそのキーを入れて返した（2026-12-23 に作り物の値で見た） |
 | HTTP の確認は、`GET`（Slack だけは、公式が定めた `POST`）を 1 回送る。転送（3xx）を追わない | 値の付いた要求を、登録した宛先のほかへ送らない |
-| Redash と Redmine の URL が `https://` でなければ送らず、理由を出す | 値を暗号化せずに流さない |
+| Redash と Redmine の URL が `https://` でなければ送らず、「未確認」と語 `not_https` を返す。`.npmrc` のレジストリも同じにする | 値を暗号化せずに流さない |
+| コマンドは、一時のディレクトリで打つ。npm と gcloud には、ログのファイルを残させない | 作業場所の設定ファイルで宛先を変えさせず、値をファイルに残さない |
 | 10 秒で打ち切る。自動ではやり直さない | 相手のサービスに、続けて失敗の記録を残さない |
 | 相手のアカウント名などは返さない | 本人の情報を、会話の記録に増やさない |
 
 ### 種類ごとの案内と接続の確認
 
-種類の正本は、登録のフロントと同じ [`secret-tools.json`](../../packages/contracts/data/secret-tools.json) である。確認の操作をここに足し、案内の文は今の翻訳のファイル（`how` と `scope`）を使う。手順書には種類ごとの文を写さない。
+種類の正本は、登録のフロントと同じ [`secret-tools.json`](../../packages/contracts/data/secret-tools.json) である。確認の操作と失敗の見分け方もここ（`check`）に持ち、案内の文は今の翻訳のファイル（`how` と `scope`）を使う。手順書には種類ごとの文を写さない。
 
 出典の文は 2026-12-23 に読んだ。「読むだけ」は、相手のサービスのデータを変えないことを指す。
 
 | 種類（ID） | 案内の要点 | 確認の操作 | 読むだけの根拠 | 成功 | 失敗の見分け方 |
 | --- | --- | --- | --- | --- | --- |
-| AWS の SSO（`aws_sso`） | AWS アクセスポータルに出る、SSO の開始 URL とリージョンの 2 つ（[AWS の登録](secrets-page.md#aws-の登録)）。アクセスキーは入れない | `aws sts get-caller-identity --profile <名前>` | [使っている資格情報の持ち主を返す。権限も要らない](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) | 終了コード 0 | [253](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-returncodes.html) は設定か資格情報が無いので「ログインが必要」、254 は AWS が断ったので「権限不足」、文に接続の失敗があれば「届かない」 |
+| AWS の SSO（`aws_sso`） | AWS アクセスポータルに出る、SSO の開始 URL とリージョンの 2 つ（[AWS の登録](secrets-page.md#aws-の登録)）。アクセスキーは入れない | `aws sts get-caller-identity --profile <名前>` | [使っている資格情報の持ち主を返す。権限も要らない](https://docs.aws.amazon.com/cli/latest/reference/sts/get-caller-identity.html) | 終了コード 0 | [253](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-returncodes.html) は設定か資格情報が無いので「ログインが必要」。SSO のログインが無いか切れたときは 255 で返るので、文の `Error loading SSO Token` などで見分けて同じ結果にする（2026-12-26 に AWS CLI で見た）。254 は AWS が断ったので「権限不足」、文に接続の失敗があれば「届かない」 |
 | Google Cloud の ADC（`gcp_adc`） | PC の `gcloud auth application-default login` でできたファイル | `gcloud projects list --limit=1` | [見えるプロジェクトを並べる](https://docs.cloud.google.com/sdk/gcloud/reference/projects/list) | 終了コード 0（0 件でもよい） | `invalid_grant` は「期限切れか取り消し」、`PERMISSION_DENIED` は「権限不足」 |
-| Google Cloud のプロジェクト（`gcp_project`） | 値は設定で、権限を持たない | `gcloud projects describe <プロジェクト ID>` | [プロジェクトの情報を出す](https://docs.cloud.google.com/sdk/gcloud/reference/projects/describe) | 終了コード 0 | 失敗は「ID が違うか、見る権限が無い」（公式の文書でも区別しない）。ADC が無ければ、先に ADC の登録を案内する |
+| Google Cloud のプロジェクト（`gcp_project`） | 値は設定で、権限を持たない | `gcloud projects describe <プロジェクト ID>` | [プロジェクトの情報を出す](https://docs.cloud.google.com/sdk/gcloud/reference/projects/describe) | 終了コード 0 | 失敗は「ID が違うか、見る権限が無い」（公式の文書でも区別しない）ので「未確認」。ID は権限を持たない設定なので、コマンドの引数に書く。ADC が無ければ、先に ADC の登録を案内する |
 | OpenAI（`openai`） | Restricted のキー | `GET https://api.openai.com/v1/models` | [使えるモデルを並べる](https://developers.openai.com/api/reference/resources/models/methods/list) | 200 | [401](https://developers.openai.com/api/docs/guides/error-codes) は「値が違う」、403 は「権限不足」。Restricted のキーでモデルの一覧を許していないときも権限不足になるので、キーは正しいことがあると添える |
 | Gemini（`gemini`） | Gemini API だけに絞ったキー | `GET https://generativelanguage.googleapis.com/v1beta/models?pageSize=1`（キーはヘッダー `x-goog-api-key`） | [使えるモデルを並べる](https://ai.google.dev/api/models) | 200 | 400 の `API_KEY_INVALID` は「値が違う」、[403](https://ai.google.dev/gemini-api/docs/troubleshooting) は「権限不足かプロジェクトの制限」 |
 | Context7（`context7`） | 用途ごとのキー | `GET https://context7.com/api/v2/libs/search?libraryName=react&query=hooks` | [ライブラリを名前で探す](https://context7.com/docs/api-guide) | 200 | 401 は「値が違う」、403 は「権限不足」 |
-| Devin（`devin`） | サービスユーザーのキー | `GET https://api.devin.ai/v3/self` | [キーの持ち主を返す](https://docs.devin.ai/api-reference/v3/self) | 200 | 401 と 403 は「値が違うか、権限不足」。作り物のキーに 403 を返したので、2 つを分けない。組織の ID はこの操作では確かめられない |
+| Devin（`devin`） | サービスユーザーのキー | `GET https://api.devin.ai/v3/self` | [キーの持ち主を返す](https://docs.devin.ai/api-reference/v3/self) | 200 | 401 と 403 は「値が違うか、権限不足」。作り物のキーに 403 を返したので、2 つを分けず「未確認」にする。組織の ID はこの操作では確かめられない |
 | npm のトークン（`npm`） | Granular Access Token。入れるだけなら Read-only | `npm whoami`。`${NPM_TOKEN}` と書いただけの一時の設定ファイルを使い、npm に環境変数を読ませる | [トークンの持ち主の名前を出す](https://docs.npmjs.com/cli/v11/commands/npm-whoami) | 終了コード 0 | `E401` は「値が違うか期限切れ」、`E403` は「権限不足」 |
-| npm の `.npmrc`（`npmrc`） | レジストリの URL とトークンを含むファイル | トークンのあるレジストリごとに `npm whoami --registry <URL>` | 同じ | すべて終了コード 0 | 同じ。`E404` は、そのレジストリが持ち主を返す口を持たないので「未確認」 |
+| npm の `.npmrc`（`npmrc`） | レジストリの URL とトークンを含むファイル | トークンのあるレジストリごとに `npm whoami --registry <URL>` | 同じ | すべて終了コード 0 | 同じ。`E404` は、そのレジストリが持ち主を返す口を持たないので「未確認」。1 つでも断られたら、その結果にする。`_authToken` のほかの認証は、`npm whoami` が相手に尋ねずに手元の名前を返すので数えず、ほかに無ければ「未確認」にする |
 | PyPI（`pypi`） | 公開するプロジェクト 1 つに絞る | **無し** | アップロードのトークンだけを読むだけで試す操作を、公式の文書に見つけられなかった。[`uv publish --dry-run`](https://docs.astral.sh/uv/reference/cli/) は配布物を手元で調べるもので、トークンを試すとは書いていない | — | `pypi-` で始まらなければ、登録の前に知らせる。最初の公開で分かると伝える |
 | Packagist（`packagist`） | 読むだけなら SAFE のトークン | **無し** | [API の文書](https://packagist.org/apidoc) で認証が要るのは、作る・変える・消す・更新するものだけで、読むだけのものは認証が要らない | — | 使うときに分かると伝える |
 | Slack（`slack`） | Bot User OAuth Token と、チャンネルとチームの ID | `POST https://slack.com/api/auth.test` | [認証と持ち主を確かめる。スコープは要らない](https://docs.slack.dev/reference/methods/auth.test/) | `ok` が真で、`team_id` が登録した `SLACK_TEAM_ID` と同じ | `invalid_auth` は「値が違う」、`token_expired` は「期限切れ」、`token_revoked`・`account_inactive` は「取り消し」。チームが違えば「別のワークスペースのトークン」。チャンネルに投稿できるかは、読むだけでは分からないので確かめない |
 | Redash（`redash`） | URL と API キー | `GET <URL>/api/queries?page_size=1` | [クエリを並べる](https://redash.io/help/user-guide/integrations-and-api/api/) | 200 | 401・403・404 は「値が違うか、クエリ 1 つだけのキー」。Query API Key は、[そのクエリと結果だけ](https://redash.io/help/user-guide/integrations-and-api/api/) に使えるので、未確認にする |
 | Redmine（`redmine`） | URL と API アクセスキー | `GET <URL>/users/current.json`（キーはヘッダー `X-Redmine-API-Key`） | [キーの持ち主を返す。管理者でなくても使える](https://www.redmine.org/projects/redmine/wiki/Rest_Users) | 200 | 401 は「値が違う」、403 は「[REST API が無効](https://www.redmine.org/projects/redmine/wiki/Rest_api) か権限不足」 |
-| SSH の秘密鍵（`ssh`） | 接続先ごとの専用の鍵。最後の改行まで入れる | `ssh-keygen -y -P "" -f <ファイル>`（出力は捨てる） | [秘密鍵を読み、公開鍵を出す](https://man.openbsd.org/ssh-keygen.1)。どこにもつながない | 終了コード 0 で「鍵として読めた。接続は未確認」 | 失敗は「途中で切れているか、パスフレーズがある」。接続先を登録しないので、つなぐところまでは確かめられない |
+| SSH の秘密鍵（`ssh`） | 接続先ごとの専用の鍵。最後の改行まで入れる | `ssh-keygen -y -P "" -f <ファイル>`（出力は捨てる） | [秘密鍵を読み、公開鍵を出す](https://man.openbsd.org/ssh-keygen.1)。どこにもつながない | 終了コード 0 で「鍵として読めた。接続は未確認」。結果の種類は「未確認」 | 途中で切れているか形が違えば「値が違う」。パスフレーズがあれば、鍵は正しいことがあるので「未確認」。接続先を登録しないので、つなぐところまでは確かめられない |
 | Kubernetes（`kubernetes`） | `kubectl config view --minify --flatten` の中身 | `kubectl auth whoami` | [自分がだれかを確かめる](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/)。使う API は、[クラスターに何も残さない](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#self-subject-review) | 終了コード 0 | `Unauthorized` は「値が違うか期限切れ」、`Forbidden` は「権限不足」 |
 | データベース（`database`） | 開発用の DB の、読み取りだけの利用者 | PostgreSQL は `psql -X -w -c "SELECT 1"` を、[読み取りだけのトランザクション](https://www.postgresql.org/docs/current/sql-set-transaction.html) を既定にして打つ。URL は [`PG*` の環境変数](https://www.postgresql.org/docs/current/libpq-envars.html) に分けて渡す | `SELECT 1` は表を読まず、書く文も断られる | 終了コード 0 | 認証の失敗は「値が違う」、DB が無い・許可が無いは「権限不足か名前の違い」。PostgreSQL のほかは「未確認」 |
 
 - **CLI の無いとき**は「未確認（`kubectl` がこのセッションに無い）」とし、[プロジェクトのイメージ](detail/project-images.md) に足す方法を案内する。共通のイメージには `kubectl` と `psql` が入っていない。`aws` と `gcloud` は、値を渡すと [自分で入る](detail/secrets.md#aws-と-google-cloud)
-- **AWS だけは、ログインが要る。** 確認が「ログインが必要」を返したら、カードに「セッションを開いてログイン」を出す。開いたセッションの AI が、今の案内のとおり URL とコードを出し、済んだら `nd-secret-check aws_sso` を打つ。2 つの値の登録はプロファイルを持たないので、ログインの後に [アカウントとロールを選んで](detail/secrets.md#アカウントとロールを選ぶ) から確認する。設定ファイルを貼った登録でプロファイルが 2 つ以上なら、どれを使うかをそのセッションで聞く
+- **AWS だけは、ログインが要る。** 確認が「ログインが必要」を返したら、カードに「セッションを開いてログイン」を出す。開いたセッションの AI が、今の案内のとおり URL とコードを出し、済んだら、カードの「もう一度確認」か `nd-secret-check aws_sso` で確かめる。2 つの値の登録はプロファイルを持たないので、ログインの後に [アカウントとロールを選んで](detail/secrets.md#アカウントとロールを選ぶ) から確認する。設定ファイルを貼った登録でプロファイルが 2 つ以上なら「未確認」にする。どれを使うかをそのセッションで聞き、環境変数 `AWS_PROFILE` で選んで打つ
 - `login` と `refused` の種類は値を登録しないので、接続も確認しない
 - ツールを足すときは、確認の操作か「無し」を必ず書く。書かなければ、形の検査が落とす
 
@@ -370,9 +374,9 @@ sequenceDiagram
 | --- | --- | --- |
 | カードに入れた値が、会話の記録と AI への文に出ない。本人が会話に書いた値は、その会話に残る | 案の形に値の欄が無く、会話への文は API が名前と結果だけで組む | `packages/contracts/test`: 値を足した `secret_entry` を受ければ落ちる（`secret-entry.test.ts`）。`apps/api/test`: 作り物の値で登録から知らせまで通し、会話の入力の行・案の行・操作の記録・API のログのどこかに値があれば落ちる（`setting-plans-secret-entry.test.ts`）。接続の確認も、登録から結果の文までを通し、値か応答を足した結果を受ければ落ちる（`secret-checks.test.ts`） |
 | 値が、端末の保存に残らない | 値の欄は部品の状態だけに持つ | `apps/web/test/secret-entry.test.tsx`: 値を書き、移って戻り、送り、断られた後の、localStorage・sessionStorage・URL・HTML を見る。値があれば落ちる。`apps/web/e2e/secret-entry.spec.ts`: 同じことを本物のブラウザーで、IndexedDB も足して見る |
-| 値が、nd ランタイムのログ・引数・出力に出ない | `nd-secret-check` はツールの ID だけを受け、決めた語だけを返す | `apps/nd-runtime/test`: 応答とエラー出力に値を入れて返す作り物のサーバーと CLI で、種類ごとに全部の結果を起こす。引数・標準出力・標準エラー・ログ・送る知らせのどこかに値があれば落ちる |
-| 確認で相手のサービスを変えない | 操作は `secret-tools.json` に決めたものだけ | `packages/contracts/test`: `GET` と、一覧に載せた読むだけの例外のほかを書けば落ちる。`apps/nd-runtime/test`: 作り物のサーバーが、決めた要求のほかを受ければ落ちる |
-| 確認の値が、登録した宛先のほかへ行かない | 転送を追わず、`https://` だけに送る | `apps/nd-runtime/test`: 別の宛先への転送を返す。その宛先に要求が届けば落ちる |
+| 値が、nd ランタイムのログ・引数・出力に出ない | `nd-secret-check` はツールの ID だけを受け、決めた語だけを返す | `apps/nd-runtime/test`: 応答とエラー出力に値を入れて返す作り物のサーバーと CLI で、種類ごとに全部の結果を起こす。引数・標準出力・標準エラー・ログ・送る知らせのどこかに値があれば落ちる（コマンドは `secret-check.test.ts`、ログと送る知らせは `secret-checks-run.test.ts`） |
+| 確認で相手のサービスを変えない | 操作は `secret-tools.json` に決めたものだけ | `packages/contracts/test`: `GET` と、一覧に載せた読むだけの例外のほかを書けば落ちる（`secret-tools.test.ts`）。`apps/nd-runtime/test`: 作り物のサーバーと CLI が、決めた要求とコマンドのほかを受ければ落ちる（`secret-check.test.ts`） |
+| 確認の値が、登録した宛先のほかへ行かない | 転送を追わず、`https://` だけに送る | `apps/nd-runtime/test`: 別の宛先への転送を返す。その宛先に要求が届けば落ちる。`https://` でない URL に要求が届いても落ちる（`secret-check.test.ts`） |
 | 案に書いた変更は、人が押すまで起きない。AI が頼まれて直に変える設定と、会話で受け取った値の登録には掛からない | 案の確定は、[ミッションの証明](mission-freedom.md#人に限る操作を-1-つずつ見た結果) でもできない（I47）。`secrets.create` などの元の操作と、接続の確認の依頼（`secret_checks.create`）は、委任とマシンの経路からは呼べず、ミッションの証明では AI が直に呼べる。一覧は、選ぶまで何も送らず、選んでも文を送るだけにする | 委任とマシンの経路から呼んで 403 か 404 にならなければ落ちる。案を書いただけで何かが変われば落ちる。接続の確認の依頼は `secret-checks.test.ts` が、カードの確定は `setting-plans-secret-entry.test.ts` が、開いただけでは送らないことは `secret-entry.test.tsx` が見る。一覧は `apps/web/test/mission-scenarios.test.tsx` と `apps/web/e2e/mission-pages.spec.ts`: 選ぶ前に文を送るか、設定を変える操作を呼べば落ちる。「残りの設定を続ける」は `apps/web/e2e/setup.spec.ts`: 押す前に何かを始めるか、押した後にミッションのセッションを始めるほかの書く操作を呼べば落ちる |
 | 本人の権限を超えない | 案を受けるときも確定も、フロントの操作と同じ認可を通す（I46） | 見えないプロジェクトとシークレットの ID を送り、有るか無いかが分かる応答なら落ちる（カードの案と確定は `setting-plans-secret-entry.test.ts`、接続の確認は `secret-checks.test.ts`） |
 | チームとプロジェクトの値を、ミッションのセッションに渡さない | 頼まれた確認は、プロジェクトのセッションで打つ | 依頼の相手にミッションのセッションを選べば落ちる（`secret-checks.test.ts`） |
@@ -395,7 +399,7 @@ sequenceDiagram
 | 1 | 土台（Skill の置き場・一覧の生成・コンテナへの配置・開始のページと「⋯」の一覧・トグル）と「初期設定」・`nd-settings show` に足す値。できた | 選ぶと会話が始まり、残りだけを案内する。ほかのセッションの Skill は増えない（e2e とテスト） | 承認 |
 | 2 | 案の種類 `secret_entry` とシークレットの入力のカード・登録の文。できた | 会話の中で登録でき、値がどこにも残らない（[守り](#守り) のテストと e2e） | 無し |
 | 3 | 変えた値を、動いているセッションへ届ける（[値の変更と削除](detail/secrets.md#値の変更と削除)）。できた | 入れ直した値が、次のシェルから使える（テスト） | 無し |
-| 4 | `secret-tools.json` の確認の操作・`nd-secret-check`・`secret_checks.*`・結果の文。`secret_checks.*` と結果の文はできた | 種類ごとの成功と失敗が分かれ、値が出ない（作り物のサーバーでのテスト） | 2・3 |
+| 4 | `secret-tools.json` の確認の操作・`nd-secret-check`・`secret_checks.*`・結果の文。できた | 種類ごとの成功と失敗が分かれ、値が出ない（作り物のサーバーと CLI でのテスト） | 2・3 |
 | 5 | 「シークレットの登録とテスト」の手順書 | 会話で頼んで、登録から結果まで進む（e2e） | 1・4 |
 | 6 | 「プロジェクトの追加」の手順書。共有文書の置き場の案は、できている `shared_document_place` を使う | チームの作成から最初のセッションまで進み、途中でやめても続けられる（e2e） | 5・[#1812](https://github.com/devbasex/nd-factory/issues/1812) |
 | 7 | セットアップの終わりのページの「残りの設定を続ける」。できた | 1 回押すと、開始のページに一覧が出る（e2e） | 1 |
@@ -427,7 +431,7 @@ sequenceDiagram
 
 | 項目 | 外れたときの影響 | いつ確かめるか |
 | --- | --- | --- |
-| 本物のアカウントでの、種類ごとの成功と失敗の形。作り物の値で送ったのは OpenAI・Gemini・Context7・Devin・npm・Slack だけで、どれも断られることだけを見た | 見分け方の表を直す。分類できなければ「未確認」になり、誤った案内はしない | 順の 4 |
+| 本物のアカウントでの、種類ごとの成功と失敗の形。作り物の値で送ったのは OpenAI・Gemini・Context7・Devin・npm・Slack だけで、どれも断られることだけを見た | 見分け方の表を直す。分類できなければ「未確認」になり、誤った案内はしない | β テストで、種類ごとに初めて使うとき |
 | 頼みの文から、AI が正しい手順書を選ぶか | 説明の文を直す。一覧から選ぶ道は変わらない | 順の 1・5・6 |
-| Restricted の OpenAI のキーで、モデルの一覧がどう断られるか | 「権限不足」の文を直す | 順の 4 |
+| Restricted の OpenAI のキーで、モデルの一覧がどう断られるか | 「権限不足」の文を直す | β テストで、初めて使うとき |
 | MySQL などの、PostgreSQL のほかの DB の確認の操作 | 「未確認」のまま使える。求められたら足す | 求められたとき |

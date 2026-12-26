@@ -291,7 +291,7 @@ describe("枠のセッションの一覧", () => {
       await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(host).querySelector(".nd-session-menu button"));
       const groups = [...row(host).querySelectorAll(".nd-menu-group")].map((group) => [group.querySelector(".nd-menu-heading")?.textContent ?? null, ...[...group.querySelectorAll(".nd-menu-name")].map((name) => name.textContent)]);
-      expect(groups).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "再起動", "停止", "強制モード"], [null, "削除"]]);
+      expect(groups).toEqual([[null, "ID S12 をコピー"], ["表示", "サイドバーに固定"], ["セッション", "名前を変更", "再起動", "停止", "強制モード"], [null, "削除"]]);
     });
 
     it("再起動の途中の行は、強制への切り替えを、再起動をやめる「停止」より先に出す（#1908）", async () => {
@@ -313,7 +313,7 @@ describe("枠のセッションの一覧", () => {
       const deleting = show({ sessions: [talk], containers: [held({ state: "deleting" })], writer: true });
       await until(() => expect(row(deleting.host).querySelector(".nd-session-menu button")).not.toBeNull());
       click(row(deleting.host).querySelector(".nd-session-menu button"));
-      expect(buttonNamed(row(deleting.host), "左ペインに固定")).toBeDefined();
+      expect(buttonNamed(row(deleting.host), "サイドバーに固定")).toBeDefined();
       expect(buttonNamed(row(deleting.host), "名前を変更")).toBeUndefined();
     });
   });

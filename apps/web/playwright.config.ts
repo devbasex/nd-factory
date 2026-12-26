@@ -46,6 +46,7 @@ const NARROW_SPECS = {
   phone: [
     ...EVERY_WIDTH_SPECS,
     ...specs(
+      "acceptance-tests",
       "activity-bar",
       "approval-panel",
       "composer-room",

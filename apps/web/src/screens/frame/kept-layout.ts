@@ -7,7 +7,7 @@ import type { PaneSizes } from "./panes.ts";
 import { movedLayouts, PREVIOUS_VERSION } from "./previous-layout.ts";
 
 // パネルの配置を覚える所（docs/nd-factory/panel-layout.md の「配置を覚える所」）。端末ごとに localStorage に置く。
-// サイドバーの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「左ペインの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトでも残し、版が違っても読む。
+// サイドバーの開閉と幅と、選んだ中身も同じ値に置く（detail/web-navigation.md の「サイドバーの開閉と幅」）。見え方だけの値なので、配置を消すサインアウトでも残し、版が違っても読む。
 // 動かした種類の出現場所も、ID を含まない見え方だけの値なので、サインアウトで残す。
 // 覚えるのはペインの並び・大きさ・タブの順と、パネルの種類と中身（チャットのタブのセッション・文書と実行の詳細のタブの URL）を指す値だけで、タブの題は覚えない（開くたびに今の値を付ける）
 
