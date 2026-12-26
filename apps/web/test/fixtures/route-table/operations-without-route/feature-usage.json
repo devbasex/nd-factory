@@ -1,0 +1,1 @@
+{ "reason": "SaaS 管理ページに出す項目は後の Issue（#2633）で作る。それまでは API と MCP だけから読む（docs/nd-factory/feature-usage.md）", "operations": ["saas_feature_usage.get"] }
