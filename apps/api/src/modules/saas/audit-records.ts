@@ -1,14 +1,15 @@
-import { SAAS_AUDIT_PK, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import { SAAS_AUDIT_PK, type AuditRow, type AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
+import { loadProject } from "../projects/rows.ts";
 import { missionNumbersOf, parsed, userOf } from "../audit/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 
 // SaaS 管理の操作の記録の読み出し（saas_audit_records.list。docs/nd-factory/detail/saas-admin.md の「操作の記録」）。
-// 区切り SAAS の行を新しい順に返す。呼び名は記録に書かず、読むときに利用者の行から引く
+// 区切り SAAS の行を新しい順に返す。呼び名とプロジェクトの名前は記録に書かず、読むときに引く
 
 type ListItem = { readonly limit?: number; readonly cursor?: string };
 
@@ -31,7 +32,25 @@ function actorOf(row: AuditRow, names: ReadonlyMap<string, string>, numbers: Rea
   return { kind: row.actor.kind === "migration" ? ("migration" as const) : ("system" as const) };
 }
 
-export async function listSaasAuditRecords(db: Db, item: ListItem): Promise<HandlerOutput> {
+// 記録に出てくるプロジェクトのうち、読む人に見えるものの名前（Value 9）
+async function projectNamesOf(db: Db, changes: readonly AuditSaasChange[], visible: () => Promise<readonly string[]>): Promise<ReadonlyMap<string, string>> {
+  const ids = new Set(changes.flatMap((c) => (c.kind === "developer_mode" ? [c.project_id] : [])));
+  if (ids.size === 0) return new Map();
+  const shown = (await visible()).filter((id) => ids.has(id));
+  const projects = await Promise.all(shown.map((id) => loadProject(db, id)));
+  return new Map(projects.flatMap((p) => (p === null ? [] : [[p.row.project_id, p.row.name] as const])));
+}
+
+function changeOf(change: AuditSaasChange, names: ReadonlyMap<string, string>, projects: ReadonlyMap<string, string>) {
+  if (change.user_id === undefined) return change;
+  const display_name = names.get(change.user_id) ?? "";
+  if (change.kind !== "developer_mode") return { ...change, display_name };
+  const { project_id, ...rest } = change;
+  const name = projects.get(project_id);
+  return { ...rest, display_name, project: name === undefined ? null : { project_id, name } };
+}
+
+export async function listSaasAuditRecords(db: Db, item: ListItem, visible: () => Promise<readonly string[]>): Promise<HandlerOutput> {
   if (item.cursor !== undefined && !isCursor(item.cursor)) return { result: failed(400, "item_invalid"), writes: [] };
   const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
   const sort = item.cursor === undefined ? undefined : ({ column: "sk", op: "<", value: item.cursor } as const);
@@ -43,12 +62,13 @@ export async function listSaasAuditRecords(db: Db, item: ListItem): Promise<Hand
   const targets = shown.flatMap((row) => [userOf(row), ...(row.saas ?? []).map((c) => (c.user_id ?? null) as Id<"usr"> | null)]).filter((id): id is Id<"usr"> => id !== null);
   const names = new Map(await Promise.all([...new Set(targets)].map(async (id) => [id, await displayNameOf(db, id)] as const)));
   const numbers = await missionNumbersOf(db, shown);
+  const projects = await projectNamesOf(db, shown.flatMap((row) => row.saas ?? []), visible);
   const items = shown.map((row) => ({
     record_id: row.audit_id,
     occurred_at: row.at,
     actor: actorOf(row, names, numbers),
     operation: row.operation,
-    changes: (row.saas ?? []).map((c) => (c.user_id === undefined ? c : { ...c, display_name: names.get(c.user_id as Id<"usr">) ?? "" })),
+    changes: (row.saas ?? []).map((c) => changeOf(c, names, projects)),
   }));
   return { result: { ok: true, items, next_cursor: more ? sortKeyOf(shown.at(-1)!) : null }, writes: [] };
 }

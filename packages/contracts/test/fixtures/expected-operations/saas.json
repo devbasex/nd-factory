@@ -9,6 +9,8 @@
     "saas_owners.list": {},
     "saas_owners.add": { "sameTarget": ["user_id"] },
     "saas_owners.remove": { "sameTarget": ["user_id"] },
+    "saas_developer_modes.list": {},
+    "saas_developer_modes.update": { "sameTarget": ["project_id"] },
     "saas_audit_records.list": {},
     "saas_feature_usage.get": {}
   }

@@ -135,6 +135,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "saas_owners.add": ONLINE,
   "saas_owners.remove": ONLINE,
   "saas_flags.update": ONLINE,
+  "saas_developer_modes.update": ONLINE,
 };
 
 // 表に無い操作は、つながっていないと押せない側に倒す
