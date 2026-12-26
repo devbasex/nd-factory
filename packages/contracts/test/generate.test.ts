@@ -11,7 +11,7 @@ import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
 import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
 
-const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md", "packages/contracts/schema/approval-evidence.schema.json"];
+const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md", "packages/contracts/schema/approval-evidence.schema.json", "packages/contracts/schema/help.schema.json", "packages/contracts/schema/help-page.schema.json"];
 // 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
 const GENERATED = [
   `${GENERATED_DIR}/mission-scenarios.json`,
@@ -196,6 +196,8 @@ const GENERATED = [
   `${DUMMY_DIR}/saas_owners.list.json`,
   `${DUMMY_DIR}/saas_owners.add.json`,
   `${DUMMY_DIR}/saas_owners.remove.json`,
+  `${DUMMY_DIR}/saas_developer_modes.list.json`,
+  `${DUMMY_DIR}/saas_developer_modes.update.json`,
   `${DUMMY_DIR}/saas_audit_records.list.json`,
   `${DUMMY_DIR}/saas_feature_usage.get.json`,
   `${DUMMY_DIR}/organizers.list.json`,

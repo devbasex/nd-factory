@@ -19,7 +19,6 @@ import { MoneyText } from "./money-text.tsx";
 import { OfflineBanner } from "./offline-banner.tsx";
 import { PendingBadge } from "./pending-badge.tsx";
 import { SelectField } from "./select-field.tsx";
-import { SideDivider } from "./side-divider.tsx";
 import { StatusBadge } from "./status-badge.tsx";
 import { TextField } from "./text-field.tsx";
 import { TimeText } from "./time-text.tsx";
@@ -33,7 +32,6 @@ import { WorkingNote } from "./working-note.tsx";
 
 export const CATALOG = [
   { name: "AppFrame", file: "app-frame.tsx", component: AppFrame },
-  { name: "SideDivider", file: "side-divider.tsx", component: SideDivider },
   { name: "Menu", file: "menu.tsx", component: Menu },
   { name: "TopBar", file: "top-bar.tsx", component: TopBar },
   { name: "DataList", file: "data-list.tsx", component: DataList },

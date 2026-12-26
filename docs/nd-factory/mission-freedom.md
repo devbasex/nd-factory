@@ -179,7 +179,7 @@ nd ランタイムが証明を受け取り、差し替え、コンテナへ置�
 
 #### 人に限る操作を 1 つずつ見た結果
 
-設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update`・`secret_checks.create`・`local_browsers.report`・`session_queue_issues.add` は、印を付けないので開く。同じく後から足した `browser_connections.choose` は閉じる。[Chrome を選ぶ](detail/browser-choice.md#守り) と、本人が「切断」を押したセッションでもつながるためである。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
+設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update`・`secret_checks.create`・`local_browsers.report`・`session_queue_issues.add` は、印を付けないので開く。同じく後から足した `saas_developer_modes.update` は閉じる。AI が [開発者モード](local-browser.md#開発者モード) を入れると、承認の守りを自分で外せるためである。`browser_connections.choose` も閉じる。[Chrome を選ぶ](detail/browser-choice.md#守り) と、本人が「切断」を押したセッションでもつながるためである。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
 
 | 扱い | 数 | 操作 | 理由 |
 | --- | --- | --- | --- |

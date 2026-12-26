@@ -1,6 +1,6 @@
 // 左ペインと、会話の横のパネル（補助パネル）の幅（px）の下限・上限・既定と、丸め方。tokens.json の値と同じにする（単体テストが照合する）
 
-export type WidthRange = { min: number; max: number };
+type WidthRange = { min: number; max: number };
 
 /** 左ペイン。既定は size.side */
 export const SIDE_WIDTH = { min: 200, max: 480, default: 270 } as const satisfies WidthRange & { default: number };

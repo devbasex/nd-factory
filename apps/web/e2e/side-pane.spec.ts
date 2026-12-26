@@ -13,7 +13,6 @@ const side = (page: Page) => page.locator(".nd-side");
 const sessions = (page: Page) => page.locator(".nd-sessions");
 // 左端に固定するアクティビティバーの幅（tokens.json の size.activity）
 const BAR = 48;
-const divider = (page: Page) => page.getByRole("separator", { name: "左ペインの幅" });
 // 今の中身のアイコン。押すたびに開閉する
 const icon = (page: Page) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "セッション", exact: true });
 const boxOf = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
@@ -40,7 +39,7 @@ async function openConversation(page: Page, search = ""): Promise<void> {
   await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
 }
 
-// 分割線を x まで動かして離す
+// サイドバーの右の境目を x まで動かして離す
 async function dragTo(page: Page, x: number): Promise<void> {
   const box = (await side(page).boundingBox())!;
   await page.mouse.move(box.x + box.width, 400);
@@ -64,7 +63,6 @@ test.describe("PC の幅", () => {
 
     await icon(page).click();
     await expect(sessions(page)).toBeHidden();
-    await expect(divider(page)).toBeHidden();
     await expectSide(page, 0);
     expect((await boxOf(page, ".nd-bar")).width).toBe(1280);
     expect([await fits(page), await smallTargets(page), await overflowingLabels(page)]).toEqual([true, [], []]);
@@ -87,7 +85,6 @@ test.describe("PC の幅", () => {
   // サイドバーの幅を配置の境目で変える（panel-layout.md の「動かし方」）。上限は置かず、会話のペインの下限で止まる
   test("配置の境目のドラッグと矢印キーで幅が変わって下限で止まる", async ({ page }) => {
     await openConversation(page);
-    await expect(divider(page)).toHaveCount(0);
     const sash = page.getByRole("separator", { name: "パネルの境目" }).first();
     await dragTo(page, BAR + 350);
     await expectSide(page, 350);
@@ -303,7 +300,7 @@ test("スマートフォンの幅では、閉じて広げた値を覚えてい�
   const before = await layout();
   await page.evaluate(([key, value]) => localStorage.setItem(key!, value!), [KEY, JSON.stringify({ open: false, width: 480 })]);
   expect(await layout()).toEqual(before);
-  for (const hidden of [".nd-activity-bar", ".nd-side-divider"]) await expect(page.locator(hidden).filter({ visible: true })).toHaveCount(0);
+  await expect(page.locator(".nd-activity-bar").filter({ visible: true })).toHaveCount(0);
   expect((await side(page).boundingBox())!.width).toBe(360);
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+k");

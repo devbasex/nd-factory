@@ -3208,9 +3208,11 @@ describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）",
   });
 
   it("OS の終了では、セッションを止め終えるのを待たずに、止まる理由を載せた最後のハートビートを送る", async () => {
-    h = await createHarness({ server: { interval: 60 } });
-    const docker = withSession();
     const term = new AbortController();
+    let arrived = (): void => undefined;
+    const goodbye = new Promise<void>((resolve) => (arrived = resolve));
+    h = await createHarness({ server: { interval: 60, respondWith: (kind) => void (kind === "heartbeat" && term.signal.aborted && arrived()) } });
+    const docker = withSession();
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     const sessionDocker: CommandRunner = async (args, opts) => {
@@ -3221,7 +3223,9 @@ describe("runCommand: スリープ・時計のずれ・OS の終了（#1770）",
     await h.runUntil(() => heartbeatCount(h!) >= 1);
 
     term.abort("SIGTERM");
-    await h.runUntil(() => h!.server.heartbeats.at(-1)?.offline_reason === "shutdown");
+    // 時計は進めない。`run` はもう待ちに入らないので、進めると、セッションを止める期限が先に来て `runUntil` の落ち着き待ちが終わらなくなる
+    await goodbye;
+    expect(h.server.heartbeats.at(-1)?.offline_reason).toBe("shutdown");
     expect(docker.calls.filter((c) => c[0] === "stop")).toEqual([]);
     release();
     expect(await h.finished()).toBe(0);

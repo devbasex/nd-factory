@@ -59,7 +59,7 @@ export function FrameHosts({ paneled, form, hosts, dock, sidePane, sessions, set
         dock={dock}
         sideOpen={sidePane.open}
         sideKind={sidePane.kind}
-        widths={{ session: sidePane.width, dock: keptPanelWidth("queue") }}
+        widths={{ session: sidePane.width, dock: keptPanelWidth() }}
         panels={panels}
         session={session}
         page={page}

@@ -25,7 +25,7 @@ const PIN_PATTERNS: { kind: string; pattern: RegExp }[] = [
 
 /** 探すファイル（CI と開発の道具の定義）。セッションのコンテナ（apps/nd-runtime/）は #1363 が受け持つ */
 export function isScanned(file: string): boolean {
-  if (file.startsWith(".github/") || file === ".node-version" || file === "ndf-pin.json" || file === "package.json") return true;
+  if (file.startsWith(".github/") || file === ".node-version" || file === "ndf-pin.json" || file === "docs/nd-factory/help-page.json" || file === "package.json") return true;
   if (/^docs\/operations\/[^/]+\.ya?ml$/.test(file)) return true;
   if (!file.startsWith("tools/") || file.startsWith("tools/test/")) return false;
   return /\.(sh|py|ya?ml|ts)$/.test(file) || /(^|\/)Dockerfile[^/]*$/.test(file) || file.endsWith("/package.json");
@@ -54,8 +54,8 @@ export function findPins(file: string, text: string): Pin[] {
 /** Renovate の設定のうち、このテストが読む鍵 */
 export type RenovateConfig = {
   enabledManagers?: string[];
-  customManagers?: { managerFilePatterns?: string[]; matchStrings?: string[] }[];
-  packageRules?: { matchPackageNames?: string[]; matchManagers?: string[]; allowedVersions?: string }[];
+  customManagers?: { managerFilePatterns?: string[]; matchStrings?: string[]; datasourceTemplate?: string; depNameTemplate?: string; packageNameTemplate?: string }[];
+  packageRules?: { matchPackageNames?: string[]; matchManagers?: string[]; allowedVersions?: string; groupName?: string; versioning?: string }[];
 };
 
 /** Renovate の `/…/` の形の正規表現を、JavaScript の正規表現にする */
@@ -207,6 +207,25 @@ describe("CI と開発の道具の版", () => {
     const tags = new Set([...read(".github/workflows/ci.yml").matchAll(/postgres:([^@\s]+)@sha256:/g)].map((match) => match[1]));
     expect([...tags]).toEqual([aurora]);
     expect(allowedVersionsOf((rule) => rule.matchPackageNames?.includes("public.ecr.aws/docker/library/postgres") === true)).toBe(`/^${aurora}$/`);
+  });
+
+  it("ヘルプの NDF の commit と tag を、正式版のタグごとに、ndf-pin.json とは別の Pull Request で上げる", () => {
+    const managersOf = (file: string) => (renovate.customManagers ?? []).filter(({ managerFilePatterns = [] }) => managerFilePatterns.some((source) => renovateRegex(source).test(file)));
+    const [help, ...others] = managersOf("docs/nd-factory/help-page.json");
+    const [pin] = managersOf("ndf-pin.json");
+    expect(others).toEqual([]);
+
+    const { source } = JSON.parse(read("docs/nd-factory/help-page.json")) as { source: { repository: string; commit: string; tag: string } };
+    const found = renovateRegex(help?.matchStrings?.[0] ?? "").exec(read("docs/nd-factory/help-page.json"))?.groups;
+    expect({ ...found }).toEqual({ currentDigest: source.commit, currentValue: source.tag });
+    expect([help?.datasourceTemplate, help?.packageNameTemplate]).toEqual(["github-tags", source.repository]);
+
+    // Renovate は依存の名前ごとに Pull Request を分け、groupName が同じなら 1 つにまとめる。版の規則は、パッケージの名前で両方に当たる
+    expect(help?.depNameTemplate).not.toBe(pin?.depNameTemplate);
+    const rules = (renovate.packageRules ?? []).filter(({ matchPackageNames, matchManagers }) => matchManagers === undefined && matchPackageNames?.includes(source.repository));
+    expect(rules.map(({ groupName }) => groupName)).toEqual([undefined]);
+    const versioning = new RegExp((rules[0]?.versioning ?? "").replace(/^regex:/, ""));
+    expect([source.tag, `${source.tag}-rc.1`, "mcp-x--v1.2.3"].map((tag) => versioning.test(tag))).toEqual([true, false, false]);
   });
 
   it("Renovate は既定のブランチへ出す Pull Request を、CI が通ったときだけ自分でマージする", () => {

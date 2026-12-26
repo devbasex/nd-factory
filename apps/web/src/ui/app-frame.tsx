@@ -45,9 +45,6 @@ export function AppFrame(props: AppFrameProps) {
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
-  // ドラッグの途中の幅は枠だけが持ち、離したときに覚える。フロントの中身を、動かすたびに描き直さない
-  const [dragging, setDragging] = useState<number | null>(null);
-  const width = dragging ?? sidePane.width;
   const paneled = useMedia(PANELS_MEDIA);
   const form = useMedia(STACKED_MEDIA) ? "tablet" : "desktop";
   const hosts = usePanelHosts();
@@ -166,7 +163,7 @@ export function AppFrame(props: AppFrameProps) {
     <PanelDockContext value={shownDock}>
     <FileSearchContext value={activity === null ? null : fileSearch}>
     <DocumentListContext value={activity === null ? null : openList}>
-    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${width}px` } as CSSProperties}>
+    <div className="nd-frame" data-view={view} data-side={sidePane.open ? "open" : "closed"} style={{ "--nd-side-width": `${sidePane.width}px` } as CSSProperties}>
       <a className="nd-skip" href="#main">
         {t("app.skipToMain")}
       </a>
@@ -199,7 +196,7 @@ export function AppFrame(props: AppFrameProps) {
           {drawn ? (
             <>
               {createPortal(
-                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} documents={hosts.documents} files={files} paneled={paneled} width={width} onDrag={setDragging} />,
+                <FrameSide sidePane={sidePane} sessions={hosts.session} approvals={hosts.approvals} documents={hosts.documents} files={files} paneled={paneled} />,
                 hosts.side,
               )}
               {createPortal(props.side, hosts.session)}

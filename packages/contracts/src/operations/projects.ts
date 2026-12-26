@@ -28,7 +28,7 @@ const PROJECTS_CREATE_MAX_ITEMS = 3;
 const REPOSITORIES_ADD_MAX_ITEMS = 16;
 
 // プロジェクトの名前（フロントの「プロジェクトを作る」の 1〜100 字）
-const projectName = z.string().min(1).max(100);
+export const projectName = z.string().min(1).max(100);
 const githubUrl = z.string().regex(/^https:\/\/github\.com\//).max(300);
 const teamName = z.string().min(1).max(100);
 

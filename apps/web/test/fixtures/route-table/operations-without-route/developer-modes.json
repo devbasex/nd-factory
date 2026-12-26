@@ -1,0 +1,4 @@
+{
+  "reason": "SaaS 管理ページの開発者モードの項目は、#2209 から分けた後の Issue（#2652〜#2654）で作る。それまでは API だけから使う（docs/nd-factory/local-browser.md の「開発者モード」）",
+  "operations": ["saas_developer_modes.list", "saas_developer_modes.update"]
+}
