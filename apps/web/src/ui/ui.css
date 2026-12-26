@@ -2334,6 +2334,16 @@ div.nd-settings-head::after {
   align-items: center;
   gap: var(--space-2);
 }
+/* 詳細の見出しと、その左の一覧へ戻るリンク（1 つずつ出す幅だけ） */
+.nd-back-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.nd-back-link {
+  flex: none;
+  white-space: nowrap;
+}
 .nd-waiting-detail {
   min-inline-size: 0;
   overflow-wrap: anywhere;

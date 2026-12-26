@@ -102,6 +102,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/approvals.md",
+      "id": "approvals",
+      "audience": "user",
+      "en": {
+        "title": "Answer approvals and questions",
+        "summary": "Choose an item waiting for you, read it, answer it, and return to the list"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/workspace.md",
       "id": "workspace",
       "audience": "user",

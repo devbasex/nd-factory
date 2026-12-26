@@ -79,6 +79,7 @@
       },
       "detail": {
         "back": "Back to the list",
+        "backShort": "← List",
         "choose": "Choose an item to answer or handle from the list in the sidebar",
         "gone": "This is no longer waiting",
         "conversation": "Open the conversation",

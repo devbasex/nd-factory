@@ -99,6 +99,17 @@
       ]
     },
     {
+      "title": "「承認待ち・問い合わせ」に答えるマニュアル",
+      "summary": "AI が答えを待っているものを一覧から選び、読んで答え、一覧へ戻る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals.md",
+      "covers": [
+        "apps/web/src/screens/approvals.tsx",
+        "apps/web/src/screens/waiting-list.tsx",
+        "apps/web/src/screens/waiting-detail.tsx"
+      ]
+    },
+    {
       "title": "作業場所のファイルを見る・探す・直す",
       "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存する",
       "section": "使い方",

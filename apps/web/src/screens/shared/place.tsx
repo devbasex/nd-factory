@@ -20,3 +20,12 @@ export function usePlace(): Place {
 export function SearchLink({ search, ...props }: Omit<LinkProps, "to"> & { search: string }) {
   return <Link {...props} to={{ pathname: usePlace().pathname, search }} />;
 }
+
+/** 1 つずつ出す幅（640 px 未満）で、詳細の見出しの左に置く、一覧へ戻るリンク。text は行き先を短く書いた見える字、label は読み上げの名前 */
+export function BackLink({ to, text, label }: { to: LinkProps["to"]; text: string; label: string }) {
+  return (
+    <Link className="nd-link-block nd-back-link" to={to} aria-label={label} data-control="back">
+      {text}
+    </Link>
+  );
+}

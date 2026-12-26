@@ -2,10 +2,11 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffe
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
+import { routePath } from "../../routes/route-table.ts";
 import { talkDocks } from "../frame/dock-places.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { Loading } from "../../ui/loading.tsx";
-import { usePlace } from "../shared/place.tsx";
+import { BackLink, usePlace } from "../shared/place.tsx";
 import type { DockPanelId } from "../../ui/panels.ts";
 
 // 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
@@ -15,6 +16,7 @@ const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "
 export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
+const isMaterial = (kind: PanelKind): kind is MaterialPanel => kind === "approval" || kind === "question" || kind === "verification";
 
 // パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、
 // talk は実行の会話の ID（#1458）
@@ -262,6 +264,8 @@ export function SidePanel({
       {heading}
       <header className="nd-panel-head" hidden={!tabbed && title === null}>
         {title === null ? null : back}
+        {/* 通知やリンクから資料を直に開いても、承認待ちの一覧へ行けるようにする（640 px 未満だけ。パネルの配置では一覧がサイドバーにある） */}
+        {dock === null && isMaterial(kind) ? <BackLink to={routePath("R16")} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} /> : null}
         {title}
         {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
         {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
