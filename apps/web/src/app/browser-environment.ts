@@ -51,12 +51,12 @@ export function browserEnvironment(info: BrowserInfo = navigator): BrowserEnviro
 export const isAppleBrowser = (): boolean => ["macos", "ios"].includes(browserEnvironment().os ?? "");
 
 /**
- * 要る環境に今のブラウザーが合うか。unknown は見分けられないときで、合わないときと同じ問いを出す。
+ * 要る環境に今のブラウザーが合うか。unknown は見分けられないときと、行える場所が書かれていないときで、合わないときと同じ問いを出す。
  * 権限の要る設定と場面が来たときは、ブラウザーの情報では決まらず、見分けないので null @internal
  */
 export function environmentFit({ place, os }: RequiredEnvironment, actual: BrowserEnvironment): "fits" | "differs" | "unknown" | null {
   if (place === "permission" || place === "occasion") return null;
-  if (actual.os === null || (place === "os_device" && os === null)) return "unknown";
+  if (place === "unspecified" || actual.os === null || (place === "os_device" && os === null)) return "unknown";
   const deviceFits = place === "os_device" || actual.device === (place === "phone" ? "phone" : "pc");
   return deviceFits && (os === null || os === actual.os) ? "fits" : "differs";
 }

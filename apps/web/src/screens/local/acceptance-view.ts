@@ -13,7 +13,7 @@ type Waiting = NonNullable<ListedTest["waiting"]>;
 const STATES = ["turn", "failed", "running", "sending", "elsewhere", "dropping"] as const;
 type AcceptanceState = (typeof STATES)[number];
 /** 行える場所。並びは、始めていないテストを出す順 */
-export const PLACES = ["phone", "pc_browser", "os_device", "permission", "occasion"] as const satisfies readonly AcceptancePlace[];
+export const PLACES = ["phone", "pc_browser", "os_device", "permission", "occasion", "unspecified"] as const satisfies readonly AcceptancePlace[];
 /** 待っているものの段。並びは進む順で、待つ理由は、最初に済んでいない 1 つだけを出す */
 const WAITS = ["release", "delivery", "ai_check"] as const satisfies readonly Waiting["for"][];
 

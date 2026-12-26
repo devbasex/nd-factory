@@ -326,7 +326,8 @@
           "pc_browser": "PC browser",
           "os_device": "Specific OS device",
           "permission": "Settings that need permission",
-          "occasion": "When the occasion comes"
+          "occasion": "When the occasion comes",
+          "unspecified": "Place not specified"
         },
         "state": {
           "turn": "Your turn",

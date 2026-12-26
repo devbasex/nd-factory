@@ -135,9 +135,10 @@ type RepoFacts = { source: "github" | "redmine"; halted: string | null; readonly
  * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
  * secretsAt は、シークレットを渡し直した時刻（ミリ秒）。それより前に読めなかったものは、間を空けずに読み直す。
  * plan は、最後に読めた計画の番号と順（#2615。上限で切る前の全部）で、送らない。まだ読めていなければ null。
+ * acceptance は、最後に読めた計画の受け入れテストの行と、読んだ時刻。送る形にするのは acceptance-tests.ts。まだ読めていないか、行を持たない前の NDF なら null。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string>; plan: PlanFacts | null };
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string>; plan: PlanFacts | null; acceptance: { readonly at: number; readonly rows: readonly unknown[] } | null };
 
 /** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null。source は題の管理先で、無いもの（前の版が書いた題を含む）は GitHub */
 const savedTitles = z.array(z.object({ path: z.string().nullable(), source: z.literal("redmine").optional(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
@@ -154,7 +155,7 @@ export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
     return { source: found?.source ?? "github", halted: null, titles: new Map(found?.titles), states: new Map() };
   };
   const subs = new Map(saved.flatMap(({ path }) => (path === null ? [] : [[path, factsFrom(path)] as const])));
-  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set(), plan: null };
+  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set(), plan: null, acceptance: null };
 }
 /** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
 const TALK_PATHS_MAX = 256;
@@ -179,6 +180,8 @@ const statusOutput = z.looseObject({
     repos: z.array(z.unknown()).nullish().catch(null),
     // 項目が無い（12.4.25 より前の NDF）と、形の違うものを分ける
     talks: z.array(z.unknown()).optional().catch(undefined),
+    // 受け入れテストの行（devbasex/ai-plugins#7246）。項目が無ければ、行を持たない前の NDF
+    acceptance_tests: z.array(z.unknown()).optional().catch(undefined),
   }),
   items: z.array(z.unknown()),
 });
@@ -494,13 +497,14 @@ const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? r
  * 1 つしか流していなければ、それは主リポジトリなので空にする。clones は、キューの送る名前（ディレクトリの名前）ごとの clone のパスで、origin を読むのに使い、送らない。
  * `ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー
  */
-async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan">, nowMs: number): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string> }>> {
+async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string> }>> {
   const { command, read } = await readSupervisor(exec);
   if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, paths: [], clones: new Map() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
   facts.plan = planFactsOf(read.json, nowMs);
   const { metrics, items } = output.data;
+  facts.acceptance = metrics.acceptance_tests === undefined ? null : { at: nowMs, rows: metrics.acceptance_tests };
   const all = items.flatMap((raw) => queueItemOf(raw) ?? []);
   const planned = pickItems(all, QUEUE_ITEMS_MAX);
   const omitted = omittedItems(all, planned).slice(0, QUEUE_OMITTED_MAX);

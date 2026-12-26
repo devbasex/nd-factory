@@ -55,6 +55,7 @@ describe("要る環境に合うか", () => {
     ["OS の実機が要り、同じ OS", [needs("os_device", "macos"), mac], "fits"],
     ["OS の実機が要り、違う OS", [needs("os_device", "windows"), mac], "differs"],
     ["OS の実機が要るが、どの OS か書いていない", [needs("os_device"), mac], "unknown"],
+    ["行える場所が書かれていない", [needs("unspecified"), mac], "unknown"],
     ["見分けられないブラウザー", [needs("phone"), unknown], "unknown"],
     ["権限の要る設定は見分けない", [needs("permission"), mac], null],
     ["場面が来たときは見分けない", [needs("occasion"), unknown], null],
