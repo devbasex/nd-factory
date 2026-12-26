@@ -208,4 +208,7 @@ export async function serveLocal(page: Page, world: LocalWorld): Promise<void> {
   });
 }
 
+/** 次の読み直し（5 秒ごと）を待たずに、差し替えた行を受け取らせる。ページが見える状態へ戻ったときと同じ読み出し */
+export const receive = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
+
 export const urlOf = (): string => `/m/${MACHINE}/c/dev-0/sessions/organizer-1`;

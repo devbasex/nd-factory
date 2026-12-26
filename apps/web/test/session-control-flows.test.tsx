@@ -1,0 +1,299 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ListRow, RouteClient } from "../src/app/operations.ts";
+import { isProgressDocked, useSessionControl } from "../src/screens/local/session-control.tsx";
+import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
+import { MenuToggle } from "../src/ui/menu.tsx";
+import { click, NOW, render, unmountAll } from "./support/render.tsx";
+import { clientOf, io, settle } from "./support/screen-io.ts";
+
+// 会話の見出しからのセッションの操作（#667・#1440・#1494・#1908）。押したときに送る指示と、マシンが進めた行ごとに見出しへ出すもの。
+// マシンの進みは、行を差し替えて描き直して表す。ページの移動と配置は e2e（session-control.spec.ts）で確かめる
+
+type Row = Record<string, unknown>;
+type MachineRow = ListRow<"machines.list">;
+type ContainerRow = ListRow<"session_containers.list">;
+
+const IDS = { machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e201", session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410" };
+const GIVEN = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
+const ASKED = "sec_01935b4e-7c2a-7d10-8f3e-00000000f402";
+const secret = (secret_id: string, name: string, over: Row = {}) => ({ secret_id, holder: "team", name, kind: "env", delivery: "ask", has_value: true, ...over });
+const OFFERED = [secret(GIVEN, "ACME_REGISTRY_TOKEN", { delivery: "always" }), secret(ASKED, "ACME_API_KEY"), secret("sec_01935b4e-7c2a-7d10-8f3e-00000000f403", "ACME_MISSING", { has_value: false })];
+
+const machineOf = (over: Row = {}) => ({ machine_id: IDS.machine_id, name: "acme-pc", state: "online", paused: false, runtime_outdated: false, containers: "ready", enabled_team_ids: null, places: [], ...over }) as unknown as MachineRow;
+const containerOf = (over: Row = {}) =>
+  ({ ...IDS, project_id: "prj_a", repository: "acme/web", branch: null, name: null, short_id: 12, state: "running", step: null, problem: null, unsaved: null, consultation: null, updated_at: new Date(NOW).toISOString(), ...over }) as unknown as ContainerRow;
+const SESSION = { machine_id: IDS.machine_id, container_id: IDS.session_id, session_id: "claude-1", place: { name: "web" }, place_state: "running", agent_id: null, name: "acme-organizer", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, status: null, state: null, open_questions: [] };
+
+type HeadProps = Parameters<typeof LocalSessionHead>[0];
+const DETAIL = <MenuToggle icon="detail" checked={false} onChange={() => {}}>{"内部の行と思考を表示"}</MenuToggle>;
+
+function Head({ client, container, machine }: { client: RouteClient<"R17">; container: ContainerRow; machine: MachineRow }) {
+  const control = useSessionControl({ client, io, container, machine, teamId: "team_a", returnTo: "/", reload: () => {} });
+  const rest = { session: SESSION, branch: null, state: "idle", ended: false, reload: () => {}, panelToggle: null, detailToggle: DETAIL, onSend: null, sending: false } as unknown as HeadProps;
+  return (
+    <div data-docked={control !== null && isProgressDocked(control)}>
+      <LocalSessionHead {...rest} client={client} io={io} machine={machine} container={container} control={control} noticesDocked={false} />
+    </div>
+  );
+}
+
+function show(over: Row = {}, { machine = {}, secrets = OFFERED, give = { ok: true, item: IDS } }: { machine?: Row; secrets?: unknown[]; give?: unknown } = {}) {
+  const accepted = () => ({ ok: true, item: IDS });
+  const { client, calls } = clientOf({
+    "session_containers.stop": accepted,
+    "session_containers.restart": accepted,
+    "session_containers.resume": accepted,
+    "session_containers.delete": accepted,
+    "session_secrets.list": () => ({ ok: true, items: secrets, next_cursor: null }),
+    "session_secrets.give": () => give,
+  });
+  const head = (row: Row) => <Head client={client as unknown as RouteClient<"R17">} container={containerOf(row)} machine={machineOf(machine)} />;
+  const { host, rerender } = render(head(over));
+  const part = (name: string) => host.querySelector<HTMLElement>(`[data-part="${name}"]`);
+  const textOf = (name: string) => part(name)?.textContent ?? null;
+  const names = () => [...host.querySelectorAll('[data-control] .nd-menu-name')].map((name) => name.textContent);
+  const pressIn = async (scope: Element | null, name: string) => {
+    click([...(scope?.querySelectorAll("button") ?? [])].find((button) => button.textContent === name));
+    await settle();
+  };
+  const openMenu = () => click(host.querySelector(".nd-head-menu .nd-menu-button"));
+  const forceMode = () => [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')].find((input) => input.closest("label")?.textContent === "強制モード") ?? null;
+  return {
+    host,
+    part,
+    textOf,
+    names,
+    openMenu,
+    forceMode,
+    become: (row: Row) => rerender(head(row)),
+    docked: () => host.querySelector("[data-docked]")!.getAttribute("data-docked") === "true",
+    dialog: () => host.querySelector<HTMLElement>("dialog"),
+    pressIn,
+    /** 「⋯」を開いて項目を押す。forced は強制モードを入れてから */
+    choose: async (name: string, forced = false) => {
+      openMenu();
+      if (forced) click(forceMode());
+      await pressIn(host.querySelector(".nd-head-menu"), name);
+    },
+    sent: (op: string) => calls.filter((call) => call.name === op).map((call) => call.item),
+  };
+}
+type Shown = ReturnType<typeof show>;
+
+beforeEach(() => {
+  // jsdom には無い、送る前に取る排他ロック
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) } });
+});
+afterEach(unmountAll);
+
+describe("「⋯」のメニュー（#1494・#1496）", () => {
+  it("表示・ツール・セッション・削除のまとまりで並ぶ", () => {
+    const head = show();
+    head.openMenu();
+    const groups = [...head.host.querySelectorAll(".nd-menu-group")].map((group) => [group.querySelector(".nd-menu-heading")?.textContent ?? null, ...[...group.querySelectorAll(".nd-menu-name")].map((name) => name.textContent)]);
+    expect(groups).toEqual([
+      ["表示", "内部の行と思考を表示"],
+      ["ツール", "シークレットを渡す", "ターミナルに接続"],
+      ["セッション", "再起動", "停止", "強制モード"],
+      [null, "削除"],
+    ]);
+  });
+
+  it("PC がオフラインなら、再起動・停止・削除だけを押せなくして、項目ごとに理由を結び付ける", () => {
+    const head = show({}, { machine: { state: "offline" } });
+    head.openMenu();
+    const items = [...head.host.querySelectorAll("[data-control]")].map((item) => [item.textContent, item.getAttribute("aria-disabled"), head.host.querySelector(`#${CSS.escape(item.getAttribute("aria-describedby") ?? "none")}`)?.textContent ?? null]);
+    expect(items).toEqual([["シークレットを渡す", "false", null], ["再起動", "true", "オフライン"], ["停止", "true", "オフライン"], ["削除", "true", "オフライン"]]);
+  });
+
+  it.each([
+    ["停止", "強制停止", "session_containers.stop"],
+    ["再起動", "強制再起動", "session_containers.restart"],
+  ])("強制モードを入れると「%s」が「%s」に替わり、確かめずに強制で送る。開き直すと外れている", async (_name, forced, op) => {
+    const head = show();
+    head.openMenu();
+    expect(head.forceMode()!.checked).toBe(false);
+    click(head.forceMode());
+    expect(head.names()).toEqual(["シークレットを渡す", "強制再起動", "強制停止", "強制削除"]);
+    await head.pressIn(head.host.querySelector(".nd-head-menu"), forced);
+    expect([head.dialog(), head.sent(op)]).toEqual([null, [{ ...IDS, force: true }]]);
+    head.openMenu();
+    expect(head.forceMode()!.checked).toBe(false);
+  });
+
+  it("止めたセッションと、アカウントのシークレットがすべて渡るミッションのセッションには、シークレットを渡す項目を出さない（#1440）", () => {
+    for (const row of [{ state: "stopped" }, { consultation: { theme_id: "thm_1", web: false, push: null } }]) {
+      const head = show(row);
+      head.openMenu();
+      expect(head.names()).not.toContain("シークレットを渡す");
+      expect(head.names()).toContain("削除");
+    }
+  });
+});
+
+describe("止める前の支度（#1494）", () => {
+  it.each([
+    ["settle", "計画と実行を区切りのよい所で止めています"],
+    ["handoff", "引継ぎ文書を今の状態に直させています"],
+    ["push", "push していないコミットを自分のブランチへ push しています"],
+  ])("段階 %s の進みを出し、上限を過ぎるまでは過ぎたと出さない", (step, text) => {
+    const head = show({ state: "stopping", step });
+    expect(head.textOf("control-prep-step")).toContain(text);
+    expect(head.part("control-prep-overdue")).toBeNull();
+    head.become({ state: "stopping", step, updated_at: new Date(NOW - 200_000).toISOString() });
+    expect(head.textOf("control-prep-overdue")).toContain("上限の時間を過ぎました");
+  });
+
+  it.each([
+    ["停止", { state: "stopping" }, "強制に切り替える", "session_containers.stop"],
+    ["再起動", { state: "stopping", restarting: true }, "再起動のまま強制に切り替える", "session_containers.restart"],
+    ["削除", { state: "deleting" }, "強制に切り替える", "session_containers.delete"],
+  ])("%sの支度の途中から、確かめずに同じ操作の強制に切り替える", async (_name, row, button, op) => {
+    const head = show({ ...row, step: "push" });
+    await head.pressIn(head.part("control-prep"), button);
+    expect([head.dialog(), head.sent(op)]).toEqual([null, [{ ...IDS, force: true }]]);
+  });
+
+  it("停止の支度は取りやめられて再開を送り、削除の支度は取りやめさせない", async () => {
+    const head = show({ state: "stopping", step: "push" });
+    await head.pressIn(head.part("control-prep"), "停止をキャンセル");
+    expect(head.sent("session_containers.resume")).toEqual([IDS]);
+    head.become({ state: "deleting", step: "push" });
+    expect(head.part("control-prep")!.querySelector('[data-control="cancel"]')).toBeNull();
+  });
+
+  it("強制で止めている間は、支度の操作を出さず、進みだけを出す", () => {
+    const head = show({ state: "stopping", step: "stop", force: true });
+    expect(head.part("control-prep")).toBeNull();
+    expect(head.part("control-progress")).not.toBeNull();
+  });
+});
+
+describe("再起動の途中の停止（#1908）", () => {
+  it("押す前に再起動をやめることが分かる名前にし、強制モードを出さず、強制を付けずに送る", async () => {
+    const head = show({ state: "stopping", step: "settle", restarting: true });
+    head.openMenu();
+    expect([head.names(), head.forceMode()]).toEqual([["再起動をキャンセルして停止", "削除"], null]);
+    await head.pressIn(head.host.querySelector(".nd-head-menu"), "再起動をキャンセルして停止");
+    expect(head.sent("session_containers.stop")).toEqual([IDS]);
+  });
+
+  it("やめた後は、止める間も止まった後も、起動しないことを出す。スマートフォンの幅では入力欄の上に出す状態になる", () => {
+    const problem = { code: "restart_cancelled", text: "" };
+    const head = show({ state: "stopping", step: "settle", problem });
+    expect(head.textOf("control-progress")).toContain("再起動をキャンセルして、停止しています");
+    expect(head.docked()).toBe(true);
+    head.become({ state: "stopped", problem });
+    expect(head.textOf("control-problem")).toContain("再起動をキャンセルして停止したため、起動しません");
+    expect(head.docked()).toBe(true);
+    expect(head.host.querySelector('[data-control="resume"]')).not.toBeNull();
+    head.become({});
+    expect(head.docked()).toBe(false);
+  });
+});
+
+describe("削除の確かめ", () => {
+  const counts = { changes: 2, commits: 1, stashes: 0, unknown: false };
+
+  it("強制削除は、確かめを通るまで送らず、見せた数を添えて強制で送る（#1494）", async () => {
+    const head = show();
+    await head.choose("強制削除", true);
+    expect(head.dialog()!.textContent).toContain("元に戻せません");
+    await head.pressIn(head.dialog(), "キャンセル");
+    expect(head.sent("session_containers.delete")).toEqual([]);
+    await head.choose("強制削除", true);
+    await head.pressIn(head.dialog(), "強制で削除する");
+    head.become({ unsaved: counts });
+    await head.choose("強制削除", true);
+    expect(head.textOf("confirm-unsaved")).toBe("保存していない変更 2 件 ・ push していないコミット 1 件 ・ stash 0 件");
+    await head.pressIn(head.dialog(), "変更も含めて強制で削除する");
+    expect(head.sent("session_containers.delete")).toEqual([{ ...IDS, force: true }, { ...IDS, confirmed: counts, force: true }]);
+  });
+
+  it("確かめを開いた後に数が変わっても、見せた数を送る", async () => {
+    const head = show({ unsaved: counts });
+    await head.choose("削除");
+    head.become({ unsaved: { ...counts, changes: 3 } });
+    await head.pressIn(head.dialog(), "変更も含めて削除する");
+    expect(head.sent("session_containers.delete")).toEqual([{ ...IDS, confirmed: counts }]);
+  });
+});
+
+describe("止めた後と始めた後に残す知らせ", () => {
+  it("push できなかったブランチを理由と、区切れなかった実行を番号と並べ、済んだものは出さない（#1494）", () => {
+    const head = show({ state: "stopped", stop_left: { unpushed: [{ repository: "web", branch: "main", reason: "protected" }, { repository: "web", branch: "feature/login", reason: "rejected" }], runs: [12], sub_runs: [{ repository: "tools", issue: 12 }] } });
+    expect([...head.part("control-unpushed")!.querySelectorAll("li")].map((li) => [li.dataset["reason"], li.textContent])).toEqual([["protected", expect.stringContaining("web の main")], ["rejected", expect.stringContaining("web の feature/login")]]);
+    expect(head.textOf("control-left-runs")).toContain("#12 ・ tools#12");
+    expect([head.part("control-left-queue"), head.part("control-left-handoff")]).toEqual([null, null]);
+  });
+
+  it.each([
+    ["中断しなかったスーパーバイザー", { queue: true }, "control-left-queue", "スーパーバイザー（ndf supervisor）を中断できませんでした"],
+    ["引継ぎ文書を直さなかった会話", { handoff_missed: ["organizer", "butler"] }, "control-left-handoff", "引継ぎ文書を直せなかった会話: organizer ・ butler"],
+    ["引継ぎ文書の支度ができなかったこと", { handoff_skipped: "unsupported" }, "control-left-handoff", "引継ぎ文書を直さずに止めました"],
+  ])("%sを出す（#1494）", (_name, left, part, text) => {
+    expect(show({ state: "stopped", stop_left: { unpushed: [], runs: [], ...left } }).textOf(part)).toContain(text);
+  });
+
+  it("共通のイメージで始めたら、理由と組み立ての出力と直し方を出し、用意できて始め直したら消す（#1576）", () => {
+    const head = show({ project_image: { code: "build_failed", text: "E: Unable to locate package postgresql-client" } });
+    const note = head.part("control-project-image")!;
+    for (const text of ["共通のイメージで始めました", "組み立てに失敗しました", ".ndf/session.Dockerfile を直すと"]) expect(note.textContent).toContain(text);
+    expect(head.textOf("control-project-image-text")).toBe("E: Unable to locate package postgresql-client");
+    head.become({ project_image: { code: "invalid", text: "1: from" } });
+    expect(head.textOf("control-project-image")).toContain("守りの決まりに外れています");
+    head.become({});
+    expect(head.part("control-project-image")).toBeNull();
+  });
+});
+
+describe("動いているセッションへシークレットを渡す（#1440）", () => {
+  const openGive = async (head: Shown) => {
+    await head.choose("シークレットを渡す");
+    return head.dialog()!;
+  };
+  const passButton = (dialog: HTMLElement) => [...dialog.querySelectorAll("button")].find((button) => button.textContent === "渡す")!;
+  const choices = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLInputElement>('[data-part="give-ask"] input')].map((input) => [input.closest("label")!.textContent, input.checked]);
+
+  it("渡したものと値の無いものを除いて並べ、候補が 1 件なら選んでおく。「渡す」を押すまで送らない（#1541）", async () => {
+    const head = show({ secret_ids: [GIVEN] });
+    const dialog = await openGive(head);
+    expect(choices(dialog)).toEqual([["ACME_API_KEY ・ チーム", true]]);
+    expect(head.textOf("give-risk")).toContain("すべて読めます");
+    expect(head.sent("session_secrets.give")).toEqual([]);
+    await head.pressIn(dialog, "渡す");
+    expect(head.sent("session_secrets.give")).toEqual([{ ...IDS, secret_ids: [ASKED] }]);
+    // 渡すと行の版が上がるが、渡したことは出し続ける
+    head.become({ secret_ids: [GIVEN, ASKED], updated_at: new Date(NOW + 1).toISOString() });
+    expect(head.host.textContent).toContain("このセッションに渡すシークレットに追加しました");
+  });
+
+  it("候補が 2 件以上なら選んでおかず、選ぶまで押せない。渡せるものが無ければそう出す", async () => {
+    const two = await openGive(show());
+    expect([choices(two).map(([, checked]) => checked), passButton(two).disabled]).toEqual([[false, false], true]);
+    const none = show({ secret_ids: [GIVEN, ASKED] });
+    const dialog = await openGive(none);
+    expect([none.textOf("give-none"), passButton(dialog).disabled]).toEqual([expect.stringContaining("渡せるシークレットがありません"), true]);
+  });
+
+  it("仕組みの前に始めたセッションでだけ、1 回の再開が要ることを出し、そこから再起動を始められる（#1494）", async () => {
+    const live = show({ live_secrets: true });
+    await openGive(live);
+    expect(live.part("give-resume")).toBeNull();
+    const head = show();
+    await openGive(head);
+    expect(head.textOf("give-resume")).toContain("1 回再開すると届きます");
+    await head.pressIn(head.part("give-resume"), "再起動");
+    expect([head.dialog(), head.sent("session_containers.restart")]).toEqual([null, [IDS]]);
+  });
+
+  it.each([
+    ["見えなくなったプロジェクト", 404, "not_found", "見つからないか、見る権限がありません"],
+    ["64 件を超える", 409, "too_many_secrets", "64 件までです"],
+  ])("断られたら理由を出す（%s）", async (_name, status, reason, text) => {
+    const head = show({ secret_ids: [GIVEN] }, { give: { ok: false, status, reason } });
+    await head.pressIn(await openGive(head), "渡す");
+    expect(head.host.querySelector('[role="alert"]')?.textContent).toContain(text);
+  });
+});

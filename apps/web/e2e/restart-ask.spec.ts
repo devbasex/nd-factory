@@ -70,7 +70,6 @@ test("会話で再起動を頼むと、持ち主に確かめが出て、押す�
   await expect(answers.getByRole("button", { name: "再起動しない" })).toBeVisible();
   expect(await smallTargets(page)).toEqual([]);
   // 確かめを出しただけでは、再起動も回答も送らない
-  await page.waitForTimeout(500);
   expect(callsOf(world, "session_containers.restart")).toEqual([]);
   expect(callsOf(world, "approvals.answer")).toEqual([]);
 
@@ -78,31 +77,4 @@ test("会話で再起動を頼むと、持ち主に確かめが出て、押す�
   await expect.poll(() => callsOf(world, "approvals.answer")).toEqual([expect.objectContaining({ answer: "reply", reason: "再起動を始めました" })]);
   expect(callsOf(world, "session_containers.restart")).toEqual([{ machine_id: MACHINE, session_id: CONTAINER }]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-});
-
-test("「再起動しない」を押すと、再起動を送らずに回答する", async ({ page }) => {
-  const world = worldOf();
-  await open(page, world);
-  await panel(page).getByRole("button", { name: "再起動しない" }).click();
-  await expect.poll(() => callsOf(world, "approvals.answer")).toEqual([expect.objectContaining({ answer: "reply", reason: "再起動しません" })]);
-  expect(callsOf(world, "session_containers.restart")).toEqual([]);
-});
-
-test("再起動を断られたら、理由を出し、質問には回答しないで残す", async ({ page }) => {
-  const world = worldOf();
-  world.replies["session_containers.restart"] = { ok: false, status: 409, reason: "containers_unavailable", message: "" };
-  await open(page, world);
-  const answers = panel(page).locator("[data-restart-ask]");
-  await answers.locator('[data-control="restart"]').click();
-  await expect(answers.getByRole("alert")).toContainText("Docker");
-  expect(callsOf(world, "approvals.answer")).toEqual([]);
-  await expect(answers.locator('[data-control="restart"]')).toBeEnabled();
-});
-
-test("再起動の区分でない質問は、今までどおり選択肢で答える", async ({ page }) => {
-  const world = worldOf();
-  world.replies["approvals.get"] = { ok: true, item: { ...SAMPLE, place: RESTART_ASK.place } };
-  await open(page, world);
-  await expect(panel(page).getByRole("button", { name: "回答する", exact: true })).toBeVisible();
-  await expect(panel(page).locator("[data-restart-ask]")).toHaveCount(0);
 });

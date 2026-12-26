@@ -242,6 +242,18 @@ describe("過去のセッション", () => {
     expect(["recent", "old"].map((id) => boxOf(main, id).checked)).toEqual([true, false]);
   });
 
+  it("別の PC から移してきたセッションを削除したら、元の PC に分が残っていることを結果に添える（#2388）", async () => {
+    const OFFICE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+    const left = held(2, 20, { machine_id: OFFICE, state: "moved", moved_to: MACHINE, carry_settled: true });
+    const { main, deleted } = await show({ feed: { ...feedOf(SESSIONS, [held(2, 20, { moved_from: OFFICE }), left], "online", [machineOf(OFFICE, "会社の MacBook", "online")]), followsMoves: true } });
+    click(boxOf(main, "old"));
+    click(buttonNamed(main, "選んだセッションを削除（1 件）"));
+    click(buttonNamed(main.querySelector("dialog")!, "削除する"));
+    await sentFrom(main);
+    expect(deleted).toEqual([{ machine_id: MACHINE, session_id: sesOf(2) }]);
+    expect(main.querySelector('[data-part="move-left-kept"]')!.textContent).toContain("元の PC（会社の MacBook）に残っている分は削除していません");
+  });
+
   it("絞り込みで隠れたものは、選んであっても削除に数えない", async () => {
     const { main } = await show();
     for (const id of ["recent", "old"]) click(boxOf(main, id));
