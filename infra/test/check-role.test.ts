@@ -60,7 +60,7 @@ describe("確認のロール", () => {
       {
         Action: "logs:FilterLogEvents",
         Effect: "Allow",
-        Resource: ["prepare", "deploy"].map((name) => arn(`logs:us-west-2:123456789012:log-group:/aws/codebuild/acme-test-${name}:*`)),
+        Resource: ["prepare", "deploy"].map((name) => arn(`logs:us-west-2:123456789012:log-group:acme-test-${name}:*`)),
       },
       { Action: "cloudformation:ListStackResources", Effect: "Allow", Resource: arn("cloudformation:us-west-2:123456789012:stack/acme-test-app/*") },
       {

@@ -7,7 +7,7 @@ import { Construct, type IConstruct } from "constructs";
 // 資源の名前・秘密の器の名前・タグの作り方。名前とタグを設定の接頭辞と環境から作り、
 // ほかのサービスや旧い側の資源と費用を分けて読めるようにする
 
-type Naming = Pick<Settings, "prefix" | "environment">;
+export type Naming = Pick<Settings, "prefix" | "environment">;
 
 export type StackKey = "app" | "pipeline";
 
@@ -112,6 +112,9 @@ export function appResourceNames(s: Naming) {
     // 機能の使われ方を数える関数とスケジュール（docs/nd-factory/feature-usage.md）
     featureUsageFunction: resourceName(s, "feature-usage"),
     featureUsageSchedule: resourceName(s, "feature-usage"),
+    // フロントの置き場の古い版のファイルを消す関数とスケジュール（docs/nd-factory/detail/app-stack.md の「フロントの古い版のファイルを消す」）
+    webPurgeFunction: resourceName(s, "web-purge"),
+    webPurgeSchedule: resourceName(s, "web-purge"),
     vpc: resourceName(s, "vpc"),
     dbSecurityGroup: resourceName(s, "db-sg"),
     progressDb: resourceName(s, "progress-db"),
