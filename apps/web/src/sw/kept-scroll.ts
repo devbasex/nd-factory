@@ -6,7 +6,7 @@ import { keepOnSwitch, keptView } from "./kept-view.ts";
 // 位置の数でなく読んでいた発言で戻す（screens/conversation.tsx）
 
 const PAGE = "page";
-const BOXES = [".nd-sessions", ".nd-panel", ".nd-docs-side", ".nd-docs-contents"] as const;
+const BOXES = [".nd-sessions", ".nd-panel", ".nd-docs-contents"] as const;
 const CHAT = ".nd-local-main .nd-chat-flow";
 
 const TICK_MS = 100;

@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
-import type { RouteScreenProps } from "../../app/operations.ts";
+import type { RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { documentsPath } from "../../routes/route-table.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
@@ -10,7 +10,8 @@ import { UrlText } from "../../ui/url-text.tsx";
 import { githubFileUrl } from "../documents/links.ts";
 import { DetailTabContext } from "../frame/detail-tab.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
-import { type AcceptanceSource, useAcceptanceTests } from "./acceptance-lists.ts";
+import { AcceptanceActions, AcceptanceResult, type Ending, usePlaceName } from "./acceptance-actions.tsx";
+import { useAcceptanceTests } from "./acceptance-lists.ts";
 import { type AcceptanceTest, isAskedElsewhere, testAt } from "./acceptance-view.ts";
 import { DetailPanel } from "./detail-panel.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
@@ -19,26 +20,48 @@ import { currentPlaceIn } from "./session-move-chain.ts";
 import { sessionNameOf } from "./session-nav.tsx";
 import { testTarget, withPanel } from "./side-panel.tsx";
 
-// 受け入れテストの詳細（#2718。docs/nd-factory/human-checks.md の「詳細」）。今は読むだけで、始める操作と人の番の答えは持たない（#2746）
+// 受け入れテストの詳細（#2718。docs/nd-factory/human-checks.md の「詳細」）。操作は acceptance-actions.tsx が持つ（#2746）
 
-type AcceptanceDetailProps = AcceptanceSource & {
+type AcceptanceDetailProps = {
+  client: RouteClient<"R17">;
+  io: ScreenIo;
+  machineId: string;
+  containerId: string;
   // テストを指す、URL の後ろの値
   search: string;
-  // セッションのプロジェクト。文書の URL に使う。無ければ null
-  projectId: string | null;
-  online: boolean;
   // 進捗へ戻るリンクを出すか。進捗が別のパネルにあれば出さない
   back: boolean;
   // タブに出す題が分かった・分からなくなった
   onTitle?: (title: string | null) => void;
 };
 
+/** 答えたか要らないとしたテストの終わり方。ほかのタブを見て戻っても結果を出せるよう、ページを開いている間だけ覚える。鍵はテストを指す URL の値 */
+const endings = new Map<string, Ending>();
+
 /** 詳細の中身。会話の中のパネル（640 px 未満）と、受け入れテストの詳細のパネルが同じものを描く */
-export function AcceptanceDetail({ search, projectId, online, back, onTitle, ...source }: AcceptanceDetailProps) {
+export function AcceptanceDetail({ client, io, machineId, containerId, search, back, onTitle }: AcceptanceDetailProps) {
   const { t } = useI18n();
-  const { lists, isRead } = useAcceptanceTests(source);
-  const test = testAt(lists, testTarget(search));
-  const title = test === null ? null : `#${test.issue} ${test.title}`;
+  const { lists, isRead } = useAcceptanceTests({ client, device: io.device, machineId, containerId });
+  const feed = useContext(SessionFeedContext);
+  const container = containerOfRow({ machine_id: machineId, container_id: containerId }, feed.containers);
+  const target = testTarget(search);
+  const key = JSON.stringify([target.repo?.toLowerCase(), target.id]);
+  const test = testAt(lists, target);
+  const [kept, setKept] = useState<Ending | null>(() => endings.get(key) ?? null);
+  const keep = (ending: Ending | null) => {
+    if (ending === null) endings.delete(key);
+    else endings.set(key, ending);
+    setKept(ending);
+  };
+  // 直って戻ったか、始め直したテストに、前の終わり方を当てない
+  const ending = test === null || test.started?.start_id === kept?.test.started?.start_id ? kept : null;
+  const isDropping = test?.started?.kind === "drop";
+  useEffect(() => {
+    if (isDropping && test !== null) keep({ test, word: "drop", approvalId: null });
+    else if (ending === null && kept !== null) keep(null);
+  }, [isDropping, test?.started?.start_id]);
+  const named = test ?? ending?.test ?? null;
+  const title = named === null ? null : `#${named.issue} ${named.title}`;
   useEffect(() => onTitle?.(title), [title]);
   return (
     <div className="nd-acceptance-detail" data-part="acceptance-detail">
@@ -47,23 +70,43 @@ export function AcceptanceDetail({ search, projectId, online, back, onTitle, ...
           <SearchLink search={withPanel(search, { panel: "queue" })}>{t("local.queue.run.back")}</SearchLink>
         </p>
       ) : null}
-      {test !== null ? <TestDetail test={test} projectId={projectId} /> : !isRead && online ? <Loading /> : <p className="nd-note">{t(isRead ? "local.queue.acceptance.detail.notFound" : "state.offlineNotCached")}</p>}
+      {test !== null ? (
+        <>
+          <TestDetail test={test} isReflecting={ending !== null && ending.approvalId !== null} projectId={container?.project_id ?? null} />
+          <AcceptanceActions client={client} io={io} machineId={machineId} containerId={containerId} container={container} search={search} test={test} lists={lists} ending={ending} onEnded={keep} />
+        </>
+      ) : isRead && ending !== null ? (
+        <>
+          <Check test={ending.test} />
+          <AcceptanceResult ending={ending} lists={lists} search={search} />
+        </>
+      ) : !isRead && io.online() ? (
+        <Loading />
+      ) : ( <p className="nd-note">{t(isRead ? "local.queue.acceptance.detail.notFound" : "state.offlineNotCached")}</p>
+      )}
     </div>
   );
 }
 
-function TestDetail({ test, projectId }: { test: AcceptanceTest; projectId: string | null }) {
+/** 確認すること */
+const Check = ({ test: { check, truncated } }: { test: AcceptanceTest }) => (
+  <h3 data-part="acceptance-title">
+    <UrlText text={check} />
+    <Cut on={truncated.includes("check")} />
+  </h3>
+);
+
+/** isReflecting は、人が答えて、Issue への反映を待っているか */
+function TestDetail({ test, isReflecting, projectId }: { test: AcceptanceTest; isReflecting: boolean; projectId: string | null }) {
   const { t } = useI18n();
-  const { waiting, environment, truncated } = test;
+  const placeName = usePlaceName();
+  const { waiting, environment } = test;
   return (
     <>
-      <h3 data-part="acceptance-title">
-        <UrlText text={test.check} />
-        <Cut on={truncated.includes("check")} />
-      </h3>
+      <Check test={test} />
       <DetailList
         items={[
-          { name: t("local.queue.acceptance.detail.state"), value: <span data-part="acceptance-state">{t(stateKey(test))}</span> },
+          { name: t("local.queue.acceptance.detail.state"), value: <span data-part="acceptance-state">{t(isReflecting ? "local.queue.acceptance.detail.reflecting" : stateKey(test))}</span> },
           ...(waiting === null
             ? []
             : [
@@ -81,8 +124,7 @@ function TestDetail({ test, projectId }: { test: AcceptanceTest; projectId: stri
             name: t("local.queue.acceptance.place"),
             value: (
               <span data-part="acceptance-environment">
-                {t(`local.queue.acceptance.places.${environment.place}`)}
-                {environment.os === null ? null : `${t("local.queue.acceptance.detail.colon")}${t(`local.queue.acceptance.detail.os.${environment.os}`)}`}
+                {placeName(environment)}
                 {environment.note === null ? null : <span className="nd-note nd-acceptance-note">{environment.note}</span>}
               </span>
             ),
@@ -149,6 +191,7 @@ function Guide({ test, projectId }: { test: AcceptanceTest; projectId: string | 
           <strong>{t("local.queue.acceptance.detail.noGuide")}</strong>
         </p>
         <p>{t("local.queue.acceptance.detail.noGuideNext")}</p>
+        {test.state === null ? <p>{t("local.queue.acceptance.detail.noGuideStart")}</p> : null}
         <p>
           <IssueLink test={test} />
         </p>
@@ -194,12 +237,10 @@ export function AcceptanceDetailScreen({ client, io, params }: RouteScreenProps<
       <AcceptanceDetail
         key={search}
         client={client}
-        device={io.device}
+        io={io}
         machineId={machineId}
         containerId={containerId}
         search={search}
-        projectId={containerOfRow({ machine_id: machineId, container_id: containerId }, feed.containers)?.project_id ?? null}
-        online={io.online()}
         back={false}
         onTitle={setTitle}
       />

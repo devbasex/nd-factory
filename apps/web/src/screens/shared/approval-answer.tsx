@@ -22,7 +22,7 @@ import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
-import { VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
+import { type AcceptanceAsk, VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
 import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -177,11 +177,11 @@ function DeliveryFailed({ approval }: { approval: Approval }) {
   );
 }
 
-function Answered({ approval }: { approval: Approval }) {
+function Answered({ approval, acceptance }: { approval: Approval; acceptance: AcceptanceAsk | undefined }) {
   const { t } = useI18n();
   const { answer, issue_request: request } = approval;
   if (answer === null) return null;
-  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, ...verifyWordKeys(approval.material?.verify) }[answer.word];
+  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, ...verifyWordKeys(approval.material?.verify, acceptance) }[answer.word];
   const outcome = request?.outcome;
   const [word, ...rest] = answerItems(t, answer, wordKey);
   return (
@@ -201,7 +201,7 @@ function Answered({ approval }: { approval: Approval }) {
 
 // 答えの欄。承認は確認のダイアログなしの 1 手（決定 23）。却下は理由の欄を開く手で確認を兼ねる。extra は「質問する」などの、答えでないボタン
 // 起票の依頼は、起票しないときに添える任意の理由の欄を初めから出す。restart は、会話から頼まれた再起動を送る口（送れないページでは無い）
-function Answers({ approval, decision, extra, restart, io }: { approval: Approval; decision: Decision; extra?: ReactNode; restart?: RestartAsk | undefined; io: ScreenIo }) {
+function Answers({ approval, decision, extra, restart, io, acceptance }: { approval: Approval; decision: Decision; extra?: ReactNode; restart?: RestartAsk | undefined; io: ScreenIo; acceptance: AcceptanceAsk | undefined }) {
   const { t } = useI18n();
   const [rejecting, setRejecting] = useAnswerDraft<boolean>("rejecting", false);
   const [reason, setReason] = useAnswerDraft<string>("reason", "");
@@ -239,7 +239,7 @@ function Answers({ approval, decision, extra, restart, io }: { approval: Approva
   if (approval.relay !== null) return <RelayAnswers approval={approval} relay={approval.relay} decision={decision} extra={extra} />;
   const verify = approval.material?.verify;
   // 検証依頼は、その答えの語だけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
-  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} />;
+  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} acceptance={acceptance} />;
   const ask = approval.material?.ask;
   if (approval.gate === "ask" && ask !== undefined) {
     // 回答は、選択肢の名前か文の少なくともどちらか。マージとリリースの承認は、承認カードでだけ受ける
@@ -325,8 +325,8 @@ const CANNOT_ANSWER_KEYS = {
   not_owner: "screens.approvalDetail.items.ownerOnly",
 } as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
 
-/** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果 */
-function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined }) {
+/** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果。acceptance は、受け入れテストの詳細で答えるときだけ渡す */
+export function AnswerPart({ open, io, extra, restart, acceptance }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined; acceptance?: AcceptanceAsk }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   // 資料が変わったら書きかけを引き継がないよう、資料ごとに分けて置く
@@ -340,12 +340,12 @@ function AnswerPart({ open, io, extra, restart }: { open: OpenApproval; io: Scre
   if (approval === null) return null;
   return (
     <KeptAnswerContext value={kept}>
-      <Answered approval={approval} />
+      <Answered approval={approval} acceptance={acceptance} />
       <DeliveryFailed approval={approval} />
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} online={io.online()} />
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
-        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} />
+        <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} acceptance={acceptance} />
       ) : (
         <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
           {t(CANNOT_ANSWER_KEYS[approval.cannot_answer_reason ?? "not_owner"])}

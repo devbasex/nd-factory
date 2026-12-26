@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/session-carry";
-import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEntry, type EditorFileReply, type EditorRepository, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
+import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEntry, type EditorFileReply, type EditorRepository, editorFileRequest, type EditorFileRequest, renamedEditorPath } from "@nd-factory/core/editor-files";
 import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
 import type { Page, WebSocketRoute } from "@playwright/test";
 
@@ -55,6 +55,15 @@ function answer(files: Map<string, string>, outside: Set<string>, request: Edito
       if (current !== request.base) return { ok: false, error: "conflict", sha256: current };
       files.set(request.path, request.content);
       return { ok: true, sha256: sha256(request.content) };
+    }
+    case "rename": {
+      const content = files.get(request.path);
+      const renamed = renamedEditorPath(request.path, request.name);
+      if (content === undefined || renamed === null) return { ok: false, error: content === undefined ? "not_found" : "invalid" };
+      if (files.has(renamed)) return { ok: false, error: "exists" };
+      files.set(renamed, content);
+      files.delete(request.path);
+      return { ok: true };
     }
     case "watch":
       return { ok: true };

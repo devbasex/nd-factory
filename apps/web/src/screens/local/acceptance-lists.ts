@@ -3,6 +3,7 @@ import type { ScreenDevice } from "../../app/device-view.ts";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { RouteClient } from "../../app/operations.ts";
 import { PollingShownContext, startForegroundPolling } from "../shared/foreground-polling.ts";
+import { onStaleReads } from "../shared/stale-reads.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import type { AcceptanceList } from "./acceptance-view.ts";
 import { pageOf } from "./session-chain.ts";
@@ -46,6 +47,9 @@ export function useAcceptanceTests(source: AcceptanceSource): AcceptanceTests {
       if (found.kind === "value") setRead((prev) => (prev?.target === target ? prev : { target, lists: (found.value as Stored).items, isRead: false }));
     });
   }, [on, device, target]);
+  // 始めた・取り下げた・答えたら、次の間隔を待たずに読み直す
+  const [stale, setStale] = useState(0);
+  useEffect(() => onStaleReads(["acceptance_tests.list"], () => setStale((count) => count + 1)), []);
   useEffect(() => {
     if (!on || !shown) return;
     let alive = true;
@@ -64,6 +68,6 @@ export function useAcceptanceTests(source: AcceptanceSource): AcceptanceTests {
       alive = false;
       stop();
     };
-  }, [on, shown, client, device, machineId, containerId, target]);
+  }, [on, shown, client, device, machineId, containerId, target, stale]);
   return on && read?.target === target ? read : NOTHING;
 }

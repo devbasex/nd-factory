@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -205,6 +205,84 @@ describe("変わった知らせ", () => {
     await writeFile(join(root, "notes.txt"), "c needle line\n");
     await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "notes.txt", sha256: sha("c needle line\n") }), { timeout: 5_000, interval: 10 });
     expect(events.filter((one) => one.sha256 === sha("b needle line\n"))).toEqual([]);
+  });
+});
+
+describe("名前の変更", () => {
+  const textOf = (path: string): Promise<string> => readFile(join(root, path), "utf8");
+
+  it("中身を変えずに名前だけが替わり、元の名前は残らない", async () => {
+    expect(await files.handle({ op: "rename", path: "src/lib.ts", name: "main.ts" })).toEqual({ ok: true });
+    expect(await readdir(join(root, "src"))).toEqual(["main.ts"]);
+    expect(await textOf("src/main.ts")).toBe("export const needle = 1;\n");
+  });
+
+  it("同じ名前のファイル・フォルダー・壊れたリンクがあれば exists で断り、どちらの中身も変わらない", async () => {
+    await symlink("gone.txt", join(root, "broken.txt"));
+    for (const name of [".env", "src", "broken.txt", "notes.txt"]) expect(await files.handle({ op: "rename", path: "notes.txt", name }), name).toEqual({ ok: false, error: "exists" });
+    expect(await textOf("notes.txt")).toBe("a needle line\n");
+    expect(await textOf(".env")).toBe("TOKEN=needle-value\n");
+    expect(await readlink(join(root, "broken.txt"))).toBe("gone.txt");
+  });
+
+  it("作業場所の外と .git の中は outside で断り、中身も名前も変わらない", async () => {
+    // 外のフォルダーと .git の中に、作業場所の中を指すリンクがあっても、そのリンクの名前は変えない
+    await symlink(join(root, "notes.txt"), join(outside, "back.txt"));
+    await symlink(join(root, "notes.txt"), join(root, ".git/back.txt"));
+    await symlink(".git", join(root, "git-dir"));
+    const before = [await readdir(outside), await readdir(join(root, ".git"))];
+    for (const path of ["out-link.txt", "out-dir/secret.txt", "out-dir/back.txt", ".git/config", "git-dir/config", "git-dir/back.txt"]) expect(await files.handle({ op: "rename", path, name: "moved" }), path).toEqual({ ok: false, error: "outside" });
+    expect([await readdir(outside), await readdir(join(root, ".git"))]).toEqual(before);
+    expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("outside-content\n");
+    expect(await readdir(root)).not.toContain("moved");
+  });
+
+  it("フォルダー・フォルダーを指すリンク・無いファイルは not_found で断る", async () => {
+    await symlink("src", join(root, "in-dir"));
+    for (const path of ["src", "in-dir", "nothing.txt"]) expect(await files.handle({ op: "rename", path, name: "moved" }), path).toEqual({ ok: false, error: "not_found" });
+    expect(await readdir(root)).toEqual(expect.arrayContaining(["src", "in-dir"]));
+  });
+
+  it("リンクは、指す先でなくリンクの名前だけが変わる", async () => {
+    expect(await files.handle({ op: "rename", path: "in-link.ts", name: "renamed.ts" })).toEqual({ ok: true });
+    expect((await lstat(join(root, "renamed.ts"))).isSymbolicLink()).toBe(true);
+    expect(await readlink(join(root, "renamed.ts"))).toBe("src/lib.ts");
+    expect(await readdir(join(root, "src"))).toEqual(["lib.ts"]);
+    expect(await readdir(root)).not.toContain("in-link.ts");
+  });
+
+  it("見張りが新しい名前へ移り、外からの書き換えが届いて、元の名前が消えた知らせは出ない", async () => {
+    await files.handle({ op: "watch", paths: ["notes.txt"] });
+    expect(await files.handle({ op: "rename", path: "notes.txt", name: "memo.txt" })).toEqual({ ok: true });
+    await writeFile(join(root, "memo.txt"), "by ai\n");
+    await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "memo.txt", sha256: sha("by ai\n") }), { timeout: 5_000, interval: 10 });
+    expect(events.filter((one) => one.path === "notes.txt" || one.sha256 === null)).toEqual([]);
+  });
+
+  it("元の名前を消せなければ failed を返し、新しい名前を残さず、元の名前の見張りを続ける", async () => {
+    const stuck = await createEditorFiles(root, {
+      emit: (event) => events.push(event),
+      watchMs: 20,
+      remove: async (path) => {
+        if (path.endsWith("notes.txt")) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+        await unlink(path);
+      },
+    });
+    try {
+      await stuck.handle({ op: "watch", paths: ["notes.txt"] });
+      expect(await stuck.handle({ op: "rename", path: "notes.txt", name: "memo.txt" })).toEqual({ ok: false, error: "failed" });
+      expect(await readdir(root)).not.toContain("memo.txt");
+      expect(await textOf("notes.txt")).toBe("a needle line\n");
+      await writeFile(join(root, "notes.txt"), "by ai\n");
+      await vi.waitFor(() => expect(events).toContainEqual({ event: "changed", path: "notes.txt", sha256: sha("by ai\n") }), { timeout: 5_000, interval: 10 });
+    } finally {
+      stuck.close();
+    }
+  });
+
+  it("受けない名前は、直に呼んでも invalid で断る", async () => {
+    for (const name of ["../moved", ".git", "-x"]) expect(await files.handle({ op: "rename", path: "notes.txt", name }), name).toEqual({ ok: false, error: "invalid" });
+    expect(await textOf("notes.txt")).toBe("a needle line\n");
   });
 });
 

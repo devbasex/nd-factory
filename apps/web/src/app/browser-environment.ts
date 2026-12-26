@@ -47,12 +47,25 @@ export function browserEnvironment(info: BrowserInfo = navigator): BrowserEnviro
   return { os, device: "pc" };
 }
 
+// 上から順に当てる。Chromium を元にしたブラウザーの userAgent は「Chrome」と「Safari」を、Chrome は「Safari」を含むので、先に見る
+const USER_AGENT_BROWSERS: readonly (readonly [RegExp, string])[] = [
+  [/Edg(e|A|iOS)?\//, "Edge"],
+  [/OPR\/|OPiOS\//, "Opera"],
+  [/SamsungBrowser\//, "Samsung Internet"],
+  [/Firefox\/|FxiOS\//, "Firefox"],
+  [/Chrome\/|CriOS\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+
+/** ブラウザーの名前。見分けられなければ null */
+export const browserName = ({ userAgent }: Pick<BrowserInfo, "userAgent"> = navigator): string | null => USER_AGENT_BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? null;
+
 /** Apple の OS（macOS・iOS・iPadOS）のブラウザーか */
 export const isAppleBrowser = (): boolean => ["macos", "ios"].includes(browserEnvironment().os ?? "");
 
 /**
  * 要る環境に今のブラウザーが合うか。unknown は見分けられないときと、行える場所が書かれていないときで、合わないときと同じ問いを出す。
- * 権限の要る設定と場面が来たときは、ブラウザーの情報では決まらず、見分けないので null @internal
+ * 権限の要る設定と場面が来たときは、ブラウザーの情報では決まらず、見分けないので null
  */
 export function environmentFit({ place, os }: RequiredEnvironment, actual: BrowserEnvironment): "fits" | "differs" | "unknown" | null {
   if (place === "permission" || place === "occasion") return null;

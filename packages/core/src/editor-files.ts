@@ -44,11 +44,22 @@ function isEditorPath(value: unknown): value is string {
 /** フォルダーを指す path か。リポジトリの作業場所の根も受ける */
 const isEditorFolder = (value: unknown): value is string => value === "" || isEditorPath(value) || (typeof value === "string" && splitEditorPath(value).repo !== null && isWorkspacePath(value.slice(1)));
 
-/** ファイルの操作の要求。一覧の path の "" は主リポジトリの作業場所の根。名前と中身の検索は、clone のあるリポジトリをすべて探す。base は読んだときの中身の SHA-256（新しいファイルは null） */
+/** ファイルの名前の長さの上限（バイト）。Linux のファイルシステムの上限 */
+const NAME_MAX_BYTES = 255;
+
+/** path のファイルの名前を name に変えた後の path。変えられない名前なら null。フロントと nd ランタイムが、名前の変更の前に同じこの確かめを使う */
+export function renamedEditorPath(path: string, name: string): string | null {
+  if (name.includes("/") || name === ".git" || !isWorkspacePath(name) || new TextEncoder().encode(name).length > NAME_MAX_BYTES) return null;
+  const renamed = path.slice(0, path.lastIndexOf("/") + 1) + name;
+  return isEditorPath(renamed) ? renamed : null;
+}
+
+/** ファイルの操作の要求。一覧の path の "" は主リポジトリの作業場所の根。名前と中身の検索は、clone のあるリポジトリをすべて探す。base は読んだときの中身の SHA-256（新しいファイルは null）。rename の name は、場所を含まない新しい名前 */
 export type EditorFileRequest =
   | { readonly op: "list"; readonly path: string }
   | { readonly op: "read"; readonly path: string }
   | { readonly op: "write"; readonly path: string; readonly content: string; readonly base: string | null }
+  | { readonly op: "rename"; readonly path: string; readonly name: string }
   | { readonly op: "find"; readonly query: string }
   | { readonly op: "grep"; readonly query: string }
   | { readonly op: "watch"; readonly paths: readonly string[] };
@@ -57,8 +68,8 @@ export type EditorFileRequest =
 export type EditorFileEntry = { readonly name: string; readonly kind: "file" | "directory" | "outside" | "other" };
 export type EditorFileMatch = { readonly path: string; readonly line: number; readonly text: string };
 
-/** 断った理由。outside は作業場所の外（リンクの先を含む）と `.git` の中、conflict は読んだ後に中身が変わった */
-export type EditorFileError = "invalid" | "outside" | "not_found" | "too_large" | "binary" | "conflict" | "busy" | "failed";
+/** 断った理由。outside は作業場所の外（リンクの先を含む）と `.git` の中、conflict は読んだ後に中身が変わった、exists は新しい名前のファイルかフォルダーがもうある */
+export type EditorFileError = "invalid" | "outside" | "not_found" | "too_large" | "binary" | "conflict" | "exists" | "busy" | "failed";
 
 /** セッションのプロジェクトの、主リポジトリのほかのリポジトリ。cloned は、このセッションに clone があるか */
 export type EditorRepository = { readonly repo: string; readonly cloned: boolean };
@@ -88,6 +99,7 @@ const REQUEST_OF: { readonly [Op in EditorFileRequest["op"]]: (one: Record<strin
   list: ({ path }) => (isEditorFolder(path) ? { op: "list", path } : null),
   read: ({ path }) => (isEditorPath(path) ? { op: "read", path } : null),
   write: ({ path, content, base }) => (isEditorPath(path) && typeof content === "string" && isBase(base) ? { op: "write", path, content, base } : null),
+  rename: ({ path, name }) => (isEditorPath(path) && typeof name === "string" && renamedEditorPath(path, name) !== null ? { op: "rename", path, name } : null),
   find: ({ query }) => (isQuery(query) ? { op: "find", query } : null),
   grep: ({ query }) => (isQuery(query) ? { op: "grep", query } : null),
   watch: ({ paths }) => (Array.isArray(paths) && paths.length <= EDITOR_FILE_LIMITS.maxWatched && paths.every(isEditorPath) ? { op: "watch", paths } : null),

@@ -62,6 +62,7 @@ export const acceptanceTestsCodec = rowCodec({ latest: { version: 1, schema: acc
 
 // 始めた記録の中身。kind は test（テスト開始）か drop（このテストは要らない）。substituted は、要る環境の代わりに今の環境で行うこと。
 // same_chrome は、押したブラウザーが、セッションにつないでいる Chrome と同じと確かめられたときだけ真（つないでいない・見分けられないときは偽）。
+// input_id は会話へ送った文（同じマシンの INPUT# の行）で、届く前なら local_inputs.withdraw で取り下げられる。
 // requested_at は押した時刻。started_at とすると、手元の会話の行だけが載る索引 local-sessions に載ってしまう
 export const acceptanceStart = z.strictObject({
   start_id: uuid,
@@ -72,14 +73,15 @@ export const acceptanceStart = z.strictObject({
   actual: actualEnvironment,
   substituted: z.boolean(),
   same_chrome: z.boolean(),
+  input_id: idOf("inp"),
   requested_at: utcDateTime,
 });
 
 /** 始めた記録のソートキーの頭 */
 export const ACCEPTANCE_START_PREFIX = "ACCEPTANCE_START#";
 // 始めた記録（USER#<始めた人> / ACCEPTANCE_START#<リポジトリ>#<行の ID>）。持ち主・リポジトリ・行の ID の組に 1 つだけ置く。始めた人は持ち主本人なので、キーの利用者が兼ねる。
-// input_id は会話へ送った文（同じマシンの INPUT# の行）。その行は 24 時間で消えるので、会話に渡ったら delivered_at にも残す
-export const acceptanceStartRow = overwriteRow(1, { user_id: idOf("usr"), github: githubRepo, test_id: acceptanceTestId, ...acceptanceStart.shape, input_id: idOf("inp"), delivered_at: utcDateTime.nullable(), expire_at: expireAt });
+// 送った文の行は 24 時間で消えるので、会話に渡ったら delivered_at にも残す
+export const acceptanceStartRow = overwriteRow(1, { user_id: idOf("usr"), github: githubRepo, test_id: acceptanceTestId, ...acceptanceStart.shape, delivered_at: utcDateTime.nullable(), expire_at: expireAt });
 export type AcceptanceStartRow = z.infer<typeof acceptanceStartRow>;
 export const acceptanceStartKey = (row: Pick<AcceptanceStartRow, "user_id" | "github" | "test_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${ACCEPTANCE_START_PREFIX}${row.github.toLowerCase()}#${row.test_id}` });
 export const acceptanceStartCodec = rowCodec({ latest: { version: 1, schema: acceptanceStartRow }, writeVersion: 1, keyOf: acceptanceStartKey });

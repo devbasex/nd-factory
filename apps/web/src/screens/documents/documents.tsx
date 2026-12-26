@@ -1,7 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { SHARED_DOCUMENTS } from "@nd-factory/contracts/operations";
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef } from "react";
-import { createPortal } from "react-dom";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import type { ListRow, OpNamed, RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -12,19 +11,18 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
-import { usePlace } from "../shared/place.tsx";
+import { BackLink, usePlace } from "../shared/place.tsx";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
-import { DocumentIndex, type DocumentRow, type DocumentSet, documentsOf, RepositoryList, RepositoryPicker } from "./document-list.tsx";
+import { type DocumentRow, type DocumentSet, documentsOf } from "./document-list.tsx";
 import { tagOf } from "./document-ref.tsx";
 import { DocumentTabContext, documentUrlOf, urlTextOf, useDocumentLocation } from "./document-url.ts";
 import { type DocumentTo, DocumentView, unread, ViewSwitch } from "./document-view.tsx";
 import { useMedia } from "./media.ts";
 import { PANED_MEDIA } from "../../ui/panels.ts";
 import { githubFileUrl } from "./links.ts";
-import { SharedDocuments, SharedSection } from "./shared-documents.tsx";
-import { DocumentSideContext } from "./side-slot.ts";
+import { SharedDocuments } from "./shared-documents.tsx";
 
-// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。640 px 未満では、文書の一覧を枠の左の列に、本文をページに描く。
+// R22 プロジェクトの文書（docs/nd-factory/detail/documents.md）。640 px 未満では、文書の一覧（side-documents.tsx の DocumentListPage）と 1 つの文書を、ページに 1 つずつ描く。
 // 640 px 以上では、一覧をサイドバー（side-documents.tsx）に、文書を 1 つずつのタブ（DocumentsScreen）に描き、文書の決まっていない URL だけをページに描く（DocumentsPage）
 
 type Repository = ListRow<"repositories.list">;
@@ -32,9 +30,9 @@ type Body = Extract<ResultOf<OpNamed<"documents.get">>, { ok: true }>["item"];
 type ScreenProps = RouteScreenProps<"R22">;
 export type Reading = Pick<ScreenProps, "client" | "io"> & { projectId: string };
 
-type PaneProps = Reading & { set: DocumentSet; documentRef: string | null; current: DocumentRow; chosen: boolean; documentTo: DocumentTo };
+type PaneProps = Reading & { set: DocumentSet; documentRef: string | null; current: DocumentRow; documentTo: DocumentTo };
 
-function DocumentPane({ client, io, projectId, set, documentRef, current, chosen, documentTo }: PaneProps) {
+function DocumentPane({ client, io, projectId, set, documentRef, current, documentTo }: PaneProps) {
   const { t } = useI18n();
   const location = useDocumentLocation();
   const tab = useContext(DocumentTabContext);
@@ -66,10 +64,7 @@ function DocumentPane({ client, io, projectId, set, documentRef, current, chosen
   const versionName = set.branch ?? (pull === undefined ? tagOf(documentRef) : `Pull Request #${pull}`);
   const refused = read.kind === "error" && (read.reason === "document_too_large" || read.reason === "document_not_text");
   return (
-    <div className="nd-docs" data-state="rows" data-document={path} data-chosen={chosen}>
-      <p className="nd-docs-back">
-        <Link to={documentsPath(projectId, { repo: repository, ...(documentRef === null ? {} : { ref: documentRef }) })}>{t("screens.documents.list.title")}</Link>
-      </p>
+    <div className="nd-docs" data-state="rows" data-document={path}>
       <p className="nd-note nd-docs-version">
         <span>{repository}</span>
         {versionName === null ? null : <span>{versionName}</span>}
@@ -199,49 +194,6 @@ export function UnreadDocuments({ source: { read, set, documentRef }, defaultLin
   );
 }
 
-function OpenDefault({ projectId, repository, path }: { projectId: string; repository: string; path: string | null }) {
-  const { t } = useI18n();
-  return <Link to={documentsPath(projectId, { repo: repository, ...(path === null ? {} : { path }) })}>{t("screens.documents.ref.openDefault")}</Link>;
-}
-
-// 枠の左の列（640 px 未満）の「リポジトリの文書」の節の中身。asked は URL が指す文書のパス、current は開いている文書のパス
-function RepositorySection({ client, io, projectId, source, asked, current }: Reading & { source: Found; asked: string | null; current: string | null }) {
-  const navigate = useNavigate();
-  const { repositories, repository, documentRef, set, documentTo } = source;
-  return (
-    <>
-      <RepositoryPicker
-        repositories={repositories}
-        repository={repository}
-        onRepository={(next) => void navigate(documentsPath(projectId, { repo: next }))}
-        documentRef={documentRef}
-        // 同じ文書を、選んだ版で読み続ける
-        onRef={(ref) => void navigate(documentsPath(projectId, { repo: repository, ...(ref === null ? {} : { ref }), ...(asked === null ? {} : { path: asked }) }))}
-      />
-      <RepositoryList client={client} io={io} set={set} current={current} documentTo={documentTo} />
-    </>
-  );
-}
-
-// 共有文書を開いている間の、枠の左の列の「リポジトリの文書」の節。一覧を自分で読む
-function OwnRepositorySection({ choice, ...reading }: Reading & { choice: RepositoryChoice }) {
-  return (
-    <ReadRepository {...reading} choice={choice}>
-      {(source) =>
-        source.kind === "unread" ? (
-          source.reason
-        ) : (
-          <>
-            <UnreadDocuments source={source} defaultLink={<OpenDefault projectId={reading.projectId} repository={source.repository} path={null} />} />
-            <NoDocuments set={source.set} />
-            <RepositorySection {...reading} source={source} asked={null} current={null} />
-          </>
-        )
-      }
-    </ReadRepository>
-  );
-}
-
 /** 選んだ版に文書が 1 つも無いことの表示。読めていないか、あれば null */
 export function NoDocuments({ set }: { set: DocumentSet | null }) {
   const { t } = useI18n();
@@ -254,69 +206,58 @@ function Gone({ tell }: { tell: () => void }) {
   return null;
 }
 
-type BodyProps = Reading & { source: RepositorySource; asked: string | null; sharedSection: ReactNode };
+type BodyProps = Reading & { source: RepositorySource; asked: string };
 
-// リポジトリの文書の本文。枠の左の列があれば（640 px 未満）、一覧も出す
-function RepositoryBody({ client, io, projectId, source, asked, sharedSection }: BodyProps) {
+// リポジトリの文書の本文
+function RepositoryBody({ client, io, projectId, source, asked }: BodyProps) {
   const { t } = useI18n();
-  const side = useContext(DocumentSideContext);
   const tab = useContext(DocumentTabContext);
-  const index = (section: ReactNode) => (side === null ? null : createPortal(<DocumentIndex shared={sharedSection} repository={section} />, side));
-  if (source.kind === "unread") return <>{index(null)}{source.reason}{source.notFound && tab !== null ? <Gone tell={tab.gone} /> : null}</>;
+  if (source.kind === "unread") return <>{source.reason}{source.notFound && tab !== null ? <Gone tell={tab.gone} /> : null}</>;
   const { set, documentRef, documentTo } = source;
-  const current = set === null ? undefined : documentToOpen(set, asked);
+  // 同じ文書を、設定のブランチで開き直す
+  if (set === null) return <UnreadDocuments source={source} defaultLink={<Link to={documentsPath(projectId, { repo: source.repository, path: asked })}>{t("screens.documents.ref.openDefault")}</Link>} />;
+  const current = documentToOpen(set, asked);
+  if (current !== undefined) return <DocumentPane client={client} io={io} projectId={projectId} set={set} documentRef={documentRef} current={current} documentTo={documentTo} />;
   return (
     <>
-      {index(<RepositorySection client={client} io={io} projectId={projectId} source={source} asked={asked} current={current?.path ?? null} />)}
-      {set === null ? (
-        <UnreadDocuments
-          source={source}
-          // 文書のタブでは、同じ文書を設定のブランチで開き直す
-          defaultLink={<OpenDefault projectId={projectId} repository={source.repository} path={tab === null ? null : asked} />}
-        />
-      ) : current !== undefined ? (
-        <DocumentPane client={client} io={io} projectId={projectId} set={set} documentRef={documentRef} current={current} chosen={asked !== null} documentTo={documentTo} />
-      ) : asked !== null ? (
-        <>
-          <ErrorNotice code="document_not_found" />
-          <Link to={documentTo((tab === null ? undefined : documentToOpen(set, null)?.path) ?? "")}>{t("screens.documents.openFirst")}</Link>
-          {tab === null ? null : <Gone tell={tab.gone} />}
-        </>
+      <ErrorNotice code="document_not_found" />
+      <Link to={documentTo(documentToOpen(set, null)?.path ?? "")}>{t("screens.documents.openFirst")}</Link>
+      {tab === null ? null : <Gone tell={tab.gone} />}
+    </>
+  );
+}
+
+/** 1 つの文書。640 px 未満のページと、文書のパネルの文書のタブが使う */
+export function DocumentsScreen({ client, io, frame, self, params }: ScreenProps) {
+  const { t } = useI18n();
+  const projectId = params["projectId"] ?? "";
+  const location = useDocumentLocation();
+  const tab = useContext(DocumentTabContext);
+  const query = new URLSearchParams(location.search);
+  const id = query.get("doc");
+  const list = documentUrlOf(urlTextOf(location))?.list ?? documentsPath(projectId, { repo: SHARED_DOCUMENTS });
+  const reading = { client, io, projectId };
+  const title = <TopBar title={t(id === null ? "routes.documents.title" : "screens.documents.sources.shared")} />;
+  return (
+    <>
+      {tab !== null ? title : (
+        <div className="nd-back-head">
+          <BackLink to={list} text={t("screens.documents.list.backShort")} label={t("screens.documents.list.back")} />
+          {title}
+        </div>
+      )}
+      {id !== null ? (
+        <SharedDocuments {...reading} self={self} deviceOpening={frame.deviceOpening === true} id={id} />
       ) : (
-        <NoDocuments set={set} />
+        <ReadRepository {...reading} choice={choiceOf(list)}>
+          {(source) => <RepositoryBody {...reading} source={source} asked={query.get("path") ?? ""} />}
+        </ReadRepository>
       )}
     </>
   );
 }
 
-const readOf = ({ search }: { search: string }) => {
-  const params = new URLSearchParams(search);
-  return { id: params.get("doc"), shared: params.has("doc") || params.get("repo") === SHARED_DOCUMENTS, path: params.get("path") };
-};
-
-/** 1 つの文書。640 px 未満の R22 と、文書のパネルの文書のタブが使う */
-export function DocumentsScreen({ client, io, frame, self, params }: ScreenProps) {
-  const { t } = useI18n();
-  const projectId = params["projectId"] ?? "";
-  const location = useDocumentLocation();
-  const { id, shared, path } = readOf(location);
-  // 共有文書を開いている間も、一覧のリポジトリの節は、最後に選んだリポジトリと版のままにする
-  const list = useRef("");
-  list.current = documentUrlOf(urlTextOf(location))?.list ?? list.current;
-  const choice = choiceOf(list.current);
-  const reading = { client, io, projectId };
-  if (shared) return <SharedDocuments {...reading} self={self} deviceOpening={frame.deviceOpening === true} id={id} repositorySection={<OwnRepositorySection {...reading} choice={choice} />} />;
-  return (
-    <>
-      <TopBar title={t("routes.documents.title")} />
-      <ReadRepository {...reading} choice={choice}>
-        {(source) => <RepositoryBody {...reading} source={source} asked={path} sharedSection={<SharedSection {...reading} current={null} />} />}
-      </ReadRepository>
-    </>
-  );
-}
-
-/** R22 のページ。640 px 未満では一覧と文書を、640 px 以上では、文書の決まっていない URL だけを描く */
+/** R22 のページ。640 px 未満では 1 つの文書を、640 px 以上では、文書の決まっていない URL だけを描く。640 px 未満の一覧は、枠が DocumentListPage で描く */
 export function DocumentsPage(props: ScreenProps) {
   return useMedia(PANED_MEDIA) ? <UnsettledDocument {...props} /> : <DocumentsScreen {...props} />;
 }
@@ -327,7 +268,7 @@ function UnsettledDocument({ client, io, frame, params }: ScreenProps) {
   const { t } = useI18n();
   const projectId = params["projectId"] ?? "";
   const { search, pathname, hash } = usePlace() as { search: string; pathname: string; hash?: string };
-  const { path } = readOf({ search });
+  const path = new URLSearchParams(search).get("path");
   const url = documentUrlOf(`${pathname}${search}`);
   const choice = choiceOf(url?.list ?? "");
   const reading = { client, io, projectId };

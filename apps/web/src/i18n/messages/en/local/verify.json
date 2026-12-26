@@ -31,7 +31,16 @@
       "stepRequired": "Choose the step that differed",
       "happenedRequired": "Enter what happened",
       "reasonRequired": "Enter why you can't. If later, write “later”",
-      "answeredStep": "Step that differed"
+      "answeredStep": "Step that differed",
+      "acceptance": {
+        "ok": "OK",
+        "bad": "Not OK",
+        "later": "Later",
+        "sendBad": "Answer not OK",
+        "sendLater": "Answer later",
+        "reason": "Reason (optional)",
+        "environment": "If the different environment is the cause, choose “Later”. The test goes back to not started, and you can redo it on the real device"
+      }
     }
   }
 }
