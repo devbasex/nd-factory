@@ -87,6 +87,21 @@ describe("reconcileExecuted / problemsOf", () => {
     expect(reconcileExecuted(dup, full()).duplicated).toEqual(["phone / a.spec.ts / フロント / 一"]);
   });
 
+  it("どの枠でも飛ばしたテストは失敗にし、1 つの枠で動いたものと、API がまだ無いので飛ばすものは失敗にしない", () => {
+    const skipped = (title: string, projects: readonly string[], reason: string): Spec => {
+      const made = spec(title, projects, true, "skipped");
+      return { ...made, tests: made.tests.map((test) => ({ ...test, annotations: [{ type: "skip", description: reason }] })) };
+    };
+    const narrowOnly = skipped("一", ["desktop"], "スマートフォンの幅だけで見る");
+    const neverRan = (...specs: Spec[]) => reconcileExecuted([], [shardOf("s1", narrowOnly), shardOf("s2", ...specs)]).neverRan;
+    expect(neverRan()).toEqual(["a.spec.ts / フロント / 一"]);
+    expect(neverRan(spec("一", ["phone"]))).toEqual([]);
+    expect(neverRan(spec("一", ["phone"]), skipped("二", WIDTHS, "サーバーの側ができるまで出さない（#11）"))).toEqual([]);
+    expect(problemsOf(reconcileExecuted(listed.slice(0, 1), [shardOf("s", skipped("一", ["phone"], "PC の幅だけで見る"))]))).toEqual([
+      expect.stringMatching(/^どの枠でも飛ばしたテスト.* 1 件:\n {2}a\.spec\.ts \/ フロント \/ 一$/),
+    ]);
+  });
+
   it("全体が 0 件なら、シャードも 0 件でも失敗にする", () => {
     expect(problemsOf(reconcileExecuted([], []))).toEqual(["全体の一覧が 0 件"]);
   });
@@ -103,7 +118,7 @@ describe("reconcileExecuted / problemsOf", () => {
 
 describe("reconcileExecuted のシャードの走査と集計", () => {
   // ReportedTest を直に組み、走査と集計（件数・秒・内訳・ラベル・順序）の振る舞いを固定する
-  const t = (key: string, over: Partial<ReportedTest> = {}): ReportedTest => ({ key, label: `L:${key}`, ran: true, ms: 1, status: "expected", ...over });
+  const t = (key: string, over: Partial<ReportedTest> = {}): ReportedTest => ({ key, label: `L:${key}`, test: key, waitsForServer: false, ran: true, ms: 1, status: "expected", ...over });
 
   it("ran が偽のテストは内訳には数えるが、件数・秒・実行には数えない", () => {
     const result = reconcileExecuted([t("a"), t("b")], [{ name: "s", tests: [t("a", { ms: 7 }), t("b", { ran: false, ms: 100, status: "skipped" })] }]);
@@ -128,7 +143,7 @@ describe("reconcileExecuted のシャードの走査と集計", () => {
 
   it("シャードが無ければ shards は空、statuses は空のオブジェクト", () => {
     const result = reconcileExecuted([t("a")], []);
-    expect(result).toEqual({ total: 1, missing: ["L:a"], duplicated: [], unknown: [], shards: [], statuses: {} });
+    expect(result).toEqual({ total: 1, missing: ["L:a"], duplicated: [], unknown: [], neverRan: [], shards: [], statuses: {} });
   });
 
   it("内訳は 4 種のステータスを最初に出た順のキーで数える", () => {

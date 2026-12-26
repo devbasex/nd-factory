@@ -5,7 +5,7 @@ import { smallTargets, spilledText } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 承認と問い合わせは、どの区分も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の同じ並びで出す（#1488。
-// docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」）。設計の承認・リリースの承認・質問・検証依頼の 4 種類を、3 つの幅（phone を含む）で確かめる
+// docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」）。設計の承認・リリースの承認・質問・検証依頼の 4 種類を、desktop の幅の枠で確かめる
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));

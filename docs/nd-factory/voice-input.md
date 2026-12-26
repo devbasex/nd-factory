@@ -143,7 +143,7 @@ B には、このほかに、音声を受けて流す API（Lambda と WebSocket
 | 認識の口 | `apps/web/src/screens/local/voice-input.ts` | 認識の始め・止め・取り消しと状態。ブラウザーの `SpeechRecognition` をインタフェースの裏に置き、テストで差し替えられるようにする（Value 11）。対話の言語の対応表もここに 1 つだけ置く |
 | ボタンと 1 行 | `apps/web/src/screens/local/voice-input-view.tsx`・`message-composer.tsx` | マイクのボタン・録音中の 1 行・使えない理由。欄の上の 1 行の順は `message-composer.tsx` が選ぶ |
 | 文言 | 翻訳のファイル | 上の表の文。言語を足すときにコードを書き換えない（Value 5） |
-| e2e | `apps/web/e2e/` | ブラウザーの `SpeechRecognition` を作り物に替え、PC とスマートフォンの幅で、話す・入れる・直す・送る・取り消す・キーボード・使えないときを確かめる |
+| e2e | `apps/web/e2e/` | ブラウザーの `SpeechRecognition` を作り物に替え、PC の幅で、話す・入れる・直す・送る・取り消す・キーボード・使えないときを確かめる |
 
 できたら、[手元の会話](detail/local-conversation.md) の詳細設計書に決まりを移し、`covers:` に新しいファイルを当てる。
 

@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow }
 import { smallTargets } from "./support/measure.ts";
 
 // 所有PC のストレージの通知の帯と、所有PC（R19）のストレージの欄（#1763・docs/nd-factory/disk-space.md の「フロント」）。
-// 3 つの幅（スマートフォン・タブレット・PC）で、PC の名前・空き・理由・利用者にできることが出て、横にはみ出さないことを確かめる
+// desktop の幅の枠で、PC の名前・空き・理由・利用者にできることが出て、横にはみ出さないことを確かめる
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
