@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import type { SecretTool } from "../src/secret-tools.ts";
 import { GenerateError } from "./generate-error.ts";
 
 // ミッションシナリオ（docs/nd-factory/mission-scenarios.md の「配り方」）の Skill のフォルダから、一覧とファイルの中身を作る。
@@ -56,4 +57,39 @@ export async function readPluginFiles(dir: string): Promise<PluginFiles> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   const paths = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1)).sort();
   return Object.fromEntries(await Promise.all(paths.map(async (path) => [path, await readFile(join(dir, path), "utf8")] as const)));
+}
+
+type Locale = keyof Texts;
+const LOCALES: readonly Locale[] = ["ja", "en"];
+
+/** 「シークレットの登録とテスト」が読む、ツールの一覧の置き場（プラグインの根から）。会話の AI が使う言語の分だけを読むよう、言語ごとに分ける */
+export const secretToolsGuidePath = (locale: Locale): string => `skills/register-secret/tools.${locale}.json`;
+
+const guideText = z.object({ how: text.optional(), scope: text.optional(), reason: text.optional() });
+const toolMessages = z.object({ screens: z.object({ secrets: z.object({ tools: z.object({ items: z.record(z.string(), guideText) }) }) }) });
+
+/**
+ * 会話の AI が案内に使う、1 つの言語のツールの一覧。名前と種類は secret-tools.json、発行の手順などの文はフロントの翻訳のファイルから写す。
+ * 登録するツールに手順か権限の文が、断るツールに理由か代わりの方法の文が無ければ止める
+ */
+export function secretToolsGuide(tools: readonly SecretTool[], locale: Locale, messages: unknown): Array<Record<string, unknown>> {
+  const { items } = toolMessages.parse(messages).screens.secrets.tools;
+  return tools.map((tool) => {
+    const { id, group, aliases } = tool;
+    const common = { id, group, name: tool.name[locale], ...(aliases === undefined ? {} : { aliases }) };
+    const said = (key: keyof z.infer<typeof guideText>): string => {
+      const found = items[id]?.[key];
+      if (found === undefined) throw new GenerateError(`ツール ${id} の案内の文 ${key} が、翻訳のファイル（${locale}）に無い`);
+      return found;
+    };
+    if (tool.group === "login") return common;
+    if (tool.group === "refused") return { ...common, url: tool.url, reason: said("reason"), how: said("how") };
+    const { url, names, labels, kind, delivery, check } = tool;
+    return { ...common, url, names, labels: labels.map((label) => label[locale]), kind, delivery, checkable: check.by !== "none", how: said("how"), scope: said("scope") };
+  });
+}
+
+/** 言語ごとのツールの一覧のファイル。`messagesOf` は、その言語の翻訳のファイルを読む */
+export async function secretToolsGuideFiles(tools: readonly SecretTool[], messagesOf: (locale: Locale) => Promise<unknown>): Promise<PluginFiles> {
+  return Object.fromEntries(await Promise.all(LOCALES.map(async (locale) => [secretToolsGuidePath(locale), `${JSON.stringify(secretToolsGuide(tools, locale, await messagesOf(locale)), null, 1)}\n`] as const)));
 }

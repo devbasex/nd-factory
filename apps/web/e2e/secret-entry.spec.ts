@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { placesOf } from "./support/secret-eye.ts";
@@ -21,8 +21,8 @@ const PROJECT = id("prj", "a102");
 const PROJECT_SESSION = id("ses", "e422");
 const NPM = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm", description: "非公開のパッケージの取得" };
 
-/** result を渡すと、確認できる PC でプロジェクトのセッションが動き、確認がその結果になる */
-type Options = { on?: boolean; changes?: Row[]; result?: string };
+/** result を渡すと、確認できる PC でプロジェクトのセッションが動き、確認がその結果になる。afterAsked なら、会話へ文を送るまで AI の案が無い */
+type Options = { on?: boolean; changes?: Row[]; result?: string; afterAsked?: boolean };
 
 const checkOf = ({ project_id, secret_id }: Row, result: string | null): Row => ({
   check_id: id("sck", "eb01"),
@@ -36,7 +36,7 @@ const checkOf = ({ project_id, secret_id }: Row, result: string | null): Row => 
   updated_at: "2026-01-03T00:01:00.000Z",
 });
 
-async function open(page: Page, { on = true, changes = [NPM], result }: Options = {}): Promise<LocalWorld> {
+async function open(page: Page, { on = true, changes = [NPM], result, afterAsked = false }: Options = {}): Promise<LocalWorld> {
   const w = newWorld({ session: sessionRow({ container_id: SESSION, place: { name: SESSION } }) });
   answerSecrets(w);
   w.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "mission_scenarios", on }] } };
@@ -70,7 +70,9 @@ async function open(page: Page, { on = true, changes = [NPM], result }: Options 
     w.replies["secret_checks.list"] = () => listOf(w.calls.filter(({ name }) => name === "secret_checks.create").map(({ item }) => checkOf(item as Row, reads++ === 0 ? null : result)));
   }
   let rows: Row[] = changes.map((change) => ({ change, before: {}, names: { team: null, project: null, machine: null }, state: "open" }));
-  w.replies["setting_plans.list"] = () => listOf([{ plan_id: PLAN, machine_id: MACHINE, session_id: SESSION, direct: false, changes: rows, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }]);
+  if (afterAsked) w.replies["local_inputs.create"] = { ok: true, item: { input_id: id("inp", "e301"), state: "pending" } };
+  const isAsked = () => !afterAsked || w.calls.some(({ name }) => name === "local_inputs.create");
+  w.replies["setting_plans.list"] = () => listOf(!isAsked() ? [] : [{ plan_id: PLAN, machine_id: MACHINE, session_id: SESSION, direct: false, changes: rows, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }]);
   w.replies["setting_plans.apply"] = (item: Row) => {
     const { secret_id, ...change } = item["change"] as Row;
     rows = rows.map((row, index) => (index === item["index"] ? { ...row, change, state: "applied" } : row));
@@ -115,6 +117,42 @@ test("会話の中で、値を入れて登録できる。値は secrets.create �
   expect(JSON.stringify(w.calls.filter((call) => call !== created))).not.toContain(VALUE);
   expect(await placesOf(page, VALUE)).toEqual([]);
 });
+
+// ミッションシナリオ「シークレットの登録とテスト」（#2187）。AI の返事は作り物で、手順書のとおりに案を出したときの、頼んでから結果までの道を確かめる
+const said = (text: string): string => JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "text", text }] } });
+const ASKS: ReadonlyArray<[string, string, (page: Page) => Promise<void>]> = [
+  ["会話の文で頼む", "npm のトークンを登録したい", async (page) => {
+    await page.locator(".nd-composer textarea").fill("npm のトークンを登録したい");
+    await page.locator(".nd-composer").getByRole("button", { name: "送る", exact: true }).click();
+  }],
+  ["「設定を進める」から選ぶ", "/nd-factory:register-secret", async (page) => {
+    await page.locator(".nd-head-menu .nd-menu-button").click();
+    await page.locator(".nd-head-menu").getByRole("button", { name: "設定を進める", exact: true }).click();
+    await page.getByRole("dialog", { name: "設定を進める" }).getByRole("button", { name: "シークレットの登録とテスト" }).click();
+  }],
+];
+for (const [name, text, ask] of ASKS) {
+  test(`${name}と、カードが出て、登録から接続の結果まで会話の中で進む。押すまで登録も確認もせず、値は会話へ送らない`, async ({ page }) => {
+    const w = await open(page, { changes: [{ ...NPM, place: { holder: "user", project_ids: [PROJECT] } }], result: "connected", afterAsked: true });
+    await expect.poll(() => w.calls.some(({ name: called }) => called === "setting_plans.list")).toBe(true);
+    await expect(card(page)).toHaveCount(0);
+
+    await ask(page);
+    await expect(card(page)).toBeVisible({ timeout: 15_000 });
+    expect(w.calls.filter(({ name: called }) => SENDS.includes(called))).toEqual([]);
+    await card(page).getByLabel("アクセストークン", { exact: true }).fill(VALUE);
+    await card(page).getByRole("button", { name: "登録して接続を確認", exact: true }).click();
+    await expect(card(page).locator('[data-part="secret-check"]')).toHaveAttribute("data-result", "connected", { timeout: 15_000 });
+    pushLines(w, [said("NPM_TOKEN: 登録済み・接続できた")]);
+    await expect(page.locator(".nd-local-session")).toContainText("登録済み・接続できた", { timeout: 15_000 });
+
+    // 結果は、頼んだ会話へ知らせる
+    expect(w.calls.find(({ name: called }) => called === "secret_checks.create")?.item).toMatchObject({ project_id: PROJECT, notify: { machine_id: MACHINE, session_id: SESSION } });
+    expect(w.calls.filter(({ name: called }) => called === "local_inputs.create").map(({ item }) => (item as Row)["answers"])).toEqual([[text]]);
+    expect(JSON.stringify(w.calls.filter(({ name: called }) => called !== "secrets.create"))).not.toContain(VALUE);
+    expect(await placesOf(page, VALUE)).toEqual([]);
+  });
+}
 
 test("登録を断られたら、値の欄が空になって理由が出る。値は端末に残らず、案は確定しない", async ({ page }) => {
   const w = await open(page);

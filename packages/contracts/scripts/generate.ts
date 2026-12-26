@@ -7,10 +7,11 @@ import { approvalEvidence } from "../src/approval-evidence.ts";
 import { EXIT_CODES } from "../src/exit-codes.ts";
 import { helpCatalog, helpPage } from "../src/help.ts";
 import type { OperationDef } from "../src/operation.ts";
+import { SECRET_TOOLS } from "../src/secret-tools.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
 import type * as Artifacts from "./artifacts.ts";
 import { GenerateError } from "./generate-error.ts";
-import { missionScenarioList, readPluginFiles } from "./mission-scenarios.ts";
+import { missionScenarioList, readPluginFiles, secretToolsGuideFiles } from "./mission-scenarios.ts";
 
 // 形の正本から生成物を作る（設定の 3 つと、承認の証拠とヘルプの目次の JSON Schema と、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
 
@@ -26,6 +27,8 @@ export const DUMMY_DIR = `${GENERATED_DIR}/dummy`;
 
 // ミッションシナリオの正本。操作の表と同じく、書き出す先でなくこのリポジトリのものを読む
 const MISSION_SCENARIOS_DIR = fileURLToPath(new URL("../data/mission-scenarios", import.meta.url));
+// シークレットの発行の手順などの文の正本。登録のページと同じ文を、手順書にも渡す
+const secretMessages = async (locale: "ja" | "en"): Promise<unknown> => JSON.parse(await readFile(new URL(`../../../apps/web/src/i18n/messages/${locale}/screens/secrets.json`, import.meta.url), "utf8"));
 
 export const EXIT_BEGIN = "<!-- exit-codes:begin -->";
 export const EXIT_END = "<!-- exit-codes:end -->";
@@ -152,7 +155,7 @@ function buildOperationFiles(a: typeof Artifacts, ops: readonly OperationDef[]):
 
 // 一覧はフロントが、ファイルの中身は nd ランタイムが読む。フロントに手順書の本文を束ねないよう、ファイルを分ける
 async function missionScenarioFiles(): Promise<Array<[string, string]>> {
-  const files = await readPluginFiles(MISSION_SCENARIOS_DIR);
+  const files = { ...(await readPluginFiles(MISSION_SCENARIOS_DIR)), ...(await secretToolsGuideFiles(SECRET_TOOLS, secretMessages)) };
   return [
     [`${GENERATED_DIR}/mission-scenarios.json`, json(missionScenarioList(files))],
     [`${GENERATED_DIR}/mission-scenario-files.json`, json(files)],
