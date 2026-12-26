@@ -58,7 +58,7 @@ function world() {
   const dayRow = (day: string) => table.rows("saas").find((r) => r["sk"] === `DAY#${day}`) as UsageDayRow | undefined;
   const seedDay = (row: Pick<UsageDayRow, "day" | "operations" | "flags">) => table.seed("saas", writeRow(usageDayCodec, { schema_version: 1, incarnation: INC, counted_at: NOW, ...row }));
   const read = async (principal: Principal) => {
-    const handlers = createSaasHandlers(featureFlagsOf(db, clock, log));
+    const handlers = createSaasHandlers(featureFlagsOf(db, clock, log), async () => []);
     const out = await dispatch({ endpoint: "user", channel: "screen", operation: "saas_feature_usage.get", token: null, principal, items: [{}], requestId: "req-1", remainingMs: () => 10_000 }, { operations: OPERATIONS, handlers, scope: createApiScope(db), auth: {} as AuthSetup, db, clock, log });
     return (out.kind === "items" ? out.items[0] : out) as { ok: boolean; reason?: string; item?: { counted_days: string[]; features: { name: string; kind: string; status: string; uses: number | null; days: unknown[] }[] } };
   };
@@ -163,7 +163,7 @@ describe("saas_feature_usage.get", () => {
     const zero = (name: string) => ({ name, uses: 0, people: 0 });
     for (let d = 1; d <= JUDGED_DAYS; d += 1) {
       const day = `2026-12-${String(d).padStart(2, "0")}`;
-      w.seedDay({ day, operations: [{ name: "local_inputs.create", uses: 5, people: 2 }, zero("consultations.create"), zero("teams.delete"), zero("saas_flags.list")], flags: [d === 3 ? { name: "local_browser", uses: 2, people: 1 } : zero("local_browser")] });
+      w.seedDay({ day, operations: [{ name: "local_inputs.create", uses: 5, people: 2 }, zero("consultations.create"), zero("teams.delete"), zero("saas_flags.list"), zero("saas_developer_modes.update")], flags: [d === 3 ? { name: "local_browser", uses: 2, people: 1 } : zero("local_browser")] });
     }
     return w;
   };
@@ -176,7 +176,7 @@ describe("saas_feature_usage.get", () => {
     expect(feature("local_browser")).toEqual({ kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-12-03", uses: 2, people: 1 }] });
     expect(feature("consultations.create")?.status).toBe("low");
     expect(feature("local_inputs.create")).toMatchObject({ kind: "operation", status: "used", uses: 70 });
-    expect([feature("teams.delete")?.status, feature("saas_flags.list")?.status]).toEqual(["not_judged", "not_judged"]);
+    expect([feature("teams.delete")?.status, feature("saas_flags.list")?.status, feature("saas_developer_modes.update")?.status]).toEqual(["not_judged", "not_judged", "not_judged"]);
     expect(feature("element_pick")).toEqual({ kind: "flag", name: "element_pick", status: "unmeasured", uses: null, days: [] });
     expect(item?.features.filter((f) => f.kind === "flag").map((f) => f.name)).toEqual([...FEATURE_FLAG_NAMES]);
   });

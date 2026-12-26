@@ -41,7 +41,7 @@ const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
   "teams", "seats", "invitations", "projects", "project_transfers", "delegations",
   "github_installations", "repositories", "work_repositories", "shared_document_places", "cloud_federations", "settings_backups", "notification_targets",
   "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_storage_alerts", "machine_registrations",
-  "ndf_auths", "ndf_auth_logins", "spend_caps", "saas_flags", "saas_owners",
+  "ndf_auths", "ndf_auth_logins", "spend_caps", "saas_flags", "saas_owners", "saas_developer_modes",
 ]);
 
 const ALL: readonly OperationDef[] = OPERATIONS;

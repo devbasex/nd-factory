@@ -86,7 +86,7 @@ function schemaError(schema: Record<string, unknown>, value: unknown, refs: read
 function argsObject(args: readonly string[], properties: Record<string, z.infer<typeof argNode>>): Record<string, unknown> {
   const rest = args.slice(args.indexOf("run") + 1);
   const object: Record<string, unknown> = {};
-  // 打つのは文字列なので、スキーマが整数と決めたときだけ数に直す（NDF 12.16 から、番号は `#R番号` も受ける文字列）
+  // 打つのは文字列なので、スキーマが整数と決めたときだけ数に直す。番号の型は NDF の版で違う（12.16.0 から、`#R番号` も受ける文字列）
   const typed = (type: unknown, value: string | undefined) => (type === "integer" ? Number(value) : value);
   const issues: unknown[] = [];
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {

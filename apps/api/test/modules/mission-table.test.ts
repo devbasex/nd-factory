@@ -230,6 +230,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["session_editors.close", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],
   ["session_editors.extend", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],
   ["local_inputs.create", { ...talk, question_id: QUESTION, answers: ["承認する"] }],
+  ["saas_developer_modes.update", { project_id: PRJ, on: true }],
   ["browser_connections.choose", choiceOf],
   ["consultations.push", on(DEV, { commit: "a".repeat(40) })],
   ["consultations.hand", on(DEV, HAND)],

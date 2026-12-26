@@ -62,6 +62,8 @@
         "user": "{{flag}}: 利用者 {{name}} を {{before}} → {{after}}",
         "ownerAdd": "{{name}} を SaaS オーナーにした",
         "ownerRemove": "SaaS オーナーから {{name}} を削除した",
+        "developerMode": "開発者モード: {{project}}（{{name}}）を {{before}} → {{after}}",
+        "hiddenProject": "表示できないプロジェクト",
         "unset": "未設定",
         "when": "{{who}}・{{at}}",
         "migration": "初回の自動設定",

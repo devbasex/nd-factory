@@ -79,7 +79,7 @@ function world() {
   };
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: { ...createUserHandlers(users), ...createSaasHandlers(featureFlagsOf(db, clock, log)) },
+    handlers: { ...createUserHandlers(users), ...createSaasHandlers(featureFlagsOf(db, clock, log), async () => []) },
     scope: createApiScope(db),
     auth: {} as AuthSetup,
     db,
