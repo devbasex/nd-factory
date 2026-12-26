@@ -15,10 +15,10 @@ import {
   type RefRepo,
   refParts,
   RefRepoContext,
-  RefText,
   refUrl,
 } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import {
   type Approval,
   issueOf,
@@ -61,13 +61,17 @@ export type Outline = {
 
 /**
  * 文の中の Markdown の記号を除く。コードの印（`）・強調（** と __）・見出しの #・リンクの [文](URL) は文だけにする。
- * 人が読む所に記号をそのまま出さないため @internal
+ * 人が読む所に記号をそのまま出さないため。URL の中の記号は、行き先が変わるので残す @internal
  */
 export function plainText(text: string): string {
-  return text
+  const unmarked = text
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
-    .replace(/`+/g, "")
-    .replace(/\*\*|__/g, "")
+    .replace(/`+/g, "");
+  return urlParts(unmarked)
+    .map((part) =>
+      typeof part === "string" ? part.replace(/\*\*|__/g, "") : part.url,
+    )
+    .join("")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .trim();
 }
@@ -431,7 +435,9 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
     <li data-document="">
       {link}
       {document.note === null ? null : (
-        <span className="nd-note">（{plainText(document.note)}）</span>
+        <span className="nd-note">
+          （<UrlText text={plainText(document.note)} />）
+        </span>
       )}
       {document.excerptAt === undefined ? null : (
         <p>
@@ -447,11 +453,11 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
   );
 }
 
-/** 文。記号を除き、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
+/** 文。記号を除き、https: の URL（#2601）と、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
 function Text({ text, ask }: { text: string; ask: Ask | null }) {
   const plain = plainText(text);
   return ask === null ? (
-    <RefText text={plain} />
+    <UrlText text={plain} />
   ) : (
     <AskText text={plain} ask={ask} />
   );

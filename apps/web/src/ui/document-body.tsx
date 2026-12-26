@@ -54,7 +54,8 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string, tr
 
 type Render = (node: Nodes, key: number) => ReactNode;
 
-function link(target: ResolvedLink | null, children: ReactNode, key: number, onFollow: (href: string) => void): ReactNode {
+/** 決めた行き先のリンク。行き先が null なら文字だけを描く。確認を挟む行き先は onFollow（external-link.ts の follow）に任せる */
+export function link(target: ResolvedLink | null, children: ReactNode, key: number, onFollow: (href: string) => void): ReactNode {
   if (target?.kind === "confirm") {
     // href を持たせない。新しいタブで開くのは、確認の後か、許可されたドメインのときだけ
     return (

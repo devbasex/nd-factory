@@ -100,6 +100,25 @@ test("検証依頼は、推す回答の節を持たず、同じ並びで 3 つ�
   await readable(page, detail, item, "手順どおりに操作して、期待どおりに動くかを回答してください");
 });
 
+test("検証依頼の長い URL は、どの欄でも枠とページの幅からはみ出さずにリンクで出し、押すと行き先を確かめてから別のタブで開く。手順の印は変えない（#2601）", async ({ page, context }) => {
+  const base = detailOf("verify");
+  const material = base["material"] as { verify: Row };
+  const url = (name: string) => `https://files.example.com/${name}/${"very-long-name".repeat(12)}.zip`;
+  const text = (name: string) => `（${url(name)}）を保存する。`;
+  const verify = { ...material.verify, purpose: text("purpose"), why_you: text("why"), cost: text("cost"), preparation: text("preparation"), steps: [{ open: text("open"), do: text("do"), expect: text("expect") }], rollback: text("rollback") };
+  const detail = await open(page, { ...base, material: { ...material, verify } });
+  for (const name of ["purpose", "why", "cost", "preparation", "open", "do", "expect", "rollback"]) await expect(detail.getByRole("button", { name: url(name), exact: true })).toBeVisible();
+  expect(await spilledText(page, '[data-part="outline"] li, [data-part="verify"] dd, [data-part="detail"] .nd-link-button')).toEqual([]);
+  await context.route("https://files.example.com/**", (route) => route.fulfill({ body: "ok" }));
+  await detail.getByRole("button", { name: url("open"), exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(url("open"));
+  const popup = context.waitForEvent("page");
+  await dialog.getByRole("button", { name: "開く", exact: true }).click();
+  await expect(await popup).toHaveURL(url("open"));
+  await expect(detail.locator('[data-step="1"] input[type="checkbox"]')).not.toBeChecked();
+});
+
 test("取り次ぎの資料がある質問は、5 つを先に出し、元の資料は閉じた折り畳みに置いて、開いても決めること・推奨・元の選択肢を繰り返さない", async ({ page }) => {
   const detail = await open(page, RELAYED);
   const relay = RELAYED["relay"] as { decide: string; recommendation: { reason: string }; evidence: { title: string; url: string }[] };

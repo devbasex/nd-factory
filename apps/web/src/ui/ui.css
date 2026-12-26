@@ -867,6 +867,7 @@ textarea {
   border: 0;
   background: none;
   color: inherit;
+  text-align: start;
   text-decoration: underline;
   cursor: pointer;
 }
