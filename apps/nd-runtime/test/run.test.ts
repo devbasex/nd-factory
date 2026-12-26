@@ -2175,6 +2175,86 @@ describe("runCommand: 会話の状態", () => {
     await harness.runUntil(() => kind(harness) === "waiting", 20);
   });
 
+  it("同じ ID で再開した会話は、確かめられない間は状態を載せず、確かめられた回に今の状態を知らせる（#2722）", async () => {
+    const { harness } = await started([CLAUDE]);
+    await harness.runUntil(() => kind(harness) === "waiting");
+    setProcesses(harness, []);
+    await harness.runUntil(() => kind(harness) === "ended");
+    const resumed = { pid: 5151, started: "900" };
+    setProcesses(harness, null);
+    await addSession(harness, "w-org", { process: resumed });
+    await harness.runUntil(() => kind(harness) === undefined);
+    setProcesses(harness, [resumed]);
+    await harness.runUntil(() => kind(harness) === "waiting");
+  });
+
+  describe("消したコンテナの置き場が 32 件を超えて残っている（#2722）", () => {
+    const LEFT = 40;
+    const leftId = (n: number): string => `c-${String(n).padStart(2, "0")}`;
+    const lastPlaces = (harness: Harness) => harness.server.heartbeats.flatMap((b) => (b.places === undefined ? [] : [b.places])).at(-1)!;
+
+    /** 番号が大きいほど古い置き場を 40 件残し、ID の順で最後になる `z-new` だけを動かす */
+    async function startedWithLeftovers(): Promise<Harness> {
+      h = await createHarness({ server: { interval: 60 } });
+      const root = await relayRoot(h);
+      await rm(h.fake.relay, { recursive: true });
+      for (let n = 0; n < LEFT; n += 1) {
+        const { dir } = await makeContainer(root, leftId(n), { dockerId: `gone-${n}` });
+        const at = new Date(Date.parse("2026-12-09T00:00:00Z") - n * 60_000);
+        await utimes(dir, at, at);
+      }
+      await addContainerSession(await makeContainer(root, "z-new", { dockerId: "d-new" }), "w-new", { content: jsonlLine(1), process: CLAUDE });
+      const fake = fakeDocker(root, { ps: ["d-new running"] });
+      fake.processes.set("d-new", [`${CLAUDE.pid} (claude) S ${"0 ".repeat(18)}${CLAUDE.started} 0`]);
+      await startWithCollector(h, fake);
+      await h.runUntil(() => statesOf(h!, "w-new").length > 0 && h!.server.heartbeats.some((b) => b.places !== undefined));
+      return h;
+    }
+
+    it("最も新しい、動いているセッションの状態が届く", async () => {
+      expect(kind(await startedWithLeftovers(), "w-new")).toBe("waiting");
+    });
+
+    it("places には動いている置き場が必ず載り、残りの枠には動いていない置き場が新しい順に載る", async () => {
+      const harness = await startedWithLeftovers();
+      expect(lastPlaces(harness).map((p) => [p.container_id, p.state])).toEqual([["z-new", "running"], ...Array.from({ length: 31 }, (_, n) => [leftId(n), "removed"])]);
+      expect(harness.server.invalid).toBe(0);
+    });
+  });
+
+  describe("プロセスの有無を確かめられなかった理由を、記録に残す（#2722）", () => {
+    const reasons = (harness: Harness): unknown[] =>
+      harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "session_state_unchecked").map((line) => [line["session_id"], line["reason"]]);
+
+    it.each([
+      { reason: "exec_failed", name: "docker exec が失敗した", breakIt: (harness: Harness) => setProcesses(harness, null) },
+      { reason: "place_not_listed", name: "コンテナの一覧に無い", breakIt: (harness: Harness) => void (harness.docker.failPs = true) },
+      { reason: "no_docker_id", name: "Docker のコンテナの ID が無い", breakIt: (harness: Harness) => rm(join(harness.fake.relay, "container.json")) },
+    ])("$name: 理由の種類（$reason）を、続く間は 1 回だけ残す", async ({ reason, breakIt }) => {
+      const { harness } = await started([CLAUDE]);
+      await harness.runUntil(() => kind(harness) === "waiting");
+      expect(reasons(harness)).toEqual([]);
+      await breakIt(harness);
+      await harness.runUntil(() => reasons(harness).length > 0);
+      const beats = heartbeatCount(harness);
+      await harness.runFor(300_000, 10_000);
+      expect(heartbeatCount(harness)).toBeGreaterThan(beats + 2);
+      expect(reasons(harness)).toEqual([["w-org", reason]]);
+    });
+
+    it("一度確かめられた後にまた確かめられなくなると、もう 1 回残す", async () => {
+      const { harness } = await started([CLAUDE]);
+      await harness.runUntil(() => kind(harness) === "waiting");
+      setProcesses(harness, null);
+      await harness.runFor(130_000, 10_000);
+      setProcesses(harness, [CLAUDE]);
+      await harness.runFor(130_000, 10_000);
+      setProcesses(harness, null);
+      await harness.runFor(130_000, 10_000);
+      expect(reasons(harness)).toEqual([["w-org", "exec_failed"], ["w-org", "exec_failed"]]);
+    });
+  });
+
   it("セッションのコンテナの端末が選択画面で止まっている間だけ、その印を状態に添える。問いに答えられる間は添えない（#764）", async () => {
     h = await createHarness({ server: { interval: 60 } });
     const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
