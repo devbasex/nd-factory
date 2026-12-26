@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Duplex, PassThrough, Readable } from "node:stream";
 import { zstdCompressSync } from "node:zlib";
 import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import { Encrypter, generateHybridIdentity, identityToRecipient } from "age-encryption";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { packSessionCarry } from "../src/session-carry.ts";
 import { openCarry } from "../src/session-carry-open.ts";
 import { type CarryRestored, restoreSessionCarry, sessionCarryRestoreCommand } from "../src/session-carry-restore.ts";
@@ -60,13 +60,18 @@ async function lookOf(path: string): Promise<unknown> {
   return { head: git(path, "rev-parse", "HEAD"), branch: git(path, "branch", "--show-current"), staged: git(path, "write-tree"), status: git(path, "status", "--porcelain"), files };
 }
 
-beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "nd-carry-restore-")));
+const place = async (at: string): Promise<void> => {
+  root = at;
   from = { work: join(root, "from/work"), relay: join(root, "from/relay") };
   to = { work: join(root, "to/work"), relay: join(root, "to/relay") };
   // 戻す処理が打つ git は、GitHub の代わりに手元の裸のリポジトリを読む
   await writeFile(join(root, ".gitconfig"), `[url "${root}/github/"]\n\tinsteadOf = https://github.com/\n`);
-  vi.stubEnv("HOME", root);
+};
+/** 準備の済んだ置き場。git の子を何度も起こすのは 1 回だけにし、テストごとに写す */
+let template: string;
+beforeAll(async () => {
+  template = await realpath(await mkdtemp(join(tmpdir(), "nd-carry-restore-template-")));
+  await place(template);
   await mkdir(join(root, "github/acme"), { recursive: true });
   git(root, "init", "-q", "--bare", "-b", "main", "github/acme/web.git");
   const seed = join(root, "seed");
@@ -82,6 +87,15 @@ beforeEach(async () => {
   git(from.work, "clone", "-q", "https://github.com/acme/web.git", "web");
   await put(join(from.relay, "projects/-work-web", `${TALK}.jsonl`), '{"talk":"now"}\n');
   await put(join(from.work, ".nd/conversation"), `${TALK}\n`);
+});
+afterAll(async () => {
+  await rm(template, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  const made = await realpath(await mkdtemp(join(tmpdir(), "nd-carry-restore-")));
+  await cp(template, made, { recursive: true });
+  await place(made);
+  vi.stubEnv("HOME", root);
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -314,21 +328,30 @@ describe("暗号文を開く", () => {
       { part: "first", file: sealed, identity, facts: FACTS, signal: AbortSignal.timeout(30_000), ...over },
     );
 
-  beforeEach(async () => {
-    ran = [];
-    identity = await generateHybridIdentity();
+  /** 復号の区切り（64 KB）を 2 つ以上またぐ大きさの中身 */
+  const LARGE = Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * i * 31 + (i >> 7) * 17) % 251));
+  /** 鍵を作って包んだコピーは、どのテストでも同じなので 1 回だけ作る */
+  let made: { readonly identity: string; readonly body: Uint8Array } | undefined;
+  const seal = async (): Promise<NonNullable<typeof made>> => {
+    const identity = await generateHybridIdentity();
     const encrypter = new Encrypter();
     encrypter.addRecipient(await identityToRecipient(identity));
-    // 復号の区切り（64 KB）を 2 つ以上またぐ大きさにする
-    await put(join(from.work, "web/new.bin"), Buffer.from(Array.from({ length: 200_000 }, (_, i) => (i * i * 31 + (i >> 7) * 17) % 251)));
+    await put(join(from.work, "web/new.bin"), LARGE);
     await put(join(from.relay, "projects/-work-web", `${TALK}.jsonl`), Array.from({ length: 20_000 }, (_, i) => createHash("sha256").update(String(i)).digest("base64")).join("\n"));
+    return { identity, body: await encrypter.encrypt(new Uint8Array(await readFile((await pack()).first))) };
+  };
+
+  beforeEach(async () => {
+    ran = [];
+    made ??= await seal();
+    identity = made.identity;
     sealed = join(root, "first.age");
-    await writeFile(sealed, await encrypter.encrypt(new Uint8Array(await readFile((await pack()).first))));
+    await writeFile(sealed, made.body);
   });
 
   it("この PC の受け取りキーで開いて戻す。秘密鍵をコンテナへ渡さない", async () => {
     expect(await open()).toEqual({ runs: "none", interrupted: [], kept: 0, omitted: [] });
-    expect((await readFile(join(to.work, "web/new.bin"))).equals(await readFile(join(from.work, "web/new.bin")))).toBe(true);
+    expect((await readFile(join(to.work, "web/new.bin"))).equals(LARGE)).toBe(true);
     expect(ran).toHaveLength(1);
     expect(ran.flat().join(" ")).not.toContain(identity);
   });

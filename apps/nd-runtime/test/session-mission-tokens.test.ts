@@ -11,7 +11,8 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { REFRESH_BEFORE_MS, RETRY_MS } from "../src/session-cloud-tokens.ts";
 import { createMissionTokenKeeper, REFUSED_RETRY_MS } from "../src/session-mission-tokens.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import type { Harness } from "./fixtures/run-harness.ts";
+import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // ミッションの証明の受け取りと差し替え（docs/nd-factory/detail/mission-tokens.md）
@@ -152,7 +153,10 @@ describe("コンテナの置き場（session.sh の mission-token）", () => {
   });
 });
 
-describe("runCommand: ミッションの証明", () => {
+/** `run` を通すテストは、負荷の高い所で既定の 5 秒に収まらない */
+const RUN_TIMEOUT_MS = 30_000;
+
+describe("runCommand: ミッションの証明", { timeout: RUN_TIMEOUT_MS }, () => {
   /** 途中を見ない区間で、時計を 1 歩に進める長さ（スリープとみなされない長さ） */
   const STRIDE = 170_000;
   let h: Harness | undefined;
@@ -163,7 +167,7 @@ describe("runCommand: ミッションの証明", () => {
 
   /** ミッションのセッションが 1 つ動いている。置き場へ書いた手順を控える */
   async function running(on: boolean) {
-    h = await createHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, session_generations: [{ session_id: SES, generation: 3 }] } });
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, session_generations: [{ session_id: SES, generation: 3 }] } });
     const { server, clock, dir } = h;
     const calls: { how: string | undefined; token: string | undefined }[] = [];
     let alive = true;

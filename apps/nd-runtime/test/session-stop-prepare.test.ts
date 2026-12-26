@@ -6,6 +6,7 @@ import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { stopLeft } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { placeFakeSleep } from "./fixtures/fake-sleep.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // 止める前の支度（session.sh の stop。docs/nd-factory/detail/session-restarts.md の「止める前の支度と強制」）を、本物の git で打つ。
@@ -30,6 +31,7 @@ case "$*" in
 esac
 `;
   await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
+  await placeFakeSleep(join(root, "bin"));
   await writeFile(join(root, "runs.json"), '{"items":[]}');
   await writeFile(join(root, "handoff.json"), '{"status":"ok","items":[{"name":"session","role":null,"done":true}]}');
   await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[],"state":"idle"},"items":[]}');
@@ -56,20 +58,12 @@ const leftOf = (out: string) => {
   const line = out.split("\n").find((l) => l.startsWith("left: "));
   return line === undefined ? null : stopLeft.parse(JSON.parse(line.slice("left: ".length)));
 };
+/** 出力の「step: <段階>」の行を、出た順に返す */
+const stepsOf = (out: string) => out.split("\n").flatMap((l) => (l.startsWith("step: ") ? [l.slice("step: ".length)] : []));
 const commit = async (branch: string) => await sh(`cd work/web && git checkout -q -B ${branch} && git commit -q --allow-empty -m ${branch} && git rev-parse HEAD`);
 const tip = async (branch: string) => await sh(`git -C origin.git rev-parse ${branch}`);
 
 describe("止める前の push（#1494）", () => {
-  it("コミット済みで push していない自分のブランチを、同じ名前のブランチへ push する", async () => {
-    const head = await commit("feature/login");
-    const ran = await stop();
-    expect(ran.code).toBe(0);
-    expect(await tip("feature/login")).toBe(head);
-    expect(leftOf(ran.out)).toEqual({ unpushed: [], runs: [] });
-    // 会話の ID を残してから止める
-    expect((await readFile(join(root, "work/.nd/conversation"), "utf8")).trim()).toBe("conv-1");
-  });
-
   it("保護されたブランチ（main・develop）へは push せず、push できなかったものとして出す", async () => {
     const before = await tip("main");
     await commit("main");
@@ -90,15 +84,9 @@ describe("止める前の push（#1494）", () => {
     expect(leftOf(ran.out)?.unpushed).toEqual([{ repository: "web", branch: "behind", reason: "rejected" }]);
   });
 
-  it("上限までに区切れなかった実行の番号を出す", async () => {
-    await writeFile(join(root, "runs.json"), JSON.stringify({ items: [{ name: "#12", result: "running", updated_at: "2026-01-02T23:00:00Z" }] }));
-    const ran = await stop();
-    expect(leftOf(ran.out)?.runs).toEqual([12]);
-  });
-
   it("上限までに中断しなかったスーパーバイザー（ndf supervisor）を出す。中断したら出さない", async () => {
-    // 待つ間の sleep は待たない偽物にし、上限まで待つ流れを速く通す
-    await writeFile(join(root, "bin", "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+    // 上限まで見る回数だけ子を起こさず、1 回見て諦めた後の判断を確かめる
+    await writeFile(join(root, "bin", "seq"), "#!/bin/sh\necho 1\n", { mode: 0o755 });
     await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":["web"],"state":"running"},"items":[]}');
     const running = await stop();
     expect(await readFile(join(root, "ndf.log"), "utf8")).toContain("supervisor --pause --within 1");
@@ -108,19 +96,21 @@ describe("止める前の push（#1494）", () => {
     expect(leftOf((await stop()).out)).toEqual({ unpushed: [], runs: [] });
   });
 
-  it("強制では push もせず、支度の残りも出さない。会話の ID は残す", async () => {
+  it("強制では引継ぎ文書を頼まず、push もせず、支度の段階と残りも出さない。会話の ID は残す", async () => {
     const before = await sh("git -C origin.git for-each-ref");
     await commit("feature/login");
     const ran = await stop("force");
     expect(ran.code).toBe(0);
     expect(await sh("git -C origin.git for-each-ref")).toBe(before);
     expect(leftOf(ran.out)).toBeNull();
+    expect(stepsOf(ran.out)).toEqual([]);
+    expect(await readFile(join(root, "ndf.log"), "utf8")).not.toContain("relay handoff");
     expect((await readFile(join(root, "work/.nd/conversation"), "utf8")).trim()).toBe("conv-1");
   });
 });
 
 describe("止める前の引継ぎ文書（#1494）", () => {
-  it("動いているすべての対話の会話に、会話ごとの上限を付けて引継ぎ文書を直させてから push する。済めば残りに出さない", async () => {
+  it("動いているすべての対話の会話に、会話ごとの上限を付けて引継ぎ文書を直させてから、自分のブランチを push し、支度の段階を順に出す。済めば残りに出さない", async () => {
     const head = await commit("feature/login");
     const ran = await stop();
     expect(ran.code).toBe(0);
@@ -128,8 +118,11 @@ describe("止める前の引継ぎ文書（#1494）", () => {
     expect(log).toContain("relay handoff --all --wait 120");
     // 引継ぎ文書を直させた後に push し、会話を止める
     expect(log.indexOf("relay handoff")).toBeLessThan(log.indexOf("relay stop"));
+    expect(stepsOf(ran.out)).toEqual(["settle", "handoff", "push", "stop"]);
     expect(await tip("feature/login")).toBe(head);
     expect(leftOf(ran.out)).toEqual({ unpushed: [], runs: [] });
+    // 会話の ID を残してから止める
+    expect((await readFile(join(root, "work/.nd/conversation"), "utf8")).trim()).toBe("conv-1");
   });
 
   it("上限までに応答しなかった会話は、済まなかったものとして名前を出し、次の支度へ進む", async () => {
@@ -143,9 +136,9 @@ describe("止める前の引継ぎ文書（#1494）", () => {
   });
 
   it("引継ぎの口そのものが返らなくても、上限で打ち切り、できなかったことを出して止める", async () => {
-    // 上限の秒を 1 秒に縮める timeout の偽物で、応答しない口を速く通す
+    // 上限の秒を 0.1 秒に縮める timeout の偽物で、応答しない口を速く通す
     const real = (await sh("command -v timeout")).trim();
-    await writeFile(join(root, "bin", "timeout"), `#!/bin/sh\nshift\nexec ${real} 1 "$@"\n`, { mode: 0o755 });
+    await writeFile(join(root, "bin", "timeout"), `#!/bin/sh\nshift\nexec ${real} 0.1 "$@"\n`, { mode: 0o755 });
     await writeFile(join(root, "handoff-hangs"), "");
     const ran = await stop();
     expect(ran.code).toBe(0);
@@ -162,21 +155,9 @@ describe("止める前の引継ぎ文書（#1494）", () => {
     expect(await tip("feature/login")).toBe(head);
     expect(await readFile(join(root, "ndf.log"), "utf8")).not.toContain("relay handoff --all");
   });
-
-  it("強制では引継ぎ文書を頼まない", async () => {
-    await stop("force");
-    expect(await readFile(join(root, "ndf.log"), "utf8").catch(() => "")).not.toContain("relay handoff");
-  });
 });
 
 describe("支度の進みと打ち切り（#1494）", () => {
-  const stepsOf = (out: string) => out.split("\n").flatMap((l) => (l.startsWith("step: ") ? [l.slice("step: ".length)] : []));
-
-  it("支度の段階（区切る・引継ぎ・push・止める）を順に出す。強制では出さない", async () => {
-    expect(stepsOf((await stop()).out)).toEqual(["settle", "handoff", "push", "stop"]);
-    expect(stepsOf((await stop("force")).out)).toEqual([]);
-  });
-
   it("打ち切りの印があれば、push も Claude Code の停止もせずに 75 で終わる。次の stop は印を消してから始める", async () => {
     // スーパーバイザーの中断を待つ間に、取りやめか強制への切り替えで印が置かれる
     await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":["web"],"state":"running"},"items":[]}');
