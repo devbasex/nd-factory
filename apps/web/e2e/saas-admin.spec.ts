@@ -225,8 +225,8 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await expect(rows.nth(0)).toContainText("acme");
   await expect(rows.nth(1)).toContainText("acme を SaaS オーナーにした");
   await expect(rows.nth(1)).toContainText("初回の自動設定");
-  await expect(rows.nth(2)).toContainText("acme（ミッションのセッション S12 の AI）");
-  await expect(rows.nth(3)).toContainText("acme（ミッションのセッションの AI）");
+  await expect(rows.nth(2)).toContainText("acme（セッション S12 の AI）");
+  await expect(rows.nth(3)).toContainText("acme（セッションの AI）");
   await expectFits(page);
 });
 

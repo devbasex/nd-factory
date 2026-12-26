@@ -32,6 +32,8 @@ export type OperationCall = {
   readonly channel: AuditChannel;
   readonly operation: string;
   readonly token: string | null;
+  // 手元の Chrome の拡張機能が付けた印の値（AGENT_CONNECTION_HEADER）。無ければ null
+  readonly agentConnection?: string | null;
   // MCP の tools/call で serveMcp が決めた主体だけが入れる。あれば dispatch は認証を繰り返さない
   readonly principal?: Principal;
   readonly items: readonly unknown[];

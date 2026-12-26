@@ -1,4 +1,4 @@
-import { ND_FACTORY_APP_HEADER } from "@nd-factory/contracts/app-mark";
+import { AGENT_CONNECTION_HEADER, ND_FACTORY_APP_HEADER } from "@nd-factory/contracts/app-mark";
 
 // nd-factory のページを操作させないための判定と、通信を止める規則（docs/nd-factory/detail/browser-extension.md の「nd-factory のページを外す」）。
 // ほかのサイトは絞らない。セッションのコンテナ・中継・フロントのページからの申告は使わない。`locked` は、操作させないオリジン
@@ -39,11 +39,20 @@ function anyRequestTo(origin: string): string {
   return `^${scheme}://([^/]*@)?${hostname.replaceAll(".", "\\.")}\\.?${port && `:${port}`}/`;
 }
 
-/** 通信が出る前に止める規則。`factories` は足した nd-factory と見分けた nd-factory、`tabIds` は操作しているタブ */
-export function rulesOf(factories: readonly string[], tabIds: number[]): Rule[] {
+/**
+ * 操作しているタブの要求に、AI の操作だと API が見分ける印を付ける規則。Chrome が付けるのは、拡張機能がホストの権限を持つ相手
+ * （足した nd-factory と、manifest.json の host_permissions にある API のホスト）への要求だけで、ほかのサイトには届かない
+ */
+const markOf = (connectionId: string, tabIds: number[]): Omit<Rule, "id"> => ({
+  action: { type: "modifyHeaders", requestHeaders: [{ header: AGENT_CONNECTION_HEADER, operation: "set", value: connectionId }] },
+  condition: { tabIds, resourceTypes: Object.values(chrome.declarativeNetRequest.ResourceType) },
+});
+
+/** 操作しているタブの要求に印を付け、nd-factory への通信を出る前に止める規則。`factories` は足した nd-factory と見分けた nd-factory、`tabIds` は操作しているタブ */
+export function rulesOf(connectionId: string, factories: readonly string[], tabIds: number[]): Rule[] {
   const resourceTypes = Object.values(chrome.declarativeNetRequest.ResourceType);
   const block = (condition: Rule["condition"]) => ({ action: { type: "block" as const }, condition: { resourceTypes, ...condition } });
-  const inTabs = [block({ tabIds, responseHeaders: [{ header: ND_FACTORY_APP_HEADER }] }), ...factories.map((origin) => block({ tabIds, regexFilter: anyRequestTo(origin) }))];
+  const inTabs = [markOf(connectionId, tabIds), block({ tabIds, responseHeaders: [{ header: ND_FACTORY_APP_HEADER }] }), ...factories.map((origin) => block({ tabIds, regexFilter: anyRequestTo(origin) }))];
   // SharedWorker の通信はタブに当たらない。nd-factory 自身の Service Worker は止めない
   const tabless = factories.map((origin) => block({ tabIds: [chrome.tabs.TAB_ID_NONE], regexFilter: anyRequestTo(origin), excludedInitiatorDomains: [new URL(origin).hostname] }));
   return [...(tabIds.length > 0 ? inTabs : []), ...tabless].map((rule, index) => ({ id: index + 1, ...rule }));

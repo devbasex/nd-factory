@@ -6,13 +6,15 @@ import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec, saasOwnerCodec, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { invitationCodec } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec, loginCodec, loginSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
-import type { AuthReaders } from "@nd-factory/core/auth";
+import { AGENT_CONNECTION_HEADER } from "@nd-factory/contracts/app-mark";
+import type { AuthReaders, Principal } from "@nd-factory/core/auth";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Id } from "@nd-factory/core/ids";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
 import { expect } from "vitest";
-import { createApiHandler } from "../../src/entries/api-fn.ts";
+import { type ApiDeps, createApiHandler } from "../../src/entries/api-fn.ts";
+import { createConnectedSessionReader } from "../../src/modules/local/browser-connections.ts";
 import { queuesHeartbeat } from "../../src/modules/local/containers.ts";
 import { contextExtensionsHeartbeat } from "../../src/modules/local/context-extensions.ts";
 import { buildDevContainersWrite } from "../../src/modules/local/dev-containers.ts";
@@ -117,7 +119,30 @@ export function setupAccount(options: Parameters<typeof world>[0] = {}) {
 export const missionSession = (w: Pick<ReturnType<typeof world>, "session">) => w.session({ short_id: 1, consultation: MISSION_ROW });
 
 /** 証明で API を呼んだ答え。要素ごとの答えも、要求全体を断った答えも、同じ形にそろえる */
-export type Reply = { readonly status: number; readonly reason?: string; readonly url?: string; readonly item?: Record<string, unknown>; readonly items?: readonly Record<string, unknown>[] };
+type Reply = { readonly status: number; readonly reason?: string; readonly url?: string; readonly item?: Record<string, unknown>; readonly items?: readonly Record<string, unknown>[] };
+
+/** `headers` を付けて HTTP の入口から呼ぶ。冪等の鍵は、要る操作にだけ足す */
+function callerOf(handler: ReturnType<typeof createApiHandler>, headers: Readonly<Record<string, string>>) {
+  let keys = 0x9000;
+  return async (operation: string, item: object): Promise<Reply> => {
+    const op = operationByName(operation)!;
+    const body = JSON.stringify([op.idempotencyKey ? { ...item, idempotency_key: uuid((keys += 1)) } : item]);
+    const event = { rawPath: op.route, headers, body, isBase64Encoded: false, requestContext: { requestId: "req-1", http: { method: "POST" } } };
+    const response = (await handler(event as unknown as APIGatewayProxyEventV2, { getRemainingTimeInMillis: () => 10_000 } as Context)) as APIGatewayProxyStructuredResultV2;
+    const answer = JSON.parse(response.body!) as Record<string, unknown> | [Record<string, unknown>];
+    const { type: _type, ok: _ok, ...rest } = Array.isArray(answer) ? answer[0] : answer;
+    return { status: response.statusCode!, ...rest };
+  };
+}
+
+/** `principal` の本人のログインで、HTTP の入口から呼ぶ。`mark` は、手元の Chrome のつないだタブの印の値で、省くと付けない */
+export function signedIn(w: Pick<ReturnType<typeof world>, "db" | "deps" | "log" | "clock">, principal: Principal, mark?: string) {
+  if (principal.kind !== "human") throw new Error("本人のログインだけを受ける");
+  const claims = { sub: principal.cognitoSub, username: "google_acme", originJti: principal.sessionId, authTime: w.clock.epochMs() / 1000 };
+  const readers = { sessionRevocation: async () => null, userOfSubject: async () => ({ userId: principal.userId, boundAuthTime: principal.boundAuthTime }), connectedSession: createConnectedSessionReader(w.db) } as Partial<AuthReaders> as AuthReaders;
+  const auth = { cognito: async () => ({ ok: true, value: claims }), webhookSecret: null, clock: w.clock, readers } as unknown as ApiDeps["auth"];
+  return callerOf(createApiHandler({ ...w.deps, auth, log: () => w.log }), { authorization: "Bearer a.b.c", ...(mark === undefined ? {} : { [AGENT_CONNECTION_HEADER]: mark }) });
+}
 
 /**
  * SES に本物の証明を発行し、その token を付けて HTTP の入口から呼ぶ。冪等の鍵は、要る操作にだけ足す。
@@ -136,14 +161,5 @@ export async function issued(w: Pick<ReturnType<typeof world>, "db" | "deps" | "
     auth: { cognito: null, webhookSecret: null, clock: w.clock, readers: { mission: createMissionReader(w.db) } as AuthReaders },
     log: () => w.log,
   });
-  let keys = 0x9000;
-  return async (operation: string, item: object): Promise<Reply> => {
-    const op = operationByName(operation)!;
-    const body = JSON.stringify([op.idempotencyKey ? { ...item, idempotency_key: uuid((keys += 1)) } : item]);
-    const event = { rawPath: op.route, headers: { authorization: `Bearer ${token}` }, body, isBase64Encoded: false, requestContext: { requestId: "req-1", http: { method: "POST" } } };
-    const response = (await handler(event as unknown as APIGatewayProxyEventV2, { getRemainingTimeInMillis: () => 10_000 } as Context)) as APIGatewayProxyStructuredResultV2;
-    const answer = JSON.parse(response.body!) as Record<string, unknown> | [Record<string, unknown>];
-    const { type: _type, ok: _ok, ...rest } = Array.isArray(answer) ? answer[0] : answer;
-    return { status: response.statusCode!, ...rest };
-  };
+  return callerOf(handler, { authorization: `Bearer ${token}` });
 }

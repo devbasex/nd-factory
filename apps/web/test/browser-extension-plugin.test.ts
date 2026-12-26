@@ -42,7 +42,9 @@ describe("配布する zip", () => {
       expect(hosts.filter((host) => !["json-schema.org", "localhost"].includes(host!)), name).toEqual([]);
     }
     const manifest = JSON.parse(files["manifest.json"]!) as object;
-    for (const key of ["host_permissions", "content_scripts", "externally_connectable"]) expect(manifest).not.toHaveProperty(key);
+    for (const key of ["content_scripts", "externally_connectable"]) expect(manifest).not.toHaveProperty(key);
+    // どの設置にも共通の、API のホストだけ
+    expect(manifest).toMatchObject({ host_permissions: ["https://*.amazonaws.com/*"] });
   });
 
   it("同じ中身からは、同じ URL とバージョンになる", async () => {

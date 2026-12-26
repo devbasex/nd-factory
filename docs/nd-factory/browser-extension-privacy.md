@@ -19,6 +19,8 @@ Chrome の拡張機能「nd-factory Chrome 接続」が扱うデータの方針�
 - ページの通信の内容と、Cookie などのログインの情報
 - AI がサイトに渡すと決めた、この PC のファイル
 
+接続している間は、操作しているタブから nd-factory とその API への要求に、接続の番号を付ける。AI の操作だと運営者のサーバーが見分け、あなただけができる操作を断るためである。API が Amazon の `amazonaws.com` の下にあるので、同じ `amazonaws.com` の下のほかのサイトへの要求にも付くことがある。番号に、あなたの名前やページの内容は含まない。
+
 nd-factory のページは、読みも操作もしない。
 
 ## 使いみち
@@ -71,6 +73,8 @@ The content of other pages is not read or sent until you allow access in the ext
 - Page content and screenshots, which may include names, messages, payment, health, location, or other information on the page
 - Network traffic of the pages, and sign-in information such as cookies
 - Files on this PC that the AI decides to give to a site
+
+While connected, the extension adds a connection ID to requests from the operated tabs to nd-factory and its API, so that the operator's server can recognize actions by the AI and refuse those reserved for you. Because the API runs under Amazon's `amazonaws.com`, the ID may also be added to requests to other sites under `amazonaws.com`. The ID does not contain your name or any page content.
 
 nd-factory pages are neither read nor operated.
 

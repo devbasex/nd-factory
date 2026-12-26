@@ -1,3 +1,4 @@
+import { AGENT_CONNECTION_HEADER } from "@nd-factory/contracts/app-mark";
 import { operationByRoute } from "@nd-factory/contracts/operations";
 import { bodyFaultOf, replayFingerprintOf } from "@nd-factory/contracts/request-body";
 import { DELEGATION_TOKEN_PREFIX, MISSION_TOKEN_PREFIX } from "@nd-factory/contracts/tokens";
@@ -65,7 +66,7 @@ export function readHttpCall(event: HttpEvent, remainingMs: () => number): Opera
   const op = operationByRoute(event.rawPath);
   const endpoint = endpointOfPath(event.rawPath);
   const token = bearerOf(event);
-  const base = { endpoint, channel: channelOf(endpoint, token), operation: op?.name ?? "", token, requestId: event.requestContext.requestId, remainingMs };
+  const base = { endpoint, channel: channelOf(endpoint, token), operation: op?.name ?? "", token, agentConnection: header(event, AGENT_CONNECTION_HEADER), requestId: event.requestContext.requestId, remainingMs };
   const withFault = (fault: RequestFault): OperationCall => ({ ...base, items: [], fault });
 
   if (op === undefined) return withFault({ status: 404, reason: null });

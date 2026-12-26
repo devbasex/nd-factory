@@ -67,8 +67,8 @@
         "migration": "初回の自動設定",
         "system": "システム",
         "delegation": "{{name}}（Personal Access Token）",
-        "mission": "{{name}}（ミッションのセッション {{session}} の AI）",
-        "missionUnnumbered": "{{name}}（ミッションのセッションの AI）"
+        "mission": "{{name}}（セッション {{session}} の AI）",
+        "missionUnnumbered": "{{name}}（セッションの AI）"
       }
     }
   }

@@ -20,7 +20,7 @@ describe("ストアに出す文と図", () => {
       expect(english, reason).toMatch(/^[\x20-\x7e]{40,}$/);
       expect(japanese, reason).toMatch(/[ぁ-ん]/);
     }
-    for (const pattern of manifest.optional_host_permissions) expect(section).toContain(`\`${pattern}\``);
+    for (const pattern of [...manifest.host_permissions, ...manifest.optional_host_permissions]) expect(section).toContain(`\`${pattern}\``);
   });
 
   // https://developer.chrome.com/docs/extensions/reference/manifest/description

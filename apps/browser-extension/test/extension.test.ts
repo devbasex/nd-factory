@@ -24,12 +24,14 @@ describe("マニフェスト", () => {
     expect([manifest.manifest_version, manifest.minimum_chrome_version]).toEqual([3, "128"]);
   });
 
-  it("入れただけでは、どのサイトとも話せない", () => {
-    for (const key of ["host_permissions", "content_scripts", "externally_connectable"]) expect(manifest).not.toHaveProperty(key);
+  it("入れただけでは、どのサイトにもスクリプトを差し込まない", () => {
+    for (const key of ["content_scripts", "externally_connectable"]) expect(manifest).not.toHaveProperty(key);
   });
 
   it("求める権限は、差し込むこととタブを操作して守ることだけで、オリジンは後から足す", () => {
     expect(manifest.permissions).toEqual(["activeTab", "scripting", "debugger", "declarativeNetRequest", "webNavigation"]);
+    // API のホストは、操作しているタブの要求に印を付けるためだけに持つ
+    expect(manifest.host_permissions).toEqual(["https://*.amazonaws.com/*"]);
     expect(manifest.optional_host_permissions).toEqual(["https://*/*", "http://localhost/*"]);
   });
 

@@ -217,8 +217,8 @@ describe("監査ログ（R9）", () => {
     const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list([mission, unnumbered]) }));
     await ready(host);
     const rows = [...host.querySelectorAll("[data-record]")].map((row) => row.textContent);
-    expect(rows[0]).toContain("acme のミッションのセッション S12 の AI");
-    expect(rows[1]).toContain("acme のミッションのセッションの AI");
+    expect(rows[0]).toContain("acme のセッション S12 の AI");
+    expect(rows[1]).toContain("acme のセッションの AI");
     expect([...inputLabeled(section(host, "filters"), "実行者")!.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["すべて", "acme"]);
   });
 

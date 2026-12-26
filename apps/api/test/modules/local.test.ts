@@ -210,7 +210,7 @@ function env(): Env {
       transferTargetOf: async () => null,
       isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true,
     },
-    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null } },
+    auth: { cognito: null, webhookSecret: null, clock: createClock(() => NOW), readers: { userOfSubject: async () => null, sessionRevocation: async () => null, cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null, connectedSession: async () => null } },
     db,
     clock: createClock(() => NOW),
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),

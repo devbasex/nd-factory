@@ -111,6 +111,9 @@ function setup(opts: { handlers?: Record<string, Handler>; delegation?: Delegati
       async machine() {
         return null;
       },
+      async connectedSession() {
+        return null;
+      },
     },
   };
   const scope = fakeScope(table);

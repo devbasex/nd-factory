@@ -63,7 +63,7 @@ function setup(handler: Handler = echo) {
       sessionRevocation: async () => null,
       cognitoIdentity: async () => null,
       delegation: async () => null,
-      machine: async () => null, mission: async () => null,
+      machine: async () => null, mission: async () => null, connectedSession: async () => null,
     },
   };
   const deps: ApiDeps = {

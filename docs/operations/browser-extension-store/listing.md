@@ -109,10 +109,10 @@ This is the core of the extension. After the user allows it in the extension win
 #### `declarativeNetRequest`
 
 ```text
-A safety guard. While connected, session rules block requests from the operated tabs to nd-factory sites, so that the AI cannot press approval buttons that are reserved for the user. The rules are removed when the connection ends. We do not block or change requests to other sites, except that a page identifying itself as nd-factory by a response header is also blocked.
+A safety guard. While connected, session rules block requests from the operated tabs to nd-factory sites, so that the AI cannot press approval buttons that are reserved for the user. A session rule also adds one request header with the connection ID to requests from the operated tabs to nd-factory and its API, so that the server can refuse actions reserved for the user. Because the API runs under amazonaws.com, requests to other amazonaws.com hosts may also carry this header. The rules are removed when the connection ends. Apart from that header, we do not block or change requests to other sites, except that a page identifying itself as nd-factory by a response header is also blocked.
 ```
 
-守りのために使う。つないでいる間だけ、操作しているタブから nd-factory のサイトへの通信を止め、人に限る承認のボタンを AI が押せないようにする。接続が終われば規則を外す。応答のヘッダーで nd-factory と分かるページも止める。ほかのサイトへの通信は、止めも変えもしない。
+守りのために使う。つないでいる間だけ、操作しているタブから nd-factory のサイトへの通信を止め、人に限る承認のボタンを AI が押せないようにする。操作しているタブから nd-factory とその API への要求には、接続の ID のヘッダーを 1 つ足し、人に限る操作をサーバーが断れるようにする。API が `amazonaws.com` の下にあるので、`amazonaws.com` の下のほかのホストへの要求にも付くことがある。接続が終われば規則を外す。応答のヘッダーで nd-factory と分かるページも止める。このヘッダーのほかは、ほかのサイトへの通信を、止めも変えもしない。
 
 #### `webNavigation`
 
@@ -124,13 +124,13 @@ While connected, we use it to notice tabs opened from an operated tab and tabs t
 
 #### ホストの権限
 
-マニフェストの `optional_host_permissions`（`https://*/*` と `http://localhost/*`）の理由である。
+マニフェストの `host_permissions`（`https://*.amazonaws.com/*`）と `optional_host_permissions`（`https://*/*` と `http://localhost/*`）の理由である。
 
 ```text
-Optional, and never requested at install. nd-factory is self-hosted, so we cannot list its addresses in the manifest. When the user clicks "Use this nd-factory", we request access to that one origin only, through Chrome's permission prompt. http://localhost is for users who run nd-factory on their own PC.
+The amazonaws.com host is where the nd-factory API runs (Amazon API Gateway; the subdomain differs per installation). We need it only to add the connection header described under declarativeNetRequest; no script is injected there and no data is read. The other hosts are optional, and never requested at install. nd-factory is self-hosted, so we cannot list its addresses in the manifest. When the user clicks "Use this nd-factory", we request access to that one origin only, through Chrome's permission prompt. http://localhost is for users who run nd-factory on their own PC.
 ```
 
-入れるときには求めない。nd-factory は誰でも自分の所に設置できるので、アドレスをマニフェストに並べられない。「この nd-factory を使う」を押したときに、その 1 つのオリジンだけを Chrome の許可の窓で求める。`http://localhost` は、自分の PC で nd-factory を動かす人のためである。
+`amazonaws.com` は、nd-factory の API が動く所（Amazon API Gateway。サブドメインは設置ごとに違う）である。`declarativeNetRequest` に書いた、接続の ID のヘッダーを足すためだけに要り、スクリプトは差し込まず、データも読まない。ほかのホストは、入れるときには求めない。nd-factory は誰でも自分の所に設置できるので、アドレスをマニフェストに並べられない。「この nd-factory を使う」を押したときに、その 1 つのオリジンだけを Chrome の許可の窓で求める。`http://localhost` は、自分の PC で nd-factory を動かす人のためである。
 
 ### Remote code
 
