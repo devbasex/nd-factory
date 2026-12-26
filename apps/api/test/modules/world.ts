@@ -148,7 +148,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
     ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
-    ...createSaasHandlers(flags),
+    ...createSaasHandlers(flags, modules.visibleProjects),
     ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),

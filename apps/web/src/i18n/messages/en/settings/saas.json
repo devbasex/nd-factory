@@ -62,6 +62,8 @@
         "user": "{{flag}}: user {{name}} {{before}} → {{after}}",
         "ownerAdd": "Made {{name}} a SaaS Owner",
         "ownerRemove": "Removed {{name}} from SaaS Owners",
+        "developerMode": "Developer mode: {{project}} ({{name}}) {{before}} → {{after}}",
+        "hiddenProject": "a project you cannot view",
         "unset": "Not set",
         "when": "{{who}} · {{at}}",
         "migration": "Automatic first setup",

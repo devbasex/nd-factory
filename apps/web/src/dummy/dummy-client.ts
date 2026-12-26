@@ -172,6 +172,8 @@ import usageRecordsList from "@nd-factory/contracts/generated/dummy/usage_record
 import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
 import saasAuditRecordsList from "@nd-factory/contracts/generated/dummy/saas_audit_records.list.json";
 import saasFlagsList from "@nd-factory/contracts/generated/dummy/saas_flags.list.json";
+import saasDeveloperModesList from "@nd-factory/contracts/generated/dummy/saas_developer_modes.list.json";
+import saasDeveloperModesUpdate from "@nd-factory/contracts/generated/dummy/saas_developer_modes.update.json";
 import saasFlagsUpdate from "@nd-factory/contracts/generated/dummy/saas_flags.update.json";
 import saasOwnersAdd from "@nd-factory/contracts/generated/dummy/saas_owners.add.json";
 import saasOwnersList from "@nd-factory/contracts/generated/dummy/saas_owners.list.json";
@@ -286,6 +288,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "saas_owners.list": saasOwnersList as DummyDoc,
   "saas_owners.add": saasOwnersAdd as DummyDoc,
   "saas_owners.remove": saasOwnersRemove as DummyDoc,
+  "saas_developer_modes.list": saasDeveloperModesList as DummyDoc,
+  "saas_developer_modes.update": saasDeveloperModesUpdate as DummyDoc,
   "saas_audit_records.list": saasAuditRecordsList as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
   "allowed_domains.list": allowedDomainsList as DummyDoc,

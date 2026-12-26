@@ -196,6 +196,8 @@ const GENERATED = [
   `${DUMMY_DIR}/saas_owners.list.json`,
   `${DUMMY_DIR}/saas_owners.add.json`,
   `${DUMMY_DIR}/saas_owners.remove.json`,
+  `${DUMMY_DIR}/saas_developer_modes.list.json`,
+  `${DUMMY_DIR}/saas_developer_modes.update.json`,
   `${DUMMY_DIR}/saas_audit_records.list.json`,
   `${DUMMY_DIR}/organizers.list.json`,
   `${DUMMY_DIR}/organizers.get.json`,

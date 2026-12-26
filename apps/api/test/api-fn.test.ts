@@ -218,7 +218,7 @@ const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create"
 // シークレットの操作（#754）
 const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list", "cloud_federations.update"];
 // #1750 が処理を持つ、フィーチャートグルの読み出しと、#1751 が処理を持つ SaaS 管理の操作
-const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list"];
 const HANDLED_OPERATIONS = [...SIGNIN_TEAM_OPERATIONS, ...PROJECT_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...SECRET_OPERATIONS, ...SETTINGS_BACKUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS, "audit_records.list"];
 
 describe("defaultApiDeps", () => {

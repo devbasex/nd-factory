@@ -167,6 +167,8 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 | `saas_owners.list` | SaaS オーナーと、その委任 | いいえ | SaaS オーナーの配列 |
 | `saas_users.get` | SaaS オーナーと、その委任 | いいえ | 利用者の ID か確認済みのメールアドレスの完全一致で指した 1 人の ID と呼び名。当たらなければ 404 |
 | `saas_owners.add`・`saas_owners.remove` | SaaS オーナー | はい | 変えた行の配列 |
+| `saas_developer_modes.list` | SaaS オーナーと、その委任 | いいえ | 本人に見えるプロジェクトと、[開発者モード](detail/saas-admin.md#開発者モード) を入れているかの配列 |
+| `saas_developer_modes.update` | SaaS オーナー | はい | 変えたプロジェクトと後の値の配列 |
 | `saas_audit_records.list` | SaaS オーナーと、その委任 | いいえ | SaaS 管理の操作の記録 |
 
 - **SaaS オーナーでない人には、SaaS 管理の操作は 404 を返す。** 403 では、その操作の先に何かがあることが伝わる
