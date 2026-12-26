@@ -14484,6 +14484,10 @@
                       "type": "boolean"
                     },
 
+                    "editor_rename": {
+                      "type": "boolean"
+                    },
+
                     "response_unverified_at": {
                       "anyOf": [
                         {
@@ -14652,6 +14656,7 @@
                     "dev_container_input",
                     "input_images",
                     "input_cancel",
+                    "editor_rename",
                     "response_unverified_at",
                     "runtime_update",
                     "node_switch_problem"

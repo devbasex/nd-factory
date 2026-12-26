@@ -33,6 +33,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   dev_container_input: false,
   input_images: false,
   input_cancel: false,
+  editor_rename: false,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,

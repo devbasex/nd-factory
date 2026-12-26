@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { type Stats, unwatchFile, watchFile } from "node:fs";
-import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { link, lstat, readdir, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileError, type EditorFileEvent, type EditorFileMatch, type EditorFileReply, type EditorFileRequest, editorFileRequest, editorPathOf, type EditorRepository, isSecretFile, splitEditorPath } from "@nd-factory/core/editor-files";
+import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileError, type EditorFileEvent, type EditorFileMatch, type EditorFileReply, type EditorFileRequest, editorFileRequest, editorPathOf, type EditorRepository, isSecretFile, renamedEditorPath, splitEditorPath } from "@nd-factory/core/editor-files";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
 import { clonePathOf, readSessionProject } from "./session-project.ts";
 
@@ -25,6 +25,7 @@ class Refused extends Error {
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 const isMissing = (error: unknown): boolean => (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
+const isTaken = (error: unknown): boolean => (error as NodeJS.ErrnoException | null)?.code === "EEXIST";
 const hasGit = (path: string): boolean => path.split(sep).includes(".git");
 const TEXT = new TextDecoder("utf-8", { fatal: true });
 
@@ -56,6 +57,8 @@ export type EditorFilesDeps = {
   readonly git?: CommandRunner;
   /** 開いているファイルが変わった知らせ */
   readonly emit: (event: EditorFileEvent) => void;
+  /** 名前を 1 つ消す。既定は unlink */
+  readonly remove?: (path: string) => Promise<void>;
   /** 変わったかを見る間隔（ミリ秒） */
   readonly watchMs?: number;
   /** プロジェクトのリポジトリと、clone の場所。主リポジトリを含んでよい。設定が変わっても合うよう、要求ごとに読む */
@@ -68,6 +71,7 @@ export type EditorFiles = { handle(request: EditorFileRequest): Promise<EditorFi
 export async function createEditorFiles(root: string, deps: EditorFilesDeps): Promise<EditorFiles> {
   const base = await realpath(root);
   const git = deps.git ?? createCommandRunner("git");
+  const remove = deps.remove ?? unlink;
   const watchMs = deps.watchMs ?? 1_000;
   const main: Workspace = { repo: null, base };
   /** 主リポジトリのほかのリポジトリの、今の clone。clone の場所がリンクなら、外を指しうるので clone とみなさない */
@@ -125,6 +129,26 @@ export async function createEditorFiles(root: string, deps: EditorFilesDeps): Pr
     if (one === undefined) return;
     unwatchFile(one.real, one.listener);
     watched.delete(path);
+  };
+  /** path の実体 real を見張る。sha は知らせ済みの要約値。返す関数は、今の中身を 1 回確かめる */
+  const watch = (path: string, real: string, sha: string | null): (() => void) => {
+    const one = {
+      real,
+      sha,
+      listener: () => {
+        void currentSha(real).then(
+          (now) => {
+            if (now === one.sha || watched.get(path) !== one) return;
+            one.sha = now;
+            deps.emit({ event: "changed", path, sha256: now });
+          },
+          () => undefined,
+        );
+      },
+    };
+    watched.set(path, one);
+    watchFile(real, { interval: watchMs, persistent: false }, one.listener);
+    return one.listener;
   };
 
   const entryOf = async (top: string, folder: string, name: string, isLink: boolean, isDir: boolean, isFile: boolean): Promise<EditorFileEntry> => {
@@ -194,6 +218,38 @@ export async function createEditorFiles(root: string, deps: EditorFilesDeps): Pr
       if (one !== undefined) one.sha = sha;
       return { ok: true, sha256: sha };
     },
+    async rename({ path, name }, others) {
+      const renamed = renamedEditorPath(path, name);
+      if (renamed === null) throw new Refused("invalid");
+      const real = await resolve(path, others);
+      if (!(await stat(real)).isFile()) throw new Refused("not_found");
+      // 変えるのは path の名前そのもの（リンクなら、指す先でなくリンク）なので、それを置くフォルダーの実体も作業場所の中か確かめる
+      const { workspace, inner } = locate(path, others);
+      const folder = await realpath(dirname(join(workspace.base, inner)));
+      if (!inside(workspace.base, folder)) throw new Refused("outside");
+      const from = join(folder, basename(inner));
+      const to = join(folder, name);
+      // rename は行き先を黙って上書きする。link は、行き先があれば必ず失敗する。Linux の link はリンクをたどらない
+      await link(from, to).catch((error: unknown) => {
+        throw isTaken(error) ? new Refused("exists") : error;
+      });
+      // 元の名前が消えたことを知らせないよう、消す前に見張りを外す
+      const before = watched.get(path);
+      unwatch(path);
+      try {
+        await remove(from);
+      } catch {
+        await remove(to).catch(() => undefined);
+        if (before !== undefined) watch(path, before.real, before.sha)();
+        throw new Refused("failed");
+      }
+      if (before !== undefined) {
+        unwatch(renamed);
+        // 見張りを外していた間の書き換えも知らせるよう、すぐに 1 回確かめる
+        watch(renamed, before.real === from ? to : before.real, before.sha)();
+      }
+      return { ok: true };
+    },
     async find({ query }, others) {
       const found = await Promise.all(clonedOf(others).map((workspace) => findIn(workspace, query)));
       return { ok: true, paths: found.flat() };
@@ -209,22 +265,7 @@ export async function createEditorFiles(root: string, deps: EditorFilesDeps): Pr
         if (watched.has(path)) continue;
         const real = await resolve(path, others).catch(() => null);
         if (real === null) continue;
-        const one = {
-          real,
-          sha: await currentSha(real),
-          listener: () => {
-            void currentSha(real).then(
-              (sha) => {
-                if (sha === one.sha || !watched.has(path)) return;
-                one.sha = sha;
-                deps.emit({ event: "changed", path, sha256: sha });
-              },
-              () => undefined,
-            );
-          },
-        };
-        watched.set(path, one);
-        watchFile(real, { interval: watchMs, persistent: false }, one.listener);
+        watch(path, real, await currentSha(real));
       }
       return { ok: true };
     },
