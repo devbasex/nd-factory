@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // 会話で使える命令の一覧（docs/nd-factory/detail/machine-inputs.md の「一覧を送る」・local-conversation.md の「命令の候補」）。
-// nd ランタイムが会話ごとに作ってハートビートで送り、サーバーは会話の行に最新の 1 つだけを持ち、フロントは会話を読むときに受けて候補に出す
+// nd ランタイムが会話ごとに作ってハートビートで送り、サーバーは会話ごとの別の行に最新の 1 つだけを持ち、フロントは会話を読むときに受けて候補に出す
 
 /** 1 つの会話の Skill の数の上限 */
 export const SESSION_SKILLS_MAX = 300;
