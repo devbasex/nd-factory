@@ -47,6 +47,10 @@ export type AuditBrowser = z.infer<typeof auditBrowser>;
 // 会話の量の上限の延長への答え（docs/nd-factory/context-extension.md の「API とフロント」）
 export const auditContextExtension = z.strictObject({ wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer });
 export type AuditContextExtension = z.infer<typeof auditContextExtension>;
+// コネクタの道具の呼び出し 1 回（docs/nd-factory/connectors.md の「決めたことの一覧」の「記録」）。渡した値と返った中身は書かない。
+// 宣言に無い種類と道具の名前は、AI の書いた文字列なので写さず null にする
+export const auditConnector = z.strictObject({ connector: identifier.nullable(), tool: z.string().min(1).max(128).nullable(), outcome: z.enum(["done", "tool_error", "refused", "reauth_required", "failed"]) });
+export type AuditConnector = z.infer<typeof auditConnector>;
 // SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか、だれのどのプロジェクトの開発者モードを入れたか切ったか。
 // 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
 export const auditSaasChange = z.discriminatedUnion("kind", [
@@ -82,6 +86,8 @@ export const auditRow = auditRecordRow(1, {
   browser: auditBrowser.optional(),
   // 会話の量の上限の延長に答えた要素だけが持つ
   context_extension: auditContextExtension.optional(),
+  // コネクタの道具を呼んだ行だけが持つ
+  connector: auditConnector.optional(),
   // 専用の操作を持たない機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
   // 表から外したトグルの名前を持つ前の行も読めるよう、名前の形だけを見る
   feature: flagName.optional(),

@@ -1,24 +1,21 @@
-import { randomBytes } from "node:crypto";
-import { type DecryptCommand, GenerateDataKeyCommand } from "@aws-sdk/client-kms";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler, Server, type Tool } from "@modelcontextprotocol/server";
+import { type Tool } from "@modelcontextprotocol/server";
 import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type ConnectorTokens, createConnectorCipher } from "../../src/modules/connectors/cipher.ts";
 import { declaredFetch, UndeclaredEndpointError } from "../../src/modules/connectors/endpoints.ts";
 import type { ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps, ConnectorStore } from "../../src/modules/connectors/ports.ts";
 import { createConnectorRelay } from "../../src/modules/connectors/relay.ts";
+import { fakeKms, fakeNotion, MCP_URL, nextTurn, STORED, textsOf, TOKEN_URL, TOOLS } from "./connector-harness.ts";
 import { id, uuid } from "./world.ts";
 
 // コネクタの中継の結合テスト（docs/nd-factory/connectors.md の「コネクタの中継」「保管と更新」）。偽の相手の MCP サーバーは同じ SDK の本物の
 // サーバーで、セッションの側も本物のクライアントでつなぐ。偽にするのは、通信・表・KMS・時計だけである
 
 const notion = CONNECTORS.find((one) => one.id === "notion")!;
-const MCP_URL = "https://mcp.notion.com/mcp";
-const TOKEN_URL = "https://mcp.notion.com/token";
 const RELAY_URL = "https://relay.example.com/mcp";
 const SETTINGS_URL = "https://app.example.com/me?item=connectors";
 const START = Date.parse("2026-12-25T00:00:00.000Z");
@@ -27,36 +24,8 @@ const at = (ms: number) => new Date(ms).toISOString();
 const HOLDER = id("usr", 1);
 const CONNECTION = `cnn_${uuid(1)}`;
 const SESSION = `ses_${uuid(1)}`;
+const PROJECT = id("prj", 1);
 const REF = { holder_id: HOLDER, target_id: CONNECTION, connector: "notion" };
-
-const TOOLS: Tool[] = [
-  { name: "notion-search", description: "Search pages", inputSchema: { type: "object", properties: { query: { type: "string" } } } },
-  { name: "notion-update-page", description: "Update a page", inputSchema: { type: "object" } },
-  // 相手にはあるが、宣言に無い道具
-  { name: "notion-delete-all", description: "Delete everything", inputSchema: { type: "object" } },
-];
-const STORED = TOOLS.slice(0, 2).map(({ name, description, inputSchema }) => ({ name, description: description!, input_schema: inputSchema as Record<string, unknown> }));
-
-const KEY_ARN = ["arn", "aws", "kms", "us-west-2", "123456789012", "key/11111111-2222-3333-4444-555555555555"].join(":");
-function fakeKms() {
-  const keys = new Map<string, { plaintext: Uint8Array; context: string }>();
-  const contextOf = (context: Record<string, string> | undefined) => JSON.stringify(Object.entries(context ?? {}).sort());
-  const send = async (command: GenerateDataKeyCommand | DecryptCommand) => {
-    const context = contextOf(command.input.EncryptionContext);
-    if (command instanceof GenerateDataKeyCommand) {
-      const plaintext = new Uint8Array(randomBytes(command.input.NumberOfBytes!));
-      const blob = randomBytes(16);
-      keys.set(blob.toString("hex"), { plaintext, context });
-      return { KeyId: KEY_ARN, Plaintext: new Uint8Array(plaintext), CiphertextBlob: new Uint8Array(blob) };
-    }
-    const found = keys.get(Buffer.from(command.input.CiphertextBlob!).toString("hex"));
-    if (found === undefined || found.context !== context) throw new Error("InvalidCiphertextException");
-    return { KeyId: KEY_ARN, Plaintext: new Uint8Array(found.plaintext) };
-  };
-  return { send } as never;
-}
-
-const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
 type Options = {
   readonly expiresInMs?: number;
@@ -96,65 +65,14 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
     },
   };
 
-  // 偽の相手。いま通る token と、要求の記録を持つ
-  const upstream = {
-    valid: tokens.access_token,
-    refresh: tokens.refresh_token,
-    tools: TOOLS,
-    calls: [] as { name: string; args: unknown }[],
-    listed: 0,
-    refreshes: [] as string[],
-    requests: [] as { url: string; authorization: string | null }[],
-    answer: (): Promise<Response> | Response | null => null,
-    onToken: (): Response | null => null,
-    onCall: (): Awaited<ReturnType<Client["callTool"]>> => ({ content: [{ type: "text", text: "page body" }] }),
-  };
-  const peer = createMcpHandler(() => {
-    const server = new Server({ name: "fake-notion", version: "1.0.0" }, { capabilities: { tools: {} } });
-    server.setRequestHandler("tools/list", () => ((upstream.listed += 1), { tools: upstream.tools }));
-    server.setRequestHandler("tools/call", ({ params }) => {
-      upstream.calls.push({ name: params.name, args: params.arguments });
-      return upstream.onCall();
-    });
-    return server;
-  });
-  async function fetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
-    const url = String(input);
-    const request = new Request(url, { ...init, signal: null });
-    const authorization = request.headers.get("authorization");
-    upstream.requests.push({ url, authorization });
-    if (url === TOKEN_URL) {
-      const form = new URLSearchParams(await request.text());
-      upstream.refreshes.push(form.get("refresh_token")!);
-      // 答えるまでの間に、重なったほかの呼び出しを進ませる
-      for (let turn = 0; turn < 50; turn += 1) await nextTurn();
-      const special = upstream.onToken();
-      if (special !== null) return special;
-      if (form.get("refresh_token") !== upstream.refresh || form.get("client_id") !== "client-1") return Response.json({ error: "invalid_grant" }, { status: 400 });
-      const n = upstream.refreshes.length;
-      upstream.valid = `access-${n}`;
-      upstream.refresh = `refresh-${n}`;
-      return Response.json({ access_token: upstream.valid, refresh_token: upstream.refresh, expires_in: 3600 });
-    }
-    const special = await upstream.answer();
-    if (special !== null) {
-      // 本物の fetch と同じく、manual でなければ転送に従う（転送の先に着いたら終わる）
-      const location = special.headers.get("location");
-      if (location === null || init.redirect === "manual") return special;
-      upstream.requests.push({ url: location, authorization });
-      return new Response("landed", { status: 500 });
-    }
-    if (authorization !== `Bearer ${upstream.valid}`) return new Response("denied", { status: 401 });
-    events.push(`used ${upstream.valid}`);
-    return peer.fetch(request);
-  }
+  const { upstream, fetch } = fakeNotion(tokens, events);
 
   const lines: string[] = [];
   const records: ConnectorCallRecord[] = [];
   const deps: ConnectorRelayDeps = {
     admit: async (proof) => {
       const grants: ConnectorGrant[] = [{ connector: notion, connection: rows.connection, stopped }];
-      return proof === "proof-1" ? { userId: HOLDER, sessionId: SESSION, grants } : null;
+      return proof === "proof-1" ? { userId: HOLDER, sessionId: SESSION, projectId: PROJECT, grants } : null;
     },
     store,
     cipher,
@@ -186,8 +104,6 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
   const search = async (client?: Client) => (client ?? (await session())).callTool({ name: "notion__notion-search", arguments: { query: "x" } });
   return { deps, rows, upstream, events, lines, records, seen, session, search, cipher, advance: (ms: number) => (now += ms) };
 }
-
-const textsOf = (result: Awaited<ReturnType<Client["callTool"]>>): string => result.content.map((one) => (one.type === "text" ? one.text : one.type)).join("\n");
 
 describe("道具の一覧", () => {
   it("保存した分から答え、相手へは取りに行かない。いつもある 2 つと、宣言にある読む道具だけを出す", async () => {
@@ -225,7 +141,7 @@ describe("呼び出し", () => {
     const text = textsOf(await w.search());
     expect(text).toMatch(/^Material read from an external service\..*\npage body$/);
     expect(w.upstream.calls).toEqual([{ name: "notion-search", args: { query: "x" } }]);
-    expect(w.records).toEqual([{ at: at(START), userId: HOLDER, sessionId: SESSION, connector: "notion", tool: "notion-search", outcome: "done", feature: "connectors.notion" }]);
+    expect(w.records).toEqual([{ at: at(START), userId: HOLDER, sessionId: SESSION, projectId: PROJECT, connector: "notion", tool: "notion-search", outcome: "done", feature: "connectors.notion" }]);
   });
 
   it("始めた後につないだ種類も、connectors_list で見つけ、connectors_call で呼べる", async () => {
@@ -277,11 +193,47 @@ describe("呼び出し", () => {
     }
   });
 
-  it("記録を書けなければ、相手の中身を返さない", async () => {
+  it("記録を書けなければ、相手の中身も例外の文も返さず、決まった文で失敗を返す。ログには例外の名前だけを残す", async () => {
     const w = await world();
-    const client = await w.session({ record: async () => Promise.reject(new Error("audit")) });
-    await expect(w.search(client)).rejects.toThrow();
-    expect(w.seen.join()).not.toContain("page body");
+    const client = await w.session({ record: async () => Promise.reject(new RangeError("secret-detail")) });
+    const result = await w.search(client);
+    expect(result.isError).toBe(true);
+    expect(textsOf(result)).toContain("result is withheld");
+    expect(w.seen.join()).not.toMatch(/page body|secret-detail/);
+    expect(w.lines.join()).toContain("RangeError");
+    expect(w.lines.join()).not.toContain("secret-detail");
+  });
+
+  it("証明を確かめられなければ、例外の文を返さずに 503 で断る", async () => {
+    const w = await world();
+    const relay = createConnectorRelay({ ...w.deps, admit: async () => Promise.reject(new RangeError("secret-detail")) });
+    const response = await relay(new Request(RELAY_URL, { method: "POST", body: "{}", headers: { authorization: "Bearer proof-1" } }));
+    expect([response.status, await response.text()]).toEqual([503, ""]);
+    expect(w.lines.join()).toContain("RangeError");
+    expect(w.lines.join()).not.toContain("secret-detail");
+  });
+
+  it("呼び出しは、SDK の既定の 60 秒でなく 180 秒まで待つ", async () => {
+    const w = await world();
+    const client = await w.session();
+    const waiting = new Promise<void>((started) => {
+      w.upstream.onCall = () => (started(), new Promise(() => {}));
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let result: Awaited<ReturnType<Client["callTool"]>> | undefined;
+      // セッションの側のクライアントは、中継より長く待つ
+      const calling = client.callTool({ name: "notion__notion-search", arguments: {} }, { timeout: 300_000 }).then((answer) => (result = answer));
+      await waiting;
+      await vi.advanceTimersByTimeAsync(179_000);
+      expect(result).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await calling;
+      expect(textsOf(result!)).toContain("Try again later");
+      expect(w.records).toMatchObject([{ outcome: "failed" }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -314,6 +266,15 @@ describe("説明が変わった道具", () => {
     expect(await nextDay(changed())).toBe(true);
     // 引数の形の、鍵の並びの違いは変わったと見ない
     expect(await nextDay([{ ...TOOLS[0]!, inputSchema: { properties: { query: { type: "string" } }, type: "object" } }])).toBe(false);
+  });
+
+  it("まだ一覧を読めていない接続は、connectors_list が宣言の読む道具の名前を返す。相手へは取りに行かない", async () => {
+    const w = await world({ connection: { tools: undefined, tools_read_at: undefined } });
+    const [found] = JSON.parse(textsOf(await (await w.session()).callTool({ name: "connectors_list" })));
+    expect(found.tools).toEqual([]);
+    expect(found.unread_tools.names).toEqual(notion.tools.filter(({ access }) => access === "read").map(({ name }) => name));
+    expect(found.unread_tools.names).toContain("notion-search");
+    expect(w.upstream.requests).toEqual([]);
   });
 
   it("まだ一覧を読めていない接続は、初めの呼び出しで読み、宣言にある道具だけを保存する", async () => {
