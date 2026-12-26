@@ -239,7 +239,7 @@
       ]
     },
     "apps/web/e2e/composer-room.spec.ts": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
         "physical"
       ]
@@ -275,10 +275,9 @@
       ]
     },
     "apps/web/e2e/local-chat.spec.ts": {
-      "lines": 4,
+      "lines": 1,
       "reasons": [
-        "physical",
-        "other_product"
+        "physical"
       ]
     },
     "apps/web/e2e/local-offline.spec.ts": {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as coreLog from "@nd-factory/core/log";
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import { act, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,13 @@ import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
+
+// フロントのログの警告。書いたものを確かめるために、書く代わりにためる
+const warned = vi.hoisted<unknown[][]>(() => []);
+vi.mock("@nd-factory/core/log", async (original) => {
+  const actual = await original<typeof coreLog>();
+  return { ...actual, createLogger: (...args: Parameters<typeof coreLog.createLogger>) => ({ ...actual.createLogger(...args), warn: (...line: unknown[]) => void warned.push(line) }) };
+});
 
 // R17 手元の会話（#399 の受け入れ条件 3・4）。チャンクを返す作り物のクライアントで、末尾から読み、2 秒ごとに足すことを確かめる
 
@@ -86,6 +94,8 @@ type World = {
   createRejected?: string;
   // 真なら、カーソルを付けた古い方への読み出しを 500 で返す
   olderFails?: boolean;
+  // 操作ごとに決めた返事。あれば、下の作り物の返事より先に返す
+  replies?: Record<string, (item: Row) => unknown>;
 };
 
 function worldOf(over: Partial<World> = {}): World {
@@ -112,6 +122,8 @@ function clientOf(world: World) {
     call: async (name: string, items: readonly Row[]) => {
       const item = items[0]!;
       world.calls.push({ name, item });
+      const decided = world.replies?.[name];
+      if (decided !== undefined) return reply(await decided(item));
       if (world.status !== 200 && name === "local_sessions.list") return reply({ ok: false, status: world.status });
       switch (name) {
         case "machines.list":
@@ -1080,14 +1092,18 @@ describe("手元の問いにフロントから答える（#400）", () => {
 describe("会話の文", () => {
   const records = { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} };
   const openWith = (world: World, online = true) => open(world, online, { ...deviceOf().device, records } as unknown as ScreenDevice);
-  const press = async (host: HTMLElement, name: string) => {
-    click(buttonNamed(host, name));
+  // 書き込みは偽の時計の外（crypto.subtle）でも進むので、少しずつ本物の時間を渡して待つ
+  const settle = async () => {
     for (let i = 0; i < 10; i += 1) {
       await act(async () => {
         await new Promise((resolve) => realTimeout(resolve, 2));
       });
       await advance(0);
     }
+  };
+  const press = async (host: HTMLElement, name: string) => {
+    click(buttonNamed(host, name));
+    await settle();
   };
   const textarea = (host: HTMLElement) => host.querySelector<HTMLTextAreaElement>(".nd-composer textarea");
   const inputOf = (n: number, state: string, answers = [`文 ${n}`]): Row => ({ input_id: `inp_01935b4e-7c2a-7d10-8f3e-${String(n).padStart(12, "0")}`, question_id: null, answers, state, created_at: "2026-01-02T00:00:00.000Z" });
@@ -1097,9 +1113,9 @@ describe("会話の文", () => {
   const rows = (host: HTMLElement) =>
     [...host.querySelectorAll('[data-part="sent-state"]')].map((state) => [state.closest("article")?.querySelector(".nd-unit-body")?.textContent?.replace("フロントから送信したメッセージ", ""), state.querySelector(".nd-badge")?.textContent?.slice(1)]);
   // フロントから送った文が、会話ログに載った行（待つ hook が渡した形）
-  const screenLine = (text: string) => {
-    const content = `<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
-    return JSON.stringify({ type: "user", uuid: `s-${text}`, timestamp: "2026-01-02T00:00:01.000Z", origin: { kind: "task-notification" }, message: { role: "user", content } });
+  const screenLine = (text: string, timestamp = "2026-01-02T00:00:01.000Z") => {
+    const content = `<task-notification>\n<summary>見本</summary>\n</task-notification>\n<system-reminder>\nStop hook blocking error from command "x": （nd-factory のフロントから送った）\n${text}\n</system-reminder>`;
+    return JSON.stringify({ type: "user", uuid: `s-${text}`, timestamp, origin: { kind: "task-notification" }, message: { role: "user", content } });
   };
 
   it("押した時点で欄が空になり、末尾に送信中の行が出る。PC が受け取ると送った、会話ログに載ると読んだと、同じ行のまま状態だけが変わる（#1044）", async () => {
@@ -1139,6 +1155,276 @@ describe("会話の文", () => {
     expect(rows(host)).toEqual([[typed, "Claude が読みました"]]);
     expect(text(host)).not.toContain("<\\status>");
     expect(text(host).split(typed).length - 1).toBe(1);
+  });
+
+  // 流れの行のうち、語を含むものを上から順に拾う
+  const flowOrder = (host: HTMLElement, words: readonly string[]) => [...host.querySelectorAll(".nd-chat-flow > li")].flatMap((li) => words.filter((word) => li.textContent?.includes(word)));
+  const answerLine = (n: number, timestamp: string) => JSON.stringify({ type: "assistant", uuid: `a-${n}`, timestamp, message: { id: `m-${n}`, role: "assistant", model: "example-model", content: [{ type: "text", text: `答え ${n} です。` }] } });
+
+  it("続けて送った文の発言が「送りました」の間に届いても、読んだ後に届いても、どの文も吹き出しは 1 つずつ（#1198）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000) });
+    const { host } = await openWith(world);
+    let offset = encoder.encode(`${human(1)}\n`).length;
+    for (const [i, state] of (["claimed", "delivered"] as const).entries()) {
+      const typed = `${i + 1} 回目に送った文です`;
+      typeInto(textarea(host), typed);
+      await press(host, "送る");
+      world.inputs = world.inputs.map((input) => (input["answers"] as string[])[0] === typed ? { ...input, state, created_at: `2026-01-02T00:00:0${i * 2}.000Z` } : input);
+      await advance(2000);
+      expect(rows(host).at(-1)).toEqual([typed, state === "claimed" ? "送りました" : "Claude が読みました"]);
+      // Claude Code は、文の後ろに空の行を挟んで閉じる
+      const line = screenLine(`${typed}\n`, `2026-01-02T00:00:0${i * 2 + 1}.000Z`);
+      world.main = [...world.main, ...chunks([line], 1001 + i, offset)];
+      offset += encoder.encode(`${line}\n`).length;
+      await advance(2000);
+      expect(rows(host).at(-1)).toEqual([typed, "Claude が読みました"]);
+    }
+    expect(rows(host)).toHaveLength(2);
+    for (const n of [1, 2]) expect(text(host).split(`${n} 回目に送った文です`).length - 1).toBe(1);
+  });
+
+  it("Stop hook の差し戻しで受け取った文は、画像の有無にかかわらず受け取った位置に並び、答えはその下に出る（#1272）", async () => {
+    const at = (second: number) => `2026-01-02T00:00:${String(second).padStart(2, "0")}.000Z`;
+    const withImage: Row = { ...inputOf(2, "delivered", ["画像を添えた文です"]), images: [{ image_id: "img_01935b4e-7c2a-7d10-8f3e-00000000e503", type: "image/png", bytes: 2048 }], created_at: at(10) };
+    const lines = [human(1), screenLine("画像の無い文です\n", at(1)), answerLine(1, at(2)), screenLine(`画像を添えた文です\n[画像 1] /nd-relay/images/${String(withImage["input_id"])}/1.png\n`, at(11)), answerLine(2, at(12))];
+    const { host } = await openWith(worldOf({ main: chunks(lines, 1000), inputs: [inputOf(1, "delivered", ["画像の無い文です"]), withImage] }));
+    const words = ["画像の無い文です", "答え 1 です", "画像を添えた文です", "答え 2 です"];
+    expect(flowOrder(host, words)).toEqual(words);
+    expect(rows(host)).toHaveLength(2);
+    expect(text(host)).not.toContain("/nd-relay/images/");
+  });
+
+  it("読んだ文を会話ログの発言に当てられなければ、送った時刻の位置に出し、文の中身を書かずに ID だけを 1 回ログに残す（#1272）", async () => {
+    warned.length = 0;
+    const { host } = await openWith(worldOf({ main: chunks([human(1), answerLine(1, "2026-01-02T00:00:02.000Z")], 1000), inputs: [inputOf(1, "delivered", ["会話ログに無い文です"])] }));
+    await advance(4000);
+    const words = ["会話ログに無い文です", "答え 1 です"];
+    expect(flowOrder(host, words)).toEqual(words);
+    expect(warned).toEqual([[expect.stringContaining("当てられず"), { input_ids: [inputOf(1, "")["input_id"]] }]]);
+    expect(JSON.stringify(warned)).not.toContain("会話ログに無い文です");
+  });
+
+  // フロントが作ったコンテナの会話。渡す前の取り下げと、PC が受け取った後の取り消しと、応答の停止ができる
+  describe("送信の取り消しと応答の停止（#765・#2374・#2375）", () => {
+    const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
+    const SENT = String(inputOf(3, "")["input_id"]);
+    const STOP = String(inputOf(9, "")["input_id"]);
+    const now = () => new Date().toISOString();
+    const sentInput = (state: string, typed = "間違えた文", over: Row = {}): Row => ({ ...inputOf(3, state, [typed]), created_at: now(), ...over });
+    const stopInput = (state: string): Row => ({ ...inputOf(9, state, []), interrupt: true, message_id: SENT, created_at: now() });
+    const stateNow = (kind: string, over: Row = {}) => sessionRow({ container_id: SES, state: { kind, at: now() }, ...over });
+    const callsOf = (world: World, name: string) => world.calls.filter((c) => c.name === name).map((c) => c.item);
+    const none = () => ({ ok: true, items: [], next_cursor: null });
+    const alertOf = (host: HTMLElement) => host.querySelector('.nd-chat-dock [role="alert"]')?.textContent ?? null;
+    const attached = (host: HTMLElement) => host.querySelectorAll(".nd-attached-images li").length;
+
+    async function openHalt(kind: string, inputs: Row[] = [], { inputCancel = false, postForm = async () => true }: { inputCancel?: boolean; postForm?: () => Promise<boolean> } = {}) {
+      const world = worldOf({ main: chunks([human(1)], 1000), session: stateNow(kind), machine: machineRow({ input_images: true, input_cancel: inputCancel }), inputs });
+      world.replies = {
+        "session_queues.list": none,
+        "session_messages.list": none,
+        "local_inputs.withdraw": () => {
+          world.inputs = [sentInput("withdrawn")];
+          return { ok: true, item: { input_id: SENT } };
+        },
+      };
+      const screen = { ...io(true, { ...deviceOf().device, records } as unknown as ScreenDevice), postForm };
+      const { host } = render(<LocalSession client={clientOf(world)} io={screen} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="organizer-1" self={null} />);
+      await advance(0);
+      await advance(0);
+      return { world, host };
+    }
+
+    /** 作成の返事を、呼ぶまで待たせる */
+    function holdCreate(world: World) {
+      let give!: (reply: unknown) => void;
+      const held = new Promise<unknown>((resolve) => (give = resolve));
+      world.replies!["local_inputs.create"] = () => held;
+      return async (first: unknown) => {
+        give(first);
+        await settle();
+      };
+    }
+    const CREATED = { ok: true, item: { input_id: SENT } };
+
+    /** 文を送り、作成の返事が来る前に取り消す */
+    async function cancelBeforeReply(world: World, host: HTMLElement) {
+      const give = holdCreate(world);
+      typeInto(textarea(host), "間違えた文");
+      await press(host, "送る");
+      await press(host, "送信を取り消す");
+      expect([textarea(host)?.value, callsOf(world, "local_inputs.withdraw")]).toEqual(["", []]);
+      return give;
+    }
+
+    it("作成の返事の前に取り消し、作成が失敗したら、文を 1 つだけ戻し、取り下げは送らない", async () => {
+      const { world, host } = await openHalt("waiting");
+      const give = await cancelBeforeReply(world, host);
+      await give({ ok: false, status: 409, reason: "question_closed" });
+      expect([textarea(host)?.value, rows(host), callsOf(world, "local_inputs.withdraw")]).toEqual(["間違えた文", [], []]);
+      expect(buttonNamed(host, "送信を取り消す")).toBeUndefined();
+    });
+
+    it("取り下げの返事を受け取れなくても、一覧で取り下げたと分かれば、文を 1 つだけ欄へ戻す", async () => {
+      const { world, host } = await openHalt("working");
+      world.replies!["local_inputs.withdraw"] = () => {
+        world.inputs = [sentInput("withdrawn")];
+        return { ok: false, status: 500, reason: "internal_error" };
+      };
+      const give = await cancelBeforeReply(world, host);
+      await give(CREATED);
+      // 受け取れなかった返事を確かめ直す間隔を進める
+      for (let i = 0; i < 20 && textarea(host)?.value === ""; i += 1) {
+        await advance(2000);
+        await settle();
+      }
+      expect([textarea(host)?.value, rows(host)]).toEqual(["間違えた文", []]);
+    });
+
+    it("作成の返事の前に取り消しても、もう渡した後なら、そう出して文を戻さない", async () => {
+      const { world, host } = await openHalt("waiting");
+      world.replies!["local_inputs.withdraw"] = () => ({ ok: false, status: 409, reason: "already_delivered" });
+      const give = await cancelBeforeReply(world, host);
+      world.inputs = [sentInput("claimed")];
+      await give(CREATED);
+      await advance(2000);
+      expect(alertOf(host)).toContain("もう渡した後なので取り消せません");
+      expect([textarea(host)?.value, rows(host)]).toEqual(["", [["間違えた文", "送りました"]]]);
+    });
+
+    it("送信中の文を取り下げる前に渡っていたら、そう出して、書きかけだけを残す", async () => {
+      const { world, host } = await openHalt("working", [sentInput("pending")]);
+      world.replies!["local_inputs.withdraw"] = () => ({ ok: false, status: 409, reason: "already_delivered" });
+      typeInto(textarea(host), "書きかけ");
+      await press(host, "送信を取り消す");
+      expect(alertOf(host)).toContain("もう渡した後なので取り消せません");
+      expect(textarea(host)?.value).toBe("書きかけ");
+    });
+
+    it("中継が会話を切り替えた後は、今の会話の応答を止め、文も今の会話へ送る", async () => {
+      const { world, host } = await openHalt("waiting");
+      world.others = [stateNow("ended")];
+      world.session = stateNow("working", { session_id: "next-1", continues: "organizer-1", started_at: now() });
+      await advance(4000);
+      await press(host, "応答を止める");
+      expect(callsOf(world, "local_inputs.interrupt")).toMatchObject([{ container_id: SES, session_id: "next-1" }]);
+      typeInto(textarea(host), "続けて");
+      await press(host, "送る");
+      expect(callsOf(world, "local_inputs.create")).toMatchObject([{ session_id: "next-1", answers: ["続けて"] }]);
+    });
+
+    describe("画像を添えた文", () => {
+      beforeEach(() => {
+        vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));
+        Object.assign(URL, { createObjectURL: () => "blob:example", revokeObjectURL: () => {} });
+      });
+      afterEach(() => void vi.unstubAllGlobals());
+
+      const sendWithImage = async (host: HTMLElement) => {
+        const file = new File([new Uint8Array([1])], "shot.png", { type: "image/png" });
+        act(() => void textarea(host)!.dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { files: [file], getData: () => "" } })));
+        await settle();
+        expect(attached(host)).toBe(1);
+        typeInto(textarea(host), "この画像を見て");
+        await press(host, "送る");
+        expect(attached(host)).toBe(0);
+      };
+
+      it("作成の返事の前に取り消すと、画像も欄へ戻る", async () => {
+        const { world, host } = await openHalt("waiting");
+        const give = holdCreate(world);
+        await sendWithImage(host);
+        await press(host, "送信を取り消す");
+        await give(CREATED);
+        expect([textarea(host)?.value, attached(host), rows(host)]).toEqual(["この画像を見て", 1, []]);
+      });
+
+      it("画像を送っている途中に取り消すと、送り終わるのを待たず、文を作らずに、文と画像を欄へ戻す", async () => {
+        const { world, host } = await openHalt("waiting", [], { postForm: () => new Promise(() => {}) });
+        await sendWithImage(host);
+        await press(host, "送信を取り消す");
+        expect([textarea(host)?.value, attached(host), callsOf(world, "local_inputs.create")]).toEqual(["この画像を見て", 1, []]);
+        expect(host.querySelector(".nd-composer")?.textContent).not.toContain("画像を送れませんでした");
+      });
+
+      it.each([
+        ["出る前", false],
+        ["出た後", true],
+      ])("作成の返事の後、一覧に%sに取り消すと、文だけが書きかけの後ろへ戻り、画像は戻らないことを出す", async (_name, listed) => {
+        const { world, host } = await openHalt("working");
+        world.replies!["local_inputs.create"] = () => {
+          if (listed) world.inputs = [sentInput("pending", "この画像を見て", { images: [{ image_id: "img_01935b4e-7c2a-7d10-8f3e-00000000e301", type: "image/png", bytes: 1 }] })];
+          return CREATED;
+        };
+        await sendWithImage(host);
+        typeInto(textarea(host), "書きかけ");
+        await press(host, "送信を取り消す");
+        expect(host.querySelector(".nd-composer")?.textContent).toContain("画像は戻らないので、もう一度添えてください");
+        expect([textarea(host)?.value, attached(host), rows(host)]).toEqual(["書きかけ\nこの画像を見て", 0, []]);
+      });
+    });
+
+    describe("PC が受け取った後の文", () => {
+      /** 停止を受けたら、一覧の文と停止の結果を after に替える */
+      const interruptTo = (world: World, after: () => Row[]) => {
+        world.replies!["local_inputs.interrupt"] = () => {
+          world.inputs = after();
+          return { ok: true, item: { input_id: STOP } };
+        };
+      };
+
+      it("会話がまだ受け取っていなければ、PC の結果を待って行を消し、文を書きかけの後ろへ 1 つだけ戻す", async () => {
+        const { world, host } = await openHalt("working", [sentInput("claimed")], { inputCancel: true });
+        interruptTo(world, () => [sentInput("claimed"), stopInput("pending")]);
+        typeInto(textarea(host), "書きかけ");
+        await press(host, "送信を取り消す");
+        expect(callsOf(world, "local_inputs.interrupt")).toMatchObject([{ message_id: SENT }]);
+        expect(host.querySelector('[data-part="stop"]')?.textContent).toContain("送信を取り消しています");
+        expect([buttonNamed(host, "送信を取り消す")?.disabled, textarea(host)?.value]).toEqual([true, "書きかけ"]);
+        world.inputs = [sentInput("withdrawn"), stopInput("delivered")];
+        await advance(2000);
+        expect([textarea(host)?.value, rows(host)]).toEqual(["書きかけ\n間違えた文", []]);
+        expect(buttonNamed(host, "応答を止める")?.disabled).toBe(false);
+      });
+
+      it("取り下げる前に PC が受け取っていたら、エラーを出さずに、続けて PC の側で取り消す", async () => {
+        const { world, host } = await openHalt("waiting", [sentInput("pending")], { inputCancel: true });
+        world.replies!["local_inputs.withdraw"] = () => ({ ok: false, status: 409, reason: "already_delivered" });
+        interruptTo(world, () => [sentInput("withdrawn"), stopInput("delivered")]);
+        await press(host, "送信を取り消す");
+        await settle();
+        await advance(2000);
+        expect(callsOf(world, "local_inputs.interrupt")).toMatchObject([{ message_id: SENT }]);
+        expect([textarea(host)?.value, alertOf(host)]).toEqual(["間違えた文", null]);
+      });
+
+      it("読んだ後に応答を止めると、文は会話に残り、書きかけの後ろへも写す", async () => {
+        const { world, host } = await openHalt("waiting", [sentInput("delivered")], { inputCancel: true });
+        interruptTo(world, () => [sentInput("delivered"), stopInput("delivered")]);
+        typeInto(textarea(host), "書きかけ");
+        await press(host, "応答を止める");
+        await advance(2000);
+        expect([textarea(host)?.value, rows(host)]).toEqual(["書きかけ\n間違えた文", [["間違えた文", "Claude が読みました"]]]);
+      });
+
+      it("Claude が読み、応答がもう終わっていたら、取り消したと出さずに応答が終わっていたことを出し、文を写さない", async () => {
+        const { world, host } = await openHalt("waiting", [sentInput("claimed")], { inputCancel: true });
+        interruptTo(world, () => [sentInput("delivered"), stopInput("failed")]);
+        await press(host, "送信を取り消す");
+        await advance(2000);
+        expect(host.querySelector('[data-part="stop"]')?.textContent).toContain("応答は終わっていました");
+        expect(host.querySelector(".nd-composer")?.textContent).not.toContain("送信を取り消しました");
+        expect(textarea(host)?.value).toBe("");
+      });
+
+      it("受け取れない版の nd ランタイムでは、取り消すボタンを出さず、Esc でも何も送らない", async () => {
+        const { world, host } = await openHalt("waiting", [sentInput("claimed")]);
+        expect([rows(host), host.querySelector(".nd-halt")]).toEqual([[["間違えた文", "送りました"]], null]);
+        act(() => void textarea(host)!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+        await settle();
+        expect([callsOf(world, "local_inputs.interrupt"), alertOf(host)]).toEqual([[], null]);
+      });
+    });
   });
 
   it("送れなかったときは、欄に文を戻し、理由を出す（#1044）", async () => {
