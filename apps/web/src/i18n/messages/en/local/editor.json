@@ -8,7 +8,6 @@
       "github": "GitHub",
       "machineSettings": "Machine settings",
       "reconnect": "Reconnect",
-      "empty": "Select a file name in the conversation or a material to open that line here",
       "connecting": "Connecting to the editor",
       "files": "Open files",
       "saved": "Saved",
@@ -26,6 +25,7 @@
       "diffTheirs": "AI's change (file)",
       "diffMine": "Your change (unsaved)",
       "mainFolder": "main",
+      "placeOf": "{{path}} in {{session}}",
       "close": {
         "tab": "Close {{name}}",
         "title": "“{{name}}” has unsaved changes",
