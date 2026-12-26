@@ -12,6 +12,7 @@ import { inputFromSession } from "./inputs.ts";
 import { continueFrom } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
 import { projectImageProblem, sessionProblem } from "./session-problems.ts";
+import { QUEUE_ADDS_MAX, queueAdd } from "./own-issues.ts";
 import { continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, queueOrder } from "./session-queues.ts";
 
 // セッションのコンテナと、渡したシークレットの行
@@ -127,6 +128,8 @@ export const sessionContainerRow = overwriteRow(1, {
   failure_due: utcDateTime.nullable().optional(),
   // 最後に指示した順番待ちの並び順。指示していなければ無い
   queue_order: queueOrder.optional(),
+  // 計画に無い自分の Issue / チケットを計画に入れる頼み（#2275）。古い順。上限に達したら、終わったものの古い方から落とす。頼んでいなければ無い
+  queue_adds: z.array(queueAdd).max(QUEUE_ADDS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: utcDateTime.optional(),
   // 再起動を受けた時刻（#1494）。止まった知らせを受けたら、再開の指示に替えて消す。別の指示を出したときも消す（途中の停止・削除では再開しない）

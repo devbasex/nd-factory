@@ -4,7 +4,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCodec, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
-import { cognitoSubjectCodec, userCodec } from "@nd-factory/contracts/rows/users";
+import { cognitoSubjectCodec, loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
 import { visibleProjectIds } from "@nd-factory/core/authorize";
 import { createClock } from "@nd-factory/core/clock";
@@ -198,5 +198,9 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
   return { deps, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
 }
+
+/** 本人に GitHub のアカウントをつなぐ */
+export const linkGithub = (table: ReturnType<typeof fakeTable>, subject = "1001", user_id = OWNER) =>
+  table.seed("users", writeRow(loginCodec, { schema_version: 1, version: 1, incarnation: INC, user_id, idp: "github", subject, cognito_sub: `sub-github-${subject}`, bound_auth_time: AT, linked_at: AT, email_verified: true }));
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });

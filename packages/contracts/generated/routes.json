@@ -694,6 +694,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_own_issues/get",
+    "operation": "session_own_issues.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/run_talk_messages/list",
     "operation": "run_talk_messages.list",
     "endpoint": "user"
@@ -773,6 +780,13 @@
     "method": "POST",
     "path": "/v1/session_queue_order/update",
     "operation": "session_queue_order.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_queue_issues/add",
+    "operation": "session_queue_issues.add",
     "endpoint": "user"
   },
 

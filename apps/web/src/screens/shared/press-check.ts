@@ -122,6 +122,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "ndf_auths.delete": REPEATABLE,
   // もう止まっていれば、2 回目は何もしない
   "local_inputs.interrupt": REPEATABLE,
+  // 同じ Issue の待っている頼みがあれば、2 回目はそれを返す。計画に入った後の 2 回目は、nd ランタイムが打たずに断る
+  "session_queue_issues.add": REPEATABLE,
   // 新しい送り先を求めるだけで、使わなかった送り先は期限で消える
   "local_input_images.create": REPEATABLE,
   // テーマごとに 1 つなので、2 回目は今ある相談を返す

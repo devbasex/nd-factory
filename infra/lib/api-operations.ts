@@ -40,6 +40,8 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_runs.dismiss",
   "session_queue_items.dismiss",
   "session_queue_order.update",
+  "session_own_issues.get",
+  "session_queue_issues.add",
   "session_context_extensions.answer",
   "run_talk_messages.list",
   "session_containers.rename",

@@ -218,6 +218,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   if (!request.paused) await settle("セッションの最初の文を送れない", undefined, () => local.firstMessagesHeartbeat(deps.db, auth, { clock: deps.clock, audit: context.askAudit }));
   // 並び順の結果は一時停止の間も受ける（打った後に一時停止しても、結果を捨てない）
   await settle("順番待ちの並び順の結果を書けない", undefined, () => local.queueOrderResults(deps.db, auth.machineId, request.queue_order_results ?? [], nowMs));
+  await settle("計画に無い自分の Issue の結果を書けない", undefined, () => local.ownIssuesResults(deps.db, auth.machineId, request.own_issues_results ?? [], nowMs));
+  await settle("計画に入れる頼みの結果を書けない", undefined, () => local.queueAddResults(deps.db, auth.machineId, request.queue_add_results ?? [], nowMs));
 
   // 会話の量の上限の延長（#2333）。前の版の nd ランタイムとトグルが Off の間は、受けず、渡さない。結果は一時停止の間も受ける
   const isExtendable = supportsFeature(context.runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
@@ -239,6 +241,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const language = request.owner_wanted === undefined ? null : await settle("持ち主の言語を読めない", null, async () => ((await languageOf(deps.db, auth.userId))?.startsWith("en") === true ? "en" : "ja"));
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
+  // 計画に無い自分の Issue / チケット（#2275）。扱えない前の版には渡さない
+  const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -270,6 +274,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...given("queue_run_viewed", queueViewed),
       ...given("run_talk_viewed", talkViewed),
       ...(ordersWanted.length === 0 ? {} : { queue_orders_wanted: ordersWanted }),
+      ...(ownAsks.reads.length === 0 ? {} : { own_issues_wanted: ownAsks.reads }),
+      ...(ownAsks.adds.length === 0 ? {} : { queue_adds_wanted: ownAsks.adds }),
       ...(extensionAnswers.length === 0 ? {} : { context_extension_answers: extensionAnswers }),
       ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),

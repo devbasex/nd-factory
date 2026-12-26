@@ -14,7 +14,7 @@ import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, signedIn, WAIT, WORK, WORKING } from "./mission-world.ts";
 import { COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
-import { human, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
+import { human, linkGithub, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
 
 // 発行した証明で API を HTTP の入口から通し、人に限る操作の全部が、設計の表のとおりに通るか断られるかを確かめる
 // （docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。案にする操作の案は setting-plans-human.test.ts が見る
@@ -167,6 +167,7 @@ const SESSION_ROWS: readonly Row<Sessions>[] = [
   ["session_runs.dismiss", on(DEV, { issue: 567, updated_at: AT })],
   ["session_queue_items.dismiss", on(DEV, { repo: "web", name: "patch", reason: "衝突した" })],
   ["session_queue_order.update", on(DEV, { repo: "web", names: ["#12", "#11"] })],
+  ["session_queue_issues.add", (w) => (linkGithub(w.table), on(DEV, { github: "acme/web", tracker: "github", number: 21, how: { kind: "plan", before: null } }))],
   ["session_context_extensions.answer", on(DEV, { wait_id: WAIT, answer: "extend" })],
   ["consultations.create", { project_id: WORK, machine_id: MCH, web: false }],
   ["local_inputs.create", talk],

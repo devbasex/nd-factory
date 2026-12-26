@@ -24,6 +24,7 @@ import {
   sessionContainerKey,
   type SessionContainerRow,
   ndfValuesKey,
+  ownIssuesKey,
   sessionQueueCodec,
   sessionQueueKey,
   type MachineStopMark,
@@ -90,7 +91,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
@@ -122,15 +123,22 @@ function instruct(row: SessionContainerRow, patch: Required<Pick<Patch, "state" 
 }
 
 // 使ってよいリポジトリ。持ち主が今席を持ち、このマシンで使用するチームの、プロジェクトに登録したものだけ
-type AllowedRepository = { readonly teamId: string; readonly repository: RepositoryRow; readonly project: ProjectRow };
-export async function allowedRepository(db: Db, machine: Pick<MachineRow, "user_id" | "enabled_team_ids">, projectId: string, repository: string): Promise<AllowedRepository | { readonly status: number; readonly reason: string }> {
+type AllowedProject = { readonly teamId: string; readonly project: ProjectRow };
+type AllowedRepository = AllowedProject & { readonly repository: RepositoryRow };
+type Refusal = { readonly status: number; readonly reason: string };
+export async function allowedProject(db: Db, machine: Pick<MachineRow, "user_id" | "enabled_team_ids">, projectId: string): Promise<AllowedProject | Refusal> {
   const project = await loadProject(db, projectId);
   const teamId = project?.row.current_team_id;
   if (project === null || teamId === undefined || (await seatOf(db, teamId as Id<"team">, machine.user_id as Id<"usr">)) === null) return { status: 404, reason: "not_found" };
   if (project.row.transfer_in_progress !== undefined) return { status: 409, reason: "project_transfer_in_progress" };
   if (!teamEnabled(machine, teamId)) return { status: 409, reason: "team_not_enabled" };
+  return { teamId, project: project.row };
+}
+export async function allowedRepository(db: Db, machine: Pick<MachineRow, "user_id" | "enabled_team_ids">, projectId: string, repository: string): Promise<AllowedRepository | Refusal> {
+  const allowed = await allowedProject(db, machine, projectId);
+  if ("reason" in allowed) return allowed;
   const registered = (await loadAll(db, repositoryCodec, projectPk(projectId), "REPO#")).find((r) => r.row.github_repo.toLowerCase() === repository.toLowerCase());
-  return registered === undefined ? { status: 409, reason: "repo_not_in_project" } : { teamId, repository: registered.row, project: project.row };
+  return registered === undefined ? { status: 409, reason: "repo_not_in_project" } : { ...allowed, repository: registered.row };
 }
 
 type Startable = { readonly teamId: string; readonly repository: RepositoryRow; readonly project: ProjectRow; readonly checks: readonly TransactItem[] };
@@ -208,7 +216,7 @@ function listHandler(deps: LocalDeps): Handler {
     const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
     const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -223,6 +231,7 @@ function listHandler(deps: LocalDeps): Handler {
       dismissed_runs: dismissed_runs ?? [],
       dismissed_items: dismissed_items ?? [],
       ...(queue_order === undefined ? {} : { queue_order }),
+      ...(queue_adds === undefined ? {} : { queue_adds: queue_adds.map(({ github_user_ids: _users, ...add }) => add) }),
       ...(resumed_at === undefined ? {} : { resumed_at }),
       ...(restart_at === undefined ? {} : { restarting: true as const }),
       ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
@@ -252,7 +261,7 @@ function listHandler(deps: LocalDeps): Handler {
 }
 
 // セッション 1 つの、最後に届いたキュー。まだ届いていないか期限を過ぎていれば null
-async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<SessionQueueRow | null> {
+export async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<SessionQueueRow | null> {
   const row = (await load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
   return row === null || row.expire_at * 1000 <= nowMs ? null : row;
 }
@@ -1104,6 +1113,10 @@ export async function queueOrdersWanted(db: Db, machineId: string): Promise<Queu
   return rows.flatMap(({ session_id, state, queue_order: order }) => (state !== "running" || order?.state !== "pending" ? [] : [{ session_id: session_id as Id<"ses">, order_id: order.order_id, repo: order.repo, github: order.github, names: order.names }]));
 }
 
+/** nd ランタイムが打った指示を NDF が受けなかった理由。行ごとに伏せてから切る。受けたなら null */
+export const problemText = ({ state, text }: Pick<QueueOrderResult, "state" | "text">): string | null =>
+  state === "failed" ? [...(text ?? "").split("\n").map((line) => redact(line) as string).join("\n")].slice(0, QUEUE_REASON_MAX).join("") : null;
+
 // nd ランタイムが打った並び順の指示の結果を書く。今の指示と違う ID（後から別の順を指示した）の結果は捨てる。理由の文は行ごとに伏せてから書く
 export async function queueOrderResults(db: Db, machineId: string, results: readonly QueueOrderResult[], nowMs: number): Promise<void> {
   if (results.length === 0) return;
@@ -1113,9 +1126,8 @@ export async function queueOrderResults(db: Db, machineId: string, results: read
     const row = rows.find((r) => r.session_id === result.session_id);
     const order = row?.queue_order;
     if (row === undefined || order?.order_id !== result.order_id || order.state !== "pending") continue;
-    const problem = result.state === "failed" ? [...(result.text ?? "").split("\n").map((line) => redact(line) as string).join("\n")].slice(0, QUEUE_REASON_MAX).join("") : null;
     // 書けなければ、nd ランタイムが次のハートビートで同じ結果を送り直す
-    await write(db, patched(row, { queue_order: { ...order, state: result.state, problem, at: now } }, now));
+    await write(db, patched(row, { queue_order: { ...order, state: result.state, problem: problemText(result), at: now } }, now));
   }
 }
 
@@ -1285,6 +1297,7 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
         ? [
             { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
             { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
+            { table: "local", op: "delete", key: ownIssuesKey(row), condition: ANY, onConflict: "fail" },
             { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
             ...(await handoffDeletes(db, row.machine_id, row.session_id)),
             ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
