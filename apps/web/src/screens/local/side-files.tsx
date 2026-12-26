@@ -1,7 +1,7 @@
 import { asyncDataLoaderFeature, hotkeysCoreFeature } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
-import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileMatch } from "@nd-factory/core/editor-files";
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileMatch, editorPathOf, type EditorRepository, splitEditorPath } from "@nd-factory/core/editor-files";
+import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -16,6 +16,7 @@ import { EditorBlockNotice } from "./editor-block.tsx";
 import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { type SessionFiles, useSessionFiles } from "./editor-connection.ts";
+import { editorPathLabel, shortRepository } from "./editor-state.ts";
 import { containerOfRow, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 
@@ -107,14 +108,16 @@ function SessionSideFiles({ client, kind, name, machine, container, resume, onOp
     files.openFile({ target: { path, line, issue: null }, preview });
     onOpenEditor();
   };
+  // リポジトリが 2 つ以上あるときの主リポジトリの名前
+  const main = state.others.length === 0 ? null : container.repository;
   const isBlocked = block !== null && block !== "dropped";
   return (
     <>
       {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
       {isBlocked ? null : kind === "search" ? (
-        <FileSearch files={files} linked={state.linked} name={name} onOpen={openFile} />
+        <FileSearch files={files} linked={state.linked} main={main} name={name} onOpen={openFile} />
       ) : wasLinked ? (
-        <FileTree files={files} linked={state.linked} changed={state.changed} onOpen={openFile} />
+        <FileTree files={files} main={container.repository} linked={state.linked} changed={state.changed} onOpen={openFile} />
       ) : (
         <Loading />
       )}
@@ -124,14 +127,22 @@ function SessionSideFiles({ client, kind, name, machine, container, resume, onOp
 
 // ツリーの根。作業場所からの相対の path と重ならない名前にする
 const ROOT = "/";
-const ROOT_ENTRY: EditorFileEntry = { name: "", kind: "directory" };
-const childPath = (parent: string, name: string): string => (parent === ROOT ? name : `${parent}/${name}`);
+/** ツリーの 1 行。missing は、まだ clone の無いリポジトリ */
+type TreeEntry = { readonly name: string; readonly kind: EditorFileEntry["kind"] | "missing" };
+const ROOT_ENTRY: TreeEntry = { name: "", kind: "directory" };
 
 /** フォルダーを先に、名前の順に並べる */
 const byKindAndName = (a: EditorFileEntry, b: EditorFileEntry): number => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name);
 
-/** 作業場所のツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す */
-function FileTree({ files, linked, changed, onOpen }: { files: SessionFiles; linked: boolean; changed: ReadonlySet<string>; onOpen: OpenFile }) {
+/** リポジトリの行。主リポジトリ（main）を先に並べる */
+const repositoryRows = (main: string, others: readonly EditorRepository[]): { id: string; data: TreeEntry }[] =>
+  [{ repo: main, cloned: true }, ...others].map(({ repo, cloned }) => ({ id: editorPathOf(repo, ""), data: { name: shortRepository(repo), kind: cloned ? "directory" : "missing" } }));
+
+/**
+ * 作業場所のツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
+ * リポジトリが 2 つ以上あれば、一番上にリポジトリの行を並べ、主リポジトリ（main）だけを開いて始める
+ */
+function FileTree({ files, main, linked, changed, onOpen }: { files: SessionFiles; main: string; linked: boolean; changed: ReadonlySet<string>; onOpen: OpenFile }) {
   const { t } = useI18n();
   // 一覧を読めなかったフォルダー
   const [failed, setFailed] = useState<readonly string[]>([]);
@@ -139,7 +150,10 @@ function FileTree({ files, linked, changed, onOpen }: { files: SessionFiles; lin
   useEffect(() => {
     files.expanded = expandedItems;
   }, [files, expandedItems]);
-  const tree = useTree<EditorFileEntry>({
+  const mainRow = editorPathOf(main, "");
+  // 根の一覧の答えに入っている、主リポジトリの一覧。主リポジトリの行の中身に使い、同じ一覧を 2 度読まない
+  const mainEntries = useRef<readonly EditorFileEntry[] | null>(null);
+  const tree = useTree<TreeEntry>({
     rootItemId: ROOT,
     features: [asyncDataLoaderFeature, hotkeysCoreFeature],
     state: { expandedItems },
@@ -150,10 +164,26 @@ function FileTree({ files, linked, changed, onOpen }: { files: SessionFiles; lin
     dataLoader: {
       getItem: () => ROOT_ENTRY,
       async getChildrenWithData(parent) {
-        const reply = await files.request({ op: "list", path: parent === ROOT ? "" : parent });
+        // 主リポジトリのファイルは、作業場所からの相対の path のまま指す
+        const isMain = parent === ROOT || parent === mainRow;
+        const rowsOf = (entries: readonly EditorFileEntry[]) => [...entries].sort(byKindAndName).map((data) => ({ id: isMain ? data.name : `${parent}/${data.name}`, data }));
+        const known = mainEntries.current;
+        if (parent === mainRow && known !== null) {
+          mainEntries.current = null;
+          return rowsOf(known);
+        }
+        const reply = await files.request({ op: "list", path: isMain ? "" : parent });
         const entries = reply.ok && "entries" in reply ? reply.entries : null;
         setFailed((last) => [...last.filter((one) => one !== parent), ...(entries === null ? [parent] : [])]);
-        return [...(entries ?? [])].sort(byKindAndName).map((data) => ({ id: childPath(parent, data.name), data }));
+        const others = reply.ok ? (reply.others ?? []) : [];
+        if (parent !== ROOT || entries === null || others.length === 0) return rowsOf(entries ?? []);
+        if (!files.hasRepositories) {
+          files.hasRepositories = true;
+          files.expanded = [...files.expanded, mainRow];
+          setExpanded(files.expanded);
+        }
+        if (files.expanded.includes(mainRow)) mainEntries.current = entries;
+        return repositoryRows(main, others);
       },
     },
     onPrimaryAction: (item) => {
@@ -193,10 +223,10 @@ function FileTree({ files, linked, changed, onOpen }: { files: SessionFiles; lin
               type="button"
               className="nd-files-row"
               style={{ paddingInlineStart: `calc(var(--space-2) + ${item.getItemMeta().level} * var(--space-3))` }}
-              title={path}
+              title={editorPathLabel(path)}
               // 名前は見えている文字から作らせる（WCAG 2.5.3）
               aria-label={undefined}
-              aria-disabled={kind === "outside" || kind === "other" ? true : undefined}
+              aria-disabled={kind === "file" || kind === "directory" ? undefined : true}
               onDoubleClick={() => (kind === "file" ? onOpen(path, null, false) : undefined)}
               data-file-kind={kind}
               data-file={path}
@@ -206,6 +236,7 @@ function FileTree({ files, linked, changed, onOpen }: { files: SessionFiles; lin
               </span>
               <span className="nd-files-name">{item.getItemName()}</span>{" "}
               {changed.has(path) ? <span className="nd-files-changed">{t("local.files.changed")}</span> : null}
+              {kind === "missing" ? <span className="nd-files-missing">{t("local.files.notCloned")}</span> : null}
               {kind === "outside" ? <span className="nd-visually-hidden">{t("local.files.outside")}</span> : null}
             </button>
           );
@@ -257,8 +288,18 @@ function filesOf(found: readonly (EditorFileMatch | string)[]): readonly FoundFi
   return [...lines].map(([path, matches]) => ({ path, lines: matches }));
 }
 
+/** 結果のファイルを、リポジトリごとに分ける。主リポジトリ（main）が先に並ぶ。リポジトリが 1 つだけなら（main が null）、分けずに 1 つで返す */
+function byRepository(found: readonly FoundFile[], main: string | null): readonly { readonly repo: string | null; readonly files: readonly FoundFile[] }[] {
+  const groups = new Map<string | null, FoundFile[]>();
+  for (const file of found) {
+    const repo = splitEditorPath(file.path).repo ?? main;
+    groups.set(repo, [...(groups.get(repo) ?? []), file]);
+  }
+  return [...groups].map(([repo, files]) => ({ repo, files }));
+}
+
 /** ファイルの名前と中身の検索。2 つの欄の結果を、欄ごとに出す */
-function FileSearch({ files, linked, name, onOpen }: { files: SessionFiles; linked: boolean; name: string | null; onOpen: OpenFile }) {
+function FileSearch({ files, linked, main, name, onOpen }: { files: SessionFiles; linked: boolean; main: string | null; name: string | null; onOpen: OpenFile }) {
   const { t } = useI18n();
   const [queries, setQueries] = useState(files.queries);
   const change = (part: Partial<typeof queries>) => {
@@ -278,8 +319,8 @@ function FileSearch({ files, linked, name, onOpen }: { files: SessionFiles; link
         <input type="search" autoComplete="off" spellCheck={false} maxLength={EDITOR_FILE_LIMITS.maxQueryChars} aria-label={t("local.files.content")} placeholder={t("local.files.content")} value={queries.grep} onChange={(event) => change({ grep: event.target.value })} />
         {name === null ? null : <p className="nd-note">{t("local.files.only", { name })}</p>}
       </div>
-      <SearchResults files={files} op="find" query={queries.find} linked={linked} onOpen={onOpen} />
-      <SearchResults files={files} op="grep" query={queries.grep} linked={linked} onOpen={onOpen} />
+      <SearchResults files={files} op="find" query={queries.find} linked={linked} main={main} onOpen={onOpen} />
+      <SearchResults files={files} op="grep" query={queries.grep} linked={linked} main={main} onOpen={onOpen} />
     </div>
   );
 }
@@ -287,17 +328,20 @@ function FileSearch({ files, linked, name, onOpen }: { files: SessionFiles; link
 const RESULT_TITLES = { find: "local.files.name", grep: "local.files.content" } as const;
 
 /** 1 つの欄の結果。行を押すとその行を、名前を押すとそのファイルを開く */
-function SearchResults({ files, op, query, linked, onOpen }: { files: SessionFiles; op: "find" | "grep"; query: string; linked: boolean; onOpen: OpenFile }) {
+function SearchResults({ files, op, query, linked, main, onOpen }: { files: SessionFiles; op: "find" | "grep"; query: string; linked: boolean; main: string | null; onOpen: OpenFile }) {
   const { t } = useI18n();
   const results = useFound(files, op, query, linked);
   const found = results?.found ?? null;
   const byFile = useMemo(() => filesOf(found ?? []), [found]);
   if (query.trim() === "") return null;
   const count = found?.length ?? 0;
+  const groups = byRepository(byFile, main);
+  // 上限はリポジトリごとなので、どれか 1 つが達したら、続きがありうる
+  const isFull = groups.some((group) => group.files.reduce((sum, { lines }) => sum + Math.max(1, lines.length), 0) >= EDITOR_FILE_LIMITS.maxResults);
   const status =
-    results === null ? t("local.files.searching") : found === null ? t("local.files.searchFailed") : count === 0 ? t("local.files.noMatch") : count >= EDITOR_FILE_LIMITS.maxResults ? t("local.files.foundMax", { count }) : t("local.files.found", { count });
+    results === null ? t("local.files.searching") : found === null ? t("local.files.searchFailed") : count === 0 ? t("local.files.noMatch") : isFull ? t("local.files.foundMax", { count }) : t("local.files.found", { count });
   const button = (path: string, line: number | null, content: ReactNode) => (
-    <button type="button" className="nd-files-hit" title={line === null ? path : `${path}:${line}`} onClick={() => onOpen(path, line, true)} onDoubleClick={() => onOpen(path, line, false)}>
+    <button type="button" className="nd-files-hit" title={line === null ? editorPathLabel(path, main) : `${editorPathLabel(path, main)}:${line}`} onClick={() => onOpen(path, line, true)} onDoubleClick={() => onOpen(path, line, false)}>
       {content}
     </button>
   );
@@ -306,28 +350,37 @@ function SearchResults({ files, op, query, linked, onOpen }: { files: SessionFil
       <p className="nd-note" role="status">
         {t(RESULT_TITLES[op])}: {status}
       </p>
-      <ul>
-        {byFile.map(({ path, lines }) => (
-          <li key={path} data-file={path}>
-            {button(path, lines[0]?.line ?? null, <b>{path}</b>)}
-            {lines.length === 0 ? null : (
-              <ul>
-                {lines.map((match) => (
-                  <li key={match.line}>
-                    {button(
-                      path,
-                      match.line,
-                      <code>
-                        {match.line}: {match.text.trim()}
-                      </code>,
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+      {groups.map((group) => (
+        <Fragment key={group.repo}>
+          {group.repo === null ? null : (
+            <h3 className="nd-files-repo" title={group.repo}>
+              {shortRepository(group.repo)}
+            </h3>
+          )}
+          <ul>
+            {group.files.map(({ path, lines }) => (
+              <li key={path} data-file={path}>
+                {button(path, lines[0]?.line ?? null, <b>{splitEditorPath(path).path}</b>)}
+                {lines.length === 0 ? null : (
+                  <ul>
+                    {lines.map((match) => (
+                      <li key={match.line}>
+                        {button(
+                          path,
+                          match.line,
+                          <code>
+                            {match.line}: {match.text.trim()}
+                          </code>,
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Fragment>
+      ))}
     </section>
   );
 }

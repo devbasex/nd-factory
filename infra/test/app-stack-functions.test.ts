@@ -101,6 +101,7 @@ const EXPECTED: Record<string, FunctionShape> = {
   // 行の版を上げるときの表の移しと版の数え（#88）。表の名前だけを受ける
   MigrateFunction86058513: expected("acme-test-row-migrate", 900, [...TABLES, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
   CensusFunction43817360: expected("acme-test-row-census", 900, [...TABLES, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
+  FeatureUsageFunction0342B6D6: expected("acme-test-feature-usage", 900, ["AUDIT_TABLE", "PROJECTS_TABLE", "SAAS_TABLE", "USERS_TABLE"], 1024),
   DbPrepFunctionB84944D3: expected("acme-test-db-prep", 300, ["DB_PREP_ADMIN_SECRET_ARN", "DB_PREP_CLUSTER_ARN", "DB_PREP_SECRET_PREFIX"]),
 };
 

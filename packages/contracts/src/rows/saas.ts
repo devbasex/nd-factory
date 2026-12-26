@@ -48,3 +48,25 @@ export const saasOwnerKey = (row: Pick<SaasOwnerRow, "user_id">): RowKey => ({ p
 
 export const saasOwnerMarkCodec = rowCodec({ latest: { version: 1, schema: saasOwnerMarkRow }, writeVersion: 1, keyOf: saasOwnerMarkKey });
 export const saasOwnerCodec = rowCodec({ latest: { version: 1, schema: saasOwnerRow }, writeVersion: 1, keyOf: saasOwnerKey });
+
+// 機能の使われ方の、日ごとの数（USAGE / DAY#<UTC の年月日>。docs/nd-factory/feature-usage.md）。操作の記録から 1 日 1 回数えて作り、書き換えない。
+// 使った人は数だけを持ち、利用者・チーム・プロジェクトの ID を持たない。数えた日に出ていた操作とトグルは、使われなくても 0 で持つ（行に無い名前は、まだ出ていないか Off）
+export const USAGE_PK = "USAGE";
+export const usageCount = z.strictObject({ name: z.string().min(1).max(100), uses: z.int().min(0), people: z.int().min(0) });
+export type UsageCount = z.infer<typeof usageCount>;
+export const usageDayRow = versionlessRow(1, {
+  day: z.iso.date(),
+  operations: z.array(usageCount),
+  // 操作の記録から数えられないトグル（使っても操作が呼ばれないもの）は持たない
+  flags: z.array(usageCount),
+  counted_at: utcDateTime,
+});
+export type UsageDayRow = z.infer<typeof usageDayRow>;
+export const usageDayKey = (row: Pick<UsageDayRow, "day">): RowKey => ({ pk: USAGE_PK, sk: `DAY#${row.day}` });
+export const usageDayCodec = rowCodec({ latest: { version: 1, schema: usageDayRow }, writeVersion: 1, keyOf: usageDayKey });
+
+// 機能（操作かトグル）の使われ方の判定（docs/nd-factory/feature-usage.md の「使われ方の少ない機能」）。
+// low 使われ方が少ない・used 使われている・recent 出てから、判定に使う日数がたっていない・not_judged もともとめったに使わない操作などで判定しない・
+// unmeasured 操作の記録から数えられないトグル
+export const usageStatus = z.enum(["low", "used", "recent", "not_judged", "unmeasured"]);
+export type UsageStatus = z.infer<typeof usageStatus>;

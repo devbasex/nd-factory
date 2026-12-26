@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/session-carry";
-import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEntry, type EditorFileReply, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
+import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEntry, type EditorFileReply, type EditorRepository, editorFileRequest, type EditorFileRequest } from "@nd-factory/core/editor-files";
 import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint } from "@nd-factory/core/editor-relay";
 import type { Page, WebSocketRoute } from "@playwright/test";
 
@@ -9,7 +9,7 @@ import type { Page, WebSocketRoute } from "@playwright/test";
 // 書くのは、読んだときの要約値が今の中身と合うときだけ（本物と同じ）。AI の変更は change で真似て、変わった知らせを送る
 
 export type FakeWorkspace = {
-  /** 作業場所のファイル（作業場所からの相対の path と中身） */
+  /** 作業場所のファイル（作業場所からの相対の path と中身）。サブリポジトリのファイルは `/<owner>/<name>/` から書く */
   readonly files: Map<string, string>;
   /** 作業場所の根に出す、外を指すリンクの名前 */
   readonly outside: Set<string>;
@@ -30,7 +30,7 @@ function entriesOf(files: Map<string, string>, folder: string): EditorFileEntry[
   const prefix = folder === "" ? "" : `${folder}/`;
   const kinds = new Map<string, EditorFileEntry["kind"]>();
   for (const path of files.keys()) {
-    if (!path.startsWith(prefix)) continue;
+    if (!path.startsWith(prefix) || (folder === "" && path.startsWith("/"))) continue;
     const [name, ...rest] = path.slice(prefix.length).split("/");
     kinds.set(name!, rest.length === 0 ? "file" : "directory");
   }
@@ -61,8 +61,8 @@ function answer(files: Map<string, string>, outside: Set<string>, request: Edito
   }
 }
 
-/** relayUrl へ開く WebSocket を偽の中継で受ける。carry は、引き継がなかったものの一覧の答え */
-export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>, carry: () => CarryListReply = () => ({ ok: false, error: "not_found" })): Promise<FakeWorkspace> {
+/** relayUrl へ開く WebSocket を偽の中継で受ける。carry は、引き継がなかったものの一覧の答え、others はサブリポジトリ（渡さなければ、リポジトリが 1 つか、前の版の nd ランタイムと同じ答えになる） */
+export async function serveEditorRelay(page: Page, relayUrl: string, files: Record<string, string>, carry: () => CarryListReply = () => ({ ok: false, error: "not_found" }), others: readonly EditorRepository[] = []): Promise<FakeWorkspace> {
   const workspace = new Map(Object.entries(files));
   const outside = new Set<string>();
   const requests: EditorFileRequest[] = [];
@@ -92,7 +92,8 @@ export async function serveEditorRelay(page: Page, relayUrl: string, files: Reco
           watched.clear();
           for (const path of request.paths) watched.add(path);
         }
-        const reply = answer(workspace, outside, request);
+        const answered = answer(workspace, outside, request);
+        const reply = answered.ok && others.length > 0 ? { ...answered, others } : answered;
         if (request.op === "write" && dropWriteReply) {
           dropWriteReply = false;
           void socket.close();

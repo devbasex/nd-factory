@@ -1212,6 +1212,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/saas_feature_usage/get",
+    "operation": "saas_feature_usage.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/organizers/list",
     "operation": "organizers.list",
     "endpoint": "user"

@@ -177,7 +177,7 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
 }
 
 /** 根拠の抜粋と、GitHub で開くリンク。chosen の根拠へ移ってフォーカスを置く */
-function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: number | null }) {
+function Evidence({ evidence, chosen, repo }: { evidence: Ask["evidence"]; chosen: number | null; repo: string | undefined }) {
   const { t } = useI18n();
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
@@ -192,7 +192,7 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
         <li key={index} data-evidence={index} tabIndex={-1} aria-current={chosen === index ? "true" : undefined}>
           <p>
             <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} />{" "}
-            <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref) : null}>
+            <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref, { issue: null, ...(repo === undefined ? {} : { repo }) }) : null}>
               <code>{e.ref}</code>
             </EditorFileButton>
             {e.url === null ? null : (
@@ -223,8 +223,9 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
 /**
  * 判断資料。タブと開く根拠は URL の値で決める。概要は出すものがあるときだけ、選択肢の比較は取り次ぎの資料が無いときだけ出す
  * （取り次ぎの資料があれば、元の選択肢の名前を出さず、回答の選択肢を 1 組にする。#1488）
+ * repo は、根拠のファイルのリポジトリ（owner/name）
  */
-export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: boolean }) {
+export function AskMaterial({ ask, repo, relayed = false }: { ask: Ask; repo?: string | undefined; relayed?: boolean }) {
   const { t } = useI18n();
   const { pathname, search } = usePlace();
   const navigate = useNavigate();
@@ -250,7 +251,7 @@ export function AskMaterial({ ask, relayed = false }: { ask: Ask; relayed?: bool
         ))}
       </div>
       <div data-tab={tab}>
-        {tab === "overview" ? <Overview ask={ask} relayed={relayed} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} />}
+        {tab === "overview" ? <Overview ask={ask} relayed={relayed} hrefOf={hrefOf} /> : tab === "compare" ? <Compare ask={ask} hrefOf={hrefOf} /> : <Evidence evidence={ask.evidence} chosen={chosen} repo={repo} />}
       </div>
     </>
   );

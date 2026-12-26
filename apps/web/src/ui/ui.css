@@ -4368,6 +4368,25 @@ input.nd-head-name {
   background: var(--color-tone-stopped-bg);
   color: var(--color-tone-stopped-text);
 }
+.nd-files-missing,
+.nd-editor-repo {
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-files-missing {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 検索の結果の、リポジトリの名前 */
+.nd-files-repo {
+  overflow: hidden;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-note);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nd-files-results ul {
   margin: 0;
   padding: 0;

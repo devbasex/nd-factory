@@ -103,6 +103,7 @@ const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn
 // 行の版を上げるときの表の移しと版の数えの関数の起点
 const MIGRATE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/migrate-fn.ts", import.meta.url));
 const CENSUS_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/census-fn.ts", import.meta.url));
+const FEATURE_USAGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/feature-usage-fn.ts", import.meta.url));
 const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-digest-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
@@ -284,6 +285,7 @@ export class AppStack extends Stack {
     grantConnectorProofs(machineApi, connectors);
 
     this.addRowVersionFunctions({ names, settings: s, tables: [users, teams, projects, sprints, events, decisions, notices, audit, idempotency, local, secrets.table, saas, connectors], localKey });
+    this.addFeatureUsage(names, { users, projects, audit, saas });
 
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
@@ -644,6 +646,29 @@ export class AppStack extends Stack {
         target: new LambdaInvoke(fn, { input: ScheduleTargetInput.fromObject(f.schedule.input) }),
       });
     }
+  }
+
+  // 機能の使われ方を 1 日 1 回数える関数（docs/nd-factory/feature-usage.md）。UTC の日が終わった後の 1 時に、前の日を数える。
+  // 利用者とプロジェクトの ID を走査で集め、操作の記録は日で絞って引くだけで、記録を走査する権限も書く権限も持たない
+  private addFeatureUsage(names: AppResourceNames, tables: Readonly<Record<"users" | "projects" | "audit" | "saas", ServiceTable>>): void {
+    const fn = nodeFunction(this, "FeatureUsageFunction", {
+      functionName: names.featureUsageFunction,
+      entry: FEATURE_USAGE_ENTRY,
+      timeout: Duration.minutes(15),
+      // 1 日分の記録を順に読む間の CPU を足す。早く終わる分、費用はほとんど変わらない
+      memorySize: 1024,
+      environment: Object.fromEntries(Object.values(tables).map((t) => [t.envName, t.table.tableName])),
+      // 数え残した日は次の日の回が数えるので、同じ日の読みを重ねない
+      retryAttempts: 0,
+    });
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Scan"], resources: [tables.users.table.tableArn, tables.projects.table.tableArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [tables.audit.table.tableArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:PutItem"], resources: [tables.saas.table.tableArn] }));
+    new Schedule(this, "FeatureUsageSchedule", {
+      scheduleName: names.featureUsageSchedule,
+      schedule: ScheduleExpression.cron({ minute: "0", hour: "1" }),
+      target: new LambdaInvoke(fn),
+    });
   }
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。

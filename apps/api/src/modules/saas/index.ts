@@ -5,6 +5,7 @@ import { personOf } from "../projects/rows.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { failed } from "../teams/rules.ts";
 import { listSaasAuditRecords } from "./audit-records.ts";
+import { readFeatureUsage } from "./feature-usage.ts";
 import { listFlagValues, updateFlagValue } from "./flag-values.ts";
 import type { FeatureFlags } from "./flags.ts";
 import { addSaasOwner, getSaasUser, readOwners, removeSaasOwner, requireSaasOwner, type SaasOwnerCheck } from "./owners.ts";
@@ -44,5 +45,6 @@ export function createSaasHandlers(flags: FeatureFlags): Readonly<Record<string,
     "saas_owners.add": ownersOnly((item, ctx, me) => addSaasOwner(ctx, me, userIdOf(item))),
     "saas_owners.remove": ownersOnly((item, ctx, me) => removeSaasOwner(ctx, me, userIdOf(item))),
     "saas_audit_records.list": ownersOnly((item, ctx) => listSaasAuditRecords(ctx.db, item as Parameters<typeof listSaasAuditRecords>[1])),
+    "saas_feature_usage.get": ownersOnly((_item, ctx) => readFeatureUsage(ctx.db)),
   };
 }
