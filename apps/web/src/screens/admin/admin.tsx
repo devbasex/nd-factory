@@ -3,6 +3,7 @@ import { idOf } from "@nd-factory/contracts/ids";
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import { type ReactNode, useContext, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDate, formatDateTime } from "../../i18n/format.ts";
@@ -15,6 +16,7 @@ import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { reasonText, scopeName } from "../ndf-settings-scope.ts";
 import { valueText } from "../ndf-settings-view.ts";
+import { itemOn } from "../settings/served-items.ts";
 import { SettingsFrame } from "../settings/settings-frame.tsx";
 import { classifyRead, handleAuthReply, type ReadSpec, type ScreenReadView, useScreenRead } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
@@ -22,18 +24,20 @@ import { ActionNotes, AskDialog, rowsOf } from "../shared/settings-parts.tsx";
 import { environmentKey, SaasAdminContext } from "./saas-admin.ts";
 
 // 設定の「SaaS 管理」（R26。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」、モックは docs/nd-factory/mock/feature-toggles/）。
-// 一覧の上に環境の種類を出し、項目（フィーチャートグル・SaaS オーナー・操作の記録）を ?item= で 1 つずつ開く。
+// 一覧の上に環境の種類を出し、項目（フィーチャートグル・SaaS オーナー・開発者モード・操作の記録）を ?item= で 1 つずつ開く。
 // 切り替えと外す操作に確認のダイアログを出さない（押し直せば戻せる）
 
 type Flag = ListRow<"saas_flags.list">;
 type Owner = ListRow<"saas_owners.list">;
+type DeveloperMode = ListRow<"saas_developer_modes.list">;
 type Record_ = ListRow<"saas_audit_records.list">;
 type Client = RouteClient<"R26">;
-type Item = "flags" | "owners" | "history";
+type Item = "flags" | "owners" | "developer" | "history";
 
 const ITEMS: readonly { id: Item; key: MessageKey }[] = [
   { id: "flags", key: "settings.saas.items.flags" },
   { id: "owners", key: "settings.saas.items.owners" },
+  { id: "developer", key: "settings.saas.items.developer" },
   { id: "history", key: "settings.saas.items.history" },
 ];
 const KIND_KEYS: Readonly<Record<Flag["kind"], MessageKey>> = { ops: "settings.saas.flags.kind.ops", release: "settings.saas.flags.kind.release", ndf: "settings.saas.flags.kind.ndf" };
@@ -46,7 +50,10 @@ export function AdminScreen({ client, io, self }: RouteScreenProps<"R26">) {
   const { t } = useI18n();
   const admin = useContext(SaasAdminContext);
   const [search, setSearch] = useSearchParams();
-  const item = ITEMS.find((i) => i.id === search.get("item"))?.id ?? "flags";
+  const flags = useContext(FeatureFlagsContext);
+  // フィーチャートグルで隠れた項目は、ボタンを出さず、URL で指しても開かない
+  const items = ITEMS.filter(({ id }) => itemOn(id, flags));
+  const item = items.find((i) => i.id === search.get("item"))?.id ?? "flags";
   const open = (id: Item) =>
     setSearch(
       (before) => {
@@ -63,13 +70,16 @@ export function AdminScreen({ client, io, self }: RouteScreenProps<"R26">) {
           <strong>{t(environmentKey(admin?.environmentKind ?? null))}</strong>
         </p>
         <div className="nd-saas-items" role="group" aria-label={t("settings.saas.items.label")}>
-          {ITEMS.map(({ id, key }) => (
+          {items.map(({ id, key }) => (
             <Button key={id} variant={id === item ? "primary" : "normal"} aria-current={id === item ? "true" : undefined} data-item={id} onClick={() => open(id)}>
               {t(key)}
             </Button>
           ))}
         </div>
-        {item === "flags" ? <FlagsItem client={client} io={io} /> : item === "owners" ? <OwnersItem client={client} io={io} self={self} /> : <HistoryItem client={client} io={io} />}
+        {item === "flags" ? <FlagsItem client={client} io={io} /> : null}
+        {item === "owners" ? <OwnersItem client={client} io={io} self={self} /> : null}
+        {item === "developer" ? <DeveloperItem client={client} io={io} /> : null}
+        {item === "history" ? <HistoryItem client={client} io={io} /> : null}
       </section>
     </SettingsFrame>
   );
@@ -85,7 +95,7 @@ function ReadBody<T>({ read, children }: { read: ScreenReadView<T[]>; children: 
   return <div data-state="rows">{children(read.value)}</div>;
 }
 
-function useList<Op extends "saas_flags.list" | "saas_owners.list", T>(op: Op, client: Client, io: ScreenIo) {
+function useList<Op extends "saas_flags.list" | "saas_owners.list" | "saas_developer_modes.list", T>(op: Op, client: Client, io: ScreenIo) {
   const spec = useMemo(
     (): ReadSpec<"R26", T[]> => ({ reads: [{ op, item: {}, pages: "all" }], offline: "unreadable", returnTo: RETURN_TO, select: (parts) => (parts[op] ?? []) as T[] }),
     [op],
@@ -355,6 +365,48 @@ function OwnersItem({ client, io, self }: { client: Client; io: ScreenIo; self: 
           {t("settings.saas.owners.add")}
         </Button>
       </p>
+      <AskDialog action={action} />
+    </section>
+  );
+}
+
+// ---- 開発者モード ----
+
+/** 本人が見られるプロジェクトごとの開発者モード（docs/nd-factory/local-browser.md の「開発者モード」）。並べるプロジェクトは API が絞る */
+function DeveloperItem({ client, io }: { client: Client; io: ScreenIo }) {
+  const { t } = useI18n();
+  const read = useList<"saas_developer_modes.list", DeveloperMode>("saas_developer_modes.list", client, io);
+  const action = useSettingsAction(client, io, { returnTo: RETURN_TO, failed: "settings.saas.failed" });
+  const online = io.online();
+  const update = ({ project_id, name }: DeveloperMode, on: boolean) =>
+    action.run("saas_developer_modes.update", { on }, { ids: { project_id } }, { key: "settings.saas.developer.switched", params: { name, value: onOff(on) } });
+  return (
+    <section data-part="developer">
+      <p className="nd-note" data-part="developer-note">
+        {t("settings.saas.developer.note")}
+      </p>
+      <ActionNotes action={action} online={online} />
+      <ReadBody read={read}>
+        {(modes) => (
+          <ul className="nd-saas-flags">
+            {modes.map((mode) => (
+              <li key={mode.project_id} className="nd-saas-flag" data-project={mode.project_id}>
+                <div className="nd-saas-flag-head">
+                  <strong>{mode.name}</strong>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={mode.on}
+                    disabled={!online || action.busy}
+                    aria-label={t("settings.saas.developer.of", { name: mode.name })}
+                    onChange={(event) => update(mode, event.target.checked)}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </ReadBody>
       <AskDialog action={action} />
     </section>
   );

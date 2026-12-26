@@ -10,6 +10,7 @@
         "label": "Items",
         "flags": "Feature toggles",
         "owners": "SaaS Owners",
+        "developer": "Developer mode",
         "history": "Audit log"
       },
       "failed": "Could not save. Try again",
@@ -54,6 +55,11 @@
         "added": "Made {{name}} a SaaS Owner.",
         "already": "{{name}} is already a SaaS Owner.",
         "removed": "Removed {{name}} from SaaS Owners."
+      },
+      "developer": {
+        "note": "For developing nd-factory itself. Applies only to your own sessions. It is not ready yet, so turning it On has no effect for now.",
+        "of": "Developer mode for {{name}}",
+        "switched": "Turned developer mode {{value}} for {{name}}."
       },
       "history": {
         "empty": "No records",
