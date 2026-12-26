@@ -1,3 +1,4 @@
+import { FEATURE_FLAGS, type FlagDefinition } from "@nd-factory/contracts/feature-flags";
 import type { EnvironmentKind } from "@nd-factory/contracts/values";
 import { createContext } from "react";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -23,3 +24,11 @@ const ENVIRONMENT_KEYS: Readonly<Record<EnvironmentKind, MessageKey>> = {
   development: "settings.saas.environment.development",
   production: "settings.saas.environment.production",
 };
+
+/** nd-factory のフラグの定義。無い名前（新しい版が足したフラグ）は undefined */
+export const flagDefinitionOf = (name: string): FlagDefinition | undefined => (FEATURE_FLAGS as Readonly<Record<string, FlagDefinition>>)[name];
+
+/** nd-factory のフラグの説明の文のキー。定義に無い名前は null */
+export function flagDescriptionKey(name: string): MessageKey | null {
+  return (flagDefinitionOf(name)?.descriptionKey as MessageKey | undefined) ?? null;
+}

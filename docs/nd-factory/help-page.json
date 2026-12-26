@@ -260,6 +260,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/feature-usage.md",
+      "id": "feature-usage",
+      "audience": "operator",
+      "en": {
+        "title": "Feature usage",
+        "summary": "Find rarely used features, and decide to fix or remove them"
+      }
+    },
+    {
       "path": "docs/operations/rotate-secrets.md",
       "id": "rotate-secrets",
       "audience": "operator",

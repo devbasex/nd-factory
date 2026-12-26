@@ -304,6 +304,16 @@
       ]
     },
     {
+      "title": "「機能の使われ方」のマニュアル",
+      "summary": "あまり使われていない機能を見つけ、直すか消すかを決める",
+      "section": "設置と運用",
+      "path": "docs/nd-factory/manual/feature-usage.md",
+      "covers": [
+        "apps/web/src/screens/admin/usage-item.tsx",
+        "apps/api/src/modules/saas/feature-usage.ts"
+      ]
+    },
+    {
       "title": "秘密を回す手順",
       "summary": "サービスが使う秘密を新しい値へ替える",
       "section": "設置と運用",
