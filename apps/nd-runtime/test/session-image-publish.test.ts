@@ -239,13 +239,30 @@ describe("置き場の古いイメージを消す（#2028）", () => {
     return { run, deletes: () => calls.filter((c) => c[1] === "batch-delete-image") };
   };
 
-  it("次のイメージに替わってから 14 日を過ぎたものを、まとめから先に、指していた CPU ごとのイメージと一緒に消す", () => {
+  it("次のイメージに替わってから 14 日を過ぎたものを、まとめをすべて消し終えてから、指していた CPU ごとのイメージを別の要求で消す（#2564）", () => {
     const { run, deletes } = prune([...set("new", HOUR), ...set("kept", 14 * DAY), ...set("replaced", 15 * DAY), ...set("old", 16 * DAY)], "new");
     // kept は 1 時間前に、replaced はちょうど 14 日前に替わった
     expect(run()).toEqual(["old", "old-arm64", "old-amd64"]);
+    const request = ["ecr-public", "batch-delete-image", "--region", "us-east-1", "--output", "json", "--repository-name", "nd-session", "--image-ids"];
     expect(deletes()).toEqual([
-      ["ecr-public", "batch-delete-image", "--region", "us-east-1", "--output", "json", "--repository-name", "nd-session", "--image-ids", "imageDigest=old", "imageDigest=old-arm64", "imageDigest=old-amd64"],
+      [...request, "imageDigest=old"],
+      [...request, "imageDigest=old-arm64", "imageDigest=old-amd64"],
     ]);
+  });
+
+  it("まとめの削除が 1 回の上限を超えて分かれても、CPU ごとのイメージはその後の要求で消す（#2564）", () => {
+    const olds = Array.from({ length: 101 }, (_, i) => set(`old-${i}`, 30 * DAY + i * DAY)).flat();
+    const { run, deletes } = prune([...set("new", 20 * DAY), ...olds], "new");
+    run();
+    const kinds = deletes().map((c) => c.filter((arg) => arg.startsWith("imageDigest=")).map((arg) => (/-(arm64|amd64)$/.test(arg) ? "single" : "index")));
+    expect(kinds.map((ids) => [...new Set(ids)])).toEqual([["index"], ["index"], ["single"], ["single"], ["single"]]);
+    expect(kinds.map((ids) => ids.length)).toEqual([100, 1, 100, 100, 2]);
+  });
+
+  it("まとめを消せなければ、CPU ごとのイメージの削除を始めずに止める（#2564）", () => {
+    const { run, deletes } = prune([...set("new", 20 * DAY), ...set("old", 30 * DAY)], "new", [{ failureCode: "ImageNotFound" }]);
+    expect(run).toThrow("1 件消せない: ImageNotFound");
+    expect(deletes()).toHaveLength(1);
   });
 
   it("配った nd ランタイムが指すイメージは、どれだけ古くても、指している CPU ごとのイメージと一緒に残す", () => {

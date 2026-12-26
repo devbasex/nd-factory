@@ -539,7 +539,7 @@ aws iam simulate-principal-policy --profile <profile> --policy-source-arn <実�
 
 版ごとのセッションのイメージを反映のパイプラインで組み立てて ECR Public に置き、PC が組み立てずに取るようにする（[session-images.md の「置き場から取る」](../nd-factory/detail/session-images.md#置き場から取る)）。置くイメージに入れるものの再配布の扱いは [session-images.md の「公開の置き場に入れてよいか」](../nd-factory/detail/session-images.md#公開の置き場に入れてよいか) で確かめ済みで、Kiro の本体は入れない。置き場を作る操作は、反映のパイプラインと設置のコマンドの外で AWS の資源を作るので、持ち主の承認を受けてから行う（[MVV の P1](../../.ndf/mvv.md#必ず人の承認が要る操作)）。パイプラインのスタックの反映と一度に行える。
 
-1. 置き場を作る。ECR Public は us-east-1 にしか無いので、パイプラインのスタックと同じアカウントの us-east-1 に作る
+1. 置き場を作る。ECR Public は us-east-1 にしか無いので、パイプラインのスタックと同じアカウントの us-east-1 に作る。置き場は設置ごとに 1 つ作り、ほかの設置と共有しない。片付けは、自分の設置が配っている nd ランタイムの指すイメージしか見分けないので、共有すると、もう片方の設置が配っているイメージを消し得る
 
    ```bash
    aws ecr-public create-repository --repository-name <名前> --region us-east-1 --profile <profile> --query repository.repositoryUri --output text
