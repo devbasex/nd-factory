@@ -11,17 +11,17 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import type { SessionIds } from "../../ui/panels.ts";
 import { FileSearchContext } from "../frame/panel-dock.ts";
-import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { EditorBlockNotice } from "./editor-block.tsx";
-import { ControlButtons, useSessionControl } from "./session-control.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { type SessionFiles, useSessionFiles } from "./editor-connection.ts";
+import { openFilesOf } from "./editor-open-files.ts";
 import { editorPathLabel, shortRepository } from "./editor-state.ts";
 import { containerOfRow, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
+import { SideResume } from "./side-resume.tsx";
 
 // サイドバーの作業場所のツリーと検索（docs/nd-factory/panel-layout.md の「作業場所と検索」）。今見ている会話のセッションに合わせ、
-// ファイルを押すと、そのセッションのエディターのパネルのプレビューのタブで開く。スマートフォンの幅では、下端の帯から 1 つで開く
+// ファイルを押すと、プレビューのファイルのタブで開く。スマートフォンの幅では、下端の帯から 1 つで開く
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -42,7 +42,7 @@ export type SideFilesProps = {
   name: string | null;
   // 「セッションを選ぶ」。セッションの一覧を出す
   onChoose: () => void;
-  // そのセッションのエディターのパネルを出す
+  // そのセッションの、最後に開いたファイルのタブを出す
   onOpenEditor: () => void;
 };
 
@@ -77,35 +77,20 @@ export function SideFiles({ client, io, kind, talk, name, onChoose, onOpenEditor
       container={container}
       resume={<SideResume client={client} io={io} machine={machine} container={container} talk={talk} />}
       onOpenEditor={onOpenEditor}
+      talk={talk}
     />
   );
 }
 
-/** 停止中のセッションの「再開」と、押した後の確かめと結果 */
-function SideResume({ client, io, machine, container, talk }: Pick<SideFilesProps, "client" | "io"> & { machine: MachineRow; container: ContainerRow; talk: SessionIds }) {
-  const feed = useContext(SessionFeedContext);
-  const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;
-  const control = useSessionControl({ client, io, container, machine, teamId, returnTo: sessionPath(talk), reload: feed.reload, feed });
-  if (control === null) return null;
-  return (
-    <>
-      <ControlButtons control={control} only={["resume"]} />
-      <ActionNotes action={control.action} online={control.online} />
-      {control.resumeDialog}
-      <AskDialog action={control.action} />
-    </>
-  );
-}
+type SessionSideFilesProps = Pick<SideFilesProps, "client" | "kind" | "name" | "onOpenEditor"> & { talk: SessionIds; machine: MachineRow; container: ContainerRow; resume: ReactNode };
 
-type SessionSideFilesProps = Pick<SideFilesProps, "client" | "kind" | "name" | "onOpenEditor"> & { machine: MachineRow; container: ContainerRow; resume: ReactNode };
-
-function SessionSideFiles({ client, kind, name, machine, container, resume, onOpenEditor }: SessionSideFilesProps) {
+function SessionSideFiles({ client, kind, name, talk, machine, container, resume, onOpenEditor }: SessionSideFilesProps) {
   const { files, state, block } = useSessionFiles(client, machine, container);
   // 1 度つながったら、つなぎ直す間もツリーと結果を残す
   const [wasLinked, setWasLinked] = useState(false);
   if (state.linked && !wasLinked) setWasLinked(true);
   const openFile: OpenFile = (path, line, preview) => {
-    files.openFile({ target: { path, line, issue: null }, preview });
+    void openFilesOf(files).open({ target: { path, line, issue: null }, preview, talk: sessionPath(talk) }, { issue: null, candidates: [{ path, place: "main" }] });
     onOpenEditor();
   };
   // リポジトリが 2 つ以上あるときの主リポジトリの名前

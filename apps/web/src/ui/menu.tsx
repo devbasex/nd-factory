@@ -185,7 +185,7 @@ export type MenuItemProps = {
   notes?: readonly string[];
   // 理由を出さずに押せなくする（操作の途中など）
   disabled?: boolean;
-} & Pick<ComponentProps<"button">, "aria-label"> & { "data-control"?: string };
+} & Pick<ComponentProps<"button">, "aria-label" | "aria-current"> & { "data-control"?: string };
 
 /** 「⋯」の中の、押すと始まる項目。押せない間も矢印キーで来られるようにし、理由を読み上げで聞けるようにする */
 export function MenuItem({ icon, children, onSelect, danger = false, reason = null, notes = [], disabled = false, ...rest }: MenuItemProps) {
