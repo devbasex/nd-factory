@@ -6,6 +6,7 @@
   "automerge": true,
   "automergeType": "pr",
   "platformAutomerge": false,
+  "rebaseWhen": "conflicted",
   "packageRules": [
     {
       "description": "npm のライブラリは扱わない（Issue #1364 の対象外）",
