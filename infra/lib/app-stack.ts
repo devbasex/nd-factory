@@ -58,6 +58,7 @@ import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
 import { addConnectorFunction, addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
+import { limitDeploymentWait } from "./deployment-timeout.ts";
 import { addLogGroups } from "./log-groups.ts";
 import {
   type AppResourceNames,
@@ -348,6 +349,7 @@ export class AppStack extends Stack {
 
     this.setConfirmationStage(confirmationStage(s));
     addLogGroups(this);
+    limitDeploymentWait(this);
     applyTags(this, s);
   }
 
