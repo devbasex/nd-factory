@@ -168,6 +168,10 @@ export const verifyMaterial = z.strictObject({
   steps: z.array(verifyStep).min(1).max(VERIFY_STEPS_MAX),
   rollback: askText,
   asked_at: utcDateTime,
+  // 受け入れテストの行の ID（docs/nd-factory/human-checks.md の「人の番」）。付いた依頼は人だけが答える。受け入れテストでない依頼と、送らない nd ランタイムの依頼は持たない
+  acceptance_test_id: z.string().min(1).max(200).optional(),
+  // NDF の検証リクエストに着手の条件（condition）があるか。偽なら、答えは「済んだ」「できない」の 2 つになる。欄が無ければ、送らない nd ランタイムの依頼で、分からない（偽と読まない）
+  has_condition: z.boolean().optional(),
 });
 export type VerifyMaterial = z.infer<typeof verifyMaterial>;
 
@@ -255,13 +259,17 @@ export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: Tri
   return row.triage_reason ?? null;
 };
 
+/** 受け入れテストの検証依頼（行の ID の付いたもの）か。捌く者に回さず、人だけが答える（docs/nd-factory/human-checks.md の「人の番」） */
+export const isAcceptanceTest = (material: Pick<ApprovalMaterial, "verify"> | null): boolean => material?.verify?.acceptance_test_id !== undefined;
+
 /**
- * オーガナイザーが代わりに答えてよいか。要求の承認・リリースの承認（承認の区分。過去の設計の承認を含む）・何を問うか分からない承認（other）・取り返しのつかない操作は答えられない。
+ * オーガナイザーが代わりに答えてよいか。要求の承認・リリースの承認（承認の区分。過去の設計の承認を含む）・何を問うか分からない承認（other）・取り返しのつかない操作・受け入れテストの行の ID の付いた検証依頼は答えられない。
  * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
  */
-export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask"> | null): boolean {
+export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask" | "verify"> | null): boolean {
   if (APPROVAL_CATEGORIES[gate] !== null || gate === "other" || gate === "issue_request") return false;
   if (gate === "ask") return material?.ask !== undefined && material.ask.reversible !== null;
+  if (gate === "verify") return !isAcceptanceTest(material);
   return true;
 }
 
