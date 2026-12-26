@@ -50,6 +50,18 @@
       ]
     },
     {
+      "title": "NDF を入れる・新しくする・前に戻す",
+      "summary": "自分のパソコンに NDF を入れ、バージョンを上げ、困ったら前に戻す",
+      "section": "セットアップ",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/install-and-update.md",
+      "covers": [
+        ".claude-plugin/marketplace.json",
+        "plugins/ndf/bin/**",
+        "plugins/ndf/skills/install-wrapper/**"
+      ]
+    },
+    {
       "title": "開発の流れ",
       "summary": "頼んでから届くまでに何が起き、自分は何をするか",
       "section": "使い方",
@@ -74,6 +86,16 @@
         "plugins/ndf/contracts/workflow/run/requirement_*",
         "plugins/ndf/src/ndf/core/requirements_*.py",
         "plugins/ndf/src/ndf/domains/run/requirement_*.py"
+      ]
+    },
+    {
+      "title": "Slack の内容を AI に読んでもらう",
+      "summary": "Slack を読むことを AI に許可し、会話を探して読んでもらう",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-reading.md",
+      "covers": [
+        "plugins/ndf/skills/url-login/**"
       ]
     },
     {
@@ -141,6 +163,68 @@
         "apps/web/src/screens/ndf-settings*",
         "apps/web/src/screens/local/queue-*",
         "apps/web/src/screens/local/progress-pane.ts"
+      ]
+    },
+    {
+      "title": "仕事を頼んで、出来上がるまで見守る",
+      "summary": "仕事の進む順番、承認の答え方、止まったときにすること",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/plan-and-run.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/start_waits.py",
+        "plugins/ndf/src/ndf/domains/run/flow.py",
+        "plugins/ndf/src/ndf/domains/run/gate.py",
+        "plugins/ndf/src/ndf/domains/run/stops.py",
+        "plugins/ndf/skills/development-workflow/**"
+      ]
+    },
+    {
+      "title": "進む順番を変える・ほかの Issue を待たせる",
+      "summary": "まとめて任せた Issue の順番を変え、1 件を待たせる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/change-order.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/holds.py",
+        "plugins/ndf/src/ndf/domains/queue/instructions.py",
+        "plugins/ndf/src/ndf/domains/queue/queue_order.py"
+      ]
+    },
+    {
+      "title": "人にしかできない確認を、AI に途中まで進めてもらう",
+      "summary": "残っている確認を AI に始めてもらい、結果を自分で答える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/acceptance-check.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/**",
+        "plugins/ndf/src/ndf/domains/queue/acceptance*.py",
+        "plugins/ndf/src/ndf/domains/queue/verif*.py"
+      ]
+    },
+    {
+      "title": "目的に合う Skill を選んで使う",
+      "summary": "したいことに合う Skill を選び、AI に頼む",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/skills.md",
+      "covers": [
+        "plugins/ndf/manifests/skills.json",
+        "plugins/ndf/skills/*/SKILL.md"
+      ]
+    },
+    {
+      "title": "NDF の設定を変える",
+      "summary": "段階・承認・通知を、プロジェクトに合わせて変える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/settings.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/settings.py",
+        "plugins/ndf/src/ndf/domains/settings/**",
+        "plugins/ndf/src/ndf/adapters/notify.py"
       ]
     },
     {
