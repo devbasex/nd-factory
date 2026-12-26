@@ -8,6 +8,7 @@ import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import { PROGRESS_CLOSED_KEY } from "../src/screens/local/progress-pane.ts";
 import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -2045,57 +2046,60 @@ describe("R17: セッションのキュー（#625）", () => {
     expect(host.querySelector('[data-part="queue-empty"]')).not.toBeNull();
   });
 
-  it("実行が動いていれば進捗のパネルを初めから開き、入力の場所を奪わない。閉じると、開き直しても閉じたままで、帯を押すとまた開く", async () => {
-    const rows = [queueRow(SES, "#1", "running")];
-    const first = await openSession(rows);
-    const panel = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-panel="queue"]');
-    expect(panel(first.host)).not.toBeNull();
-    expect(document.activeElement).not.toBe(panel(first.host));
-    await act(async () => buttonNamed(panel(first.host)!, "閉じる")!.click());
-    expect(panel(first.host)).toBeNull();
-
-    const second = await openSession(rows);
-    expect(panel(second.host)).toBeNull();
-    await act(async () => second.host.querySelector<HTMLElement>('[data-part="queue-band"] a')!.click());
-    expect(panel(second.host)).not.toBeNull();
-    expect(panel((await openSession(rows)).host)).not.toBeNull();
-  });
-
+  // ここから下は、パネルが会話を覆う幅（640 px 未満）の形。パネルの配置の形は e2e（side-panel・composer-room）が見る
   const toggleOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-part="panel-toggle"]')!;
-  const kindOf = (host: HTMLElement) => host.querySelector(".nd-panel")?.getAttribute("data-panel") ?? null;
-  const pressToggle = async (host: HTMLElement) => {
-    const toggle = toggleOf(host);
-    toggle.focus();
-    await act(async () => toggle.click());
-    expect(document.activeElement).toBe(toggle);
-    expect(toggleOf(host)).toBe(toggle);
-    return [toggle.getAttribute("aria-expanded"), kindOf(host)];
+  const panelIn = (host: HTMLElement) => host.querySelector<HTMLElement>(".nd-panel");
+  const kindOf = (host: HTMLElement) => panelIn(host)?.getAttribute("data-panel") ?? null;
+  const pressFrom = async (opener: HTMLElement) => {
+    opener.focus();
+    await act(async () => opener.click());
   };
+  const close = (host: HTMLElement) => act(async () => buttonNamed(panelIn(host)!, "閉じる")!.click());
 
-  it("見出しのボタンで進捗を開閉し、フォーカスはボタンに残り、読み上げに開閉の状態を伝える。閉じたことを覚え、押すと戻る（#955）", async () => {
-    const rows = [queueRow(SES, "#1", "running")];
-    const { host } = await openSession(rows);
-    expect([toggleOf(host).getAttribute("aria-label"), toggleOf(host).getAttribute("aria-expanded")]).toEqual(["補助パネル", "true"]);
-    expect(await pressToggle(host)).toEqual(["false", null]);
-    const again = (await openSession(rows)).host;
-    expect(kindOf(again)).toBeNull();
-    expect(await pressToggle(again)).toEqual(["true", "queue"]);
-    expect(kindOf((await openSession(rows)).host)).toBe("queue");
+  it("実行が動いていても進捗のパネルを初めからは開かず、帯を押すと開く。閉じても、閉じたことを覚えない", async () => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")]);
+    expect(kindOf(host)).toBeNull();
+    await pressFrom(host.querySelector<HTMLElement>('[data-part="queue-band"] a')!);
+    expect(kindOf(host)).toBe("queue");
+    await close(host);
+    expect(kindOf(host)).toBeNull();
+    expect(window.localStorage.getItem(PROGRESS_CLOSED_KEY)).toBeNull();
   });
 
-  it("資料を閉じると、進捗に替わらずに閉じ、もう一度押すと同じ資料を開く。ほかの会話では進捗を開く（#955）", async () => {
+  it.each([
+    ["見出しのボタン", '[data-part="panel-toggle"]'],
+    ["進捗の帯", '[data-part="queue-band"] a'],
+  ])("%sから開くと、フォーカスがパネルへ移り、閉じると開いた所へ戻る（#955）", async (_name, selector) => {
+    const { host } = await openSession([queueRow(SES, "#1", "running")]);
+    const opener = host.querySelector<HTMLElement>(selector)!;
+    await pressFrom(opener);
+    expect(document.activeElement).toBe(panelIn(host));
+    await act(async () => {
+      const button = buttonNamed(panelIn(host)!, "閉じる")!;
+      button.focus();
+      button.click();
+    });
+    expect(kindOf(host)).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("資料を閉じると、進捗に替わらずに閉じ、見出しのボタンで同じ資料を開く。ほかの会話では進捗を開く（#955）", async () => {
     const rows = [queueRow(SES, "#1", "running")];
     const { host } = await openSession(rows, "/?panel=question&id=apr_1&tab=evidence");
-    expect(await pressToggle(host)).toEqual(["false", null]);
-    expect(await pressToggle(host)).toEqual(["true", "question"]);
-    expect(await pressToggle(host)).toEqual(["false", null]);
-    expect(await pressToggle((await openSession(rows)).host)).toEqual(["true", "queue"]);
+    await close(host);
+    expect(kindOf(host)).toBeNull();
+    await pressFrom(toggleOf(host));
+    expect(kindOf(host)).toBe("question");
+    const other = (await openSession(rows)).host;
+    await pressFrom(toggleOf(other));
+    expect(kindOf(other)).toBe("queue");
   });
 
   it("進捗の帯の無い開発コンテナの会話にも、同じボタンを出す（#955）", async () => {
     const { host } = await open(worldOf());
     expect(host.querySelector('[data-part="queue-band"]')).toBeNull();
-    expect(await pressToggle(host)).toEqual(["true", "queue"]);
+    await pressFrom(toggleOf(host));
+    expect(kindOf(host)).toBe("queue");
   });
 
   it("フロントから始めたセッションのコンテナでなければ、キューを読まない", async () => {
