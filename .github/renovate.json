@@ -71,8 +71,8 @@
     },
     {
       "customType": "regex",
-      "description": "ワークフローの、要約値で固定したイメージ（services・container・docker run）",
-      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "description": "要約値で固定したイメージ（ワークフローの container と、テストの PostgreSQL を取るスクリプト）",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/", "/^tools/checks/save-postgres-image\\.sh$/"],
       "matchStrings": ["(?<depName>[a-z0-9.-]+(?:/[a-z0-9._-]+)+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
       "datasourceTemplate": "docker"
     },
