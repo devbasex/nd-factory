@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "include": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "description": "文書のあるリポジトリ（owner/repo）。書かなければ nd-factory",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "目次に載せる文書の範囲（git の glob）"
+          },
+          "exclude": {
+            "description": "範囲にあっても載せない文書",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^/]",
+              "description": "文書の場所（リポジトリの根からの相対パス）"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "目次に出す日本語の題"
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "description": "目次に出す日本語の 1 行の説明"
+              },
+              "section": {
+                "type": "string",
+                "minLength": 1,
+                "description": "目次の中の分類"
+              },
+              "repository": {
+                "description": "文書のあるリポジトリ（owner/repo）。書かなければ nd-factory",
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^[^/]",
+                "description": "文書の場所（リポジトリの根からの相対パス）"
+              },
+              "covers": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "文書が説明する機能のコードの範囲（文書のあるリポジトリの git の glob）。NDF の巡回が読む"
+              }
+            },
+            "required": [
+              "title",
+              "summary",
+              "section",
+              "path",
+              "covers"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "目次に出す日本語の題"
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "description": "目次に出す日本語の 1 行の説明"
+              },
+              "section": {
+                "type": "string",
+                "minLength": 1,
+                "description": "目次の中の分類"
+              },
+              "external": {
+                "type": "boolean",
+                "const": true,
+                "description": "外部の資料の印。巡回も検査も、行き先を見ない"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https?:\\/\\/"
+              }
+            },
+            "required": [
+              "title",
+              "summary",
+              "section",
+              "external",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "目次の行（フロントに出す順）"
+    }
+  },
+  "required": [
+    "version",
+    "include",
+    "documents"
+  ],
+  "additionalProperties": false
+}

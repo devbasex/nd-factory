@@ -65,6 +65,7 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 | 決められないもの（読めない・解析できない・ほかの種類・足した・消した・名前か実行の権限を変えた） | 打つ |
 
 - ジョブ `e2e-scope` が、基点と先端の分岐点からの差を `tools/checks/src/e2e-scope.ts` で読み、打つか（`e2e=true`・`e2e=false`）を出す。構文の解析に TypeScript と PostCSS を使うので、先に `npm ci` を打つ。差が 0 件のときと、`main` の定期と手動の実行では、いつも打つ
+- フロントの組み立ては [ヘルプに載せる文書](../help.md#文書の出し方) も読むが、`docs/` だけの変更では飛ばす。文書が無いこととリンク切れは、[ヘルプの目次の検査](../help.md#ci-の検査) が `check` で見つける
 - 飛ばしたジョブは GitHub も NDF も成功と数えるので、必須のチェック `e2e` は通る
 - `e2e-scope` が落ちて出力が空のときは、分けた e2e が飛ばされ、まとめのジョブが動いて失敗にする。`e2e-scope` は必須のチェックにしない（落ちたことは `e2e` に出る）
 - `e2e-screens` も `e2e-scope` を待ち、`e2e=false` のときと、`e2e-scope` が飛ばされた回（全体の回が成功したコミットの定期の回）で飛ぶ。`e2e-scope` が落ちたときは、比べなくてよいと決まっていないので動く
@@ -95,7 +96,7 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 
 ```mermaid
 flowchart LR
-  S["check-static（lint・型・生成物の差・依存の向き・knip・文書の断片の結合のテスト）"] --> C["check（まとめ）"]
+  S["check-static（lint・型・生成物の差・依存の向き・knip・文書の断片とヘルプの目次の結合のテスト）"] --> C["check（まとめ）"]
   T["check-test（3。単体テストとスタックのテスト）"] --> C
 ```
 
@@ -218,6 +219,7 @@ CI と開発の道具とイメージは、常に最新を使う。セッショ�
 | Node.js | `.node-version` | Lambda の実行環境（`Runtime.NODEJS_*`）と同じメジャー版の、最新の版。メジャー版が違うと、検査が本番と違う Node.js を照らす |
 | 契約を照らす NDF | `ndf-pin.json` の `ndf_ref`・`ndf_tag` | 最新の配布のタグ（`ndf--v*`）が指すコミット |
 | HTML を作る NDF | `docs-pages.yml` の `ref:` と注のタグ | 同上 |
+| ヘルプに載せる NDF の文書 | `docs/nd-factory/help-page.json` の `commit`・`tag` | 同上。上の 2 つとは別の Pull Request で上げる（[NDF の文書のバージョン](../help.md#ndf-の文書のバージョン)） |
 
 公開の前にまとめの文書を組み立てる NDF は、別に固定せず `ndf-pin.json` の `ndf_ref` を使う。
 
@@ -259,6 +261,7 @@ flowchart LR
 | 使わない語を、文書・2 つのモードのモック・フロントのコードに書かない | [使わない語の検査](repository.md#使わない語の検査) |
 | 詳細設計書の `covers:` に、受け持たないもの（テスト・README・文書など）を書かない | `tools/test/nd-factory-docs.test.ts` と、commit の前の検査 `tools/checks/src/staged-covers.ts`（`.githooks/pre-commit` が起動する）。受け持たないものの判定は `staged-covers.ts` の 1 か所に置く。断片に分けた詳細設計書は先頭の断片を読む |
 | 索引の表は名前とリンクだけにし、パスの順に並べる。どの文書もモックも索引に載せる | `tools/test/nd-factory-docs.test.ts`。断片を読む |
+| `docs/operations/` と `docs/nd-factory/manual/` の直下の文書を足したら、[ヘルプの目次](../help.md#目次のデータ) の行か、載せない文書のどちらかに書く。目次の文書のリンクを切らない | [ヘルプの目次の検査](../help.md#ci-の検査) |
 | [まとめの文書](repository.md#まとめの文書と断片)（断片から組み立てる文書と用語集の文書）を、ふだんの Pull Request が直に変えない。新しい語を `glossary.json` へ足さない | `check` の `tools/checks/src/assembled-docs.ts` |
 | nd-factory の UI を「画面」と書かず、[フロント](../glossary.md) と書く | `tools/test/screen-word.test.ts`。残してよい所は `docs/nd-factory/screen-word.json` |
 
