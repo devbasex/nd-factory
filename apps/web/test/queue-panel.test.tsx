@@ -1524,3 +1524,87 @@ describe("題を読めない行（#2277・#2440）", () => {
     expect(detail.querySelector('[data-part="title-missing"]')?.textContent).toBe(text);
   });
 });
+
+describe("始めたリリースと、動いていない理由（#1968）", () => {
+  const PROGRESS = { step: "wait_ci", version: "0.4.1", pr: 31, started_at: "2026-01-02T23:18:00.000Z" };
+  const release = (result: string, over: Partial<NonNullable<QueueItem["release_progress"]>> = {}): QueueItem => ({ ...item("patch", result, { github: "acme/acme-app" }), kind: "release", release_progress: { ...PROGRESS, ...over } });
+  const panel = (over: Partial<SessionQueue>, halted = false) => render(<QueuePanelBody queue={queueOf({ command: "supervisor", ...over })} receivedAt={null} halted={halted} search="" now={NOW} />).host;
+  const band = (over: Partial<SessionQueue>) => render(<QueueBand answers={null} halted={false} queue={queueOf(over)} search="" session={true} onOpen={() => {}} />).host;
+  const part = (host: HTMLElement, name: string): string | undefined => host.querySelector(`[data-part="${name}"]`)?.textContent?.trim();
+
+  it("リリースの行に、リポジトリの名前・PR へのリンク・今のステップ・始めてからの時間を出す", () => {
+    const host = panel({ items: [release("running")] });
+    const row = host.querySelector('section[data-card="release"] [data-entry="acme-app/patch"]')!;
+    expect(row.querySelector('[data-line="title"]')?.textContent?.trim()).toBe("acme-app のリリース（0.4.1）");
+    expect([part(host, "release-step"), part(host, "release-elapsed")]).toEqual(["CI 待ち", "開始から 12 分"]);
+    const link = row.querySelector('[data-part="release-progress"] a');
+    expect([link?.textContent, link?.getAttribute("href")]).toEqual(["PR #31", "https://github.com/acme/acme-app/issues/31"]);
+  });
+
+  it.each([
+    ["open_pr", "running", "PR の作成"],
+    ["wait_ci", "running", "CI 待ち"],
+    ["wait_approval", "asking", "承認待ち"],
+    ["merge", "running", "マージ"],
+    ["publish", "running", "公開"],
+    ["brand_new_step", "running", "brand_new_step"],
+  ])("ステップ %s（%s）を「%s」と出す", (step, result, text) => {
+    expect(part(panel({ items: [release(result, { step })] }), "release-step")).toBe(text);
+  });
+
+  it("失敗したリリースは、止まったステップを出し、動いているように見える経過時間を出さない", () => {
+    const host = panel({ items: [release("stuck")] });
+    expect([part(host, "release-step"), part(host, "release-elapsed")]).toEqual(["CI 待ち で停止", undefined]);
+  });
+
+  it("実行の詳細にも、PR と今のステップを出す", () => {
+    const { host } = render(<RunDetailBody queue={queueOf({ items: [release("running")] })} halted={false} repo="acme-app" name="patch" search="" now={NOW} />);
+    expect(part(host, "release-progress")).toBe("CI 待ち ・ PR #31 ・ 開始から 12 分");
+  });
+
+  it("リリースだけが動いていれば、動いていないと出さず、上限に数えない数として実行中と別に添える。帯も同じ", () => {
+    const over = { items: [release("running")] };
+    const host = panel(over);
+    expect([part(host, "queue-idle"), part(host, "queue-count")]).toEqual([undefined, "実行中 0 / 2"]);
+    expect(part(host, "queue-others")).toContain("ほかに 1 件");
+    expect(["running", "others"].map((group) => band(over).querySelector(`[data-group="${group}"]`)?.textContent)).toEqual(["実行中 0", "ほかに 1 件"]);
+  });
+
+  it("実行中とリリースとマージ待ちがあれば、実行中はスロットを使う数だけにする。上限の外が無ければ添えない", () => {
+    const own = item("#1", "running", { slot: "held" });
+    const host = panel({ items: [own, item("#2", "running", { slot: "freed" }), release("running")] });
+    expect(part(host, "queue-count")).toBe("実行中 1 / 2");
+    expect(part(host, "queue-others")).toContain("ほかに 2 件");
+    expect(part(panel({ items: [own] }), "queue-others")).toBeUndefined();
+    expect(band({ items: [own] }).querySelector('[data-group="others"]')).toBeNull();
+  });
+
+  it("計画が中断していても、動いているリリースは動いているものに出す", () => {
+    expect(groupOf(panel({ state: "paused", items: [release("running")] }), "acme-app/patch")).toBe("ci_merge");
+  });
+
+  it.each<[string, Partial<SessionQueue>, string]>([
+    ["着手の条件待ちと失敗", { items: [item("#1", "waiting_on"), item("#2", "waiting_on"), item("#3", "stuck")] }, "失敗・着手の条件待ち"],
+    ["順番待ちが待つ理由", { items: [item("#1", "queued", { waits: [{ kind: "outside_scope", issues: [] }] })] }, "実行してよい範囲の外"],
+    ["承認を待つリリース", { items: [release("asking", { step: "wait_approval" })] }, "続き待ち"],
+    ["範囲の外の Issue だけがある", { outside: 4 }, "実行してよい範囲の外"],
+    ["計画に何も無い", { runs: [run(1, "done")] }, "計画に入っている Issue はありません"],
+  ])("何も動いていなければ、理由を 1 行で出す: %s", (_name, over, reasons) => {
+    const text = part(panel(over), "queue-idle");
+    expect(text).toContain("動いている実行はありません");
+    expect(text).toContain(reasons);
+  });
+
+  it("動いていないと言い切れないとき（読めなかった・開始前の Issue を返さない前の NDF）と、中断と停止の知らせがあるときは、理由の行を出さない", () => {
+    const items = [item("#1", "waiting_on")];
+    const hosts = [panel({ items, unread: true }), panel({ command: "queue" }), panel({ items, state: "paused" }), panel({ items }, true)];
+    expect(hosts.map((host) => part(host, "queue-idle"))).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("リリースの進みを返さない前の NDF の行は、今までの名前で出し、進みの行を出さない", () => {
+    const { release_progress: _progress, ...before } = release("running");
+    const host = panel({ items: [before] });
+    expect(host.querySelector('[data-entry="acme-app/patch"] [data-line="title"]')?.textContent?.trim()).toBe("リリース（patch）");
+    expect(part(host, "release-progress")).toBeUndefined();
+  });
+});
