@@ -33,9 +33,14 @@ export const VERIFY_WORD_KEYS = {
  */
 export const isDoneAsk = (verify: Verify | undefined): boolean => verify?.acceptance_test_id !== undefined && verify.has_condition === false;
 
-/** その依頼の、答えの語の文言。済んだは as_expected で送る */
-export const verifyWordKeys = (verify: Verify | undefined): Record<VerifyWord, MessageKey> =>
-  isDoneAsk(verify) ? { ...VERIFY_WORD_KEYS, as_expected: "local.verify.done", cannot: "local.verify.cannot" } : VERIFY_WORD_KEYS;
+/** 受け入れテストの詳細で答える依頼。substituted は、要る環境の代わりに今の環境で始めたか */
+export type AcceptanceAsk = { readonly substituted: boolean };
+
+/** その依頼の、答えの語の文言。済んだは as_expected で送る。acceptance は受け入れテストの詳細で答えるときだけ渡し、OK・だめ・後でにする */
+export function verifyWordKeys(verify: Verify | undefined, acceptance?: AcceptanceAsk): Record<VerifyWord, MessageKey> {
+  if (isDoneAsk(verify)) return { ...VERIFY_WORD_KEYS, as_expected: "local.verify.done", cannot: "local.verify.cannot" };
+  return acceptance === undefined ? VERIFY_WORD_KEYS : { as_expected: "local.verify.acceptance.ok", different: "local.verify.acceptance.bad", cannot: "local.verify.acceptance.later" };
+}
 
 /** 答えに添えた文の名前。期待どおりはメモ、期待と違うは起きたこと、できないは理由 */
 export const VERIFY_NOTE_KEYS = { as_expected: "local.verify.memo", different: "local.verify.happened", cannot: "local.verify.reason" } as const satisfies Record<VerifyWord, MessageKey>;
@@ -112,26 +117,30 @@ export function VerifyMaterial({ approvalId, verify, relayed = false }: { approv
 
 /**
  * 検証依頼の答えの欄。期待どおり（済んだ）は 1 手で送る。期待と違うは違った手順と起きたことを、できないは理由を書くまで送らない。
- * extra は「質問する」などの、答えでないボタン
+ * extra は「質問する」などの、答えでないボタン。acceptance（受け入れテストの詳細）では、できない（後で）の理由を省け、手順が 1 つなら違った手順を選ばせない
  */
-export function VerifyAnswers({ approval, verify, decision, extra }: { approval: Approval; verify: Verify; decision: Decision; extra?: ReactNode }) {
+export function VerifyAnswers({ approval, verify, decision, extra, acceptance }: { approval: Approval; verify: Verify; decision: Decision; extra?: ReactNode; acceptance?: AcceptanceAsk | undefined }) {
   const { t } = useI18n();
   const id = useId();
-  const wordKeys = verifyWordKeys(verify);
+  const wordKeys = verifyWordKeys(verify, acceptance);
+  const isLater = acceptance !== undefined && !isDoneAsk(verify);
   // 開いた答え。期待どおりは欄を開かずに送る
   const [open, setOpen] = useAnswerDraft<"different" | "cannot" | null>("word", null);
-  const [step, setStep] = useAnswerDraft<number | null>("step", null);
+  const [picked, setStep] = useAnswerDraft<number | null>("step", null);
+  const isOneStep = acceptance !== undefined && verify.steps.length === 1;
+  const step = isOneStep ? 1 : picked;
   const [note, setNote] = useAnswerDraft<string>("reason", "");
   const [errors, setErrors] = useState<FieldErrors>({});
   const check = { version: approval.version, material_digest: approval.material_digest };
 
   const send = (word: VerifyWord): void => {
-    const text = note.trim() === "" ? {} : { reason: note };
+    const reason = note.trim() !== "" ? note : acceptance !== undefined && word === "cannot" ? t("local.verify.laterText") : null;
+    const text = reason === null ? {} : { reason };
     const values = word === "different" ? { answer: word, ...(step === null ? {} : { step }), ...text } : { answer: word, ...text };
     // 空の欄は、どの答えのどの欄が足りないかを、その答えの言葉で出す
     const missing: Record<string, MessageKey> = {
       ...(word === "different" && step === null ? { step: "local.verify.stepRequired" } : {}),
-      ...(word !== "as_expected" && note.trim() === "" ? { reason: word === "different" ? "local.verify.happenedRequired" : "local.verify.reasonRequired" } : {}),
+      ...(word !== "as_expected" && reason === null ? { reason: word === "different" ? "local.verify.happenedRequired" : "local.verify.reasonRequired" } : {}),
     };
     const invalid = Object.keys(missing).length > 0 ? missing : fieldErrorsOf(checkFields(ANSWER, values));
     setErrors(invalid ?? {});
@@ -139,7 +148,7 @@ export function VerifyAnswers({ approval, verify, decision, extra }: { approval:
     decision.submit(values, check, [
       { name: t("screens.decision.items.answer"), value: t(wordKeys[word]) },
       ...(word === "different" ? [{ name: t("local.verify.answeredStep"), value: String(step) }] : []),
-      ...(word === "as_expected" ? [] : [{ name: t(VERIFY_NOTE_KEYS[word]), value: note }]),
+      ...(word === "as_expected" ? [] : [{ name: t(VERIFY_NOTE_KEYS[word]), value: reason ?? "" }]),
     ]);
   };
   const choose = (word: "different" | "cannot"): void => {
@@ -149,7 +158,7 @@ export function VerifyAnswers({ approval, verify, decision, extra }: { approval:
 
   return (
     <div className="nd-answers" data-answers="" data-verify-answer={open ?? ""}>
-      {open === "different" ? (
+      {open === "different" && !isOneStep ? (
         <fieldset className="nd-choices" aria-describedby={errors["step"] === undefined ? undefined : `${id}-step-error`}>
           <legend>{t("local.verify.differentStep")}</legend>
           {verify.steps.map((s, i) => (
@@ -163,15 +172,16 @@ export function VerifyAnswers({ approval, verify, decision, extra }: { approval:
       ) : null}
       {open === null ? null : (
         <>
-          <ReasonField id={id} label={t(VERIFY_NOTE_KEYS[open])} value={note} onChange={setNote} errorKey={errors["reason"]} hint={t("local.verify.noSecrets")} />
-          {open === "cannot" ? (
+          <ReasonField id={id} label={t(open === "cannot" && acceptance !== undefined ? "local.verify.acceptance.reason" : VERIFY_NOTE_KEYS[open])} value={note} onChange={setNote} errorKey={errors["reason"]} hint={t("local.verify.noSecrets")} />
+          {open === "different" && acceptance?.substituted === true ? <p className="nd-note">{t("local.verify.acceptance.environment")}</p> : null}
+          {open === "cannot" && acceptance === undefined ? (
             <p>
               <Button onClick={() => setNote(t("local.verify.laterText"))}>{t("local.verify.later")}</Button>
             </p>
           ) : null}
           <p>
             <Button variant="primary" disabled={decision.locked} onClick={() => send(open)}>
-              {t(open === "different" ? "local.verify.sendDifferent" : "local.verify.sendCannot")}
+              {t(open === "different" ? (isLater ? "local.verify.acceptance.sendBad" : "local.verify.sendDifferent") : isLater ? "local.verify.acceptance.sendLater" : "local.verify.sendCannot")}
             </Button>
           </p>
         </>

@@ -4,8 +4,8 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, receive, serve
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 進捗のパネルの「受け入れテスト」のカード（#2522）と、そこから開く詳細（#2718。docs/nd-factory/human-checks.md の「テストで確かめること」）。
-// 並びの細かい決まり・英語・端末に残した一覧は単体テスト（test/acceptance-tests.test.tsx・test/acceptance-detail.test.tsx）が確かめる
+// 進捗のパネルの「受け入れテスト」のカード（#2522）と、そこから開く詳細（#2718）と操作（#2746。docs/nd-factory/human-checks.md の「テストで確かめること」）。
+// 並びの細かい決まり・英語・端末に残した一覧は単体テスト（test/acceptance-tests.test.tsx・test/acceptance-detail.test.tsx・test/acceptance-actions.test.tsx）が確かめる
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
@@ -23,9 +23,9 @@ const testOf = (issue: number, waiting: Wait | null = null) => ({
   document: null,
   waiting,
   truncated: [],
-  started: null,
-  delivery: null,
-  approval_id: null,
+  started: null as Record<string, unknown> | null,
+  delivery: null as { state: string; failure: null } | null,
+  approval_id: null as string | null,
 });
 type Listed = ReturnType<typeof testOf>;
 const testsReply = (tests: Listed[], rest = 0) => listOf([{ machine_id: MACHINE, session_id: SES, github: "acme/web", read_at: NOW, total: tests.length + rest, url: "https://github.com/acme/web/issues", rest, tests }]);
@@ -99,7 +99,7 @@ test("60 件と残り 30 件でも初めは 5 件で、開くと全部と、行�
   expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   for (const colorScheme of ["dark", "light"] as const) {
-    await page.emulateMedia({ colorScheme });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     expect((await new AxeBuilder({ page }).include('section[data-card="acceptance"]').analyze()).violations.map((v) => v.id), colorScheme).toEqual([]);
   }
 });
@@ -115,6 +115,7 @@ test("フィーチャートグルが Off の間は、読みに行かず、カー
 });
 
 const DETAIL = "?panel=test&repo=acme%2Fweb&item=t-1";
+const DETAIL_2 = "?panel=test&repo=acme%2Fweb&item=t-2";
 const detail = (page: Page) => page.locator('[data-part="acceptance-detail"]');
 const STEPS = { open: "https://staging.example.com/notices", do: "届いた通知を押す", expect: "その承認待ちの詳細が開く" };
 
@@ -134,7 +135,7 @@ test("会話から 2 回までの操作で詳細が開き、手順書か「手�
   expect(await detail(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   for (const colorScheme of ["dark", "light"] as const) {
-    await page.emulateMedia({ colorScheme });
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     expect((await new AxeBuilder({ page }).include('[data-part="acceptance-detail"]').analyze()).violations.map((v) => v.id), colorScheme).toEqual([]);
   }
 
@@ -156,6 +157,85 @@ test("URL で直に開いた、待っているテストには、待っている�
     await expect(detail(page).getByRole("button")).toHaveCount(0);
   }
 });
+
+const STARTED = (substituted: boolean) => ({
+  started: { start_id: "01935b4e-7c2a-7d10-8f3e-000000002520", kind: "test", machine_id: MACHINE, session_id: SES, required: { place: "phone", os: null, note: null }, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted, same_chrome: false, input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e501", requested_at: NOW },
+  delivery: { state: "delivered", failure: null },
+});
+const APPROVAL = "apr_01935b4e-7c2a-7d10-8f3e-00000000d092";
+/** 人の番の検証依頼。word を渡すと、答えた後の形にする */
+const askOf = (word: "as_expected" | "different" | null = null) => ({
+  approval_id: APPROVAL, gate: "verify", project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000a012", organizer_id: null, organizer_title: null, issues: ["acme/web#2"], title: "題 2", estimate: "約 5 分",
+  state: word === null ? "waiting" : "answered", waiting_since: NOW, version: 1, place: { machine_id: MACHINE, container_id: SES, repository: "acme/web" }, answerable: false, delivery: word === null ? null : "delivered", delivery_reason: null, delivery_text: null,
+  can_answer: word === null, cannot_answer_reason: word === null ? null : "not_waiting", material_digest: "3f9a1c7e".repeat(8),
+  material: {
+    summary: null, design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [],
+    verify: { question_id: "fedcba9876543210fedcba9876543210", title: "題 2", target: { ref: "#2", title: "題 2", version: "0.1.0" }, purpose: "済むと #2 を閉じられる", why_you: "実機が要る", cost: "約 5 分", preparation: "無し", steps: [STEPS], rollback: "無し", asked_at: NOW, acceptance_test_id: "t-2", has_condition: true },
+  },
+  pull_request: null, pull_titles: [], issue_request: null, relay: null, triage_reason: null,
+  answer: word === null ? null : { word, reason: word === "different" ? "一覧が開いた" : null, step: word === "different" ? 1 : null, option: null, answered_at: NOW, answered_by_name: "サンプル" },
+});
+
+test("手順書と「テスト開始」が出て、合わない環境では聞かれ、代えて始められる。どの幅でもはみ出さない", async ({ page }, info) => {
+  // どの幅の組でも、要る環境（特定の OS の実機）に合わない Linux のブラウザーで押す
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" });
+    Object.defineProperty(navigator, "userAgentData", { value: undefined });
+  });
+  const need = { ...testOf(2), steps: STEPS, environment: { place: "os_device", os: "windows", note: null } } as unknown as Listed;
+  const world = await open(page, [need], { start: DETAIL_2 });
+  world.replies["acceptance_tests.start"] = () => {
+    const now = { ...need, ...STARTED(true) };
+    world.replies["acceptance_tests.list"] = testsReply([now]);
+    return { ok: true, item: { started: now.started, delivery: now.delivery } };
+  };
+  await expect(detail(page).locator("[data-guide]")).toContainText("届いた通知を押す");
+  await detail(page).getByRole("button", { name: "テスト開始" }).click();
+  await expect(detail(page).locator('[data-part="acceptance-environment-ask"]')).toContainText("「特定の OS の実機：Windows」で行う想定です。今の環境は Linux の Chrome です。");
+  expect(world.calls.filter(({ name }) => name === "acceptance_tests.start")).toEqual([]);
+  await info.attach("acceptance-ask", { body: await page.screenshot(), contentType: "image/png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await smallTargets(page)).toEqual([]);
+  await detail(page).getByRole("button", { name: "この環境で代えて始める" }).click();
+  await expect(detail(page)).toContainText("AI が進めています");
+  expect(world.calls.filter(({ name }) => name === "acceptance_tests.start").map(({ item }) => item["substituted"])).toEqual([true]);
+});
+
+for (const [word, press, result] of [["as_expected", "OK", "OK を #2 に反映しました"], ["different", "だめ", "不具合を起票し、#2 に関連付けました"]] as const) {
+  test(`人の番に「${press}」と答えると、一覧から消えて「${result}」と出て、次のテストへ進める`, async ({ page }, info) => {
+    const world = await open(page, [{ ...testOf(2), ...STARTED(false), approval_id: APPROVAL }, testOf(4)], { start: DETAIL_2 });
+    world.replies["approvals.get"] = { ok: true, item: askOf() };
+    world.replies["approvals.answer"] = () => {
+      world.replies["approvals.get"] = { ok: true, item: askOf(word) };
+      return { ok: true, item: { approval_id: APPROVAL } };
+    };
+    await receive(page);
+    await expect(detail(page)).toContainText("あなたの番です");
+    await info.attach("acceptance-turn", { body: await page.screenshot(), contentType: "image/png" });
+    expect(await smallTargets(page)).toEqual([]);
+    expect((await new AxeBuilder({ page }).include('[data-part="acceptance-detail"]').analyze()).violations.map((v) => v.id)).toEqual([]);
+    // スマートフォンの幅では、手順が長くても、答えのボタンが下端に見えている
+    if (page.viewportSize()!.width < 640) await expect(detail(page).getByRole("button", { name: press, exact: true })).toBeInViewport({ ratio: 1 });
+    await detail(page).getByRole("button", { name: press, exact: true }).click();
+    if (word === "different") {
+      await detail(page).getByRole("textbox").fill("一覧が開いた");
+      await detail(page).getByRole("button", { name: "だめと回答する" }).click();
+    }
+    await expect(detail(page)).toContainText("回答を #2 に反映しています");
+    expect(world.calls.filter(({ name }) => name === "approvals.answer").map(({ item }) => item["answer"])).toEqual([word]);
+    // NDF が Issue に反映すると、行が一覧から外れる
+    world.replies["acceptance_tests.list"] = testsReply([testOf(4)]);
+    await receive(page);
+    await expect(detail(page)).toContainText(result);
+    await info.attach("acceptance-result", { body: await page.screenshot(), contentType: "image/png" });
+    await detail(page).getByRole("link", { name: "次のテストへ" }).click();
+    await expect(detail(page).getByRole("button", { name: "テスト開始" })).toBeVisible();
+    if (page.viewportSize()!.width < 640) await detail(page).getByRole("link", { name: "進捗へ戻る" }).click();
+    else if (!(await panel(page).isVisible())) await page.locator('[data-layout-tab="progress"]').click();
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toContainText("#4");
+  });
+}
 
 test("フィーチャートグルが Off の間は、詳細の URL を開いても会話だけが出て、一覧を読みに行かない", async ({ page }) => {
   const world = await open(page, [testOf(1)], { on: false, start: DETAIL });

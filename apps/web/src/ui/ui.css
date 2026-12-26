@@ -3653,6 +3653,30 @@ summary.nd-run-line::after {
 .nd-acceptance-note {
   display: block;
 }
+/* 操作の欄。ボタンの並び（.nd-answer-bar）を、スマートフォンの幅で詳細の下端に留めるため、自分の箱を持たない */
+.nd-acceptance-actions {
+  display: contents;
+}
+/* ボタンと並べるリンク。ボタンと同じ形にする */
+.nd-acceptance-actions a.nd-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  text-decoration: none;
+}
+.nd-acceptance-actions a.nd-button:not([data-variant]) {
+  background: var(--color-surface);
+  color: inherit;
+}
+.nd-acceptance-ask {
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
 .nd-acceptance-links {
   display: flex;
   flex-wrap: wrap;
@@ -4655,6 +4679,17 @@ input.nd-head-name {
 }
 .nd-panel .nd-answer-bar {
   position: static;
+}
+/* 受け入れテストの詳細は、手順を読みながら押せるよう、スマートフォンの幅で下端に固定する。横にしたスマートフォンでは固定しない（#2746） */
+@media (max-width: 639px) and (min-height: 500px) {
+  .nd-acceptance-detail .nd-answer-bar {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+  }
+  .nd-panel:has(.nd-acceptance-actions .nd-answer-bar) {
+    scroll-padding-block-end: calc(var(--size-target-min) * 2 + var(--space-8));
+  }
 }
 /* 手元の会話の status。入力欄の下に 1 行で出す。注意と警告は、色のほかに印と言葉でも出す。古い値は全体を弱める */
 .nd-status {

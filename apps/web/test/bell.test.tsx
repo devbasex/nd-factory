@@ -499,6 +499,10 @@ describe("計画が問うている行と承認を待つ実行は、人へ出た�
     expect(itemsOf([])).toEqual([]);
   });
 
+  it("人が始めた受け入れテストの検証依頼（API の answerable が偽）は、ベルにも件数にも入れない（#2746）", () => {
+    expect(itemsOf([approval("apr_test", { gate: "verify", issues: ["acme/web#7"], place, answerable: false })]).filter((item) => item.about.type === "approval")).toEqual([]);
+  });
+
   it("オーガナイザーが人へ出した依頼（answerable が真）は、依頼の行 1 つだけを出し、キューの行から別の行を足さない", () => {
     const items = itemsOf([approval("apr_merge", { gate: "merge", issues: ["acme/web#7"], place, answerable: true })]);
     expect(items.map((item) => [item.key, item.kind, item.about.type])).toEqual([["approval:apr_merge", "approval", "approval"]]);

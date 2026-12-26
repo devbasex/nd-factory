@@ -31,7 +31,16 @@
       "stepRequired": "違った手順を選んでください",
       "happenedRequired": "起きたことを入力してください",
       "reasonRequired": "できない理由を入力してください。後でなら「後で」と入力してください",
-      "answeredStep": "違った手順"
+      "answeredStep": "違った手順",
+      "acceptance": {
+        "ok": "OK",
+        "bad": "だめ",
+        "later": "後で",
+        "sendBad": "だめと回答する",
+        "sendLater": "後でと回答する",
+        "reason": "理由（任意）",
+        "environment": "環境が違うせいなら、「後で」を選ぶと、まだ始めていない状態に戻り、実機でやり直せます"
+      }
     }
   }
 }
