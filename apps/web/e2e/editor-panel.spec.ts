@@ -7,7 +7,7 @@ import { signIn, stubNetwork } from "./support/network.ts";
 import { layoutTab, materialPanel, showChat } from "./support/panel.ts";
 
 // セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
-// メインペインと広げた形で開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
+// メインペインに開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
 // モックの 6 つの場面（開いて編集する・ファイルの中を探す・AI が同じファイルを変えた・差分を見て選ぶ・AI が作業中・停止中）が
 // どの幅（phone・tablet・desktop の project）でもライトとダークで動き、はみ出さないこと・AI が変えたファイルを黙って上書きしないこと・
 // 配色のトークンで色が変わること・開くファイルと行と接続チケットがページの URL に入らないことを見る。
@@ -115,6 +115,11 @@ async function openList(page: Page): Promise<void> {
   await expect(code(page)).toContainText(LINE_42);
 }
 
+/** エディターを最大化するだけのボタンは出さない（ペインの最大化は、どのパネルにもある「⋯」で行う） */
+async function expectNoWideButtons(page: Page): Promise<void> {
+  for (const name of ["広げる", "戻す"]) await expect(panel(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+}
+
 /** 保存する。広い幅は Ctrl S、スマートフォンの幅は下の「保存」 */
 async function save(page: Page): Promise<void> {
   if (isPhone(page)) await panel(page).getByRole("button", { name: "保存", exact: true }).click();
@@ -197,7 +202,7 @@ const editorColors = (page: Page) =>
 test.describe("4 つのペインを並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
-  test("見出しのボタンでメインペインに開き、「広げる」で画面の幅いっぱいに出し、「戻す」とブラウザーの「戻る」で並べた形へ戻る。開き直さない", async ({ page }) => {
+  test("見出しのボタンでメインペインに開く。「広げる」も「戻す」も、そのための空の行も出さない", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const { world } = await open(page);
     await editorButton(page).click();
@@ -205,24 +210,13 @@ test.describe("4 つのペインを並べる幅", () => {
     await expect(page).toHaveURL(/\?panel=editor$/);
     await expect(page.locator(".nd-sessions")).toBeInViewport();
     await expect(panel(page).locator('[data-part="editor-empty"]')).toHaveText("会話や資料のファイルの名前を押すと、ここでその行を開きます");
-    const besideWidth = (await panel(page).boundingBox())!.width;
     // エディターのオリジンの枠は開かない
     await expect(panel(page).locator("iframe")).toHaveCount(0);
 
-    await panel(page).getByRole("button", { name: "広げる" }).click();
-    await expect(page).toHaveURL(/panel=editor&wide=1/);
-    await expect(page.locator(".nd-sessions")).not.toBeInViewport();
-    // 広げた形は、パネルの配置でエディターの組を最大化し、画面の右端まで広げる。並べた形より広い
-    const wideBox = (await panel(page).boundingBox())!;
-    expect(Math.abs(wideBox.x + wideBox.width - page.viewportSize()!.width)).toBeLessThanOrEqual(1);
-    expect(wideBox.width).toBeGreaterThan(besideWidth);
-    await page.goBack();
-    await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-sessions")).toBeInViewport();
-    await panel(page).getByRole("button", { name: "広げる" }).click();
-    await panel(page).getByRole("button", { name: "戻す" }).click();
-    await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-sessions")).toBeInViewport();
+    // パネルのタブのすぐ下から本文が始まり、見出しの空の行を残さない
+    await expectNoWideButtons(page);
+    const [aside, body] = [(await panel(page).boundingBox())!, (await panel(page).locator('[data-part="editor"]').boundingBox())!];
+    expect(Math.round(body.y)).toBe(Math.round(aside.y));
     expect(opens(world)).toBe(1);
     expectNothingInUrls(page, []);
   });
@@ -250,21 +244,16 @@ test.describe("4 つのペインを並べる幅", () => {
     expect(Math.round((await pane("editor").boundingBox())!.x)).toBe(Math.round(sub.x));
   });
 
-  test("?panel=editor&wide=1 の URL を直に開くと、エディターのペインを最大化して開く。会話が隠れていても、作業中になったことが届く。「戻す」で並べた形になる", async ({ page }) => {
+  test("?panel=editor&wide=1 の URL を直に開くと、付いていないのと同じに、最大化せずに開く。会話が隠れていても、作業中になったことが届く", async ({ page }) => {
     const { world, files } = await open(page, { path: `${SESSION}?panel=editor&wide=1` });
     await expect(panel(page)).toBeVisible();
-    await expect(page).toHaveURL(/\?panel=editor&wide=1$/);
-    await expect(page.locator(".nd-sessions")).not.toBeInViewport();
-    const [box, wide] = [(await page.locator(".nd-panels").boundingBox())!, (await panel(page).boundingBox())!];
-    expect([Math.round(wide.x), Math.round(wide.width)]).toEqual([Math.round(box.x), Math.round(box.width)]);
+    await expect(page.locator(".nd-sessions")).toBeInViewport();
+    await expectNoWideButtons(page);
     await expect(page.locator(".nd-local-main")).toBeHidden();
     await expect(panel(page).locator('[data-part="editor-empty"]')).toBeVisible();
     await expect(panel(page).locator('[data-part="editor-readonly"]')).toHaveCount(0);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
     await expect(panel(page).locator('[data-part="editor-readonly"]')).toBeVisible();
-    await panel(page).getByRole("button", { name: "戻す" }).click();
-    await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-sessions")).toBeInViewport();
     expectSameLink(world, files, SES);
   });
 
@@ -407,12 +396,12 @@ test.describe("4 つのペインを並べる幅", () => {
 test.describe("会話と同じ組のタブで開く幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640 || viewport!.width >= 1024, "640 px 以上 1024 px 未満で見る");
 
-  test("会話と同じ組のタブで開いて会話を隠し、「広げる」は出さない", async ({ page }) => {
+  test("会話と同じ組のタブで開いて会話を隠し、「広げる」も「戻す」も出さない", async ({ page }) => {
     await open(page);
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(page.locator(".nd-local-main")).toBeHidden();
-    await expect(panel(page).getByRole("button", { name: "広げる" })).toHaveCount(0);
+    await expectNoWideButtons(page);
   });
 });
 

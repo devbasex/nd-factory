@@ -35,7 +35,6 @@ import { type DetailPanelId, type DetailTabId, dockKindOfPanel, type DockPanelId
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, documentUrlOf, keepsFocus, type OpenDocumentUrl, urlTextOf } from "../documents/document-url.ts";
 import { sessionPath } from "../local/session-nav.tsx";
-import { isWide } from "../local/side-panel.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type Place, PlaceContext } from "../shared/place.tsx";
 import { addCarried, type CarriedPanels, carriedFrom, focusCarried, focusedDock, isDockKind, selectCarried } from "./carried-panels.ts";
@@ -825,8 +824,6 @@ export function PanelLayout({
     }
   };
   // 配置を、URL と横のパネルの場所に合わせる。opened は、URL か会話が替わった（中身を開いた）か
-  // 広げた形（&wide=1）で最大化したエディター
-  const widened = useRef<DockPanelId | null>(null);
   const sync = (api: DockviewApi, opened: boolean) =>
     quietly(() => {
       const { places } = latest.current.panels;
@@ -839,14 +836,6 @@ export function PanelLayout({
       if (opened && latest.current.focus === "settings" && settings !== undefined && !settings.api.isActive) settings.api.setActive();
       // 開いた中身を、最大化したほかのペインの後ろに隠さない
       if (opened && api.activeGroup?.api.isVisible === false) api.exitMaximizedGroup();
-      // エディターを広げた形（&wide=1）は、エディターのペインを最大化する。URL が指すエディターを先に見る
-      const wide = [url, widened.current].find((id) => id !== null && isWide(dockPlace(places, id)?.search ?? "")) ?? null;
-      const group = api.getPanel(wide ?? widened.current ?? "")?.group;
-      if (group !== undefined && wide !== widened.current && (wide !== null) !== group.api.isMaximized()) {
-        if (wide !== null) group.api.maximize();
-        else group.api.exitMaximized();
-      }
-      widened.current = wide;
       settle(api);
     });
   // 初めの配置の土台（サイドバーと、空のページ）を置く
