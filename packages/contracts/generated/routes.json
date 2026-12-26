@@ -932,6 +932,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_messages/dismiss",
+    "operation": "session_messages.dismiss",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/ndf_auths/get",
     "operation": "ndf_auths.get",
     "endpoint": "user"

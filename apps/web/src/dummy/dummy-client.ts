@@ -143,6 +143,7 @@ import consultationsHand from "@nd-factory/contracts/generated/dummy/consultatio
 import githubRequestsAnswer from "@nd-factory/contracts/generated/dummy/github_requests.answer.json";
 import githubRequestsDismiss from "@nd-factory/contracts/generated/dummy/github_requests.dismiss.json";
 import githubRequestsList from "@nd-factory/contracts/generated/dummy/github_requests.list.json";
+import sessionMessagesDismiss from "@nd-factory/contracts/generated/dummy/session_messages.dismiss.json";
 import sessionMessagesList from "@nd-factory/contracts/generated/dummy/session_messages.list.json";
 import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consultation_diffs.list.json";
 import browserConnectionsList from "@nd-factory/contracts/generated/dummy/browser_connections.list.json";
@@ -349,6 +350,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
   "github_requests.dismiss": githubRequestsDismiss as DummyDoc,
   "session_messages.list": sessionMessagesList as DummyDoc,
+  "session_messages.dismiss": sessionMessagesDismiss as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
   "acceptance_tests.list": acceptanceTestsList as DummyDoc,
   "acceptance_tests.start": acceptanceTestsStart as DummyDoc,

@@ -109,6 +109,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/session-messages.md",
+      "id": "session-messages",
+      "audience": "user",
+      "en": {
+        "title": "Instructions sent to other sessions",
+        "summary": "Check delivery, withdraw before delivery, and close failed ones"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",

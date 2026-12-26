@@ -141,6 +141,7 @@
 | `github_requests.answer` | `/v1/github_requests/answer` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
 | `github_requests.dismiss` | `/v1/github_requests/dismiss` | F43 | 依頼と材料の読み出しだけ（`github_requests.list`） | `human_only` | 書く |
 | `session_messages.list` | `/v1/session_messages/list` | F43 | ツール | — | 読む（read） |
+| `session_messages.dismiss` | `/v1/session_messages/dismiss` | F43 | 依頼と材料の読み出しだけ（`session_messages.list`） | `human_only` | 書く |
 | `ndf_auths.get` | `/v1/ndf_auths/get` | F34 | ツール | — | 読む（read） |
 | `ndf_auths.delete` | `/v1/ndf_auths/delete` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
 | `ndf_auths.update` | `/v1/ndf_auths/update` | F34 | 依頼と材料の読み出しだけ（`ndf_auths.get`） | `human_only` | 書く |
@@ -230,6 +231,7 @@
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |
 | `github_requests.dismiss` | 閉じる | `/` |
+| `session_messages.dismiss` | 閉じる | `/` |
 | `setting_plans.apply` | 閉じる | `/` |
 | `setting_plans.import` | 閉じる | `/me?item=work` |
 
