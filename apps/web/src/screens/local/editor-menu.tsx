@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { isAppleBrowser } from "../../app/browser-environment.ts";
 import { Menu, MenuCopy, MenuGroup, type MenuIcon, MenuItem, type MenuKeys } from "../../ui/menu.tsx";
-import { menuKeysOf } from "../frame/shortcut.ts";
+import { menuKeysOf, RENAME_KEYS } from "../frame/shortcut.ts";
 import { canRedo, canUndo, copyPicked, cutPicked, editorCommands, pasteText } from "./editor-code.ts";
 import { closeOpenFile, isRead, type OpenFile, type OpenFiles } from "./editor-open-files.ts";
 import type { menuBlocksOf } from "./editor-state.ts";
@@ -32,6 +32,7 @@ type EditorMenuProps = {
   view: RefObject<EditorView | null>;
   isPhone: boolean;
   onFind: () => void;
+  onRename: () => void;
   onNotice: (notice: EditorNotice | null) => void;
 };
 
@@ -69,7 +70,7 @@ function EntryGroups({ groups, titled, close }: { groups: readonly EntryGroup[];
   ));
 }
 
-export function EditorMenu({ file, open, blocks, view, isPhone, onFind, onNotice }: EditorMenuProps) {
+export function EditorMenu({ file, open, blocks, view, isPhone, onFind, onRename, onNotice }: EditorMenuProps) {
   const { t } = useI18n();
   const state = isRead(file) ? file.state : null;
   const pasteKeys = menuKeysOf("V");
@@ -93,6 +94,7 @@ export function EditorMenu({ file, open, blocks, view, isPhone, onFind, onNotice
       title: "local.editor.menu.file",
       entries: [
         { icon: "save", label: "local.editor.save", keys: menuKeysOf("S"), reason: blocks.save, run: inDoc(() => void open.save(file.path)) },
+        { icon: "edit", label: "local.editor.rename.open", keys: RENAME_KEYS, reason: blocks.rename, run: onRename },
         // サブリポジトリのファイルも、そのリポジトリの作業場所からの相対の場所にする
         { label: "local.editor.menu.copyPath", copy: splitEditorPath(file.path).path },
         { icon: "close", label: "local.editor.menu.close", run: () => closeOpenFile(file.id) },

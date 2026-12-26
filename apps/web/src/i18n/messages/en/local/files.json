@@ -5,6 +5,7 @@
       "noneSearch": "Open a conversation to search its session's workspace",
       "choose": "Choose a session",
       "tree": "Workspace files",
+      "actionsOf": "Actions for {{name}}",
       "changed": "Changed by AI",
       "outside": "(points outside the workspace, so it can't be opened)",
       "notCloned": "Not cloned yet",

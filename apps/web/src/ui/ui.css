@@ -4520,6 +4520,46 @@ input.nd-head-name {
   text-align: start;
   cursor: pointer;
 }
+.nd-files-row {
+  box-sizing: border-box;
+  user-select: none;
+}
+.nd-files-label {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  align-items: center;
+  min-inline-size: 0;
+}
+/* ファイルの行の「⋯」。ポインターを載せたか選んだ行に出し、ポインターの無い端末ではいつも出す */
+.nd-files-menu {
+  flex: none;
+  visibility: hidden;
+  margin-inline-end: calc(-1 * var(--space-2));
+}
+.nd-files-row:is(:hover, :focus-within, [data-chosen="true"]) > .nd-files-menu {
+  visibility: visible;
+}
+.nd-files-menu .nd-menu-button {
+  display: grid;
+  place-items: center;
+  min-inline-size: 2rem;
+  min-block-size: 1.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+@media (hover: none), (max-width: 639px) {
+  .nd-files-menu {
+    visibility: visible;
+  }
+}
+@media (max-width: 639px) {
+  .nd-files-menu .nd-menu-button {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+}
 .nd-files-row[aria-disabled="true"] {
   color: var(--color-muted);
   cursor: default;
