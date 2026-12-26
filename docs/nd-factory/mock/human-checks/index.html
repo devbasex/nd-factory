@@ -60,6 +60,7 @@ small, .mute { color: var(--muted); font-size: 13px }
 .group { border: 1px solid var(--border); border-radius: 8px; background: var(--ground); overflow: hidden }
 .group summary { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 12px; background: var(--selected); font-weight: 600; cursor: pointer }
 .group > p { padding: 8px 12px }
+.held { display: grid; gap: 4px; justify-items: start; padding: 8px 12px; border-top: 1px solid var(--border) }
 .filter { display: flex; align-items: center; gap: 8px; padding: 8px 12px }
 .filter select { flex: 1; min-height: 44px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
 .rows button { display: grid; gap: 2px; width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-left: 3px solid transparent; border-top: 1px solid var(--border); background: transparent; text-align: left }
@@ -95,7 +96,7 @@ textarea { width: 100%; min-height: 76px; padding: 8px; border: 1px solid var(--
 </head>
 <body>
 <div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
-<label>場面 <select id="scene"><option value="start">1 会話と進捗のカード</option><option value="all">2 カードを全部開く</option><option value="checking">3 AI の確認が残る Issue がある</option><option value="detail">4 手順を読む</option><option value="manual">5 テスト手順書がある</option><option value="noguide">6 手順書なし</option><option value="mismatch">7 この環境に合わない</option><option value="sending">8 応答の途中に送った</option><option value="failed">9 届かなかった</option><option value="stopped">10 セッションが停止中</option><option value="other">11 別のセッションで始めている</option><option value="running">12 AI が進めている</option><option value="turn">13 あなたの番（URL）</option><option value="front">14 あなたの番（Chrome を前面に）</option><option value="middle">15 人の操作の後に AI が続ける</option><option value="different">16 だめ</option><option value="done">17 OK の後</option><option value="many">18 上限を超えた</option><option value="empty">19 残りが無い</option></select></label>
+<label>場面 <select id="scene"><option value="start">1 会話と進捗のカード</option><option value="all">2 カードを全部開く</option><option value="release">3 リリースと届くのを待つ</option><option value="early">4 届く前に開いた</option><option value="checking">5 AI の確認が残る Issue がある</option><option value="detail">6 手順を読む</option><option value="manual">7 テスト手順書がある</option><option value="noguide">8 手順書なし</option><option value="mismatch">9 この環境に合わない</option><option value="sending">10 応答の途中に送った</option><option value="failed">11 届かなかった</option><option value="stopped">12 セッションが停止中</option><option value="other">13 別のセッションで始めている</option><option value="running">14 AI が進めている</option><option value="turn">15 あなたの番（URL）</option><option value="front">16 あなたの番（Chrome を前面に）</option><option value="middle">17 人の操作の後に AI が続ける</option><option value="different">18 だめ</option><option value="done">19 OK の後</option><option value="many">20 上限を超えた</option><option value="empty">21 残りが無い</option></select></label>
 <label>今のブラウザー <select id="env"><option value="mac">macOS の Chrome</option><option value="windows">Windows の Chrome</option><option value="iphone">iPhone の Safari</option><option value="unknown">見分けられない</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="light">ライト</option><option value="dark">ダーク</option></select></label></div>
@@ -130,10 +131,19 @@ const ROWS = [
   row("h6", 2055, "認証が切れたときに、再ログインの案内が 1 回だけ届くこと", PLACES[4], "認証が切れたとき", "フロントの承認待ち・問い合わせ", "再ログインの行の数を見る", "同じ PC の行が 1 件だけ出ている"),
   row("h7", 2056, "古い設定のファイルを移しても困らないか", null),
 ];
-// AI の確認が残る Issue のテスト。済むまでカードに出さない
-const WAITING = row("h9", 2058, "書き出した CSV を、Excel で開いて読めること", PLACES[1], null, "https://staging.example.com/export", "「書き出す」を押し、保存したファイルを Excel で開く", "文字が化けず、列がずれていない");
+// まだ始められない Issue のテスト。リリースが環境に届き、AI の確認が済むまでカードに出さない。
+// 段の進み方は届け方で違う: マージで検証環境へ反映されるものと、リリースしてからセッションに届くプラグイン
+const HELD = row("h9", 2058, "書き出した CSV を、Excel で開いて読めること", PLACES[1], null, "https://staging.example.com/export", "「書き出す」を押し、保存したファイルを Excel で開く", "文字が化けず、列がずれていない", { title: "一覧を CSV で書き出す" });
+const PLUGIN = row("h10", 2061, "本人のアカウントで追加した連携が、次の会話でも使えること", PLACES[1], null, "https://staging.example.com/connect", "「連携を追加」を押し、本人のアカウントで許可する", "新しい会話でも、連携が「接続済み」と出る", { title: "連携を追加するコマンド", repo: "acme/plugin" });
+const WAITS = {
+  deploy: { text: "検証環境に届くのを待っています", note: "マージ済みです。検証環境への反映が終わると届きます。", next: "check", step: "検証環境に届く" },
+  release: { text: "リリースを待っています", note: "次のリリースに入ります。", next: "arrive", step: "リリースが出る" },
+  arrive: { text: "届くのを待っています", note: "v2.4.0 が出ています。このセッションは v2.3.0 です。再開すると届きます。", next: "check", step: "セッションに届く" },
+  check: { text: "AI が確認しています", note: "", next: null, step: "AI の確認が済む" },
+};
+const repoOf = (r) => r.repo ?? REPO;
 const S = {};
-const reset = () => Object.assign(S, { rows: structuredClone(ROWS), shown: "talk", item: null, all: false, place: "", ask: false, form: null, runs: {}, limited: false, stopped: false, checking: false, copied: false });
+const reset = () => Object.assign(S, { rows: structuredClone(ROWS), shown: "talk", item: null, all: false, place: "", ask: false, form: null, runs: {}, limited: false, stopped: false, held: [], copied: false });
 const placeOf = (r) => (r.guide ? r.guide.place : NONE);
 const env = () => ENVS[$("env").value];
 const envName = () => env()?.name ?? "見分けられないブラウザー";
@@ -168,18 +178,20 @@ function cardHtml() {
   const more = S.all && S.limited ? `<div class="more" role="note"><b>ほかに 40 件あります</b><small>1 つのリポジトリで出せるのは 200 件までです。終えると、残りが順に出ます。</small><a href="https://github.com/${REPO}/issues" data-more>GitHub で全部を読む</a></div>` : "";
   return `<details class="group" id="card" open><summary><span>受け入れテスト</span><span class="count">${total()}</span></summary>${filter}<ul class="rows" aria-label="受け入れテスト">${items || "<li><p>この場所で行えるテストはありません。</p></li>"}</ul>${rest}${more}</details>`;
 }
+const heldHtml = ({ row: r, wait }) => `<div class="held" data-waiting="${r.id}"><p>#${r.issue} ${r.title}・${WAITS[wait].text}</p><small>${WAITS[wait].note}このあと受け入れテスト</small><button type="button" class="mockop" data-forward="${r.id}">（モック）#${r.issue} ${WAITS[wait].step}</button></div>`;
 const progressHtml = () => `<div class="queue">
   <details class="group" open><summary><span>リリース</span><span>1</span></summary><p>v1.8.0・承認の前</p></details>
   ${cardHtml()}
-  <details class="group" id="verify" ${S.checking ? "open" : ""}><summary><span>マージ後の確認</span><span>${S.checking ? 2 : 1}</span></summary><p>#2060 検証環境での確認・AI が確認します</p>${S.checking ? `<p data-waiting>#${WAITING.issue} 一覧を CSV で書き出す・AI が確認しています<br><small>このあと受け入れテスト</small></p>${mock("checked", "AI の確認が済む")}` : ""}</details>
+  <details class="group" id="verify" ${S.held.length > 0 ? "open" : ""}><summary><span>マージ後の確認</span><span>${S.held.length + 1}</span></summary><p>#2060 検証環境での確認・AI が確認しています</p>${S.held.map(heldHtml).join("")}</details>
   <details class="group" open><summary><span>開発</span><span>1</span></summary><p>#2101 一覧の並びを直す・build 3/10</p></details>
   <details class="group" open><summary><span>着手前</span><span>0</span></summary><p>順番を待つ Issue はありません</p></details></div>`;
 
-const chosen = () => S.rows.find((r) => r.id === S.item);
+const heldOf = (id) => S.held.find((h) => h.row.id === id);
+const chosen = () => S.rows.find((r) => r.id === S.item) ?? heldOf(S.item)?.row;
 // 会話に届く文。形の正本は設計書の「送る文」
 const message = (r, run) => `（nd-factory が送った依頼。人が書いた文ではない。出所: 「テスト開始」を サンプル が押した）
 受け入れテストを始めてください。
-- テスト: ${r.what}（${REPO} #${r.issue}）
+- テスト: ${r.what}（${repoOf(r)} #${r.issue}）
 - 手順書: ${r.manual ? "docs/billing/test-guide.md「PDF で保存」" : r.guide ? `開く所: ${r.guide.open} / すること: ${r.guide.do} / よい状態: ${r.guide.good}` : "無い。先に作る"}
 - 要る環境: ${need(r)}。今のブラウザー: ${envName()}${run.instead ? "（実機の代わりに、この環境で行う）" : ""}
 進め方: AI ができる手順を先に全部済ませ、人の番になったら案内する…`;
@@ -219,9 +231,11 @@ function resultHtml(r, run) {
   const text = run.state === "gone" ? `オーガナイザーが #${r.issue} からこのテストを外しました。`
     : run.state === "bug" ? `不具合 #2190 を起票し、#${r.issue} につなぎました。直ると、このテストがもう一度出ます。`
     : `OK を #${r.issue} に反映しました。${instead}${rest === 0 ? `残りの条件が無いので、#${r.issue} を完了にしました。` : `#${r.issue} の残りは ${rest} 件です。`}`;
-  return `<p class="box ok" role="status">${text} <a href="https://github.com/${REPO}/issues/${r.issue}">#${r.issue} を開く</a></p>${onward}`;
+  return `<p class="box ok" role="status">${text} <a href="https://github.com/${repoOf(r)}/issues/${r.issue}">#${r.issue} を開く</a></p>${onward}`;
 }
 function actionHtml(r) {
+  const held = heldOf(r.id);
+  if (held) return `<div class="box" role="status"><b>まだ始められません: ${WAITS[held.wait].text}</b><p>${WAITS[held.wait].note}この後に AI が確認し、残りを受け入れテストに出します。</p></div>`;
   const run = runOf(r), state = run?.state;
   const talk = '<button type="button" class="grow" data-go="talk">会話を開く</button>';
   if (state === "sending") return `<p class="box" role="status">${run.word === "unneeded" ? "要らないことを、" : ""}「${SESSION}」のオーガナイザーに送っています。応答の途中なので、次の切れ目で届きます。</p><div class="acts"><button type="button" data-withdraw>取り下げる</button>${mock(run.word === "unneeded" ? "gone" : "running", "届く")}</div>`;
@@ -237,7 +251,7 @@ function actionHtml(r) {
 function detailHtml(r) {
   const phone = document.body.classList.contains("phone"), g = r.guide;
   return `<article class="detail" aria-label="受け入れテストの詳細">${phone ? '<button type="button" class="back" data-go="progress" aria-label="進捗へ戻る">← 進捗</button>' : ""}
-    <h2>${r.what}</h2><p><span class="tag ${g ? "" : "none"}">${placeOf(r)}</span>${g?.detail ? ` ${g.detail}` : ""} <small>${REPO} <a href="https://github.com/${REPO}/issues/${r.issue}">#${r.issue}</a></small></p>
+    <h2>${r.what}</h2><p><span class="tag ${g ? "" : "none"}">${placeOf(r)}</span>${g?.detail ? ` ${g.detail}` : ""} <small>${repoOf(r)} <a href="https://github.com/${repoOf(r)}/issues/${r.issue}">#${r.issue}</a></small></p>
     ${guideHtml(r)}<section class="answer" aria-label="テストの進行">${actionHtml(r)}</section></article>`;
 }
 function sideHtml() {
@@ -252,7 +266,9 @@ const put = (id, state, more = {}) => { select(id); S.runs[id] = { state, ...mor
 const SCENES = {
   start: () => {},
   all: () => { S.shown = "progress"; S.all = true; },
-  checking: () => { S.shown = "progress"; S.checking = true; },
+  release: () => { S.shown = "progress"; S.held = [{ row: HELD, wait: "deploy" }, { row: PLUGIN, wait: "release" }]; },
+  early: () => { S.held = [{ row: PLUGIN, wait: "release" }]; select("h10"); },
+  checking: () => { S.shown = "progress"; S.held = [{ row: HELD, wait: "check" }]; },
   detail: () => select("h3"),
   manual: () => select("h8"),
   noguide: () => select("h7"),
@@ -294,7 +310,11 @@ document.querySelector(".frame").addEventListener("click", (e) => {
   else if ("unneeded" in d) send(r, { word: "unneeded" });
   else if ("send" in d) send(r, { instead: run.instead });
   else if ("withdraw" in d) delete S.runs[r.id];
-  else if (d.step === "checked") { S.checking = false; S.rows.push(WAITING); }
+  else if (d.forward) {
+    const held = heldOf(d.forward);
+    held.wait = WAITS[held.wait].next;
+    if (held.wait === null) { S.held = S.held.filter((h) => h !== held); S.rows.push(held.row); }
+  }
   else if (d.step === "resume") run.state = "running";
   else if (d.step === "turn") Object.assign(run, { state: "turn", front: placeOf(r) === PLACES[1] && env() !== null && !env().phone });
   else if (d.step) run.state = d.step;

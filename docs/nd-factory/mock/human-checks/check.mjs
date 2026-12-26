@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const [, , base, shots] = process.argv;
-const SCENES = ["start", "all", "checking", "detail", "manual", "noguide", "mismatch", "sending", "failed", "stopped", "other", "running", "turn", "front", "middle", "different", "done", "many", "empty"];
+const SCENES = ["start", "all", "release", "early", "checking", "detail", "manual", "noguide", "mismatch", "sending", "failed", "stopped", "other", "running", "turn", "front", "middle", "different", "done", "many", "empty"];
 
 const browser = await chromium.launch();
 const errors = [];
@@ -65,6 +65,22 @@ for (const [width, height] of [[390, 800], [1280, 800]]) {
   ok("全部を読める", (await rows.count()) === 8);
   await page.locator("#place").selectOption("スマートフォン");
   ok("行える場所で絞れる", (await rows.count()) === 2 && (await rows.allInnerTexts()).every((t) => t.includes("スマートフォン")));
+
+  // リリースが環境に届くまでは、どちらの届け方でも始められない。届いた後も、AI の確認が先
+  await open("release");
+  const held = (id) => side.locator(`[data-waiting=${id}]`);
+  const hidden = async () => (await card.locator(".count").innerText()) === "8" && !/#2058|#2061/.test(await card.innerText());
+  ok("検証環境への反映を待つ間は、待つ理由だけを出す", (await held("h9").innerText()).includes("検証環境に届くのを待っています") && (await hidden()));
+  ok("プラグインは、リリースを待つ", (await held("h10").innerText()).includes("リリースを待っています"));
+  await press(/リリースが出る/);
+  ok("リリースが出ても、セッションに届くまでは出さない", (await held("h10").innerText()).includes("このセッションは v2.3.0 です") && (await hidden()));
+  await press(/検証環境に届く/);
+  await press(/セッションに届く/);
+  ok("届いたら AI の確認が先", (await held("h9").innerText()).includes("AI が確認しています") && (await held("h10").innerText()).includes("AI が確認しています") && (await hidden()));
+  await press(/#2061 AI の確認が済む/);
+  ok("AI の確認が済んだものだけが、受け入れテストに出る", (await card.locator(".count").innerText()) === "9" && (await held("h10").count()) === 0 && (await held("h9").count()) === 1);
+  await open("early");
+  ok("届く前に開くと、手順書は読めて、始められない", (await side.innerText()).includes("よい状態") && (await status()).includes("まだ始められません") && (await side.locator("[data-start], [data-unneeded]").count()) === 0);
 
   // 受け入れテストは「マージ後の確認」の上。AI の確認が残る Issue のテストは、済むまで出さない
   await open("checking");
