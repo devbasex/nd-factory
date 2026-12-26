@@ -436,7 +436,7 @@ jobs:
     env:
       # 版は Renovate が新しい版の Pull Request で上げる（.github/renovate.json の customManagers がこの行を読む）。
       # PyPI から取り、pip が索引の要約値で確かめる（配布元の GitHub のリリースは要約値のファイルを出さない）
-      ZIZMOR_VERSION: 1.32.0
+      ZIZMOR_VERSION: 1.33.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
