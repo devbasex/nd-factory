@@ -13,7 +13,6 @@
   "scopePage": { "message": "求めている nd-factory" },
   "scopeSites": { "message": "操作するサイト" },
   "scopeAll": { "message": "すべてのサイトと、開いているすべてのタブ。許可すると、次からは聞きません。" },
-  "scopeLocked": { "message": "nd-factory のページは操作できません。" },
   "allow": { "message": "すべてのサイトを許可して接続" },
   "refuse": { "message": "接続しない" }
 }

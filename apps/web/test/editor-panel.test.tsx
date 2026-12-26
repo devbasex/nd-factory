@@ -90,14 +90,12 @@ afterEach(() => {
 });
 
 describe("開けない理由の決め方", () => {
-  it("セッションが動いていない・マシンとつながっていないか一時停止中・空きのメモリが 1.5 GB を切る、の順に見る", () => {
-    expect(editorBlockOf(container({ state: "stopped" }), machine({ state: "offline" }), false)).toBe("stopped");
-    expect(editorBlockOf(container(), machine({ state: "offline" }), false)).toBe("disconnected");
-    expect(editorBlockOf(container(), machine({ paused: true }), false)).toBe("disconnected");
-    expect(editorBlockOf(container(), null, false)).toBe("disconnected");
-    expect(editorBlockOf(container(), machine({ free_memory_bytes: 1.4 * GB }), false)).toBe("memory");
-    expect(editorBlockOf(container(), machine({ free_memory_bytes: 1.4 * GB }), true)).toBeNull();
-    expect(editorBlockOf(container(), machine({ free_memory_bytes: null }), false)).toBeNull();
+  it("セッションが動いていない・マシンとつながっていないか一時停止中、の順に見る", () => {
+    expect(editorBlockOf(container({ state: "stopped" }), machine({ state: "offline" }))).toBe("stopped");
+    expect(editorBlockOf(container(), machine({ state: "offline" }))).toBe("disconnected");
+    expect(editorBlockOf(container(), machine({ paused: true }))).toBe("disconnected");
+    expect(editorBlockOf(container(), null)).toBe("disconnected");
+    expect(editorBlockOf(container(), machine())).toBeNull();
   });
 
   it("開く操作が断った理由を、パネルに出す理由にする", () => {
@@ -181,16 +179,14 @@ describe("開けないときの理由と次の操作", () => {
     expect(sockets()).toEqual([]);
   });
 
-  it("空きのメモリが足りなければ、開く前に知らせ、「それでも開く」で開く", async () => {
+  it("空きのメモリが少ない PC でも、知らせも確認も無く開く", async () => {
     const { client, call } = clientWith(opened());
     const { host } = show({ client, machine: machine({ free_memory_bytes: GB }) });
     await flush();
-    expect(blockOf(host)?.textContent).toContain("1.5 GB");
-    expect(call).not.toHaveBeenCalled();
-    click(buttonNamed(host, "それでも開く"));
-    await flush();
+    expect(blockOf(host)).toBeNull();
     expect(call).toHaveBeenCalledTimes(1);
     expect(sockets()).toHaveLength(1);
+    expect(docOf(host)?.hidden).toBe(false);
   });
 
   it("開いた後に中継が切れたら、新しいチケットでつなぎ直し、30 秒戻らなければ理由と「接続し直す」を出す。開いていた本文は残す", async () => {

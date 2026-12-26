@@ -44,11 +44,11 @@ type Opened = { world: LocalWorld; alpha: FakeWorkspace; beta: FakeWorkspace };
 const SUBS = [{ repo: "acme/api", cloned: true }, { repo: "acme/ui", cloned: true }, { repo: "acme/later", cloned: false }];
 const SUB_FILES = { "/acme/api/README.md": "# api", "/acme/api/src/env.ts": lines("api-env", 3), "/acme/ui/README.md": "# ui" };
 
-async function open(page: Page, path: string, subs: typeof SUBS = []): Promise<Opened> {
+async function open(page: Page, path: string, { subs = [], freeMemory = 8 * 1024 ** 3 }: { subs?: typeof SUBS; freeMemory?: number } = {}): Promise<Opened> {
   const world = newWorld({
     session: rowOf(ALPHA),
     others: [BETA, STOPPED, OTHERS, OUTSIDE].map(rowOf),
-    machine: { ...newWorld().machine, free_memory_bytes: 8 * 1024 ** 3 },
+    machine: { ...newWorld().machine, free_memory_bytes: freeMemory },
     replies: {
       "session_containers.list": listOf([containerOf(ALPHA.container_id, "running"), containerOf(BETA.container_id, "running"), containerOf(STOPPED.container_id, "stopped")]),
       "session_containers.resume": { ok: true, item: containerOf(STOPPED.container_id, "resuming") },
@@ -170,6 +170,21 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
   });
 
+  test("空きのメモリが少ない PC でも、作業場所・検索・エディターが、知らせも確認も無く開く。「それでも開く」「広げる」「戻す」はどこにも出ない", async ({ page }) => {
+    await open(page, pathOf(ALPHA), { freeMemory: 1024 ** 3 });
+    const expectOpen = async () => {
+      await expect(page.locator("[data-editor-block]")).toHaveCount(0);
+      for (const name of ["それでも開く", "広げる", "戻す"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+    };
+    await icon(page, "検索").click();
+    await expect(field(page, "ファイルの名前")).toBeVisible();
+    await expectOpen();
+    await icon(page, "作業場所").click();
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    await expectOpen();
+  });
+
   test("エディターの Ctrl P で、サイドバーが検索に替わり、名前の欄にフォーカスが移る。エディターのパネルにツリーも検索の欄も無い", async ({ page }) => {
     await openWorkspace(page);
     await node(page, "README.md").click();
@@ -289,7 +304,7 @@ test.describe("4 つのペインを並べる幅", () => {
   });
 
   test("サブリポジトリがあれば、リポジトリの行を並べて主リポジトリだけを開いて始め、同じ名前のファイルをリポジトリごとに開いて保存する。閉じているリポジトリは読まない", async ({ page }) => {
-    const { alpha, world } = await open(page, pathOf(ALPHA), SUBS);
+    const { alpha, world } = await open(page, pathOf(ALPHA), { subs: SUBS });
     await icon(page, "作業場所").click();
     await expect.poll(() => names(page)).toEqual(["/acme/web", "docs", "src", "README.md", "/acme/api", "/acme/ui", "/acme/later"]);
     // リポジトリが 1 つのときと同じく、1 度の一覧だけで出す
@@ -333,7 +348,7 @@ test.describe("4 つのペインを並べる幅", () => {
   });
 
   test("検索は、全部のリポジトリの結果をリポジトリごとに分けて出し、押すとそのリポジトリのファイルを開く", async ({ page }) => {
-    await open(page, pathOf(ALPHA), SUBS);
+    await open(page, pathOf(ALPHA), { subs: SUBS });
     await icon(page, "検索").click();
     await field(page, "ファイルの名前").fill("env.ts");
     const results = page.locator('[data-results="find"]');

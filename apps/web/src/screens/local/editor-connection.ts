@@ -20,8 +20,6 @@ export type FileOpen = { readonly target: Omit<EditorFileTarget, "line"> & { rea
 type FilesState = {
   /** 開く操作が断られたか、切れて戻らない理由 */
   readonly refused: EditorBlock | null;
-  /** 空きのメモリが足りなくても、人が「それでも開く」を押した */
-  readonly confirmed: boolean;
   readonly opened: boolean;
   readonly linked: boolean;
   /** エディターのパネルがまだ受け取っていない、開く求め */
@@ -32,7 +30,7 @@ type FilesState = {
   readonly others: readonly EditorRepository[];
 };
 
-const INITIAL: FilesState = { refused: null, confirmed: false, opened: false, linked: false, waiting: null, changed: new Set(), others: [] };
+const INITIAL: FilesState = { refused: null, opened: false, linked: false, waiting: null, changed: new Set(), others: [] };
 const FAILED: EditorFileReply = { ok: false, error: "failed" };
 
 const isSameRepositories = (a: readonly EditorRepository[], b: readonly EditorRepository[]): boolean => a.length === b.length && a.every(({ repo, cloned }, i) => repo === b[i]?.repo && cloned === b[i].cloned);
@@ -152,15 +150,14 @@ function createSessionFiles(place: FilesPlace) {
         holders -= 1;
         if (holders > 0) return;
         disconnect();
-        // 開く求めが残っていれば、次に描くエディターのパネルへ渡す（スマートフォンの幅で、作業場所からエディターへ移る間）。そのときは「それでも開く」も聞き直さない
-        set({ ...INITIAL, others: state.others, waiting: state.waiting, confirmed: state.confirmed && state.waiting !== null });
+        // 開く求めが残っていれば、次に描くエディターのパネルへ渡す（スマートフォンの幅で、作業場所からエディターへ移る間）
+        set({ ...INITIAL, others: state.others, waiting: state.waiting });
       };
     },
     allow(next: boolean) {
       allowed = next;
       sync();
     },
-    force: () => set({ confirmed: true }),
     /** 新しいチケットで開き直す */
     retry() {
       disconnect();
@@ -208,8 +205,7 @@ export function useSessionFiles(client: LocalClient, machine: MachineRow | null,
   // 一覧を読み直すたびに container は別のオブジェクトになるが、同じセッションなら同じ接続になる
   const files = sessionFilesOf(container);
   const state = useSyncExternalStore(files.subscribe, files.getState);
-  // 空きのメモリは開く前だけ見る。開いた後に減っても閉じない
-  const before = editorBlockOf(container, machine, state.confirmed || state.opened);
+  const before = editorBlockOf(container, machine);
   const isAllowed = before === null;
   // 使い始める前に、開いてよいかを渡す
   useEffect(() => files.allow(isAllowed), [files, isAllowed]);

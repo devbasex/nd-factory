@@ -1,12 +1,12 @@
 import { type BrowserEvent, type BrowserReply, type BrowserRequest, type ConnectionAnswer, type ConnectionRequest } from "@nd-factory/contracts/browser-extension";
 import { showOperating } from "./badge.ts";
-import { canOpen, GUARD_REMOVERS, holdsLocked, isLocked, type Look, LOOK, opensRefused, rulesOf } from "./guard.ts";
+import { canOpen, GUARD_REMOVERS, holdsLocked, isLocked, type Locked, type Look, LOOK, opensRefused, rulesOf } from "./guard.ts";
 import { addedOrigins } from "./origin.ts";
 import { allow, isAllowed } from "./ranges.ts";
 import { askScope } from "./scope-window.ts";
 import { serial } from "./serial.ts";
 
-// 足した nd-factory のページ 1 つとの接続。開いているどのタブも操作に加え、頼みを chrome.debugger へ渡す。nd-factory のページだけは外す（docs/nd-factory/detail/browser-extension.md の「拡張機能の中の接続」）。
+// 足した nd-factory のページ 1 つとの接続。開いているどのタブも操作に加え、頼みを chrome.debugger へ渡す。本人が開いた nd-factory のページだけは外す（docs/nd-factory/detail/browser-extension.md の「拡張機能の中の接続」）。
 // 相手にするページは同時に 1 つで、接続は Service Worker のメモリだけが持つ。止まれば切れたことになり、次に動いたときに片付ける
 
 type Params = Record<string, unknown>;
@@ -17,8 +17,6 @@ type Child = { readonly parent: Session; readonly attached: Params; readonly che
 type Tab = {
   /** 守りがそろい、操作してよいか */
   ready: boolean;
-  /** AI のために開いたタブか。本人のタブでは、nd-factory を開いたら操作をやめて本人に返す */
-  isMade: boolean;
   /** 操作に加え終えたら解ける。加えられなければ投げる */
   adopted: Promise<void>;
   /** 相手が Target.setAutoAttach で、中の埋め込みの知らせを求めたセッション。値は、止めたまま渡すか */
@@ -35,8 +33,12 @@ type Connection = {
   phase: "asking" | "gathering" | "open";
   /** AI が開くと言ったオリジン。フロントの帯に出すだけで、範囲を決めない */
   readonly asked: Set<string>;
-  /** 操作させない nd-factory のオリジン。足したものと、印で見分けたもの */
+  /** nd-factory のオリジン。足したものと、印で見分けたものと、つないでいる間に外したもの */
   readonly factories: Set<string>;
+  /** 今足してある nd-factory のオリジン。要求に印が付くので、AI のために開いたタブで開ける */
+  added: readonly string[];
+  /** AI のために開いたタブと、そこから開いたタブ。閉じるまで残し、操作の外に出ても印を付ける。ほかは本人のタブで、nd-factory を開いたら操作をやめて本人に返す */
+  readonly made: Set<number>;
   readonly tabs: Map<number, Tab>;
   readonly ended: AbortController;
   /** 届いた connect を、1 つずつ扱う */
@@ -60,8 +62,10 @@ let current: Connection | undefined;
 const watchers = new Set<() => void>();
 
 const readyTabs = (connection: Connection) => [...connection.tabs].flatMap(([id, { ready }]) => (ready ? [id] : []));
-/** 操作させないオリジン。拡張機能自身のページからは、守りを外せる */
-const lockedOf = ({ factories }: Connection) => [location.origin, ...factories];
+/** タブで操作させないオリジン。`tabId` を省くと本人のタブとして扱う。拡張機能自身のページからは、守りを外せる */
+const lockedOf = ({ factories, added, made }: Connection, tabId?: number): Locked => ({ origins: [location.origin, ...factories], opened: tabId !== undefined && made.has(tabId) ? added : [] });
+/** AI のために開くタブで操作させないオリジン */
+const lockedInMade = (connection: Connection): Locked => ({ ...lockedOf(connection), opened: connection.added });
 export const isConnected = (): boolean => current !== undefined;
 /** 接続が変わるたびに `changed` を呼ぶ。返した関数でやめる */
 export function watchConnection(changed: () => void): () => void {
@@ -92,7 +96,7 @@ const applyRules = serial(async () => {
   const before = await chrome.declarativeNetRequest.getSessionRules();
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: before.map(({ id }) => id),
-    addRules: current ? rulesOf(current.id, [...current.factories], [...current.tabs.keys()]) : [],
+    addRules: current ? rulesOf(current.id, { origins: [...current.factories], opened: current.added }, { operated: [...current.tabs.keys()], made: [...current.made] }) : [],
   });
 });
 
@@ -168,7 +172,7 @@ const viewOf = async (tabId: number) => {
 /** セッションの中に、操作させないページが無いことを確かめる。守りを掛ける前に開いたページは、規則に掛からない */
 async function assertUnlocked(connection: Connection, tabId: number, session: Session): Promise<void> {
   const { frameTree } = await cdp(tabId, session, "Page.getFrameTree");
-  if (holdsLocked(frameTree as Parameters<typeof holdsLocked>[0], lockedOf(connection))) throw new Error("the tab shows an nd-factory page");
+  if (holdsLocked(frameTree as Parameters<typeof holdsLocked>[0], lockedOf(connection, tabId))) throw new Error("the tab shows an nd-factory page");
 }
 async function assertNotFactory(connection: Connection, tabId: number): Promise<void> {
   await assertUnlocked(connection, tabId, null);
@@ -177,17 +181,14 @@ async function assertNotFactory(connection: Connection, tabId: number): Promise<
   // 見ている間にページが移った
   if (look === undefined) throw new Error("the page is gone");
   if (look.marked) connection.factories.add(look.origin);
-  if (isLocked(look.origin, lockedOf(connection))) throw new Error("the tab shows an nd-factory page");
+  if (isLocked(look.origin, lockedOf(connection, tabId))) throw new Error("the tab shows an nd-factory page");
 }
 
 /** タブを操作に加える。もう加えていれば、それを待つ。加えられなければ、ふだんのタブに戻して投げる */
-function adopt(connection: Connection, tabId: number, isMade = false): Promise<void> {
+function adopt(connection: Connection, tabId: number): Promise<void> {
   const before = connection.tabs.get(tabId);
-  if (before !== undefined) {
-    before.isMade ||= isMade;
-    return before.adopted;
-  }
-  const tab: Tab = { ready: false, isMade, adopted: Promise.resolve(), watched: new Map(), enabled: new Map(), children: new Map() };
+  if (before !== undefined) return before.adopted;
+  const tab: Tab = { ready: false, adopted: Promise.resolve(), watched: new Map(), enabled: new Map(), children: new Map() };
   connection.tabs.set(tabId, tab);
   return (tab.adopted = guardTab(connection, tabId, tab));
 }
@@ -210,11 +211,11 @@ async function guardTab(connection: Connection, tabId: number, tab: Tab): Promis
     throw error;
   }
 }
-/** 本人のタブが `url` へ移った。操作の外にあれば加える */
+/** 操作の外にあるタブが `url` へ移った。操作してよければ加える */
 async function consider(connection: Connection, tabId: number, url: string): Promise<void> {
   // 加えている途中のタブが移ると、加えられずに終わることがある
   await connection.tabs.get(tabId)?.adopted.catch(ignore);
-  if (current === connection && canOpen(url, lockedOf(connection))) await adopt(connection, tabId);
+  if (current === connection && canOpen(url, lockedOf(connection, tabId))) await adopt(connection, tabId);
 }
 /** 開いているタブをすべて加える。眠っているタブは起こさず、本人が開いたときに加える */
 async function gather(connection: Connection): Promise<void> {
@@ -250,10 +251,11 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
   if (connection.phase !== "open") return refusal("origin");
   if (request.op === "tabs") return { ok: true, tabs: await Promise.all(readyTabs(connection).map(viewOf)) };
   if (request.op === "open") {
-    if (!canOpen(request.url, lockedOf(connection))) return refusal("origin");
+    if (!canOpen(request.url, lockedInMade(connection))) return refusal("origin");
     const tab = await openBlank(connection);
+    connection.made.add(tab);
     try {
-      await adopt(connection, tab, true);
+      await adopt(connection, tab);
       if (request.url !== "about:blank") {
         const { errorText } = await cdp(tab, null, "Page.navigate", { url: request.url });
         if (typeof errorText === "string") throw new Error(errorText);
@@ -272,7 +274,7 @@ async function perform(connection: Connection, request: BrowserRequest): Promise
   }
   const { session, method, params } = request;
   if (!isKnown(tab, session)) return refusal("tab");
-  if (opensRefused(method, params, lockedOf(connection))) return refusal("origin");
+  if (opensRefused(method, params, lockedOf(connection, request.tab))) return refusal("origin");
   if (method === "Target.setAutoAttach") {
     watchChildren(connection, request.tab, tab, session, params);
     return { ok: true, result: {} };
@@ -348,7 +350,7 @@ chrome.debugger.onEvent.addListener(({ tabId, sessionId }, method, given) => {
   const session = sessionId ?? null;
   const params = (given ?? {}) as Params;
   // 規則をくぐって開いた。守りを掛ける前に始まった移動は、規則に当たらない
-  if (method === "Page.frameNavigated" && isLocked((params["frame"] as { url: string }).url, lockedOf(connection))) return void lose(connection, tabId);
+  if (method === "Page.frameNavigated" && isLocked((params["frame"] as { url: string }).url, lockedOf(connection, tabId))) return void lose(connection, tabId);
   const shown = tab.ready && isKnown(tab, session);
   if (method === "Target.attachedToTarget") addChild(connection, tabId, tab, session, params);
   if (shown && isAsked(tab, session, method)) emit(connection, { event: "cdp", tab: tabId, session, method, params });
@@ -365,7 +367,11 @@ chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   if (reason === "canceled_by_user") end(current, "banner");
   else void lose(current, tabId);
 });
-chrome.tabs.onRemoved.addListener((tabId) => void (current && lose(current, tabId)));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (current === undefined) return;
+  current.made.delete(tabId);
+  void lose(current, tabId);
+});
 // Chrome は、タブが別のページへ移ると印を消す
 chrome.tabs.onUpdated.addListener((tabId) => void (current?.tabs.get(tabId)?.ready && paint(tabId)));
 
@@ -374,36 +380,46 @@ chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
   if (current === undefined || current.phase === "asking" || frameId !== 0 || current.tabs.get(tabId)?.ready) return;
   void consider(current, tabId, url).catch(ignore);
 });
-// 操作しているタブから空のまま開いた新しいタブ。ほかは、ページが開いたときに加わる
+// 操作しているタブから開いた新しいタブ。空のまま開いたものはここで加え、ほかは、ページが開いたときに加わる
 chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId, url }) => {
-  const opener = current?.tabs.get(sourceTabId);
-  if (current !== undefined && opener !== undefined && (url === "" || url === "about:blank")) void adopt(current, tabId, opener.isMade).catch(ignore);
+  if (current === undefined) return;
+  // 元のタブから中を操作できるので、加わる前から印を付ける
+  if (current.made.has(sourceTabId)) {
+    current.made.add(tabId);
+    void applyRules();
+  }
+  if (current.tabs.has(sourceTabId) && (url === "" || url === "about:blank")) void adopt(current, tabId).catch(ignore);
 });
 /** 規則が nd-factory への移動を止めた。印で止めたなら、印の付かない応答も止める。本人のタブなら、操作をやめてから開き直す */
-async function handBack(connection: Connection, tabId: number, tab: Tab, url: string): Promise<void> {
+async function handBack(connection: Connection, tabId: number, url: string): Promise<void> {
   connection.factories.add(new URL(url).origin);
-  if (tab.isMade) return applyRules();
+  if (connection.made.has(tabId)) return applyRules();
   await lose(connection, tabId);
   await chrome.tabs.update(tabId, { url });
 }
 chrome.webNavigation.onErrorOccurred.addListener(({ tabId, frameId, url, error }) => {
-  const tab = current?.tabs.get(tabId);
-  if (current === undefined || tab === undefined || frameId !== 0 || error !== BLOCKED || !/^https?:/.test(url)) return;
-  void handBack(current, tabId, tab, url).catch(ignore);
+  if (current === undefined || !current.tabs.has(tabId) || frameId !== 0 || error !== BLOCKED || !/^https?:/.test(url)) return;
+  void handBack(current, tabId, url).catch(ignore);
 });
 
 const keepAwake = () => void chrome.runtime.getPlatformInfo();
 
 // ---- ページからの頼み ----
 
+/** 足してある nd-factory を覚える。外したものは、印が付かなくなるので、切れるまで操作させない */
+function setAdded(connection: Connection, added: readonly string[]): void {
+  connection.added = added;
+  for (const origin of added) connection.factories.add(origin);
+}
+
 /** 頼みを受ける。まだ許していなければ、拡張機能の窓で「すべてのサイト」を本人に聞き、開いているタブを集める */
 async function admit(connection: Connection, asked: string[]): Promise<void> {
   await cleaned.catch(ignore);
-  const { factories, origin: page, ended } = connection;
+  const { origin: page, ended } = connection;
   const added = await addedOrigins();
   // 許可を外した後も、開いたままのページにはスクリプトが残る
   if (!added.includes(page)) return end(connection, "failed");
-  for (const origin of added) factories.add(origin);
+  setAdded(connection, added);
   if (connection.phase === "asking") {
     if (!(await isAllowed(page))) {
       const agreed = await askScope({ page }, ended.signal);
@@ -417,14 +433,14 @@ async function admit(connection: Connection, asked: string[]): Promise<void> {
     if (ended.signal.aborted) return;
     connection.phase = "open";
   }
-  for (const origin of asked) if (!isLocked(origin, [...factories])) connection.asked.add(origin);
+  for (const origin of asked) if (!isLocked(origin, lockedInMade(connection))) connection.asked.add(origin);
   tellScope(connection);
 }
 
 function connect(page: chrome.runtime.Port, origin: string, { connection_id, origins }: Extract<ConnectionRequest, { type: "nd-extension:connect" }>): void {
   if (current !== undefined && (current.page !== page || current.id !== connection_id)) return post(page, { type: "nd-extension:disconnected", connection_id, reason: "busy" });
   if (current === undefined) {
-    const made: Connection = { id: connection_id, page, origin, phase: "asking", asked: new Set(), factories: new Set(), tabs: new Map(), ended: new AbortController(), admit: serial((asked) => admit(made, asked)) };
+    const made: Connection = { id: connection_id, page, origin, phase: "asking", asked: new Set(), factories: new Set(), added: [], made: new Set(), tabs: new Map(), ended: new AbortController(), admit: serial((asked) => admit(made, asked)) };
     current = made;
     tellWatchers();
     const timer = setInterval(keepAwake, KEEP_AWAKE_MS);
@@ -452,13 +468,13 @@ export function receive(page: chrome.runtime.Port, origin: string, request: Excl
 /** ページが閉じた */
 export const pageClosed = (page: chrome.runtime.Port): void => void (current?.page === page && end(current, "page"));
 
-/** 足した nd-factory のオリジンが変わった。相手のページを外したら切り、新しく足したものは、開いているタブも操作の外に出す */
+/** 足した nd-factory のオリジンが変わった。相手のページを外したら切り、ほかは、操作させなくなったページのタブを操作の外に出す */
 export async function addedChanged(): Promise<void> {
   const connection = current;
   if (connection === undefined) return;
   const added = await addedOrigins();
   if (!added.includes(connection.origin)) return end(connection, "failed");
-  for (const origin of added) connection.factories.add(origin);
+  setAdded(connection, added);
   for (const tabId of readyTabs(connection)) void assertUnlocked(connection, tabId, null).catch(() => lose(connection, tabId));
   await applyRules();
 }

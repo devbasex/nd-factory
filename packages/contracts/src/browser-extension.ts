@@ -43,7 +43,7 @@ export type BrowserRequest = z.infer<typeof browserRequest>;
 export const relayedBrowserRequest = z.union([browserRequest, z.strictObject({ op: z.literal("finish") })]);
 export type RelayedBrowserRequest = z.infer<typeof relayedBrowserRequest>;
 
-/** 断った理由。invalid は形が違う頼み（前の版の拡張機能では、知らない命令も）、tab は操作の外のタブ、origin は nd-factory のように開かないページ、failed は Chrome が返した誤り */
+/** 断った理由。invalid は形が違う頼み（前の版の拡張機能では、知らない命令も）、tab は操作の外のタブ、origin は開かないページ（足していない nd-factory など）、failed は Chrome が返した誤り */
 export const browserRefusal = z.enum(["invalid", "tab", "origin", "failed"]);
 
 /** 頼み 1 つへの答え。tabs は操作してよいタブの全部、open は開いたタブ、command は result に Chrome の答え */

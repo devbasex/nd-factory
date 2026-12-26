@@ -18,12 +18,9 @@ export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
 
-// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、wide はエディターを広げた形、
+// パネルを決める URL の値。種類と、中身を指す値（web-routes.md の「作り直した後のルート」）。tab と ev は判断資料のタブと根拠、
 // talk は実行の会話の ID（#1458）
-const PARAMS = ["panel", "repo", "issue", "name", "id", "talk", "notice", "tab", "ev", "wide"];
-
-/** エディターを広げた形（`&wide=1`）か */
-export const isWide = (search: string): boolean => panelOf(search) === "editor" && new URLSearchParams(search).get("wide") === "1";
+const PARAMS = ["panel", "repo", "issue", "name", "id", "talk", "notice", "tab", "ev"];
 
 /** 依頼の区分が開くパネル。`ndf ask` の質問は判断資料、検証依頼は検証依頼の手順、ほかは承認資料 */
 export const panelOfGate = (gate: string): MaterialPanel => (gate === "ask" ? "question" : gate === "verify" ? "verification" : "approval");
@@ -231,8 +228,6 @@ export function SidePanel({
   onTab,
   onClose,
   goesBack = false,
-  wide = false,
-  actions = null,
   dock = null,
   heading = null,
   children,
@@ -246,10 +241,6 @@ export function SidePanel({
   onClose: () => void;
   // 閉じると、開く前にいたページへ戻るか。ボタンの名前を「戻る」にする
   goesBack?: boolean;
-  // エディターを広げた形。会話を隠して、画面の幅いっぱいに出す
-  wide?: boolean;
-  // 見出しに置く、種類ごとのボタン（エディターの「広げる」「戻す」）
-  actions?: ReactNode;
   // 描くパネル。パネルの配置で描く幅だけ渡す
   dock?: DockPanelId | null;
   // 見出しの上に出す行（進捗のパネルの、どのセッションか）
@@ -266,12 +257,11 @@ export function SidePanel({
     <>
       {/* パネルの配置では、幅は配置の境目で変える */}
       {dock === null ? <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" /> : null}
-      <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind} data-wide={wide}>
+      <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
         {heading}
-        <header className="nd-panel-head" hidden={!tabbed && actions === null}>
+        <header className="nd-panel-head" hidden={!tabbed}>
           {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
           {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
-          {actions}
           {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
           {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
         </header>

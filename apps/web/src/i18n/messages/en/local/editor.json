@@ -6,10 +6,7 @@
       "openFailed": "Could not open this file. It was not found, is larger than 10 MB, is not text, or is outside the working folder",
       "openHere": "Open in the editor",
       "github": "GitHub",
-      "wide": "Expand",
-      "narrow": "Restore",
       "machineSettings": "Machine settings",
-      "openAnyway": "Open anyway",
       "reconnect": "Reconnect",
       "empty": "Select a file name in the conversation or a material to open that line here",
       "connecting": "Connecting to the editor",
@@ -34,7 +31,6 @@
         "stopped": "The session is stopped, so the editor cannot open. Resume it to open the editor",
         "disconnected": "Your machine is not connected. The editor opens once the machine is connected",
         "outdated": "The nd runtime on this machine cannot open the editor. Update the nd runtime",
-        "memory": "Your machine has less than 1.5 GB of free memory. Opening the editor may slow the machine down",
         "dropped": "The connection to the editor was lost and has not come back for 30 seconds",
         "unavailable": "The editor is not available in this installation",
         "failed": "Could not open the editor"

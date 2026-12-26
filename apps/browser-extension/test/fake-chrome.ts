@@ -40,7 +40,7 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
     permissions: { onAdded: events.added, onRemoved: events.removed, getAll: () => Promise.resolve({ origins: state.patterns }) },
     scripting: { executeScript: done, unregisterContentScripts: done, registerContentScripts: (scripts: { matches?: string[] }[]) => Promise.resolve(state.registered.push(...scripts)) },
     declarativeNetRequest: {
-      ResourceType: { MAIN_FRAME: "main_frame" },
+      ResourceType: { MAIN_FRAME: "main_frame", XMLHTTPREQUEST: "xmlhttprequest" },
       getSessionRules: () => Promise.resolve(state.rules),
       updateSessionRules: ({ addRules }: { addRules: SessionRule[] }) => Promise.resolve(void (state.rules = addRules)),
     },
