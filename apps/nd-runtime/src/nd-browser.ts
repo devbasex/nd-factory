@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { browserConnectionsCreateRequest, browserConnectionStatus } from "@nd-factory/contracts/machine-endpoint";
-import { BROWSER_PURPOSE_MAX, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
+import { browserConnectionsCreateRequest, type BrowserConnectionStatus, browserConnectionStatus } from "@nd-factory/contracts/machine-endpoint";
+import { BROWSER_PURPOSE_MAX } from "@nd-factory/contracts/rows/local/browser-connections";
 import { LOCAL_BROWSER_ORIGINS_MAX } from "@nd-factory/contracts/rows/users";
 import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
@@ -62,7 +62,7 @@ const ASK_USER = "頼み直す前に、続けてよいかを利用者に確認�
 const TELL_USER = "利用者に伝えてください";
 const WAITING = "利用者の許可を待っている頼みがあります。頼み直さずに待ってください";
 /** 切れた理由ごとの、起きたことと、AI が次にすること */
-const END_REASONS: Readonly<Record<BrowserEndReason, readonly [happened: string, next: string]>> = {
+const END_REASONS: Readonly<Record<NonNullable<BrowserConnectionStatus["ended"]>["reason"], readonly [happened: string, next: string]>> = {
   refused: ["利用者が接続を許可しませんでした", ASK_USER],
   busy: ["別の nd-factory のページが Chrome に接続していました", "そのページで切断するよう利用者に伝えてから、頼み直してください"],
   page: ["利用者が nd-factory のページで切断したか、別の接続に切り替えました", ASK_USER],

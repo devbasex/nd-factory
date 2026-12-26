@@ -33,7 +33,7 @@ import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
 import type { EditorAccess } from "../modules/local/editors.ts";
-import { closeChromeLinks, closeLoginLinks } from "../modules/local/relay-links.ts";
+import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinksClosed } from "../modules/local/relay-links.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../modules/machines/machine-auth.ts";
@@ -503,7 +503,8 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         log,
       }),
   };
-  const handlers: Readonly<Record<string, Handler>> = {
+  const linkClosing = (on: Db): LinkClosing => ({ access: endpoint.editors, db: on, nowMs: clock.epochMs(), log });
+  const handlers: Readonly<Record<string, Handler>> = withDeveloperLinksClosed({
     ...createApiHandlers(
       {
         cognito: cognitoAdmin,
@@ -511,7 +512,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         config: settings?.config ?? CLOSED_CONFIG,
         link,
         log,
-        closeEditors: (db, userId, opener) => closeLoginLinks({ access: endpoint.editors, db, nowMs: clock.epochMs(), log }, userId, opener),
+        closeEditors: (db, userId, opener) => closeLoginLinks(linkClosing(db), userId, opener),
       },
       { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }) },
       notices,
@@ -521,9 +522,9 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ),
     ...createMachineHandlers(endpoint),
     ...createLocalHandlers(localDeps),
-    ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: endpoint.editors, db, nowMs: clock.epochMs(), log }, userId, localBrowserId)),
+    ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createSaasHandlers(flags, visibleProjects),
-  };
+  }, linkClosing);
   return {
     ...(serviceVersion === undefined ? {} : { serviceVersion }),
     operations: OPERATIONS,

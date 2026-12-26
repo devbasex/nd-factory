@@ -18,7 +18,7 @@ import { findOwnBrowser, pendingChoice, presencesOf, presenceState } from "../lo
 import { machineAuditItem } from "../machines/machine-auth.ts";
 import { readEveryMachine } from "../machines/rows.ts";
 import { type Loaded, load, loadAll } from "../projects/rows.ts";
-import { whenFlagOn } from "../saas/index.ts";
+import { developerModeChecks, whenFlagOn } from "../saas/index.ts";
 import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import { cutLink, signInOf, type EditorAccess, openableSession } from "./editors.ts";
@@ -49,6 +49,8 @@ const INTERRUPTIONS: ReadonlySet<BrowserEndReason | null> = new Set(["lost", "un
 const STOPS: ReadonlySet<BrowserEndReason> = new Set(["refused", "page", "icon", "banner"]);
 
 const isOpen = (row: BrowserConnectionRow): row is OpenRow => row.state === "open" && row.link !== null;
+/** 最後につないだか延ばしたときに、開発者モードだったか */
+const isDeveloper = (row: BrowserConnectionRow): boolean => row.developer_mode === true;
 const editorIdOf = (link: Link): Id<"edt"> => link.editor_id as Id<"edt">;
 
 const readConnections = async (db: Db, machineId: string, nowMs: number): Promise<Connection[]> =>
@@ -58,7 +60,7 @@ const readConnections = async (db: Db, machineId: string, nowMs: number): Promis
 const change = (read: Connection, set: Partial<BrowserConnectionRow>, nowMs: number, onConflict: "rebuild" | "fail"): TransactItem =>
   replaceRead({ table: "local", codec: browserConnectionCodec, read, next: { ...read.row, ...set, updated_at: new Date(nowMs).toISOString(), expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS }, onConflict });
 
-const disconnected = (row: BrowserConnectionRow, reason: BrowserEndReason): AuditBrowser => ({ event: "disconnected", origins: row.origins, reason });
+const disconnected = (row: BrowserConnectionRow, reason: BrowserEndReason): AuditBrowser => ({ event: "disconnected", origins: row.origins, reason, developer_mode: isDeveloper(row) });
 
 /** API が切ったことの記録。切った人の要求とは別の行なので、主体は持ち主のマシンにする */
 const disconnectAudit = (row: BrowserConnectionRow, reason: BrowserEndReason, clock: Clock): TransactItem =>
@@ -173,6 +175,9 @@ function openHandler(deps: LocalDeps): Handler {
     if (item.challenge !== row.challenge) return refuse(409, "browser_challenge_used");
     if (!(await isSignedBy(browser.row.public_key, connectionSignatureText(deps.webOrigin, row.connection_id, row.challenge), item.signature))) return refuse(409, "browser_signature_invalid");
 
+    // 開発者モードかは、コンテナの頼みによらず、つなぐたびに判定する
+    const developer = await developerModeChecks(ctx.db, principal.userId, container.project_id);
+    const developer_mode = developer !== null;
     const nowMs = ctx.clock.epochMs();
     const now = ctx.clock.iso();
     const ended = await endOf(access, row, nowMs);
@@ -190,16 +195,17 @@ function openHandler(deps: LocalDeps): Handler {
     await access.store.create({ editorId, hashes: { browser: ticket.hash }, ticketExpiresAtMs: ticket.expiresAtMs, linkExpiresAtMs });
     const link: Link = { editor_id: editorId, local_browser_id: browser.row.local_browser_id, ...signInOf(principal), runtime_ticket: "pending", opened_at, linked_at: now };
     return {
-      result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString() } },
+      result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString(), developer_mode } },
       writes: [
         // 並んだ要求に外れたら読み直す。先の要求が値を替えているので、同じ署名は 2 回通らない
-        change(read, { state: "open", challenge: newTokenSecret(), link, end_reason: null }, nowMs, "rebuild"),
+        change(read, { state: "open", challenge: newTokenSecret(), link, end_reason: null, developer_mode }, nowMs, "rebuild"),
+        ...(developer ?? []),
         // 登録の削除と並んでつながない
         replaceRead({ table: "users", codec: localBrowserCodec, read: browser, next: { ...browser.row, last_used_at: now }, onConflict: "rebuild" }),
         { table: "local", op: "check", key: sessionContainerKey(container), condition: cond.and(cond.eq("version", container.version), cond.eq("state", "running")), onConflict: "state_mismatch" },
         ...(replaced === null ? [] : [disconnectAudit(row, replaced, ctx.clock)]),
       ],
-      auditBrowser: { event: "connected", origins: row.origins, reason: null },
+      auditBrowser: { event: "connected", origins: row.origins, reason: null, developer_mode },
       afterCommit: async () => void (await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id })),
     };
   };
@@ -240,9 +246,17 @@ const extendHandler =
     if (!isOpen(row) || deps.editors === undefined) return closed;
     // 登録を消した後に切りそこねた接続を、延ばして使わせない
     if ((await findOwnBrowser(ctx.db, row.user_id, row.link.local_browser_id)) === undefined) return closed;
+    const container = await readContainer(ctx.db, row.machine_id, row.session_id);
+    const developer = container === null ? null : await developerModeChecks(ctx.db, row.user_id as Id<"usr">, container.project_id);
+    const developer_mode = developer !== null;
+    // 開発者モードでなくなったときに切りそこねた接続を、ここで切る
+    if (isDeveloper(row) && !developer_mode) {
+      await endBrowserConnections({ access: deps.editors, db: ctx.db, nowMs, log: deps.log }, row.machine_id, (opener) => opener.connection_id === row.connection_id, "developer");
+      return closed;
+    }
     const untilMs = nowMs + EDITOR_LINK_TTL_MS;
     if (!(await deps.editors.store.extend(editorIdOf(row.link), nowMs, untilMs))) return closed;
-    return { result: { ok: true, item: { connection_id: row.connection_id, link_expires_at: new Date(untilMs).toISOString() } }, writes: [] };
+    return { result: { ok: true, item: { connection_id: row.connection_id, link_expires_at: new Date(untilMs).toISOString(), developer_mode } }, writes: isDeveloper(row) === developer_mode ? [] : [change(read, { developer_mode }, nowMs, "rebuild"), ...(developer ?? [])] };
   };
 
 const closeHandler =
@@ -285,7 +299,7 @@ async function recordEnd({ db, nowMs }: Pick<LinkClosing, "db" | "nowMs">, read:
 const isOpenConnection = (read: Connection): read is Connection & { readonly row: OpenRow } => isOpen(read.row);
 
 /** マシンの、条件に合う開いている接続を切る。障害は投げずにログへ残す（切れなかった接続も、15 分の期限で中継が止める） */
-export async function endBrowserConnections({ access, db, nowMs, log }: LinkClosing, machineId: string, match: (opener: LinkOpener & { readonly local_browser_id: string }) => boolean, reason: BrowserEndReason): Promise<number> {
+export async function endBrowserConnections({ access, db, nowMs, log }: LinkClosing, machineId: string, match: (opener: LinkOpener & { readonly local_browser_id: string; readonly connection_id: string }) => boolean, reason: BrowserEndReason): Promise<number> {
   if (access === undefined) return 0;
   let ended = 0;
   try {
@@ -300,6 +314,18 @@ export async function endBrowserConnections({ access, db, nowMs, log }: LinkClos
     log?.warn("手元の Chrome への接続を切るか、切れたことを書けない", { error: error instanceof Error ? error.name : "unknown" });
   }
   return ended;
+}
+
+/** マシンの、開発者モードの接続のうち、もう開発者モードでないものを切る（切る・SaaS オーナーを外れる・プロジェクトを見られなくなる） */
+export async function endStaleDeveloperConnections(closing: LinkClosing, machineId: string): Promise<number> {
+  const { db, nowMs } = closing;
+  const open = (await readConnections(db, machineId, nowMs)).map(({ row }) => row).filter((row) => isOpen(row) && isDeveloper(row));
+  const stale = new Set<string>();
+  for (const row of open) {
+    const container = await readContainer(db, machineId, row.session_id);
+    if (container === null || (await developerModeChecks(db, row.user_id as Id<"usr">, container.project_id)) === null) stale.add(row.connection_id);
+  }
+  return stale.size === 0 ? 0 : await endBrowserConnections(closing, machineId, (opener) => stale.has(opener.connection_id), "developer");
 }
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
@@ -346,16 +372,17 @@ export async function browserConnectionsCreate(deps: LocalDeps, db: Db, machine:
 
 /**
  * セッションの、直前の接続が切れた理由と時刻と、許可を待つ頼みの有無。フィーチャートグルが Off なら null。行には書かない（書くのはハートビート）。
- * readsFinished が偽の前の版の nd ランタイムは、理由 finished を読めないので、前と同じ page で返す
+ * 開発者モードでなくなって切れたことは、本人が切ったのと同じ page で返す。readsFinished が偽の前の版の nd ランタイムは、理由 finished を読めないので、前と同じ page で返す
  */
 export async function browserConnectionStatus(deps: LocalDeps, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string, nowMs: number, readsFinished: boolean): Promise<BrowserConnectionStatus | null> {
   if (!((await deps.flags?.isOn("local_browser", machine.user_id as Id<"usr">)) ?? false)) return null;
   const rows = (await readConnections(db, machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === sessionId);
+  const toldReason = (reason: BrowserEndReason) => (reason === "developer" || (reason === "finished" && !readsFinished) ? "page" : reason);
   const ends = await Promise.all(
     rows.map(async (row) => {
-      if (row.end_reason !== null) return { reason: row.end_reason === "finished" && !readsFinished ? ("page" as const) : row.end_reason, ended_at: row.updated_at };
+      if (row.end_reason !== null) return { reason: toldReason(row.end_reason), ended_at: row.updated_at };
       const reason = await endOf(deps.editors, row, nowMs);
-      return reason === null ? null : { reason, ended_at: new Date(nowMs).toISOString() };
+      return reason === null ? null : { reason: toldReason(reason), ended_at: new Date(nowMs).toISOString() };
     }),
   );
   const [ended = null] = ends.filter((end) => end !== null).sort((a, b) => b.ended_at.localeCompare(a.ended_at));
