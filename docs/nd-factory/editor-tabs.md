@@ -1,6 +1,6 @@
 # エディターのファイルのタブとメニュー
 
-開いたファイル 1 つをペインのタブ 1 つにする形と、本文の上に保存・名前の変更・編集・検索のメニューを置く設計である（[#2632](https://github.com/devbasex/nd-factory/issues/2632)）。nd-factory が回す開発のための製品のフロント・API・nd ランタイムの話である。2026-12-26 にオーナーの承認を受けた（[#2651](https://github.com/devbasex/nd-factory/pull/2651)）。作るのは [作る順](#作る順) の Issue である。ファイルをペインのタブに 1 つずつ並べること・閉じる確認・同じ名前の見分け・開く入口は入っている（[作り](detail/panel-layout.md#ファイルのタブ)）。メニューと名前の変更は、まだ作っていない。 「それでも開く」と「広げる」を消すことは [#2631](https://github.com/devbasex/nd-factory/issues/2631) が受け持つ。
+開いたファイル 1 つをペインのタブ 1 つにする形と、本文の上に保存・名前の変更・編集・検索のメニューを置く設計である（[#2632](https://github.com/devbasex/nd-factory/issues/2632)）。nd-factory が回す開発のための製品のフロント・API・nd ランタイムの話である。2026-12-26 にオーナーの承認を受けた（[#2651](https://github.com/devbasex/nd-factory/pull/2651)）。作るのは [作る順](#作る順) の Issue である。ファイルをペインのタブに 1 つずつ並べること・閉じる確認・同じ名前の見分け・開く入口は入っている（[作り](detail/panel-layout.md#ファイルのタブ)）。メニューと名前の変更は、まだ作っていない。「それでも開く」と「広げる」を消すことは [#2631](https://github.com/devbasex/nd-factory/issues/2631) が受け持つ。
 
 押して試せるモックは [mock/editor-tabs/](mock/editor-tabs/README.md) にある。
 
@@ -176,15 +176,13 @@ flowchart LR
 
 ## 変える決まり
 
-作った後に、次の文書を今の形に直す。
+メニューと名前の変更を作った後に、次の文書を今の形に直す。
 
 | 文書 | 直すこと |
 | --- | --- |
-| [パネルの配置](panel-layout.md) | 「パネルの種類」のエディターの行、「セッションに付くパネル」の題、「作業場所のツリー」、「見えないパネル」、「動かし方」の「閉じる操作に確認を出さない」にファイルのタブの例外を足す |
-| [パネルの配置の作り](detail/panel-layout.md) | エディターのパネルの ID・持ち主・読み直した後・形が替わるとき |
-| エディターのパネル（`fragments/detail/web-panels/`）・[作業場所と検索の作り](detail/side-files.md) | タブ・メニュー・行の「⋯」・接続の数え方 |
+| エディターのパネル（`fragments/detail/web-panels/`）・[作業場所と検索の作り](detail/side-files.md) | メニュー・行の「⋯」 |
 | [エディターのファイルの操作](detail/session-editor-files.md)・[使える機能の知らせ](detail/runtime-update.md#使える機能の知らせ) | 名前の変更と `editor_rename` |
-| 用語集の「プレビューのタブ」・前のモック `mock/editor/` | ファイルのタブの説明。前のモックは、本文・差分の場面をこのモックへ移して消す |
+| 前のモック `mock/editor/` | 本文・差分の場面をこのモックへ移して消す |
 
 ## 作る順
 

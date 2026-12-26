@@ -204,7 +204,7 @@ describe("CI と開発の道具の版", () => {
   it("CI の PostgreSQL のメジャー版は、本番の Aurora のメジャー版と Renovate の上限にそろう", () => {
     const aurora = /AuroraPostgresEngineVersion\.VER_(\d+)_\d+/.exec(read("infra/lib/progress-db.ts"))?.[1];
     expect(aurora).toBeDefined();
-    const tags = new Set([...read(".github/workflows/ci.yml").matchAll(/postgres:([^@\s]+)@sha256:/g)].map((match) => match[1]));
+    const tags = new Set([...read("tools/checks/save-postgres-image.sh").matchAll(/postgres:([^@\s]+)@sha256:/g)].map((match) => match[1]));
     expect([...tags]).toEqual([aurora]);
     expect(allowedVersionsOf((rule) => rule.matchPackageNames?.includes("public.ecr.aws/docker/library/postgres") === true)).toBe(`/^${aurora}$/`);
   });

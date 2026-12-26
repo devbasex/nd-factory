@@ -19,6 +19,7 @@ export function approvalItems(
   now: string,
 ): TransactItem[] {
   const { approval_id, project_id } = about;
+  const material = cleanMaterial(request.material);
   const state = about.answer_id === undefined ? ({ state: "waiting", waiting_since: now } as const) : ({ state: "answered", delivery: "pending" } as const);
   const create = (item: NonNullable<TransactItem["item"]>): TransactItem => putIfAbsent({ table: "decisions", item, onConflict: "fail" });
   return [
@@ -29,12 +30,13 @@ export function approvalItems(
         gate: gateOf(request.step),
         title: fitted(redact(request.what) as string, TITLE_MAX, cleanText).text,
         ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX, cleanText).text }),
+        ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),
         material_digest: request.digest,
         ...state,
       }),
     ),
     create(rowToCreate(approvalRefCodec, { approval_id, project_id })),
-    ...materialParts(approval_id, cleanMaterial(request.material)).map((part) => create(rowToCreate(materialPartCodec, part))),
+    ...materialParts(approval_id, material).map((part) => create(rowToCreate(materialPartCodec, part))),
   ];
 }
 

@@ -20573,6 +20573,711 @@
   },
 
   {
+    "name": "acceptance_tests.list",
+
+    "description": "list acceptance_tests",
+
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "machine_id": {
+                "type": "string",
+                "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "session_id": {
+                "type": "string",
+                "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "cursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "machine_id",
+              "session_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
+
+    "outputSchema": {
+      "type": "array",
+
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+
+            "properties": {
+              "ok": {
+                "type": "boolean",
+                "const": true
+              },
+
+              "items": {
+                "type": "array",
+
+                "items": {
+                  "type": "object",
+
+                  "properties": {
+                    "machine_id": {
+                      "type": "string",
+                      "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+
+                    "session_id": {
+                      "type": "string",
+                      "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+
+                    "github": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                    },
+
+                    "read_at": {
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                    },
+
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+
+                    "url": {
+                      "type": "string",
+                      "maxLength": 500,
+                      "format": "uri"
+                    },
+
+                    "rest": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+
+                    "tests": {
+                      "maxItems": 200,
+
+                      "type": "array",
+
+                      "items": {
+                        "type": "object",
+
+                        "properties": {
+                          "test_id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+                          },
+
+                          "issue": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+
+                          "title": {
+                            "type": "string",
+                            "maxLength": 256
+                          },
+
+                          "url": {
+                            "type": "string",
+                            "maxLength": 500,
+                            "format": "uri"
+                          },
+
+                          "check": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+
+                          "environment": {
+                            "type": "object",
+                            "properties": {
+                              "place": {
+                                "type": "string",
+                                "enum": [
+                                  "phone",
+                                  "pc_browser",
+                                  "os_device",
+                                  "permission",
+                                  "occasion"
+                                ]
+                              },
+                              "os": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "macos",
+                                      "windows",
+                                      "linux",
+                                      "chromeos",
+                                      "ios",
+                                      "android"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "note": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "place",
+                              "os",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          },
+
+                          "steps": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "open": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2000
+                                  },
+                                  "do": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2000
+                                  },
+                                  "expect": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 2000
+                                  }
+                                },
+                                "required": [
+                                  "open",
+                                  "do",
+                                  "expect"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+
+                          "document": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "path": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 500
+                                  },
+                                  "heading": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "path",
+                                  "heading"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+
+                          "waiting": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "for": {
+                                    "type": "string",
+                                    "enum": [
+                                      "release",
+                                      "delivery",
+                                      "ai_check"
+                                    ]
+                                  },
+                                  "note": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 500
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "for",
+                                  "note"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+
+                          "truncated": {
+                            "maxItems": 4,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "check",
+                                "open",
+                                "do",
+                                "expect"
+                              ]
+                            }
+                          },
+
+                          "started": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "start_id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "test",
+                                      "drop"
+                                    ]
+                                  },
+                                  "machine_id": {
+                                    "type": "string",
+                                    "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "session_id": {
+                                    "type": "string",
+                                    "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                                  },
+                                  "required": {
+                                    "type": "object",
+                                    "properties": {
+                                      "place": {
+                                        "type": "string",
+                                        "enum": [
+                                          "phone",
+                                          "pc_browser",
+                                          "os_device",
+                                          "permission",
+                                          "occasion"
+                                        ]
+                                      },
+                                      "os": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "macos",
+                                              "windows",
+                                              "linux",
+                                              "chromeos",
+                                              "ios",
+                                              "android"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "note": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 500
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "place",
+                                      "os",
+                                      "note"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "actual": {
+                                    "type": "object",
+                                    "properties": {
+                                      "device": {
+                                        "type": "string",
+                                        "enum": [
+                                          "phone",
+                                          "tablet",
+                                          "pc",
+                                          "unknown"
+                                        ]
+                                      },
+                                      "os": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "macos",
+                                              "windows",
+                                              "linux",
+                                              "chromeos",
+                                              "ios",
+                                              "android"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "browser": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 64
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "device",
+                                      "os",
+                                      "browser"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "substituted": {
+                                    "type": "boolean"
+                                  },
+                                  "same_chrome": {
+                                    "type": "boolean"
+                                  },
+                                  "requested_at": {
+                                    "type": "string",
+                                    "pattern": "^(?:\\d{4}-(?:(?:0[1-9]|1[0-2])-(?:0[1-9]|1\\d|2[0-8])|(?:0[13-9]|1[0-2])-(?:29|30)|(?:0[13578]|1[02])-31)|(?:\\d{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?Z$"
+                                  }
+                                },
+                                "required": [
+                                  "start_id",
+                                  "kind",
+                                  "machine_id",
+                                  "session_id",
+                                  "required",
+                                  "actual",
+                                  "substituted",
+                                  "same_chrome",
+                                  "requested_at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+
+                          "delivery": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pending",
+                                      "claimed",
+                                      "delivered",
+                                      "failed",
+                                      "withdrawn"
+                                    ]
+                                  },
+                                  "failure": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "not_delivered",
+                                          "unconfirmed"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "failure"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+
+                          "approval_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^apr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+
+                        "required": [
+                          "test_id",
+                          "issue",
+                          "title",
+                          "url",
+                          "check",
+                          "environment",
+                          "steps",
+                          "document",
+                          "waiting",
+                          "truncated",
+                          "started",
+                          "delivery",
+                          "approval_id"
+                        ],
+
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+
+                  "required": [
+                    "machine_id",
+                    "session_id",
+                    "github",
+                    "read_at",
+                    "total",
+                    "url",
+                    "rest",
+                    "tests"
+                  ],
+
+                  "additionalProperties": false
+                }
+              },
+
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+
+            "required": [
+              "ok",
+              "items",
+              "next_cursor"
+            ],
+
+            "additionalProperties": false
+          },
+
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 400
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "item_invalid"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "not_found"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 403
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "role_insufficient"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "ok": {
+                    "type": "boolean",
+                    "const": false
+                  },
+                  "status": {
+                    "type": "number",
+                    "const": 404
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "feature_disabled"
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "ok",
+                  "status",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": false,
+      "destructiveHint": false
+    }
+  },
+
+  {
     "name": "browser_connections.list",
     "description": "list browser_connections",
     "inputSchema": {

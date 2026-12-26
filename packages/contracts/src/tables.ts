@@ -10,6 +10,7 @@ import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
 import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
@@ -244,6 +245,9 @@ export const TABLES = defineTables([
       { name: "ndf_schema", skPattern: new RegExp(`^NDF_SCHEMA#${ID}$`), codec: ndfSchemaCodec, writes: "overwrite" },
       { name: "ndf_view", skPattern: /^NDF_VIEW$/, codec: ndfViewCodec, writes: "overwrite" },
       { name: "own_issues", skPattern: new RegExp(`^OWN_ISSUES#${ID}$`), codec: ownIssuesCodec, writes: "overwrite" },
+      { name: "acceptance_test", skPattern: new RegExp(`^ACCEPTANCE#${ID}#${ID}#${ID}$`), codec: acceptanceTestCodec, writes: "overwrite" },
+      { name: "acceptance_tests", skPattern: new RegExp(`^ACCEPTANCES#${ID}#${ID}$`), codec: acceptanceTestsCodec, writes: "overwrite" },
+      { name: "acceptance_start", skPattern: new RegExp(`^ACCEPTANCE_START#${ID}#${ID}$`), codec: acceptanceStartCodec, writes: "overwrite" },
       { name: "queue_view", skPattern: /^QUEUE_VIEW$/, codec: queueViewCodec, writes: "overwrite" },
       { name: "talk_view", skPattern: /^TALK_VIEW$/, codec: talkViewCodec, writes: "overwrite" },
       { name: "talk_chunk", skPattern: new RegExp(`^TALK#${ID}#${ID}#\\d{16}$`), codec: talkChunkCodec, writes: "append" },

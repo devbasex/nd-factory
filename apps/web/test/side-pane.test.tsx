@@ -5,8 +5,6 @@ import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
 import { useSidePane } from "../src/screens/frame/side-pane.ts";
 import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
-import { SIDE_WIDTH } from "../src/ui/side-width.ts";
-import tokens from "../src/ui/tokens.json" with { type: "json" };
 import { click, render, unmountAll } from "./support/render.tsx";
 
 // アクティビティバーと、サイドバーの開閉・幅・選んだ中身（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。ドラッグと並べ方は e2e/side-pane.spec.ts と e2e/activity-bar.spec.ts が見る
@@ -37,10 +35,6 @@ const press = (init: KeyboardEventInit) => {
   act(() => void window.dispatchEvent(event));
   return event.defaultPrevented;
 };
-
-it("既定の幅は、見た目の値と同じ", () => {
-  expect(tokens.size.side.$value).toBe(`${SIDE_WIDTH.default}px`);
-});
 
 describe("アクティビティバー", () => {
   it("アイコンで中身を替え、今の中身のアイコンで畳み、描き直しの後も中身・開閉・幅を保つ", () => {

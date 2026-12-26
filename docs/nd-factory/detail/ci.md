@@ -37,7 +37,7 @@ covers:
 | `ref-check` | `tools/ref-check/` | 公開してはいけない、別の仕組みの名前 |
 | `workflow-audit` | `.github/zizmor.yml` | ワークフローの危ない書き方 |
 
-`.github/workflows/docs-pages.yml` と `tools/docs-pages/` は検査でなく、[文書の公開](#文書の公開) に使う。`.github/renovate.json` は検査でなく、[道具とイメージの版](#道具とイメージの版) を最新に保つのに使う。
+`.github/workflows/docs-pages.yml` と `tools/docs-pages/` は検査でなく、[文書の公開](#文書の公開) に使う。`.github/workflows/postgres-image.yml` も検査でなく、[テストの PostgreSQL のイメージの写し](ci-postgres-image.md) を置く。`.github/renovate.json` は検査でなく、[道具とイメージの版](#道具とイメージの版) を最新に保つのに使う。
 
 必須の検査には、ほかに [漏れの検査](leak-check.md) の `leak-check` がある。NDF が変わって壊れたことは [NDF の契約の照合](ndf-contract.md) が見つける。
 
@@ -49,7 +49,7 @@ covers:
 
 Pull Request を出すと、必須の検査が並列に動く。全部が通るまでマージできない。`e2e` は、分けたジョブの結果と、動いたテストの組を突き合わせてから通す。
 
-全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push` だけを push ごとに流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
+全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push`・[NDF の契約の照合](ndf-contract.md)・[文書の公開](#文書の公開)・[テストの PostgreSQL のイメージの写し](ci-postgres-image.md) の置き直しだけを流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
 
 ### e2e に関わらない Pull Request
 
@@ -101,7 +101,7 @@ flowchart LR
 ```
 
 - `check` は、2 つのジョブがどちらも成功のときだけ通る。失敗・取り消し・スキップは失敗にする。飛ぶのは、全体の回が既に成功したコミットの定期の回だけである
-- PostgreSQL を使うテストは、分けた 3 つのどれにも入りうるので、`check-test` はどのジョブでも PostgreSQL を起こす
+- PostgreSQL を使うテストは、分けた 3 つのどれにも入りうるので、`check-test` はどのジョブでも PostgreSQL を起こす（[イメージの用意](ci-postgres-image.md)）
 - 手元の `npm run check` に検査を足したら、`check-static` か `check-test` にも足す。抜けると、CI の定義のテストが落ちる
 
 ### 分けた e2e のまとめ
@@ -212,7 +212,7 @@ CI と開発の道具とイメージは、常に最新を使う。セッショ�
 | --- | --- | --- |
 | GitHub Actions | `.github/workflows/` の `uses:` のコミットと注の版 | 配布の最新の版 |
 | ランナーの OS | `.github/workflows/` の `runs-on:` | GitHub が出す最新の Ubuntu |
-| PostgreSQL のイメージ | `ci.yml` の 2 か所の要約値 | 本番の Aurora（`infra/lib/progress-db.ts`）と同じメジャー版の、最新の要約値。メジャー版が違うと、検査が本番と違う DB を照らす |
+| PostgreSQL のイメージ | `tools/checks/save-postgres-image.sh` の `IMAGE` の要約値 | 本番の Aurora（`infra/lib/progress-db.ts`）と同じメジャー版の、最新の要約値。メジャー版が違うと、検査が本番と違う DB を照らす |
 | Playwright のイメージ | `ci.yml` の `e2e-shard` と `e2e-screens` の版と要約値 | `@playwright/test` と同じ版。版が合わないと動かないので、`@playwright/test`・`playwright-core`・モックのビューアーの `playwright-core` と 1 つの Pull Request で上げる |
 | zizmor | `ci.yml` の `ZIZMOR_VERSION` | PyPI の最新の版。pip が索引の要約値で確かめる |
 | gitleaks | `tools/checks/install-gitleaks.sh` の `GITLEAKS_VERSION` | 配布の最新の版。配布の資産は、同じリリースのチェックサムのファイルで確かめる |
@@ -340,7 +340,7 @@ flowchart LR
 - **gitleaks と zizmor の要約値を、このリポジトリに書かない**。Renovate は版と一緒に任意の要約値を上げられない。gitleaks は配布元のチェックサムのファイルで、zizmor は PyPI の索引の要約値で確かめる。どちらも配る側が出した値で、取得の途中の改ざんと壊れは見つかる。同じ版の資産が配布元で差し替えられたことは見つからない。gitleaks の既定の設定のファイルは、配布元が要約値を出さないので、同じ版のタグから取るだけにする
 - **mermaid-cli をルートの依存に入れない**。ブラウザーを伴う重い依存で、使うのは文書の公開だけである。`tools/docs-pages/` に lockfile ごと分け、手元と検査の `npm ci` に含めない
 - **外の Action をコミットの値で固定し、Renovate が新しい版のコミットへ上げる**。タグは後から別の中身に付け替えられ、乗っ取られると CI の権限で動く。コミットの値を自動で上げれば、最新と両立する
-- **`check-test` が使う PostgreSQL のイメージは、Docker Hub でなく `public.ecr.aws` から、要約値を固定して取る**。要約値は Renovate が上げる（[道具とイメージの版](#道具とイメージの版)）。GitHub のランナーは IP アドレスを多くの利用者と共有するので、Docker Hub はログインしない取得を断ることがある。断られると、変更に問題が無くても `check` が落ちる。`public.ecr.aws` は同じ要約値のイメージを配り、`check-test` に Docker Hub の認証情報を渡さずに済む。取得元を Docker Hub に戻すか、イメージを使う 2 か所の要約値がずれると、CI の定義のテストが落ちる
+- **`check-test` が使う PostgreSQL のイメージは、GitHub Actions のキャッシュの写しから読み、写しが無いときだけ `public.ecr.aws` から、要約値を固定して取る**。共有の IP アドレスからの匿名の取得は、どの配布元でも上限で断られることがあり、断られると `check` が落ちる。流れ・理由・採らなかった案は [テストの PostgreSQL のイメージ](ci-postgres-image.md) にある
 - **Docker Hub の認証情報は、`synth` の `npm run build:web` を打つ 2 つの手順だけに渡す**。nd ランタイムのイメージの要約値は、Docker Hub から読む。認証なしでは共有の IP の回数で断られることがある。ジョブの全体に渡すと、`npm ci` で動く依存のスクリプトからも読めるので、手順ごとに渡す。ほかの場所で読むと、CI の定義のテストが落ちる。作り方と替え方は [運用の手順](../../operations/ci-checks.md#docker-hub-の認証情報) にある
 - **依存の向きを検査にする**。[設計書の依存の向き](../design.md#依存の向き) は、1 回の便利な import で崩れる。崩れた後に直すより、入る前に止めるほうが安い
 - **使っていないコードを落とす**。AI は、前の案の関数を残しやすい。残ったものを次の AI が手本にする。モックの確認のスクリプトのように手で打つものは、import で辿れないので、`knip.jsonc` に入口として書く。モックごとのディレクトリの直下の `.mjs` をまとめて入口にするので、モックを足しても設定は直さない。代わりに、直下に残った使わないスクリプトは見つからない。nd ランタイムの `src/run/areas/` も、[置いたファイルを名前で集める](machines.md#決めたことと理由) ので、同じくまとめて入口にする。除外にはしない。除外にすると、その中の使っていないコードも見えなくなる。フロントがまだ読まない土台も、フロントが読むまでの間だけ入口に書き、読んだら外す

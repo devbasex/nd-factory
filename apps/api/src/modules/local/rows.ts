@@ -2,8 +2,8 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
-import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Retention } from "./consultations.ts";
@@ -140,6 +140,21 @@ export async function requestIntervalOf(db: Db, ownerId: Id<"usr">, nowMs: numbe
 
 // 値の有無によらず通る条件（状態の行の上書きと消す書き込みに使う）
 export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
+
+// 消すときの 1 回の書き込みの行の数
+const PURGE_BATCH = 25;
+
+/** マシンの区切りの、ソートキーが頭 prefix にそろう行を全部消す */
+export async function purgePrefix(db: Db, machineId: string, prefix: string): Promise<void> {
+  const pk = `MACHINE#${machineId}`;
+  let startKey: StoredRow | null = null;
+  do {
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: prefix } }, { limit: PURGE_BATCH, consistent: true, startKey });
+    const writes = page.items.map((row): TransactItem => ({ table: "local", op: "delete", key: { pk, sk: String(row["sk"]) }, condition: ANY, onConflict: "fail" }));
+    if (writes.length > 0 && !(await writeAtomically(db, writes)).ok) throw new Error("セッションの行の削除が外れた");
+    startKey = page.lastKey;
+  } while (startKey !== null);
+}
 
 // ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分では書かない。
 // 行があり TTL を過ぎていなければ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
@@ -392,4 +407,11 @@ export function buildAccept(machineId: Id<"mch">, session: LocalSessionRow | nul
     writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, id) }, condition: ANY, onConflict: "fail" });
   }
   return writes;
+}
+
+/** 会話へ送った文 1 つ。無いか、期限を過ぎていれば null */
+export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
+  const raw = await db.get("local", { pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` }, true);
+  const read = raw === null ? null : readRow(localInputCodec, raw);
+  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
 }

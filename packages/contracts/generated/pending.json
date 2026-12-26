@@ -184,6 +184,10 @@
     "owner": "#2261"
   },
   {
+    "operation": "machine.acceptance_tests.create",
+    "owner": "#2520"
+  },
+  {
     "operation": "machine.settings_backups.get",
     "owner": "#2119"
   },

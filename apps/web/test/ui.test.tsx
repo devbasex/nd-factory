@@ -73,7 +73,7 @@ describe("枠", () => {
     expect([current("/settings"), current("/")]).toEqual([[], ["list"]]);
   });
 
-  // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅の左ペイン・設定・帯の置き方を固定する）
+  // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅のサイドバー・設定・帯の置き方を固定する）
   it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
     const settings = (focus: "talk" | "settings") => ({ body: <p>設定の中身</p>, focus, onFocus: () => {}, onClose: () => {} });
     const drawn = (focus: "talk" | "settings") => {

@@ -65,7 +65,6 @@ import { FileSearchContext } from "../frame/panel-dock.ts";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
 import { TalkRequestContext } from "../frame/talk-request.ts";
-import { STACKED_MEDIA } from "../../ui/panels.ts";
 import { PlaceContext, usePlace } from "../shared/place.tsx";
 import { DockLine } from "./dock-line.tsx";
 import { GithubRequests } from "./github-requests.tsx";
@@ -879,14 +878,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
-  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
-  const stacked = useMedia(STACKED_MEDIA);
-  // 会話の中に描くパネルが、会話を覆うか。パネルの配置では、並ばない幅でもパネルはタブで、会話を覆わない
-  const covering = dock === null && stacked;
   // 会話のタブが見えているか。資料のタブの後ろに隠れている間は、下書きを入れた入力欄へのフォーカスを、見えるまで待つ
   const shownTab = useContext(PollingShownContext);
   // セッションのファイルを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
-  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）
+  // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）。
+  // 幅は描くたびに読まず、変わったら描き直す。描いたときの幅のままだと、幅を変えてもほかの理由で描き直すまでボタンが残る
   const phoneWidth = useMedia(NARROW_MEDIA);
   const editorAllowed = isSession && container !== null && machine !== null;
   // 手元の Chrome への接続のカードと帯を出すか。頼めるのは動いているセッションで、つなげるのは持ち主だけ
@@ -902,10 +898,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ordering = useQueueOrder(client, io, { machineId, container, queue, receivedAt: queueRow?.received_at ?? null, block });
   // 計画に無い自分の Issue / チケット（#2616）。できるのは、並び順と同じく持ち主だけ
   const own = useQueueAdds(client, io, { container, queue, block });
-  // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
+  // 実行が動いている間は、進捗のパネルを初めから開く。開くのはパネルの配置だけ
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
+  // 会話の中に描くパネル。描いている間は、会話を覆う。開いているファイルが無いエディターは描かない
   const openFile = lastSeenFile(useOpenFiles().rows, containerId);
-  const panel = dock === null ? ((requested === "editor" && (!editorAllowed || openFile === undefined) ? null : requested) ?? (pane.open && !covering ? "queue" : null)) : null;
+  const panel = requested === "editor" && (!editorAllowed || openFile === undefined) ? null : requested;
   // パネルの配置では、フォーカスのある会話の実行が動いていれば、進捗のパネルを開く
   const offered = owner && pane.open;
   const offer = dock?.offer;
@@ -918,11 +915,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (gone) leave?.(location.pathname, null);
   }, [gone, leave, location.pathname]);
-  // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
+  // この会話で最後に見ていたパネルの、URL の後ろの値。見出しのボタンで、もう一度開く
   const seenPanel = useRef("");
   useEffect(() => {
-    if (panel !== null) seenPanel.current = requested === null ? "" : location.search;
-  }, [panel, requested, location.search]);
+    if (panel !== null) seenPanel.current = location.search;
+  }, [panel, location.search]);
   // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る。
   // パネルの配置では、最後に見た実行の詳細のパネルが指す実行で、進捗の行の印に使う
   const contentPanel = useRef("");
@@ -931,12 +928,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     contentPanel.current = content;
   }, [content]);
   const now = useStatusNow(io.clock);
-  // 閉じたことを覚えるのは、パネルが会話を覆わないときだけ。覆うときは、会話へ戻るのに必ず閉じる
-  const rememberClosed = (closed: boolean) => {
-    if (!covering) pane.setClosed(closed);
-  };
-  const rememberClosedRef = useRef(rememberClosed);
-  rememberClosedRef.current = rememberClosed;
+  // 進捗を閉じたことを覚えるのも忘れるのも、パネルの配置のときだけ（覚えるのは dock-places.ts）。会話を覆うパネルは、会話へ戻るのに必ず閉じる
+  const isDocked = dock !== null;
+  const { setClosed } = pane;
+  const forgetClosed = useCallback(() => {
+    if (isDocked) setClosed(false);
+  }, [isDocked, setClosed]);
   // 作業場所のページから開いたエディター（スマートフォンの幅）は、閉じると作業場所へ戻る
   const isFromFiles = (location.state as { fromFiles?: unknown } | null)?.fromFiles === true;
   // スマートフォンの幅で、開いているファイルが無いエディターは出さず、作業場所のページへ移る。そのページは最後に開いた会話のセッションに合わせるので、先に残す
@@ -951,17 +948,12 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   }, [needsTree]);
   const closePanel = () => {
     if (isFromFiles) return void navigate(-1);
-    rememberClosed(true);
     void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
   };
-  // 開閉のボタンで横に開いたときは、もう一度押せば戻せるよう、フォーカスをボタンに残す。会話を覆う幅ではボタンが隠れるので、パネルへ移す
-  const openPanel = () => {
-    rememberClosed(false);
-    void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) }, { state: { stay: !covering } });
-  };
+  const openPanel = () => void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) });
   // パネルの配置では、進捗のパネルを開くか、開いていれば中身を替えずにフォーカスを移す
   const openProgress = () => void navigate({ pathname: location.pathname, search: progressPlace?.search ?? withPanel("", { panel: "queue" }) }, { state: { focus: true } });
-  const stay = requested === null || (location.state as { stay?: unknown } | null)?.stay === true;
+  const stay = (location.state as { stay?: unknown } | null)?.stay === true;
   // 見出しのタブは URL の値だけを変える。ブラウザーの「戻る」で前のタブへ戻れるよう、履歴に積む
   const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
   const openTab = (search: string) => {
@@ -971,9 +963,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const openEditorPanel = useCallback((replace: boolean) => {
     const isOpen = raiseLastSeen(containerId);
     if (panelOf(location.search) === "editor") return;
-    rememberClosedRef.current(false);
+    forgetClosed();
     void navigate({ pathname: location.pathname, search: withPanel("", { panel: "editor" }) }, { replace: replace || !isOpen, state: { stay: true } });
-  }, [containerId, location.pathname, location.search, navigate]);
+  }, [containerId, location.pathname, location.search, navigate, forgetClosed]);
   // 会話・判断資料の根拠・承認資料の差分のファイルの名前から、ファイルのタブでその行を開く。開いていれば、2 つ目を出さずにそのタブへ移る
   const openInEditor = useCallback<EditorOpener>(
     (target) => void openFilesOf(sessionFilesOf({ machine_id: machineId, session_id: containerId })).open({ target, preview: false, talk: location.pathname }, openPlanOf(target, sessionRepository ?? "", knownRepos.repositories)),
@@ -993,7 +985,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ask = (title: string) => {
     appendDraft(t("local.approval.askDraft", { title }));
     // パネルが会話を覆っていれば、閉じて入力欄を見せる
-    if (covering) closePanel();
+    if (panel !== null) closePanel();
   };
   // 会話のタブから離して描く承認待ちの詳細から頼まれたこと。会話を読み終えてから、ファイルはセッションのファイルを開けると分かってから受け取る
   const [talkRequest, setTalkRequest] = useContext(TalkRequestContext) ?? [null, null];
@@ -1105,7 +1097,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       // 途中と結果は、入力欄が読み直した値から出す
       action.setNote(null);
     });
-  const onOpenQueue = () => rememberClosed(false);
   // 確定したことはフロントの変わりで分かるので、読み上げだけで伝える
   const settled = action.note !== null && SETTLED_NOTES.has(action.note.key);
   const alert =
@@ -1132,7 +1123,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const activityLine = full ? (
     <ContextLimitNotice session={session} queue={beforeResume ? null : (queueRow?.queue ?? null)} relayed={isSession} />
   ) : (
-    <SessionActivity source={activitySource} clock={io.clock} queueSearch={withPanel(location.search, { panel: "queue" })} onOpenQueue={onOpenQueue} />
+    <SessionActivity source={activitySource} clock={io.clock} queueSearch={withPanel(location.search, { panel: "queue" })} onOpenQueue={forgetClosed} />
   );
   const composer = (
     <MessageComposer
@@ -1157,7 +1148,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       approvalPath={answerables.find(({ approval }) => approval)?.path ?? null}
       stop={stopsHanded ? cancelLast : canStop ? stopResponse : null}
       stopState={stopRequested ? "stopping" : responseStopOf(inputs, io.clock.epochMs())}
-      covered={(panel !== null && covering) || !shownTab}
+      covered={panel !== null || !shownTab}
       statusLine={statusLine}
       resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />}
       alert={alert}
@@ -1247,7 +1238,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             control={control}
             noticesDocked={dockedControl !== null}
             reload={feed.reload}
-            panelToggle={dock === null ? <PanelToggle open={panel !== null} toggle={panel === null ? openPanel : closePanel} /> : <ProgressOpen open={openProgress} />}
+            panelToggle={dock === null ? <PanelToggle open={openPanel} /> : <ProgressOpen open={openProgress} />}
             editorButton={
               editorAllowed && !phoneWidth ? (
                 <Button onClick={() => openEditorPanel(false)} data-part="editor-open">
@@ -1265,7 +1256,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             halted={halted || beforeResume}
             search={location.search}
             session={isSession}
-            onOpen={onOpenQueue}
+            onOpen={forgetClosed}
             answers={answerable === undefined ? null : { count: answerables.length, path: answerable.path }}
             standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
           />

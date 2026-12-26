@@ -1,0 +1,168 @@
+{
+  "operation": "acceptance_tests.list",
+  "normal": [
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "github": "acme/web",
+          "read_at": "2026-01-03T00:00:00.000Z",
+          "total": 1,
+          "url": "https://github.com/acme/web/issues",
+          "rest": 0,
+          "tests": [
+            {
+              "test_id": "EXAMPLE-test-1",
+              "issue": 42,
+              "title": "通知から承認待ちを開く",
+              "url": "https://github.com/acme/web/issues/42",
+              "check": "通知を押すと、その承認待ちが開く",
+              "environment": {
+                "place": "phone",
+                "os": null,
+                "note": null
+              },
+              "steps": {
+                "open": "https://staging.example.com",
+                "do": "届いた通知を押す",
+                "expect": "その承認待ちが開く"
+              },
+              "document": null,
+              "waiting": null,
+              "truncated": [],
+              "started": {
+                "start_id": "01935b4e-7c2a-7d10-8f3e-000000002520",
+                "kind": "test",
+                "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+                "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+                "required": {
+                  "place": "phone",
+                  "os": null,
+                  "note": null
+                },
+                "actual": {
+                  "device": "pc",
+                  "os": "macos",
+                  "browser": "Chrome"
+                },
+                "substituted": true,
+                "same_chrome": false,
+                "requested_at": "2026-01-03T00:00:00.000Z"
+              },
+              "delivery": {
+                "state": "delivered",
+                "failure": null
+              },
+              "approval_id": "apr_01935b4e-7c2a-7d10-8f3e-00000000d002"
+            }
+          ]
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "items": [],
+    "next_cursor": null
+  },
+  "edge": [
+    {
+      "ok": true,
+      "items": [],
+      "next_cursor": null
+    },
+    {
+      "ok": true,
+      "items": [
+        {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "github": "acme/web",
+          "read_at": "2026-01-03T00:00:00.000Z",
+          "total": 230,
+          "url": "https://github.com/acme/web/issues",
+          "rest": 229,
+          "tests": [
+            {
+              "test_id": "EXAMPLE-test-1",
+              "issue": 42,
+              "title": "通知から承認待ちを開く",
+              "url": "https://github.com/acme/web/issues/42",
+              "check": "通知を押すと、その承認待ちが開く",
+              "environment": {
+                "place": "phone",
+                "os": null,
+                "note": null
+              },
+              "steps": null,
+              "document": null,
+              "waiting": {
+                "for": "ai_check",
+                "note": null
+              },
+              "truncated": [
+                "check"
+              ],
+              "started": null,
+              "delivery": null,
+              "approval_id": null
+            },
+            {
+              "test_id": "EXAMPLE-test-1",
+              "issue": 42,
+              "title": "通知から承認待ちを開く",
+              "url": "https://github.com/acme/web/issues/42",
+              "check": "通知を押すと、その承認待ちが開く",
+              "environment": {
+                "place": "phone",
+                "os": null,
+                "note": null
+              },
+              "steps": {
+                "open": "https://staging.example.com",
+                "do": "届いた通知を押す",
+                "expect": "その承認待ちが開く"
+              },
+              "document": null,
+              "waiting": null,
+              "truncated": [],
+              "started": null,
+              "delivery": null,
+              "approval_id": null
+            }
+          ]
+        }
+      ],
+      "next_cursor": null
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

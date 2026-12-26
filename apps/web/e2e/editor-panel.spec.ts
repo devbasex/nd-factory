@@ -514,6 +514,16 @@ test.describe("スマートフォンの幅", () => {
     await expect(tree(page)).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
   });
+
+  test("390 px で、会話の中のファイルの名前から開いて閉じると、フォーカスがその名前へ戻る（#2656）", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await openList(page);
+    await expect(page.locator("main .nd-chat-flow")).toBeHidden();
+    await panel(page).getByRole("button", { name: "戻る", exact: true }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.locator("main .nd-chat-flow [data-editor-open]:focus")).toHaveCount(1);
+  });
 });
 
 test.describe("ファイルのタブを閉じる", () => {

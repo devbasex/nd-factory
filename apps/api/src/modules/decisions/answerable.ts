@@ -3,13 +3,16 @@ import { type ApprovalMaterial, type ApprovalRow, isHeld, PULL_TITLE_MAX } from 
 import type { Db } from "@nd-factory/core/db";
 import type { GithubApp } from "../projects/github-app.ts";
 import { repositoriesOf } from "../projects/rows.ts";
+import type { FeatureFlags } from "../saas/flags.ts";
 import { readMaterial } from "./material.ts";
-import { sessionWaits, stateOf } from "./waiting.ts";
+import { sessionWaits, startOf, stateOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
 // 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
 
 type Github = GithubApp | null;
+/** 依頼が人を待っているかを決めるのに要る部品。flags の無い関数では、どのトグルも Off とする */
+export type AwaitDeps = { readonly db: Db; readonly flags?: Pick<FeatureFlags, "isOn"> };
 type PullRequestNow = Exclude<Awaited<ReturnType<GithubApp["pullRequest"]>>, null | "unreadable">;
 
 /** 依頼の Pull Request があるリポジトリ。廃止したスプリントの依頼は置き場を持たないので、Issue のリポジトリを使う */
@@ -48,7 +51,7 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
 }
 
 /**
- * 資料と PR の今の値と、依頼を出した実行が待っているかと、オーガナイザーが先に捌いているか（held。#1385）から決める。
+ * 資料と PR の今の値と、依頼を出した実行が待っているかと、ほかの所で受け持っているか（held。isHandledElsewhere）から決める。
  * PR を持たない依頼は資料を読まずに決まる
  */
 export const requestAnswerable = (waited: boolean, pr: number | undefined | null, material: Pick<ApprovalMaterial, "merge"> | null, now: PullRequestNow | null, held = false): boolean =>
@@ -73,18 +76,29 @@ export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly Ap
 }
 
 /**
- * GitHub を読まずに分かる分だけで、依頼が人を待っているか。待っていない依頼と、バトラーかオーガナイザーが捌いている依頼は偽。
+ * ここに出さずに、ほかの所で受け持っている依頼か。バトラーかオーガナイザーが捌いているものと、人が始めた受け入れテストの検証依頼
+ * （受け入れテストの詳細で答える。docs/nd-factory/human-checks.md の「人の番」）。トグルが Off の間はその詳細が無いので、始めた記録があっても外さない
+ */
+export async function isHandledElsewhere({ db, flags }: AwaitDeps, row: ApprovalRow, nowMs: number): Promise<boolean> {
+  if (isHeld(row, nowMs)) return true;
+  if ((await startOf(db, row, nowMs)) === null || row.origin === undefined) return false;
+  return (await flags?.isOn("acceptance_tests", row.origin.owner_id)) === true;
+}
+
+/**
+ * GitHub を読まずに分かる分だけで、依頼が人を待っているか。待っていない依頼と、ほかの所で受け持っている依頼（isHandledElsewhere）は偽。
  * PR を持つ依頼が今答えられるか（先頭と CI）は answerableNow が決める。waiting は notWaitedOf と同じ。
  * nowMs は今の時刻で、捌く者を待つ期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
  */
-export async function awaitsPerson(db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
+export async function awaitsPerson(deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
   if (stateOf(row) !== "waiting") return false;
-  return requestAnswerable((await notWaitedOf(db, row, waiting)) === null, null, null, null, isHeld(row, nowMs));
+  return requestAnswerable((await notWaitedOf(deps.db, row, waiting)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
 }
 
 /** 待っている依頼を、人が今答えられるか。PR を持つ依頼だけ、資料と GitHub を読む。引数は awaitsPerson と同じ */
-export async function answerableNow(github: Github, db: Db, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
-  if (!(await awaitsPerson(db, row, waiting, nowMs))) return false;
+export async function answerableNow(deps: AwaitDeps & { readonly github: Github }, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
+  const { db, github } = deps;
+  if (!(await awaitsPerson(deps, row, waiting, nowMs))) return false;
   if (row.pr === undefined) return true;
   const repository = repositoryOf(row);
   const [material, pull] = await Promise.all([readMaterial(db, row.approval_id), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);

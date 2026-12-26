@@ -3624,12 +3624,13 @@ describe("session.sh", { timeout: 30_000 }, () => {
       expect(await readdir(root)).not.toContain("plugins");
     });
 
-    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る */
-    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean } = {}): Promise<string[]> => {
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る。`local` は、clone の個人設定に書いてある queue.sub_repository の値 */
+    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean; local?: Record<string, boolean> } = {}): Promise<string[]> => {
       await written(["acme/plugins", "acme/docs"], more.consultation);
       for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
+      for (const [name, value] of Object.entries(more.local ?? {})) await writeFile(join(root, name, "local"), String(value));
       for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
-      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings get queue.sub_repository") ${more.old === true ? "exit 2" : `if [ -e local ]; then echo '{"items":[{"scope":"local","value":'"$(cat local)"'}]}'; else echo '{"items":[{"scope":"default","value":false}]}'; fi`} ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
       // 立ち上がりを見る回数だけ子を起こさず、1 回見て諦めた後の判断を確かめる
       await writeFile(join(root, "bin", "seq"), "#!/bin/sh\necho 1\n", { mode: 0o755 });
       expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
@@ -3653,6 +3654,15 @@ describe("session.sh", { timeout: 30_000 }, () => {
 
     it("project: 計画に既にあるサブリポジトリにも、サブリポジトリとして扱うよう伝える。主リポジトリには伝えない（#2194）", async () => {
       expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } })).toEqual([marked("plugins"), marked("docs")]);
+    });
+
+    it.each([false, true])("project: 個人設定に %s と書いてあるサブリポジトリの値は書き換えず、範囲を付けて計画へ加える。値の無いものには true を書く（#2682）", async (value) => {
+      const local = { plugins: value };
+      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, { local })).toEqual([added("plugins"), marked("docs"), added("docs")]);
+    });
+
+    it("project: 計画に既にあるサブリポジトリも、個人設定に書いてある値は書き換えない（#2682）", async () => {
+      expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } }, { local: { plugins: false } })).toEqual([marked("docs")]);
     });
 
     describe("人が計画から外したサブリポジトリ（#2191）", () => {

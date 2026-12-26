@@ -54,6 +54,8 @@ export const FEATURE_FLAGS = {
   connectors: { descriptionKey: "feature_flag.connectors", defaultValue: false, kind: "release", removeBy: "2027-03-25", issue: "#2412" },
   // コネクタの種類ごとのトグル。相手のサービスが仕様か規約を変えたときに止めるので、片付けない。Notion は、つなぐページができるまで Off にしておく
   "connectors.notion": { descriptionKey: "feature_flag.connectors_notion", defaultValue: false, kind: "ops", removeBy: null, issue: "#2412" },
+  // 受け入れテスト（docs/nd-factory/human-checks.md の「出し方」）。一覧の受け取りと読み取り。nd ランタイム・フロント・NDF の口がそろうまで通して使えないので、Off にしておく
+  acceptance_tests: { descriptionKey: "feature_flag.acceptance_tests", defaultValue: false, kind: "release", removeBy: "2027-03-26", issue: "#2520" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

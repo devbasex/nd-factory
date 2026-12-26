@@ -35,6 +35,7 @@
 | `mission_scenarios` | `recorded`: 「設定を進める」の一覧から選んで送った（`local_inputs.create`）。会話に自分で書いて起動した分は数えない |
 | `notice.web_push`・`notice.slack` | `recorded`: その種類の通知から開いて、通知を初めて読んだ（`notices.mark_read`）。届いただけでは数えない。既読にする通知を持たない、まとめての通知とストレージの通知から開いた分も数えない |
 | `connectors.notion` | `recorded`: Notion の道具を呼び、相手が答えた |
+| `acceptance_tests` | まだ無い。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない。「テスト開始」の操作を足すときに書く。トグルは既定で Off なので、On にするまで `recent` になる |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない

@@ -1,0 +1,6 @@
+{
+  "term": "巡回",
+  "context": "platform",
+  "meaning": "NDF が、頼まれなくても自動で始める課題発見・リファクタリングの起票・健全さの見張りのこと。サブリポジトリの clone では、個人設定 `queue.sub_repository` が `true` の間は止まり、`false` にすると主リポジトリと同じに行う",
+  "source": "docs/nd-factory/detail/session-claude.md"
+}

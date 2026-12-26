@@ -1,0 +1,6 @@
+{
+  "reason": "受け入れテストの一覧は、進捗のカードを足す #2522 が使い始める（#2520 では契約と API だけを作った）",
+  "operations": [
+    "acceptance_tests.list"
+  ]
+}
