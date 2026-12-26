@@ -64,6 +64,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "github_requests.answer",
   "github_requests.dismiss",
   "session_messages.list",
+  "session_messages.dismiss",
   "ndf_auths.get",
   "ndf_auths.delete",
   "ndf_auths.update",

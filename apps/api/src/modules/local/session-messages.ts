@@ -4,15 +4,15 @@ import { isSelf } from "@nd-factory/core/auth";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
-import { INPUT_TTL_SECONDS, ownSession, readInputs } from "./inputs.ts";
+import { INPUT_TTL_SECONDS, ownerMachine, ownSession, patchInput, readInputs } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
-import { isMovedAway, readSessions } from "./rows.ts";
+import { isMovedAway, readInput, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
 
 // セッションのオーガナイザーが、同じ持ち主の別のセッションのオーガナイザーへ文を送る。送り元か送り先のどちらかはミッションのセッションである（docs/nd-factory/detail/session-messages.md）。
@@ -85,7 +85,7 @@ export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
       if (rows.length === 0) return [];
       const containers = await readContainers(ctx.db, machine_id);
       return await Promise.all(
-        rows.map(async ({ container_id, session_id, input_id, answers, state, failure, created_at }) => ({
+        rows.map(async ({ container_id, session_id, input_id, answers, state, failure, dismissed, created_at }) => ({
           machine_id,
           container_id,
           session_id,
@@ -94,6 +94,7 @@ export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
           text: answers.join("\n"),
           state,
           ...(failure === undefined ? {} : { failure }),
+          dismissed: dismissed === true,
           created_at,
         })),
       );
@@ -101,4 +102,17 @@ export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
   );
   const items = sent.flat().sort((a, b) => a.created_at.localeCompare(b.created_at) || a.input_id.localeCompare(b.input_id));
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
+};
+
+const NOT_FOUND: HandlerOutput = { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
+
+/** 渡せなかったか、渡せたか分からない文を、送り元の会話の末尾から外す。状態と期限は変えないので、送り先の会話の表示も変わらない */
+export const sessionMessagesDismissHandler: Handler = async (raw, ctx) => {
+  const { machine_id, input_id } = raw as { readonly machine_id: string; readonly input_id: string };
+  // 操作の表の human_only に加えて、ここでも委任とミッションの証明を断つ
+  const machine = ctx.principal.kind === "human" ? await ownerMachine(ctx, machine_id) : null;
+  const row = machine === null ? null : await readInput(ctx.db, machine.machine_id, input_id, ctx.clock.epochMs());
+  if (row?.from_session === undefined) return NOT_FOUND;
+  if (row.state !== "failed") return { result: { ok: false, status: 409, reason: "state_mismatch" }, writes: [] };
+  return { result: { ok: true, item: { input_id } }, writes: row.dismissed === true ? [] : [patchInput(row, { dismissed: true }, "state_mismatch")] };
 };

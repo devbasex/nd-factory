@@ -265,6 +265,23 @@ test("2 つのセッションが、それぞれの名前で並び、会話の状
   expect(await fits(page)).toBe(true);
 });
 
+for (const [locale, texts] of [
+  ["ja", { reasons: "nd ランタイムが古いか、セッションの状態を確認できなかったため", limit: "それでも分からないことがあります" }],
+  ["en", { reasons: "the nd runtime is outdated or could not check the session", limit: "The state may still stay unknown" }],
+] as const) {
+  test(`状態の届いていないセッションの説明は、古い nd ランタイムと確かめられなかったことの両方を挙げ、更新すれば必ず分かるとは書かない（${locale}、#2722）`, async ({ page }) => {
+    const world = threePlaces();
+    world.replies["users.get"] = { ok: true, item: { ...USER, locale } };
+    world.session = sessionRow({ state: null });
+    await serveLocal(page, world);
+    await signIn(page, "/");
+    const note = page.locator('[data-group="unknown"] > p.nd-note');
+    await expect(note).toContainText(texts.reasons);
+    await expect(note).toContainText(texts.limit);
+    expect(await fits(page)).toBe(true);
+  });
+}
+
 test("終わった会話はサイドバーにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();

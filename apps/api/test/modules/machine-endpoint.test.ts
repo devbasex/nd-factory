@@ -466,6 +466,16 @@ describe("mergePlaces", () => {
     expect(merged.some((p) => p.container_id === "old-removed")).toBe(false);
   });
 
+  it("removed で上限まで埋まっていても、報告の running は残り、前に removed だったものも running に戻る（#2722）", () => {
+    const at = (n: number): string => new Date(NOW - n * 60_000).toISOString();
+    const prev = [...Array.from({ length: 31 }, (_, n) => entry(`old-${n}`, "removed", { removed_at: at(n) })), entry("back", "removed", { removed_at: at(99) })];
+    const running = ["back", "new"].map((id) => ({ container_id: id, container_name: `acme-${id}`, state: "running" as const, last_seen_at: T }));
+    const removed = Array.from({ length: 30 }, (_, n) => ({ container_id: `other-${n}`, container_name: null, state: "removed" as const, last_seen_at: T }));
+    const merged = mergePlaces(prev, [...running, ...removed], NOW);
+    expect(merged).toHaveLength(32);
+    expect(merged.filter((p) => p.state === "running")).toEqual([entry("back", "running"), entry("new", "running")]);
+  });
+
   it("報告が無ければ前の値をそのまま返す", () => {
     const prev = [entry("dev-a", "running")];
     expect(mergePlaces(prev, undefined, NOW)).toBe(prev);

@@ -36,11 +36,6 @@
       "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<compatibility>[a-z]+)$"
     },
     {
-      "description": "PostgreSQL のメジャー版は、本番の Aurora（infra/lib/progress-db.ts）に合わせる。同じタグの新しい要約値だけを上げる",
-      "matchPackageNames": ["public.ecr.aws/docker/library/postgres"],
-      "allowedVersions": "/^16$/"
-    },
-    {
       "description": "Node.js のメジャー版は、Lambda の実行環境（infra/lib/node-function.ts の Runtime.NODEJS_*）に合わせる",
       "matchManagers": ["nodenv"],
       "allowedVersions": "/^24\\./"
@@ -71,8 +66,8 @@
     },
     {
       "customType": "regex",
-      "description": "要約値で固定したイメージ（ワークフローの container と、テストの PostgreSQL を取るスクリプト）",
-      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/", "/^tools/checks/save-postgres-image\\.sh$/"],
+      "description": "要約値で固定したイメージ（ワークフローの container）",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
       "matchStrings": ["(?<depName>[a-z0-9.-]+(?:/[a-z0-9._-]+)+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"],
       "datasourceTemplate": "docker"
     },
