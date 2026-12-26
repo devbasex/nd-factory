@@ -87,7 +87,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /持ち込み/u, use: "自分の API キー" },
   { pattern: /操作の記録/u, use: "監査ログ" },
   { pattern: /主体|入口/u, use: "実行者・操作元" },
-  { pattern: /やめ/u, use: "キャンセル" },
+  // 保存していない変更のあるファイルを閉じるときの「やめる」は、承認を受けた選択肢の名前（docs/nd-factory/editor-tabs.md）なので、それだけの文はそのまま出す（#2672）
+  { pattern: /(?!^やめる$)やめ/u, use: "キャンセル" },
   { pattern: /直に送った|キャッシュして送る/u, use: "送信済みの操作・オフラインで保存した操作" },
   { pattern: /確かめ/u, use: "確認" },
   { pattern: /書いてください/u, use: "入力してください" },

@@ -25,6 +25,18 @@
       "saveMine": "Save mine",
       "diffTheirs": "AI's change (file)",
       "diffMine": "Your change (unsaved)",
+      "mainFolder": "main",
+      "close": {
+        "tab": "Close {{name}}",
+        "title": "“{{name}}” has unsaved changes",
+        "body": "If you close without saving, your changes can't be recovered.",
+        "cancel": "Cancel",
+        "discard": "Close without saving",
+        "save": "Save and close",
+        "working": "Claude is working, so you can't save right now",
+        "unlinked": "The session is not connected, so you can't save right now",
+        "conflict": "AI changed this file first, so it can't be saved as is. Keep it open and check the diff"
+      },
       "blocks": {
         "others": "This session is not on one of your PCs, so its workspace can't be opened",
         "outside": "This session was started outside nd-factory, so its workspace can't be opened",
