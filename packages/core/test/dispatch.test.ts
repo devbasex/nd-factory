@@ -1621,6 +1621,18 @@ describe("dispatch: 要約の行", () => {
 });
 
 describe("dispatch: ログ", () => {
+  it("すべて済んだ要求は、終わりの 1 行だけを出す（#2710）", async () => {
+    const { deps, lines } = setup();
+    await dispatch(call("notes.get", [{ project_id: P_A }], viaToken(HUMAN_TOKEN)), deps);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ msg: "要求を終えた", outcome: "ok" }]);
+  });
+
+  it("断った要素があれば、終わりの行の前に、断った数と理由を出す（#2710）", async () => {
+    const { deps, lines } = setup();
+    await dispatch(call("notes.get", [{ project_id: "prj_01890000-0000-7000-8000-0000000000ff" }]), deps);
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject([{ msg: "認可を判定した", denied: 1, reasons: ["not_found"] }, { msg: "要求を終えた", outcome: "partial" }]);
+  });
+
   it("要求の終わりに 1 行を出し、要素の中身と token を出さない", async () => {
     const { deps, lines } = setup();
     await dispatch(call("notes.get", [{ project_id: P_A }], viaToken(DELEGATION_TOKEN, "api")), deps);

@@ -224,7 +224,6 @@ export function localMessagesListHandler(deps: LocalDeps): Handler {
     const nowMs = ctx.clock.epochMs();
     const page = await readChunks(ctx, budgetOf(ctx), machineId, `${sessionSortOf(containerId, sessionId, agentId)}#CHUNK#`, direction, cursorText === null ? null : Number(cursorText), limit, nowMs);
     if (isSelf(ctx.principal)) await touchReadMark(deps, ctx.db, owner, nowMs);
-    deps.log?.info("手元の会話のチャンクを返した", { machine_id: machineId, direction, chunks: page.views.length, bytes: page.bytes, cut: page.more });
     return { result: { ok: true, items: page.views, next_cursor: page.more ? nextCursorOf(page, direction) : null }, writes: [] };
   };
 }

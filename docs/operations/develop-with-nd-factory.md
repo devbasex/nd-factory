@@ -108,7 +108,7 @@ aws codepipeline list-action-executions --pipeline-name "$CHECK_INSTALLATION-pip
   --query 'actionExecutionDetails[].[stageName,status,output.executionResult.externalExecutionId]'
 
 # 失敗した段の記録（反映なら deploy、準備なら prepare）
-aws logs filter-log-events --log-group-name "/aws/codebuild/$CHECK_INSTALLATION-deploy" \
+aws logs filter-log-events --log-group-name "$CHECK_INSTALLATION-deploy" \
   --log-stream-names <記録の名前> --query 'events[].message' --output text
 ```
 

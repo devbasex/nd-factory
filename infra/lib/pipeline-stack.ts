@@ -32,6 +32,7 @@ import { type GuardConfig, policyDigest } from "./assembly-check.ts";
 import { ASSEMBLY_DIGEST_SHELL } from "./assembly-digest.ts";
 import { DEPLOY_STALL_CODE, STALL_TOPIC_ENV } from "./deploy-stall.ts";
 import { addCheckRole } from "./check-role.ts";
+import { addLogGroups } from "./log-groups.ts";
 import {
   appBootstrapArns,
   appQualifier,
@@ -435,6 +436,7 @@ export class PipelineStack extends Stack {
     failed.addTarget(new LambdaFunction(stalled));
 
     if (p.check_role) addCheckRole(this, s, p.check_role, props.appStackName);
+    addLogGroups(this);
 
     applyTags(this, s);
   }

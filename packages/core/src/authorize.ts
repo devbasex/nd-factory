@@ -236,7 +236,8 @@ export async function authorize(principal: Principal, op: OperationDef, items: r
   const view = await viewOf(principal, scope);
   const results = await Promise.all(items.map((item) => itemAuthz(principal, view, op, item, scope, stage)));
   const denied = results.filter((r): r is Extract<ItemAuthz, { decision: "deny" }> => r.decision === "deny");
+  // すべて許したときは、要求の終わりの行と重なるので出さない（docs/nd-factory/detail/cost.md の「ログの量」）。
   // 見えないプロジェクトの ID と絞る前の数は出さない（I2 の件数の出口）
-  log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: denied.length, reasons: [...new Set(denied.map((d) => d.reason))] });
+  if (denied.length > 0) log?.info("認可を判定した", { operation: op.name, principal: principal.kind, items: items.length, denied: denied.length, reasons: [...new Set(denied.map((d) => d.reason))] });
   return { items: results };
 }
