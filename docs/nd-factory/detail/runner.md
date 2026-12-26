@@ -34,6 +34,7 @@ covers:
 | 進みを読む | `ndf run --status`。1 回でリポジトリの全部の Issue を読み、出力は JSON だけである |
 | キューを読む・上限を伝える | `ndf supervisor --status` と `ndf supervisor --concurrency <数> --detach`（[同時実行の上限](#同時実行の上限)） |
 | 順番待ちの並び順を渡す | `ndf --output-format=json supervisor --order=<名前,名前,…>`。名前は `#番号` を先に流すものから並べ、そのリポジトリのクローンで打つ。受ける版（12.4.31 から）は `ndf --version` で見分ける（[順番待ちの並び順](session-queues.md#順番待ちの並び順)） |
+| 計画に無い自分の Issue を計画に入れる・1 件だけ流す | `ndf --output-format=json supervisor --ask=#<番号> を流す` と `ndf --output-format=json run <番号> --detach`（[計画に入れる](own-issues.md#計画に入れる)） |
 
 - シェルを通さず、引数の配列で起動する。理由の文は人が書くので、文字列をつなぐとコマンドが混ざる。理由が `--approve` で始まっても別の引数にならないのは、`--reject=` と 1 つの引数にしているためである
 - 承認と却下で番号を 1 つにするのは、承認を待っていない番号が 1 つでも混ざると、NDF が全体を引数の誤りにするためである

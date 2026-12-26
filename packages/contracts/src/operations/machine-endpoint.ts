@@ -72,6 +72,7 @@ import {
   QUEUE_REASON_MAX,
   OWN_ISSUES_REPOSITORIES_MAX,
   ownIssuesFound,
+  ownIssuesMore,
   ownIssuesRow,
   QUEUE_ADDS_MAX,
   queueAdd,
@@ -302,11 +303,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // browser_finished は、手元の Chrome への接続が切れた理由 finished（AI が使い終わった）の読み取り（#2516。知らせない版は知らない理由で応答の全体を読めないので、page にして返す）。
 // direct_transfer は、確定を待たずに始めた転送の結果と断る理由の読み取り（#2540。知らせない版は応答の全体を読めないので、前と同じく案として受ける）。
 // secret_check はシークレットの接続の確認の依頼の受け取り（#2186。知らせない版には、印も依頼も渡さない）。確認を打つ nd ランタイムができるまで、どの版も知らせない。
-// own_issues は計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼みの受け取り（#2275。知らせない版には、どちらも頼まない）。扱う nd ランタイムができるまで、どの版も知らせない。
+// own_issues は計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼みの受け取り（#2275・#2615。知らせない版には、どちらも頼まない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check" | "own_issues";
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -865,10 +866,11 @@ export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_
 export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
 // 計画に無い自分の Issue / チケットを読む頼み（#2275。own-issues.md）。repositories はセッションのプロジェクトのリポジトリで、
-// nd ランタイムはこの外を読まない。コンテナの gh のアカウントが github_user_ids のどれとも違えば、読まずに account_mismatch を返す
+// nd ランタイムはこの外を読まない。コンテナの gh のアカウントが github_user_ids のどれとも違えば、読んだものを捨てて account_mismatch を返す
 export const ownIssuesWanted = z.strictObject({ session_id: idOf("ses"), ...ownIssuesRow.pick({ read_id: true, github_user_ids: true }).shape, repositories: z.array(githubRepo).min(1).max(OWN_ISSUES_REPOSITORIES_MAX) });
 export type OwnIssuesWanted = z.infer<typeof ownIssuesWanted>;
-export const ownIssuesResult = z.strictObject({ session_id: idOf("ses"), read_id: ownIssuesRow.shape.read_id, found: ownIssuesFound });
+// more は、読めた分だけを先に返した印。同じ read_id の結果がもう 1 度届くまで、API は頼みを待ちのまま残す
+export const ownIssuesResult = z.strictObject({ session_id: idOf("ses"), read_id: ownIssuesRow.shape.read_id, found: ownIssuesFound, more: ownIssuesMore.optional() });
 export type OwnIssuesResult = z.infer<typeof ownIssuesResult>;
 // 計画に入れる頼み。how が plan なのにリポジトリが計画から外れているか、run_once なのに計画にあれば、nd ランタイムは打たずに failed で返す（頼んだ後に変わった）
 export const queueAddWanted = z.strictObject({ session_id: idOf("ses"), ...queueAdd.pick({ add_id: true, github: true, tracker: true, number: true, how: true, github_user_ids: true }).shape });
