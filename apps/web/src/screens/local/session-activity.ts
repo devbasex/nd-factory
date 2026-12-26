@@ -71,7 +71,7 @@ function toolName({ name, input }: { name: string; input: unknown }): string {
 function backgroundOf(background: { count: number; since: string } | undefined, queue: SessionQueue | null): Background | null {
   const running = queue === null ? [] : movingEntries(queueView(queue).groups);
   if (running.length === 0) return background === undefined ? null : { kind: "background", count: background.count, since: timeOf(background.since) };
-  const starts = running.flatMap(({ run }) => timeOf(run?.started_at) ?? []);
+  const starts = running.flatMap(({ run, releaseProgress }) => timeOf(run?.started_at ?? releaseProgress?.started_at) ?? []);
   return {
     kind: "background",
     count: running.length,

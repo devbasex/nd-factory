@@ -32,6 +32,7 @@ import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut, inScreenWords } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import { type PlanFacts, planFactsOf } from "./plan-facts.ts";
 import type { Mask } from "./session-secrets.ts";
 import { SESSION_ENV } from "./session-shell.ts";
 
@@ -133,9 +134,10 @@ type RepoFacts = { source: "github" | "redmine"; halted: string | null; readonly
  * unlisted は、続きを始められず、NDF の一覧に無い実行（リポジトリと Issue の番号）で、次の回に題と状態を読む。
  * talkPaths は、実行の会話の ID ごとの、コンテナの会話ログの置き場（projects/）の下のパス。人が開いた会話の会話ログを読むのに使い、送らない。
  * secretsAt は、シークレットを渡し直した時刻（ミリ秒）。それより前に読めなかったものは、間を空けずに読み直す。
+ * plan は、最後に読めた計画の番号と順（#2615。上限で切る前の全部）で、送らない。まだ読めていなければ null。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string> };
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string>; plan: PlanFacts | null };
 
 /** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null。source は題の管理先で、無いもの（前の版が書いた題を含む）は GitHub */
 const savedTitles = z.array(z.object({ path: z.string().nullable(), source: z.literal("redmine").optional(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
@@ -152,7 +154,7 @@ export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
     return { source: found?.source ?? "github", halted: null, titles: new Map(found?.titles), states: new Map() };
   };
   const subs = new Map(saved.flatMap(({ path }) => (path === null ? [] : [[path, factsFrom(path)] as const])));
-  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set() };
+  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set(), plan: null };
 }
 /** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
 const TALK_PATHS_MAX = 256;
@@ -166,6 +168,7 @@ const shIn = (repo: Repo, main: string, sub: string, ...args: readonly string[])
 
 const looseText = z.string().nullish().catch(null);
 const looseInt = z.int().nullish().catch(null);
+const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
 
 const statusOutput = z.looseObject({
   metrics: z.looseObject({
@@ -211,6 +214,11 @@ const queueItemSchema = z.looseObject({
     .looseObject({ step: z.looseObject({ number: z.int().min(1), who: z.string(), text: z.string(), why: looseText }).nullable(), together: z.array(z.unknown()).nullish().catch(null) })
     .optional()
     .catch(undefined),
+  // 始めたリリースの進み（devbasex/ai-plugins#7043）。返さない前の NDF と、出すかを問うだけの行では step の項目が無い
+  step: looseText,
+  version: looseText,
+  pr: looseInt,
+  started_at: looseTime,
   ...slotSchema,
 });
 
@@ -240,7 +248,6 @@ const runItemSchema = z.looseObject({
   ...slotSchema,
 });
 
-const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
 /** NDF の `talks` の 1 件（talks.schema.json）。会話ログのパス（transcript）は、有るかだけを読む */
 const talkSchema = z.looseObject({
   key: z.string(),
@@ -254,7 +261,7 @@ const talkSchema = z.looseObject({
 });
 
 /** 人の読む文。秘密の形に当たる行を伏せてから切る（切ってから伏せると、切れ目で形が崩れた秘密を見逃す） */
-function safeText(text: string, max: number): string {
+export function safeText(text: string, max: number): string {
   return cut(
     text
       .split("\n")
@@ -300,6 +307,13 @@ function operationOf(raw: z.infer<typeof queueItemSchema>["operation"]): Pick<Qu
   };
 }
 
+/** 始めたリリースの進み（#1968）。リリースでない項目と、進みを返さない行では項目を付けない */
+function releaseProgressOf({ kind, step, version, pr, started_at }: z.infer<typeof queueItemSchema>): Pick<QueueItem, "release_progress"> {
+  if (kind !== "release" || step === undefined) return {};
+  const textOf = (text: string | null | undefined): string | null => (text == null || text === "" ? null : cut(text, 64));
+  return { release_progress: { step: textOf(step), version: textOf(version), pr: atLeast(pr, 1), started_at: started_at == null ? null : new Date(started_at).toISOString() } };
+}
+
 /** キューの 1 件。形が違えば null */
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
@@ -318,6 +332,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     ...verifiesOf(verifies),
     ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
     ...operationOf(operation),
+    ...releaseProgressOf(parsed.data),
     ...slotOf(parsed.data),
     waits:
       waits === undefined
@@ -479,11 +494,12 @@ const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? r
  * 1 つしか流していなければ、それは主リポジトリなので空にする。clones は、キューの送る名前（ディレクトリの名前）ごとの clone のパスで、origin を読むのに使い、送らない。
  * `ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー
  */
-async function readPlan(exec: Exec): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string> }>> {
+async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan">, nowMs: number): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string> }>> {
   const { command, read } = await readSupervisor(exec);
   if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, paths: [], clones: new Map() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
+  facts.plan = planFactsOf(read.json, nowMs);
   const { metrics, items } = output.data;
   const all = items.flatMap((raw) => queueItemOf(raw) ?? []);
   const planned = pickItems(all, QUEUE_ITEMS_MAX);
@@ -527,6 +543,13 @@ function outsideOf(repos: readonly unknown[]): Pick<SessionQueue, "outside_assig
   return none + others === 0 ? {} : { outside_assignee: { none, others } };
 }
 
+const outsideCount = z.looseObject({ outside: z.int().min(0) });
+/** 範囲の外なので計画から外れた Issue の数。返さない前の NDF と、外れたものが無いときは付けない（#1968） */
+function outsideTotal(repos: readonly unknown[]): Pick<SessionQueue, "outside"> {
+  const outside = repos.reduce<number>((sum, raw) => sum + (outsideCount.safeParse(raw).data?.outside ?? 0), 0);
+  return outside === 0 ? {} : { outside };
+}
+
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
 function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean, talks: TalkFacts): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
@@ -540,6 +563,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     ...withTalks(talksOf(metrics.talks, isJudgeTalk, talks)),
     ...(order ? { order: true as const } : {}),
     ...outsideOf(metrics.repos ?? []),
+    ...outsideTotal(metrics.repos ?? []),
   };
 }
 
@@ -797,7 +821,7 @@ async function askTickets(exec: Exec, repo: Repo, due: readonly WantedIssue[], f
 }
 
 /** `ndf tickets show` の失敗の種類と、フロントに出す理由。ここに無い種類は other。redmine-cli が見つからない NDF は、手元のコピーを探して no_copy で止まる */
-const TITLE_MISSING: ReadonlyMap<string, TitleMissing> = new Map([
+export const TITLE_MISSING: ReadonlyMap<string, TitleMissing> = new Map([
   ["no_cli", "no_cli"],
   ["no_copy", "no_cli"],
   ["auth", "auth"],
@@ -909,7 +933,7 @@ export async function readSessionQueue(
     }
   };
   const exec: Exec = { run, mask, talks: facts };
-  const planRead = await readPlan(exec);
+  const planRead = await readPlan(exec, facts, nowMs);
   const plan = "value" in planRead ? planRead.value.plan : null;
   const clones = "value" in planRead ? planRead.value.clones : new Map<string, string>();
   const issuesIn = (has: (repo: string) => boolean): Set<number> =>

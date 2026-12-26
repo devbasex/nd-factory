@@ -222,6 +222,33 @@ describe("readSessionQueue", () => {
     expect(queue?.outside_assignee).toEqual(expected);
   });
 
+  it("始めたリリースの進み（ステップ・バージョン・PR・始めた時刻）を写す。出すかを問うだけの行と、返さない前の NDF の行には付けない（#1968）", async () => {
+    const row = { kind: "release", name: "patch", repo: "/work/acme-app", reason: null };
+    const items = [
+      { ...row, result: "running", version: "0.4.1", step: "wait_ci", pr: 31, started_at: "2026-12-14T09:50:00+09:00" },
+      { ...row, result: "running", version: null, step: null, pr: null, started_at: null },
+      { ...row, result: "asking", version: "0.4.1" },
+      { ...row, result: "running" },
+    ];
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, items }) : ok(RUNS)));
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.items.map((one) => one.release_progress)).toEqual([
+      { step: "wait_ci", version: "0.4.1", pr: 31, started_at: "2026-12-14T00:50:00.000Z" },
+      { step: null, version: null, pr: null, started_at: null },
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it.each([
+    ["リポジトリの分を足す", [{ repo: "/work/a", outside: 3 }, { repo: "/work/b", outside: 1 }], 4],
+    ["外れたものが無い", [{ repo: "/work/a", outside: 0 }], undefined],
+    ["数を返さない前の NDF", [{ repo: "/work/a" }, "/work/b"], undefined],
+  ])("範囲の外なので計画から外れた Issue の数: %s（#1968）", async (_name, repos, expected) => {
+    const { docker } = fakeDocker((_c, command) => (isQueue(command) ? ok({ ...OLD_QUEUE, metrics: { status_version: 1, state: "running", repos } }) : ok(RUNS)));
+    expect((await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))?.outside).toBe(expected);
+  });
+
   // 現状固定（#1384 のリファクタリングの前に、項目・実行・工程の数の境目を readSessionQueue の入口から固定する）
   it("項目の並び順・実行の PR と費用と並び順・工程の秒と再試行の数は、下限より小さいか無ければ、決めた値にする", async () => {
     const item = (name: string, position: unknown) => ({ kind: "issue", name, repo: "/work/acme-app", result: "queued", reason: null, title: null, position });

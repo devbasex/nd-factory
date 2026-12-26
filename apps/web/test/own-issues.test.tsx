@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { type OwnIssue, type OwnIssues, useQueueAdds } from "../src/screens/local/queue-adds.ts";
+import { type OwnIssue, type OwnIssues, useQueueAdds } from "../src/screens/local/queue-adds.tsx";
 import type { OrderBlock } from "../src/screens/local/queue-order.tsx";
 import { QueuePanelBody } from "../src/screens/local/queue-panel.tsx";
 import type { SessionQueue } from "../src/screens/local/queue-view.ts";

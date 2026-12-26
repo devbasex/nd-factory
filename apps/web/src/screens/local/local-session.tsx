@@ -68,7 +68,7 @@ import { GithubRequests } from "./github-requests.tsx";
 import { SessionMessages } from "./session-messages.tsx";
 import { SettingPlans } from "./setting-plans.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
-import { useQueueAdds } from "./queue-adds.ts";
+import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody } from "./queue-panel.tsx";
 import { hasMoving, isQueueActive, queueCounts } from "./queue-view.ts";

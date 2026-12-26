@@ -120,6 +120,7 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
 
   return {
     issueFacts,
+    readSoon,
     /** キューを読む。変わったものがあれば真 */
     read: readQueues,
     observeStandby,

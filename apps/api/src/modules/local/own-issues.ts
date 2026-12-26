@@ -66,8 +66,10 @@ function within<F extends OwnIssuesFound>(found: F, repositories: readonly strin
   return { ...found, repositories: found.repositories.filter(isListed), issues: found.issues.filter(isListed) };
 }
 
-const isWaiting = ({ read_id, found, asked_at }: OwnIssuesRow, nowMs: number): boolean => found?.read_id !== read_id && nowMs - Date.parse(asked_at) < ASK_WAIT_MS;
-const isFresh = ({ read_id, found }: OwnIssuesRow, nowMs: number): boolean => found?.read_id === read_id && nowMs - Date.parse(found.at) < FOUND_KEEP_MS;
+/** 今の頼みの結果を、続きまで受け終えたか */
+const isAnswered = ({ read_id, found }: Pick<OwnIssuesRow, "read_id" | "found">): boolean => found?.read_id === read_id && found.more !== true;
+const isWaiting = (row: OwnIssuesRow, nowMs: number): boolean => !isAnswered(row) && nowMs - Date.parse(row.asked_at) < ASK_WAIT_MS;
+const isFresh = (row: OwnIssuesRow, nowMs: number): boolean => isAnswered(row) && row.found !== null && nowMs - Date.parse(row.found.at) < FOUND_KEEP_MS;
 
 const getHandler =
   (deps: LocalDeps): Handler =>
@@ -184,12 +186,12 @@ export async function ownIssuesAsks(db: Db, machineId: string, nowMs: number): P
   return { reads: reads.flat(), adds };
 }
 
-/** 読んだ結果を、プロジェクトのリポジトリのものだけに絞って書く。頼み直した後に届いた前の頼みの結果は捨てる */
+/** 読んだ結果を、プロジェクトのリポジトリのものだけに絞って書く。頼み直した後に届いた前の頼みの結果は捨てる。読めた分だけの結果（more）は、頼みを待ちのまま残して書く */
 export async function ownIssuesResults(db: Db, machineId: string, results: readonly OwnIssuesResult[], nowMs: number): Promise<void> {
-  for (const { session_id, read_id, found } of results) {
+  for (const { session_id, read_id, found, more } of results) {
     const [container, held] = await Promise.all([readContainer(db, machineId, session_id), load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey({ machine_id: machineId as Id<"mch">, session_id }), "local")]);
-    if (container === null || held === null || held.row.read_id !== read_id || held.row.found?.read_id === read_id) continue;
-    const value = { ...within(found, await repositoryNames(db, container.project_id)), read_id, at: new Date(nowMs).toISOString() };
+    if (container === null || held === null || held.row.read_id !== read_id || isAnswered(held.row)) continue;
+    const value = { ...within(found, await repositoryNames(db, container.project_id)), read_id, at: new Date(nowMs).toISOString(), ...(more === undefined ? {} : { more }) };
     await writeAtomically(db, [
       {
         table: "local",

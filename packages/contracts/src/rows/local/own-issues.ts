@@ -52,8 +52,10 @@ export const ownIssuesFound = z.strictObject({
   issues: z.array(ownIssue).max(OWN_ISSUES_MAX),
 });
 export type OwnIssuesFound = z.infer<typeof ownIssuesFound>;
+/** 読めた分だけの結果の印。同じ頼みの続きの結果が後から届く */
+export const ownIssuesMore = z.literal(true);
 
-// セッション 1 つの、最後の読む頼みと最後の結果の行（MACHINE#<マシン> / OWN_ISSUES#<セッションの ID>）。found の read_id が行の read_id と違えば、頼みの結果を待っている。
+// セッション 1 つの、最後の読む頼みと最後の結果の行（MACHINE#<マシン> / OWN_ISSUES#<セッションの ID>）。found の read_id が行の read_id と違うか、found に more があれば、頼みの結果を待っている。
 // セッションを削除すると消す
 export const ownIssuesRow = overwriteRow(1, {
   machine_id: idOf("mch"),
@@ -61,7 +63,7 @@ export const ownIssuesRow = overwriteRow(1, {
   read_id: uuid,
   asked_at: utcDateTime,
   github_user_ids: githubUserIds,
-  found: ownIssuesFound.extend({ read_id: uuid, at: utcDateTime }).nullable(),
+  found: ownIssuesFound.extend({ read_id: uuid, at: utcDateTime, more: ownIssuesMore.optional() }).nullable(),
   expire_at: expireAt,
 });
 export type OwnIssuesRow = z.infer<typeof ownIssuesRow>;

@@ -8,8 +8,7 @@ import { IssueRef, issueRefText } from "../../ui/github-ref.tsx";
 import { Menu, MenuItem } from "../../ui/menu.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { usePollWhile } from "../shared/poll.ts";
-import { AskDialog } from "../shared/settings-parts.tsx";
-import { isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, ownKey, type QueueAdds } from "./queue-adds.ts";
+import { AddAskDialog, isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, ownKey, type QueueAdds } from "./queue-adds.tsx";
 import type { QueueEntry, SessionQueue } from "./queue-view.ts";
 
 // 進捗のパネルの「自分のIssue / Ticket」のカードと、着手前の順番待ちに出す「計画に入れています」の行（#2616。
@@ -129,7 +128,7 @@ export function OwnIssuesCard({ own, queue }: CardProps) {
           </>
         ) : null}
       </details>
-      <AskDialog action={own.action} />
+      <AddAskDialog own={own} />
     </section>
   );
 }

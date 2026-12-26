@@ -13,13 +13,17 @@
         "none": "実行はありません",
         "approvalsUnreadable": "承認を読めません（更新が必要）",
         "standby": "待機モード（{{time}} から）",
-        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります"
+        "standbyNote": "メッセージを送ると、見張りとバトラーが戻ります",
+        "others": "ほかに {{count}} 件"
       },
       "groupNote": {
         "ci_merge": "スロットを返して CI とマージを待つ実行と、マージの承認を待つものです。同時実行の上限に数えません"
       },
       "slots": "実行中 {{running}} / {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
+      "others": "ほかに {{count}} 件（上限に数えない CI・マージ待ちとリリース）",
+      "idle": "動いている実行はありません（{{reasons}}）",
+      "idleNoPlan": "計画に入っている Issue はありません",
       "over": "再開した Issue があるため、一時的に上限を超えています",
       "noWaiting": "このセッションの NDF からは、開始前の Issue をすべて読み取れないことがあります。NDF を 12.4.0 以降に更新すると、「着手前」に表示されます",
       "outsideAssignee": "担当者のために計画から外れた Issue: 担当者なし {{none}} 件、ほかの人の担当 {{others}} 件",
@@ -31,6 +35,19 @@
       "empty": "このセッションで実行している Issue はありません。会話で Issue の開発を依頼するか、ターミナルで ndf {{command}} --detach を実行すると始まります。実行中と順番待ちの Issue がここに出ます",
       "position": "{{n}} 番目",
       "releaseName": "リリース（{{name}}）",
+      "release": {
+        "name": "{{repo}} のリリース（{{name}}）",
+        "elapsed": "開始から {{time}}",
+        "step": {
+          "open_pr": "PR の作成",
+          "wait_ci": "CI 待ち",
+          "wait_approval": "承認待ち",
+          "merge": "マージ",
+          "publish": "公開",
+          "wait_deploy": "デプロイ待ち",
+          "sync_back": "開発ブランチへの反映"
+        }
+      },
       "titleUnread": "タイトルを読めませんでした",
       "titleMissing": {
         "no_cli": "redmine-cli が見つからないため、Redmine からタイトルを読めません。会話で redmine-cli のインストールを依頼してください",

@@ -3,6 +3,7 @@ import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operatio
 import { useI18n } from "../../i18n/context.ts";
 import { classifyRead } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
+import { AskDialog } from "../shared/settings-parts.tsx";
 import type { OrderBlock } from "./queue-order.tsx";
 import type { SessionQueue } from "./queue-view.ts";
 
@@ -66,7 +67,7 @@ export type QueueAdds = {
   /** 頼みを送っている途中か。送り終えるまで、次の頼みを受けない */
   sending: boolean;
   add: (issue: OwnIssue, tracker: OwnAdd["tracker"], how: AddHow) => void;
-  /** 照合できない間に聞く中身を AskDialog が出す */
+  /** 照合できない間に聞く中身を AddAskDialog が出す */
   action: SettingsAction;
   io: ScreenIo;
   /** 計画に無い自分の Issue / チケットを読む。refresh は、API が覚えた結果を使わずに読み直す */
@@ -127,6 +128,11 @@ export function useQueueAdds(
       );
     },
   };
+}
+
+/** 照合できない間に計画に入れようとしたとき、送るかを聞くダイアログ（#687）。計画に入れる前の確認ではない */
+export function AddAskDialog({ own }: { own: QueueAdds }) {
+  return <AskDialog action={own.action} />;
 }
 
 /** 順番待ちに「計画に入れています」と出す頼み */

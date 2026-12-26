@@ -81,6 +81,7 @@ sequenceDiagram
 
 - 見分けに `CLAUDE_CODE_ENTRYPOINT` を使わない。中継の外から対話の形で起動した `claude` も、本物と同じ `cli` になる。`continues` の有無も使わない。中継の最初の会話にも無い
 - 中継の名前 `session` と `butler` は `session.sh` の `wrapper` と `butler` と同じ値である。`NDF_RELAY_DIR` を渡さない版の中継では、名前で分けず、役は `organizer` にする。中継の外の会話（前の版の hook が始めた会話）も `organizer` にする。`NDF_RELAY_SESSION` と `NDF_RELAY_DIR` は NDF が内部で使う値なので、予告なく変わりうる。変わると、本物の会話も一覧に出なくなるので、NDF の版を上げるときに中継の起動で確かめる
+- **コンテナの起動と再開で `session.sh` が起こすスーパーバイザーには、中継の環境変数（`NDF_RELAY_DIR`・`NDF_RELAY_SESSION`）を渡さない**。NDF は `NDF_RELAY_DIR` のある環境を中継の子とみなし、スーパーバイザーが起こす `ndf run` の会話もこの値を継ぐ。継いだ会話の hook は、活動・質問・次の会話へ切り替える印をセッションの中継の保存先へ書き、オーガナイザーの会話の切り替えと質問の経路を乱す。`NDF_CLAUDE_ACCOUNT` と組めば、起動先の選び方も変わる（NDF の `adapters/claude.py` の `inherited`）。中継の記録を読む確かめの環境（devbasex/ai-plugins の `verify.environments` の `nd-factory`）は、記録を中継の名前 `session` から決まる保存先（NDF の状態の置き場の `relay/wrappers/session`）で指し、`needs_env` には、どの起動にも渡るコンテナの環境変数 `ND_RELAY_CONTAINER_NAME` だけを書く。採らなかった案は、スーパーバイザーの起動に `NDF_RELAY_DIR` を渡すことである。記録には届くが、上の乱れを NDF の側で止めるまで使えない
 - 出さない会話のうち、`ndf run` と `ndf supervisor` が工程の中で呼ぶ [実行の会話](session-queues.md#実行の会話の履歴) は、セッションファイルを経ずに、人が進捗か実行の詳細から開いたときだけ会話ログを読んで届ける
 - **開発コンテナでは、`claude -p` の会話も、端末で始めた会話もみな今までどおり出す**。開発コンテナには会話を起動する中継が無く、人が端末で打った `claude -p` と、会話の AI が打ったものを見分けられない。開発コンテナの会話は、セッションの短い ID を持たず、セッションの行として並ばないので、本物のセッションと取り違えない。会話を読みたい人の手で `ND_RUNTIME_NO_RELAY` を付ければ送らない
 

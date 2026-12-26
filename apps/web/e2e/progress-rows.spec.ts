@@ -42,7 +42,7 @@ function queueOf(repos: readonly string[]): { machine_id: string; session_id: st
     item(main, 1402, "running"),
     item(main, 1403, "running", { reason: "CI を待っている（8 / 10 のチェックが通った）" }),
     item(main, 1404, "running"),
-    { kind: "release", repo: main, name: "patch", result: "running", reason: "0.4.1 の版上げの PR の CI を待っている", title: null, position: null, waits: null },
+    { kind: "release", repo: main, name: "patch", result: "running", reason: "0.4.1 の版上げの PR の CI を待っている", title: null, position: null, waits: null, release_progress: { step: "wait_ci", version: "0.4.1", pr: 1420, started_at: new Date(Date.now() - 12 * 60_000).toISOString() } },
     item(main, 1410, "queued", { position: 1, waits: [{ kind: "slot", issues: [] }] }),
     item(main, 1411, "queued", { position: 2, waits: [{ kind: "slot", issues: [] }] }),
     ...rest.flatMap((repo, i) => [item(repo, 20 + i, "queued", { position: 1, waits: [{ kind: "slot", issues: [] }] }), item(repo, 30 + i, "stuck", { reason: "検査が 3 回落ちた" })]),
@@ -104,10 +104,10 @@ test("パネルを最も狭くしても、行は id・名前・ラベルの 1 �
   for (const row of measured) {
     expect(row.fields, row.key!).toEqual(row.key!.endsWith("/patch") ? ["title", "state"] : ["id", "title", "state"]);
     expect(row.chars, row.key!).toBeGreaterThanOrEqual(10);
-    // 1 行（押せる大きさの 44 px）に収まり、折り返さない。運用の Issue だけは、次の手順の行を足す
-    if (row.key !== "web/#1501") expect(row.lines, row.key!).toBeLessThan(2);
-    // リポジトリ名は行に出さない
-    expect(row.text, row.key!).not.toMatch(/\bweb\b|plugins/);
+    // 1 行（押せる大きさの 44 px）に収まり、折り返さない。運用の Issue は次の手順、始めたリリースは進み（#1968）の行を足す
+    if (row.key !== "web/#1501" && row.key !== "web/patch") expect(row.lines, row.key!).toBeLessThan(2);
+    // リポジトリ名は、名前に持つリリースのほかは行に出さない
+    if (row.key !== "web/patch") expect(row.text, row.key!).not.toMatch(/\bweb\b|plugins/);
   }
   // 長い題は「…」で切れ、全文をツールチップで読める
   const long = measured.find((row) => row.key === "web/#1401")!;
@@ -115,6 +115,12 @@ test("パネルを最も狭くしても、行は id・名前・ラベルの 1 �
   expect(long.tooltip).toContain(`${TITLE}（1401）`);
   // リポジトリは、組ごとの枝の見出しにだけ出す
   await expect(card(page, "before").locator('[data-part="repo-name"]')).toHaveText(["plugins", "web"]);
+  // 始めたリリースの今のステップ・PR・経過時間（#1968）
+  const progress = card(page, "release").locator('[data-part="release-progress"]');
+  await expect(progress).toContainText("CI 待ち");
+  await expect(progress).toContainText("12 分");
+  await expect(progress.getByRole("link", { name: "PR #1420" })).toBeVisible();
+  await expect(body.locator('[data-part="queue-others"]')).toContainText("ほかに 3 件");
   // 運用の次の手順は行の下に置き、題の幅を削らない
   const step = card(page, "operation").locator('[data-part="row-operation"]');
   await expect(step).toBeVisible();

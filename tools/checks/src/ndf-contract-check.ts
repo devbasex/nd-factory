@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, NDF_SUPERVISOR_STATUS_VERSIONS, ndfRunArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
+import { NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, NDF_SUPERVISOR_STATUS_VERSIONS, ndfRunArgs, ndfRunOnceArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { z } from "zod";
 
@@ -104,7 +104,7 @@ function checkArgs(files: ContractFiles): ContractFinding[] {
   const parsed = argsSchema.safeParse(files.json[ARGS_PATH]);
   if (!parsed.success) return [{ check: 1, path, detail: "契約のファイルの形が読めない" }];
   const form = parsed.data.oneOf[0];
-  return [...COMMANDS.map((command) => ({ id: command.kind, args: ndfRunArgs(command) })), { id: "status", args: [...NDF_STATUS_ARGS] }].flatMap(({ id, args }) => {
+  return [...COMMANDS.map((command) => ({ id: command.kind, args: ndfRunArgs(command) })), { id: "run_once", args: ndfRunOnceArgs(12) }, { id: "status", args: [...NDF_STATUS_ARGS] }].flatMap(({ id, args }) => {
     const error = schemaError(form, argsObject(args, form.properties));
     return error === null ? [] : [{ check: 1 as const, path, id, detail: `打つ引数がスキーマに通らない: ${error}` }];
   });
