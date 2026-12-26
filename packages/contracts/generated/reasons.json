@@ -2935,6 +2935,29 @@
       }
     ],
 
+    "session_own_issues.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      }
+    ],
+
     "run_talk_messages.list": [
       {
         "code": "item_invalid",
@@ -3359,6 +3382,69 @@
       },
       {
         "code": "order_unavailable",
+        "status": 409
+      }
+    ],
+
+    "session_queue_issues.add": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "containers_unavailable",
+        "status": 409
+      },
+      {
+        "code": "order_unavailable",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      },
+      {
+        "code": "github_not_linked",
+        "status": 409
+      },
+      {
+        "code": "queue_adds_full",
         "status": 409
       }
     ],

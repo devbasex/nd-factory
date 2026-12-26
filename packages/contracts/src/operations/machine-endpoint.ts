@@ -70,6 +70,11 @@ import {
   CONSULTATION_MATERIALS_MAX,
   QUEUE_ITEMS_MAX,
   QUEUE_REASON_MAX,
+  OWN_ISSUES_REPOSITORIES_MAX,
+  ownIssuesFound,
+  ownIssuesRow,
+  QUEUE_ADDS_MAX,
+  queueAdd,
   queueOrder,
   QUEUE_RUNS_MAX,
   queueItem,
@@ -297,10 +302,11 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // browser_finished は、手元の Chrome への接続が切れた理由 finished（AI が使い終わった）の読み取り（#2516。知らせない版は知らない理由で応答の全体を読めないので、page にして返す）。
 // direct_transfer は、確定を待たずに始めた転送の結果と断る理由の読み取り（#2540。知らせない版は応答の全体を読めないので、前と同じく案として受ける）。
 // secret_check はシークレットの接続の確認の依頼の受け取り（#2186。知らせない版には、印も依頼も渡さない）。確認を打つ nd ランタイムができるまで、どの版も知らせない。
+// own_issues は計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼みの受け取り（#2275。知らせない版には、どちらも頼まない）。扱う nd ランタイムができるまで、どの版も知らせない。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
 export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check";
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check" | "own_issues";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -858,6 +864,19 @@ export type QueueOrderWanted = z.infer<typeof queueOrderWanted>;
 export const queueOrderResult = z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
 export type QueueOrderResult = z.infer<typeof queueOrderResult>;
 
+// 計画に無い自分の Issue / チケットを読む頼み（#2275。own-issues.md）。repositories はセッションのプロジェクトのリポジトリで、
+// nd ランタイムはこの外を読まない。コンテナの gh のアカウントが github_user_ids のどれとも違えば、読まずに account_mismatch を返す
+export const ownIssuesWanted = z.strictObject({ session_id: idOf("ses"), ...ownIssuesRow.pick({ read_id: true, github_user_ids: true }).shape, repositories: z.array(githubRepo).min(1).max(OWN_ISSUES_REPOSITORIES_MAX) });
+export type OwnIssuesWanted = z.infer<typeof ownIssuesWanted>;
+export const ownIssuesResult = z.strictObject({ session_id: idOf("ses"), read_id: ownIssuesRow.shape.read_id, found: ownIssuesFound });
+export type OwnIssuesResult = z.infer<typeof ownIssuesResult>;
+// 計画に入れる頼み。how が plan なのにリポジトリが計画から外れているか、run_once なのに計画にあれば、nd ランタイムは打たずに failed で返す（頼んだ後に変わった）
+export const queueAddWanted = z.strictObject({ session_id: idOf("ses"), ...queueAdd.pick({ add_id: true, github: true, tracker: true, number: true, how: true, github_user_ids: true }).shape });
+export type QueueAddWanted = z.infer<typeof queueAddWanted>;
+// 打った結果。applied は NDF が受けた、failed は断られた（text は理由。伏せてから切る）
+export const queueAddResult = z.strictObject({ session_id: idOf("ses"), add_id: queueAdd.shape.add_id, state: z.enum(["applied", "failed"]), text: z.string().max(QUEUE_REASON_MAX).nullable() });
+export type QueueAddResult = z.infer<typeof queueAddResult>;
+
 // 会話の量の上限の延長（#2333。docs/nd-factory/context-extension.md の「nd ランタイムと API」）。待ちはセッションの中継の会話のものだけで、
 // セッションの ID だけで指す。バトラー・ワーカー・レフェリーの会話を指す項目は無い
 const contextExtensionReport = z.strictObject({ session_id: idOf("ses"), wait: contextExtensionWait.nullable() });
@@ -899,6 +918,9 @@ export const heartbeatRequest = z
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
     queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
+    // 計画に無い自分の Issue / チケットを読んだ結果と、計画に入れる頼みを打った結果（#2275）。2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
+    own_issues_results: z.array(ownIssuesResult).max(SESSION_CONTAINERS_MAX).optional(),
+    queue_add_results: z.array(queueAddResult).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
     // 会話の量の上限の延長の待ち（#2333）。始まったときと終わったとき（wait が null）に載せ、待つ間は毎回載せる。載せないセッションは、サーバーが前の値を保つ。
     // この項目を知らない前の版と、一時停止の間は載せない
     context_extensions: z.array(contextExtensionReport).max(SESSION_CONTAINERS_MAX).optional(),
@@ -1013,6 +1035,10 @@ export const heartbeatResponse = z.object({
   // 持ち主が進捗のパネルで決め、まだ結果を受けていない順番待ちの並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
   // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
   queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  // 計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼み（#2275）。使える機能 own_issues を知らせた nd ランタイムにだけ、結果を受けるまで毎回載せる。
+  // nd ランタイムは、read_id と add_id を覚え、同じ頼みを 2 回行わない。前の版の nd ランタイムは、知らない項目として読み飛ばす
+  own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  queue_adds_wanted: z.array(queueAddWanted).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
   // 延長の待ちへの答えのうち、まだ結果を受けていないもの（#2333）。期限の 60 秒後まで毎回載せる
   context_extension_answers: z.array(contextExtensionAnswered).max(SESSION_CONTAINERS_MAX).optional(),
   // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す

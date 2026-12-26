@@ -45,7 +45,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "own_issues", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -470,7 +470,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_proof", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_editor", "session_handoff", "session_queue", "session_revocation", "setting_plan", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
+    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_proof", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_editor", "session_handoff", "session_queue", "session_revocation", "setting_plan", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
   });
 
   const base = Object.values(TABLES);

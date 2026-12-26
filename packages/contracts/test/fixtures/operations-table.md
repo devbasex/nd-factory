@@ -107,6 +107,7 @@
 | `local_inputs.interrupt` | `/v1/local_inputs/interrupt` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `session_containers.list` | `/v1/session_containers/list` | F30 | ツール | — | 読む（read） |
 | `session_queues.list` | `/v1/session_queues/list` | F31 | ツール | — | 読む（read） |
+| `session_own_issues.get` | `/v1/session_own_issues/get` | F31 | ツール | — | 読む（read） |
 | `run_talk_messages.list` | `/v1/run_talk_messages/list` | F31 | ツール | — | 読む（read） |
 | `session_handoffs.list` | `/v1/session_handoffs/list` | F30 | ツール | — | 読む（read） |
 | `session_containers.create` | `/v1/session_containers/create` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -119,6 +120,7 @@
 | `session_runs.dismiss` | `/v1/session_runs/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_queue_items.dismiss` | `/v1/session_queue_items/dismiss` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_queue_order.update` | `/v1/session_queue_order/update` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_queue_issues.add` | `/v1/session_queue_issues/add` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_context_extensions.answer` | `/v1/session_context_extensions/answer` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.create` | `/v1/consultations/create` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `consultations.push` | `/v1/consultations/push` | F43 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -313,6 +315,7 @@
 | F31 の止まった実行（`session_runs.*`） | #865 |
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
 | F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
+| F31 の計画に無い自分の Issue / チケット（`session_own_issues.*`・`session_queue_issues.*`） | #2275 |
 | F30 の会話の量の上限の延長（`session_context_extensions.*`） | #2333 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |

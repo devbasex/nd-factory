@@ -23,6 +23,7 @@ export * from "./local/runtime-updates.ts";
 export * from "./local/secret-checks.ts";
 export * from "./local/secret-transfers.ts";
 export * from "./local/receiving-keys.ts";
+export * from "./local/own-issues.ts";
 export * from "./local/session-carries.ts";
 export * from "./local/session-containers.ts";
 export * from "./local/session-editors.ts";

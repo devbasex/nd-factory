@@ -4,7 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
@@ -23,6 +23,8 @@ const { human: humanRun } = ownedBy("#865");
 const { human: humanItem } = ownedBy("#974");
 // F31: 進捗のパネルで、順番待ちの Issue の並び順を変える（#1580）。順は NDF の計画が持ち、nd ランタイムを通して渡す
 const { human: humanOrder } = ownedBy("#1580");
+// F31: 進捗のパネルで、計画に無い自分の Issue / チケットを読み、計画に入れる（#2275）
+const { read: readOwn, human: humanAdd } = ownedBy("#2275");
 // F43: 仕事のリポジトリのテーマの相談（docs/nd-factory/mission-work.md の「相談のコンテナ」）。止める・再開する・削除するのは F30 の操作を使う
 const { human: humanConsult } = ownedBy("#818");
 // F43: テーマのページでの相談と「文書に書く」（#819）。push していない差分を読む
@@ -61,6 +63,8 @@ const sessionContainer = z.strictObject({
   dismissed_items: z.array(dismissedItem).max(DISMISSED_RUNS_MAX),
   // 最後に指示した順番待ちの並び順と、NDF へ渡せたか。指示していなければ無い
   queue_order: queueOrder.optional(),
+  // 計画に無い自分の Issue / チケットを計画に入れる頼みと、NDF が受けたか。古い順。頼んでいなければ無い
+  queue_adds: z.array(queueAdd.omit({ github_user_ids: true })).max(QUEUE_ADDS_MAX).optional(),
   // 最後に再開を指示した時刻。これより前に届いたキューは、止まる前の値である。再開していなければ無い
   resumed_at: at.optional(),
   // 再起動の途中（停止の後に、サーバーが再開を指示する）。再起動していなければ無い
@@ -311,8 +315,14 @@ const ORDER_ITEM = z.strictObject({ ...TARGET, repo: queueOrder.shape.repo, name
 const ordered = okItem(z.strictObject({ session_id: idOf("ses"), order_id: queueOrder.shape.order_id }));
 // コンテナの NDF が並び順を受けない（前の NDF か、前の nd ランタイム）か、項目のリポジトリの GitHub の owner/name が分からない
 const ORDER_UNAVAILABLE = { code: "order_unavailable", status: 409, when: "always" } as const;
+// 計画に無い自分の Issue / チケット。reading は nd ランタイムの結果を待っている間で、前の結果があれば一緒に返す。read_at は読んだ時刻で、まだ無ければ null
+const ownIssues = z.strictObject({ ...TARGET, reading: z.boolean(), read_at: at.nullable(), ...ownIssuesFound.shape });
+const ADD_ITEM = z.strictObject({ ...TARGET, ...queueAdd.pick({ github: true, tracker: true, number: true, how: true }).shape, idempotency_key: uuidValue });
+const added = okItem(z.strictObject({ session_id: idOf("ses"), add_id: queueAdd.shape.add_id }));
 // マシンとつながっていないか、マシンで Docker を使えない
 const UNAVAILABLE = { code: "containers_unavailable", status: 409, when: "always" } as const;
+// プロジェクトを別のチームへ移している
+const TRANSFERRING = { code: "project_transfer_in_progress", status: 409, when: "always" } as const;
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
@@ -333,7 +343,7 @@ const CONTAINERS_FULL = { code: "session_containers_full", status: 409, when: "a
 const CARRY_MISSING = { code: "carry_missing", status: 409, when: "always" } as const;
 const CARRY_NOT_FOR_MACHINE = { code: "carry_not_for_machine", status: 409, when: "always" } as const;
 
-const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, { code: "project_transfer_in_progress", status: 409, when: "always" }, { code: "too_many_secrets", status: 409, when: "always" }] as const;
+const START_REASONS = [UNAVAILABLE, MACHINE_STOPPED, REPO_NOT_IN_PROJECT, TEAM_NOT_ENABLED, TRANSFERRING, { code: "too_many_secrets", status: 409, when: "always" }] as const;
 
 // セッションのエディター。開くと、ブラウザー用の接続チケットを 1 回だけ返す（サーバーは SHA-256 の要約値だけを持つ）。
 // ticket は 60 秒で切れ、エディターのパネルが relay_url へ Sec-WebSocket-Protocol に載せてつなぐ。URL には入れない
@@ -353,6 +363,22 @@ const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "alway
 
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
 
+const OWN_ISSUES: z.infer<typeof ownIssues> = {
+  machine_id: MACHINE,
+  session_id: container(1, {}).session_id,
+  reading: false,
+  read_at: "2026-01-02T23:59:00.000Z",
+  problem: null,
+  repositories: [
+    { github: "acme/web", rest: { count: 12, url: "https://github.com/acme/web/issues?q=is%3Aopen+assignee%3A%40me" } },
+    { github: "acme/api", tracker: { kind: "redmine", url: "https://redmine.example.com" } },
+  ],
+  issues: [
+    { github: "acme/web", number: 210, title: "検索の結果を並べ替える", url: "https://github.com/acme/web/issues/210", updated_at: "2026-01-02T22:00:00.000Z", reason: "out_of_scope" },
+    { github: "acme/api", number: 4321, title: "請求の一覧を直す", url: "https://redmine.example.com/issues/4321", updated_at: "2026-01-01T09:00:00.000Z", reason: "repo_left" },
+  ],
+};
+
 export const SESSION_CONTAINER_OPERATIONS = [
   // 自分のマシンのセッションのコンテナ。machine_id を省くと、すべてのマシンの分。1 台の数に上限があるので、ページ送りは無い
   read("session_containers.list", ["F30"], {
@@ -371,6 +397,16 @@ export const SESSION_CONTAINER_OPERATIONS = [
       normal: [list([{ machine_id: MACHINE, session_id: container(1, {}).session_id, queue: QUEUE, received_at: "2026-01-02T23:59:00.000Z", asked: [{ repo: "web", name: "#102", reason: "検査が 3 回落ちた", asks: [{ at: "2026-01-02T23:41:00.000Z", by: "butler" }] }] }])],
       edge: [list([])],
     },
+  }),
+  // 計画に無い自分の Issue / チケット（#2275）。持ち主本人だけが読める。5 分以内に読んだ結果があればそれを返し、無ければ nd ランタイムに読むよう頼んで reading を返す。
+  // フロントは reading が false になるまで読み直す。refresh は「更新」で、覚えた結果を使わずに頼み直す（結果を待つ間は付けない）。
+  // 読めない理由は、断らずに problem で返す
+  readOwn("session_own_issues.get", ["F31"], {
+    item: z.strictObject({ ...TARGET, refresh: z.literal(true).optional() }),
+    result: okItem(ownIssues),
+    targetId: "session_id",
+    reasons: [TEAM_NOT_ENABLED, TRANSFERRING],
+    examples: { normal: [one(OWN_ISSUES)], edge: [one({ ...OWN_ISSUES, reading: true, read_at: null, repositories: [], issues: [] }), one({ ...OWN_ISSUES, problem: "not_linked", read_at: null, repositories: [], issues: [] })] },
   }),
   // 自分のマシンの 1 つのセッションの、実行の会話 1 つの会話ログを、古い順に 50 チャンクか本文の合計 4 MB の早い方まで返す。cursor は前のページの next_cursor。
   // 人が読むと、nd ランタイムにその会話ログの続きを送るよう頼む（開いた会話だけを届ける）。届いていなければ空の一覧。
@@ -472,6 +508,16 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: ordered,
     reasons: [UNAVAILABLE, ORDER_UNAVAILABLE],
     examples: { normal: [one({ session_id: container(1, {}).session_id, order_id: uuid(0x0d01) })], edge: [] },
+  }),
+  // 計画に無い自分の Issue / チケットを計画に入れる（計画から外したリポジトリでは、その 1 件だけ実行する。#2275）。同じ Issue の待っている頼みがあれば、同じ ID を返す。
+  // before が最後に届いたキューのそのリポジトリの順番待ちに無ければ state_mismatch。結果は list の queue_adds で知らせる
+  humanAdd("session_queue_issues.add", ["F31"], "session_containers.list", IDEMPOTENT, {
+    item: ADD_ITEM,
+    sameTarget: ["session_id", "github", "number"],
+    result: added,
+    // github_not_linked: 本人が GitHub のアカウントをつないでいない。queue_adds_full: 結果を待つ頼みが上限に達している。order_unavailable: 位置を決めたのに、NDF が並び順を受けない
+    reasons: [UNAVAILABLE, ORDER_UNAVAILABLE, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD, TEAM_NOT_ENABLED, TRANSFERRING, { code: "github_not_linked", status: 409, when: "always" }, { code: "queue_adds_full", status: 409, when: "always" }],
+    examples: { normal: [one({ session_id: container(1, {}).session_id, add_id: uuid(0x0d02) })], edge: [] },
   }),
   // 会話の量の上限の延長の待ちに答える。答えは待ちに 1 つだけで、先に届いた方が通る。同じ答えの 2 回目は、受けたものとして返す。
   // 結果は list の context_extension.result で知らせる。wait_id が今の待ちと違うか、セッションが動いていなければ state_mismatch

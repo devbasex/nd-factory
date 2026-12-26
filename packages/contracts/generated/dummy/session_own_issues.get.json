@@ -1,0 +1,111 @@
+{
+  "operation": "session_own_issues.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+        "reading": false,
+        "read_at": "2026-01-02T23:59:00.000Z",
+        "problem": null,
+        "repositories": [
+          {
+            "github": "acme/web",
+            "rest": {
+              "count": 12,
+              "url": "https://github.com/acme/web/issues?q=is%3Aopen+assignee%3A%40me"
+            }
+          },
+          {
+            "github": "acme/api",
+            "tracker": {
+              "kind": "redmine",
+              "url": "https://redmine.example.com"
+            }
+          }
+        ],
+        "issues": [
+          {
+            "github": "acme/web",
+            "number": 210,
+            "title": "検索の結果を並べ替える",
+            "url": "https://github.com/acme/web/issues/210",
+            "updated_at": "2026-01-02T22:00:00.000Z",
+            "reason": "out_of_scope"
+          },
+          {
+            "github": "acme/api",
+            "number": 4321,
+            "title": "請求の一覧を直す",
+            "url": "https://redmine.example.com/issues/4321",
+            "updated_at": "2026-01-01T09:00:00.000Z",
+            "reason": "repo_left"
+          }
+        ]
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+        "reading": true,
+        "read_at": null,
+        "problem": null,
+        "repositories": [],
+        "issues": []
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+        "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+        "reading": false,
+        "read_at": null,
+        "problem": "not_linked",
+        "repositories": [],
+        "issues": []
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "team_not_enabled"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "project_transfer_in_progress"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}
