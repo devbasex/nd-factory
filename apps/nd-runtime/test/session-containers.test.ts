@@ -4517,6 +4517,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("copy nd-secret-transfer scan\n");
     // ミッションのセッションで使う nd-settings も、同じ場所に置く（#2078）
     expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("copy nd-settings show\n");
+    // 接続の確認の nd-secret-check も、同じ場所に置く（#2549）
+    expect(await sh([join(root, "nd-secret-check"), "openai"], join(root, "elsewhere"))).toBe("copy nd-secret-check openai\n");
     // ストレージの片付けの依頼に返す nd-storage も、同じ場所に置く（#1764）
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
     // 別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）

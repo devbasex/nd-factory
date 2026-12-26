@@ -35,6 +35,33 @@ describe("SECRET_TOOLS", () => {
     expect(secretTools.safeParse([{ ...slack, labels: [{ ja: "トークン", en: "Token" }] }]).success).toBe(false);
   });
 
+  const registered = SECRET_TOOLS.flatMap((tool) => ("names" in tool ? [tool] : []));
+
+  it.each(registered)("$id に、接続の確認の操作も「無し」も書かなければ、一覧を読めない", ({ check, ...tool }) => {
+    expect(secretTools.safeParse([{ ...tool, check }]).success).toBe(true);
+    expect(secretTools.safeParse([{ ...tool, check: { by: "none" } }]).success).toBe(true);
+    expect(secretTools.safeParse([tool]).success).toBe(false);
+  });
+
+  it("接続の確認に、GET と、読むだけと確かめた POST とコマンドのほかを書けば、一覧を読めない", () => {
+    const readable = (id: string, change: object) => {
+      const tool = registered.find((one) => one.id === id)!;
+      return secretTools.safeParse([{ ...tool, check: { ...tool.check, ...change } }]).success;
+    };
+    expect(readable("openai", {})).toBe(true);
+    expect(readable("openai", { method: "POST" })).toBe(false);
+    expect(readable("openai", { method: "DELETE" })).toBe(false);
+    expect(readable("slack", { url: "https://slack.com/api/chat.postMessage" })).toBe(false);
+    expect(readable("openai", { url: "http://api.openai.com/v1/models" })).toBe(false);
+    expect(readable("kubernetes", { args: ["delete", "pod", "example"] })).toBe(false);
+    expect(readable("npm", { command: "sh" })).toBe(false);
+  });
+
+  it("接続の確認が、そのツールで登録しない名前を読むなら、一覧を読めない", () => {
+    const redash = registered.find((tool) => tool.id === "redash")!;
+    expect(secretTools.safeParse([{ ...redash, names: ["REDASH_API_KEY"], labels: redash.labels.slice(1) }]).success).toBe(false);
+  });
+
   it.each([
     [{ name: "SLACK_BOT_TOKEN", tool: "slack" }, "Slack の Bot User OAuth Token"],
     // tool の無い前からの行は、名前から決める

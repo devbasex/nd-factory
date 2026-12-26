@@ -100,6 +100,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/secret-entry.md",
+      "id": "secret-entry",
+      "audience": "user",
+      "en": {
+        "title": "Register a secret and check the connection",
+        "summary": "Register a key for an external service from a card in the conversation, and check that it connects"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",
