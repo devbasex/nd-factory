@@ -109,6 +109,9 @@ export function appResourceNames(s: Naming) {
     // 導入の時の移行を自動で流すスケジュール（docs/nd-factory/detail/saas-admin.md の「導入の時の移行」）
     saasMigrateSchedule: resourceName(s, "saas-migrate"),
     censusFunction: resourceName(s, "row-census"),
+    // 機能の使われ方を数える関数とスケジュール（docs/nd-factory/feature-usage.md）
+    featureUsageFunction: resourceName(s, "feature-usage"),
+    featureUsageSchedule: resourceName(s, "feature-usage"),
     vpc: resourceName(s, "vpc"),
     dbSecurityGroup: resourceName(s, "db-sg"),
     progressDb: resourceName(s, "progress-db"),

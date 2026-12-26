@@ -19,7 +19,7 @@ import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
 import { progressEventCodec } from "./rows/events.ts";
 import { TTL_ATTRIBUTE } from "./rows/common.ts";
-import { globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, userFlagCodec } from "./rows/saas.ts";
+import { globalFlagCodec, noticeFlagMarkCodec, saasOwnerCodec, saasOwnerMarkCodec, usageDayCodec, userFlagCodec } from "./rows/saas.ts";
 
 // サービスの 14 の表の仕様（docs/nd-factory/detail/database.md の「サービスのテーブル」）。
 // infra の ServiceTable がこの仕様から表と索引を作る。表の名前は <prefix>-<environment>-<suffix>
@@ -283,6 +283,7 @@ export const TABLES = defineTables([
       { name: "notice_flag_mark", skPattern: /^MARK#notice$/, codec: noticeFlagMarkCodec, writes: "append" },
       { name: "saas_owner_mark", skPattern: /^MARK$/, codec: saasOwnerMarkCodec, writes: "overwrite" },
       { name: "saas_owner", skPattern: new RegExp(`^OWNER#${ID}$`), codec: saasOwnerCodec, writes: "append" },
+      { name: "usage_day", skPattern: /^DAY#\d{4}-\d{2}-\d{2}$/, codec: usageDayCodec, writes: "append" },
     ],
   }),
   // コネクタ。書き込みの確認と証明の行が TTL で消える

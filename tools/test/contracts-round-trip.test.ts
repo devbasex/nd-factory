@@ -255,7 +255,7 @@ const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.crea
 /** 手元の Chrome の登録の 4 つの操作（#2206） */
 const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 /** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
-const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list"];
+const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_audit_records.list", "saas_feature_usage.get"];
 /** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携・設定の控えとの差分・止めた控えの選び方の 16 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
 const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "work_repositories.update", "work_repositories.delete", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
 
