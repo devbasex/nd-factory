@@ -93,6 +93,7 @@ export function machineRow(over: Row = {}): Row {
     dev_container_input: true,
     input_images: true,
     input_cancel: false,
+    editor_rename: false,
     runtime_update: { available_version: null, supported: true, auto: true, state: null },
     ...over,
   };

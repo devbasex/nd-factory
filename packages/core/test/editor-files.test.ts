@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { EDITOR_FILE_LIMITS, editorFileRequest, editorPathOf, isSecretFile, splitEditorPath } from "../src/editor-files.ts";
+import { EDITOR_FILE_LIMITS, editorFileRequest, editorPathOf, isSecretFile, renamedEditorPath, splitEditorPath } from "../src/editor-files.ts";
 
 // エディターのファイルの操作の要求の形（session-editor.md の「軽いエディターに替える」の「決めたこと」）
 
 const SHA = "a".repeat(64);
 
 describe("ファイルの操作の要求", () => {
-  it("6 つの操作の形を受ける。一覧の空の path は作業場所の根", () => {
+  it("名前の変更のほかの 6 つの操作の形を受ける。一覧の空の path は作業場所の根", () => {
     const good = [
       { op: "list", path: "" },
       { op: "list", path: "src" },
@@ -69,6 +69,35 @@ describe("ファイルの操作の要求", () => {
     expect(editorFileRequest({ op: "watch", paths: [], path: "a.ts" })).toEqual({ op: "watch", paths: [] });
     const bad = ["read", 1, [], {}, { path: "a.ts" }, { op: "list" }, { op: "list", path: 1 }, { op: "read" }, { op: "write", content: "x", base: null }, { op: "find" }, { op: "grep", query: 1 }, { op: "watch" }, { op: "watch", paths: "a.ts" }, { op: "watch", paths: [1] }];
     for (const value of bad) expect(editorFileRequest(value), JSON.stringify(value)).toBeNull();
+  });
+
+  it("名前の変更は、同じフォルダーの中の新しい path になる。サブリポジトリのファイルも同じ", () => {
+    expect(renamedEditorPath("notes.txt", "memo.md")).toBe("memo.md");
+    expect(renamedEditorPath("src/lib.ts", ".env")).toBe("src/.env");
+    expect(renamedEditorPath("/acme/api/notes.txt", "名前 1.txt")).toBe("/acme/api/名前 1.txt");
+    expect(editorFileRequest({ op: "rename", path: "src/lib.ts", name: "main.ts", base: null })).toEqual({ op: "rename", path: "src/lib.ts", name: "main.ts" });
+  });
+
+  it.each([
+    ["空", ""],
+    ["/ を含む", "a/b"],
+    ["上の階層", "../x"],
+    ["制御文字を含む", "a\nb"],
+    ["DEL を含む", "a\u007fb"],
+    ["- で始まる", "-rf"],
+    [".", "."],
+    ["..", ".."],
+    [".git", ".git"],
+    ["255 バイトを超える", "a".repeat(256)],
+    ["字数は少ないが 255 バイトを超える", "あ".repeat(86)],
+  ])("名前の変更は、受けない名前（%s）を断る", (_, name) => {
+    expect(renamedEditorPath("src/lib.ts", name)).toBeNull();
+    expect(editorFileRequest({ op: "rename", path: "src/lib.ts", name })).toBeNull();
+  });
+
+  it("名前の変更は、255 バイトちょうどの名前を受け、作業場所の外の path・名前の無い要求・長すぎて開けない path になる名前を断る", () => {
+    expect(renamedEditorPath("src/lib.ts", "あ".repeat(85))).toBe(`src/${"あ".repeat(85)}`);
+    for (const value of [{ op: "rename", path: "../x", name: "a" }, { op: "rename", path: "a.ts" }, { op: "rename", path: "a.ts", name: 1 }, { op: "rename", path: `${"d/".repeat(500)}a`, name: "b".repeat(100) }]) expect(editorFileRequest(value), JSON.stringify(value)).toBeNull();
   });
 
   it("秘密を含みうるファイルの名前を見分ける", () => {

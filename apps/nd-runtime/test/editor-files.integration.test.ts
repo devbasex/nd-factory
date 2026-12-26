@@ -16,7 +16,7 @@ import { createEditorLinks, type EditorExec, type EditorLinks } from "../src/edi
 
 // エディターのファイルの操作の通し（session-editor-files.md。#1737）。
 // 本物のコンテナ（ポートの公開なし・--cap-drop ALL・no-new-privileges）に、手元の session.sh と束ねた nd ランタイムを置き、
-// 本物の nd ランタイムのつなぎ（createEditorLinks）が docker exec -i を 1 本だけ打って、一覧・読む・書く・名前の検索・中身の検索・変わった知らせを運ぶ。
+// 本物の nd ランタイムのつなぎ（createEditorLinks）が docker exec -i を 1 本だけ打って、一覧・読む・書く・名前の変更・名前の検索・中身の検索・変わった知らせを運ぶ。
 // 中継は、通の中身を開かずにブラウザーの側の片端へ渡す偽を置く。
 // イメージは ND_SESSION_IMAGE（無ければ bash・git・node の入った node:bookworm）。打つには Docker が要る
 
@@ -126,7 +126,7 @@ describe("エディターのファイルの操作の通し", () => {
     return JSON.parse(new TextDecoder().decode(got.find((item) => item.channel === channel)?.data)) as Record<string, unknown>;
   }
 
-  it("一覧・読む・書く・名前の検索・中身の検索・変わった知らせが通り、作業場所の外は断る。中継とログに中身は平文で出ない", async () => {
+  it("一覧・読む・書く・名前の変更・名前の検索・中身の検索・変わった知らせが通り、作業場所の外は断る。中継とログに中身は平文で出ない", async () => {
     const list = await request({ op: "list", path: "" });
     expect(list).toMatchObject({ ok: true });
     expect(list["entries"]).toEqual(expect.arrayContaining([{ name: "src", kind: "directory" }, { name: "notes.txt", kind: "file" }, { name: "out-link.txt", kind: "outside" }]));
@@ -158,7 +158,20 @@ describe("エディターのファイルの操作の通し", () => {
     await vi.waitFor(() => expect(got.some((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL)).toBe(true), { timeout: 15_000, interval: 50 });
     expect(JSON.parse(new TextDecoder().decode(got.find((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL)?.data))).toEqual({ event: "changed", path: "notes.txt", sha256: sha(`${PLAIN} ai-ed\n`) });
 
-    for (const text of [PLAIN, "notes.txt", "needle"]) {
+    // 名前の変更。同じ名前・外を指すリンク・.git の中・受けない名前を断り、変えた後は新しい名前の書き換えだけが届く
+    const refused = [["notes.txt", ".env", "exists"], ["out-link.txt", "moved.txt", "outside"], [".git/config", "moved.txt", "outside"], ["src", "moved", "not_found"], ["notes.txt", "../moved.txt", "invalid"]];
+    for (const [path, name, error] of refused) expect(await request({ op: "rename", path, name }), `${path} → ${name}`).toEqual({ ok: false, error });
+    expect(inContainer('cat "$1/notes.txt" "$1/.env" /work/outside/secret.txt', WORKSPACE)).toBe(`${PLAIN} ai-ed\nTOKEN=needle\noutside\n`);
+    got.length = 0;
+    expect(await request({ op: "rename", path: "notes.txt", name: "memo.txt" })).toEqual({ ok: true, others });
+    expect(inContainer('cd "$1"; ls', WORKSPACE).split("\n")).toEqual(expect.arrayContaining(["memo.txt"]));
+    expect(inContainer('cd "$1"; ls', WORKSPACE)).not.toContain("notes.txt");
+    inContainer(`printf '${PLAIN} again\\n' > "$1/memo.txt"`, WORKSPACE);
+    await vi.waitFor(() => expect(got.some((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL)).toBe(true), { timeout: 15_000, interval: 50 });
+    const told = got.filter((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL).map((item) => JSON.parse(new TextDecoder().decode(item.data)) as { path: string });
+    expect(told).toEqual([{ event: "changed", path: "memo.txt", sha256: sha(`${PLAIN} again\n`) }]);
+
+    for (const text of [PLAIN, "notes.txt", "memo.txt", "needle"]) {
       expect(frames.join("\n")).not.toContain(text);
       expect(logged.join("\n")).not.toContain(text);
     }
