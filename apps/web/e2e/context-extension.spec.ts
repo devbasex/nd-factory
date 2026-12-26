@@ -5,7 +5,7 @@ import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 
 // 会話の量の上限の延長のトースト（#2335。docs/nd-factory/context-extension.md の「フロントの動き」）。
-// API だけを差し替え、3 つの幅（phone は 360 px）で、押して答える・キーボードだけで答える・ほかのページから会話へ移るを確かめる
+// API だけを差し替え、desktop の幅の枠で、押して答える・キーボードだけで答える・ほかのページから会話へ移るを確かめる
 
 type Row = Record<string, unknown>;
 const MACHINE = String(machineRow()["machine_id"]);

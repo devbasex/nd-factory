@@ -14,7 +14,7 @@ export default defineConfig({
   globalSetup: ["../../tools/test/support/real-home.ts", "../../tools/test/support/temp-root.ts"],
   reporter: "list",
   use: base.use ?? {},
-  // スマートフォンの機種の枠では打たない
-  projects: widthProjects([]),
+  // 640 px 未満で読むコードが変わる panel-layout-bundle だけを phone でも打つ。スマートフォンの機種の枠では打たない
+  projects: widthProjects([], { phone: ["**/panel-layout-bundle.spec.ts"] }),
   webServer: PROD_SERVER,
 });
