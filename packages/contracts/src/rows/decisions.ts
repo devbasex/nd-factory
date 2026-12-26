@@ -11,18 +11,17 @@ export const deliveryState = z.enum(["pending", "delivering", "delivered", "fail
 // 答えを NDF へ渡せなかった理由。NDF の口が足りない・待っている承認が読んだものと違う・起動できなかった
 export const deliveryReason = z.enum(["answer_unavailable", "approval_changed", "launch_failed"]);
 
-// 承認の依頼の区分。要求の承認・設計の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
+// 承認の依頼の区分。要求の承認・本番へのマージの承認・NDF の知らない工程の承認・起票の依頼・リリースの確認（バージョンを出すか）・
 // リリースの PR のマージの承認・`ndf ask` の質問・`ndf ask` の検証依頼（人にしかできない確認の手順）
-// （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）
+// （docs/nd-factory/detail/decisions.md の「区分が、だれが答えられるかを決める」）。design（設計の承認）は廃止した区分で、過去の行を読むためだけに残し、新しい依頼には使わない（#1961）
 export const approvalGate = z.enum(["requirement", "design", "merge", "other", "issue_request", "release", "release_pull", "ask", "verify"]);
 export type ApprovalGate = z.infer<typeof approvalGate>;
 // 区分は止まった工程の名前で決める。本文を読んで推し量らない
-const GATES: Readonly<Record<string, ApprovalGate>> = { approve_requirement: "requirement", approve_design: "design", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
+const GATES: Readonly<Record<string, ApprovalGate>> = { approve_requirement: "requirement", approve_merge: "merge", release: "release", release_pull: "release_pull", ask: "ask", ask_verification: "verify" };
 /** 止まった工程の名前の区分 */
 export const gateOf = (step: string): ApprovalGate => GATES[step] ?? "other";
-// 承認の区分。人が承認するのは、要求の承認（これを作ってよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけで、
-// 設計の承認は、要求の承認を出さない古い NDF の依頼を受けるために残す（#1961 で消す）。
-// ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+// 承認の区分。人が承認するのは、要求の承認（これを作ってよいか）とリリースの承認（本番へのマージ・リリース）の 2 つだけである。
+// design は、過去に回答した設計の承認を読むためだけに残す（#1961）。ほかの依頼（質問・検証依頼・起票の依頼・その他の質問）は承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
 export type ApprovalCategory = "requirement" | "design" | "release";
 export const APPROVAL_CATEGORIES: Readonly<Record<ApprovalGate, ApprovalCategory | null>> = {
   requirement: "requirement",
@@ -257,7 +256,7 @@ export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: Tri
 };
 
 /**
- * オーガナイザーが代わりに答えてよいか。要求の承認・設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作は答えられない。
+ * オーガナイザーが代わりに答えてよいか。要求の承認・リリースの承認（承認の区分。過去の設計の承認を含む）・何を問うか分からない承認（other）・取り返しのつかない操作は答えられない。
  * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
  */
 export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask"> | null): boolean {
@@ -333,7 +332,7 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
-// no_mock は、要求の承認か設計の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
+// no_mock は、要求の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),

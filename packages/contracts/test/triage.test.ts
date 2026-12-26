@@ -11,7 +11,7 @@ const until = new Date(T0 + WINDOW).toISOString();
 const ask = (reversible: string | null) => ({ ask: { reversible } as AskMaterial });
 
 describe("オーガナイザーが答えてよいか", () => {
-  it.each<[ApprovalGate]>([["requirement"], ["design"], ["merge"], ["release"], ["release_pull"], ["other"]])("要求の承認・設計の承認・リリースの承認・何を問うか分からない承認は答えられない: %s", (gate) => {
+  it.each<[ApprovalGate]>([["requirement"], ["design"], ["merge"], ["release"], ["release_pull"], ["other"]])("要求の承認・過去の設計の承認・リリースの承認・何を問うか分からない承認は答えられない: %s", (gate) => {
     expect(organizerMayAnswer(gate, null)).toBe(false);
   });
 
@@ -59,8 +59,8 @@ describe("取り次ぎの資料が区分の答えに当たるか", () => {
   it("質問の選択肢は語を持たず、承認は承認する・直すに、検証依頼は期待どおり・できないに当てる", () => {
     expect(relayFits("ask", relay([undefined, undefined]))).toBe(true);
     expect(relayFits("ask", relay(["approved", undefined]))).toBe(false);
-    expect(relayFits("design", relay(["approved", "request_changes"]))).toBe(true);
-    expect(relayFits("design", relay(["approved", undefined]))).toBe(false);
+    expect(relayFits("requirement", relay(["approved", "request_changes"]))).toBe(true);
+    expect(relayFits("requirement", relay(["approved", undefined]))).toBe(false);
     expect(relayFits("release", relay(["approved", "as_expected"]))).toBe(false);
     expect(relayFits("verify", relay(["as_expected", "cannot"]))).toBe(true);
   });
@@ -92,7 +92,7 @@ describe("取り次ぎの資料が区分の答えに当たるか", () => {
   it("当たる先の無い選択肢は名前そのものに当たり、承認と検証依頼の選択肢は当たる先を持たない", () => {
     expect(relayTargetOf({ label: "承認する" })).toBe("承認する");
     expect(relayTargetOf({ label: "直してから", option: "変更要求" })).toBe("変更要求");
-    expect(relayFits("design", { options: [{ label: "A", description: "x", word: "approved", option: "承認する" }, { label: "B", description: "y", word: "request_changes" }], recommendation: { option: "A", reason: "r" } })).toBe(false);
+    expect(relayFits("requirement", { options: [{ label: "A", description: "x", word: "approved", option: "承認する" }, { label: "B", description: "y", word: "request_changes" }], recommendation: { option: "A", reason: "r" } })).toBe(false);
   });
 });
 
@@ -110,7 +110,7 @@ describe("オーガナイザーの会話へ頼む文", () => {
   });
 
   it("答えられない依頼には答えるコマンドを書かず、取り下げられない依頼には取り下げるコマンドを書かない", () => {
-    const text = triageAskText({ ...base, issuer: "referee", gate: "design", answerable: false, withdrawable: false });
+    const text = triageAskText({ ...base, issuer: "referee", gate: "requirement", answerable: false, withdrawable: false });
     expect(text).toContain("レフェリー（ndf supervisor）");
     expect(text).not.toContain("nd-approvals answer");
     expect(text).not.toContain("nd-approvals withdraw");
@@ -140,11 +140,11 @@ describe("バトラーが捌いた結果をオーガナイザーへ知らせる�
   const report = { outcome: "answered" as const, title: "有料の検証環境を足すか", repository: "acme/web", issue: "acme/web#12", reason: "待ちは 1 日" };
 
   it("返しごとに 1 行（Issue・返し・題・理由の要約）を 1 つの文に書き、知らせるものが無ければ文を作らない", () => {
-    const text = triageReportText([report, { ...report, outcome: "timed_out", issue: null, title: "設計の承認", reason: null }]);
+    const text = triageReportText([report, { ...report, outcome: "timed_out", issue: null, title: "要求の承認", reason: null }]);
     expect(text?.split("\n")).toEqual([
       "バトラーが、人への問いを次のとおり捌きました（知らせだけで、返事は要りません）。",
       "- acme/web#12・自分で回答した・有料の検証環境を足すか・待ちは 1 日",
-      "- acme/web・期限までに捌かず人へ出た・設計の承認",
+      "- acme/web・期限までに捌かず人へ出た・要求の承認",
     ]);
     expect(triageReportText([])).toBeNull();
   });

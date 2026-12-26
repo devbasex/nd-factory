@@ -21,7 +21,7 @@ const CASES: readonly Case[] = [
   { route: "local_messages/create", body: { chunks: [GAP] }, reply: '{"results":[{"result":"stored","next_offset":15}],"inputs":[],"request_interval_seconds":60}' },
   { route: "local_inputs/list", body: {}, reply: '{"inputs":[],"request_interval_seconds":60}' },
   { route: "local_input_results/create", body: { results: [{ input_id: idOf("inp"), state: "delivered" }] }, reply: '{"results":["closed"],"request_interval_seconds":60}' },
-  { route: "approvals/create", body: { ...APPROVAL, pr: 80, step: "approve_design", what: "設計の方針", material: MATERIAL }, reply: '{"result":"closed","request_interval_seconds":60}' },
+  { route: "approvals/create", body: { ...APPROVAL, pr: 80, step: "approve_requirement", what: "絞り込みを作ってよいか", material: MATERIAL }, reply: '{"result":"closed","request_interval_seconds":60}' },
   { route: "approval_answers/list", body: {}, reply: '{"answers":[],"request_interval_seconds":60}' },
   { route: "approval_answer_results/create", body: { results: [{ answer_id: "5b9e2c4a-7d1f-4e3b-8a6c-0f2d4e6a8b1c", ...APPROVAL, state: "failed", reason: "launch_failed", text: null }] }, reply: '{"results":["closed"],"request_interval_seconds":60}' },
   { route: "session_instructions/list", body: {}, reply: '{"instructions":[],"request_interval_seconds":60}' },

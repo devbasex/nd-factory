@@ -65,7 +65,7 @@ export function relayProblems(relay: RelayDraft): string[] {
   return problems;
 }
 
-// ---- 要求の承認と設計の承認のモック（#1698・#2560） ----
+// ---- 要求の承認のモック（#1698・#2560） ----
 
 const MOCK_REF = /^([^/]+)\/([^/]+)$/;
 
@@ -78,24 +78,10 @@ export function mockTargetOf(ref: string): { readonly project_id: string; readon
 /** 差分が足したか変えたモック（`mock/` か `mocks/` の下の HTML）のパス。消したものは含めない */
 export const mockPathsOf = (diff: string): string[] => [...diff.matchAll(/^\+\+\+ b\/((?:[^\t\n]*\/)?mocks?\/[^\t\n]*\.html?)\t?$/gm)].flatMap(([, path]) => path ?? []);
 
-/** モックの扱いを書かせる承認の区分と、直し方の文での呼び方 */
-const MOCK_GATES: Partial<Record<ApprovalGate, { readonly approval: string; readonly subject: string }>> = {
-  requirement: { approval: "要求の承認", subject: "要求" },
-  design: { approval: "設計の承認", subject: "設計" },
-};
-
-/**
- * 要求の承認か設計の承認の取り次ぎの資料に、モックの扱いが書かれていなければ、直し方の文。合うか、ほかの区分なら null。
- * 読む資料の先頭にモックを置くか、モックが無い理由（no_mock）を書く。設計の差分（diff。分からなければ null）がモックを変えていれば、無いとは書けない。
- * 要求の承認は作る前で設計の差分を持たないので、差分とは照らさない
- */
-export function mockProblem(gate: ApprovalGate, relay: { readonly evidence: readonly { readonly kind: string }[]; readonly no_mock?: string | undefined }, diff: string | null): string | null {
-  const names = MOCK_GATES[gate];
-  if (names === undefined || relay.evidence[0]?.kind === "mock") return null;
-  const [path] = gate === "design" ? mockPathsOf(diff ?? "") : [];
-  const how = "nd-doc publish で共有文書に出し、その URL を evidence の先頭に kind を mock、ref を URL にして書いてください";
-  if (path !== undefined) return `${names.approval}に、モック（${path}）を開くリンクがありません。${how}`;
-  return relay.no_mock === undefined ? `${names.approval}に、モックを開くリンクがありません。モックがあれば ${how}。無ければ no_mock に、無い理由（見た目を変えない${names.subject}なら、そのこと）を書いてください` : null;
+/** 要求の承認の取り次ぎの資料に、モックの扱い（読む資料の先頭のモックか、モックが無い理由の no_mock）が書かれていなければ、直し方の文。合うか、ほかの区分なら null */
+export function mockProblem(gate: ApprovalGate, relay: { readonly evidence: readonly { readonly kind: string }[]; readonly no_mock?: string | undefined }): string | null {
+  if (gate !== "requirement" || relay.evidence[0]?.kind === "mock" || relay.no_mock !== undefined) return null;
+  return "要求の承認に、モックを開くリンクがありません。モックがあれば nd-doc publish で共有文書に出し、その URL を evidence の先頭に kind を mock、ref を URL にして書いてください。無ければ no_mock に、無い理由（見た目を変えない要求なら、そのこと）を書いてください";
 }
 
 // ---- 読む資料の指す先 ----
@@ -161,6 +147,6 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   "- 仕組みの内側の言葉（コマンド・ファイルの名前・内部の状態の名前）は使わないか、利用者の言葉に言い換える。初めて出る語は短く説明する",
   "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",
   "- evidence には読む順に、kind（file・issue・commit）・ref（owner/name#番号・owner/name:パス・owner/name@SHA）・title・note（何が書いてあるかを 1 行。points と同じ文は書かない）を書く。URL と抜粋は書かない",
-  "- 要求の承認と設計の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして必ず置く。モックが無ければ、no_mock に無い理由（見た目を変えないなら、そのこと）を 1 行で書く",
+  "- 要求の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして必ず置く。モックが無ければ、no_mock に無い理由（見た目を変えないなら、そのこと）を 1 行で書く",
   "- 資料の中身（変わるファイル・CI の結果・抜粋）は、仕組みが実物から取ってフロントに出す。Issue は owner/name#番号:節の見出し（例 #12:受け入れ条件）で読ませる節を、ファイルは :行-行 で読ませる行を指す",
 ];

@@ -109,8 +109,8 @@ describe("承認の要らない PR は、待たずに成功になる", () => {
     expect(checkOn(HEAD)).toBe("success");
   });
 
-  it("設計の承認だけを待った PR は、マージに人の承認が要らないので成功にする", async () => {
-    const { w, github, checkOn } = await waitingMerge({}, { step: "approve_design" });
+  it("要求の承認だけを待った PR は、マージに人の承認が要らないので成功にする", async () => {
+    const { w, github, checkOn } = await waitingMerge({}, { step: "approve_requirement" });
     expect(checkOn(HEAD)).toBeNull();
     expect(await syncMergeCheck(github, w.db, PRJ, "acme/web", 80)).toMatchObject({ state: "success", reason: "not_required" });
   });

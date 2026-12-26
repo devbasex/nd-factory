@@ -11,7 +11,7 @@ const lastActor = (w: World) => w.table.rows("audit").at(-1)?.["actor"];
 describe("ミッションの証明", () => {
   it.each([
     ["リリース", "release", "release"],
-    ["設計", "approve_design", "design"],
+    ["要求", "approve_requirement", "requirement"],
     ["取り返しのつかない操作", "approve_rollout", "other"],
   ])("%s の承認に答えると 403 で、その承認を開く URL が付き、承認は待ちのまま残る", async (_what, step, gate) => {
     const w = world();

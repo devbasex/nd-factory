@@ -73,7 +73,7 @@ describe("runNdfCommand", () => {
   });
 });
 
-// NDF 12.2.2 の、設計の承認の材料と、本番へのマージの承認の材料の形（中身は作り物）
+// NDF 12.2.2 の、設計のレビューと差分を持つ承認の材料と、本番へのマージの承認の材料の形（中身は作り物）
 const DESIGN = {
   what: "設計の方針",
   pr: "https://github.com/acme/app/pull/5",
@@ -85,15 +85,15 @@ const MERGE = { what: "本番へのマージ", pulls: ["https://github.com/acme/
 
 describe("承認資料", () => {
   const approvalsOf = async (over: Record<string, unknown>) => {
-    const [approval] = (await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN, ...over })])), repo)) ?? [];
+    const [approval] = (await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_requirement", approval: DESIGN, ...over })])), repo)) ?? [];
     return { digest: approval?.digest, approval };
   };
 
-  it("設計の承認と本番へのマージの承認を、承認資料の項目にする", async () => {
+  it("設計のレビューと差分を持つ承認と、本番へのマージの承認を、承認資料の項目にする", async () => {
     const design = await approvalsOf({});
     expect(design.approval).toEqual({
       issue: 1,
-      step: "approve_design",
+      step: "approve_requirement",
       what: "設計の方針",
       digest: design.digest,
       pr: null,
@@ -373,7 +373,7 @@ describe("承認資料", () => {
   });
 
   it("知らない版か、ndf を読めなければ null を返す", async () => {
-    expect(await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_design", approval: DESIGN })], "2.0")), repo)).toBeNull();
+    expect(await readRunApprovals(returns(output([item(1, { result: "waiting", step: "approve_requirement", approval: DESIGN })], "2.0")), repo)).toBeNull();
     expect(await readRunApprovals(fails("ETIMEDOUT"), repo)).toBeNull();
   });
 });

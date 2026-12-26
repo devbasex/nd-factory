@@ -301,7 +301,7 @@ describe("発行した証明で、承認に答える", () => {
   };
   const KINDS = [
     ["リリース", "release", "release"],
-    ["設計", "approve_design", "design"],
+    ["要求", "approve_requirement", "requirement"],
     ["取り返しのつかない操作", "approve_rollout", "other"],
   ] as const;
 
