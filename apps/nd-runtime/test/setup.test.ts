@@ -117,6 +117,18 @@ const exists = (path: string) =>
   );
 
 describe("setupCommand", () => {
+  it("起動の設定を自分で管理している PC では、登録も同梱の Node.js も変えずに止まり、理由と次にすることを出す（#2202）", async () => {
+    const seen = await registrationServer();
+    await writeState(dir, {});
+    await writeFile(join(dir, "lock"), String(process.pid));
+    const exec = async (command: string) => ({ code: 0, output: command === "cat" ? "0::/system.slice/acme-nd.service\n" : "" });
+    const result = await run({ answers: [CONFIRM], exec });
+    expect(result.code).toBe(1);
+    expect(result.shown).toContain("常駐が 2 つになる");
+    expect(result.shown).toContain("もう一度実行してください");
+    expect([seen.claims, result.installs, await readState(dir)]).toEqual([[], [], {}]);
+  });
+
   it("新しいマシンで、端末キー・登録・最初のハートビート・常駐サービスまでを 1 回で終える", async () => {
     const seen = await registrationServer();
     const result = await run({ answers: ["999999", CONFIRM] });

@@ -233,6 +233,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/own-startup-setting.md",
+      "id": "own-startup-setting",
+      "audience": "user",
+      "en": {
+        "title": "Fix a startup configuration you made yourself",
+        "summary": "Change the Node.js path in your configuration to clear the notice"
+      }
+    },
+    {
       "path": "docs/operations/setup.md",
       "id": "setup",
       "audience": "operator",

@@ -117,6 +117,62 @@ PC で `hook-install` を打っても、何も変えずに断る。セッショ�
 
 「未対応のコマンドです」と出たら、nd ランタイムが `restart` の無い古い版である。フロントで「更新する」を押す。更新でも nd ランタイムは起き直し、セッションは止まらない。
 
+#### 起動の設定を自分で管理する
+
+`install` を使わず、自分で作った LaunchDaemon の plist や systemd の単位から nd ランタイムを起動しているときの手順である。
+
+- `install` もフロントの登録のコマンド（`setup`）も打たない。常駐が 2 つになるためである。打っても、何も変えずに止まる
+- 設定には、`<状態ディレクトリ>/nd-runtime.mjs run` を起動するように書き、終わったときの扱いを次のとおりにする
+
+| OS | 書くこと | 理由 |
+| --- | --- | --- |
+| macOS（launchd） | `KeepAlive` を辞書にし、その `SuccessfulExit` を `false` にする | 更新のたびに nd ランタイムが 0 以外で終わり、起き直すため。`KeepAlive` をただの `true` にすると、登録し直しや更新が要って 0 で終わったときも、起動をくり返す |
+| Linux（systemd） | `Restart=on-failure` | 更新のたびに nd ランタイムが 0 以外で終わり、起き直すため |
+| Linux（systemd） | `RestartPreventExitStatus=3 4` | 登録し直し（3）と更新（4）が要るときは、起動し直しても同じ失敗になるため |
+| Linux（systemd） | `KillMode=process` | 既定のままだと、更新で nd ランタイムが終わるときに、前の版へ戻す見張りも止められる。新しい版が起動できなくても、自動で戻れない |
+
+フロントに「このPC では、起動の設定を自分で管理しています」と出たら、設定の Node.js のパスを、案内に出たパス（`<状態ディレクトリ>/node/current/bin/node`）に替えて起動し直す。起動し直すと、動いているセッションはいったん止まり、自動で再開する。
+
+macOS（launchd）では、plist の `ProgramArguments` の先頭を替え、読み込み直す。`<ラベル>` は plist の `Label` の値である。
+
+```bash
+sudo nano /Library/LaunchDaemons/<ラベル>.plist   # <string>/Users/<利用者>/Library/Application Support/nd-runtime/node/current/bin/node</string>
+sudo launchctl bootout system/<ラベル>
+sudo launchctl bootstrap system /Library/LaunchDaemons/<ラベル>.plist
+```
+
+`bootstrap` が「Input/output error」で失敗したら、前の nd ランタイムが終わるのを待って、もう一度打つ。
+
+Linux（systemd）では、単位の `ExecStart` の先頭を替え、読み直して起動し直す。利用者の単位（`~/.config/systemd/user/`）なら、`sudo` を外して `systemctl --user` で打つ。
+
+```bash
+sudo nano /etc/systemd/system/<単位>.service   # ExecStart=/home/<利用者>/.local/state/nd-runtime/node/current/bin/node /home/<利用者>/.local/state/nd-runtime/nd-runtime.mjs run
+sudo systemctl daemon-reload
+sudo systemctl restart <単位>.service
+```
+
+起動し直した後、フロントの案内が消えれば終わりである。
+
+`install` の常駐サービスに替えるなら、自分で作った設定を止め（`sudo launchctl bootout system/<ラベル>` か `sudo systemctl disable --now <単位>.service`）、そのファイルを削除してから、`install` を打つ。
+
+#### 自分で管理する設定のまま、端末キーをファイルに置いて登録し直す
+
+`status` に「端末キー（secure_enclave）で署名できない」か「端末キー（tpm）で署名できない」と出て、自分で作った設定のまま使い続けるときの手順である。`status` の「直し方」は `install` の常駐サービスの手順なので、従わない。`setup`・`install`・`uninstall --purge` は打たない。`uninstall` は自分で作った設定を止めない。`--purge` は、`setup` が自分で作った設定に気付くための記録も、設定が起動する `nd-runtime.mjs` も消す。その後で `setup` を打つと、止まらずに常駐サービスが入り、常駐が 2 つになる。
+
+1. `"<状態ディレクトリ>/bin/nd-runtime" status` を打ち、「登録: PC」の後ろの ID を控える
+2. 自分で作った設定を止める。ファイルは消さない。macOS は `sudo launchctl bootout system/<ラベル>`、Linux は `sudo systemctl stop <単位>.service`（利用者の単位なら `systemctl --user stop <単位>.service`）を打つ
+3. フロントの設定の「所有PC」で、この PC の登録を解除する
+4. 端末キーをファイルに作り直す。ID を聞かれたら、1 で控えたものを打つ。出たフィンガープリントを控える
+
+   ```bash
+   "<状態ディレクトリ>/bin/nd-runtime" init --new-key --force --key-storage file
+   ```
+
+5. フロントの登録のページの「以前の方法で登録する」で、フィンガープリントとマシンの名前を入れる
+6. ページに出る `register` のコマンドの `node nd-runtime.mjs` を `"<状態ディレクトリ>/bin/nd-runtime"` に替えて打ち、登録の token を貼る。「続けて、install を実行して」と出ても、`install` は打たない
+7. 自分で作った設定を起動し直す。macOS は `sudo launchctl bootstrap system /Library/LaunchDaemons/<ラベル>.plist`、Linux は `sudo systemctl start <単位>.service`（利用者の単位なら `systemctl --user start <単位>.service`）を打つ
+8. `status` で、キーの保存先が `file` で、「署名できない」の行が出ていないことを確かめる
+
 #### 会話のタイトル
 
 nd ランタイムは、会話のタイトルを作らない。一覧に出す名前は、フロントで付けるセッションの名前である。`install --session-titles` は引数の誤りになる。
@@ -429,8 +485,8 @@ node "<状態ディレクトリ>/nd-runtime.mjs" start    # 戻す
 | 「元の PC の分を削除」を押せない | 「受け取り終えると削除できます」なら、再開した PC と元の PC の両方をオンラインにして待つ。72 時間を過ぎても変わらなければ、1.8 の「受け取り終えないとき」を見る。名前を表示できないときは、元の PC がオンラインで、nd ランタイムが最新かを確認する |
 | 「nd ランタイムを更新してください」 | 5. の手順で更新する |
 | 「送る量の上限に達しています」 | しばらく待つ（会話は手元に残り、上限がリセットされると続きから届く）。続くときは、長い出力を繰り返すセッションが無いかを `nd-runtime status` で見る。上限の値は設置した人が設置の設定で変えられる |
-| `status` に「署名: 端末キー（secure_enclave）で署名できないので、要求を送れません」と出る。`setup`・`install` が同じ理由で止まる | Secure Enclave の鍵は、その OS ユーザーが画面にログインしていない間は使えない。LaunchDaemon にしたり、SSH だけで使うマシンで常駐させたりしていないか。画面ログインの無い常駐で使うなら、フロントで登録を解除し、`uninstall --purge` を打ってから、フロントのコマンドに `--key-storage file` を付けて登録し直す（端末キーをファイルに置く） |
-| 同じく「端末キー（tpm）で署名できない」と出る | その OS ユーザーが `/dev/tpmrm0` を読み書きできるか（`tss` グループ）と、`openssl list -providers -provider tpm2` が通るか。直せなければ、上と同じく `--key-storage file` で登録し直す |
+| `status` に「署名: 端末キー（secure_enclave）で署名できないので、要求を送れません」と出る。`setup`・`install` が同じ理由で止まる | Secure Enclave の鍵は、その OS ユーザーが画面にログインしていない間は使えない。LaunchDaemon にしたり、SSH だけで使うマシンで常駐させたりしていないか。自分で作った LaunchDaemon などの設定で起動しているなら、[自分で管理する設定のまま、端末キーをファイルに置いて登録し直す](#自分で管理する設定のまま端末キーをファイルに置いて登録し直す)（1.4）の手順で進め、`uninstall --purge` も `setup` も打たない。`install` の常駐サービスを画面ログインの無いマシンで使うなら、フロントで登録を解除し、`uninstall --purge` を打ってから、フロントのコマンドに `--key-storage file` を付けて登録し直す（端末キーをファイルに置く） |
+| 同じく「端末キー（tpm）で署名できない」と出る | その OS ユーザーが `/dev/tpmrm0` を読み書きできるか（`tss` グループ）と、`openssl list -providers -provider tpm2` が通るか。直せなければ、上の行と同じ分け方で、端末キーをファイルに置いて登録し直す |
 | 設定の「所有PC」の「動作環境」に「設定済み」が出ず、「最終受信」が古い | PC から受信が途絶えている。PC で `nd-runtime status` を打ち、常駐が動いているかと、署名の行が出ていないかを見る |
 | 所有PC の動作環境のストレージの内訳で、「Docker のビルドキャッシュ」が大きい | nd ランタイムは、イメージを組み立てるたびに、その組み立ての分を消す。残っているのは、nd-factory の外で組み立てた分か、nd ランタイムの組み立ての分と見分けられなかったもの（前から溜まっていた分など）である。`docker buildx du` で量を確かめ、`docker builder prune -af` で消す。nd-factory の外で組み立てた分も消え、次の組み立てが遅くなる。動いているコンテナとイメージは残る。古い分だけを消すなら `docker builder prune -af --filter until=72h` を打つ |
 

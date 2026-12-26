@@ -63,6 +63,7 @@ import {
   SESSION_HANDOFFS_MAX,
   projectImageProblem,
   repositoryFacts,
+  machineOwnService,
   nodeSwitchProblem,
   runtimeUpdateProblem,
   consultation,
@@ -956,6 +957,8 @@ export const heartbeatRequest = z
     storage_unmeasured: z.literal(true).optional(),
     // 同梱の Node.js へ移れていない間だけ、その理由を載せる（#2114）。一時停止の間も載せる。無ければサーバーは消す
     node_switch_problem: nodeSwitchProblem.optional(),
+    // 起動の設定を利用者が自分で管理している間だけ載せる（#2202）。一時停止の間も載せる。無ければサーバーは消す
+    own_service: machineOwnService.optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 受け入れテストの一覧の要約値と数（#2520）。読めたセッションだけを載せる。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の一覧を保つ）

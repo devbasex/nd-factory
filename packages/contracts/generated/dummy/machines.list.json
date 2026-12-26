@@ -70,7 +70,8 @@
             "auto": true,
             "state": null
           },
-          "node_switch_problem": null
+          "node_switch_problem": null,
+          "own_service": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e202",
@@ -116,7 +117,8 @@
             "auto": true,
             "state": null
           },
-          "node_switch_problem": null
+          "node_switch_problem": null,
+          "own_service": null
         },
         {
           "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e203",
@@ -184,7 +186,8 @@
             "auto": true,
             "state": null
           },
-          "node_switch_problem": null
+          "node_switch_problem": null,
+          "own_service": null
         }
       ],
       "next_cursor": null
@@ -243,7 +246,8 @@
             "auto": true,
             "state": null
           },
-          "node_switch_problem": null
+          "node_switch_problem": null,
+          "own_service": null
         }
       ],
       "next_cursor": null
@@ -313,7 +317,8 @@
           "auto": true,
           "state": null
         },
-        "node_switch_problem": null
+        "node_switch_problem": null,
+        "own_service": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e211",
@@ -359,7 +364,8 @@
           "auto": true,
           "state": null
         },
-        "node_switch_problem": null
+        "node_switch_problem": null,
+        "own_service": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e212",
@@ -405,7 +411,8 @@
           "auto": true,
           "state": null
         },
-        "node_switch_problem": null
+        "node_switch_problem": null,
+        "own_service": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e213",
@@ -451,7 +458,8 @@
           "auto": true,
           "state": null
         },
-        "node_switch_problem": null
+        "node_switch_problem": null,
+        "own_service": null
       },
       {
         "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e214",
@@ -497,7 +505,8 @@
           "auto": true,
           "state": null
         },
-        "node_switch_problem": null
+        "node_switch_problem": null,
+        "own_service": null
       }
     ]
   },

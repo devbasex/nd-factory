@@ -56,9 +56,10 @@ export type NodeSwitchResult = { ok: true; marker: NodeMarker } | { ok: false; r
 
 /**
  * 同梱の Node.js を置いて確かめ、`current` を替え、PC の Node.js で動いていれば常駐サービスの設定を書き替える（読み直しは見張りが行う）。
- * 新しい Node.js でこの配布物が `version` を名乗れなければ、何も替えずに理由を返す
+ * 新しい Node.js でこの配布物が `version` を名乗れなければ、何も替えずに理由を返す。
+ * 起動の設定を利用者が自分で管理していれば（`own`）、設定は書き替えず、替える先の `current` だけを置く（#2202）
  */
-export async function switchNode(dir: string, io: Io, due: NodeSwitchTarget, doFetch: typeof fetch, version: string): Promise<NodeSwitchResult> {
+export async function switchNode(dir: string, io: Io, due: NodeSwitchTarget, doFetch: typeof fetch, version: string, own: boolean): Promise<NodeSwitchResult> {
   const { dist, platform } = due;
   const installed = await installBundledNode(dir, dist, platform, { fetch: doFetch, origin: io.env.ND_NODE_MIRROR ?? NODE_DIST_ORIGIN }, io);
   if (!installed.ok) {
@@ -73,6 +74,10 @@ export async function switchNode(dir: string, io: Io, due: NodeSwitchTarget, doF
   }
   const path = bundledNodePath(dir);
   const onBundled = io.nodePath === path;
+  if (own && !onBundled) {
+    await switchBundledNode(dir, dist.version);
+    return { ok: false, reason: "service_missing" };
+  }
   const before = onBundled ? null : await serviceFileOf(io, dir);
   const backup = before === null ? null : await readTextOrNull(before.path);
   // PC の Node.js で動いていて常駐サービスの設定が無い（手で起こした）なら、起こし直す先が無いので移らない
