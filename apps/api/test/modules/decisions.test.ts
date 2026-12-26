@@ -1100,7 +1100,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(notice).toMatchObject({ kind: "approval", target_id: expect.stringMatching(/^apr_/) as string });
     expect(pullRequest).not.toHaveBeenCalled();
     // 送る関数の判定
-    const readiness = () => readinessOf({ db: w.db, github: { pullRequest } as unknown as GithubApp, clock: w.clock }, { project_id: PRJ, target_id: String(notice?.["target_id"]) });
+    const readiness = () => readinessOf({ flags: { isOn: async () => false }, db: w.db, github: { pullRequest } as unknown as GithubApp, clock: w.clock }, { project_id: PRJ, target_id: String(notice?.["target_id"]) });
     expect(await readiness()).toBe("later");
     ci = "success";
     expect(await readiness()).toBe("ready");
