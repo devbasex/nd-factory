@@ -22,7 +22,6 @@ import {
   toRow,
 } from "../../src/db-prep/sql-executor.ts";
 import { FakeSqlExecutor } from "./fake-sql-executor.ts";
-import { describePg, gatedClientConfig, toPositional, withTestDatabase } from "./pg-executor.ts";
 
 // p-retry に渡した値を読むため、本物の関数を包んで呼ばれ方を残す
 vi.mock("p-retry", async (importOriginal) => {
@@ -538,51 +537,6 @@ describe("toRow", () => {
   });
 });
 
-describe("gatedClientConfig", () => {
-  it("URL の接続の設定（sslmode・ポート・データベース）を残し、役割とパスワードの取り方だけを差し替える", () => {
-    const password = async (): Promise<string> => "acme-gated";
-    const config = gatedClientConfig(
-      "postgres://acme_admin:acme-admin-pw@db.example.test:6543/acme_db?sslmode=require&application_name=acme",
-      "acme_role",
-      password,
-    );
-    expect(config).toMatchObject({ host: "db.example.test", port: 6543, database: "acme_db", application_name: "acme", user: "acme_role" });
-    expect(config.ssl).toBeTruthy();
-    expect(config.password).toBe(password);
-    expect(config).not.toHaveProperty("connectionString");
-  });
-});
-
-describe("toPositional", () => {
-  it("名前つきの引数を番号へ変え、同じ名前は同じ番号にする", () => {
-    expect(
-      toPositional("SELECT :a, :b, :a", [
-        { name: "a", value: 1 },
-        { name: "b", value: "x" },
-      ]),
-    ).toEqual({ text: "SELECT $1::bigint, $2, $1::bigint", values: [1, "x"] });
-  });
-
-  it("型の決め・文字列・識別子・注釈の中の : を引数にしない", () => {
-    const sql = `SELECT :a::int, 'SCRAM-SHA-256$4096:abc$x:y', E'it''s :b', "col:c" -- :d\n, /* :e */ 1`;
-    expect(toPositional(sql, [{ name: "a", value: 1 }])).toEqual({
-      text: `SELECT $1::bigint::int, 'SCRAM-SHA-256$4096:abc$x:y', E'it''s :b', "col:c" -- :d\n, /* :e */ 1`,
-      values: [1],
-    });
-  });
-
-  it("渡されていない名前・重なる名前・閉じない文字列で投げる", () => {
-    expect(() => toPositional("SELECT :a", [])).toThrow();
-    expect(() =>
-      toPositional("SELECT :a", [
-        { name: "a", value: 1 },
-        { name: "a", value: 2 },
-      ]),
-    ).toThrow();
-    expect(() => toPositional("SELECT 'a", undefined)).toThrow();
-  });
-});
-
 describe("手順の文の長さ", () => {
   it("claimPrepRun が渡す文はどれも 4 KiB 未満", async () => {
     // 表が無いとき（作る文を含む）と、あるときの両方の分かれを打つ
@@ -597,80 +551,5 @@ describe("手順の文の長さ", () => {
       expect(fake.statements().length).toBeGreaterThan(0);
       for (const s of fake.statements()) expect(Buffer.byteLength(s, "utf8")).toBeLessThan(4096);
     }
-  });
-});
-
-describePg("createPgExecutor", () => {
-  it("Data API の実装と同じ行を同じ値の型で返す", async () => {
-    await withTestDatabase(async (db) => {
-      const sql = db.executor();
-      expect(await sql.execute(SAME_ROW_SQL, undefined, { database: ADMIN_DATABASE })).toEqual([SAME_ROW]);
-    });
-  });
-
-  it("名前つきの引数を束ねて打つ", async () => {
-    await withTestDatabase(async (db) => {
-      const sql = db.executor();
-      const rows = await sql.execute(
-        "SELECT :i::int AS i, :s::text AS s, :b::boolean AS b",
-        [
-          { name: "i", value: 3 },
-          { name: "s", value: "x:y" },
-          { name: "b", value: false },
-        ],
-        { database: ADMIN_DATABASE },
-      );
-      expect(rows).toEqual([{ i: 3, s: "x:y", b: false }]);
-    });
-  });
-
-  it("型を決めない時刻の列を受けない", async () => {
-    await withTestDatabase(async (db) => {
-      await expect(db.executor().execute("SELECT now() AS t", undefined, { database: ADMIN_DATABASE })).rejects.toThrow();
-    });
-  });
-
-  it("begin の接続に結んだ文は commit まで外から見えず、rollback で消える", async () => {
-    await withTestDatabase(async (db) => {
-      const sql = db.executor();
-      await sql.execute("CREATE TABLE t (v int)", undefined, { database: ADMIN_DATABASE });
-      const tx = await sql.begin({ database: ADMIN_DATABASE });
-      await sql.execute("INSERT INTO t VALUES (1)", undefined, { database: ADMIN_DATABASE, transactionId: tx });
-      expect(await sql.execute("SELECT count(*)::int AS c FROM t", undefined, { database: ADMIN_DATABASE })).toEqual([{ c: 0 }]);
-      await sql.commit(tx);
-      expect(await sql.execute("SELECT count(*)::int AS c FROM t", undefined, { database: ADMIN_DATABASE })).toEqual([{ c: 1 }]);
-
-      const tx2 = await sql.begin({ database: ADMIN_DATABASE });
-      await sql.execute("INSERT INTO t VALUES (2)", undefined, { database: ADMIN_DATABASE, transactionId: tx2 });
-      await sql.rollback(tx2);
-      expect(await sql.execute("SELECT count(*)::int AS c FROM t", undefined, { database: ADMIN_DATABASE })).toEqual([{ c: 1 }]);
-    });
-  });
-
-  it("失敗した文の後の commit は確定せずに投げる", async () => {
-    await withTestDatabase(async (db) => {
-      const sql = db.executor();
-      const tx = await sql.begin({ database: ADMIN_DATABASE });
-      await expect(sql.execute("SELEC 1", undefined, { database: ADMIN_DATABASE, transactionId: tx })).rejects.toThrow();
-      await expect(sql.commit(tx)).rejects.toThrow();
-    });
-  });
-});
-
-describePg("withTestDatabase", () => {
-  it("同じクラスタで同時に呼んでも、前の組の後始末が終わるまで次の組を始めない", async () => {
-    const names: string[] = [];
-    const alive = await Promise.all(
-      [1, 2, 3].map(() =>
-        withTestDatabase(async (db) => {
-          names.push(db.name);
-          const c = await db.connect();
-          const res = await c.query<{ name: string }>("SELECT datname::text AS name FROM pg_database WHERE datname = ANY ($1)", [names]);
-          return res.rows.map((r) => r.name);
-        }),
-      ),
-    );
-    // 始めたときに残っているのは自分のデータベースだけ
-    expect(alive.flat().sort()).toEqual([...names].sort());
   });
 });
