@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { App } from "aws-cdk-lib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../bin/app.ts";
 import { appQualifier } from "../lib/naming.ts";
 import { newApp, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
@@ -33,6 +33,18 @@ describe("buildApp", () => {
     const app = newApp();
     buildApp(app, env(EXAMPLE));
     expect(stackNames(app)).toEqual(["acme-test-app"]);
+  });
+
+  it("使わなくなったキー（progress_db・network.vpc_cidr）を持つ設定も合成でき、読み飛ばした知らせを出す（#2730）", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "nd-retired-")), "settings.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE, "utf8")), network: { vpc_cidr: "10.80.0.0/16" }, progress_db: { max_acu: 2 } }));
+    const notice = vi.spyOn(console, "error").mockImplementation(() => {});
+    const app = newApp();
+    buildApp(app, env(path));
+    expect(stackNames(app)).toEqual(["acme-test-app", "acme-test-pipeline"]);
+    const lines = notice.mock.calls.map(([line]) => String(line));
+    notice.mockRestore();
+    expect(lines).toEqual([expect.stringContaining("network は使わなくなった"), expect.stringContaining("progress_db は使わなくなった")]);
   });
 
   it("pipeline のある設定では 2 つのスタック", () => {

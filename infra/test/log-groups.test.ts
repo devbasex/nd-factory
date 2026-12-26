@@ -28,7 +28,7 @@ describe("ロググループの保持の期限", () => {
   it("アプリのスタックの関数は、どれも期限のあるロググループへ書く", () => {
     const template = Template.fromStack(new AppStack(newApp(), "acme-test-app", { env: TEST_ENV, settings: FULL, webDistPath: tempWebDist(), ndRuntimeBundlePath: tempNdRuntimeBundle() }));
     expect(logRetentionViolations(template)).toEqual([]);
-    expect(groupNames(template)).toEqual(expect.arrayContaining(["acme-test-api-fn", "acme-test-db-prep"]));
+    expect(groupNames(template)).toEqual(expect.arrayContaining(["acme-test-api-fn", "acme-test-row-migrate"]));
   });
 
   it("反映のパイプラインのスタックの関数と CodeBuild は、どれも期限のあるロググループへ書く", () => {
