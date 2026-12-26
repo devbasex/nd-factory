@@ -36,8 +36,6 @@ else if (command === "exec" && flag === "-i") process.exitCode = require("node:c
 const containerRuntime = (relayRoot: string): string => `import { main } from ${JSON.stringify(ENTRY)};\nprocess.exitCode = await main(process.argv.slice(2), process.env, { relayRoot: ${JSON.stringify(relayRoot)} });\n`;
 /** 会話を置く開発コンテナ */
 const CONTAINER_ID = "acme-dev";
-/** PC のシェルで始めた会話（0.2 台までが読んでいた場所に置く） */
-export const PC_SESSION = "pc-session-1";
 
 // 作り物の登録の token（秘密の部分は 43 字）
 const TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7000-8000-00000000000b.${"s".repeat(43)}`;
@@ -45,16 +43,10 @@ const TOKEN = `ndfm_usr_0190a0b0-0000-7000-8000-00000000000a.mch_0190a0b0-0000-7
 export type RuntimeRig = {
   /** 受けた status（受けた順） */
   statuses: StatusItem[];
-  /** 受けたチャンク（受けた順） */
-  chunks: ChunkRequest["chunks"];
-  /** ハートビートに載った会話の ID（受けた順） */
-  reported: string[];
   /** 開発コンテナの hook が書くセッションファイルと、会話ログを置く */
   addSession(id: string, transcript: string): Promise<void>;
   /** 動いているセッションのコンテナ（`sessions` の 1 つ）の中に、会話を 1 つ置く */
   addSessionIn(sessionId: string, id: string): Promise<void>;
-  /** statusline が書く形の status のファイルを、上書きで置く */
-  writeStatus(id: string, status: unknown): Promise<void>;
   /**
    * 開発コンテナの中で `hook-install` を打ち、その設定の `statusLine` のコマンドを、Claude Code と同じく標準入力に JSON を渡して動かす。
    * 作業フォルダは、`acme/web` から取得した `main` のリポジトリにする。NDF のしきい値は、判断開始の値 400k・運用上限 450k を返す。端末に出た文を返す。`env` は、会話の環境変数に足すもの
@@ -87,8 +79,7 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
   const bin = join(root, "bin");
   const env: NodeJS.ProcessEnv = { HOME: home, XDG_STATE_HOME: join(root, "state"), PATH: bin };
   const state = process.platform === "darwin" ? join(home, "Library", "Application Support", "nd-runtime") : join(root, "state", "nd-runtime");
-  const pcProjects = join(home, ".claude", "projects", "-work-app");
-  for (const dir of [projects, sessions, join(container, "accounts"), bin, pcProjects, join(state, "relay", "sessions")]) await mkdir(dir, { recursive: true });
+  for (const dir of [projects, sessions, join(container, "accounts"), bin, home, state]) await mkdir(dir, { recursive: true });
   await writeFile(join(container, "container.json"), JSON.stringify({ docker_container_id: "d1", name: CONTAINER_ID }));
   await writeFile(join(bin, "docker"), fakeDocker(relayRoot, sessionIds), { mode: 0o755 });
   // 収集コンテナへ写す配布物
@@ -100,11 +91,8 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
     const session = { session_id: id, name: "acme-organizer", role: "organizer", started_at: new Date().toISOString(), ndf_version: "11.4.1", container_id: at.containerId, transcript_path: path };
     await replaceFile(join(at.sessions, `${id}.json`), JSON.stringify(session));
   };
-  await putSession(PC_SESSION, "{}\n", { projects: pcProjects, sessions: join(state, "relay", "sessions"), containerId: "host" });
 
   const statuses: StatusItem[] = [];
-  const chunks: ChunkRequest["chunks"] = [];
-  const reported: string[] = [];
   const log: string[] = [];
   const server = createServer((req, res) => {
     const parts: Buffer[] = [];
@@ -122,9 +110,7 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
       }
       const body: HeartbeatRequest | ChunkRequest = parsed.data;
       statuses.push(...(body.statuses ?? []));
-      if ("sessions" in body) reported.push(...body.sessions.map((session) => session.session_id));
       const received = "chunks" in body ? body.chunks : [];
-      chunks.push(...received);
       const results = received.map((chunk) => ({ result: "stored", next_offset: chunk.offset + chunk.length }));
       res
         .writeHead(200, { "content-type": "application/json", "DPoP-Nonce": "nonce-e2e" })
@@ -201,8 +187,6 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
   return {
     runInSession,
     statuses,
-    chunks,
-    reported,
     addSession: (id, transcript) => putSession(id, transcript, { projects, sessions, containerId: CONTAINER_ID }),
     addSessionIn: async (sessionId, id) => {
       const at = join(relayRoot, sessionId);
@@ -210,7 +194,6 @@ export async function createRuntimeRig({ sessions: sessionIds = [], answer = asy
       for (const dir of [places.projects, places.sessions, join(at, "accounts")]) await mkdir(dir, { recursive: true });
       await putSession(id, "", places);
     },
-    writeStatus: (id, status) => replaceFile(join(sessions, `${id}.status.json`), JSON.stringify(status)),
     runStatusLine: async (id, input, more = {}) => {
       const command = await (statusLine ??= installStatusLine());
       const child = spawn(command, { shell: true, env: { ...inside, CLAUDE_CONFIG_DIR: join(inside.HOME, ".claude", "ndf", "accounts", "acme-dev"), ...more }, stdio: "pipe" });

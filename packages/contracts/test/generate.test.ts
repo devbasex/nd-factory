@@ -1,11 +1,11 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DUMMY_DIR, GENERATED_DIR, GenerateError, generateArtifacts, generateArtifactsFor, json } from "../scripts/generate.ts";
+import { DUMMY_DIR, GENERATED_DIR, GenerateError, generateArtifacts, generateArtifactsFor, json, operationFiles } from "../scripts/generate.ts";
 import { idOf } from "../src/ids.ts";
-import { defineOperation, okItem } from "../src/operation.ts";
+import { defineOperation, type OperationDef, okItem } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
@@ -230,8 +230,22 @@ describe("json", () => {
 });
 
 describe("generateArtifacts", () => {
+  // 操作の表の組み立ては 1 回に 1 秒を超える。ファイルの扱いだけを見るテストは、表ごとに 1 回だけ組み立てた結果を使う
+  const WITH_FIXTURES: readonly OperationDef[] = [...OPERATIONS, ...FIXTURE_OPERATIONS];
+  const built = new Map<readonly OperationDef[], Awaited<ReturnType<typeof operationFiles>>>();
+  beforeAll(async () => {
+    built.set(OPERATIONS, await operationFiles(OPERATIONS));
+  });
+  beforeAll(async () => {
+    built.set(WITH_FIXTURES, await operationFiles(WITH_FIXTURES));
+  });
+
+  function generateBuilt(dir: string, mode: "write" | "check", ops: readonly OperationDef[] = OPERATIONS): Promise<string[]> {
+    return generateArtifactsFor(dir, mode, ops, async (o) => built.get(o)!);
+  }
+
   it("生成物の JSON は、空行と空行の間が 20 KB を超えない。超えてよいのは 12 桁の数を含まない 1 つの文字列だけ（#557）", async () => {
-    await generateArtifacts(root, "write");
+    await generateBuilt(root, "write");
     for (const p of [...OUTPUTS, ...GENERATED].filter((rel) => rel.endsWith(".json"))) {
       const over = readFileSync(join(root, p), "utf8").split("\n\n").filter((part) => Buffer.byteLength(part) > 20_000);
       // 1 つの文字列（上限の長さの見本）の中には、値を変えずに空行を入れられない。途中で切れても当たる数が無ければよい
@@ -240,28 +254,29 @@ describe("generateArtifacts", () => {
   });
 
   it("write の後の check は空", async () => {
-    expect(await generateArtifacts(root, "write")).toEqual([]);
+    expect(await generateBuilt(root, "write")).toEqual([]);
+    // 組み立て直しても同じ結果になることも見るので、check は組み立てから通す
     expect(await generateArtifacts(root, "check")).toEqual([]);
   });
 
   it("何も無い所の check はすべての生成物のパスを返し、書かない", async () => {
-    expect(await generateArtifacts(root, "check")).toEqual([...OUTPUTS, ...GENERATED]);
-    expect(await generateArtifacts(root, "check")).toEqual([...OUTPUTS, ...GENERATED]);
+    expect(await generateBuilt(root, "check")).toEqual([...OUTPUTS, ...GENERATED]);
+    expect(await generateBuilt(root, "check")).toEqual([...OUTPUTS, ...GENERATED]);
   });
 
   it("生成物を書き換えると、そのパスだけを返す", async () => {
-    await generateArtifacts(root, "write");
+    await generateBuilt(root, "write");
     const schemaPath = join(root, OUTPUTS[0]!);
     writeFileSync(schemaPath, readFileSync(schemaPath, "utf8").replace('"prefix"', '"prefix_old"'));
-    expect(await generateArtifacts(root, "check")).toEqual([OUTPUTS[0]]);
+    expect(await generateBuilt(root, "check")).toEqual([OUTPUTS[0]]);
   });
 
   it("setup.md の印の外は書き換えない", async () => {
     mkdirSync(join(root, "docs/operations"), { recursive: true });
     const before = "# 手順\n\n前の本文\n\n<!-- exit-codes:begin -->\n古い表\n<!-- exit-codes:end -->\n\n後の本文\n";
     writeFileSync(join(root, OUTPUTS[2]!), before);
-    expect(await generateArtifacts(root, "check")).toContain(OUTPUTS[2]);
-    await generateArtifacts(root, "write");
+    expect(await generateBuilt(root, "check")).toContain(OUTPUTS[2]);
+    await generateBuilt(root, "write");
     const after = readFileSync(join(root, OUTPUTS[2]!), "utf8");
     expect(after.startsWith("# 手順\n\n前の本文\n\n<!-- exit-codes:begin -->\n")).toBe(true);
     expect(after.endsWith("<!-- exit-codes:end -->\n\n後の本文\n")).toBe(true);
@@ -270,7 +285,7 @@ describe("generateArtifacts", () => {
   });
 
   it("setup.md が無ければ見出しと印だけで作る", async () => {
-    await generateArtifacts(root, "write");
+    await generateBuilt(root, "write");
     const text = readFileSync(join(root, OUTPUTS[2]!), "utf8");
     expect(text.startsWith("# 設置の手順\n")).toBe(true);
     expect(text).toContain("<!-- exit-codes:begin -->");
@@ -301,38 +316,38 @@ describe("generateArtifacts", () => {
   });
 
   it("操作の定義を変えて generate を打たずに check を打つと、差のある生成物を返す", async () => {
-    await generateArtifacts(root, "write");
-    const differ = await generateArtifactsFor(root, "check", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
+    await generateBuilt(root, "write");
+    const differ = await generateBuilt(root, "check", WITH_FIXTURES);
     expect(differ).toEqual(expect.arrayContaining([`${GENERATED_DIR}/operations.schema.json`, `${GENERATED_DIR}/routes.json`, ...FIXTURE_DUMMIES]));
     expect(differ).not.toContain(OUTPUTS[0]);
   });
 
   it("形のある操作はダミーのファイルを持ち、消えた操作のダミーは check で差になる", async () => {
-    await generateArtifactsFor(root, "write", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
+    await generateBuilt(root, "write", WITH_FIXTURES);
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
     const index = JSON.parse(readFileSync(join(root, DUMMY_DIR, "index.json"), "utf8")) as Record<string, string | null>;
     expect(index["fixture_notes.list"]).toBe("fixture_notes.list.json");
     expect(index["issue_requests.create"]).toBeNull();
-    expect(await generateArtifactsFor(root, "check", OPERATIONS)).toEqual(expect.arrayContaining(FIXTURE_DUMMIES));
+    expect(await generateBuilt(root, "check")).toEqual(expect.arrayContaining(FIXTURE_DUMMIES));
   });
 
   it("消えた操作のダミーは write で消え、その後の check は空", async () => {
-    await generateArtifactsFor(root, "write", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
+    await generateBuilt(root, "write", WITH_FIXTURES);
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
-    await generateArtifacts(root, "write");
+    await generateBuilt(root, "write");
     for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(false);
-    expect(await generateArtifacts(root, "check")).toEqual([]);
+    expect(await generateBuilt(root, "check")).toEqual([]);
   });
 
   it("古いダミーの掃除は生成したダミー JSON だけを消し、サブディレクトリと .json でないファイルを残す", async () => {
-    await generateArtifacts(root, "write");
+    await generateBuilt(root, "write");
     const dir = join(root, DUMMY_DIR);
     mkdirSync(join(dir, "notes"), { recursive: true });
     writeFileSync(join(dir, "notes", "keep.json"), "{}\n");
     writeFileSync(join(dir, "README.md"), "メモ\n");
     writeFileSync(join(dir, "gone.json"), "{}\n");
-    expect(await generateArtifacts(root, "check")).toEqual([`${DUMMY_DIR}/gone.json`]);
-    await generateArtifacts(root, "write");
+    expect(await generateBuilt(root, "check")).toEqual([`${DUMMY_DIR}/gone.json`]);
+    await generateBuilt(root, "write");
     expect(existsSync(join(dir, "gone.json"))).toBe(false);
     expect(existsSync(join(dir, "notes", "keep.json"))).toBe(true);
     expect(existsSync(join(dir, "README.md"))).toBe(true);
@@ -369,14 +384,14 @@ describe("generateArtifacts", () => {
     });
     const run = generateArtifactsFor(root, "write", [...OPERATIONS, bad]);
     await expect(run).rejects.toThrow(/fixture_bills\.update の schema\.item\[0\]: 形を JSON Schema に変換できない（Error）/);
-    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.not.toThrow(id);
+    await expect(run).rejects.not.toThrow(id);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
   });
 
   it("書いた後の反映先の読み出しが表に無い定義で、書かずに投げる", async () => {
     const run = generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER]);
     await expect(run).rejects.toBeInstanceOf(GenerateError);
-    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER])).rejects.toThrow(/fixture_reviews\.answer の after\[0\]/);
+    await expect(run).rejects.toThrow(/fixture_reviews\.answer の after\[0\]/);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
   });
 
@@ -388,7 +403,7 @@ describe("generateArtifacts", () => {
   });
 
   it("見本は JSON Schema の必須のキーを持ち、client_id を持たない", async () => {
-    await generateArtifacts(root, "write");
+    await generateBuilt(root, "write");
     const example = JSON.parse(readFileSync(join(root, OUTPUTS[1]!), "utf8")) as Record<string, unknown>;
     expect(example).toEqual({
       prefix: "acme",
