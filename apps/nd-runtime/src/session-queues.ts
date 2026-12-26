@@ -166,6 +166,7 @@ const shIn = (repo: Repo, main: string, sub: string, ...args: readonly string[])
 
 const looseText = z.string().nullish().catch(null);
 const looseInt = z.int().nullish().catch(null);
+const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
 
 const statusOutput = z.looseObject({
   metrics: z.looseObject({
@@ -211,6 +212,11 @@ const queueItemSchema = z.looseObject({
     .looseObject({ step: z.looseObject({ number: z.int().min(1), who: z.string(), text: z.string(), why: looseText }).nullable(), together: z.array(z.unknown()).nullish().catch(null) })
     .optional()
     .catch(undefined),
+  // 始めたリリースの進み（devbasex/ai-plugins#7043）。返さない前の NDF と、出すかを問うだけの行では step の項目が無い
+  step: looseText,
+  version: looseText,
+  pr: looseInt,
+  started_at: looseTime,
   ...slotSchema,
 });
 
@@ -240,7 +246,6 @@ const runItemSchema = z.looseObject({
   ...slotSchema,
 });
 
-const looseTime = z.iso.datetime({ offset: true }).nullish().catch(null);
 /** NDF の `talks` の 1 件（talks.schema.json）。会話ログのパス（transcript）は、有るかだけを読む */
 const talkSchema = z.looseObject({
   key: z.string(),
@@ -300,6 +305,13 @@ function operationOf(raw: z.infer<typeof queueItemSchema>["operation"]): Pick<Qu
   };
 }
 
+/** 始めたリリースの進み（#1968）。リリースでない項目と、進みを返さない行では項目を付けない */
+function releaseProgressOf({ kind, step, version, pr, started_at }: z.infer<typeof queueItemSchema>): Pick<QueueItem, "release_progress"> {
+  if (kind !== "release" || step === undefined) return {};
+  const textOf = (text: string | null | undefined): string | null => (text == null || text === "" ? null : cut(text, 64));
+  return { release_progress: { step: textOf(step), version: textOf(version), pr: atLeast(pr, 1), started_at: started_at == null ? null : new Date(started_at).toISOString() } };
+}
+
 /** キューの 1 件。形が違えば null */
 function queueItemOf(raw: unknown): QueueItem | null {
   const parsed = queueItemSchema.safeParse(raw);
@@ -318,6 +330,7 @@ function queueItemOf(raw: unknown): QueueItem | null {
     ...verifiesOf(verifies),
     ...(holder === undefined ? {} : { holder: { step: holder.step == null || holder.step === "" ? null : cut(holder.step, 64) } }),
     ...operationOf(operation),
+    ...releaseProgressOf(parsed.data),
     ...slotOf(parsed.data),
     waits:
       waits === undefined
@@ -527,6 +540,13 @@ function outsideOf(repos: readonly unknown[]): Pick<SessionQueue, "outside_assig
   return none + others === 0 ? {} : { outside_assignee: { none, others } };
 }
 
+const outsideCount = z.looseObject({ outside: z.int().min(0) });
+/** 範囲の外なので計画から外れた Issue の数。返さない前の NDF と、外れたものが無いときは付けない（#1968） */
+function outsideTotal(repos: readonly unknown[]): Pick<SessionQueue, "outside"> {
+  const outside = repos.reduce<number>((sum, raw) => sum + (outsideCount.safeParse(raw).data?.outside ?? 0), 0);
+  return outside === 0 ? {} : { outside };
+}
+
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
 function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean, talks: TalkFacts): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
@@ -540,6 +560,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     ...withTalks(talksOf(metrics.talks, isJudgeTalk, talks)),
     ...(order ? { order: true as const } : {}),
     ...outsideOf(metrics.repos ?? []),
+    ...outsideTotal(metrics.repos ?? []),
   };
 }
 

@@ -101,6 +101,8 @@ export type QueueEntry = {
   mergePhase: string | null;
   /** 運用の Issue の次の手順（step。全部済みなら null）と、続けて同じ人が行う手順の番号。ほかの行と、返さない前の NDF では null（#2513） */
   operation: NonNullable<QueueItem["operation"]> | null;
+  /** 始めたリリースの進み（今のステップ・バージョン・PR・始めた時刻）。出すかを問うだけの行・ほかの行と、返さない前の NDF では null（#1968） */
+  releaseProgress: NonNullable<QueueItem["release_progress"]> | null;
 };
 
 export type QueueView = {
@@ -236,6 +238,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
   const issue = item.kind === "issue" ? issueOf(item.name) : null;
   // リリースの版上げは NDF のスロットを使わない（devbasex/ai-plugins の slots_used に入らない）ので、CI とマージを待つ実行と同じく上限の外に置く
   const facts = slotFactsOf(item, run);
+  // 計画が中断していても、動いているリリースは止まらない（手で始めたものは計画の外で動く。#1968）
+  const isPaused = running && paused && item.release_progress === undefined;
   const moving = running && (item.kind === "release" || slotGroup(facts, run) === "ci_merge") ? "ci_merge" : known?.group;
   return {
     key: `${item.repo}/${item.name}`,
@@ -248,8 +252,8 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     title: item.title ?? run?.title ?? null,
     titleMissing: (item.title ?? run?.title) == null ? (item.title_missing ?? run?.title_missing ?? null) : null,
     // 中断している計画の実行中は、中断として出す（同時実行に数えない）
-    group: moving === undefined ? "other" : running && paused ? "paused" : moving,
-    state: running && paused ? { key: "local.queue.result.paused" } : state,
+    group: moving === undefined ? "other" : isPaused ? "paused" : moving,
+    state: isPaused ? { key: "local.queue.result.paused" } : state,
     reason: resumed ? run.reason : item.reason,
     position: item.position ?? run?.position ?? null,
     start: item.start_position ?? null,
@@ -271,6 +275,7 @@ function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): Queu
     elsewhereStep: item.holder?.step ?? null,
     mergePhase: running ? (facts.merge_phase ?? null) : null,
     operation: item.operation ?? null,
+    releaseProgress: item.release_progress ?? null,
   };
 }
 
@@ -311,6 +316,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     elsewhereStep: null,
     mergePhase: known?.group === "running" ? (run.merge_phase ?? null) : null,
     operation: null,
+    releaseProgress: null,
   };
 }
 
@@ -519,6 +525,39 @@ export function queueCounts(queue: SessionQueue | null, halted = false): { faile
 
 /** 動いている実行（スロットを使っている実行と、CI とマージを待つ実行）。上限に数えるかによらず、裏で進んでいるかを見る所が使う */
 export const movingEntries = (groups: QueueView["groups"]): QueueEntry[] => [...groups.running, ...groups.ci_merge];
+
+/** 動いていない理由に出さない組。完了と確認待ちは済んだもので、動いていない理由にならない */
+const FINISHED_GROUPS: ReadonlySet<QueueGroup> = new Set(["done", "verifying"]);
+
+/**
+ * 動いている実行が無いとき、その理由の語を重ねずに並べる（#1968）。順番待ちは NDF が返す待つ理由（スロットの空き・範囲の外など）、ほかは行の状態の語を使う。
+ * 計画の行が無ければ、範囲の外の Issue だけがあるか、何も無いか。理由を言い切れなければ空。entries は承認の行と照らした後の行（askedEntry）
+ */
+export function idleReasons(queue: SessionQueue, entries: readonly QueueEntry[]): StateLabel[] {
+  const labels = entries
+    .filter(({ group }) => !FINISHED_GROUPS.has(group))
+    .map(({ group, waits, state }): StateLabel => {
+      const wait = group === "waiting" ? waits[0] : undefined;
+      return wait === undefined || ("issues" in wait && wait.issues !== "") ? state : "key" in wait ? { key: wait.key } : wait;
+    });
+  const unique = [...new Map(labels.map((label) => ["key" in label ? label.key : label.text, label])).values()];
+  if (unique.length > 0) return unique;
+  if (queue.outside !== undefined) return [{ key: "local.queue.wait.outside_scope" }];
+  // 開始前の Issue を返さない前の NDF では、計画に無いとは言えない
+  return ndfListsQueuedRuns(queue.command) ? [{ key: "local.queue.idleNoPlan" }] : [];
+}
+
+/** リリースのステップ（NDF の release_progress の語）。知らない語は NDF の語をそのまま */
+const RELEASE_STEPS: Readonly<Record<string, MessageKey>> = {
+  open_pr: "local.queue.release.step.open_pr",
+  wait_ci: "local.queue.release.step.wait_ci",
+  wait_approval: "local.queue.release.step.wait_approval",
+  merge: "local.queue.release.step.merge",
+  publish: "local.queue.release.step.publish",
+  wait_deploy: "local.queue.release.step.wait_deploy",
+  sync_back: "local.queue.release.step.sync_back",
+};
+export const releaseStep = (step: string): StateLabel => (RELEASE_STEPS[step] === undefined ? { text: step } : { key: RELEASE_STEPS[step] });
 
 /** 帯の件数から、動いている実行があるか */
 export const hasMoving = (counts: ReturnType<typeof queueCounts>): boolean => counts !== null && counts.running + counts.ciMerge > 0;

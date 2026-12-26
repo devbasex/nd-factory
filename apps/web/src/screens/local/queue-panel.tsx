@@ -28,8 +28,10 @@ import {
   githubOfEntry,
   GROUPS,
   hasQueue,
+  idleReasons,
   isQueuedGroup,
   minutesOf,
+  movingEntries,
   movedIndex,
   movedName,
   omittedIn,
@@ -43,6 +45,7 @@ import {
   queueCounts,
   queueView,
   reasonOf,
+  releaseStep,
   repoLabel,
   type SessionQueue,
   SLOT_FREEING_STEP,
@@ -196,7 +199,9 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
   const step = first?.run == null ? null : stepNow(first.run);
   return (
     <>
-      {counts.running > 0 ? <span data-group="running">{t("local.queue.band.running", { count: counts.running })}</span> : null}
+      {counts.running + counts.ciMerge > 0 ? <span data-group="running">{t("local.queue.band.running", { count: counts.running })}</span> : null}
+      {/* 上限に数えないもの（CI とマージを待つ実行とリリース）。実行中の数に混ぜず、別に添える（#1968） */}
+      {counts.ciMerge > 0 ? <span data-group="others">{t("local.queue.band.others", { count: counts.ciMerge })}</span> : null}
       {first === undefined || step === null ? null : (
         <span data-part="band-step">
           {nameOf(first)} {step.label} {step.place === null ? null : t("local.queue.run.place", step.place)}
@@ -211,10 +216,13 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
   );
 }
 
-/** 行の名前。Issue は番号（管理先が Redmine なら `#R番号`）、リリースの判断は何の行か分かる語にする */
+/** 行の名前。Issue は番号（管理先が Redmine なら `#R番号`）、始めたリリースはリポジトリとバージョン（#1968）、リリースの判断は何の行か分かる語にする */
 function useEntryName(): (entry: QueueEntry) => string {
   const { t } = useI18n();
-  return ({ release, name, issue, redmine }) => (release ? t("local.queue.releaseName", { name }) : issue === null ? name : issueRefText(issue, redmine));
+  return ({ release, releaseProgress, repo, name, issue, redmine }) => {
+    if (releaseProgress !== null) return t("local.queue.release.name", { repo, name: releaseProgress.version ?? name });
+    return release ? t("local.queue.releaseName", { name }) : issue === null ? name : issueRefText(issue, redmine);
+  };
 }
 
 /** 行の題。Issue の題が届いていなければ、番号だけの行にせず、読めなかったことを出す（#2277）。Issue でない行は題を持たないことがある */
@@ -332,7 +340,7 @@ type RowProps = {
   tag?: string | null;
   /** 行の左端の、並び順を動かす持ち手（#1580）。動かせない行は null */
   handle?: ReactNode;
-  /** 行の下にいつも出す文（運用の Issue の次の手順）。無ければ null */
+  /** 行の下にいつも出す文（運用の Issue の次の手順・始めたリリースの進み）。無ければ null */
   below?: ReactNode;
   /** 並べ替えの部品が行の要素を知るための ref と、動かしている最中か */
   itemRef?: ((element: Element | null) => void) | undefined;
@@ -476,6 +484,17 @@ function AnswerLink({ to, head, title }: { to: string; head: string; title: stri
   );
 }
 
+/** 動いている実行が無いことと、その理由の 1 行（#1968）。理由を言い切れなければ出さない */
+function IdleNote({ reasons }: { reasons: readonly StateLabel[] }) {
+  const { t } = useI18n();
+  if (reasons.length === 0) return null;
+  return (
+    <p className="nd-note" data-part="queue-idle">
+      {t("local.queue.idle", { reasons: reasons.map((reason) => ("key" in reason ? t(reason.key) : reason.text)).join("・") })}
+    </p>
+  );
+}
+
 /** 失敗の捌きの様子。API が行に添えた値のまま受け、今の時刻は描く所で足す */
 type FailureTriageRow = Omit<FailureTriage, "nowMs">;
 
@@ -543,6 +562,36 @@ function NextStep({ operation }: Pick<QueueEntry, "operation">) {
   return (
     <p className="nd-note nd-run-label-text" data-part="row-operation" data-who={step.who}>
       {t("local.queue.operation.row", { n: step.number, who: "key" in who ? t(who.key) : who.text, text: step.text })}
+    </p>
+  );
+}
+
+/** 始めたリリースの今のステップ・PR・始めてからの時間（#1968）。止まっていれば止まったステップだけにし、経過時間を出さない。進みが無ければ出さない */
+function ReleaseProgress({ entry, github, now }: { entry: QueueEntry; github: string | null; now: number }) {
+  const { t, locale, timeZone } = useI18n();
+  if (entry.releaseProgress === null) return null;
+  const { step, pr, started_at } = entry.releaseProgress;
+  const stopped = entry.group === "failed" || entry.group === "paused";
+  const label = step === null ? null : releaseStep(step);
+  const name = label === null ? null : "key" in label ? t(label.key) : label.text;
+  const parts = [
+    name === null ? null : <span data-part="release-step">{stopped ? t("local.queue.summary.stoppedAt", { step: name }) : name}</span>,
+    pr === null ? null : (
+      <GithubRef repo={github} number={pr}>
+        {t("local.queue.run.pr", { pr })}
+      </GithubRef>
+    ),
+    started_at === null || stopped ? null : <span data-part="release-elapsed">{t("local.queue.release.elapsed", { time: formatElapsed(started_at, now, { locale, timeZone }) })}</span>,
+  ].filter((part) => part !== null);
+  if (parts.length === 0) return null;
+  return (
+    <p className="nd-note nd-run-label-text" data-part="release-progress">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i === 0 ? null : " ・ "}
+          {part}
+        </Fragment>
+      ))}
     </p>
   );
 }
@@ -620,7 +669,12 @@ function EntryRow({
       issue={issue === null ? null : { github, redmine, number: issue }}
       tag={entry.verifies === null ? null : t("local.queue.verifyOf", { issues: verifiesRefs(entry.verifies, redmine) })}
       handle={handle}
-      below={<NextStep operation={entry.operation} />}
+      below={
+        <>
+          <NextStep operation={entry.operation} />
+          <ReleaseProgress entry={entry} github={github} now={now} />
+        </>
+      }
       itemRef={itemRef}
       dragging={dragging}
     />
@@ -870,8 +924,9 @@ export function QueuePanelBody({
   const tree = branches.length > 1;
   const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
   const isShown = (repo: string, issue: number): boolean => shown.some((entry) => entry.repo === repo && entry.issue === issue);
+  const askOf = (entry: QueueEntry) => askNow(entry, waiting, known, isShown);
   const render: RowRender = (entry, extra) => {
-    const ask = askNow(entry, waiting, known, isShown);
+    const ask = askOf(entry);
     return <EntryRow key={entry.key} entry={askedEntry(entry, ask)} ask={ask} search={search} now={now} place={place} {...extra} />;
   };
   const omittedOf = (card: QueueCard, held = false) => omittedIn(queue, card, held, halted || beforeResume);
@@ -888,11 +943,14 @@ export function QueuePanelBody({
   if (halted && (view.paused || queue.state !== null)) note = t("local.queue.pausedStopped");
   else if (!halted && beforeResume) note = t("local.queue.beforeResume");
   else if (view.paused) note = t("local.queue.pausedRunning", { command });
+  // 中断と停止は上の知らせが理由を言い、読めなかった回は動いていないと言い切れない
+  const idle = note !== null || queue.unread === true || movingEntries(view.groups).length > 0 ? [] : idleReasons(queue, shown.map((entry) => askedEntry(entry, askOf(entry))));
   return (
     <OpenedContext value={opened}>
     <div data-part="queue">
       <p className="nd-local-meta" data-part="queue-slots">
         <span data-part="queue-count">{slots.limit === null ? t("local.queue.slotsNoLimit", { running: slots.running }) : t("local.queue.slots", { running: slots.running, limit: slots.limit })}</span>
+        {view.groups.ci_merge.length === 0 ? null : <span data-part="queue-others">{t("local.queue.others", { count: view.groups.ci_merge.length })}</span>}
         {single === null ? null : (
           <span className="nd-note" data-part="queue-repo">
             {single}
@@ -905,6 +963,7 @@ export function QueuePanelBody({
         )}
       </p>
       {unreadable}
+      <IdleNote reasons={idle} />
       {slots.over ? <p className="nd-note" data-part="queue-over">{t("local.queue.over")}</p> : null}
       {outsideNote}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
@@ -1027,7 +1086,7 @@ export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
 
 /** 実行の詳細の中身。back は進捗へ戻るリンクを出すか。waiting は QueuePanelBody と同じ。工程の並び・状態・かかった時間・失敗した工程の出力の末尾・トークン量。費用は、従量で払った分だけを出す */
 export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, search, now, triage = {}, back: goesBack = true }: { queue: SessionQueue | null; waiting?: readonly ApprovalRow[]; halted: boolean; repo: string | null; name: string | null; search: string; now?: number; triage?: FailureTriageRow; back?: boolean }) {
-  const { t } = useI18n();
+  const { t, now: i18nNow } = useI18n();
   const nameOf = useEntryName();
   const titleOf = useEntryTitle();
   const missingOf = useTitleMissing();
@@ -1109,6 +1168,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       )}
       {ask === null ? null : <AskLine ask={ask} />}
       <OperationDetail entry={entry} github={github} />
+      <ReleaseProgress entry={entry} github={github} now={now ?? i18nNow()} />
       <Reason entry={entry} github={github} />
       {entry.holder === null ? null : (
         <p data-part="run-holder">
