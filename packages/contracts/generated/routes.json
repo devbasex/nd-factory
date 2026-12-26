@@ -99,6 +99,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/local_browsers/report",
+    "operation": "local_browsers.report",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/local_browsers/delete",
     "operation": "local_browsers.delete",
     "endpoint": "user"
@@ -843,6 +850,13 @@
     "method": "POST",
     "path": "/v1/browser_connections/open",
     "operation": "browser_connections.open",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/browser_connections/choose",
+    "operation": "browser_connections.choose",
     "endpoint": "user"
   },
 

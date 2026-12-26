@@ -1,1 +1,1 @@
-| 人の確認の一覧 | [human-checks/](human-checks/README.md) |
+| 受け入れテストの一覧 | [human-checks/](human-checks/README.md) |

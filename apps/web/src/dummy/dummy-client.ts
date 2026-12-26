@@ -86,6 +86,7 @@ import allowedDomainsList from "@nd-factory/contracts/generated/dummy/allowed_do
 import localBrowsersCreate from "@nd-factory/contracts/generated/dummy/local_browsers.create.json";
 import localBrowsersDelete from "@nd-factory/contracts/generated/dummy/local_browsers.delete.json";
 import localBrowsersList from "@nd-factory/contracts/generated/dummy/local_browsers.list.json";
+import localBrowsersReport from "@nd-factory/contracts/generated/dummy/local_browsers.report.json";
 import localBrowsersUpdate from "@nd-factory/contracts/generated/dummy/local_browsers.update.json";
 import noticesMarkRead from "@nd-factory/contracts/generated/dummy/notices.mark_read.json";
 import notificationTargetsCreate from "@nd-factory/contracts/generated/dummy/notification_targets.create.json";
@@ -147,6 +148,7 @@ import consultationDiffsList from "@nd-factory/contracts/generated/dummy/consult
 import browserConnectionsList from "@nd-factory/contracts/generated/dummy/browser_connections.list.json";
 import browserConnectionsGetSession from "@nd-factory/contracts/generated/dummy/browser_connections.get_session.json";
 import browserConnectionsOpen from "@nd-factory/contracts/generated/dummy/browser_connections.open.json";
+import browserConnectionsChoose from "@nd-factory/contracts/generated/dummy/browser_connections.choose.json";
 import browserConnectionsExtend from "@nd-factory/contracts/generated/dummy/browser_connections.extend.json";
 import browserConnectionsClose from "@nd-factory/contracts/generated/dummy/browser_connections.close.json";
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
@@ -292,6 +294,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_browsers.create": localBrowsersCreate as DummyDoc,
   "local_browsers.delete": localBrowsersDelete as DummyDoc,
   "local_browsers.list": localBrowsersList as DummyDoc,
+  "local_browsers.report": localBrowsersReport as DummyDoc,
   "local_browsers.update": localBrowsersUpdate as DummyDoc,
   "secrets.list": secretsList as DummyDoc,
   "secrets.create": secretsCreate as DummyDoc,
@@ -326,6 +329,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "browser_connections.list": browserConnectionsList as DummyDoc,
   "browser_connections.get_session": browserConnectionsGetSession as DummyDoc,
   "browser_connections.open": browserConnectionsOpen as DummyDoc,
+  "browser_connections.choose": browserConnectionsChoose as DummyDoc,
   "browser_connections.extend": browserConnectionsExtend as DummyDoc,
   "browser_connections.close": browserConnectionsClose as DummyDoc,
   "session_editors.open": sessionEditorsOpen as DummyDoc,

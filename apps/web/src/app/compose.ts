@@ -57,6 +57,7 @@ export async function composeApp({ window: win }: BrowserEnv): Promise<AppDeps &
     location: win.location,
     history: win.history,
     sessionStorage: win.sessionStorage,
+    opened: { opener: win.opener as Window | null, close: () => win.close() },
     reload: () => win.location.reload(),
     saveLocale: (locale: Locale) => saveLocale(win.localStorage, locale),
   };

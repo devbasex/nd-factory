@@ -44,7 +44,7 @@
 - 会話の上の帯の「切断」を押す
 - 接続を持つ nd-factory のページを閉じる。その会話をほかのページでも開いていると、そのページがつなぎ直す
 
-上の 3 つで切ると、その会話では、「接続」か「再接続」を押すまでつながらない。ページを閉じただけなら、もう一度開くとつながる。
+上の 3 つで切ると、その会話では、「接続」か「再接続」を押すか、カードの「別の PC の Chrome」から選ぶまでつながらない。ページを閉じただけなら、もう一度開くとつながる。
 
 許可したことを忘れさせるには、`chrome://extensions` の拡張機能の「詳細」で、nd-factory のサイトの許可を外す。もう一度使うときは、アイコンから足し直す。
 
@@ -56,4 +56,4 @@ git と、`.node-version` の版の Node.js が要る。
 2. `chrome://extensions` で、`apps/browser-extension/dist` を読み込む。後は [使う人](#入れて登録する) の 3 と同じである
 3. コードを直したら、1 のビルドをもう一度打ち、`chrome://extensions` の「更新」を押して、nd-factory のページを読み込み直す
 
-フロントが配る zip は、`npm run build -w apps/web` が同じ束ね方で作り、`apps/web/dist/downloads/` に置く。[バージョンと配布物](../nd-factory/detail/browser-extension.md#バージョンと配布物) に決まりがある。
+フロントが配る zip は、`npm run build -w apps/web` が同じ束ね方で作り、`apps/web/dist/downloads/` に置く。[バージョンと配布物](../nd-factory/detail/browser-extension.md#バージョンと配布物) に決まりがある。ストアに出す zip は [ストアに出す手順](browser-extension-store.md) で作る。

@@ -50,6 +50,7 @@ const ACCOUNT_ROWS: readonly Row<Account>[] = [
   ["allowed_domains.create", { domain: "docs.example.com" }],
   ["local_browsers.create", { name: "macOS の Chrome", os: "macos", public_key: `B${"1".repeat(86)}` }],
   ["local_browsers.update", async (w) => ({ ...(await chromeOf(w)), version: 1, name: "acme の Chrome" })],
+  ["local_browsers.report", async (w) => ({ ...(await chromeOf(w)), state: "ready" })],
   ["local_browsers.delete", chromeOf],
   ["teams.create", { name: "acme-new" }],
   ["seats.update", { team_id: TEAM, user_id: MEMBER, version: 1, role: "owner" }],
@@ -129,6 +130,13 @@ async function connected(w: Sessions): Promise<object> {
   const { target, open } = await connectionOf(w);
   expect(await w.read(ME, "browser_connections.open", open)).toMatchObject({ ok: true });
   return target;
+}
+/** AI が頼んだ接続に、フロントを開いている Chrome を選ぶ要素 */
+async function choiceOf(w: Sessions): Promise<{ readonly connection_id: string; readonly local_browser_id: string }> {
+  const { target, open } = await connectionOf(w);
+  const { local_browser_id } = open as { readonly local_browser_id: string };
+  await w.read(ME, "local_browsers.report", { local_browser_id, state: "ready" });
+  return { ...target, local_browser_id } as { readonly connection_id: string; readonly local_browser_id: string };
 }
 /** 止めた控え。選べるのは、本人に見せたコミットだけ */
 const stoppedBackup = (w: Sessions) => {
@@ -221,6 +229,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["session_editors.close", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],
   ["session_editors.extend", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],
   ["local_inputs.create", { ...talk, question_id: QUESTION, answers: ["承認する"] }],
+  ["browser_connections.choose", choiceOf],
   ["consultations.push", on(DEV, { commit: "a".repeat(40) })],
   ["consultations.hand", on(DEV, HAND)],
   ["github_requests.answer", on(DEV, { request_id: REQUEST, decision: "deny", read: null })],
@@ -305,5 +314,29 @@ describe("発行した証明で、承認に答える", () => {
     const { w, list, answer } = await waiting(step, gate);
     expect(await (await issued(w, { unmarked: "approvals.answer" }))("approvals.answer", answer)).toMatchObject({ status: 200, item: { state: "answered" } });
     expect(await list()).toEqual([]);
+  });
+});
+
+describe("本人が「切断」を押したセッションで、AI が頼み直す", () => {
+  const disconnected = async () => {
+    const w = await sessions();
+    await w.read(ME, "browser_connections.close", { ...(await connected(w)), reason: "page" });
+    const item = await choiceOf(w);
+    const chosen = async () => (await w.read(ME, "local_browsers.report", { local_browser_id: item.local_browser_id, state: "ready" })).item["chosen"];
+    return { w, item, chosen };
+  };
+
+  it("証明では Chrome を選べず、本人が選ぶまで、どの Chrome にも渡らない", async () => {
+    const { w, item, chosen } = await disconnected();
+    expect(await (await issued(w))("browser_connections.choose", item)).toEqual({ status: 403, reason: "human_only", url: `${ORIGIN}/m/${MCH}/c/${SES}/sessions/${SES}` });
+    expect(await chosen()).toBeNull();
+    expect(await w.read(ME, "browser_connections.choose", item)).toMatchObject({ ok: true });
+    expect(await chosen()).toMatchObject({ connection_id: item.connection_id });
+  });
+
+  it("断っているのは missionClosed の印だけで、外すと AI が選べてしまう", async () => {
+    const { w, item, chosen } = await disconnected();
+    expect(await (await issued(w, { unmarked: "browser_connections.choose" }))("browser_connections.choose", item)).toMatchObject({ status: 200 });
+    expect(await chosen()).toMatchObject({ connection_id: item.connection_id });
   });
 });

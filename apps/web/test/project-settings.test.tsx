@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { GITHUB_FLOW_KEY, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
+import { GITHUB_FLOW_KEY, githubSettingsPath, handGithubReturn, keepGithubReturn, saveGithubFlow } from "../src/app/github-flow.ts";
 import { autoLinked, GithubConnect } from "../src/screens/project-new-github.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { BLIND_KEY } from "../src/screens/shared/write.ts";
@@ -389,7 +389,7 @@ describe("プロジェクトの設定（R8）", () => {
     pressQuick(host, "repositories");
     const empty = () => host.querySelector('[data-item="repositories"] [data-part="no-candidates"]');
     await until(() => expect(empty()?.textContent).toContain("追加できるものがありません"));
-    expect(empty()?.querySelector("a")?.getAttribute("href")).toBe(`/t/${TEAM_A}?item=github`);
+    expect(empty()?.querySelector("a")?.getAttribute("href")).toBe(githubSettingsPath(TEAM_A, `/p/${PROJECT_ID}/settings`));
   });
 
   it("リポジトリの行から、そのリポジトリの文書を開ける。メンバーにも出す", async () => {
@@ -700,7 +700,7 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
     const teams = [...frameOf("owner").teams!, { team_id: "team_c", name: "acme-own", my_role: "owner" }];
     const { host } = newScreen(handlerOf({ "github_installations.list": () => list(installations) }), "owner", { teams }, feedOf(["acme/web", "acme/ui", "acme/docs", "acme/api"]));
     await until(() => expect(host.querySelector('[data-state="empty"]')?.textContent).toContain(reason));
-    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`/t/${TEAM_A}?item=github`, "/projects?team=team_c&new=1"]);
+    expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([githubSettingsPath(TEAM_A, projectsPath(TEAM_A, true)), "/projects?team=team_c&new=1"]);
     // 取り消すものが無いので「閉じる」だけを出し、一覧へ戻る（#776）
     expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["閉じる"]);
     click(buttonNamed(host, "閉じる"));
@@ -740,7 +740,7 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       await until(() => expect(empty()?.textContent).toContain(reason));
       expect(empty()?.getAttribute("data-reason")).toBe(code);
       expect(empty()?.querySelector('[data-place="acme/docs"]')?.textContent).toContain("acme-web の共有文書の置き場");
-      expect(hrefs(empty())).toEqual([settingsOf("prj_a"), `/t/${TEAM_A}?item=github`]);
+      expect(hrefs(empty())).toEqual([settingsOf("prj_a"), githubSettingsPath(TEAM_A, projectsPath(TEAM_A, true))]);
     });
 
     it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で出し、選び直して作れる", async () => {
@@ -805,7 +805,7 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
         pressQuick(host, "repositories");
         const empty = () => host.querySelector('[data-item="repositories"] [data-part="no-candidates"]');
         await until(() => expect(empty()?.textContent).toContain("どれも共有文書の置き場です"));
-        expect(hrefs(empty())).toEqual([settingsOf("prj_b"), `/t/${TEAM_A}?item=github`]);
+        expect(hrefs(empty())).toEqual([settingsOf("prj_b"), githubSettingsPath(TEAM_A, settingsOf(PROJECT_ID))]);
       });
 
       it("開いた後に置き場になって断られたら、対象と置き場の設定へのリンクを誤りの見た目で 1 か所だけに出す", async () => {
@@ -870,14 +870,14 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
       // 認可コードは渡したら残さない
       expect(sessionStorage.getItem(GITHUB_FLOW_KEY)).toBeNull();
-      click(github(host).querySelector<HTMLInputElement>('input[value="acme/ui"]')!);
+      click(github(host).querySelector<HTMLInputElement>('input[value="acme/web"]')!);
       click(buttonNamed(github(host), "選んだリポジトリを接続"));
       await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
       expect(named("github_installations.link")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, installation_id: 1001, repository_ids: [2001] });
       await until(() => expect(onLinked).toHaveBeenCalled());
     });
 
-    it("セットアップでは、確かめた導入が 1 つなら選ぶ欄を出さず、初めのチェックのまま結ぶ（#1542）", async () => {
+    it("セットアップでは、確かめた導入が 1 つなら選ぶ欄を出さず、GitHub で許したすべてを結ぶ（#1542）", async () => {
       returned(`?code=acme-code&installation_id=1001&setup_action=install&state=${STATE}`);
       const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(deviceOf().device), true);
       await until(() => expect(onLinked).toHaveBeenCalled());
@@ -904,12 +904,33 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       expect(github(host).querySelector('[data-part="unlinked"]')?.textContent).toBe("未接続");
     });
 
-    it("初めて接続する導入は、すべてオンで出し、「未接続」の印を付けない（#969）", async () => {
+    it("初めて接続する導入は、すべてオフで出し、「未接続」の印を付けない（#969・#2568）", async () => {
       returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
       const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }));
       await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
-      expect(checked(host)).toEqual(["acme/web", "acme/ui"]);
+      expect(checked(host)).toEqual([]);
       expect(unlinkedMarks(host)).toEqual([]);
+      expect(buttonNamed(github(host), "選んだリポジトリを接続")?.disabled).toBe(true);
+    });
+
+    it("ndf-home の設定から来たときは、名前の合うリポジトリが 1 つに決まらなければ、それだけをオンで出す（#2568）", async () => {
+      returned(`?code=acme-code&installation_id=1001&state=${STATE}`);
+      const taken = { ...VERIFIED, installations: [{ ...VERIFIED.installations[0]!, selection: "selected" as const, repositories: [repo(2001, "acme/web"), repo(2002, "acme/NDF-home", false, [], true)] }] };
+      const { client } = clientOf(handlerOf({ "github_installations.verify": () => ({ ok: true, item: taken }) }));
+      const { host } = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo="/me" ready onLinked={vi.fn()} home={{ wanted: "ndf-home", label: "screens.work.home.allow" }} />);
+      await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
+      expect(checked(host)).toEqual(["acme/NDF-home"]);
+    });
+
+    it("ndf-home の設定から始められなかったら、開いた空のウィンドウを閉じる（#2568）", async () => {
+      const away = { closed: false, close: vi.fn(), location: { replace: vi.fn() } };
+      const open = vi.spyOn(window, "open").mockReturnValue(away as unknown as Window);
+      const { client } = clientOf(handlerOf({ "github_installations.start": () => ({ ok: false, status: 409, reason: "github_app_unconfigured" }) }));
+      const { host } = render(<GithubConnect client={client as RouteClient<"R9">} io={ioOf(deviceOf().device)} teamId={TEAM_A} returnTo="/me" ready onLinked={vi.fn()} home={{ wanted: null, label: "screens.work.connectMore" }} />);
+      click(buttonNamed(github(host), "一覧に無いリポジトリを追加する"));
+      await until(() => expect(away.close).toHaveBeenCalled());
+      expect(away.location.replace).not.toHaveBeenCalled();
+      open.mockRestore();
     });
 
     it("導入ごとに判定し、接続済みの導入と初めての導入を並べて出す（#969）", async () => {
@@ -917,7 +938,7 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       const both = { state: STATE, installations: [...RELINKED.installations, { installation_id: 1002, account: "other", linked: false, selection: "all" as const, repositories: [repo(3001, "other/app")] }] };
       const { host } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: both }) }));
       await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(6));
-      expect(checked(host)).toEqual(["acme/web", "acme/ui", "other/app"]);
+      expect(checked(host)).toEqual(["acme/web", "acme/ui"]);
     });
 
     it("1 件足して保存すると、前の 2 件と合わせた 3 件を送り、確認を出さない（#969）", async () => {
@@ -1033,6 +1054,23 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
       expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe(`/t/${TEAM_A}?item=github`);
     });
 
+    it("ほかのページから開いたチームの設定は、戻り先を持ったまま GitHub から戻り、設定の案のカードは会話へ戻る（#2568）", () => {
+      const settings = githubSettingsPath(TEAM_A, "/p/prj_a/settings");
+      expect(settings).toBe(`/t/${TEAM_A}?item=github&back=%2Fp%2Fprj_a%2Fsettings`);
+      for (const back of [settings, "/m/mch_a/c/dev-0/sessions/organizer-1"]) {
+        saveGithubFlow(sessionStorage, TEAM_A, STATE, back);
+        expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe(back);
+      }
+    });
+
+    it("別のウィンドウの戻りは、始めた元のタブへ渡す。元のタブが無いか、流れが合わなければ渡さない（#2568）", () => {
+      saveGithubFlow(sessionStorage, TEAM_A, STATE, "/me?item=work");
+      expect(handGithubReturn(null, `?code=x&state=${STATE}`)).toBe(false);
+      expect(handGithubReturn({ sessionStorage }, "?code=x&state=other")).toBe(false);
+      expect(handGithubReturn({ sessionStorage }, `?code=x&state=${STATE}`)).toBe(true);
+      expect(JSON.parse(sessionStorage.getItem(GITHUB_FLOW_KEY)!)).toMatchObject({ returned: { code: "x" } });
+    });
+
     it("始めた記録と合わない戻りは、値を保存せず / を開く", () => {
       expect(keepGithubReturn(sessionStorage, `?code=x&state=${STATE}`)).toBe("/");
       saveGithubFlow(sessionStorage, TEAM_A, STATE);
@@ -1071,6 +1109,7 @@ describe("プロジェクトを作る（R27。旧 R10）", () => {
         const { host, named, onLinked } = githubScreen(handlerOf({ "github_installations.verify": () => ({ ok: true, item: VERIFIED }) }), true, ioOf(device()));
         await until(() => expect(github(host).querySelectorAll("input")).toHaveLength(2));
         expect(named("github_installations.verify")[0]!.item).toMatchObject({ team_id: TEAM_A, state: STATE, code: "acme-code", installation_id: 1001 });
+        for (const input of github(host).querySelectorAll("input")) click(input);
         click(buttonNamed(github(host), "選んだリポジトリを接続"));
         await until(() => expect(note(host)).toBe("GitHub App に接続しました"));
         expect(host.querySelector('[role="dialog"]')).toBeNull();

@@ -10,7 +10,7 @@ import { MATERIAL_OFF_KEY } from "../mission/material.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { NdfHomeBackup } from "./ndf-home-backup.tsx";
-import { HomeChoice } from "./ndf-home-choice.tsx";
+import { HomeChoice, useCreatedHome } from "./ndf-home-choice.tsx";
 import { NdfHomeCreate } from "./ndf-home-create.tsx";
 import { NdfHomeNow, type NdfHomeLeft } from "./ndf-home-now.tsx";
 import { ThemeList } from "./theme-list.tsx";
@@ -27,6 +27,7 @@ function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId" |
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed" });
+  const [created, setCreated] = useCreatedHome();
   const start = () => action.run("teams.create", { name: t("screens.work.teamName"), solo: true }, { ids: {} }, "screens.work.started");
   const teamId = frame.teams?.find((team) => team.solo === true)?.team_id;
   return (
@@ -37,7 +38,14 @@ function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId" |
       {teamId === undefined ? (
         <>
           <h3>{t("screens.work.home.title")}</h3>
-          <NdfHomeCreate name={NDF_HOME_NAME} />
+          {/* 作成して戻ったら続けられるように、作成と一緒に登録も始める */}
+          <NdfHomeCreate
+            name={NDF_HOME_NAME}
+            onOpened={(name) => {
+              setCreated(name);
+              if (frame.teams !== null && io.online()) start();
+            }}
+          />
           <h3>{t("screens.work.home.existing")}</h3>
           {frame.teams === null ? (
             <p className="nd-note">{t(io.online() ? "common.loading" : "common.needsConnection")}</p>
@@ -54,6 +62,9 @@ function Register({ client, io, frame, reload }: Omit<MyWorkProps, "projectId" |
           {...{ client, io, teamId }}
           current={null}
           busy={action.busy}
+          ready={frame.deviceOpening !== true}
+          created={created}
+          onCreated={setCreated}
           submitLabel="screens.work.register"
           onPick={(github_repo) => action.run("work_repositories.create", { github_repo }, { ids: { team_id: teamId } }, "screens.work.registered", reload)}
         />
@@ -83,7 +94,7 @@ function Registered({ client, io, frame, projectId, onSettings, onLeft }: Omit<M
   const [currentName, setCurrentName] = useState<string | null>(null);
   return (
     <>
-      <NdfHomeNow {...{ client, io, projectId, currentName }} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
+      <NdfHomeNow {...{ client, io, projectId, currentName }} ready={frame.deviceOpening !== true} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
       <NdfHomeBackup {...{ client, io, frame, projectId, onSettings }} />
       <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
     </>

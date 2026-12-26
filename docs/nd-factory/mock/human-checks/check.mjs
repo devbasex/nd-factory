@@ -1,11 +1,11 @@
-// 人の確認の一覧のモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/human-checks/index.html [写しを書くディレクトリ]
+// 受け入れテストの一覧のモックを確かめる。使い方: node check.mjs http://127.0.0.1:8000/human-checks/index.html [写しを書くディレクトリ]
 // 1 つでも外れれば終了コード 1 で終わる
 /* global URL, console, document, process */
 import { createRequire } from "node:module";
 
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const [, , base, shots] = process.argv;
-const SCENES = ["start", "list", "detail", "noguide", "different", "done", "failed", "stopped", "many", "empty"];
+const SCENES = ["start", "all", "detail", "manual", "noguide", "mismatch", "sending", "failed", "stopped", "other", "running", "turn", "front", "middle", "different", "done", "many", "empty"];
 
 const browser = await chromium.launch();
 const errors = [];
@@ -30,7 +30,7 @@ await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, heig
       .filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
       .map((el) => `${el.tagName}: ${el.textContent.slice(0, 30)}`));
     const label = `${width} ${color} ${scene}`;
-    check(`モックが描けている ${label}`, (await page.locator(".frame button:visible").count()) > 0);
+    check(`場面を選べている ${label}`, (await page.locator("#scene").inputValue()) === scene);
     check(`はみ出さない ${label}`, over.length === 0, over.slice(0, 3).join(" / "));
     if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png` });
   }
@@ -41,69 +41,104 @@ for (const [width, height] of [[390, 800], [1280, 800]]) {
   let dialogs = 0;
   page.on("dialog", (dialog) => { dialogs += 1; void dialog.dismiss(); });
   const ok = (label, passed, detail) => check(`${width} ${label}`, passed, detail);
-  const open = (scene) => page.goto(`${base}?scene=${scene}`);
-  const press = (name) => page.locator(".frame").getByRole("button", { name }).first().click();
-  const tab = () => page.getByRole("tab", { name: /^人の確認/ });
-  const list = page.locator("#list");
-  const main = page.locator("#main");
-  const rows = list.locator("[data-item]");
-  const said = (part) => main.locator(part).innerText();
+  const open = (scene, env = "mac") => page.goto(`${base}?scene=${scene}&env=${env}`);
+  const press = (name) => page.locator(".frame").getByRole("button", { name }).locator("visible=true").first().click();
+  const side = page.locator("#side");
+  const card = page.locator("#card");
+  const rows = card.locator("[data-item]");
+  const status = () => side.locator("[role=status]").first().innerText();
+  const phone = width < 640;
 
-  // 2. 会話からベルと切り替えの 2 回で一覧に着き、件数はベルに混ざらない
+  // 2. 会話から 2 回までで詳細が開き、件数はベルに混ざらない
   await open("start");
-  await page.locator("#bell").click();
-  ok("ベルは答え待ちから始まる", (await page.getByRole("tab", { name: /^答え待ち/ }).getAttribute("aria-selected")) === "true");
-  await tab().click();
-  ok("2 回で人の確認が全部出る", (await rows.count()) === 7, String(await rows.count()));
-  ok("ベルの件数に混ざらない", (await page.locator("#bell .num").innerText()) === "2" && (await tab().innerText()).endsWith("7"));
+  if (phone) await press(/^進捗/);
+  ok("進捗に受け入れテストのカードが出る", (await card.locator("summary").innerText()).startsWith("受け入れテスト"));
+  ok("初めは 5 件と残りの数を出す", (await rows.count()) === 5 && (await card.locator("[data-all]").innerText()).includes("3 件"));
+  ok("ベルの件数に混ざらない", (await page.locator("#bell .num").innerText()) === "2" && (await card.locator(".count").innerText()) === "8");
+  await rows.first().click();
+  ok("詳細に手順書とテスト開始が出る", (await side.innerText()).includes("よい状態") && (await side.getByRole("button", { name: "テスト開始" }).count()) === 1);
 
-  // 3. 行える場所で絞れる
+  // 3. 全部を開き、行える場所で絞れる
+  await open("start");
+  if (phone) await press(/^進捗/);
+  await card.locator("[data-all]").click();
+  ok("全部を読める", (await rows.count()) === 8);
   await page.locator("#place").selectOption("スマートフォン");
   ok("行える場所で絞れる", (await rows.count()) === 2 && (await rows.allInnerTexts()).every((t) => t.includes("スマートフォン")));
 
-  // 4. 手順を読み、よいと答えると確認を出さずに反映中になり、反映すると一覧から消える
+  // 4. 合わない環境では、失敗にせずに聞く。代えて始め、OK で完了まで進み、代えたことが残る
   await rows.first().click();
-  for (const part of ["開く所", "すること", "よい状態"]) ok(`${part}を読める`, (await main.innerText()).includes(part));
-  await press(/^よい$/);
+  await press("テスト開始");
+  ok("合わないと聞く", (await side.innerText()).includes("今は macOS の Chrome です"));
+  ok("まだ送らない", (await page.locator("[data-said]").count()) === 0);
+  await press("実機で開く（リンクをコピー）");
+  ok("リンクのコピーでは始まらない", (await status()).includes("コピーしました"));
+  await press("この環境で代えて始める");
+  ok("送っていると出す", (await status()).includes("送っています"));
+  await press(/届く$/);
+  ok("手順書と代えたことが、会話に届く", (await page.locator("[data-said]").textContent()).includes("実機の代わりに、この環境で行う") && (await page.locator("[data-said]").textContent()).includes("手順書: 開く所"));
+  await press(/人の番になる/);
+  ok("人の番に URL とすることを出す", (await side.innerText()).includes("https://") && (await status()).includes("すること"));
+  ok("スマートフォンのテストでは Chrome を前面に出さない", !(await status()).includes("前面"));
+  await press(/^OK$/);
+  await press(/反映を終える/);
+  ok("代えたことと残りの数を出す", (await status()).includes("代わりに macOS の Chrome で確認した") && (await status()).includes("残りは 1 件"), await status());
   ok("確認のダイアログを出さない", dialogs === 0);
-  ok("反映中と出す", (await said("[role=status]")).includes("反映しています"));
-  await press(/反映を終える/);
-  ok("反映した結果を出す", (await said("[role=status]")).includes("残りは 1 件"), await said("[role=status]"));
-  await press("次の 1 件へ");
-  ok("押したときだけ次へ進む", (await said("h2")).includes("音声"));
-  await press(/^もう要らない$/);
-  await press(/反映を終える/);
-  ok("最後の 1 件で Issue を閉じたと出す", (await said("[role=status]")).includes("閉じました"));
-  if (width < 640) await press("一覧へ戻る");
-  await page.locator("#place").selectOption("");
-  ok("答えた行が一覧から消える", (await rows.count()) === 5 && (await tab().innerText()).endsWith("5"));
 
-  // 5. だめは、見えたことを書くまで答えられない
+  // 5. 合う環境では聞かずに始まり、最後の 1 件で Issue を完了にし、一覧から外れる
   await open("detail");
-  await press(/^だめ$/);
-  const send = main.getByRole("button", { name: "だめと答える" });
-  ok("書く前は答えられない", await send.isDisabled());
-  await page.locator("#seen").fill("一覧が開いた");
-  await send.click();
+  await press("テスト開始");
+  await press(/届く$/);
+  await press(/人の番になる/);
+  ok("PC のテストでは Chrome を前面に出し、URL も出す", (await status()).includes("前面") && (await status()).includes("https://"));
+  await press(/^OK$/);
   await press(/反映を終える/);
-  ok("不具合を起票したと出す", (await said("[role=status]")).includes("起票"));
+  ok("Issue を完了にする", (await status()).includes("#2052 を完了にしました"));
+  if (phone) await press("進捗へ戻る"); else await page.getByRole("tab", { name: "進捗" }).click();
+  ok("一覧から外れる", (await card.locator(".count").innerText()) === "7");
 
-  // 6. 手順の無い行・反映できないとき・セッションの停止中・上限・残りが無いとき
+  // 6. 環境の見分け。同じ問いは、見分けられないときにも出す
+  for (const [scene, env, asked] of [["mismatch", "iphone", false], ["mismatch", "unknown", true], ["detail", "windows", false], ["detail", "iphone", true]]) {
+    await open(scene, env);
+    if (scene === "detail") await press("テスト開始");
+    ok(`${scene} を ${env} で${asked ? "聞く" : "聞かない"}`, (await side.getByRole("button", { name: "この環境で代えて始める" }).count()) === (asked ? 1 : 0));
+  }
+
+  // 7. だめは、見えたことを書くまで答えられない。後では始める前に戻る
+  await open("different");
+  const answer = side.getByRole("button", { name: "だめと答える" });
+  ok("書く前は答えられない", await answer.isDisabled());
+  ok("代えたテストには、後でを勧める", (await side.innerText()).includes("実機でやり直せます"));
+  await page.locator("#seen").fill("一覧が開いた");
+  await answer.click();
+  await press(/反映を終える/);
+  ok("不具合を起票したと出す", (await status()).includes("起票"));
+  await open("turn");
+  await press(/^後で$/);
+  ok("後では始める前に戻る", (await side.getByRole("button", { name: "テスト開始" }).count()) === 1);
+  await open("middle");
+  await press(/^済んだ$/);
+  ok("人の操作の後に AI が続ける", (await status()).includes("AI が進めています"));
+
+  // 8. 手順書がある・無い、届かない、停止中、別のセッション、要らない、上限、残りが無い
+  await open("manual");
+  ok("テスト手順書の本文を読める", (await side.locator(".manual li").count()) === 4);
   await open("noguide");
-  ok("手順が無いと出す", (await main.innerText()).includes("この行には手順がありません"));
+  ok("手順書が無いと出し、始められる", (await side.innerText()).includes("手順書がありません") && (await side.getByRole("button", { name: "テスト開始" }).isEnabled()));
   await open("failed");
-  ok("理由を出し、答え直せる", (await said("[role=alert]")).includes("書き換わっていました") && (await main.getByRole("button", { name: /^よい$/ }).isEnabled()));
+  ok("届かない理由と、もう一度送るを出す", (await side.locator("[role=alert]").innerText()).includes("届きませんでした") && (await side.getByRole("button", { name: "もう一度送る" }).count()) === 1);
   await open("stopped");
-  ok("停止中は再開すると反映すると出す", (await said("[role=status]")).includes("再開すると反映します"));
+  ok("停止中は、再開して始めると出す", (await side.getByRole("button", { name: "セッションを再開して始める" }).count()) === 1);
+  await open("other");
+  ok("別のセッションで始めていれば、始められない", (await side.locator("[data-start]").count()) === 0 && (await status()).includes("S12"));
+  await open("detail");
+  await press("このテストは要らない");
+  await press(/届く$/);
+  ok("要らないテストを外す", (await status()).includes("外しました"));
   await open("many");
-  ok("上限で残りの数と全部を読む先を出す", (await rows.count()) === 200 && (await list.locator(".more").innerText()).includes("40 件") && (await list.locator("[data-more]").count()) === 1);
+  ok("上限で残りの数と全部を読む先を出す", (await rows.count()) === 200 && (await card.locator(".more").innerText()).includes("40 件") && (await card.locator("[data-more]").count()) === 1);
   await open("empty");
-  ok("残りが無いと出す", (await list.innerText()).includes("残っていません"));
-
-  // 7. 進捗の「マージ後の確認」からも開ける
-  await open("start");
-  await press(/^人の確認をすべて見る/);
-  ok("進捗から開ける", (await rows.count()) === 7);
+  ok("残りが無ければカードを出さない", (await card.count()) === 0 && (await side.innerText()).includes("着手前"));
 }
 
 await browser.close();

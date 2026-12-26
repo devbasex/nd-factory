@@ -1,5 +1,6 @@
 import { useContext, useMemo, useState } from "react";
 import { useLocation } from "react-router";
+import { waitingHomeReturn } from "../../app/github-flow.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
@@ -10,7 +11,7 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
-import { HomeChoice } from "./ndf-home-choice.tsx";
+import { HomeChoice, useCreatedHome } from "./ndf-home-choice.tsx";
 import { BlockingSessions, HomeSessionList, homeSessions } from "./ndf-home-sessions.tsx";
 
 // 登録した後の「ndf-home」に出す、今のリポジトリと「別のリポジトリに変更」「登録を解除」（docs/nd-factory/detail/ndf-home-removal.md）。
@@ -31,15 +32,19 @@ type Props = {
   currentName: string | null;
   // ndf-home の、1 人だけのチーム。まだ読めていなければ null
   teamId: string | null;
+  // 端末のデータを開き終えたか
+  ready: boolean;
   onLeft: (left: NdfHomeLeft) => void;
 };
 
-export function NdfHomeNow({ client, io, projectId, currentName, teamId, onLeft }: Props) {
+export function NdfHomeNow({ client, io, projectId, currentName, teamId, ready, onLeft }: Props) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   const feed = useContext(SessionFeedContext);
   const [pressed, setPressed] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  // GitHub から戻ったら、選ぶ欄を開いたまま続ける
+  const [choosing, setChoosing] = useState(() => waitingHomeReturn(window.sessionStorage) !== null);
+  const [created, setCreated] = useCreatedHome();
   // 確かめている操作
   const [confirming, setConfirming] = useState<NdfHomeLeft | null>(null);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.failed", reload: feed.reload, rejectedKey });
@@ -110,7 +115,7 @@ export function NdfHomeNow({ client, io, projectId, currentName, teamId, onLeft 
       <p className="nd-note">{t("screens.work.change.note")}</p>
       {choosing && teamId !== null ? (
         <div data-part="home-change">
-          <HomeChoice {...{ client, io, teamId }} current={name} busy={isBlocked} submitLabel="screens.work.change.submit" onPick={(repository) => press({ kind: "changed", repository })} />
+          <HomeChoice {...{ client, io, teamId, ready, created }} onCreated={setCreated} current={name} busy={isBlocked} submitLabel="screens.work.change.submit" onPick={(repository) => press({ kind: "changed", repository })} />
         </div>
       ) : null}
       <p>

@@ -325,6 +325,22 @@ describe("GitHub App を結ぶ戻り（#259）", () => {
   });
 });
 
+describe("別のウィンドウで開いた GitHub の戻り（#2568）", () => {
+  it.each([
+    ["始めた元のタブへ認可コードを渡して閉じる", "b", 1],
+    ["始めた記録と合わなければ閉じない", "other", 0],
+  ])("%s", async (_label, state, closed) => {
+    await cachedSignin();
+    const s = setup({ href: "https://app.example.com/github/return?code=a&state=b" });
+    const owner = new Map([["nd.github", JSON.stringify({ teamId: "team_acme", state, back: "/me?item=work" })]]);
+    const close = vi.fn();
+    const opener = { sessionStorage: { getItem: (k: string) => owner.get(k) ?? null, setItem: (k: string, v: string) => void owner.set(k, v), removeItem: (k: string) => void owner.delete(k) } };
+    await boot({ ...s.deps, opened: { opener, close } });
+    expect(close).toHaveBeenCalledTimes(closed);
+    expect(owner.get("nd.github")!.includes('"returned"')).toBe(closed === 1);
+  });
+});
+
 describe("サインインの戻り", () => {
   it("キャッシュの無い初めてのサインインは、sessions.create の後にだけキャッシュを置き、users.get を読んで ready（条件 76）", async () => {
     const token = tokenOf("jti-new");

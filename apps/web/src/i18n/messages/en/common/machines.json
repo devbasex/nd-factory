@@ -8,6 +8,7 @@
       "local_browser_not_registered": "This Chrome is not registered. Register it under \"Chrome on your PC\" in your account settings, then connect again",
       "browser_challenge_used": "The connection details are out of date. Reload the page, then connect again",
       "browser_signature_invalid": "We could not verify this as the extension of a registered Chrome. Register it again under \"Chrome on your PC\" in your account settings",
+      "local_browser_not_open": "That Chrome cannot be selected because nd-factory is not open on it or it is in use by another connection",
       "browser_connection_closed": "The connection to Chrome has ended. Connect again",
       "containers_unavailable": "The machine is offline or cannot use Docker. Start Docker 26 or later on the machine, update the nd runtime, and wait for it to connect",
       "docker_unavailable": "The machine cannot use Docker. Start Docker, then try again",

@@ -145,7 +145,7 @@ AI が本人と同じ nd-factory の操作を呼ぶための、短い期限の t
 認可を通った後の、操作ごとの処理である。[開く 70 個](#人に限る操作を-1-つずつ見た結果) のうち、次のまとまりは本人と同じに通る。
 
 - アカウント・チーム・プロジェクト・設定の控え・通知・マシン・運用
-- セッション・手元の Chrome への接続・開発コンテナ・NDF の認証と設定
+- セッション・手元の Chrome への接続（[Chrome を選ぶ](detail/browser-choice.md) ことを除く）・開発コンテナ・NDF の認証と設定
 - シークレット。`session_secrets.give` は、チームとプロジェクトのシークレットをミッションのセッションへ渡すときだけ断る
 
 設定の案の一覧（`setting_plans.list`）も、証明の利用者の案を本人と同じに返す。
@@ -178,7 +178,7 @@ nd ランタイムが証明を受け取り、差し替え、コンテナへ置�
 
 #### 人に限る操作を 1 つずつ見た結果
 
-設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update` と `secret_checks.create` は、印を付けないので開く。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
+設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update`・`secret_checks.create`・`local_browsers.report` は、印を付けないので開く。同じく後から足した `browser_connections.choose` は閉じる。[Chrome を選ぶ](detail/browser-choice.md#守り) と、本人が「切断」を押したセッションでもつながるためである。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
 
 | 扱い | 数 | 操作 | 理由 |
 | --- | --- | --- | --- |
@@ -224,7 +224,7 @@ K6 と K7 の操作を AI が案として書き、本人が確定する決まり
 | nd-factory のページを止める | 開ける。ページの操作も止めない。nd-factory の API だけが、K1・K6〜K8 を断る |
 | Cookie・Storage・ファイルの選択・`Fetch` などの命令を載せない | Chrome の拡張機能（`chrome.debugger`）が受ける命令は、すべて載せる。受けない命令は Chrome の限界である |
 | Cookie の載るイベントを渡さない | 渡す |
-| つなぐたびに、読み直すたびに、本人が「接続」を押す。サイトが増えるたびに「追加」を押す | [何も押さずにつなぐ](detail/browser-card.md#押さずにつなぐ)。サイトの確かめは出さない。本人が「切断」を押したセッションだけは、押すまで待つ。本人が見ていない間につながることは、[受け入れた危険](detail/browser-extension.md#受け入れた危険) である |
+| つなぐたびに、読み直すたびに、本人が「接続」を押す。サイトが増えるたびに「追加」を押す | [何も押さずにつなぐ](detail/browser-card.md#押さずにつなぐ)。サイトの確かめは出さない。本人が「切断」を押したセッションだけは、本人が「接続」を押すか、[別の PC の Chrome を選ぶ](detail/browser-choice.md) まで待つ。本人が見ていない間につながることは、[受け入れた危険](detail/browser-extension.md#受け入れた危険) である |
 | Cookie は、オリジンごと・1 回ごとに許す（[#2210](https://github.com/devbasex/nd-factory/issues/2210) の設計） | 許しを求めずに渡す |
 | 接続専用のグループと、選んだタブだけを操作する | 開いているどのタブも操作できる |
 | 「頼んだときだけ使う」「送信・購入・削除は名指しで頼まれたものだけ」と案内する | 案内しない |

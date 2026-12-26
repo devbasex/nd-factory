@@ -36,8 +36,8 @@ const AUTH_ROWS = ["cognito_subject", "session_revocation", "login_link", "githu
 const WRITER_ROWS = ["delegation_used"];
 // 許可されたドメイン（#770）で足した行
 const ALLOWED_DOMAIN_ROWS = ["allowed_domain"];
-// 手元の Chrome（#2206）で足した行
-const LOCAL_BROWSER_ROWS = ["local_browser"];
+// 手元の Chrome（#2206）と、フロントを開いていること（#2208）で足した行
+const LOCAL_BROWSER_ROWS = ["local_browser", "browser_presence"];
 // GitHub App の導入を結ぶ流れ（#5）で足した行（取引・結んだ導入）
 const GITHUB_APP_ROWS = ["github_flow", "github_installation"];
 // メインの重なりを防ぐ（#775）ために足した行
@@ -470,7 +470,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "browser_connection", "chunk", "connection", "connector_confirmation", "connector_proof", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_editor", "session_handoff", "session_queue", "session_revocation", "setting_plan", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
+    expect(holders.sort()).toEqual(["answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_proof", "consultation_diff", "github_code", "github_flow", "github_request", "idempotency", "local_input", "local_session", "login_link", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_editor", "session_handoff", "session_queue", "session_revocation", "setting_plan", "status", "storage_record", "tail", "talk_chunk", "talk_view"]);
   });
 
   const base = Object.values(TABLES);

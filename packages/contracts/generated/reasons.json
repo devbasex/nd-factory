@@ -524,6 +524,33 @@
       }
     ],
 
+    "local_browsers.report": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
     "local_browsers.delete": [
       {
         "code": "item_invalid",
@@ -3777,6 +3804,45 @@
       },
       {
         "code": "browser_signature_invalid",
+        "status": 409
+      },
+      {
+        "code": "browser_connection_closed",
+        "status": 409
+      }
+    ],
+
+    "browser_connections.choose": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "local_browser_not_registered",
+        "status": 409
+      },
+      {
+        "code": "local_browser_not_open",
         "status": 409
       },
       {

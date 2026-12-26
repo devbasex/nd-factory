@@ -325,7 +325,7 @@ export function AddRepository({ project, registered, action, client, io, returnT
     );
   }
   const connect = (
-    <Link className="nd-link-block" to={githubSettingsPath(project.team_id)}>
+    <Link className="nd-link-block" to={githubSettingsPath(project.team_id, returnTo)}>
       {t("screens.projectNew.actions.addRepositories")}
     </Link>
   );

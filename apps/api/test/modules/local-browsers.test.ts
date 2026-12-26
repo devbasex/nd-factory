@@ -23,6 +23,7 @@ const setup = ({ isOn = true } = {}) => {
     created: async (n = 1): Promise<string> => String((await create(n)).item?.["local_browser_id"]),
     list: async (who: Who = ME) => (await w.read(who, "local_browsers.list", { limit: 100 })).items,
     update: (local_browser_id: string, over: object, who: Who = ME) => w.read(who, "local_browsers.update", { local_browser_id, version: 1, ...over }),
+    report: (local_browser_id: string, state = "ready", who: Who = ME) => w.read(who, "local_browsers.report", { local_browser_id, state }),
     remove: (local_browser_id: string, who: Who = ME) => w.read(who, "local_browsers.delete", { local_browser_id }),
   };
 };
@@ -32,7 +33,7 @@ describe("local_browsers", () => {
     const s = setup();
     const created = await s.create();
     expect(created).toMatchObject({ ok: true, item: { name: "macOS の Chrome", os: "macos", public_key: keyOf(1), origins: [], last_used_at: null, version: 1 } });
-    expect(await s.list()).toEqual([created.item]);
+    expect(await s.list()).toEqual([{ ...created.item, presence: "closed", chosen_connection_id: null }]);
   });
 
   it("名前と許したオリジンを、渡した項目だけ変える", async () => {
@@ -84,6 +85,39 @@ describe("local_browsers", () => {
   });
 });
 
+describe("フロントを開いていることの知らせ", () => {
+  it("知らせた状態が一覧に出て、知らせが 50 秒止まると、開いていないと出る", async () => {
+    const s = setup();
+    const browser = await s.created();
+    for (const state of ["not_allowed", "in_use", "ready"]) {
+      expect(await s.report(browser, state)).toEqual({ ok: true, item: { local_browser_id: browser, chosen: null } });
+      expect(await s.list()).toMatchObject([{ presence: state }]);
+    }
+    s.w.now.ms += 49_999;
+    expect(await s.list()).toMatchObject([{ presence: "ready" }]);
+    s.w.now.ms += 1;
+    expect(await s.list()).toMatchObject([{ presence: "closed" }]);
+  });
+
+  it("くり返し知らせても、登録の版は進まず、名前を変えられる", async () => {
+    const s = setup();
+    const browser = await s.created();
+    await s.report(browser);
+    await s.report(browser);
+    expect(await s.update(browser, { name: "acme の Chrome" })).toMatchObject({ ok: true, item: { version: 2 } });
+  });
+
+  it("ほかの人の Chrome と、消した Chrome は 404、委任は 403 で断り、開いていることにしない", async () => {
+    const s = setup();
+    const browser = await s.created();
+    expect(await s.report(browser, "ready", OTHER)).toEqual(refusal(404, "not_found"));
+    expect(await s.report(browser, "ready", delegation(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await s.list()).toMatchObject([{ presence: "closed" }]);
+    await s.remove(browser);
+    expect(await s.report(browser)).toEqual(refusal(404, "not_found"));
+  });
+});
+
 describe("local_browsers の守り", () => {
   it("ほかの利用者には見えず、変えることも消すこともできない", async () => {
     const s = setup();
@@ -112,7 +146,8 @@ describe("local_browsers の守り", () => {
     expect(await s.w.read(ME, "local_browsers.list", {})).toEqual(off);
     expect(await s.create()).toEqual(off);
     expect(await s.update(browser, { name: "acme の Chrome" })).toEqual(off);
+    expect(await s.report(browser)).toEqual(off);
     expect(await s.remove(browser)).toEqual(off);
-    expect(s.w.table.rows("users").filter((row) => String(row["sk"]).startsWith("LOCAL_BROWSER#"))).toEqual([]);
+    expect(s.w.table.rows("users").filter((row) => /^(LOCAL_BROWSER|BROWSER_PRESENCE)#/.test(String(row["sk"])))).toEqual([]);
   });
 });

@@ -3046,6 +3046,19 @@ label:has(> input:is([type="checkbox"], [type="radio"])) {
 .nd-browser-card-about summary {
   line-height: var(--size-target-min);
 }
+.nd-browser-choices > ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-browser-choices li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+}
 .nd-browser-bar {
   display: flex;
   flex-wrap: wrap;

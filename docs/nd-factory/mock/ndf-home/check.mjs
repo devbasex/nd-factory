@@ -37,6 +37,21 @@ const overflow = async (label) => {
   if (shots) await page.screenshot({ path: `${shots}/${label.replaceAll(" ", "-")}.png`, fullPage: true });
 };
 
+// 0. 設定で、GitHub で作成してから登録・変更するまで。押す数を数える
+for (const [query, last, finished] of [["", "登録する", "を登録しました"], ["change=1", "このリポジトリに変更", "に変更しました"]]) {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(query, "#home");
+  check("作成の入口は 1 つ", (await page.getByRole("button", { name: "GitHub で作成" }).count()) === 1 && (await page.locator("#main a").count()) === 0);
+  let pressed = 0;
+  for (const name of ["GitHub で作成", "作成したリポジトリを使えるようにする", last]) {
+    await press(name);
+    pressed += 1;
+    await overflow(`home ${last} ${pressed}`);
+    if (name !== last) await press("モックの操作: ウィンドウを閉じて戻った");
+  }
+  await has(`${pressed} 回押すと終わる`, finished);
+}
+
 // 1. どの幅・配色・場面でも、横にはみ出さない（会話は全部の返事を出した後）
 for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
   await page.setViewportSize({ width, height });

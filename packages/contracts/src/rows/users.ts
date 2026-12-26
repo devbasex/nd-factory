@@ -236,6 +236,23 @@ export type LocalBrowserRow = z.infer<typeof localBrowserRow>;
 export const LOCAL_BROWSER_PREFIX = "LOCAL_BROWSER#";
 export const localBrowserKey = (row: LocalBrowserRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${LOCAL_BROWSER_PREFIX}${row.public_key}` });
 
+// 登録した Chrome で、フロントを開いていること（USER#<利用者> / BROWSER_PRESENCE#<Chrome の ID>。docs/nd-factory/detail/browser-choice.md）。上書き。
+// 登録の行と分け、数十秒ごとの知らせで登録の行の版（名前の変更の照合に使う）を進めない
+/** ready はつなげる、in_use はほかの接続を持っている、not_allowed は「すべてのサイト」をまだ許していない */
+export const browserPresenceState = z.enum(["ready", "in_use", "not_allowed"]);
+export const browserPresenceRow = overwriteRow(1, {
+  user_id: idOf("usr"),
+  local_browser_id: idOf("lbr"),
+  state: browserPresenceState,
+  seen_at: utcDateTime,
+  // 本人がほかの端末から、この Chrome でつなぐと選んだ接続。選んだことが無ければ null
+  choice: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), connection_id: idOf("bcn"), chosen_at: utcDateTime }).nullable(),
+  expire_at: expireAt,
+});
+export type BrowserPresenceRow = z.infer<typeof browserPresenceRow>;
+export const BROWSER_PRESENCE_PREFIX = "BROWSER_PRESENCE#";
+export const browserPresenceKey = (row: Pick<BrowserPresenceRow, "user_id" | "local_browser_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${BROWSER_PRESENCE_PREFIX}${row.local_browser_id}` });
+
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない。
 // U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
 export const userCodec = rowCodec({ latest: { version: 1, schema: userRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: userKey });
@@ -253,3 +270,5 @@ export const delegationUsedCodec = rowCodec({ latest: { version: 1, schema: dele
 export const allowedDomainCodec = rowCodec({ latest: { version: 1, schema: allowedDomainRow }, writeVersion: 1, keyOf: allowedDomainKey });
 // 手元の Chrome は #2206 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const localBrowserCodec = rowCodec({ latest: { version: 1, schema: localBrowserRow }, writeVersion: 1, keyOf: localBrowserKey });
+// フロントを開いていることは #2208 で足した行で、前の版の行が無いため旧形式の補いを持たない
+export const browserPresenceCodec = rowCodec({ latest: { version: 1, schema: browserPresenceRow }, writeVersion: 1, keyOf: browserPresenceKey });
