@@ -122,6 +122,7 @@ import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, acceptanceTest, acce
 import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
+import { featureUsageReport } from "../rows/saas.ts";
 import { awsRoleArn, cloudName } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { SETTINGS_BACKUP_PATHS } from "../settings-backup.ts";
@@ -164,6 +165,7 @@ const { self: selfMission } = ownedBy("#2498");
 const { self: selfConnector } = ownedBy("#2537");
 const { self: selfCheck } = ownedBy("#2186");
 const { self: selfAcceptance } = ownedBy("#2520");
+const { self: selfUsage } = ownedBy("#2635");
 
 export const MACHINE_ENDPOINT_OPERATIONS = [
   self("machine", "machine.heartbeats.create", "write"),
@@ -237,6 +239,8 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   // 設定の控えの中身を受け取り、書いた結果を返す。中身と要約値は記録に残さない
   selfBackup("machine", "machine.settings_backups.get", "write"),
   selfBackup("machine", "machine.settings_backups.update", "write"),
+  // SaaS オーナーの PC のセッションの中で、機能の使われ方を読む。読んだことだけを残す
+  selfUsage("machine", "machine.feature_usage.get", "write"),
 ] as const;
 
 // ---- コマンド 1 つの登録（#619） ----
@@ -674,6 +678,9 @@ export const browserConnectionsGetRequest = z.strictObject({ session_id: idOf("s
 export const browserConnectionStatus = z.strictObject({ ended: z.strictObject({ reason: browserEndReason.exclude(["developer"]), ended_at: utcDateTime }).nullable(), waiting: z.boolean() });
 export type BrowserConnectionStatus = z.infer<typeof browserConnectionStatus>;
 export const browserConnectionsGetResponse = z.strictObject({ ...browserConnectionStatus.shape, request_interval_seconds: requestIntervalSeconds });
+// 機能の使われ方（machine.feature_usage.get。docs/nd-factory/feature-usage.md）。持ち主が SaaS オーナーでないマシンには 404 not_found
+export const featureUsageRequest = z.strictObject({});
+export const featureUsageResponse = z.strictObject({ ...featureUsageReport.shape, request_interval_seconds: requestIntervalSeconds });
 // 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）
 export const browserConnectionInstruction = z.strictObject({ session_id: idOf("ses"), connection_id: idOf("bcn"), relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN) });
 export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstruction>;

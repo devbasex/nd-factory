@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "acceptance_tests" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "feature_usage" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "acceptance_tests" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -59,6 +59,8 @@ export type SendView = {
   sessionMessagesDue?: boolean;
   /** まだ送っていない、セッションの中の `nd-browser connect` の頼みがある。`sessionMessagesDue` と同じ扱いにする */
   browserConnectionsDue?: boolean;
+  /** まだ送っていない、セッションの中の `nd-feature-usage` の頼みがある。`sessionMessagesDue` と同じ扱いにする */
+  featureUsageDue?: boolean;
   /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。承認への答えと同じ扱いにする */
   sessionInstructionsDue?: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
@@ -144,6 +146,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["settingPlansDue", "setting_plans"],
   ["sessionMessagesDue", "session_messages"],
   ["browserConnectionsDue", "browser_connections"],
+  ["featureUsageDue", "feature_usage"],
   ["sessionReportsDue", "session_reports"],
   ["sessionSecretsDue", "session_secrets"],
   ["cloudTokensDue", "cloud_tokens"],

@@ -69193,6 +69193,14 @@
       "not": {}
     },
 
+    "machine.feature_usage.get.item": {
+      "not": {}
+    },
+
+    "machine.feature_usage.get.result": {
+      "not": {}
+    },
+
     "machine.organizer_wipes.create.item": {
       "not": {}
     },

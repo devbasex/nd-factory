@@ -77,3 +77,15 @@ export const usageDayCodec = rowCodec({ latest: { version: 1, schema: usageDayRo
 // low 使われ方が少ない・used 使われている・recent 出てから、判定に使う日数がたっていない・not_judged もともとめったに使わない操作などで判定しない
 export const usageStatus = z.enum(["low", "used", "recent", "not_judged"]);
 export type UsageStatus = z.infer<typeof usageStatus>;
+// 機能 1 つの使われ方。uses は判定に使う日の合計。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
+const featureUsage = z.strictObject({
+  kind: z.enum(["operation", "flag"]),
+  name: z.string().min(1).max(100),
+  status: usageStatus,
+  uses: z.int().min(0),
+  days: z.array(z.strictObject({ day: z.iso.date(), uses: z.int().min(1), people: z.int().min(1) })),
+});
+// 機能の使われ方を読む操作（利用者の saas_feature_usage.get とマシンの machine.feature_usage.get）が返す中身。
+// counted_days は数え終えた日（UTC。新しい順）。ここに無い日は 0 回でなく、数えていない日
+export const featureUsageReport = z.strictObject({ counted_days: z.array(z.iso.date()), judged_days: z.int().min(1), low_below: z.int().min(1), features: z.array(featureUsage) });
+export type FeatureUsageReport = z.infer<typeof featureUsageReport>;

@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { NDF_SETTING_TEXT_MAX, ndfSettingValue, sessionNumber } from "../rows/local.ts";
-import { usageStatus } from "../rows/saas.ts";
+import { featureUsageReport } from "../rows/saas.ts";
 import { emailLabel } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -120,15 +120,6 @@ const auditRow = z.strictObject({
   changes: z.array(change).min(1).max(100),
 });
 
-// 機能 1 つの使われ方。uses は判定に使う日の合計。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
-const featureUsage = z.strictObject({
-  kind: z.enum(["operation", "flag"]),
-  name: z.string().min(1).max(100),
-  status: usageStatus,
-  uses: z.int().min(0),
-  days: z.array(z.strictObject({ day: z.iso.date(), uses: z.int().min(1), people: z.int().min(1) })),
-});
-
 export const SAAS_OPERATIONS = [
   // 利用者を ID か、確認済みのメールアドレスの完全一致で 1 人だけ指す（#1752）。当たらないか、同じアドレスを複数の利用者が持てば 404 not_found
   readForPage("saas_users.get", ["F47"], {
@@ -216,10 +207,9 @@ export const SAAS_OPERATIONS = [
       ],
     },
   }),
-  // counted_days は数え終えた日（UTC。新しい順）。ここに無い日は 0 回でなく、数えていない日
   readUsage("saas_feature_usage.get", ["F47"], {
     item: z.strictObject({}),
-    result: okItem(z.strictObject({ counted_days: z.array(z.iso.date()), judged_days: z.int().min(1), low_below: z.int().min(1), features: z.array(featureUsage) })),
+    result: okItem(featureUsageReport),
     examples: {
       normal: [
         one({

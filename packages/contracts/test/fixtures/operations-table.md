@@ -287,6 +287,7 @@
 | `/v1/machine/acceptance_tests/create` |
 | `/v1/machine/settings_backups/get` |
 | `/v1/machine/settings_backups/update` |
+| `/v1/machine/feature_usage/get` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -331,6 +332,7 @@
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
 | F30 の手元の Chrome への接続（`browser_connections.*`）と、接続を頼むルートと切れた理由を読むルート（`/v1/machine/browser_connections/create`・`/v1/machine/browser_connections/get`） | #2261 |
+| F47 の機能の使われ方を、SaaS オーナーの PC のセッションの中で読むルート（`/v1/machine/feature_usage/get`） | #2635 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |

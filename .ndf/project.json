@@ -4,6 +4,11 @@
   "phase": "initial",
   "workflow": {
     "assembled_docs": "untracked",
+    "health": {
+      "items": {
+        "unused-features": { "file": ".ndf/unused-features.json" }
+      }
+    },
     "regenerate": [
       {
         "paths": ["package-lock.json"],

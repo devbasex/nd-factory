@@ -3,6 +3,7 @@ covers:
   - "apps/api/src/entries/feature-usage-fn.ts"
   - "apps/api/src/modules/saas/**"
   - "apps/nd-runtime/src/feature-flags.ts"
+  - "apps/nd-runtime/src/feature-usage.ts"
   - "apps/web/src/screens/admin/**"
   - "apps/web/src/app/feature-flags.ts"
   - "packages/contracts/src/feature-flags.ts"
@@ -63,7 +64,7 @@ nd-factory の 1 つの環境（設置）を運営するための値と操作で
 - **フラグの値を決めるのは `saas_flags.update` だけ**で、読んだ版を条件に作る・変える・消す。変更は [操作の記録](#操作の記録) に同じトランザクションで残す。新しい環境は、SaaS オーナーが値を足すまで、すべてのフラグが既定値で効く
 - **SaaS オーナーの行はどれも 1 つの区切り `OWNERS` に置く**。一覧を 1 回の強整合の読みで引け、書き手が SaaS 管理のモジュール 1 つに収まる（決定 81・Value 10）
 - **退会すると、その利用者の利用者の段の値と SaaS オーナーの行と開発者モードの行を、退会の確定の書き込みで消す**。退会した人の値が一覧に残り続けない。利用者の段の値は、定義のフラグと NDF のフラグの数までなので、1 つのトランザクションに収まる
-- 関数の権限は、api-fn が読み書き、マシンの API の関数と通知を送る 2 つの関数が `dynamodb:Query` だけ、機能の使われ方を数える関数が `Query` と `PutItem` だけ、表の移しの関数が表の移しの読み書きである
+- 関数の権限は、api-fn が読み書き、マシンの API の関数と通知を送る 2 つの関数が `dynamodb:Query` だけ、機能の使われ方を数える関数が `Query` と `PutItem` だけ、表の移しの関数が表の移しの読み書きである。マシンの API の関数は 1 行の取得を許されていないので、PC の持ち主が SaaS オーナーかは、区切り `OWNERS` を `Query` で引いて見る
 
 ## 評価する所
 
@@ -167,7 +168,7 @@ SaaS オーナーは、その環境を運営する人である。チームのオ
 | `saas_developer_modes.list` | SaaS オーナーと、その委任 | 呼んだ人に見えるプロジェクトの ID・名前・本人が [開発者モード](#開発者モード) を入れているか。委任では、委任の範囲のプロジェクトだけ |
 | `saas_developer_modes.update` | SaaS オーナー（`human_only`） | プロジェクトの ID と、後の値（入れるか切るか） |
 | `saas_audit_records.list` | SaaS オーナーと、その委任 | [操作の記録](#操作の記録) を新しい順に |
-| `saas_feature_usage.get` | SaaS オーナーと、その委任 | 操作とトグルごとの、日ごとの使われた回数と使った人の数と、使われ方が少ないかの判定（[機能の使われ方](../feature-usage.md)） |
+| `saas_feature_usage.get` | SaaS オーナーと、その委任 | 操作とトグルごとの、日ごとの使われた回数と使った人の数と、使われ方が少ないかの判定（[機能の使われ方](../feature-usage.md)）。SaaS オーナーの PC からは、同じ中身を `machine.feature_usage.get` で読む（[セッションの中で読む](../feature-usage.md#セッションの中で読む)） |
 
 - **SaaS オーナーでない人には 404 `not_found` を返す**。403 では、その操作の先に何かがあることが伝わる
 - **書く操作の確定のトランザクションに、呼び出し元の SaaS オーナーの行が読んだときのままであることを入れる**。外れたら 404 `not_found` にし、外された直後の人の要求を通さない。組み直しの呼び直しでは認可が判定し直されないため、呼ばれるたびに読み直す
