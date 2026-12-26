@@ -72,6 +72,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   access: Access;
   humanOnly?: HumanOnly;
   missionClosed?: MissionClosed | null;
+  closedInTab?: boolean;
   mcpRead?: string | null;
   delegationKind?: DelegationKind | null;
   ownerOnly?: boolean;
@@ -110,6 +111,8 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly humanOnly: HumanOnly;
   // ミッションの証明に閉じる操作の印。無ければ null で、ミッションのセッションの AI も本人と同じに呼べる
   readonly missionClosed: MissionClosed | null;
+  // 手元の Chrome のつないだタブの要求には、開発者モードの接続でも閉じる操作の印（docs/nd-factory/local-browser.md の「開発者モード」）
+  readonly closedInTab: boolean;
   readonly mcpRead: string | null;
   readonly delegationKind: DelegationKind | null;
   readonly ownerOnly: boolean;
@@ -667,7 +670,7 @@ export function resolveSameTarget(name: string, access: Access, item: Shape, giv
 }
 
 // 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
-type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
+type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
 type MarkOp = Pick<OperationDef, MarkFields>;
 const needsDelegation = (op: MarkOp): boolean => op.endpoint === "user" && op.humanOnly !== "always";
 
@@ -679,6 +682,7 @@ const MARK_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: 
   [(op) => op.access === "read" && op.allOrNothing !== null, "読む操作は全部か無かを持たない"],
   [(op) => op.access === "read" && op.syncOutbound, "読む操作は外へ働きかける印を持たない"],
   [(op) => op.missionClosed !== null && op.humanOnly !== "always", "ミッションの証明に閉じる印は、人だけの操作が持つ"],
+  [(op) => op.closedInTab && op.humanOnly !== "always", "つないだタブに閉じる印は、人だけの操作が持つ"],
 ];
 const DELEGATION_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, message: string])[] = [
   [(op) => op.humanOnly === "always" && op.mcpRead === null, "人だけの操作は読み出しの道具を持つ"],
@@ -732,7 +736,7 @@ export function missionClosedPath({ path }: MissionClosed, item: unknown): strin
 
 // 定義の項目のうち、sameTarget より前に並ぶものと後に並ぶもの。sameTarget は検査の後に resolveSameTarget で決めるため、
 // 既定の値を埋めた中間の値は sameTarget を除いて組み、定義はこの 2 つの間へ sameTarget を挟んで鍵の順を保つ
-type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "missionClosed" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
+type HeadFields = "name" | "entity" | "verb" | "endpoint" | "route" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "mcpRead" | "delegationKind" | "ownerOnly" | "allOrNothing" | "idempotencyKey";
 type TailFields = Exclude<keyof OperationDef, HeadFields | "sameTarget">;
 
 // 印を照らし、HTTP の経路と既定の値を足した定義を返す。印が食い違えば投げる（モジュールの読み込みで落ちる）
@@ -749,6 +753,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     access: def.access,
     humanOnly: def.humanOnly ?? "never",
     missionClosed: def.missionClosed ?? null,
+    closedInTab: def.closedInTab ?? false,
     mcpRead: def.mcpRead ?? null,
     delegationKind: def.delegationKind ?? null,
     ownerOnly: def.ownerOnly ?? false,

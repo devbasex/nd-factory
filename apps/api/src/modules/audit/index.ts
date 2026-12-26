@@ -89,7 +89,7 @@ function actorOf(row: AuditRow, { names, clients, numbers }: ActorFacts) {
 }
 
 // 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む
-function viewOf(rows: readonly AuditRow[], facts: ActorFacts) {
+function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">) {
   const summary = rows.find((row) => row.item_index === undefined);
   const row = summary ?? rows[0]!;
   const projects = [...new Set(rows.map((r) => r.project_id))];
@@ -100,6 +100,8 @@ function viewOf(rows: readonly AuditRow[], facts: ActorFacts) {
     entry: ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">],
     operation: row.operation,
     target: row.target_ids[0] ?? (projects.length === 1 ? projects[0] : null) ?? null,
+    // 開発者モードがあることを、ほかの人の読む記録から伝えない
+    developer_mode: userOf(row) === reader ? (row.developer_mode?.kind ?? null) : null,
     result: summary?.result ?? { outcome: rows.every((r) => r.result.outcome === "ok") ? "ok" : "partial", status: 200, reasons: [...new Set(rows.flatMap((r) => r.result.reasons))] },
   };
 }
@@ -157,7 +159,7 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
   }));
   const clients = new Map(await Promise.all([...delegations].map(async ([delegationId, user]) => [delegationId, await clientNameOf(ctx.db, user, delegationId)] as const)));
   const numbers = await missionNumbersOf(ctx.db, shown.map((rows) => rows[0]!));
-  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, { names, clients, numbers })), next_cursor: next }, writes: [] };
+  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, { names, clients, numbers }, personOf(ctx))), next_cursor: next }, writes: [] };
 };
 
 export const createAuditHandlers = (): Readonly<Record<string, Handler>> => ({ "audit_records.list": auditRecordsListHandler });

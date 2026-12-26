@@ -1,5 +1,6 @@
 import type { OperationName } from "@nd-factory/contracts/operations";
 import { hasUnsavedWork, type LocalInputRow, type SessionContainerRow, type UnsavedWork } from "@nd-factory/contracts/rows/local";
+import { developerAgentOf, isSelf, type Principal } from "@nd-factory/core/auth";
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
@@ -10,12 +11,16 @@ import { isMovedAway } from "./rows.ts";
 
 // ミッションの証明（ミッションのセッションの AI）が呼ぶ、セッションの操作の決まり（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
 
-/** ミッションの証明で送る文に付ける印。本人のログインなら空、送り元のセッションがもう無ければ null（印の無い文を残さないよう、送らずに断る） */
+/** 送り元のセッションの AI。ミッションの証明と、手元の Chrome のつないだタブの要求が当たる。本人の要求なら undefined、セッションが分からなければ null */
+const senderSessionOf = (principal: Principal): Id<"ses"> | null | undefined => (principal.kind === "mission" ? principal.sessionId : developerAgentOf(principal)?.sessionId);
+
+/** セッションの AI が送る文に付ける印。本人の要求なら空、送り元のセッションがもう無ければ null（印の無い文を残さないよう、送らずに断る） */
 export async function missionSender({ principal, db, clock }: HandlerContext): Promise<Pick<LocalInputRow, "origin" | "from_session"> | null> {
-  if (principal.kind !== "mission") return {};
+  const sessionId = senderSessionOf(principal);
+  if (sessionId === undefined || !isSelf(principal)) return {};
   const machines = await readOwnerMachines(db, principal.userId);
   const rows = (await Promise.all(machines.map(({ machine_id }) => readContainers(db, machine_id)))).flat();
-  const own = rows.find((row) => row.session_id === principal.sessionId && !isMovedAway(row));
+  const own = rows.find((row) => row.session_id === sessionId && !isMovedAway(row));
   if (own?.short_id === undefined) return null;
   return { origin: "session_message", from_session: { session_id: own.session_id, short_id: own.short_id, request_id: newIdempotencyKey(clock) } };
 }

@@ -1,6 +1,6 @@
 import type { DelegationKind, OperationDef } from "@nd-factory/contracts/operation";
 import { HIDDEN_FROM_DELEGATION, LOCAL_READ_OPERATIONS } from "@nd-factory/contracts/operations";
-import { SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
+import { isFromTab, SESSIONS_CREATE, type Principal } from "./auth/authenticate.ts";
 import type { Id } from "./ids.ts";
 import type { Logger } from "./log.ts";
 
@@ -123,6 +123,8 @@ export async function visibleProjectIds(principal: Principal, scope: ScopeReader
 
 // 要求全体の拒み。主体ごとに呼べる受け口と、委任の人だけ・種類の照らしと、ミッションの証明に閉じる操作
 function requestReject(principal: Principal, op: OperationDef, stage: ConfirmationStage): "human_only" | "scope_insufficient" | null {
+  // 開発者モードの接続でも、つないだタブからは呼べない操作
+  if (op.closedInTab && isFromTab(principal)) return "human_only";
   switch (principal.kind) {
     case "human":
       return op.endpoint === "user" ? null : "scope_insufficient";

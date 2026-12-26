@@ -3,7 +3,7 @@ import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from 
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
 import { actorOfCreatedUser, appendAudit, auditItem, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
-import { authenticate, idempotencyPrincipalKey, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
+import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
@@ -495,7 +495,7 @@ async function claimItem(c: Ctx, index: number, value: unknown): Promise<ItemCla
 
 // ミッションの証明に閉じる操作を断った答えに付ける、本人が押すページの URL。ほかの主体と操作には付けない
 function confirmUrlOf({ op, deps }: Request, principal: Principal, item: unknown): { readonly url?: string } {
-  if (principal.kind !== "mission" || op === null || op.missionClosed === null || !deps.webOrigin) return {};
+  if ((principal.kind !== "mission" && !isFromTab(principal)) || op === null || op.missionClosed === null || !deps.webOrigin) return {};
   return { url: `${deps.webOrigin}${missionClosedPath(op.missionClosed, item)}` };
 }
 

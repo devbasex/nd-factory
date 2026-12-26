@@ -32,8 +32,8 @@ export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnv
 export type OperationRow<N extends string, S extends OperationShape | undefined> =
   S extends OperationShape<infer I, infer R> ? OperationDef<N, I, R> : PendingOperation<N>;
 
-// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・操作の記録に残す ID の項目）
-export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "secretInput" | "syncOutbound" | "auditKeys">;
+// 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・つないだタブに閉じるか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・操作の記録に残す ID の項目）
+export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "closedInTab" | "secretInput" | "syncOutbound" | "auditKeys">;
 
 export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
@@ -43,6 +43,9 @@ export const SYNC_OUTBOUND = { syncOutbound: true } as const satisfies ExtraMark
 
 // ミッションの証明に閉じる操作（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。path は本人が押すページ
 export const missionClosed = (path: MissionClosed["path"], when: MissionClosed["when"] = "always"): { readonly missionClosed: MissionClosed } => ({ missionClosed: { when, path } });
+
+// 手元の Chrome のつないだタブからは、開発者モードの接続でも呼べない操作（docs/nd-factory/local-browser.md の「開発者モード」）
+export const CLOSED_IN_TAB = { closedInTab: true } as const satisfies ExtraMarks;
 
 // 受け持つ子ごとの行の作り手。read・write・human は最後の引数に形を受け、無ければ形の未定の行を作る
 export function ownedBy(owner: IssueNumber) {

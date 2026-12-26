@@ -58,7 +58,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   ...MERGE,
   state: "answered",
   delivery: "pending",
-  answer: { word, reason, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
+  answer: { word, reason, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
 test("帯の回答待ちと進捗の行から承認資料を開き、下端から承認できる。答えた後も資料を読め、答え・答えた人・時刻が出る", async ({ page }) => {

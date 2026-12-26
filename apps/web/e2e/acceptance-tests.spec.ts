@@ -173,7 +173,7 @@ const askOf = (word: "as_expected" | "different" | null = null) => ({
     verify: { question_id: "fedcba9876543210fedcba9876543210", title: "題 2", target: { ref: "#2", title: "題 2", version: "0.1.0" }, purpose: "済むと #2 を閉じられる", why_you: "実機が要る", cost: "約 5 分", preparation: "無し", steps: [STEPS], rollback: "無し", asked_at: NOW, acceptance_test_id: "t-2", has_condition: true },
   },
   pull_request: null, pull_titles: [], issue_request: null, relay: null, triage_reason: null,
-  answer: word === null ? null : { word, reason: word === "different" ? "一覧が開いた" : null, step: word === "different" ? 1 : null, option: null, answered_at: NOW, answered_by_name: "サンプル" },
+  answer: word === null ? null : { word, reason: word === "different" ? "一覧が開いた" : null, step: word === "different" ? 1 : null, option: null, answered_at: NOW, answered_by_name: "サンプル", developer_mode: null },
 });
 
 test("手順書と「テスト開始」が出て、合わない環境では聞かれ、代えて始められる。どの幅でもはみ出さない", async ({ page }, info) => {

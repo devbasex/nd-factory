@@ -133,12 +133,12 @@ describe("ミッションのセッションから直に push とマージをす�
   it("ミッションのセッションの案内は、直に push とマージができると伝え、許可や確定を待たせず、行いを縛らない", async () => {
     await start("a");
     await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^consult_guide()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^consult_guide()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
     expect(guide.code).toBe(0);
     expect(guide.out).toContain(`ブランチは ${branchOf("a")}`);
     expect(guide.out).toMatch(/本人の GitHub のログインで直に動く.*既定のブランチへの push・Pull Request の作成とマージ/);
     expect(guide.out).toMatch(/codex と kiro-cli も/);
-    for (const gone of ["仲立ち", "「許可する」", "確定した文だけが出る", "ほかのブランチへ移らない", "1 回に問うのは 1 つ", "利用者に聞いてから commit", "ほかの方法で試さない"]) expect(guide.out).not.toContain(gone);
+    for (const gone of ["仲立ち", "「許可する」", "確定した文だけが出る", "ほかのブランチへ移らない", "1 回に問うのは 1 つ", "利用者に聞いてから commit", "ほかの方法で試さない", "名指しして頼んだとき"]) expect(guide.out).not.toContain(gone);
     // ほかの Issue で変える案内は、そのまま残る
     expect(guide.out).toContain("秘密の値");
     expect(guide.out).toMatch(/nd-settings --help の「API で直に変える設定」のとおりに変えて/);
