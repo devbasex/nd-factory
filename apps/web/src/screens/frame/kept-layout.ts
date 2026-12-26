@@ -84,15 +84,25 @@ function withoutView(node: PaneNode, id: string): PaneNode | null {
   return { ...node, data: left.map((child, i) => (i === beside ? { ...child, size: child.size + freed } : child)) };
 }
 
-/** 覚えた配置から、やめたパネル（RETIRED_PANEL_IDS）だけを外し、残りを引き継ぐ（docs/nd-factory/panel-layout.md の「配置を覚える所」） */
-function withoutRetired(layout: SerializedDockview): SerializedDockview | null {
-  const retired = RETIRED_PANEL_IDS.filter((id) => Object.hasOwn(layout.panels, id));
+const paneCount = (node: PaneNode): number => (node.type === "leaf" ? 1 : node.data.reduce((sum, child) => sum + paneCount(child), 0));
+
+/** 覚えないパネルか。やめたパネル（RETIRED_PANEL_IDS）と、開いているファイルをメモリにだけ持つエディター */
+const isUnkept = (id: string): boolean => RETIRED_PANEL_IDS.includes(id) || isPanelOf("editor", id);
+
+/** 配置から、覚えないパネルだけを外し、残りを引き継ぐ（docs/nd-factory/panel-layout.md の「配置を覚える所」）。書くときと、前の版が書いた値を読むときに当てる */
+function withoutUnkept(layout: SerializedDockview): SerializedDockview | null {
+  const retired = Object.keys(layout.panels).filter(isUnkept);
   if (retired.length === 0) return layout;
   const panels = Object.fromEntries(Object.entries(layout.panels).filter(([id]) => !retired.includes(id)));
-  const root = retired.reduce<PaneNode | null>((node, id) => (node === null ? null : withoutView(node, id)), layout.grid.root as unknown as PaneNode);
-  // 選んでいたペインごと無くなることがあるので、選んでいたペインは持ち越さない
-  const { activeGroup: _active, ...rest } = layout;
-  return root === null ? null : { ...rest, panels, grid: { ...layout.grid, root: root as unknown as SerializedDockview["grid"]["root"] } };
+  const before = layout.grid.root as unknown as PaneNode;
+  const root = retired.reduce<PaneNode | null>((node, id) => (node === null ? null : withoutView(node, id)), before);
+  if (root === null) return null;
+  const next = { ...layout, panels, grid: { ...layout.grid, root: root as unknown as SerializedDockview["grid"]["root"] } };
+  if (paneCount(root) === paneCount(before)) return next;
+  // ペインごと無くなったら、選んでいたペインと、並びの中の位置で指す最大化したペインは持ち越さない
+  const { activeGroup: _active, ...rest } = next;
+  const { maximizedNode: _maximized, ...grid } = next.grid as typeof next.grid & { maximizedNode?: unknown };
+  return { ...rest, grid };
 }
 
 /** 置いた値の object。無い・読めない・object でない値は空にする */
@@ -137,12 +147,14 @@ function write(storage: () => LayoutStorage, part: KeptParts): void {
 /** その形で覚えた配置。無い・読めない・版が違う値は null（初めの配置にする） */
 export function keptLayout(storage: () => LayoutStorage, form: LayoutForm): SerializedDockview | null {
   const kept = layoutsOf(readObject(storage, PANEL_LAYOUT_KEY))[form];
-  const layout = hasPanes(kept) ? withoutRetired(kept) : null;
+  const layout = hasPanes(kept) ? withoutUnkept(kept) : null;
   return isLayout(layout) ? layout : null;
 }
 
-/** その形の配置を覚え、ほかの形の配置を残す。タブの題は覚えない */
-export function keepLayout(storage: () => LayoutStorage, form: LayoutForm, layout: SerializedDockview): void {
+/** その形の配置を覚え、ほかの形の配置を残す。タブの題とエディターのパネルは覚えない */
+export function keepLayout(storage: () => LayoutStorage, form: LayoutForm, now: SerializedDockview): void {
+  const layout = withoutUnkept(now);
+  if (layout === null) return;
   const panels = Object.fromEntries(Object.entries(layout.panels).map(([id, { title: _title, ...panel }]) => [id, panel]));
   write(storage, { [form]: { ...layout, panels } });
 }

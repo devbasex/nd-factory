@@ -3,7 +3,8 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { EditorPanel } from "../src/screens/local/editor-panel.tsx";
-import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, editorPathLabel, openPlanOf, placeNoteOf } from "../src/screens/local/editor-state.ts";
+import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, editorPathLabel, fileTabHints, openPlanOf, placeNoteOf, saveBlockOf } from "../src/screens/local/editor-state.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。開けないときの理由と次の操作・
@@ -28,13 +29,24 @@ function clientWith(...replies: unknown[]) {
   return { client: { call } as unknown as RouteClient<"R17">, call };
 }
 
+/** セッションの一覧。そのセッションの今の会話の状態だけを持つ */
+const feedWith = (working: boolean): SessionFeed => {
+  const row = { machine_id: "mch_1", container_id: "ses_1", session_id: "claude-1", agent_id: null, role: "organizer", ended_at: null, started_at: "2026-01-03T00:00:00.000Z", state: { kind: working ? "working" : "waiting" } };
+  return { ...NO_FEED, kind: "ready", rows: [{ row }] as unknown as SessionFeed["rows"] };
+};
+
 const flush = () => act(async () => {});
 
 function show(over: { machine?: MachineRow | null; container?: ContainerRow; working?: boolean; client?: RouteClient<"R17"> } = {}) {
   const client = over.client ?? clientWith(opened()).client;
-  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), working: over.working ?? false, resume: <button data-control="resume">再開</button>, onFind: null };
-  const view = render(<EditorPanel {...props} />);
-  return { ...view, rerender: (next: Partial<typeof props>) => view.rerender(<EditorPanel {...props} {...next} />) };
+  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), resume: <button data-control="resume">再開</button>, onFind: null };
+  const node = ({ working = over.working ?? false, ...next }: Partial<typeof props> & { working?: boolean }) => (
+    <SessionFeedContext value={feedWith(working)}>
+      <EditorPanel {...props} {...next} />
+    </SessionFeedContext>
+  );
+  const view = render(node({}));
+  return { ...view, rerender: (next: Parameters<typeof node>[0]) => view.rerender(node(next)) };
 }
 
 const blockOf = (host: HTMLElement) => host.querySelector<HTMLElement>("[data-editor-block]");
@@ -135,6 +147,32 @@ describe("ファイルの名前から開くファイルの場所", () => {
 
   it("サブリポジトリのファイルと、リポジトリが 2 つ以上あるときの主リポジトリのファイルに、リポジトリの名前を付ける", () => {
     expect([editorPathLabel("src/a.ts"), editorPathLabel("src/a.ts", "acme/web"), editorPathLabel("/acme/api/src/a.ts"), editorPathLabel("/acme/api")]).toEqual(["src/a.ts", "acme/web: src/a.ts", "acme/api: src/a.ts", "acme/api"]);
+  });
+});
+
+describe("同じ名前のファイルの見分け", () => {
+  const hints = (...paths: string[]) => paths.map((path) => fileTabHints(paths, "メイン").get(path) ?? null);
+
+  it("同じ名前が並ばなければ添えない", () => {
+    expect(hints("src/index.ts", "src/list.ts", "README.md")).toEqual([null, null, null]);
+  });
+
+  it("フォルダーが違えば、見分けられる所までを後ろから添え、作業場所の根なら ./ にする", () => {
+    expect(hints("web/src/index.ts", "api/src/index.ts", "docs/index.ts", "index.ts", "src/list.ts")).toEqual(["web/src", "api/src", "docs", "./", null]);
+    // 片方がもう片方の後ろと同じでも見分けられる
+    expect(hints("src/index.ts", "web/src/index.ts")).toEqual(["src", "web/src"]);
+  });
+
+  it("作業場所が違えば「メイン」か実行の番号を添え、フォルダーも違えば「·」でつなぐ", () => {
+    expect(hints("src/index.ts", ".worktrees/run/42/src/index.ts")).toEqual(["メイン", "#42"]);
+    expect(hints("src/index.ts", ".worktrees/run/42/web/index.ts")).toEqual(["src·メイン", "web·#42"]);
+  });
+});
+
+describe("保存して閉じるを押せない理由", () => {
+  it("作業中・接続していない・AI が先に変えた、の順に見る", () => {
+    const of = (working: boolean, linked: boolean, conflicted: boolean) => saveBlockOf({ working, linked, conflicted });
+    expect([of(true, false, true), of(false, false, true), of(false, true, true), of(false, true, false)]).toEqual(["local.editor.close.working", "local.editor.close.unlinked", "local.editor.close.conflict", null]);
   });
 });
 
