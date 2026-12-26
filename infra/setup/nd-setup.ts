@@ -14,6 +14,7 @@ import {
   pipelineResourceNames,
   stackName,
 } from "../lib/naming.ts";
+import { autoLogGroupPrefixes, LOG_RETENTION_DAYS } from "../lib/log-retention.ts";
 import { SettingsFileError, loadSettingsFile } from "../lib/settings-file.ts";
 import {
   ProfileError,
@@ -25,6 +26,7 @@ import {
   readSaasMigration,
   resolveProfile,
 } from "./aws-reader.ts";
+import { limitLogRetention } from "./log-retention.ts";
 import { MISSING_CHECKS, type MissingContext, collectMissingSettings, printMissingSettings } from "./missing-settings.ts";
 
 // 設置のコマンド。diff は確かめ・合成・差分・確認の値を出して止まり、AWS へ書かない。
@@ -64,6 +66,8 @@ export type SetupDeps = {
   readOrganizationManager: MissingContext["readOrganizationManager"];
   readGetAzsCount: MissingContext["readGetAzsCount"];
   readSaasMigration: MissingContext["readSaasMigration"];
+  // 名前の頭が当たる、期限の無いロググループに保持の期限を付け、その名前を返す（AWS へ書く）
+  limitLogRetention: (target: Target, prefixes: readonly string[]) => Promise<string[]>;
   files: SetupFiles;
   digest: (dir: string) => Promise<string>;
   stdout: (line: string) => void;
@@ -181,7 +185,7 @@ export async function synthesize(
   await mkdir(out, { recursive: true });
   await deps.files.writeText(
     join(out, STACKS_FILE),
-    `${JSON.stringify({ stacks: ordered, stack_names: stackNames(settings, ordered) }, null, 2)}\n`,
+    `${JSON.stringify({ stacks: ordered, stack_names: stackNames(settings, ordered), log_group_prefixes: autoLogGroupPrefixes(settings) } satisfies StacksFile, null, 2)}\n`,
   );
 }
 
@@ -319,7 +323,7 @@ export async function runDiff(a: DiffArgs, deps: SetupDeps): Promise<number> {
   return EXIT.OK;
 }
 
-type StacksFile = { stacks: StackKey[]; stack_names: string[] };
+type StacksFile = { stacks: StackKey[]; stack_names: string[]; log_group_prefixes: string[] };
 
 function parseStacksFile(text: string): StacksFile {
   const raw = JSON.parse(text) as Partial<StacksFile>;
@@ -331,7 +335,21 @@ function parseStacksFile(text: string): StacksFile {
   if (!Array.isArray(names) || names.length !== stacks.length || !names.every((n) => typeof n === "string" && n.length > 0)) {
     throw new Error("stack_names の形が違う");
   }
-  return { stacks, stack_names: names };
+  const prefixes = raw.log_group_prefixes;
+  if (!Array.isArray(prefixes) || !prefixes.every((p) => typeof p === "string" && p.length > 0)) throw new Error("log_group_prefixes の形が違う");
+  return { stacks, stack_names: names, log_group_prefixes: prefixes };
+}
+
+// スタックがログの行き先を定める前に AWS が自動で作ったロググループは、スタックの外にあり、反映では期限が付かない。
+// 付けられなくても反映は済んでいるので、終了コードを変えずに知らせる
+async function limitOldLogs(target: Target, prefixes: readonly string[], deps: SetupDeps): Promise<void> {
+  try {
+    const limited = await deps.limitLogRetention(target, prefixes);
+    if (limited.length > 0) deps.stdout(`期限の無いロググループに ${LOG_RETENTION_DAYS} 日の期限を付けた: ${limited.join(", ")}`);
+  } catch (e) {
+    const err = e as Error;
+    deps.stderr(`期限の無いロググループに期限を付けられない: ${err.name}: ${err.message}。反映は済んでいる。原因を直して deploy を打ち直す`);
+  }
 }
 
 export async function runDeploy(a: DeployArgs, deps: SetupDeps): Promise<number> {
@@ -377,6 +395,7 @@ export async function runDeploy(a: DeployArgs, deps: SetupDeps): Promise<number>
     return EXIT.DEPLOY_FAILED;
   }
   deps.stdout(`反映した: ${selected.stack_names.join(", ")}`);
+  await limitOldLogs(target, selected.log_group_prefixes, deps);
   return EXIT.OK;
 }
 
@@ -432,6 +451,7 @@ export function defaultDeps(): SetupDeps {
     readOrganizationManager,
     readGetAzsCount,
     readSaasMigration,
+    limitLogRetention,
     files: defaultFiles,
     digest: assemblyDigest,
     stdout: (line) => process.stdout.write(`${line}\n`),

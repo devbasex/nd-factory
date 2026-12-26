@@ -252,10 +252,8 @@ async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, 
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
   const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), askAudit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
-  if (result.kind === "ok") {
-    log.info("ハートビートを受けた", { machine_id: auth.machineId, status: 200 });
-    return reply(200, result.body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
-  }
+  // 受けたことは「手元のマシンの要求を終えた」の行が表すので、ここではログを足さない（docs/nd-factory/detail/cost.md の「ログの量」）
+  if (result.kind === "ok") return reply(200, result.body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
   return conflictResponse(deps, auth);
 }
 

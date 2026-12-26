@@ -1920,6 +1920,16 @@ div.nd-settings-head::after {
   text-align: start;
   vertical-align: top;
 }
+/* 機能の使われ方の日ごとの数。狭い幅でも日付を途中で折り返さない */
+.nd-ndf-table.nd-saas-usage-days {
+  table-layout: auto;
+}
+.nd-saas-usage-days :is(caption, tbody th) {
+  text-align: start;
+}
+.nd-saas-usage-days tbody th {
+  white-space: nowrap;
+}
 .nd-ndf-edit {
   margin-block-start: var(--space-4);
 }

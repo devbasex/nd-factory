@@ -11,6 +11,7 @@
         "flags": "Feature toggles",
         "owners": "SaaS Owners",
         "developer": "Developer mode",
+        "usage": "Feature usage",
         "history": "Audit log"
       },
       "failed": "Could not save. Try again",
@@ -60,6 +61,23 @@
         "note": "For developing nd-factory itself. Applies only to your own sessions. It is not ready yet, so turning it On has no effect for now.",
         "of": "Developer mode for {{name}}",
         "switched": "Turned developer mode {{value}} for {{name}}."
+      },
+      "usage": {
+        "notCounted": "Not counted yet. Usage up to the previous day is counted once a day.",
+        "low": "Rarely used features: {{count}}",
+        "lowRule": "Used fewer than {{below}} times in total over the latest {{days}} days",
+        "lowNone": "None",
+        "lowNext": "If people do not notice it, fix the guidance. If it takes too many steps, move the entry point closer. If nobody needs it, remove it. Pick one and open an issue.",
+        "recent": "Features counted for less than {{days}} days: {{count}}",
+        "used": "Features in use: {{count}}",
+        "notJudged": "Operations not judged: {{count}}",
+        "total": "{{uses}} uses in {{days}} days",
+        "table": {
+          "caption": "Days are in UTC. Days that were not counted are not shown.",
+          "day": "Day",
+          "uses": "Uses",
+          "people": "People"
+        }
       },
       "history": {
         "empty": "No records",

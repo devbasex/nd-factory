@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
-import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
+import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
 import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
 import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
+import { SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
 import { ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
@@ -57,6 +58,7 @@ import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
 import { addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
 import { DbPrepFunction } from "./db-prep-function.ts";
+import { addLogGroups } from "./log-groups.ts";
 import {
   type AppResourceNames,
   USERS_TABLE_CONSTRUCT_ID,
@@ -103,6 +105,7 @@ const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn
 // 行の版を上げるときの表の移しと版の数えの関数の起点
 const MIGRATE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/migrate-fn.ts", import.meta.url));
 const CENSUS_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/census-fn.ts", import.meta.url));
+const WEB_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/web-purge-fn.ts", import.meta.url));
 const FEATURE_USAGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/feature-usage-fn.ts", import.meta.url));
 const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-digest-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
@@ -144,6 +147,15 @@ const CLOUD_OIDC_ROUTES: readonly (readonly [HttpMethod, string])[] = [
 
 // api-fn が Cognito の利用者プールへ送る管理の操作（core の CognitoAdmin の 3 つ）
 const COGNITO_ADMIN_ACTIONS = ["cognito-idp:AdminGetUser", "cognito-idp:AdminUserGlobalSignOut", "cognito-idp:AdminDeleteUser"];
+
+// 今の版がフロントの置き場に置くファイルの一覧。古い版のファイルを消す関数は、ここに無いものを古い版とみなすので、
+// 置き場へ反映（BucketDeployment）を足したら、そのファイルもここへ足す（infra/test/app-stack/web-purge.test.ts が落とす）
+function webFilesOf(webDistPath: string, downloads: readonly string[]): WebFiles {
+  const built = readdirSync(webDistPath, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(webDistPath, join(entry.parentPath, entry.name)));
+  return { files: [...built, "config.json", WEB_FILES_KEY, ...downloads, RESPONSE_CHAIN_OBJECT_KEY].sort() };
+}
 
 // 表を読み書きする関数が使う操作。core の createDb が要求の処理で送る読みと、トランザクションと更新の書きに当たる。
 // CDK の grantReadWriteData は、使わない操作とストリームの読みを表ごとに足し、api-fn の方針をあふれさせるので使わない（#590）
@@ -279,7 +291,7 @@ export class AppStack extends Stack {
         redirectUri: idpResponseUrl(s, this.region),
       });
     }
-    const { machineApi, local, localKey } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, local, localKey, downloads } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath: props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE, audit, shared: { sprints, events, decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors);
@@ -303,15 +315,17 @@ export class AppStack extends Stack {
     };
 
     new BucketDeployment(this, "WebDeployment", {
-      sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig)],
+      sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig), Source.jsonData(WEB_FILES_KEY, webFilesOf(props.webDistPath, downloads))],
       destinationBucket: webBucket,
       distribution,
       distributionPaths: ["/*"],
       // 消去は頼むが、完了を待たない（WAIT_FOR_INVALIDATION の理由。#1333）
       waitForDistributionInvalidation: WAIT_FOR_INVALIDATION,
-      // 開いたままのページは前の版のチャンクを後から取るので、反映で旧いファイルを消さない（#12 の決定 2）
+      // 開いたままのページは前の版のチャンクを後から取るので、反映で旧いファイルを消さない（#12 の決定 2）。
+      // 置き換わってから残す期間を過ぎたものは、古い版のファイルを消す関数が消す（#2710）
       prune: false,
     });
+    this.addWebPurge(names, webBucket);
 
     this.network = new Network(this, "Network", { cidr: infra.vpcCidr, names });
     this.progressDb = new ProgressDb(this, "ProgressDb", { network: this.network, maxAcu: infra.maxAcu, names });
@@ -332,6 +346,7 @@ export class AppStack extends Stack {
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
 
     this.setConfirmationStage(confirmationStage(s));
+    addLogGroups(this);
     applyTags(this, s);
   }
 
@@ -511,7 +526,7 @@ export class AppStack extends Stack {
     // 通知が急ぎかを決めるために、セッションのキューの行を読むだけの関数（通知を送る関数）
     queueReaders: readonly NodejsFunction[];
     serviceVersion: string | undefined;
-  }): { machineApi: NodejsFunction; local: ServiceTable; localKey: IKey } {
+  }): { machineApi: NodejsFunction; local: ServiceTable; localKey: IKey; downloads: readonly string[] } {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
@@ -599,7 +614,7 @@ export class AppStack extends Stack {
     const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
-    return { machineApi: apiFunction, local, localKey: key };
+    return { machineApi: apiFunction, local, localKey: key, downloads: download.files };
   }
 
   // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）。運用者が表の用途を指して起こす。
@@ -667,6 +682,28 @@ export class AppStack extends Stack {
     new Schedule(this, "FeatureUsageSchedule", {
       scheduleName: names.featureUsageSchedule,
       schedule: ScheduleExpression.cron({ minute: "0", hour: "1" }),
+      target: new LambdaInvoke(fn),
+    });
+  }
+
+  // フロントの置き場から、次の版に置き換わって残す期間を過ぎたファイルを 1 日 1 回消す関数（docs/nd-factory/detail/app-stack.md の
+  // 「フロントの古い版のファイルを消す」）。書けるのは、置き換わった時刻の一覧だけ
+  private addWebPurge(names: AppResourceNames, bucket: IBucket): void {
+    const fn = nodeFunction(this, "WebPurgeFunction", {
+      functionName: names.webPurgeFunction,
+      entry: WEB_PURGE_ENTRY,
+      timeout: Duration.minutes(5),
+      environment: { [API_ENV_NAMES.webBucket]: bucket.bucketName },
+      // 消し残しは次の日の回が消す
+      retryAttempts: 0,
+    });
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [WEB_FILES_KEY, SUPERSEDED_WEB_FILES_KEY].map((key) => bucket.arnForObjects(key)) }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject"], resources: [bucket.arnForObjects(SUPERSEDED_WEB_FILES_KEY)] }));
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:DeleteObject"], resources: [bucket.arnForObjects("*")] }));
+    new Schedule(this, "WebPurgeSchedule", {
+      scheduleName: names.webPurgeSchedule,
+      schedule: ScheduleExpression.cron({ minute: "0", hour: "2" }),
       target: new LambdaInvoke(fn),
     });
   }
@@ -841,9 +878,9 @@ export class AppStack extends Stack {
   }
 
   // 束ねた nd ランタイムを、合成のときに読んで SHA-256 を求め、名前に先頭 12 字を入れて /downloads/ へ置く。
-  // 名前が内容で決まるので、古い版のファイルを残し（prune しない）、配信のキャッシュを無効にしない。
+  // 名前が内容で決まるので、反映では古い版のファイルを消さず（prune しない）、配信のキャッシュを無効にしない。
   // 隣の nd-setup.sh（登録のコマンドが取るスクリプト。#1718）と、コンテナの部分（#1765）も同じ決まりで置く
-  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string } } {
+  private addNdRuntimeDownload(props: { bucket: IBucket; webOrigin: string; bundlePath: string }): { url: string; sha256: string; setup: { url: string; sha256: string }; files: readonly string[] } {
     let content: Buffer;
     try {
       content = readFileSync(props.bundlePath);
@@ -867,8 +904,9 @@ export class AppStack extends Stack {
     const containerSha256 = createHash("sha256").update(containerContent).digest("hex");
     const setupSha256 = createHash("sha256").update(setupContent).digest("hex");
     const setupName = ndSetupDownloadName(setupSha256);
+    const containerName = ndRuntimeContainerDownloadName(containerSha256);
     new BucketDeployment(this, "NdRuntimeDeployment", {
-      sources: [Source.data(name, content.toString("utf8")), Source.data(ndRuntimeContainerDownloadName(containerSha256), containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
+      sources: [Source.data(name, content.toString("utf8")), Source.data(containerName, containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,
       prune: false,
       contentType: "text/javascript; charset=utf-8",
@@ -880,7 +918,7 @@ export class AppStack extends Stack {
     const [, containerVersion, protocol] = ND_RUNTIME_CONTAINER_VERSION_LINE.exec(containerContent.toString("utf8")) ?? [];
     if (containerVersion === undefined) throw new Error(`nd ランタイムのコンテナの部分にバージョンが無い: ${ND_RUNTIME_CONTAINER_FILE}（npm run build:web を打ってからやり直す）`);
     this.addMetadata(RELEASE_METADATA, { version, sha256, container: { version: containerVersion, sha256: containerSha256, protocol: Number(protocol) } });
-    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 } };
+    return { url: `${props.webOrigin}/${name}`, sha256, setup: { url: `${props.webOrigin}/${setupName}`, sha256: setupSha256 }, files: [name, containerName, setupName] };
   }
 
   // 会話の文に添える画像の一時置き場（docs/nd-factory/detail/machine-messages.md の「会話の文に画像を添える」）。フロントは期限付きの送り先へ直に送り、

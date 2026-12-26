@@ -4,8 +4,9 @@ import { ArnFormat, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import type { ITableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import type { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
+import { LogGroup } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
+import { LOG_RETENTION_DAYS } from "./log-retention.ts";
 import type { AppResourceNames } from "./naming.ts";
 import { nodeFunction } from "./node-function.ts";
 import type { ProgressDb } from "./progress-db.ts";
@@ -33,10 +34,10 @@ export class DbPrepFunction extends Construct {
     const { db, names, secretPrefix } = props;
     const stack = Stack.of(this);
 
-    // 関数のログは 30 日で消す。スタックを消せば群も消し、同じ名前で作り直せるようにする
+    // スタックを消せば群も消し、同じ名前で作り直せるようにする
     const logGroup = new LogGroup(this, "Logs", {
       logGroupName: names.dbPrepLogGroup,
-      retention: RetentionDays.ONE_MONTH,
+      retention: LOG_RETENTION_DAYS,
       removalPolicy: RemovalPolicy.DESTROY,
     });
 

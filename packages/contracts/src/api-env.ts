@@ -30,6 +30,8 @@ export const API_ENV_NAMES = Object.freeze({
   // 配布キーの切り替えの宣言を置くバケットの名前（反映のパイプラインがある設置だけが持つ）。マシンの API の関数だけが読む。
   // 置く所は RESPONSE_CHAIN_OBJECT_KEY（docs/nd-factory/detail/machine-security.md の「配布キーを替える」）
   responseChainBucket: "RESPONSE_CHAIN_BUCKET",
+  // フロントの置き場のバケットの名前。古い版のファイルを消す関数だけが読む
+  webBucket: "WEB_BUCKET",
   // サービスのバージョンとコミットの番号。応答のヘッダで返す
   serviceVersion: "SERVICE_VERSION",
   // セッションのエディターの接続チケットの表の名前。中継の関数・api-fn・マシンの API の関数・定期ジョブの関数が読む

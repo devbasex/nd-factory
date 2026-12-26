@@ -317,3 +317,19 @@ export function untaggedResources(stack: Stack, s: Settings): string[] {
   }
   return bad;
 }
+
+// 保持の期限の無いロググループと、ログの行き先が期限のあるロググループでない関数・CodeBuild。
+// 行き先を書かないと、動いたときに AWS が期限の無いロググループを作る（#2710）
+export function logRetentionViolations(template: Template): string[] {
+  const all = resources(template);
+  const limited = (id: unknown) => typeof id === "string" && all[id]?.Type === "AWS::Logs::LogGroup" && typeof all[id].Properties?.RetentionInDays === "number";
+  const destination = (r: Resource): unknown => {
+    const name = r.Type === "AWS::Lambda::Function" ? dig(r.Properties, "LoggingConfig.LogGroup") : dig(r.Properties, "LogsConfig.CloudWatchLogs.GroupName");
+    return (name as { Ref?: unknown } | undefined)?.Ref;
+  };
+  return Object.entries(all).flatMap(([id, r]) => {
+    if (r.Type === "AWS::Logs::LogGroup") return limited(id) ? [] : [id];
+    if (r.Type === "AWS::Lambda::Function" || r.Type === "AWS::CodeBuild::Project") return limited(destination(r)) ? [] : [id];
+    return [];
+  });
+}

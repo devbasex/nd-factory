@@ -1,6 +1,7 @@
 import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAllowed, extensionAnswer, extensionReload, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { version as latest } from "virtual:nd-browser-extension";
+import { browserEnvironment, isAppleBrowser } from "./browser-environment.ts";
 
 // 手元の Chrome の拡張機能とのやり取り（docs/nd-factory/detail/browser-extension.md の「公開鍵のやり取り」と、docs/nd-factory/local-browser.md の「つなぐときのやり取り」）。
 // 話せるのは、利用者がこのオリジンを足した拡張機能だけで、足すと page.js がページの印を付ける
@@ -117,6 +118,6 @@ const OS_NAMES = { macos: "macOS", windows: "Windows", linux: "Linux" } as const
 
 /** 登録するときの、この PC の OS と、フロントに出すその名前 */
 export function thisOs(): { os: keyof typeof OS_NAMES; name: string } {
-  const os = /Windows/.test(navigator.userAgent) ? "windows" : /Mac/.test(navigator.userAgent) ? "macos" : "linux";
+  const os = isAppleBrowser() ? "macos" : browserEnvironment().os === "windows" ? "windows" : "linux";
   return { os, name: OS_NAMES[os] };
 }

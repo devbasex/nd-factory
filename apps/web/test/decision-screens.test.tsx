@@ -574,6 +574,14 @@ describe("承認の詳細（R6）", () => {
     expect(host.textContent).toContain("回答は受け付けました。実行へ渡しています");
   });
 
+  it("着手の条件の無い受け入れテストの依頼は、答え済みにも、押したボタンの「済んだ」を出す（#2717）", async () => {
+    const asked = samplesOf(approvalsGetDoc).find((row) => row["gate"] === "verify" && row["relay"] === null)!;
+    const verify = { ...(asked["material"] as { verify: Row }).verify, acceptance_test_id: "acme-row-1", has_condition: false };
+    const { host } = screen({ rows: [{ ...asked, state: "answered", material: materialOf(asked, { verify }), answer: { word: "as_expected", reason: null, ...ANSWERED_BY } }] });
+    await ready(host);
+    expect(host.querySelector("[data-answered] dd")?.textContent).toBe("済んだ");
+  });
+
   it("答えを NDF へ渡せなければ、理由と端末で打つコマンドを出し、もう一度答えられる（#576）", async () => {
     const { host } = screen({ rows: [{ ...DESIGN, delivery: "failed", delivery_reason: "answer_unavailable", delivery_text: null }] });
     await ready(host);
