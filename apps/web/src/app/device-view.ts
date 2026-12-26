@@ -88,8 +88,8 @@ type Conversation = { organizerId: string; projectId: string };
 
 // removed: 送る前の件を消した。held: 送信が始まっていた件を保留の件にした（保留の一覧で確かめる）。
 // enqueued: 取り下げの件を送る列に置いた。unconfirmed: 送り終えたが、写しに項目の ID がまだ無く取り下げられない
-// フロントの状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ）
-type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done" | "session-marks" | "past-sessions" | "feature-flags";
+// フロントの状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ。セッションごとに持つものは、対象を分ける）
+type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done" | "session-marks" | "past-sessions" | "feature-flags" | "acceptance-tests";
 export const STATE_TARGET = "self";
 
 type WithdrawResult = Awaited<ReturnType<QueueSender["withdraw"]>>;
@@ -107,7 +107,7 @@ export type ScreenDevice = {
   withdraw(answerTag: string, conversation?: Conversation, reason?: string): Promise<WithdrawResult>;
   // フロントの状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
   // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくてもフロントは続ける
-  remember(kind: ScreenStateKind, value: unknown): Promise<void>;
+  remember(kind: ScreenStateKind, value: unknown, targetId?: string): Promise<void>;
   // この会話の投稿と取り下げの件が、送る列から無くなるのを待つ。つながっていなければ、つながって送るまで終わらない
   sent(organizerId: string): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
@@ -410,12 +410,12 @@ export function createDeviceView(d: DeviceViewDeps): DeviceView {
       void sending.then(check);
     });
 
-  async function remember(kind: ScreenStateKind, value: unknown): Promise<void> {
+  async function remember(kind: ScreenStateKind, value: unknown, targetId = STATE_TARGET): Promise<void> {
     try {
       await withAuthzLock("shared", async () => {
         const guard = await prepareGuard(db, owner);
         if (guard === null) return;
-        const write = await cache.prepareReplace(guard, kind, STATE_TARGET, value, await nextSeq(db));
+        const write = await cache.prepareReplace(guard, kind, targetId, value, await nextSeq(db));
         if (write !== null) await commitGuarded(guard, write);
       });
     } catch (error) {

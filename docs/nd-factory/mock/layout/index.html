@@ -95,7 +95,7 @@ main { display: grid; gap: 32px; padding: 16px }
 const NAME = "ログイン画面の改善";
 const bar = `<div class="bar">nd-factory<span class="grow"></span><span>ベル 3</span><span>人</span></div>`;
 
-const head = `<div class="head"><span class="badge">要対応</span><strong>${NAME}</strong><button class="btn" type="button" aria-expanded="true">⋯</button><button class="btn" type="button" aria-label="補助パネル">▯</button></div>`;
+const head = `<div class="head"><span class="badge">要対応</span><strong>${NAME}</strong><button class="btn" type="button" aria-expanded="true">⋯</button><button class="btn" type="button" aria-label="進捗">▯</button></div>`;
 const band = `<div class="band"><span class="link">回答待ち 1</span><span>実行中 1</span><span class="note">#569 コードを書く</span></div>`;
 const menu = `<div class="menu"><div>☐ 内部の行と思考を表示</div><div>▸ ターミナル</div><div><button class="btn" type="button">停止</button></div></div>`;
 
@@ -120,7 +120,7 @@ const SCENES = [
   },
   {
     title: "2. 進捗と実行の詳細",
-    note: "補助パネルは、進捗と、進捗の行から開いた中身（実行の詳細・承認資料）を、見出しの 2 つのタブで行き来する。PC では会話の横、スマートフォンでは会話を覆って出す。",
+    note: "会話から開くパネルは、進捗と、進捗の行から開いた中身（実行の詳細・承認資料）を、見出しの 2 つのタブで行き来する。PC では会話の横、スマートフォンでは会話を覆って出す。",
     before: { note: "進捗のタブへ戻ると、隣のタブがどの行の詳細かが分からない", body: `${bar}<div class="panes"><div class="pane wide-only"><p class="flow">会話</p></div><div class="pane"><div class="tabs"><button class="btn" type="button" aria-selected="true">進捗</button><button class="btn" type="button">実行の詳細</button></div>${progressRows(false)}</div></div>` },
     after: { note: "隣のタブで詳細を開いている行に、「承認待ち・問い合わせ」の選んだ行と同じ印（左の線と地の色）を付ける", body: `${bar}<div class="panes"><div class="pane wide-only"><p class="flow">会話</p></div><div class="pane"><div class="tabs"><button class="btn" type="button" aria-selected="true">進捗</button><button class="btn" type="button">実行の詳細</button></div>${progressRows(true)}</div></div>` },
     extra: { note: "実行の詳細のタブ（今と同じ）", body: `${bar}<div class="panes"><div class="pane wide-only"><p class="flow">会話</p></div><div class="pane"><div class="tabs"><button class="btn" type="button">進捗</button><button class="btn" type="button" aria-selected="true">実行の詳細</button></div>${runDetail}</div></div>` },

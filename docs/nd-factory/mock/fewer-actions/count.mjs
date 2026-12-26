@@ -487,7 +487,7 @@ const TASKS = {
     world.replies["github_installations.list"] = listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web"], private_repositories: [], readers: null }]);
     const back = async () => {
       if ((u.page.viewportSize()?.width ?? 0) < 640) await u.move("ヘッダーの「nd-factory」を押してセットアップへ戻る", u.page.getByRole("banner").getByRole("link", { name: "nd-factory" }));
-      else await u.move("左ペインの「セットアップ」を押して戻る", u.page.locator('[data-part="setup-entry"]'));
+      else await u.move("サイドバーの「セットアップ」を押して戻る", u.page.locator('[data-part="setup-entry"]'));
       await step("machine").waitFor();
     };
     await back();

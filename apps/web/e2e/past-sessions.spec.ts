@@ -3,7 +3,7 @@ import { listOf, newWorld, receive, serveLocal, sessionRow } from "./support/loc
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 過去のセッション（R25）と、左ペインに残す停止中のセッション（#991）
+// 過去のセッション（R25）と、サイドバーに残す停止中のセッション（#991）
 
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a101";
@@ -18,7 +18,7 @@ const container = (n: number, days: number, over: Record<string, unknown> = {}) 
 });
 const talk = (id: string, n: number, days: number) => sessionRow({ container_id: sesOf(n), place: { name: "web" }, place_state: "stopped", session_id: id, name: id, started_at: ago(days), last_chunk_at: ago(days) });
 
-test("古いものは過去のセッションにだけ並び、固定すると読み直しても左ペインに残り、まとめて削除できる", async ({ page }) => {
+test("古いものは過去のセッションにだけ並び、固定すると読み直してもサイドバーに残り、まとめて削除できる", async ({ page }) => {
   const world = newWorld({ session: talk("recent", 1, 1), others: [talk("old", 2, 20), talk("dirty", 3, 20), talk("gone", 4, 1)] });
   world.replies["projects.list"] = listOf([{ project_id: PROJECT, team_id: TEAM, name: "acme-web", shared_document_repository: null }]);
   world.replies["repositories.list"] = listOf([]);
@@ -45,7 +45,7 @@ test("古いものは過去のセッションにだけ並び、固定すると�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   await row("old").getByRole("button", { name: "old の操作" }).click();
-  await row("old").getByRole("button", { name: "左ペインに固定" }).click();
+  await row("old").getByRole("button", { name: "サイドバーに固定" }).click();
   await expect(side).toHaveCount(3);
   await expect(row("old").locator('[data-part="pinned"]')).toBeVisible();
   // 端末へ書き終えるまでに、次の受信を 1 回はさむ

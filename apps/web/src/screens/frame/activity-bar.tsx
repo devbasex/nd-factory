@@ -23,7 +23,7 @@ export type BarStop = Pick<ComponentProps<"button">, "tabIndex" | "onFocus"> & {
 const nextIndex = (key: string, now: number, count: number): number | undefined => ({ ArrowUp: (now + count - 1) % count, ArrowDown: (now + 1) % count, Home: 0, End: count - 1 })[key];
 
 /**
- * アクティビティバー（docs/nd-factory/panel-layout.md の「アクティビティバー」）。左ペインを横に並べる幅だけで、左端に固定して出す。
+ * アクティビティバー（docs/nd-factory/panel-layout.md の「アクティビティバー」）。サイドバーを横に並べる幅だけで、左端に固定して出す。
  * サイドバーの中身を選び、今の中身をもう一度押すか Ctrl B で畳む。タブキーで止まるのは 1 つだけで、列の中は矢印で移る
  */
 export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) {

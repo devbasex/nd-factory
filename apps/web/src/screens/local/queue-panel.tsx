@@ -55,9 +55,12 @@ import {
   stepLabel,
   stepNow,
   type WaitLabel,
+  withBuilt,
   withOrders,
 } from "./queue-view.ts";
 import { HeldNote, isEntry, OwnIssuesCard, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
+import { AcceptanceCard, AcceptanceWaitText } from "./acceptance-card.tsx";
+import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./acceptance-view.ts";
 import { landedAdds, placingAdds, type QueueAdds } from "./queue-adds.tsx";
 import { type AskNow, askedEntry, askNow } from "./queue-ask.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
@@ -66,11 +69,12 @@ import { PanelDockContext } from "../frame/panel-dock.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
 
-// 会話の見出しの進捗の帯と、補助パネルの進捗・実行の詳細（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
+// 会話の見出しの進捗の帯と、進捗と実行の詳細のパネル（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // 操作は、順番待ちの並び順を変えること（#1580）と、計画に無い自分の Issue を計画に入れること（#2616）だけ。止まった実行の続きは「承認待ち・問い合わせ」、ほかの指示は会話で頼む
 
 type ApprovalRow = ListRow<"approvals.list">;
 const NONE: readonly ApprovalRow[] = [];
+const NO_TESTS: readonly AcceptanceList[] = [];
 
 /**
  * 行のリポジトリの GitHub の owner/name を引くのに使う、知っているリポジトリ（#1153）。session はセッションのリポジトリ、repositories はプロジェクトに
@@ -628,6 +632,7 @@ function EntryRow({
   search,
   now,
   place,
+  wait = null,
   handle = null,
   itemRef,
   dragging = false,
@@ -638,6 +643,8 @@ function EntryRow({
   search: string;
   now: number;
   place: QueuePlace | null;
+  /** 受け入れテストの前に待っているもの。無ければ null */
+  wait?: AcceptanceWait | null;
   handle?: ReactNode;
   itemRef?: ((element: Element | null) => void) | undefined;
   dragging?: boolean;
@@ -679,6 +686,7 @@ function EntryRow({
         <>
           <NextStep operation={entry.operation} />
           <ReleaseProgress entry={entry} github={github} now={now} />
+          {wait === null ? null : <AcceptanceWaitText wait={wait} />}
         </>
       }
       itemRef={itemRef}
@@ -889,6 +897,7 @@ export function QueuePanelBody({
   opened = "",
   ordering = null,
   own = null,
+  acceptance = NO_TESTS,
 }: {
   queue: SessionQueue | null;
   waiting?: readonly ApprovalRow[];
@@ -905,6 +914,8 @@ export function QueuePanelBody({
   ordering?: QueueOrdering | null;
   // 計画に無い自分の Issue / チケットの読み方と、計画に入れる頼みの様子（#2616）。持ち主でなければ null で、カードを出さない
   own?: QueueAdds | null;
+  // 受け入れテストの一覧（#2522）。フィーチャートグルが Off の間は空で、カードも「マージ後の確認」の行に添える文も出さない
+  acceptance?: readonly AcceptanceList[];
 }) {
   const { t } = useI18n();
   const narrow = useMedia(NARROW_MEDIA);
@@ -930,7 +941,12 @@ export function QueuePanelBody({
   // ドラッグは、着手前のカードと「自分のIssue / Ticket」のカードをまたぐので、パネルの全体で受ける
   const dragged = (children: ReactNode) => <DragDropProvider sensors={narrow ? NO_SENSORS : DRAG_SENSORS}>{children}</DragDropProvider>;
   if (!hasQueue(queue)) {
-    const empty = unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>;
+    const empty = (
+      <>
+        {unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>}
+        <AcceptanceCard lists={acceptance} />
+      </>
+    );
     if (own === null) return empty;
     return dragged(
       <>
@@ -944,7 +960,8 @@ export function QueuePanelBody({
       </>,
     );
   }
-  const view = queueView(queue, halted || beforeResume, { ...triage, nowMs: now });
+  const acceptanceFor = (entry: QueueEntry) => acceptanceOf(acceptance, entry, githubOf(entry));
+  const view = withBuilt(queueView(queue, halted || beforeResume, { ...triage, nowMs: now }), (entry) => acceptanceFor(entry) !== null);
   const { slots } = view;
   // リポジトリは行に出さず、2 つ以上が混ざるときは組の中の枝の見出しに、1 つだけのときはパネルの頭に 1 回だけ出す（#1674。決めた理由は local-conversation.md の「進捗と実行の詳細」）
   const shown = GROUPS.flatMap((group) => view.groups[group]);
@@ -952,7 +969,8 @@ export function QueuePanelBody({
   const askOf = (entry: QueueEntry) => askNow(entry, waiting, known, isShown);
   const render: RowRender = (entry, extra) => {
     const ask = askOf(entry);
-    return <EntryRow key={entry.key} entry={askedEntry(entry, ask)} ask={ask} search={search} now={now} place={place} {...extra} />;
+    const tested = acceptanceFor(entry);
+    return <EntryRow key={entry.key} entry={askedEntry(entry, ask)} ask={ask} search={search} now={now} place={place} wait={tested?.kind === "waiting" ? tested.wait : null} {...extra} />;
   };
   const omittedOf = (card: QueueCard, held = false) => omittedIn(queue, card, held, halted || beforeResume);
   const rowsOf = (entries: readonly QueueEntry[], omitted: ReadonlyMap<string, number>) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} omitted={omitted} />;
@@ -964,7 +982,10 @@ export function QueuePanelBody({
   const orders = ordering?.orders ?? new Map<string, readonly string[]>();
   const queued = withOrders(before.filter(isQueued), orders);
   const waitingRows = withPlacing(queued, placing, githubOf);
-  const branches = [...new Set([...shown, ...(queue.omitted ?? []), ...waitingRows].map(branchOf))];
+  // 待っているものの無い Issue は受け入れテストのカードだけに出し、「マージ後の確認」と両方に並べない
+  const verifying = entriesIn(view.groups, "verify");
+  const moved = new Set(verifying.filter((entry) => acceptanceFor(entry)?.kind === "listed"));
+  const branches = [...new Set([...shown.filter((entry) => !moved.has(entry)), ...(queue.omitted ?? []), ...waitingRows].map(branchOf))];
   const tree = branches.length > 1;
   const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
   const beforeOrdering = ordering === null ? null : { ...ordering, move: (repo: string, names: readonly string[]) => ordering.move(repo, placedNames(orderOf(withOrders(view.groups.waiting, orders), repo), names)) };
@@ -1040,12 +1061,17 @@ export function QueuePanelBody({
             </PlaceZone>
           );
         }
-        const rows = entriesIn(view.groups, card);
+        const rows = card === "verify" ? verifying.filter((entry) => !moved.has(entry)) : entriesIn(view.groups, card);
         const omitted = omittedOf(card);
-        return rows.length + omitted.size === 0 && EMPTY_NOTES[card] === undefined ? null : (
-          <Card key={card} card={card} count={rows.length} empty={rows.length + omitted.size === 0}>
-            {rowsOf(rows, omitted)}
-          </Card>
+        return (
+          <Fragment key={card}>
+            {card === "verify" ? <AcceptanceCard lists={acceptance} /> : null}
+            {rows.length + omitted.size === 0 && EMPTY_NOTES[card] === undefined ? null : (
+              <Card card={card} count={rows.length} empty={rows.length + omitted.size === 0}>
+                {rowsOf(rows, omitted)}
+              </Card>
+            )}
+          </Fragment>
         );
       })}
       {own === null ? null : <OwnIssuesCard own={own} queue={queue} />}

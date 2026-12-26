@@ -9,7 +9,7 @@ import { humanLine, newWorld, pushLines, serveLocal, urlOf } from "./support/loc
 // それより狭い幅では、4G 相当の回線で会話を開くまでに読んだ JS に Dockview のコードが無い（増える量が 0）。
 // 640 px 以上では、Dockview を読み込んで配置を描く（無いことの確かめが、印の文字列の取り違えで素通りしないことも見る）
 
-// Dockview のコードだけが持つ文字列（パネルの組の要素のクラス名）。nd-factory のコードと CSS の上書きは JS にこの文字列を持たない
+// Dockview のコードだけが持つ文字列（ペインの要素のクラス名）。nd-factory のコードと CSS の上書きは JS にこの文字列を持たない
 const DOCKVIEW_MARK = "dv-groupview";
 
 /** 読んだスクリプトの URL・本文・転送の大きさ（バイト）を集める */

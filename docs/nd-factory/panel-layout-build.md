@@ -169,7 +169,7 @@ flowchart LR
 | [#2166](https://github.com/devbasex/nd-factory/issues/2166) 文書の一覧 | 書き換える（済み） | 「文書を開く位置は、まだ今のまま（会話の右）」を外す（20 でメインペインになっている）。設計の承認は受けたものを使う |
 | [#2167](https://github.com/devbasex/nd-factory/issues/2167) 文書のプレビュー | 書き換える（済み） | 開く位置を作る部分を外し（20 で済む）、プレビュー・固定・HTML を止めることだけを残す。題を「文書をプレビューのタブで開く」にする |
 | [#2168](https://github.com/devbasex/nd-factory/issues/2168) 狭い幅の文書 | 書き換える | 文書を開く所の呼び名を「1 つのペイン」にする |
-| [#2153](https://github.com/devbasex/nd-factory/issues/2153) 使わない語 | 書き換える | 「ペイン」を使わない語から外す。「パネルの組」を足す。用語集の語の追加と関係の記述は #2205 で済んだので外し、フロントの文言・コードのコメント・今の姿を書く文書の言い換えと、廃止した語（`deprecated`）へ移すことを残す。着手の条件に 20 を足す |
+| [#2153](https://github.com/devbasex/nd-factory/issues/2153) 使わない語 | 書き換える（済み） | 「ペイン」は今の語なので、使わない語から外す。用語集の語の追加と関係の記述は #2205 で済んだので外し、フロントの文言・コードのコメント・今の姿を書く文書の言い換えと、前の呼び名を廃止した語（`deprecated`）へ移すことを残す。着手の条件に 20 を足す |
 
 [#2177](https://github.com/devbasex/nd-factory/issues/2177)・[#2046](https://github.com/devbasex/nd-factory/issues/2046)・[#2047](https://github.com/devbasex/nd-factory/issues/2047)・[#2049](https://github.com/devbasex/nd-factory/issues/2049) は、ペインに関わらないので変えない。
 

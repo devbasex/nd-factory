@@ -3549,6 +3549,36 @@ summary.nd-run-line::after {
 .nd-queue-card[data-card="develop"] [data-part="row-ref"] {
   font-weight: 400;
 }
+/* 受け入れテストのカードの行。押せないので、確認することを切らずに折り返して全部出す（#2522） */
+.nd-acceptance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+.nd-acceptance-row + .nd-acceptance-row {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-acceptance-row[data-state="turn"] > .nd-queue-tag {
+  font-weight: 600;
+}
+.nd-acceptance-row > [data-part="acceptance-issue"] {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+  overflow-wrap: anywhere;
+}
+.nd-acceptance-row > [data-part="acceptance-check"] {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-acceptance-filter,
+.nd-acceptance-more {
+  padding: var(--space-1) var(--space-2);
+}
 /* 着手前のカードの、条件か前工程を待つ行。1 行にたたんで始める（#2035） */
 .nd-queue-held {
   padding-inline: var(--space-1);
