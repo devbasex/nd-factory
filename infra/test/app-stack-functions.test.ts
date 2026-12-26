@@ -98,6 +98,8 @@ const EXPECTED: Record<string, FunctionShape> = {
   // セッションのエディターの中継（#681）。チケットの表とフロントのオリジンだけを受ける
   EditorRelayFunction4FA7E35B: expected("acme-test-editor-relay", 10, ["EDITOR_TABLE", "WEB_ORIGIN"]),
   LocalPurgeFunction959F0E6D: expected("acme-test-local-purge", 300, [...TABLES, ...LIMITS, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE", "MACHINE_SOCKET_ENDPOINT", "EDITOR_RELAY_ENDPOINT", "EDITOR_RELAY_URL", "EDITOR_TABLE", "SESSION_CARRIES_BUCKET"]),
+  // コネクタの中継（#2572）。証明の確かめと中継に要る表の名前・コネクタの鍵・フロントの URL だけを受ける
+  ConnectorFunction81859938: expected("acme-test-connector-fn", 300, ["AUDIT_TABLE", "CONNECTORS_KEY_ID", "CONNECTORS_TABLE", "LOCAL_TABLE", "PROJECTS_TABLE", "SAAS_TABLE", "TEAMS_TABLE", "USERS_TABLE", "WEB_ORIGIN"], 512),
   // 行の版を上げるときの表の移しと版の数え（#88）。表の名前だけを受ける
   MigrateFunction86058513: expected("acme-test-row-migrate", 900, [...TABLES, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
   CensusFunction43817360: expected("acme-test-row-census", 900, [...TABLES, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),

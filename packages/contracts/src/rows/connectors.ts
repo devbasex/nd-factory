@@ -16,8 +16,9 @@ const toolName = z.string().min(1).max(128);
 
 // 相手の token とアプリの秘密を包むときの文脈（encryption context）。用途・持ち主・種類・行の ID を入れ、別の行へ写した暗号文を復号できなくする。
 // 文脈は CloudTrail に平文で載るので、秘密の値と名前は入れない
+export const CONNECTOR_CONTEXT = { purpose: "connector" } as const;
 export type ConnectorValueRef = Pick<ConnectorValueRow, "holder_id" | "target_id"> & { readonly connector: string };
-export const connectorContextOf = ({ holder_id, connector, target_id }: ConnectorValueRef): Record<string, string> => ({ purpose: "connector", holder_id, connector, target_id });
+export const connectorContextOf = ({ holder_id, connector, target_id }: ConnectorValueRef): Record<string, string> => ({ ...CONNECTOR_CONTEXT, holder_id, connector, target_id });
 
 // 道具の説明と引数の形。どちらも相手が書いた文で、AI が読む。大きさを限り、1 行の上限（400 KB）を超えさせない
 const toolText = {

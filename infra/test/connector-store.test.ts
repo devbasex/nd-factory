@@ -1,4 +1,6 @@
+import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { beforeAll, describe, expect, it } from "vitest";
+import { CONNECTOR_FN_GRANTS } from "../../packages/contracts/test/fixtures/machine-tables.ts";
 import { build, type Built, functionNamed, soleResource, statementsFor, tableNamed } from "./app-stack/support.ts";
 import { BASE_SETTINGS, resources } from "./support.ts";
 
@@ -30,8 +32,16 @@ describe("コネクタの保管", () => {
     ]);
   });
 
-  it("復号も暗号化も、まだどの関数にも許さない", () => {
-    expect(policiesUsing(keyOf("ConnectorsKey")[0])).toEqual([]);
+  it("復号とデータキーの作成を、中継の関数だけに、用途がコネクタの文脈で許す", () => {
+    const [id] = keyOf("ConnectorsKey");
+    expect(policiesUsing(id)).toHaveLength(1);
+    const relay = functionNamed(built.template, "acme-test-connector-fn");
+    const uses = statementsFor(built.template, relay, "kms:Decrypt").filter((s) => JSON.stringify(s["Resource"]).includes(`"${id}"`));
+    expect(uses).toEqual([
+      { Effect: "Allow", Action: ["kms:Decrypt", "kms:GenerateDataKey"], Resource: { "Fn::GetAtt": [id, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": "connector" } } },
+    ]);
+    // シークレットの鍵は使えない
+    expect(JSON.stringify(statementsFor(built.template, relay, "kms:Decrypt"))).not.toContain("SecretsKey");
     // 鍵を名指ししない許可（すべての資源）でも、使える関数を作らない
     const broad = Object.values(resources(built.template))
       .filter((r) => r.Type === "AWS::IAM::Policy")
@@ -40,7 +50,7 @@ describe("コネクタの保管", () => {
     expect(broad).toEqual([]);
   });
 
-  it("テーブルに触れるのは、証明の行を足すだけのマシンの API の関数と、行の版の移行・数え上げだけである", () => {
+  it("テーブルに触れるのは、証明の行を足すだけのマシンの API の関数と、中継の関数と、行の版の移行・数え上げだけである", () => {
     const { id } = tableNamed(built.template, "acme-test-db-connectors");
     const actionsOf = (name: string) =>
       ["Scan", "GetItem", "BatchGetItem", "Query", "PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"].filter((action) =>
@@ -49,11 +59,53 @@ describe("コネクタの保管", () => {
     expect(actionsOf("acme-test-machine-api")).toEqual(["PutItem"]);
     expect(actionsOf("acme-test-row-migrate")).toEqual(["Scan", "GetItem", "PutItem"]);
     expect(actionsOf("acme-test-row-census")).toEqual(["Scan"]);
-    expect(policiesUsing(id)).toHaveLength(3);
+    expect(actionsOf("acme-test-connector-fn")).toEqual(["Scan", "GetItem", "Query", "PutItem", "DeleteItem"]);
+    expect(policiesUsing(id)).toHaveLength(4);
   });
 
   it("マシンの API の関数に、テーブルの名前を渡す", () => {
     const { props } = soleResource(built.template, "acme-test-machine-api", (r) => r.Properties?.["FunctionName"] === "acme-test-machine-api");
     expect(props["Environment"]).toMatchObject({ Variables: { CONNECTORS_TABLE: "acme-test-db-connectors" } });
+  });
+});
+
+describe("コネクタの中継の関数", () => {
+  let built: Built;
+  beforeAll(() => {
+    built = build(BASE_SETTINGS);
+  });
+  const relay = () => functionNamed(built.template, "acme-test-connector-fn");
+  const ofRelay = (type: string, column: string) =>
+    Object.values(resources(built.template)).filter((r) => r.Type === type && JSON.stringify(r.Properties?.[column]).includes(`"${relay().id}"`)).map((r) => r.Properties!);
+
+  it("関数の URL を持ち、応答を流し、1 回を 5 分までにする", () => {
+    expect(relay().props["Timeout"]).toBe(300);
+    expect(ofRelay("AWS::Lambda::Url", "TargetFunctionArn")).toMatchObject([{ AuthType: "NONE", InvokeMode: "RESPONSE_STREAM" }]);
+    built.template.resourceCountIs("AWS::Lambda::Url", 1);
+  });
+
+  it("関数の URL からの呼び出しだけを、だれにでも許す", () => {
+    const open = ofRelay("AWS::Lambda::Permission", "FunctionName").filter((p) => p["Principal"] === "*");
+    expect(open.map((p) => [p["Action"], p["FunctionUrlAuthType"] ?? p["InvokedViaFunctionUrl"]]).sort()).toEqual([
+      ["lambda:InvokeFunction", true],
+      ["lambda:InvokeFunctionUrl", "NONE"],
+    ]);
+  });
+
+  it("触れる表と操作は、apps/api のテストが触ってよいとするものと同じ", () => {
+    const granted = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").flatMap((purpose) => {
+      const { id } = tableNamed(built.template, `acme-test-db-${purpose}`);
+      const actions = ["BatchGetItem", "ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "Scan", "UpdateItem"].filter((action) =>
+        statementsFor(built.template, relay(), `dynamodb:${action}`).some((s) => JSON.stringify(s["Resource"]).includes(`"${id}"`)),
+      );
+      return actions.length === 0 ? [] : [[purpose, actions]];
+    });
+    expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(Object.entries(CONNECTOR_FN_GRANTS).map(([purpose, actions]) => [purpose, [...actions].sort()])));
+  });
+
+  it("残せない接続を消すスケジュールが、起点の見分ける入力で 10 分ごとに呼ぶ", () => {
+    const [schedule, ...rest] = ofRelay("AWS::Scheduler::Schedule", "Target");
+    expect(rest).toEqual([]);
+    expect(schedule).toMatchObject({ Name: "acme-test-connector-purge", ScheduleExpression: "rate(10 minutes)", Target: { Input: JSON.stringify({ scheduled: "purge" }) } });
   });
 });
