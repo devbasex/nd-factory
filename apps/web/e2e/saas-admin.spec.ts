@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import type { OneItem } from "../src/app/operations.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, SELF, signIn, stubNetwork, USER_ID } from "./support/network.ts";
@@ -14,7 +15,8 @@ const EMAILS: Record<string, string> = { "alice@example.com": ALICE };
 
 type UserValue = { user_id: string; display_name: string; on: boolean; version: number };
 type Flag = { name: string; kind: "ops" | "release" | "ndf"; remove_by: string | null; global: { on: boolean; version: number } | null; users: UserValue[]; ndf?: { description: string; description_en: string | null; editable: boolean; readings: unknown[] } };
-type Server = { flags: Flag[]; owners: string[]; records: unknown[] };
+type Usage = OneItem<"saas_feature_usage.get">;
+type Server = { flags: Flag[]; owners: string[]; records: unknown[]; usage: Usage };
 type Item = Record<string, unknown>;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" };
@@ -27,6 +29,7 @@ function serverOf(owners: string[]): Server {
     ],
     owners,
     records: [{ record_id: "aud_01935b4e-7c2a-7d10-8f3e-00000000c001", occurred_at: CREATED_AT, actor: { kind: "migration" }, operation: "", changes: [{ kind: "owner", user_id: USER_ID, display_name: "acme", action: "add" }] }],
+    usage: { counted_days: [], judged_days: 14, low_below: 10, features: [] },
   };
 }
 
@@ -74,6 +77,7 @@ function replies(server: Server, environment: "development" | "production" | nul
       return { ok: true, item: { user_id: id } };
     },
     "saas_audit_records.list": () => listOf(server.records),
+    "saas_feature_usage.get": () => ({ ok: true, item: server.usage }),
   };
 }
 
@@ -235,6 +239,55 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await expectFits(page);
 });
 
+test("機能の使われ方: 使われ方の少ない機能を先に出し、ほかの機能と日ごとの回数・人の数は開いて読む", async ({ page }) => {
+  const server = serverOf([USER_ID]);
+  server.usage = {
+    // 1 月 13 日は数えていない日
+    counted_days: ["2026-01-15", "2026-01-14", "2026-01-12"],
+    judged_days: 14,
+    low_below: 10,
+    features: [
+      { kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-01-14", uses: 2, people: 1 }] },
+      { kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] },
+      { kind: "operation", name: "consultations.create", status: "low", uses: 0, days: [] },
+      { kind: "operation", name: "local_inputs.create", status: "used", uses: 58, days: [{ day: "2026-01-15", uses: 58, people: 3 }] },
+      { kind: "operation", name: "users.get", status: "not_judged", uses: 1200, days: [{ day: "2026-01-15", uses: 1200, people: 4 }] },
+    ],
+  };
+  await open(page, "/admin", server);
+  await page.getByRole("button", { name: "機能の使われ方" }).click();
+  expect(new URL(page.url()).search).toBe("?item=usage");
+  const low = page.locator('[data-usage="low"]');
+  await expect(low.getByRole("heading")).toHaveText("使われ方の少ない機能 2 件");
+  await expect(low).toContainText("新しい 14 日の合計が 10 回より少ないもの");
+  await expect(low).toContainText("どれかを選んで Issue にしてください");
+  await expect(low.locator("[data-feature]")).toHaveCount(2);
+
+  // 日ごとの数。使われなかった日は 0 で、数えていない日は行が無い
+  const browser = low.locator('[data-feature="local_browser"]');
+  await expect(browser.locator("summary")).toContainText("14 日で 2 回");
+  await expect(browser.getByRole("table")).toBeHidden();
+  await browser.locator("summary").click();
+  await expect(browser.locator("tbody tr")).toHaveText([/2026\/01\/15\s*0\s*0$/, /2026\/01\/14\s*2\s*1$/, /2026\/01\/12\s*0\s*0$/]);
+
+  // ほかの機能は、判定ごとの件数だけを出し、開くと並ぶ
+  await expect(page.locator('[data-usage="recent"] > summary')).toHaveText("数えた日が 14 日に満たない機能 1 件");
+  await expect(page.locator('[data-usage="not_judged"] > summary')).toHaveText("多い少ないを判定しない操作 1 件");
+  const used = page.locator('[data-usage="used"]');
+  await expect(used.locator('[data-feature="local_inputs.create"]')).toBeHidden();
+  await used.locator("summary").first().click();
+  await expect(used.locator('[data-feature="local_inputs.create"]')).toContainText("14 日で 58 回");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expectFits(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expectFits(page);
+});
+
+test("機能の使われ方: 1 日も数えていなければ、使われていないとは言わず、まだ数えていないと出す", async ({ page }) => {
+  await open(page, "/admin?item=usage", serverOf([USER_ID]));
+  await expect(page.locator('[data-part="usage"]')).toHaveText("まだ数えていません。1 日に 1 回、前の日までの分を数えます。");
+});
+
 test("SaaS オーナーでない人には区分が出ず、URL を直に開くと最初のページ（R2）へ移る", async ({ page }) => {
   const world = await open(page, "/me", serverOf([BOB]));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("設定");
@@ -244,6 +297,9 @@ test("SaaS オーナーでない人には区分が出ず、URL を直に開く�
   await page.goto("/admin");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("セッション");
   expect(new URL(page.url()).pathname).toBe("/");
+  await page.goto("/admin?item=usage");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("セッション");
+  await expect(page.getByText("機能の使われ方")).toHaveCount(0);
   // SaaS 管理の操作を 1 つも呼ばない
   expect(world.calls.filter((c) => c.name.startsWith("saas_"))).toEqual([]);
 });

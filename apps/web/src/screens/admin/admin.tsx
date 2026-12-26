@@ -1,39 +1,38 @@
-import { FEATURE_FLAGS, type FlagDefinition } from "@nd-factory/contracts/feature-flags";
 import { idOf } from "@nd-factory/contracts/ids";
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
-import { type ReactNode, useContext, useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDate, formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
-import { EmptyState } from "../../ui/empty-state.tsx";
-import { ErrorNotice } from "../../ui/error-notice.tsx";
-import { Loading } from "../../ui/loading.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { reasonText, scopeName } from "../ndf-settings-scope.ts";
 import { valueText } from "../ndf-settings-view.ts";
 import { SettingsFrame } from "../settings/settings-frame.tsx";
-import { classifyRead, handleAuthReply, type ReadSpec, type ScreenReadView, useScreenRead } from "../shared/read.ts";
+import { classifyRead, handleAuthReply, type ReadSpec, useScreenRead } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, rowsOf } from "../shared/settings-parts.tsx";
-import { environmentKey, SaasAdminContext } from "./saas-admin.ts";
+import { ReadBody } from "./read-body.tsx";
+import { environmentKey, flagDefinitionOf, flagDescriptionKey, SaasAdminContext } from "./saas-admin.ts";
+import { UsageItem } from "./usage-item.tsx";
 
 // 設定の「SaaS 管理」（R26。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」、モックは docs/nd-factory/mock/feature-toggles/）。
-// 一覧の上に環境の種類を出し、項目（フィーチャートグル・SaaS オーナー・操作の記録）を ?item= で 1 つずつ開く。
+// 一覧の上に環境の種類を出し、項目（フィーチャートグル・SaaS オーナー・機能の使われ方・操作の記録）を ?item= で 1 つずつ開く。
 // 切り替えと外す操作に確認のダイアログを出さない（押し直せば戻せる）
 
 type Flag = ListRow<"saas_flags.list">;
 type Owner = ListRow<"saas_owners.list">;
 type Record_ = ListRow<"saas_audit_records.list">;
 type Client = RouteClient<"R26">;
-type Item = "flags" | "owners" | "history";
+type Item = "flags" | "owners" | "usage" | "history";
 
 const ITEMS: readonly { id: Item; key: MessageKey }[] = [
   { id: "flags", key: "settings.saas.items.flags" },
   { id: "owners", key: "settings.saas.items.owners" },
+  { id: "usage", key: "settings.saas.items.usage" },
   { id: "history", key: "settings.saas.items.history" },
 ];
 const KIND_KEYS: Readonly<Record<Flag["kind"], MessageKey>> = { ops: "settings.saas.flags.kind.ops", release: "settings.saas.flags.kind.release", ndf: "settings.saas.flags.kind.ndf" };
@@ -69,20 +68,13 @@ export function AdminScreen({ client, io, self }: RouteScreenProps<"R26">) {
             </Button>
           ))}
         </div>
-        {item === "flags" ? <FlagsItem client={client} io={io} /> : item === "owners" ? <OwnersItem client={client} io={io} self={self} /> : <HistoryItem client={client} io={io} />}
+        {item === "flags" ? <FlagsItem client={client} io={io} /> : null}
+        {item === "owners" ? <OwnersItem client={client} io={io} self={self} /> : null}
+        {item === "usage" ? <UsageItem client={client} io={io} returnTo={RETURN_TO} /> : null}
+        {item === "history" ? <HistoryItem client={client} io={io} /> : null}
       </section>
     </SettingsFrame>
   );
-}
-
-// 読み出しの状態（読み込み中・読めない・見つからない・空・つながらない）と、読めた行
-function ReadBody<T>({ read, children }: { read: ScreenReadView<T[]>; children: (rows: T[]) => ReactNode }) {
-  if (read.kind === "loading") return <Loading />;
-  if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
-  if (read.kind === "notFound" || read.kind === "held") return <EmptyState kind="notFound" nextTo="/" />;
-  if (read.kind === "empty") return <EmptyState kind="empty" nextTo="/" />;
-  if (read.kind !== "rows") return <EmptyState kind="offlineNotCached" nextTo="/" />;
-  return <div data-state="rows">{children(read.value)}</div>;
 }
 
 function useList<Op extends "saas_flags.list" | "saas_owners.list", T>(op: Op, client: Client, io: ScreenIo) {
@@ -145,14 +137,11 @@ function FlagsItem({ client, io }: { client: Client; io: ScreenIo }) {
 
 type FlagUpdate = (values: { level: "global" | "user"; value: "on" | "off" | "unset"; user_id?: string }, version: number | null, done: Parameters<SettingsAction["run"]>[3], onDone?: () => void) => void;
 
-/** nd-factory のフラグの定義。無い名前（新しい版が足したフラグ）は undefined */
-const definitionOf = (name: string): FlagDefinition | undefined => (FEATURE_FLAGS as Readonly<Record<string, FlagDefinition>>)[name];
-
 /** フラグの説明。NDF のフラグは、マシンの NDF の定義のまま。定義に無い名前（新しい版が足したフラグ）は、名前だけを出す */
 function flagText({ name, ndf }: Flag, { t, locale }: ReturnType<typeof useI18n>): string {
   if (ndf !== undefined) return ((locale === "en" ? ndf.description_en : null) ?? ndf.description) || name;
-  const definition = definitionOf(name);
-  return definition === undefined ? name : t(definition.descriptionKey as MessageKey);
+  const key = flagDescriptionKey(name);
+  return key === null ? name : t(key);
 }
 
 function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Client; io: ScreenIo; action: SettingsAction; online: boolean }) {
@@ -163,7 +152,7 @@ function FlagRow({ flag, client, io, action, online }: { flag: Flag; client: Cli
   // どのマシンの NDF の定義にも無いフラグは、値を外すことだけができる
   const locked = ndf?.editable === false;
   // 全体の値を決めていなければ、実際に効く定義の既定値を見せる
-  const on = flag.global?.on ?? definitionOf(flag.name)?.defaultValue ?? false;
+  const on = flag.global?.on ?? flagDefinitionOf(flag.name)?.defaultValue ?? false;
   const update: FlagUpdate = (values, version, done, onDone) =>
     action.run("saas_flags.update", { level: values.level, value: values.value }, { ids: { name: flag.name, ...(values.user_id === undefined ? {} : { user_id: values.user_id }) }, check: { version } }, done, onDone);
   const setGlobal = (next: "on" | "off" | "unset") =>
