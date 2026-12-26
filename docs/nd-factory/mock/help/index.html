@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>ヘルプのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../element-pick/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --hit: light-dark(#fde68a, #6b4e12);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol { margin: 0 }
+ul { padding: 0; list-style: none }
+button, select, textarea, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 12px }
+button, select { cursor: pointer }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+[hidden] { display: none !important }
+.mute { color: var(--mute); font-size: 13px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 8px; color: var(--ink); font-size: 12px }
+/* 枠。幅はブラウザーでなく枠の幅で決める（390 px の形を PC でも見られるようにする） */
+#main { container-type: inline-size; height: 760px; margin: 0 auto; background: var(--bg); overflow: hidden }
+#main[data-view=phone] { max-width: 390px }
+#main[data-view=pc] { max-width: 1280px }
+.frame { display: grid; height: 760px; grid-template: auto 1fr auto / 1fr }
+.header { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 4px; background: #1f1e1c; color: #f2f0e8; position: relative }
+.header button { background: none; border: 0; min-width: 44px; padding: 0 8px }
+.header .grow { flex: 1 }
+.header [aria-current=page] { box-shadow: inset 0 0 0 1px #b3afa3 }
+.header .wide { display: none }
+.menu { position: absolute; right: 4px; top: 48px; z-index: 2; display: grid; padding: 6px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px }
+.menu button { text-align: left; padding: 0 12px }
+.activity, .side, .sub, .tabs { display: none }
+.pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden }
+.panel { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+.band { display: flex; border-top: 1px solid var(--line); background: var(--side) }
+.band button { flex: 1; border: 0; background: none; padding: 0; font-size: 12px }
+@container (min-width: 640px) {
+  .frame { grid-template: auto 1fr / 48px 210px 1fr }
+  .header { grid-column: 1 / -1 }
+  .header .wide { display: inline }
+  .header .phone, .band, .close { display: none !important }
+  .activity { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; background: var(--side); border-right: 1px solid var(--line) }
+  .activity button { width: 44px; padding: 0; border: 0; background: none }
+  .activity .last { margin-top: auto }
+  .side { display: block; padding: 10px; background: var(--side); border-right: 1px solid var(--line) }
+  .side li { padding: 6px 8px; border-radius: 8px }
+  .side .now { background: var(--bg) }
+  .tabs { display: flex; gap: 4px; padding: 4px 8px 0; background: var(--side); border-bottom: 1px solid var(--line) }
+  .tabs > div { display: flex; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0 }
+  .tabs > .on { background: var(--bg); border-color: var(--line); box-shadow: inset 0 2px var(--pri) }
+  .tabs button { border: 0; background: none; white-space: nowrap }
+  .tabs .x { padding: 0; min-width: 44px }
+}
+@container (min-width: 1024px) {
+  .frame { grid-template-columns: 48px 230px 1fr 270px }
+  .sub { display: block; padding: 12px; border-left: 1px solid var(--line) }
+}
+/* 会話 */
+.talk { flex: 1; display: grid; align-content: end; gap: 8px; padding: 12px; overflow: auto }
+.msg { max-width: 90%; padding: 8px 12px; border-radius: 10px; background: var(--side) }
+.msg.me { justify-self: end }
+.input { display: flex; gap: 8px; align-items: flex-end; padding: 8px 12px 12px }
+.input textarea { flex: 1 }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+/* ヘルプ */
+.hhead { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line) }
+.hhead input { flex: 1; width: 100% }
+.hbody { flex: 1; overflow: auto; padding: 16px; scroll-padding-top: 12px }
+.hbody > * { max-width: 760px; margin-inline: auto }
+.hbody h1 { font-size: 20px; margin-bottom: 4px }
+.hbody h2 { font-size: 16px; margin: 22px auto 6px }
+.first { display: block; width: 100%; padding: 12px 14px; margin-top: 12px; text-align: left; border: 2px solid var(--pri) }
+.rows { display: grid; gap: 2px }
+.row { display: block; width: 100%; padding: 8px 10px; text-align: left; border: 0; border-radius: 8px; background: none }
+.row:hover { background: var(--side) }
+.row b { font-weight: 600 }
+.row .mute { display: block }
+.tag { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; font-weight: 400; color: var(--mute); vertical-align: 1px }
+mark { background: var(--hit); color: inherit; border-radius: 2px }
+.doc p, .doc ol, .doc table { margin-top: 8px }
+.doc ol { padding-left: 1.6em }
+.doc table { border-collapse: collapse; width: 100% }
+.doc :is(td, th) { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top }
+.doc :is(td, th):first-child { white-space: nowrap }
+.doc figure { margin: 12px 0 0 }
+.doc svg { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px }
+.doc details { margin-top: 10px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px }
+.doc summary { min-height: 44px; padding: 9px 0; cursor: pointer }
+.link { min-height: 0; padding: 0; border: 0; background: none; color: var(--pri); text-decoration: underline; text-align: left }
+details .link, details a { display: block; min-height: 44px; padding: 9px 0 }
+a { color: var(--pri) }
+.note { padding: 8px 12px; border-left: 3px solid var(--pri); background: var(--side) }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line) }
+.foot > * { flex: 1 1 200px }
+.signin { height: 100%; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="talk">1 会話を見ている</option><option value="toc">2 目次</option><option value="search">3 検索の結果</option><option value="none">4 当たりが無い</option><option value="doc">5 文書（nd-factory）</option><option value="ndf">6 文書（ai-plugins）</option><option value="signin">7 サインインの前</option></select></label>
+<label>幅 <select id="view"><option value="auto">ブラウザーの幅</option><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>入口 <select id="entry"><option value="header">ヘッダー（推す案）</option><option value="menu">人のマークのメニュー</option></select></label>
+<label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+// ヘルプのモックの見本の目次と本文。製品では docs/nd-factory/help.json と、そこが指す Markdown から作る（../../help.md の「目次のデータ」）。
+// 題と 1 行の説明は、製品の目次に載せる案である。本文は、今ある文書から抜き書きしたか、書く中身の見出しだけを並べたもの
+const REPOSITORIES = {
+  "nd-factory": { name: "nd-factory", version: "nd-factory 2027.01.05-0903" },
+  "ai-plugins": { name: "NDF", version: "NDF 12.15.0" },
+};
+const doc = (id, repository, audience, ja, en, sections, first = false) => ({ id, repository, audience, first, title: { ja: ja[0], en: en[0] }, summary: { ja: ja[1], en: en[1] }, sections });
+const section = (heading, body, more = {}) => ({ heading, body, ...more });
+const CATEGORIES = [
+  { id: "setup", title: { ja: "セットアップ", en: "Setup" }, documents: [
+    doc("setup-manual", "nd-factory", "user", ["セットアップマニュアル", "サインインから、最初のセッションを始めるまで"], ["Setup manual", "From signing in to starting your first session"], [
+      section("全体の流れ", "サインインすると「セットアップ」のページが開き、6 つのステップが並ぶ。途中で閉じても、開き直すと続きから始まる。"),
+      section("始める前に用意するもの", "nd-factory の URL、サインインに使うアカウント、GitHub アカウント、Claude アカウント、PC、Docker を用意する。"),
+      section("招待された人の進め方", "オーナーから受け取った招待リンクを開き、招待されたメールアドレスのアカウントでサインインする。"),
+      section("次に読むもの", "頼んだ後に何が起き、自分が何をするかを読む。", { links: ["development-flow"] }),
+    ], true),
+    doc("machines", "nd-factory", "user", ["PC を登録する・休ませる・切り離す", "PC の登録と更新、3 つの止め方の違い"], ["Add, rest, or detach a PC", "Registering and updating a PC, and three ways to stop it"], [section("止め方の違い", "休ませる・終了する・切り離すの違いを表で見分ける。")]),
+    doc("browser-extension", "nd-factory", "user", ["手元の Chrome をつなぐ", "拡張機能を入れ、AI に自分の Chrome を操作させる"], ["Connect your Chrome", "Install the extension and let the AI use your Chrome"], [section("入れて登録する", "フロントから拡張機能を取り、Chrome に入れて登録する。"), section("接続を切る", "会話の「切断」か、拡張機能のアイコンから切る。")]),
+    doc("ndf-install", "ai-plugins", "user", ["NDF の導入とバージョンの上げ方", "端末で使う NDF の入れ方、上げ方、前のバージョンへの戻し方"], ["Install and update NDF", "Installing, updating, and rolling back NDF in your terminal"], [section("バージョンを上げる", "セッションの NDF は始めるたびに新しくなる。端末で使う NDF は、コマンドで上げる。")]),
+  ] },
+  { id: "use", title: { ja: "使い方", en: "Using nd-factory" }, documents: [
+    doc("development-flow", "nd-factory", "user", ["開発の流れ", "頼んでから届くまでに何が起き、自分は何をするか"], ["How development flows", "What happens from request to release, and what you do"], [
+      section("全体の流れ", "会話で頼むと、AI が Issue にまとめ、NDF が開発し、承認して届く。フロントと NDF にまたがる流れを、この 1 本で読める。", { table: [["段階", "あなた", "AI"], ["頼む", "してほしいことを書く", "Issue にまとめる"], ["作る", "待つ", "実装・テスト・レビューをする"], ["承認", "材料を読んで答える", "答えに沿って続ける"]] }),
+      section("1. 頼む", "会話の入力欄に、だれが何に困っているかと、できてほしいことを書く。", { steps: ["会話を開く", "入力欄に書く", "「送る」を押す"], shot: true }),
+      section("判断を求められたとき", "人の判断が要るときだけ「承認待ち・問い合わせ」に行が出る。承認か却下を選び、却下には直してほしいことを理由に書く。", { links: ["approvals", "ndf-plan-and-run"] }),
+      section("うまく進まないとき", "進捗の「着手前」の行で、待つ理由を見る。", { links: ["troubleshooting"] }),
+    ]),
+    doc("conversation", "nd-factory", "user", ["会話の使い方", "文・画像・要素を添える、声で入力する、応答を止める"], ["Using conversations", "Attach images and elements, dictate, and stop a response"], [section("画像を添える", "入力欄に画像を貼るか、選んで添える。"), section("声で入力する", "マイクを押して話すと、文字になって欄に入る。")]),
+    doc("sessions", "nd-factory", "user", ["セッションの開始・停止・再開", "始める、止める、続きから動かす、別の PC へ移す"], ["Start, stop, and resume sessions", "Including moving a session to another PC"], [section("別の PC で再開する", "停止してから、使う PC を選んで再開する。")]),
+    doc("approvals", "nd-factory", "user", ["承認待ち・問い合わせへの答え方", "承認・却下・質問・検証依頼に、何を見てどう答えるか"], ["Answering approvals and questions", "What to check, and how to approve, reject, or reply"], [section("却下して直してもらう", "直してほしいことを理由に書いて却下する。AI が直し、もう一度承認を求める。"), section("通知を受け取る", "設定の「通知」で、ブラウザーか Slack を登録する。")]),
+    doc("progress", "nd-factory", "user", ["進捗の読み方と、順番の変え方", "どこまで進み、何を待っているか。先に進めたいとき"], ["Reading progress and changing order", "What is running, what is waiting, and how to reprioritize"], [section("順番を変える", "「着手前」の行を動かすか、会話で頼む。")]),
+    doc("workspace", "nd-factory", "user", ["ファイルとエディター、パネルの動かし方", "作業場所のファイルを見る・直す、並べて見る"], ["Files, editor, and panels", "View and edit files, and arrange panels"], [section("パネルを動かす", "タブを別のペインへ動かすと、次も同じペインに開く。")]),
+    doc("documents", "nd-factory", "user", ["共有文書とリポジトリの文書", "AI が作った資料を開く、版を選ぶ、直してほしい所を指す"], ["Shared and repository documents", "Open what the AI wrote, pick a version, and point at parts"], [section("直してほしい所を指す", "「要素を選ぶ」を押し、直したい所を押す。")]),
+    doc("mission", "nd-factory", "user", ["ミッションのセッション", "構想の相談や設定を、会話で進める"], ["Mission sessions", "Plan ideas and change settings by talking"], [section("設定を頼む", "会話で頼むと、AI が設定を変える。割り当てを変えるものなどは、本人が確定する。")]),
+    doc("teams-and-projects", "nd-factory", "user", ["チームとプロジェクトの設定", "メンバーの招待、リポジトリの追加、プロジェクトの割り当て"], ["Teams and projects", "Invite members, add repositories, and assign projects"], [section("メンバーを招待する", "設定の「チーム」で招待リンクを作って渡す。")]),
+    doc("secrets-and-logins", "nd-factory", "user", ["シークレットと外部のログイン", "AI に渡す値の登録と、Claude・GitHub・クラウドのログイン"], ["Secrets and external logins", "Store values for the AI, and log in to Claude, GitHub, and clouds"], [section("シークレットを登録する", "値は会話に書かず、設定の「シークレット」に登録する。")]),
+  ] },
+  { id: "develop", title: { ja: "開発の手順", en: "Developing with NDF" }, documents: [
+    doc("start-and-plan", "nd-factory", "user", ["プロジェクトの始め方と、開発計画の進め方", "リポジトリの用意から、多くの Issue を順に進めるまで"], ["Start a project and run a plan", "From preparing a repository to working through many issues"], [section("開発計画を立てて進める", "作りたいものの全体を伝え、Issue と順番の案を頼む。")]),
+    doc("ndf-plan-and-run", "ai-plugins", "user", ["計画と実行で何が起きるか", "ndf supervisor と ndf run の工程、承認の種類"], ["What a plan and a run do", "Steps of ndf supervisor and ndf run, and kinds of approvals"], [
+      section("計画と実行の違い", "計画（ndf supervisor）は、どの Issue をいつ始めるかを決める。実行（ndf run）は、Issue 1 件をマージまで進める。", { table: [["もの", "すること"], ["計画", "Issue を順に始め、空きを埋める"], ["実行", "実装・テスト・レビュー・マージ"]] }),
+      section("承認の種類", "要求の承認・設計の承認・本番へのマージの承認・リリースの承認がある。どれを求めるかは、リポジトリの段階で変わる。", { links: ["approvals"] }),
+      section("止まったとき", "止まった理由と、次にすることが進捗に出る。"),
+    ]),
+    doc("ndf-skills", "ai-plugins", "user", ["主な Skill", "会話で呼べる NDF の Skill と、使う場面"], ["Main skills", "NDF skills you can call, and when to use them"], [section("Skill を呼ぶ", "会話で / に続けて名前を書くか、したいことを文で頼む。")]),
+    doc("ndf-settings", "ai-plugins", "user", ["NDF の設定", ".ndf/ に置くものと、段階・承認・通知の変え方"], ["NDF settings", "What goes in .ndf/, and how to change stages and approvals"], [section("設定を変える", "ndf設定か、会話で変える。")]),
+  ] },
+  { id: "trouble", title: { ja: "うまくいかないとき", en: "Troubleshooting" }, documents: [
+    doc("troubleshooting", "nd-factory", "user", ["うまくいかないとき", "会話が出ない、PC につながらない、ログインの期限が切れた"], ["Troubleshooting", "Missing conversations, unreachable PCs, and expired logins"], [section("会話が出ない", "PC がオフラインでないかを、左の一覧で見る。"), section("ログインの期限が切れた", "「再ログインが必要です」の行から、ログインし直す。")]),
+    doc("nd-runtime-setup", "nd-factory", "user", ["開発コンテナの会話を出す・nd ランタイムを調べる", "自分で作ったコンテナの会話と、常駐サービスの状態"], ["Dev containers and the nd runtime", "Show your own containers, and inspect the runtime"], [section("状態を確認する", "PC のターミナルで nd-runtime status を実行する。")]),
+  ] },
+  { id: "operate", title: { ja: "設置と運用", en: "Installing and operating" }, documents: [
+    doc("setup", "nd-factory", "operator", ["設置の手順", "自分の AWS に nd-factory を設置する"], ["Installation", "Install nd-factory in your own AWS account"], [section("前提", "AWS のアカウントと profile を用意する。")]),
+    doc("settings", "nd-factory", "operator", ["設定のファイル", "環境ごとに違う値の置き場と意味"], ["Settings file", "Where per-environment values live and what they mean"], [section("キー", "キーと意味の表。")]),
+    doc("idp-and-apps", "nd-factory", "operator", ["IdP のクライアントと App の作り方", "サインインと GitHub 連携に使うクライアントを作る"], ["Create IdP clients and apps", "Clients for sign-in and GitHub integration"], [section("GitHub App", "GitHub App を作る順序。")]),
+    doc("pipeline-approval", "nd-factory", "operator", ["反映のパイプライン", "反映の段、失敗したとき、リリースの前の確認"], ["Deployment pipeline", "Stages, failures, and checks before a release"], [section("リリースの承認と作り方", "リリースの承認を受けてから、リリースを作る。")]),
+    doc("saas-owner", "nd-factory", "operator", ["SaaS オーナーの手順", "運営する人の決まり方と、足し方・外し方"], ["SaaS owner guide", "Who runs the service, and how to add or remove them"], [section("ほかの人を足す・外す", "設定の「SaaS 管理」で変える。")]),
+    doc("rotate-secrets", "nd-factory", "operator", ["秘密を回す手順", "サービスが使う秘密を新しい値へ替える"], ["Rotate secrets", "Replace the secrets the service uses"], [section("いつ回すか", "定期に替えるときと、漏れた疑いのあるとき。")]),
+    doc("restore-data", "nd-factory", "operator", ["データを戻す手順", "壊れたか、誤って消したデータを控えから戻す"], ["Restore data", "Recover broken or deleted data from backups"], [section("共通の前提", "戻せる範囲を先に見る。")]),
+    doc("restore-secrets", "nd-factory", "operator", ["シークレットを控えから戻す手順", "利用者のシークレットを誤って大量に消したときに戻す"], ["Restore secrets", "Recover user secrets deleted by mistake"], [section("前提", "35 日以内の時点の控えがあること。")]),
+  ] },
+  { id: "contribute", title: { ja: "nd-factory と NDF を直す", en: "Contributing" }, documents: [
+    doc("develop-with-nd-factory", "nd-factory", "contributor", ["nd-factory を nd-factory で開発する", "このリポジトリの Issue を流すときの役割と始め方"], ["Develop nd-factory with nd-factory", "Roles and first steps for this repository"], [section("始め方", "最初に読むものと、最初に流すもの。")]),
+    doc("ndf-plugin-guide", "ai-plugins", "contributor", ["プラグイン開発ガイド", "Skill とプラグインを足す・直す・検証する"], ["Plugin development guide", "Add, change, and validate skills and plugins"], [section("検証とテスト", "ローカルで読み込んで確かめる。")]),
+    doc("ndf-versioning", "ai-plugins", "contributor", ["版とリリース", "NDF のバージョンの付け方と、正式版の出し方"], ["Versions and releases", "How NDF is versioned and released"], [section("正式版を出す", "リリースの承認の後に出す。")]),
+  ] },
+];
+const EXTERNAL = [
+  { title: { ja: "Claude Code の公式の文書", en: "Claude Code documentation" }, url: "https://code.claude.com/docs" },
+  { title: { ja: "GitHub の公式の文書", en: "GitHub Docs" }, url: "https://docs.github.com/" },
+];
+
+const query = new URLSearchParams(location.search);
+const main = document.getElementById("main");
+const TEXT = {
+  ja: { help: "ヘルプ", back: "← 目次", close: "閉じる", search: "ヘルプを検索", lead: "nd-factory と NDF の使い方・設置・開発の文書です。", first: "初めての方は、ここから", none: (q) => `「${q}」に当たる文書がありません。別の語か、短い語で試してください。`, all: "目次を見る", hits: (n) => `${n} 件`, external: "外部の資料", externalNote: "nd-factory の外のページです。別のタブで開きます。", outline: "この文書の見出し", prev: "前", next: "次", japanese: "この文書は日本語だけです。", shown: (v) => `${v} の説明`, talk: "会話", panel: "このパネルを閉じる", account: "アカウントと設定", who: { operator: "設置・運用する人", contributor: "直す人" }, signin: "Google でサインイン", signinHelp: "ヘルプを見る", backSignin: "サインインへ戻る", settings: "設定" },
+  en: { help: "Help", back: "← Contents", close: "Close", search: "Search help", lead: "Guides for using, installing, and developing nd-factory and NDF.", first: "New here? Start with this", none: (q) => `No guides match “${q}”. Try another or a shorter word.`, all: "Show contents", hits: (n) => `${n} result${n === 1 ? "" : "s"}`, external: "External resources", externalNote: "Pages outside nd-factory. They open in a new tab.", outline: "On this page", prev: "Previous", next: "Next", japanese: "This guide is available in Japanese only.", shown: (v) => `Describes ${v}`, talk: "Conversation", panel: "Close this panel", account: "Account and settings", who: { operator: "For operators", contributor: "For contributors" }, signin: "Sign in with Google", signinHelp: "Open help", backSignin: "Back to sign-in", settings: "Settings" },
+};
+// 今の状態。help はヘルプのパネルが開いているか、tab は前に出しているタブ、doc は開いている文書の id（目次なら null）
+const state = { signedIn: true, help: false, tab: "talk", doc: null, hash: null, q: "", menu: false, draft: "", scroll: 0 };
+let lang = "ja";
+const t = () => TEXT[lang];
+const DOCS = CATEGORIES.flatMap((category) => category.documents.map((each) => ({ ...each, category })));
+const docOf = (id) => DOCS.find((each) => each.id === id);
+
+/** 要素を作る。文字はいつも文字として入れ、HTML として読ませない */
+function el(name, props = {}, ...children) {
+  const node = document.createElement(name);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  node.append(...children.flat().filter((each) => each !== null && each !== undefined && each !== false));
+  return node;
+}
+
+// 検索。全角と半角・大文字と小文字をそろえ、空白で分けた語のすべてを含む文書を出す。題に当たったものを先に、次に使う人の文書を先に、見出し・本文の順に並べる（help.md の「検索」）
+const fold = (text) => text.normalize("NFKC").toLowerCase();
+const wordsOf = (q) => fold(q).split(/\s+/).filter((word) => word !== "");
+function find(q) {
+  const words = wordsOf(q);
+  if (words.length === 0) return [];
+  const has = (text) => words.some((word) => fold(text).includes(word));
+  return DOCS.flatMap((doc) => {
+    const title = `${doc.title[lang]} ${doc.summary[lang]}`;
+    const whole = fold([title, ...doc.sections.flatMap(({ heading, body }) => [heading, body])].join("\n"));
+    if (!words.every((word) => whole.includes(word))) return [];
+    const heading = doc.sections.find((each) => has(each.heading));
+    const body = doc.sections.find((each) => has(each.body));
+    const rank = (has(doc.title[lang]) ? 0 : 100) + (doc.audience === "user" ? 0 : 10) + (heading !== undefined ? 0 : 1);
+    return [{ doc, rank, at: heading ?? body ?? null }];
+  }).sort((a, b) => a.rank - b.rank);
+}
+/** 当たった語に印を付ける。そろえると長さの変わる文字があれば、印を付けずに出す */
+function marked(text, words) {
+  const folded = fold(text);
+  if (folded.length !== text.length) return [text];
+  const parts = [];
+  let at = 0;
+  while (at < text.length) {
+    const next = words.map((word) => ({ word, start: folded.indexOf(word, at) })).filter(({ start }) => start >= 0).sort((a, b) => a.start - b.start)[0];
+    if (next === undefined) break;
+    parts.push(text.slice(at, next.start), el("mark", {}, text.slice(next.start, next.start + next.word.length)));
+    at = next.start + next.word.length;
+  }
+  return [...parts, text.slice(at)];
+}
+function excerpt(text, words) {
+  const at = Math.max(0, Math.min(...words.map((word) => fold(text).indexOf(word)).filter((start) => start >= 0), text.length) - 20);
+  return `${at > 0 ? "…" : ""}${text.slice(at, at + 90)}${text.length > at + 90 ? "…" : ""}`;
+}
+
+function set(change, focus) {
+  const body = main.querySelector(".hbody");
+  if (body !== null && state.doc === null && state.tab === "help") state.scroll = body.scrollTop;
+  Object.assign(state, change);
+  render();
+  if (focus !== undefined) main.querySelector(focus)?.focus();
+}
+const openHelp = () => set({ help: true, tab: "help", menu: false }, ".hbody h1");
+const openDoc = (id, hash = null) => set({ doc: id, hash }, hash === null ? ".hbody h1" : undefined);
+const toToc = () => set({ doc: null, hash: null }, "#q");
+const closeHelp = () => set({ help: false, tab: "talk" }, "#draft");
+
+const repoTag = (doc) => el("span", { class: "tag" }, REPOSITORIES[doc.repository].name);
+const whoTag = (doc) => (t().who[doc.audience] === undefined ? null : el("span", { class: "tag" }, t().who[doc.audience]));
+
+function tocView() {
+  const words = wordsOf(state.q);
+  if (words.length > 0) {
+    const found = find(state.q);
+    return [el("h1", { tabindex: "-1" }, t().help), el("p", { role: "status", class: "mute", id: "count" }, found.length === 0 ? t().none(state.q.trim()) : t().hits(found.length)),
+      found.length === 0 ? el("button", { onclick: () => set({ q: "" }, "#q") }, t().all) : el("ul", { class: "rows", id: "results" }, found.map(({ doc, at }) => el("li", {},
+        el("button", { class: "row", "data-doc": doc.id, onclick: () => openDoc(doc.id, at?.heading ?? null) },
+          el("b", {}, marked(doc.title[lang], words)), repoTag(doc), whoTag(doc),
+          el("span", { class: "mute" }, ...(at === null ? marked(doc.summary[lang], words) : [...marked(at.heading, words), ": ", ...marked(excerpt(at.body, words), words)])))))) ];
+  }
+  const first = DOCS.find((each) => each.first);
+  return [el("h1", { tabindex: "-1" }, t().help), el("p", { class: "mute" }, t().lead),
+    el("button", { class: "first", "data-doc": first.id, onclick: () => openDoc(first.id) }, el("span", { class: "mute" }, t().first), el("br"), el("b", {}, first.title[lang]), el("br"), first.summary[lang]),
+    ...CATEGORIES.flatMap((category) => [el("h2", {}, category.title[lang]), el("ul", { class: "rows" }, category.documents.map((doc) => el("li", {},
+      el("button", { class: "row", "data-doc": doc.id, onclick: () => openDoc(doc.id) }, el("b", {}, doc.title[lang]), repoTag(doc), whoTag(doc), el("span", { class: "mute" }, doc.summary[lang])))))]),
+    el("h2", {}, t().external), el("p", { class: "mute" }, t().externalNote),
+    el("ul", { class: "rows" }, EXTERNAL.map(({ title, url }) => el("li", {}, el("a", { class: "row", href: url, target: "_blank", rel: "noopener noreferrer" }, `${title[lang]} ↗`))))];
+}
+
+const SHOT = '<svg viewBox="0 0 640 220" role="img" aria-label="入力欄に枠を付けた会話のページの図"><rect width="640" height="220" fill="#f3f1ea"/><rect x="24" y="20" width="330" height="40" rx="8" fill="#e2dfd4"/><rect x="286" y="76" width="330" height="40" rx="8" fill="#d6d1c2"/><rect x="24" y="150" width="592" height="48" rx="8" fill="#fff" stroke="#b04f2c" stroke-width="4"/><text x="44" y="180" font-size="16" fill="#5f5c54">返信</text></svg>';
+function sectionView({ heading, body, steps, table, shot, links }) {
+  return [el("h2", { "data-heading": heading, tabindex: "-1" }, heading), el("p", {}, body),
+    steps && el("ol", {}, steps.map((each) => el("li", {}, each))),
+    table && el("table", {}, table.map((row, i) => el("tr", {}, row.map((cell) => el(i === 0 ? "th" : "td", {}, cell))))),
+    shot && (() => { const figure = el("figure"); figure.innerHTML = SHOT; return figure; })(),
+    links && el("ul", {}, links.map((id) => el("li", {}, el("button", { class: "link", style: "min-height:44px", "data-link": id, onclick: () => openDoc(id) }, docOf(id).title[lang]))))];
+}
+function docView(doc) {
+  const at = DOCS.indexOf(doc);
+  const step = (other, label) => (other === undefined ? null : el("button", { onclick: () => openDoc(other.id) }, `${label}: ${other.title[lang]}`));
+  return [el("article", { class: "doc" },
+    el("h1", { tabindex: "-1" }, doc.title[lang]), el("p", { class: "mute" }, t().shown(REPOSITORIES[doc.repository].version), whoTag(doc)),
+    lang === "en" && el("p", { class: "note", id: "japanese" }, t().japanese),
+    el("details", {}, el("summary", {}, t().outline), el("ul", {}, doc.sections.map(({ heading }) => el("li", {}, el("button", { class: "link", onclick: () => jump(heading) }, heading))))),
+    ...doc.sections.flatMap(sectionView)),
+  el("nav", { class: "foot" }, step(DOCS[at - 1], t().prev), step(DOCS[at + 1], t().next))];
+}
+function jump(heading) {
+  const target = [...main.querySelectorAll("[data-heading]")].find((each) => each.dataset.heading === heading);
+  target?.scrollIntoView();
+  target?.focus({ preventScroll: true });
+}
+
+function helpPanel() {
+  const doc = state.doc === null ? null : docOf(state.doc);
+  const input = el("input", { id: "q", type: "search", "aria-label": t().search, placeholder: t().search, value: state.q });
+  // 変換の途中では絞らない。打つたびに欄を作り直さず、結果だけを替える
+  const search = (event) => { if (event.isComposing) return; state.q = input.value; main.querySelector(".hbody").replaceChildren(...tocView()); };
+  input.addEventListener("input", search);
+  input.addEventListener("compositionend", search);
+  return el("section", { class: "panel", "aria-label": t().help },
+    el("div", { class: "hhead" }, doc === null ? input : el("button", { id: "back", onclick: toToc }, t().back), doc !== null && el("span", { style: "flex:1" }),
+      state.signedIn ? el("button", { class: "close", onclick: closeHelp }, t().close) : el("button", { onclick: () => set({ help: false, tab: "talk" }) }, t().backSignin)),
+    el("div", { class: "hbody" }, doc === null ? tocView() : docView(doc)));
+}
+function talkPanel() {
+  const draft = el("textarea", { id: "draft", rows: "2", "aria-label": "指示を書く", placeholder: "S4 注文のページ へ送る" });
+  draft.value = state.draft;
+  draft.addEventListener("input", () => { state.draft = draft.value; });
+  return el("section", { class: "panel", "aria-label": t().talk }, el("div", { class: "talk" }, el("p", { class: "msg me" }, "注文のページに、合計の金額を出して"), el("p", { class: "msg" }, "Issue #41 を作りました。順に進めます。")),
+    el("div", { class: "input" }, draft, el("button", { class: "pri" }, "送る")));
+}
+function header() {
+  const here = state.help && state.tab === "help" ? "page" : undefined;
+  const inMenu = document.getElementById("entry").value === "menu";
+  return el("header", { class: "header" }, el("button", { "aria-label": "nd-factory" }, "■", el("span", { class: "wide" }, " nd-factory")), el("button", {}, "全チーム ▾"), el("span", { class: "grow" }),
+    el("button", { "aria-label": "検索・コマンド" }, "⌕", el("span", { class: "wide" }, " 検索")),
+    !inMenu && el("button", { id: "help", "aria-label": t().help, title: t().help, "aria-current": here, onclick: openHelp }, "?", el("span", { class: "wide" }, ` ${t().help}`)),
+    el("button", { "aria-label": "承認待ち・問い合わせ" }, "♪"),
+    el("button", { class: inMenu ? undefined : "phone", id: "account", "aria-label": t().account, "aria-expanded": String(state.menu), onclick: () => set({ menu: !state.menu }) }, "☺"),
+    state.menu && el("div", { class: "menu" }, el("button", {}, t().settings), inMenu && el("button", { id: "help", onclick: openHelp }, t().help)));
+}
+function tab(id, label) {
+  return el("div", { class: state.tab === id ? "on" : undefined }, el("button", { role: "tab", "aria-selected": String(state.tab === id), "data-tab": id, onclick: () => set({ tab: id }) }, label), el("button", { class: "x", "aria-label": `${label}: ${t().panel}`, onclick: id === "help" ? closeHelp : undefined }, "×"));
+}
+function render() {
+  document.documentElement.lang = lang;
+  if (!state.signedIn) {
+    main.replaceChildren(el("div", { class: "frame", style: "display:block" }, state.help ? el("div", { class: "pane", style: "height:100%" }, helpPanel()) : el("div", { class: "signin" }, el("h1", {}, "nd-factory"), el("button", { class: "pri" }, t().signin), el("button", { id: "help", onclick: openHelp }, t().signinHelp))));
+  } else {
+    main.replaceChildren(el("div", { class: "frame" }, header(),
+      el("nav", { class: "activity" }, ["≡", "♪", "▤", "⌕", "▯"].map((mark) => el("button", { "aria-hidden": "true", tabindex: "-1" }, mark)), el("button", { class: "last", "aria-hidden": "true", tabindex: "-1" }, "☺")),
+      el("aside", { class: "side" }, el("p", { class: "mute" }, "セッション"), el("ul", {}, el("li", { class: "now" }, "S4 注文のページ"), el("li", {}, "S5 在庫の一覧"))),
+      el("div", { class: "pane" }, el("div", { class: "tabs", role: "tablist" }, tab("talk", "S4 注文のページ"), state.help && tab("help", t().help)), state.tab === "help" ? helpPanel() : talkPanel()),
+      el("aside", { class: "sub" }, el("b", {}, "進捗"), el("p", { class: "mute" }, "開発: #41 合計の金額を出す")),
+      el("nav", { class: "band" }, el("button", { onclick: () => set({ tab: "talk" }) }, "セッション"), el("button", {}, "作業場所"), el("button", {}, "＋ 新しいセッション"))));
+  }
+  const body = main.querySelector(".hbody");
+  if (body !== null && state.doc === null) body.scrollTop = state.scroll;
+  if (body !== null && state.doc !== null && state.hash !== null) jump(state.hash);
+}
+
+const SCENES = {
+  talk: {}, toc: { help: true, tab: "help" }, search: { help: true, tab: "help", q: "承認" }, none: { help: true, tab: "help", q: "請求書の印刷" },
+  doc: { help: true, tab: "help", doc: "development-flow" }, ndf: { help: true, tab: "help", doc: "ndf-plan-and-run" }, signin: { signedIn: false },
+};
+const apply = () => {
+  const value = (id) => document.getElementById(id).value;
+  lang = value("lang");
+  document.documentElement.dataset.color = value("color");
+  main.dataset.view = value("view");
+  Object.assign(state, { signedIn: true, help: false, tab: "talk", doc: null, hash: null, q: "", menu: false, scroll: 0 }, SCENES[value("scene")]);
+  render();
+};
+for (const id of ["scene", "view", "entry", "lang", "color"]) {
+  const select = document.getElementById(id);
+  if ([...select.options].some((each) => each.value === query.get(id))) select.value = query.get(id);
+  select.addEventListener("change", apply);
+}
+apply();
+</script>
+</body>
+</html>
