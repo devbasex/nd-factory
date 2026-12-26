@@ -46,11 +46,12 @@ export type AuditBrowser = z.infer<typeof auditBrowser>;
 // 会話の量の上限の延長への答え（docs/nd-factory/context-extension.md の「API とフロント」）
 export const auditContextExtension = z.strictObject({ wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer });
 export type AuditContextExtension = z.infer<typeof auditContextExtension>;
-// SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか。
+// SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか、だれのどのプロジェクトの開発者モードを入れたか切ったか。
 // 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
 export const auditSaasChange = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("owner"), user_id: idOf("usr"), action: z.enum(["add", "remove"]) }),
   z.strictObject({ kind: z.literal("flag"), name: flagName, level: z.enum(["global", "user"]), user_id: idOf("usr").optional(), before: z.boolean().nullable(), after: z.boolean().nullable() }),
+  z.strictObject({ kind: z.literal("developer_mode"), user_id: idOf("usr"), project_id: idOf("prj"), before: z.boolean(), after: z.boolean() }),
 ]);
 export type AuditSaasChange = z.infer<typeof auditSaasChange>;
 // 1 つの要素で残す SaaS 管理の変更の数の上限

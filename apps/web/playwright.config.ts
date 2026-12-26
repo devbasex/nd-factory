@@ -54,6 +54,7 @@ const NARROW_SPECS = {
       "frame",
       "menu-place",
       "notice-open",
+      "own-issues",
       "panel-layout",
       "queue-order",
       "side-files",

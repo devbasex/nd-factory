@@ -131,7 +131,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 
 | 区分 | もの | いつ |
 | --- | --- | --- |
-| 消す | 利用者の行（呼び名・メールアドレス・言語・タイムゾーン）・ログインの組・一意の行・Cognito との対応の行・すべての席・[SaaS オーナーの行とフィーチャートグルの利用者の段の値](saas-admin.md#db-saas-の行) | 確定の書き込み |
+| 消す | 利用者の行（呼び名・メールアドレス・言語・タイムゾーン）・ログインの組・一意の行・Cognito との対応の行・すべての席・[SaaS オーナーの行・フィーチャートグルの利用者の段の値・開発者モードの行](saas-admin.md#db-saas-の行) | 確定の書き込み |
 | 消す | Cognito の利用者（IdP の subject を持つ） | 確定の前（外したログインと同じく `AdminDeleteUser`） |
 | 消す | 委任・許可されたドメイン・[手元の Chrome](../local-browser.md#登録の-api) の登録と [フロントを開いていること](browser-choice.md#決まり)・つなぐ流れ（表 users）、通知と通知先（表 notices）、利用者のシークレット（表 secrets の `HOLDER#<利用者>`）、マシンとその会話（表 local の `USER#<利用者>`。マシンは [登録を解除](machines.md) してから消す） | 削除待ちの行（`USER#<利用者>` / `PURGE_USER`）を読んだ定期ジョブ |
 | 残す | 監査ログ | 追記だけの記録で、主体は利用者の ID だけを持つ。利用者の行を消すと、名前もメールアドレスも引けなくなる |
@@ -187,7 +187,7 @@ Public Suffix List は、ライブラリの `tldts`（MIT）で引く。一覧�
 | プロジェクト | `modules/projects/` | プロジェクト・リポジトリ・メインの控え・割り当て・GitHub App の導入・結ぶ取引 |
 | マシン・手元の会話 | `modules/machines/`・`modules/local/` | [手元のマシン](machines.md) |
 
-`modules/teams/` と `modules/users/` は互いを読まず、`api-fn` だけが組み合わせる。退会で席を外す件はチームのモジュールの関数が、SaaS オーナーと利用者の段の値の件は [SaaS 管理](saas-admin.md#saas-オーナー) のモジュールの関数が組み、`api-fn` が利用者のモジュールへ渡す。チームの削除がプロジェクトを数える関数も、`api-fn` が渡す。`modules/users/` は、登録済みの ndf-home のリポジトリを出すのに `modules/projects/` の読み出しを使う。`modules/projects/` は、持ち主かどうかの判定とチームの名前の読みを `modules/teams/` の関数で行い、チームの行を書かない。リポジトリが非公開かの判定は `modules/secrets/` が持ち、`api-fn` が関数として渡す。手元の Chrome の登録を削除したときに [開いている接続を切る](browser-connections.md#期限と切れた理由) 関数は `modules/local/` が持ち、これも `api-fn` が渡す。移すときにセッションを止める処理は `modules/local/project-sessions.ts` が持つ。認可が使う席は、読み手の関数として渡す。
+`modules/teams/` と `modules/users/` は互いを読まず、`api-fn` だけが組み合わせる。退会で席を外す件はチームのモジュールの関数が、SaaS オーナー・利用者の段の値・開発者モードの件は [SaaS 管理](saas-admin.md#saas-オーナー) のモジュールの関数が組み、`api-fn` が利用者のモジュールへ渡す。チームの削除がプロジェクトを数える関数も、`api-fn` が渡す。`modules/users/` は、登録済みの ndf-home のリポジトリを出すのに `modules/projects/` の読み出しを使う。`modules/projects/` は、持ち主かどうかの判定とチームの名前の読みを `modules/teams/` の関数で行い、チームの行を書かない。リポジトリが非公開かの判定は `modules/secrets/` が持ち、`api-fn` が関数として渡す。手元の Chrome の登録を削除したときに [開いている接続を切る](browser-connections.md#期限と切れた理由) 関数は `modules/local/` が持ち、これも `api-fn` が渡す。移すときにセッションを止める処理は `modules/local/project-sessions.ts` が持つ。認可が使う席は、読み手の関数として渡す。
 
 ## フロントに渡すサインインの選択肢
 

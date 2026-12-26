@@ -1,7 +1,0 @@
-{
-  "reason": "計画に無い自分の Issue / チケットを読んで計画に入れる 2 つは、進捗のカードを足す #2616 が使い始める（#2275 では API だけを作った）",
-  "operations": [
-    "session_own_issues.get",
-    "session_queue_issues.add"
-  ]
-}

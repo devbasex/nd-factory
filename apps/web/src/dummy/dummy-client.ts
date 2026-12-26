@@ -155,6 +155,8 @@ import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_ed
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
+import sessionOwnIssuesGet from "@nd-factory/contracts/generated/dummy/session_own_issues.get.json";
+import sessionQueueIssuesAdd from "@nd-factory/contracts/generated/dummy/session_queue_issues.add.json";
 import runTalkMessagesList from "@nd-factory/contracts/generated/dummy/run_talk_messages.list.json";
 import seatsDelete from "@nd-factory/contracts/generated/dummy/seats.delete.json";
 import seatsLeave from "@nd-factory/contracts/generated/dummy/seats.leave.json";
@@ -173,6 +175,8 @@ import usersGet from "@nd-factory/contracts/generated/dummy/users.get.json";
 import saasAuditRecordsList from "@nd-factory/contracts/generated/dummy/saas_audit_records.list.json";
 import saasFeatureUsageGet from "@nd-factory/contracts/generated/dummy/saas_feature_usage.get.json";
 import saasFlagsList from "@nd-factory/contracts/generated/dummy/saas_flags.list.json";
+import saasDeveloperModesList from "@nd-factory/contracts/generated/dummy/saas_developer_modes.list.json";
+import saasDeveloperModesUpdate from "@nd-factory/contracts/generated/dummy/saas_developer_modes.update.json";
 import saasFlagsUpdate from "@nd-factory/contracts/generated/dummy/saas_flags.update.json";
 import saasOwnersAdd from "@nd-factory/contracts/generated/dummy/saas_owners.add.json";
 import saasOwnersList from "@nd-factory/contracts/generated/dummy/saas_owners.list.json";
@@ -287,6 +291,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "saas_owners.list": saasOwnersList as DummyDoc,
   "saas_owners.add": saasOwnersAdd as DummyDoc,
   "saas_owners.remove": saasOwnersRemove as DummyDoc,
+  "saas_developer_modes.list": saasDeveloperModesList as DummyDoc,
+  "saas_developer_modes.update": saasDeveloperModesUpdate as DummyDoc,
   "saas_audit_records.list": saasAuditRecordsList as DummyDoc,
   "saas_feature_usage.get": saasFeatureUsageGet as DummyDoc,
   "logins.delete": loginsDelete as DummyDoc,
@@ -342,6 +348,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "github_requests.dismiss": githubRequestsDismiss as DummyDoc,
   "session_messages.list": sessionMessagesList as DummyDoc,
   "session_queues.list": sessionQueuesList as DummyDoc,
+  "session_own_issues.get": sessionOwnIssuesGet as DummyDoc,
+  "session_queue_issues.add": sessionQueueIssuesAdd as DummyDoc,
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,

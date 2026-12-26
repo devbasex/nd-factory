@@ -69,6 +69,7 @@ import { GithubRequests } from "./github-requests.tsx";
 import { SessionMessages } from "./session-messages.tsx";
 import { SettingPlans } from "./setting-plans.tsx";
 import { SessionPreparing, SessionStartPanel } from "./session-start.tsx";
+import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand, QueuePanelBody } from "./queue-panel.tsx";
 import { hasMoving, isQueueActive, queueCounts } from "./queue-view.ts";
@@ -896,13 +897,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
   const beforeResume = container !== null && isBeforeResume(container, queueRow?.received_at ?? null);
   // 順番待ちの並び順（#1580）。持ち主の、動いているセッションで、つながっていて、NDF が受けるときだけ動かせる
-  const ordering = useQueueOrder(client, io, {
-    machineId,
-    container,
-    queue: queueRow?.queue ?? null,
-    receivedAt: queueRow?.received_at ?? null,
-    block: isSession ? orderBlock({ online: io.online(), machine, container, halted: container === null || isHalted(container) || beforeResume, queue: queueRow?.queue ?? null }) : "not_owner",
-  });
+  const queue = queueRow?.queue ?? null;
+  const block = isSession ? orderBlock({ online: io.online(), machine, container, halted: container === null || isHalted(container) || beforeResume, queue }) : "not_owner";
+  const ordering = useQueueOrder(client, io, { machineId, container, queue, receivedAt: queueRow?.received_at ?? null, block });
+  // 計画に無い自分の Issue / チケット（#2616）。できるのは、並び順と同じく持ち主だけ
+  const own = useQueueAdds(client, io, { container, queue, block });
   // 幅の広い画面では、実行が動いている間は進捗のパネルを初めから開く。URL が指すパネルを先に出す
   const pane = useProgressPane(!stopped && isQueueActive(queueRow?.queue ?? null, beforeResume));
   const panel = dock === null ? ((requested === "editor" && !editorAllowed ? null : requested) ?? (pane.open && !covering ? "queue" : null)) : null;
@@ -1207,7 +1206,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     queue: (search) => (
       <QueuePanel
         waiting={approvals.waiting}
-        queue={isSession ? <QueuePanelBody waiting={approvals.asks} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} /> : null}
+        queue={isSession ? <QueuePanelBody waiting={approvals.asks} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} own={own} /> : null}
       />
     ),
     editor: () =>

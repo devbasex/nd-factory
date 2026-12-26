@@ -7,7 +7,7 @@ covers:
 ---
 # 計画に無い自分の Issue / チケット
 
-本人が担当の開いた Issue / チケットのうち、計画のどの状態にも無いものを読み、計画に入れる。今あるのは、API と、頼みを扱う nd ランタイムである。進捗のパネルのカードはまだ無く、下のフロントの動きは、API が前提にする取り決めである。[使える機能](runtime-update.md#使える機能の知らせ) `own_issues` を知らせない前の版の nd ランタイムには、API は何も頼まず `runtime_outdated` を返す。
+本人が担当の開いた Issue / チケットのうち、計画のどの状態にも無いものを読み、計画に入れる。進捗のパネルの [「自分のIssue / Ticket」のカード](local-conversation.md#自分のissue--ticket) が API を呼び、nd ランタイムが頼みを扱う。[使える機能](runtime-update.md#使える機能の知らせ) `own_issues` を知らせない前の版の nd ランタイムには、API は何も頼まず `runtime_outdated` を返し、カードは「nd ランタイムが古い」と出す。
 
 ## どこで読むか
 

@@ -2,7 +2,7 @@
 
 拡張機能を Chrome ウェブストアに出すときに、[デベロッパー ダッシュボード](https://chrome.google.com/webstore/devconsole) の欄へ貼る文と、選ぶ値である。手順は [ストアに出す手順](../browser-extension-store.md) にある。どの文も公開してよい中身で、審査だけに使う試験用のアカウントは書かない。
 
-欄の名前は、2026-12-25 に読んだ [公式の文書](https://developer.chrome.com/docs/webstore/publish) の英語の名前である。
+欄の名前は、2026-12-25 に読んだ [公式の文書](https://developer.chrome.com/docs/webstore/publish) の英語の名前である。図の欄には、日本語のダッシュボードの名前と、図の寸法（ピクセル）も書く。
 
 ## Store listing
 
@@ -11,10 +11,10 @@
 | 欄 | 入れる値 |
 | --- | --- |
 | Category | Developer Tools |
-| Store icon | `apps/browser-extension/public/icon-128.png` |
-| Localized screenshots（日本語） | [ja-1-add.png](ja-1-add.png)・[ja-2-allow.png](ja-2-allow.png)・[ja-3-disconnect.png](ja-3-disconnect.png) の順 |
-| Localized screenshots（英語） | [en-1-add.png](en-1-add.png)・[en-2-allow.png](en-2-allow.png)・[en-3-disconnect.png](en-3-disconnect.png) の順 |
-| Small promo tile | [promo.png](promo.png) |
+| ショップ アイコン（Store icon）128x128 | `apps/browser-extension/public/icon-128.png` |
+| スクリーンショット（Localized screenshots）1280x800、日本語 | [ja-1-add.png](ja-1-add.png)・[ja-2-allow.png](ja-2-allow.png)・[ja-3-disconnect.png](ja-3-disconnect.png) の順 |
+| スクリーンショット（Localized screenshots）1280x800、英語 | [en-1-add.png](en-1-add.png)・[en-2-allow.png](en-2-allow.png)・[en-3-disconnect.png](en-3-disconnect.png) の順 |
+| プロモーション タイル（小）（Small promo tile）440x280 | [promo.png](promo.png) |
 | Marquee promo tile・動画 | 入れない |
 | Homepage URL | `https://github.com/devbasex/nd-factory` |
 | Support URL | `https://github.com/devbasex/nd-factory/issues` |
