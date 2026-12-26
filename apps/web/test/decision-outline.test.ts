@@ -16,6 +16,10 @@ describe("文の中の Markdown の記号", () => {
     expect(plainText("`src/env.ts` の **環境の一覧** を [読む](https://example.com)")).toBe("src/env.ts の 環境の一覧 を 読む");
     expect(plainText("## 目的\n__大事__")).toBe("目的\n大事");
   });
+
+  it("URL の中の記号は、行き先が変わるので残し、URL を囲む強調の印は除く（#2601）", () => {
+    expect(plainText("**https://example.com/a__b__c.zip** を __保存__ する")).toBe("https://example.com/a__b__c.zip を 保存 する");
+  });
 });
 
 describe("根拠の ref のリンク", () => {

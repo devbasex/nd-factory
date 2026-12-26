@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
-import { RefText } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { ExcerptBody, isMarkdownEvidence } from "./document-content.tsx";
@@ -30,9 +30,21 @@ const evidenceSearch = (search: string, index: number): string => {
 
 /**
  * 文の中の根拠の場所（`src/a.ts:10-12`・`acme/api#34` など）を、根拠を開くリンクにする。長い場所から先に当てる。
- * 根拠に無い PR と Issue の参照は、GitHub へのリンクにする（#1153）
+ * 根拠に無い PR と Issue の参照は GitHub へのリンクに（#1153）、https: の URL はその URL へのリンクにする（#2601）
  */
 function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
+  // URL の一部が根拠の場所と同じでも、URL を途中で切らない
+  return (
+    <>
+      {urlParts(text).map((part, index) => {
+        if (typeof part === "string") return <EvidenceText key={index} text={part} ask={ask} hrefOf={hrefOf} />;
+        return ask.evidence.some((e) => e.ref === part.url) ? <EvidenceText key={index} text={part.url} ask={ask} hrefOf={hrefOf} /> : <UrlText key={index} text={part.url} />;
+      })}
+    </>
+  );
+}
+
+function EvidenceText({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
   const refs = ask.evidence.map((e, index) => ({ ref: e.ref, index })).sort((a, b) => b.ref.length - a.ref.length);
   const parts: ReactNode[] = [];
   let rest = text;
@@ -44,10 +56,10 @@ function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: Evidenc
       if (at >= 0 && (hit === null || at < hit.at)) hit = { at, ref, index };
     }
     if (hit === null) {
-      parts.push(<RefText key={key} text={rest} />);
+      parts.push(<UrlText key={key} text={rest} />);
       break;
     }
-    if (hit.at > 0) parts.push(<RefText key={key++} text={rest.slice(0, hit.at)} />);
+    if (hit.at > 0) parts.push(<UrlText key={key++} text={rest.slice(0, hit.at)} />);
     parts.push(
       <SearchLink key={key++} className="nd-inline" search={hrefOf(hit.index)} data-evidence-link={hit.index}>
         {hit.ref}
@@ -139,7 +151,9 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
               <tr key={name}>
                 <th scope="row">{name}</th>
                 {ask.options.map((o) => (
-                  <td key={o.label}>{o.compare.find((c) => c.name === name)?.value ?? null}</td>
+                  <td key={o.label}>
+                    <Linked text={o.compare.find((c) => c.name === name)?.value ?? ""} ask={ask} hrefOf={hrefOf} />
+                  </td>
                 ))}
               </tr>
             ))}
@@ -190,7 +204,11 @@ function Evidence({ evidence, chosen }: { evidence: Ask["evidence"]; chosen: num
               </>
             )}
           </p>
-          {e.note === null ? null : <p>{e.note}</p>}
+          {e.note === null ? null : (
+            <p>
+              <UrlText text={e.note} />
+            </p>
+          )}
           {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
           {/* 抜粋の無い資料に空の枠を出さない（#1488） */}
           {e.excerpt === "" ? null : <ExcerptBody text={e.excerpt} markdown={isMarkdownEvidence(e.kind, e.ref)} />}
