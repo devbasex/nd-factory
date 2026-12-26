@@ -14,7 +14,8 @@ const EMAILS: Record<string, string> = { "alice@example.com": ALICE };
 
 type UserValue = { user_id: string; display_name: string; on: boolean; version: number };
 type Flag = { name: string; kind: "ops" | "release" | "ndf"; remove_by: string | null; global: { on: boolean; version: number } | null; users: UserValue[]; ndf?: { description: string; description_en: string | null; editable: boolean; readings: unknown[] } };
-type Server = { flags: Flag[]; owners: string[]; records: unknown[] };
+type DeveloperMode = { project_id: string; name: string; on: boolean };
+type Server = { flags: Flag[]; owners: string[]; modes: DeveloperMode[]; localBrowser: boolean; records: unknown[] };
 type Item = Record<string, unknown>;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" };
@@ -26,18 +27,24 @@ function serverOf(owners: string[]): Server {
       { name: "notice.slack", kind: "ops", remove_by: null, global: { on: true, version: 1 }, users: [] },
     ],
     owners,
+    // 本人が見られるプロジェクトと、本人が開発者モードを入れているか
+    modes: [
+      { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000c101", name: "acme-web", on: false },
+      { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000c102", name: "acme-api", on: true },
+    ],
+    localBrowser: true,
     records: [{ record_id: "aud_01935b4e-7c2a-7d10-8f3e-00000000c001", occurred_at: CREATED_AT, actor: { kind: "migration" }, operation: "", changes: [{ kind: "owner", user_id: USER_ID, display_name: "acme", action: "add" }] }],
   };
 }
 
 // 作り物の API。書く操作は状態を変え、操作の記録に 1 件足す
-function replies(server: Server, environment: "development" | "production" | null): LocalWorld["replies"] {
+function replies(server: Server, environment: "development" | "production" | null, locale: "ja" | "en"): LocalWorld["replies"] {
   const record = (operation: string, change: Item) =>
     server.records.unshift({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-${(0xc100 + server.records.length).toString(16).padStart(12, "0")}`, occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation, changes: [change] });
   const owner = server.owners.includes(USER_ID);
   return {
     "teams.list": listOf([{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme", my_role: "owner" }]),
-    "users.get": { ok: true, item: { ...SELF, ...(owner ? { saas_admin: { environment_kind: environment } } : {}) } },
+    "users.get": { ok: true, item: { ...SELF, locale, ...(owner ? { saas_admin: { environment_kind: environment } } : {}) } },
     "saas_users.get": (item: Item) => {
       const id = typeof item["user_id"] === "string" ? item["user_id"] : EMAILS[String(item["email"])];
       return id !== undefined && id in PEOPLE ? { ok: true, item: { user_id: id, display_name: PEOPLE[id] } } : NOT_FOUND;
@@ -73,14 +80,24 @@ function replies(server: Server, environment: "development" | "production" | nul
       record("saas_owners.remove", { kind: "owner", user_id: id, display_name: PEOPLE[id], action: "remove" });
       return { ok: true, item: { user_id: id } };
     },
+    "feature_flags.get": { ok: true, item: { flags: [{ name: "local_browser", on: server.localBrowser }] } },
+    "saas_developer_modes.list": () => listOf(server.modes),
+    "saas_developer_modes.update": (item: Item) => {
+      const mode = server.modes.find((m) => m.project_id === item["project_id"]);
+      if (mode === undefined) return NOT_FOUND;
+      const on = item["on"] === true;
+      record("saas_developer_modes.update", { kind: "developer_mode", user_id: USER_ID, display_name: "acme", project: { project_id: mode.project_id, name: mode.name }, before: mode.on, after: on });
+      server.modes = server.modes.map((m) => (m === mode ? { ...m, on } : m));
+      return { ok: true, item: { project_id: mode.project_id, on } };
+    },
     "saas_audit_records.list": () => listOf(server.records),
   };
 }
 
-async function open(page: Page, path: string, server: Server, environment: "development" | "production" | null = "development"): Promise<LocalWorld> {
+async function open(page: Page, path: string, server: Server, environment: "development" | "production" | null = "development", locale: "ja" | "en" = "ja"): Promise<LocalWorld> {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   const world = newWorld();
-  world.replies = replies(server, environment);
+  world.replies = replies(server, environment, locale);
   await serveLocal(page, world);
   await signIn(page, path);
   return world;
@@ -233,6 +250,63 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await expect(rows.nth(4)).toContainText("開発者モード: acme-web（acme）を Off → On");
   await expect(rows.nth(5)).toContainText("開発者モード: 表示できないプロジェクト（acme）を Off → On");
   await expectFits(page);
+});
+
+test("開発者モード: 見られるプロジェクトを今の値とともに並べ、確認なしの 1 回押しで切り替え、読み込み直さずに一覧と操作の記録へ出す", async ({ page }) => {
+  const world = await open(page, "/admin?item=developer", serverOf([USER_ID]));
+  const developer = page.locator('[data-part="developer"]');
+  await expect(page.getByRole("button", { name: "開発者モード", exact: true })).toHaveAttribute("aria-current", "true");
+  await expect(developer.locator('[data-part="developer-note"]')).toContainText("On にしても動作は何も変わりません");
+  await expect(developer.locator("[data-project]")).toHaveText(["acme-web", "acme-api"]);
+  const web = developer.getByRole("switch", { name: "acme-web の開発者モード" });
+  const api = developer.getByRole("switch", { name: "acme-api の開発者モード" });
+  await expect(web).not.toBeChecked();
+  await expect(api).toBeChecked();
+  await expectFits(page);
+
+  await web.click();
+  await expect(page.getByRole("status").filter({ hasText: "acme-web の開発者モードを On にしました。" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(web).toBeChecked();
+  await api.click();
+  await expect(page.getByRole("status").filter({ hasText: "acme-api の開発者モードを Off にしました。" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(api).not.toBeChecked();
+  expect(world.calls.filter((c) => c.name === "saas_developer_modes.update").map((c) => c.item)).toEqual([
+    { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000c101", on: true },
+    { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000c102", on: false },
+  ]);
+
+  await page.getByRole("button", { name: "監査ログ", exact: true }).click();
+  const rows = page.locator('[data-part="history"] li');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText("開発者モード: acme-api（acme）を On → Off");
+  await expect(rows.nth(1)).toContainText("開発者モード: acme-web（acme）を Off → On");
+});
+
+test("開発者モード: フィーチャートグル local_browser が Off の間は、項目が出ず、URL を直に開いても出ず、API も呼ばない", async ({ page }) => {
+  const server = serverOf([USER_ID]);
+  server.localBrowser = false;
+  const world = await open(page, "/admin?item=developer", server);
+  // 既定の項目を開く
+  await expect(page.locator('[data-flag="notice.web_push"]')).toBeVisible();
+  await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
+  await expect(page.locator("[data-item]")).toHaveText(["フィーチャートグル", "SaaS オーナー", "監査ログ"]);
+  await expect(page.locator('[data-part="developer"]')).toHaveCount(0);
+  expect(world.calls.filter((c) => c.name.startsWith("saas_developer_modes."))).toEqual([]);
+});
+
+test.describe("英語の表示", () => {
+  test.use({ locale: "en-US" });
+
+  test("開発者モード: 項目・説明・スイッチ・結果の文言を英語で出し、まだ効かないことを書く", async ({ page }) => {
+    await open(page, "/admin?item=developer", serverOf([USER_ID]), "development", "en");
+    await expect(page.getByRole("button", { name: "Developer mode", exact: true })).toHaveAttribute("aria-current", "true");
+    await expect(page.locator('[data-part="developer-note"]')).toContainText("turning it On has no effect for now");
+    await page.getByRole("switch", { name: "Developer mode for acme-web" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Turned developer mode On for acme-web." })).toBeVisible();
+    await expectFits(page);
+  });
 });
 
 test("SaaS オーナーでない人には区分が出ず、URL を直に開くと最初のページ（R2）へ移る", async ({ page }) => {

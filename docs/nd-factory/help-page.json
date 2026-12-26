@@ -296,6 +296,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/saas-admin.md",
+      "id": "developer-mode",
+      "audience": "contributor",
+      "en": {
+        "title": "Switch developer mode",
+        "summary": "Turn it on or off for each project, and check the change log"
+      }
+    },
+    {
       "repository": "devbasex/ai-plugins",
       "path": "docs/plugin-development-guide.md",
       "id": "ndf-plugin-guide",

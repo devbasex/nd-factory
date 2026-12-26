@@ -15,7 +15,7 @@ export const ROUTE_OPERATIONS = {
   R23: ["ndf_settings.list", "ndf_setting_changes.get", "ndf_setting_changes.create", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "session_containers.restart"],
   R24: ["themes.get", "consultations.create"],
   R25: ["session_containers.list", "session_containers.delete"],
-  R26: ["saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_users.get", "saas_audit_records.list"],
+  R26: ["saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_users.get", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list"],
   R27: ["projects.list", "projects.create", "github_installations.list", "project_transfers.list", "project_transfers.accept"],
   R28: ["projects.get", "projects.update", "projects.list", "repositories.list", "repositories.add", "repositories.update", "repositories.remove", "github_installations.list", "shared_document_places.update", "cloud_federations.update", "project_transfers.create", "project_transfers.delete", "projects.archive", "secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_containers.list", "ndf_setting_changes.get", "ndf_setting_pulls.create"],
   R29: ["browser_connections.get_session", "browser_connections.list", "browser_connections.open", "browser_connections.extend", "browser_connections.close", "local_browsers.list", "local_browsers.create", "local_browsers.report"],
