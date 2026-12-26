@@ -341,6 +341,35 @@
           "release": "リリースを待っています",
           "delivery": "届くのを待っています",
           "ai_check": "AI が確認しています"
+        },
+        "detail": {
+          "state": "今の状態",
+          "ready": "まだ始めていません",
+          "held": "まだ始められません",
+          "asked": "オーガナイザーが確認を頼んでいます。「承認待ち・問い合わせ」で回答できます",
+          "waiting": "待っているもの",
+          "colon": "：",
+          "os": {
+            "macos": "macOS",
+            "windows": "Windows",
+            "linux": "Linux",
+            "chromeos": "ChromeOS",
+            "ios": "iOS",
+            "android": "Android"
+          },
+          "issue": "元の Issue",
+          "guide": "手順書",
+          "heading": "{{path}} の「{{heading}}」",
+          "openDocument": "文書を開く",
+          "openGithub": "GitHub で開く",
+          "noGuide": "手順書なし",
+          "noGuideNext": "このテストには手順書がありません。何を確認するかは、元の Issue で読めます。",
+          "steps": {
+            "open": "開く所",
+            "do": "すること",
+            "expect": "よい状態"
+          },
+          "notFound": "このテストは一覧にありません。済んで一覧から外れたか、URL が違います。「進捗」の「受け入れテスト」から選び直してください"
         }
       }
     }

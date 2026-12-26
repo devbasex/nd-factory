@@ -31,7 +31,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
-import { containerOfFiles, type DetailPanelId, type DetailTabId, dockKindOfPanel, type DockPanelId, type EditorPanelId, homeOf, type HostedKindId, type InitialWidths, isContentKind, isDetailTabId, isDockPanelId, isEditorPanelId, isPaneId, isPanelKind, isRoutedKind, isRunPanelId, isSessionFilesId, kindName, type LayoutForm, MOVE_PANES, paneLimits, PANEL_KINDS, type PanelHomes, type PanelKindId, type PaneId, PANES, ROUTED_KINDS, type RoutedKind, type RunPanelId, sessionFilesId, type SessionIds, sessionOfPanel, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
+import { containerOfFiles, type DetailPanelId, type DetailTabId, dockKindOfPanel, type DockPanelId, type EditorPanelId, homeOf, type HostedKindId, type InitialWidths, isContentKind, isDetailTabId, isDockPanelId, isEditorPanelId, isPaneId, isPanelKind, isRoutedKind, isTalkDetailId, isSessionFilesId, kindName, type LayoutForm, MOVE_PANES, paneLimits, PANEL_KINDS, type PanelHomes, type PanelKindId, type PaneId, PANES, ROUTED_KINDS, type RoutedKind, sessionFilesId, type SessionIds, sessionOfPanel, type SideKindId, type TalkDetailId, type TalkTarget } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, documentUrlOf, keepsFocus, type OpenDocumentUrl, urlTextOf } from "../documents/document-url.ts";
 import { type FileLabel, FileLabelText, tabTitle } from "../local/editor-file-label.tsx";
@@ -261,7 +261,7 @@ function DocumentSlot({ api, containerApi, params }: IDockviewPanelProps<{ to: s
 }
 
 // サイドバーの中身は、サイドバー（side）が描く
-const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, run: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot };
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
@@ -305,7 +305,7 @@ function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
   };
   return (
     <div className="dv-default-tab" data-layout-tab={kind} data-layout-panel={api.id} data-preview={preview ? "true" : undefined} onAuxClick={(event) => event.button === 1 && onClose(event)} onDoubleClick={onDoubleClick}>
-      <span className="dv-default-tab-content" title={file?.place ?? (kind === "waiting" || kind === "run" ? title : undefined)}>
+      <span className="dv-default-tab-content" title={file?.place ?? (isDetailTabId(api.id) ? title : undefined)}>
         {file === undefined ? (
           title
         ) : (
@@ -663,7 +663,7 @@ export function PanelLayout({
     } else if (ids === null) removePage(api);
     else {
       const { url: dockUrl, talk } = shown.places;
-      const keeps = isByFocus(at) || (dockUrl !== null && isRunPanelId(dockUrl) && talkShown.current === talk);
+      const keeps = isByFocus(at) || (dockUrl !== null && isTalkDetailId(dockUrl) && talkShown.current === talk);
       showSession(api, ids, latest.current.nameOf(ids) ?? text(PANEL_KINDS.chat.title), dockUrl === null ? "active" : keeps ? "kept" : "visible", openHome, latest.current.currentOf, latest.current.linksKnown);
       talkShown.current = talk;
     }
@@ -771,9 +771,9 @@ export function PanelLayout({
   // チャットのタブを閉じる。URL の会話を閉じたら、残ったチャットのタブへ移り（URL は置き換える）、無ければ R2 の一覧へ移る
   const closeChat = (api: DockviewApi, panel: IDockviewPanel) => {
     const at = idsOfPath(latest.current.location.pathname);
-    // 実行の詳細とファイルのタブは、会話のタブを閉じても残すので、URL もそのタブを指したままにする
+    // 実行の詳細と受け入れテストの詳細とファイルのタブは、会話のタブを閉じても残すので、URL もそのタブを指したままにする
     const { url } = latest.current.panels.places;
-    const isKept = url !== null && (isRunPanelId(url) || isSessionFilesId(url)) && panelOfUrl(api, url) !== undefined;
+    const isKept = url !== null && (isTalkDetailId(url) || isSessionFilesId(url)) && panelOfUrl(api, url) !== undefined;
     const onUrl = at !== null && !isKept && isSameTalk(at, sessionOfPanel(panel.id)!, latest.current.currentOf);
     quietly(() => api.removePanel(panel));
     const next = nextTalk(api);
@@ -877,8 +877,8 @@ export function PanelLayout({
     const open = openDocks(places).filter(({ id }) => id !== replaced?.id);
     for (const { id, place } of open) {
       const panel = api.getPanel(id) ?? addDock(api, id, replaced);
-      // 実行の詳細は id から URL を作れないので、開き直せるよう URL を覚える
-      const to = isRunPanelId(id) ? `${place.pathname}${place.search}` : undefined;
+      // 実行の詳細と受け入れテストの詳細は id から URL を作れないので、開き直せるよう URL を覚える
+      const to = isTalkDetailId(id) ? `${place.pathname}${place.search}` : undefined;
       if (to !== undefined && panel.params?.["to"] !== to) panel.api.updateParameters({ to });
       if (!panel.group.api.isVisible) api.exitMaximizedGroup();
       // 中身が開いた直後にフォーカスを移せるよう、描き先をすぐにパネルへ付ける（Slot も同じ所へ付け直す）
@@ -996,7 +996,7 @@ export function PanelLayout({
       lastTalk.current = api.groups.find(holdsTalk) ?? null;
       talkShown.current = nextTalk(api);
       const details = detailTabs(api, "waiting").map(({ id }) => id as DetailPanelId);
-      const runs = detailTabs(api, "run").map(({ id, params }) => ({ id: id as RunPanelId, to: String(params?.["to"]) }));
+      const runs = [...detailTabs(api, "run"), ...detailTabs(api, "test")].map(({ id, params }) => ({ id: id as TalkDetailId, to: String(params?.["to"]) }));
       panels.restore({ details, runs, progress: progress?.group.api.isVisible === true, pin: pin !== null && isSessionPath(pin) ? pin : null, talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
     });
     dock.state.api = api;

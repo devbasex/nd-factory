@@ -59,6 +59,10 @@ describe("パネルの配置を覚える", () => {
     expect(run("/m/mch_1/c/ses_1/sessions/s1?panel=run&repo=web&issue=5")).not.toBeNull();
     expect(run("/m/mch_1/c/ses_1/sessions/s1?panel=run&repo=web&issue=6")).toBeNull();
     expect(run()).toBeNull();
+    // 受け入れテストの詳細も、覚えた URL がそのテストを指すときだけ残す
+    const test = (to: string) => of({ "test:ses_1/acme%2Fweb/t-5": { id: "test:ses_1/acme%2Fweb/t-5", contentComponent: "test", params: { to } } });
+    expect(test("/m/mch_1/c/ses_1/sessions/s1?panel=test&repo=acme%2Fweb&item=t-5")).not.toBeNull();
+    expect(test("/m/mch_1/c/ses_1/sessions/s1?panel=test&repo=acme%2Fapi&item=t-5")).toBeNull();
     expect(of({ chat: { id: "chat", contentComponent: "chat" } })).toBeNull();
     expect(of({ [CHAT]: LAYOUT.panels[CHAT], "progress:2": { id: "progress:2", contentComponent: "progress" } })).toBeNull();
   });
