@@ -13,7 +13,8 @@ import { createCarryAsks, deferred } from "../src/session-carry-asks.ts";
 import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
 import { createCarryReceiver } from "../src/session-carry-receiver.ts";
 import { sessionNames } from "../src/session-containers.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import type { Harness } from "./fixtures/run-harness.ts";
+import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // 別の PC から移ってきたセッションを、再開用のコピーから始める流れ（docs/nd-factory/session-move.md の「移した先での戻し方」「2 台で動かさない守り」）。
@@ -69,7 +70,7 @@ const docker: CommandRunner = async (args) => {
 };
 
 beforeEach(async () => {
-  h = await createHarness({ server: { interval: 2 } });
+  h = await createStridedHarness({ server: { interval: 2 } });
   [restored, scripts, running, preparing] = [[], [], false, async () => undefined];
   answers = { first: { runs: "continue", interrupted: [], kept: 0, omitted: OMITTED.first }, rest: { runs: "none", interrupted: [], kept: 0, omitted: OMITTED.rest } };
   const identity = await generateHybridIdentity();
@@ -142,16 +143,7 @@ describe("runCommand: 別の PC から移ってきたセッション", { timeout
     expect(await readdir(join(h.dir, "session-carry-arriving"))).toEqual([]);
   });
 
-  it("起こしてよいかを断られたら、会話を起こさず、失敗として知らせる", async () => {
-    h.server.claimResult = "closed";
-    h.server.sessionInstructions = [startOf()];
-    run();
-    await h.runUntil(ended, 2_000);
-    expect(problemOf()).toEqual({ step: "claude", code: "claim_failed", text: "" });
-    expect([started(), restored.map(({ part }) => part), h.server.settles]).toEqual([false, ["first"], []]);
-  });
-
-  it("起こしてよいと確かめるまでは、コンテナが動いていても後の分を受け取らず、断られた後も受け取り終えたと知らせない", async () => {
+  it("起こしてよいと確かめるまでは、コンテナが動いていても後の分を受け取らず、断られたら、会話を起こさず、受け取り終えたと知らせない", async () => {
     h.server.claimResult = "closed";
     const held = deferred<void>();
     let isPreparing = false;
@@ -170,8 +162,8 @@ describe("runCommand: 別の PC から移ってきたセッション", { timeout
     held.resolve();
     await h.runUntil(ended, 2_000);
     await beats(3);
-    expect(problemOf()).toMatchObject({ code: "claim_failed" });
-    expect([h.server.carryAsked, h.server.settles]).toEqual([["first"], []]);
+    expect(problemOf()).toEqual({ step: "claude", code: "claim_failed", text: "" });
+    expect([started(), restored.map(({ part }) => part), h.server.carryAsked, h.server.settles]).toEqual([false, ["first"], ["first"], []]);
   });
 
   it("確かめの答えが届かずに失敗しても、次の始める指示で確かめが通れば、後の分を続きから受け取る", async () => {
@@ -217,7 +209,7 @@ describe("runCommand: 別の PC から移ってきたセッション", { timeout
   /** 後の分を待つ記録のある状態ディレクトリで、コンテナの動いている nd ランタイムを起動し直す */
   const restart = async (claimed: boolean): Promise<void> => {
     await h.cleanup();
-    h = await createHarness({ server: { interval: 2 }, state: { session_generations: [{ session_id: SES, generation: 6 }] } });
+    h = await createStridedHarness({ server: { interval: 2 }, state: { session_generations: [{ session_id: SES, generation: 6 }] } });
     const identity = await generateHybridIdentity();
     const encrypter = new Encrypter();
     encrypter.addRecipient(await identityToRecipient(identity));

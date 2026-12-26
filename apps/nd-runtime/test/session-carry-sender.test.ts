@@ -14,7 +14,8 @@ import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
 import { CARRY_WAIT_FILE, readCarryWaits, writeCarryWaits } from "../src/session-carry-wait.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { CARRY_URL } from "./fixtures/machine-server.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import type { Harness } from "./fixtures/run-harness.ts";
+import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // 停止の後に、再開用のコピーを暗号化して送る（docs/nd-factory/session-move.md の「コピーを作る時」）。まとめる処理の中身は session-carry.test.ts、
@@ -47,7 +48,7 @@ let refusals: number;
 let stuck: boolean;
 
 beforeEach(async () => {
-  h = await createHarness({ server: { interval: 2 } });
+  h = await createStridedHarness({ server: { interval: 2 } });
   [carrying, dockerCalls, uploads, refusals, stuck] = [new Set(), [], [], 0, false];
   turn(true);
 });
@@ -244,7 +245,7 @@ describe("runCommand: 停止の後の再開用のコピー", { timeout: RUN_TIME
 describe("runCommand: PC を休ませる側が頼んだコピー", { timeout: RUN_TIMEOUT_MS }, () => {
   it("止まったことがハートビートで届いた後に、最初の分を送り、頼んだセッションを待ちのファイルから外す", async () => {
     await h.cleanup();
-    h = await createHarness({ server: { interval: 2 }, state: { session_generations: [{ session_id: SES, generation: 3 }] } });
+    h = await createStridedHarness({ server: { interval: 2 }, state: { session_generations: [{ session_id: SES, generation: 3 }] } });
     turn(true);
     await addPeer();
     start();

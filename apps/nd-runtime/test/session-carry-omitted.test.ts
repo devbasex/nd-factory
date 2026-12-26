@@ -8,7 +8,8 @@ import { createRelayEndpoint, RELAY_KINDS, type RelayItem } from "@nd-factory/co
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import type { Harness } from "./fixtures/run-harness.ts";
+import { createStridedHarness } from "./fixtures/strided-harness.ts";
 
 // 引き継がなかったものの一覧の置き場と、`run` がエディターの中継で答えること（docs/nd-factory/session-move.md の「上限」）。
 // 要求の形・ほかのセッション・中継とログの平文は editor-links.test.ts が受け持つ
@@ -77,7 +78,7 @@ describe("runCommand: 一覧の答え", { timeout: 30_000 }, () => {
   let h: Harness;
   let relay: WebSocketServer;
   beforeEach(async () => {
-    h = await createHarness({ server: { interval: 2 } });
+    h = await createStridedHarness({ server: { interval: 2 } });
     relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   });
   afterEach(async () => {

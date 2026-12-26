@@ -9,7 +9,8 @@ import type { Io } from "../src/io.ts";
 import { readRelay } from "../src/approval-triages.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
 import { createWithdrawableQueue, ndSessionMessageCommand, type SessionMessageOutcome, sessionMessagesOf } from "../src/session-messages.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import type { Harness } from "./fixtures/run-harness.ts";
+import { createStridedHarness } from "./fixtures/strided-harness.ts";
 
 // 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。コンテナの中の `nd-session-message` が共有の場所へ依頼を書き、
 // nd ランタイムが API へ送って結果を書き戻すまで。本物の API と届いた先までは apps/web/e2e/session-message-send.spec.ts が見る
@@ -158,7 +159,7 @@ describe("runCommand: 別のセッションへの指示", () => {
     [{ result: "accepted", input_id: "inp_01890a5d-ac96-774b-bcce-000000000001" }, { result: "accepted" }],
     [{ result: "refused", reason: "not_running" }, { result: "refused", reason: "not_running" }],
   ])("API へ送り、結果を送り元へ書き戻す: %j", async (result, written) => {
-    h = await createHarness();
+    h = await createStridedHarness();
     h.server.fixed.set("session_messages/create", { status: 200, body: { result, request_interval_seconds: 2 } });
     const read = await place(1);
     h.start({ sessionDocker: docker });
@@ -171,7 +172,7 @@ describe("runCommand: 別のセッションへの指示", () => {
   });
 
   it("サーバーにつながらない間は送り直し、要求を受けないサーバーなら、送れなかったと返す", async () => {
-    h = await createHarness();
+    h = await createStridedHarness();
     h.server.fixed.set("session_messages/create", { status: 404, body: { reason: "not_found" } });
     h.server.unavailable.add("session_messages/create");
     const read = await place(1);

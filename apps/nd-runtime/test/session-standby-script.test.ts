@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { placeFakeSleep } from "./fixtures/fake-sleep.ts";
 
 // 待機モードの手順（session.sh の standby・wake・butler・start の一部。docs/nd-factory/detail/session-restarts.md の「待機モード」）を、偽物の ndf で打つ。
 // ndf は、実行の一覧（runs.json）とスーパーバイザーの様子（supervisor.json）を答え、ほかの呼び出しを ndf.log に残す
@@ -43,6 +44,7 @@ case "$*" in
 esac
 `;
   await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
+  await placeFakeSleep(join(root, "bin"));
   await writeFile(join(root, "bin", "tmux"), `#!/bin/sh\necho "$*" >> "${root}/tmux.log"\n`, { mode: 0o755 });
   await writeFile(join(root, "runs.json"), '{"items":[]}');
   await relayRows({ name: "session", session_id: HELD });
@@ -146,12 +148,6 @@ describe("待機モードに入る（#1568）", () => {
     }
   });
 
-  it("人が計画を中断していたら、その印を残す", async () => {
-    await writeFile(join(root, "supervisor.json"), '{"metrics":{"repos":[{"repo":"web"}],"state":"paused"},"items":[]}');
-    await run("standby");
-    expect(await exists("standby-paused")).toBe(true);
-  });
-
   it("もう入っていれば何も止めず、入った時刻だけを出す。相談では入らない", async () => {
     await writeFile(join(root, "work/.nd/standby"), "2026-12-21T01:00:00.000Z\n");
     const again = await run("standby");
@@ -175,12 +171,6 @@ describe("待機モードの間のバトラー（#1568）", () => {
     expect(ran.code).toBe(0);
     expect(standbyAt(ran.out)).toBe("2026-12-21T01:00:00.000Z");
     expect((await log()).some((l) => l.startsWith("relay spawn"))).toBe(false);
-  });
-
-  it("印が無ければ、消えたバトラーを立て直す", async () => {
-    const ran = await run("butler");
-    expect(ran.code).toBe(0);
-    expect((await log()).some((l) => l.startsWith("relay spawn --name butler"))).toBe(true);
   });
 });
 

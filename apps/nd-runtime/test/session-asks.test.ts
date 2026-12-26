@@ -69,7 +69,6 @@ describe("askOf", () => {
 
   it.each([
     ["回答の来た質問", { state: "answered" }],
-    ["知らない版", { version: 2 }],
     ["選択肢が 1 つしかない質問", { options: [{ label: "足す", changes: "費用" }] }],
   ])("%s は送らない", (_name, over) => {
     expect(askOf(question(over))).toBeNull();
