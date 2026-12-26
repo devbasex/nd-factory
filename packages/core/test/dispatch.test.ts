@@ -9,6 +9,7 @@ import type { StoredRow } from "../src/db.ts";
 import { DISPATCH_REBUILD_LIMIT, DISPATCH_RESERVE_MS, DISPATCH_SUMMARY_MS, dispatch, readHttpCall, type DispatchDeps, type DispatchResult, type Handler, type HttpEvent, type OperationCall, type RequesterVerdict } from "../src/dispatch/dispatch.ts";
 import { IDEMPOTENCY_LEASE_MS, type ItemResult } from "../src/idempotency.ts";
 import { createLogger } from "../src/log.ts";
+import { addReadUnits, HEAVY_READ_UNITS } from "../src/read-meter.ts";
 import { DISPATCH_OPERATIONS, NOTE_INCARNATION, NOTE_KEY, noteHandlers, realOperation } from "./fixtures/dispatch.ts";
 import { projectsGet } from "./fixtures/operations.ts";
 import { leakedSecrets, SECRET_SAMPLES } from "./fixtures/secrets.ts";
@@ -1627,6 +1628,19 @@ describe("dispatch: ログ", () => {
     expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", operation: "notes.get", items: 1, principal: "delegation", outcome: "ok", status: 200 });
     expect(lines.join("\n")).not.toContain(SECRET);
     expect(lines.join("\n")).not.toContain(P_A);
+  });
+
+  it.each([
+    ["ふつうの量なら info で", HEAVY_READ_UNITS - 1, { level: "info" }],
+    ["多すぎれば warn と印で", HEAVY_READ_UNITS, { level: "warn", heavy_read: true }],
+  ])("要求の終わりの行に、読んだ量を%s出す（#2123）", async (_name, units, expected) => {
+    const reading: Handler = async () => {
+      addReadUnits(units);
+      return { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
+    };
+    const { deps, lines } = setup({ handlers: withHandler("notes.get", reading) });
+    await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
+    expect(JSON.parse(lines.at(-1) ?? "{}")).toMatchObject({ msg: "要求を終えた", operation: "notes.get", read_units: units, ...expected });
   });
 
   it("想定しない失敗の要求の終わりは error で、例外の名前と要求の ID を出す", async () => {

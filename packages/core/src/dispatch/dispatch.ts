@@ -11,6 +11,7 @@ import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, 
 import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
+import { isHeavyRead, meterReads } from "../read-meter.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
@@ -778,7 +779,9 @@ async function run(req: Request): Promise<DispatchResult> {
   }
 }
 
-export async function dispatch(call: OperationCall, deps: DispatchDeps): Promise<DispatchResult> {
+export const dispatch = (call: OperationCall, deps: DispatchDeps): Promise<DispatchResult> => meterReads((readUnits) => dispatched(call, deps, readUnits));
+
+async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: () => number): Promise<DispatchResult> {
   const started = deps.clock.epochMs();
   // 受け口はログの文脈の必須の endpoint が持つ（起点が受け口ごとに渡す）
   const log = deps.log.child({ channel: call.channel, operation: call.operation });
@@ -806,8 +809,10 @@ export async function dispatch(call: OperationCall, deps: DispatchDeps): Promise
     outcome: summaryResult(result).outcome,
     status: result.kind === "problem" ? result.status : 200,
     duration_ms: deps.clock.epochMs() - started,
+    read_units: readUnits(),
   };
   if (result.kind === "problem" && result.status === 503) log.error("要求を終えた", fields);
+  else if (isHeavyRead(fields.read_units)) log.warn("要求を終えた", { ...fields, heavy_read: true });
   else log.info("要求を終えた", fields);
   return result;
 }

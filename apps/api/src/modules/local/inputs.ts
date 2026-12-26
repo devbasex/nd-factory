@@ -15,7 +15,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
 import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
-import { isExpired, isPcConversation, readInput, readSession } from "./rows.ts";
+import { isExpired, isPcConversation, readCommands, readInput, readSession } from "./rows.ts";
 import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -186,9 +186,10 @@ async function inputImagesOf(deps: LocalDeps, ctx: HandlerContext, machine: Mach
 }
 
 // 人が書いた文が許す命令の形で、その会話の nd ランタイムが打てると知らせた命令（commands.builtins）か。ほかの / の文と ! の文は、ふつうの文として渡す
-const isAllowedCommand = (session: LocalSessionRow, answers: readonly string[]): boolean => {
+const isAllowedCommand = async (ctx: HandlerContext, session: LocalSessionRow, answers: readonly string[]): Promise<boolean> => {
   const parsed = answers.length === 1 ? parseBuiltinCommand(answers[0] ?? "") : null;
-  return parsed !== null && isSessionContainer(session.container_id) && session.commands?.builtins.includes(parsed.command) === true;
+  if (parsed === null || !isSessionContainer(session.container_id)) return false;
+  return (await readCommands(ctx.db, session, ctx.clock.epochMs()))?.builtins.includes(parsed.command) === true;
 };
 
 // 受けた入力の欄。画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文。形が違えば null
@@ -205,11 +206,11 @@ const inputFieldsOf = (item: unknown): InputFields | null => {
 };
 
 // 画像の無い入力。命令の印は、出所の無い会話の文が許す命令の形のときだけ付ける
-const textInputOf = ({ questionId, answers, withOrigin }: InputFields, session: LocalSessionRow): SessionInput => ({
+const textInputOf = async (ctx: HandlerContext, { questionId, answers, withOrigin }: InputFields, session: LocalSessionRow): Promise<SessionInput> => ({
   question_id: questionId,
   answers,
   ...withOrigin,
-  ...(questionId === null && withOrigin.origin === undefined && isAllowedCommand(session, answers) ? { command: true as const } : {}),
+  ...(questionId === null && withOrigin.origin === undefined && (await isAllowedCommand(ctx, session, answers)) ? { command: true as const } : {}),
 });
 
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
@@ -226,7 +227,7 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
     const feature = record(item)["feature"] as MessageFeature | undefined;
     const used = feature === undefined ? {} : { auditFeature: feature };
-    if (fields.imageIds.length === 0) return { ...(await createInput(ctx, open, textInputOf(fields, open.session))), ...used };
+    if (fields.imageIds.length === 0) return { ...(await createInput(ctx, open, await textInputOf(ctx, fields, open.session))), ...used };
     const checked = await inputImagesOf(deps, ctx, open.machine, fields.imageIds);
     return checked.ok ? { ...(await createInput(ctx, open, { question_id: null, answers: fields.answers, images: checked.images, ...fields.withOrigin })), ...used } : { result: checked.result, writes: [] };
   };
