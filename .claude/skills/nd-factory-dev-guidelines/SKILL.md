@@ -17,6 +17,16 @@ description: nd-factory の開発の指針（オーガナイザーが使う手�
 | 設計と Pull Request を作るとき | [リリースをまたぐ変更](../../../docs/nd-factory/detail/ci.md#リリースをまたぐ変更)と、[反映の手順書の「リリースの前の確認」](../../../docs/operations/pipeline-approval.md#リリースの前の確認)を読む |
 | ツールとイメージは版を固定しない | NDF と nd-factory が使うツールとイメージは、版を固定せず常に最新を使う。特に AI のエージェントが開発しているツール（Claude Code・Codex・Kiro）を固定しない。版・SHA-256・ダイジェストをコードに書いて固定せず、配布元の署名か要約値で照合して最新を入れる。系列（メジャー版）も既定では指定せず、残すときは理由を設計書に書く（2026-12-19 のオーナーの決定、#1363。セッションのコンテナの形は [セッションのイメージの「版を固定しない」](../../../docs/nd-factory/detail/session-images.md#版を固定しない)）。npm のライブラリ（`package-lock.json`）は対象にしない |
 
+## フィーチャートグル
+
+どの変更に要るか・種類・既定値・片付けの期限と時機は、[指針の「フィーチャートグル」](../../../.ndf/policy.md#フィーチャートグル)で決める。設計は [SaaS 管理とフィーチャートグル](../../../docs/nd-factory/detail/saas-admin.md#フラグの定義) が持つ。
+
+| 手順 | 中身 |
+| --- | --- |
+| 足す | `packages/contracts/src/feature-flags.ts` の `FEATURE_FLAGS` に 1 件足し、説明の文言を `apps/web/src/i18n/messages/` の全言語に足す。使ったことになる操作を `apps/api/src/modules/saas/feature-usage.ts` の `FLAG_OPERATIONS` に書く（[判定の順](../../../docs/nd-factory/detail/saas-admin.md#判定の順)）。詳細設計書の「フラグの定義」にも、何を絞るかを書く |
+| 絞る | フロントの入口と API の操作の両方を、同じフラグで絞る。API は `whenFlagOn` でハンドラーを包み、操作の定義の `reasons` に `FEATURE_DISABLED` を足す。フロントは `FeatureFlagsContext` から引く。マシンの操作と nd ランタイムでの引き方は [評価する所](../../../docs/nd-factory/detail/saas-admin.md#評価する所) に従う。On と Off の両方をテストで確かめる |
+| 外す | 本番環境の [SaaS 管理ページ](../../../docs/nd-factory/detail/saas-admin.md#saas-管理ページ) の「フィーチャートグル」と「監査ログ」で、外す時機に当たるかを見て、Issue を起票する。外す Pull Request では [片付けの期限](../../../docs/nd-factory/detail/saas-admin.md#片付けの期限) の「外すとき」に従い、「足す」と「絞る」で書いたものを残さず消す |
+
 ## 書き方
 
 | 指針 | 中身 |
