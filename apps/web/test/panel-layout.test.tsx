@@ -70,12 +70,13 @@ function open(first: LayoutForm, start = TALK) {
         pageTitle="ホーム"
         bodies={{ chat: () => <main tabIndex={-1} />, nameOf: () => null, currentOf: (ids) => ids, linksKnown: true, hasDraft: () => false, document: () => null, detailTitleOf: () => null }}
         onSideWidth={() => {}}
-        settingsOpen={settings}
+        routedOpen={{ settings, help: false }}
         focus="talk"
         onFocus={() => {}}
-        onCloseSettings={() => {}}
-        onSettingsShown={() => {}}
+        onCloseRouted={() => {}}
+        onRoutedShown={() => {}}
         onDetailShown={() => {}}
+        fileLabels={new Map()}
         onPlaced={() => {}}
       />
       {createPortal(<input name="answer" />, hosts.dock(DETAIL))}
@@ -300,12 +301,13 @@ describe("つながる会話のタブ", () => {
             detailTitleOf: () => null,
           }}
           onSideWidth={() => {}}
-          settingsOpen={false}
+          routedOpen={{ settings: false, help: false }}
           focus="talk"
           onFocus={() => {}}
-          onCloseSettings={() => {}}
-          onSettingsShown={() => {}}
+          onCloseRouted={() => {}}
+          onRoutedShown={() => {}}
           onDetailShown={() => {}}
+        fileLabels={new Map()}
           onPlaced={() => {}}
         />
       );

@@ -335,7 +335,8 @@ export class PipelineStack extends Stack {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
-      lifecycleRules: [{ expiration: Duration.days(30) }],
+      // 反映は準備のすぐ後に続くので、成果物を読み返すのは、反映の段を止めている間と、失敗を調べる間だけ（docs/nd-factory/detail/cost.md の「反映のパイプラインの費用」。#2123）
+      lifecycleRules: [{ expiration: Duration.days(7) }],
     });
 
     const topic = new Topic(this, "NotifyTopic", { topicName: names.notifyTopic });

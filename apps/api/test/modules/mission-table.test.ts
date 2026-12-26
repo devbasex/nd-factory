@@ -232,6 +232,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["local_inputs.create", { ...talk, question_id: QUESTION, answers: ["承認する"] }],
   ["saas_developer_modes.update", { project_id: PRJ, on: true }],
   ["browser_connections.choose", choiceOf],
+  ["acceptance_tests.start", on(DEV, { github: "acme/web", test_id: "t-1", kind: "test", actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: false, local_browser_id: null })],
   ["consultations.push", on(DEV, { commit: "a".repeat(40) })],
   ["consultations.hand", on(DEV, HAND)],
   ["github_requests.answer", on(DEV, { request_id: REQUEST, decision: "deny", read: null })],

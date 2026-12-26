@@ -26,7 +26,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "nd-help-"));
   root = join(dir, "root");
   ndf = join(dir, "ndf");
-  write(ndf, { "docs/b.md": "# NDF の本文\n" });
+  write(ndf, { "docs/b.md": '# NDF の本文\n\n<img src="images/b.png" alt="">\n', "docs/images/b.png": "ndf-image" });
   git("init", "-q");
   git("add", ".");
   git("commit", "-q", "-m", "a");
@@ -35,7 +35,8 @@ beforeEach(() => {
   const values = { audience: "user", en: { title: "Title", summary: "Summary" } };
   const repository = "acme/ndf";
   write(root, {
-    "docs/a.md": "# nd-factory の本文\n",
+    "docs/a.md": "# nd-factory の本文\n\n![図](a/a.png)\n![外](https://example.com/c.png)\n",
+    "docs/a/a.png": "own-image",
     "docs/nd-factory/help.json": JSON.stringify({ version: 1, include: [], documents: [{ ...row, path: "docs/a.md" }, { ...row, repository, path: "docs/b.md" }] }),
     "docs/nd-factory/help-page.json": JSON.stringify({
       version: 1,
@@ -45,7 +46,7 @@ beforeEach(() => {
       external: [],
       excluded: [],
     }),
-    "main.js": 'import { bodies, catalog, page } from "virtual:nd-help"; console.log(bodies, catalog, page);',
+    "main.js": 'import { bodies, catalog, images, page } from "virtual:nd-help"; console.log(bodies, catalog, images, page);',
     "plain.js": "console.log(1);",
   });
 });
@@ -59,6 +60,13 @@ const built = () => readdirSync(join(root, OUT, "assets")).map((name) => readFil
 it("目次と、両方のリポジトリの本文を、組み立てたファイルに入れる", async () => {
   await buildFront();
   for (const text of ["# nd-factory の本文", "# NDF の本文", "docs/b.md", "ndf--v1.2.3"]) expect(built()).toContain(text);
+});
+
+it("両方のリポジトリの文書の画像を、ファイルのまま取り込む。外の URL の画像は取り込まない", async () => {
+  await buildFront();
+  const files = readdirSync(join(root, OUT, "assets")).filter((name) => name.endsWith(".png"));
+  expect(files.map((name) => readFileSync(join(root, OUT, "assets", name), "utf8")).sort()).toEqual(["ndf-image", "own-image"]);
+  for (const name of files) expect(built()).toContain(`/assets/${name}`);
 });
 
 it("取った ai-plugins の本文を使い回し、次は取りに行かない", async () => {

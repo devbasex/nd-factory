@@ -174,7 +174,7 @@ test("未保存の変更があるセッションは、数を確かめるまで�
   await expect(head.getByRole("button", { name: "削除", exact: true })).toHaveCount(0);
 });
 
-test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」「エディター」・補助パネルの開閉が重ならず、はみ出さずに並ぶ（#1197・#1213）", async ({ page }) => {
+test("見出しは、PC の幅とスマートフォンの幅（390 px）のどちらでも、名前・短いセッション ID・「再開」「⋯」「エディター」・「進捗」のボタンが重ならず、はみ出さずに並ぶ（#1197・#1213）", async ({ page }) => {
   test.skip(test.info().project.name !== "desktop", "幅は中で切り替える");
   const world = await openTalk(page);
   // ボタンが一番多い停止中で、折り返すほど長い名前にする

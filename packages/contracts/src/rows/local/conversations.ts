@@ -102,7 +102,8 @@ export const localSessionRow = overwriteRow(1, {
   state: z.object(localSessionStateShape).optional(),
   // 中継が、同じセッションの中で新しい会話へ切り替えたときの、前の会話の ID（local-conversation.md の「続きの会話」）。つなぎはここにだけ持つ
   continues: wrapperId.optional(),
-  // 会話で使える命令（session-commands.ts）。nd ランタイムが変わったときだけ送り、最新の 1 つを残す。送らない版の nd ランタイムの会話には無い
+  // 会話で使える命令の、前の置き場。今は別の行（sessionCommandsRow）に書き、ハートビートを受けたときに移す。
+  // 移す前に終わった会話の行が期限で消えたら（反映から 31 日の後）消す（#2123）
   commands: sessionCommands.optional(),
   expire_at: expireAt,
 });
@@ -178,6 +179,18 @@ export const statusRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type StatusRow = z.infer<typeof statusRow>;
+
+// 会話で使える命令（MACHINE#<マシン> / COMMANDS#<コンテナの ID>#<ラッパーの ID>）。上書き。nd ランタイムが変わったときだけ送り、最新の 1 つを残す。
+// 数十 KB になりうるので、一覧とハートビートのたびに読み書きする会話の行と分ける（読み書きの費用は、使う列でなく行の大きさで決まる。#2123）
+export const sessionCommandsRow = overwriteRow(1, {
+  machine_id: idOf("mch"),
+  container_id: storedContainerId,
+  session_id: wrapperId,
+  commands: sessionCommands,
+  expire_at: expireAt,
+});
+export type SessionCommandsRow = z.infer<typeof sessionCommandsRow>;
+export const sessionCommandsKey = (row: Pick<SessionCommandsRow, "machine_id" | "container_id" | "session_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `COMMANDS#${row.container_id}#${row.session_id}` });
 export const statusKey = (row: StatusRow): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `STATUS#${row.container_id}#${row.session_id}` });
 
 // 0.4.3 までの nd ランタイムが書かせた、PC で直に動かした ndf run の一覧（MACHINE#<マシン> / RUNS）。もう読み書きしない。
@@ -197,6 +210,7 @@ export const readMarkKey = (row: ReadMarkRow): RowKey => ({ pk: `USER#${row.user
 export const localSessionCodec = rowCodec({ latest: { version: 1, schema: localSessionRow }, writeVersion: 1, keyOf: localSessionKey });
 export const chunkCodec = rowCodec({ latest: { version: 1, schema: chunkRow }, writeVersion: 1, keyOf: chunkKey });
 export const tailCodec = rowCodec({ latest: { version: 1, schema: tailRow }, writeVersion: 1, keyOf: tailKey });
+export const sessionCommandsCodec = rowCodec({ latest: { version: 1, schema: sessionCommandsRow }, writeVersion: 1, keyOf: sessionCommandsKey });
 export const statusCodec = rowCodec({ latest: { version: 1, schema: statusRow }, writeVersion: 1, keyOf: statusKey });
 export const runsCodec = rowCodec({ latest: { version: 1, schema: runsRow }, writeVersion: 1, keyOf: runsKey });
 export const readMarkCodec = rowCodec({ latest: { version: 1, schema: readMarkRow }, writeVersion: 1, keyOf: readMarkKey });

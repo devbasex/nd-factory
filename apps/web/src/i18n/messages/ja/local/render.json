@@ -22,7 +22,9 @@
       "fromAgent": {
         "plain": "nd-factory からの依頼（人が書いた文ではありません）",
         "origin": "nd-factory からの依頼: 「{{origin}}」から送った決まった文（人が書いた文ではありません）",
-        "by": "{{from}}・{{by}} の操作で送りました"
+        "by": "{{from}}・{{by}} の操作で送りました",
+        "acceptanceStart": "テスト開始",
+        "acceptanceDrop": "このテストは不要"
       },
       "command": "コマンド {{name}} {{args}}",
       "commandOutput": "出力",

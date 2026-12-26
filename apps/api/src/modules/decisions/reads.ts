@@ -1,4 +1,4 @@
-import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, isHeld, triagedBy, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
+import { type AnswerRow, answerCodec, answerKey, approvalCodec, approvalRefCodec, approvalRefKey, type ApprovalRow, triagedBy, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
@@ -8,7 +8,7 @@ import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
-import { answerableNow, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
+import { answerableNow, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
 import { loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
@@ -52,7 +52,7 @@ const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly
   Promise.all(
     rows.map(async (row) => {
       const nowMs = ctx.clock.epochMs();
-      return { ...listView(ctx, row, await answerableNow(deps.github, ctx.db, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
+      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db }, row, waiting, nowMs)), triaged_by: stateOf(row) === "waiting" ? triagedBy(row, nowMs) : null };
     }),
   );
 
@@ -63,7 +63,7 @@ export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
     const waiting = await waitingOf(ctx.db, await deps.visibleProjects(ctx.principal));
-    const answerable = await Promise.all(waiting.map((row) => answerableNow(deps.github, ctx.db, row, waiting, ctx.clock.epochMs())));
+    const answerable = await Promise.all(waiting.map((row) => answerableNow({ ...deps, db: ctx.db }, row, waiting, ctx.clock.epochMs())));
     return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
@@ -121,12 +121,13 @@ export const approvalsGetHandler =
     const place = placeOf(ctx, row);
     const waiting = stateOf(row) === "waiting";
     const nowMs = ctx.clock.epochMs();
-    const [material, relay, answer, pullRequest, notWaited] = await Promise.all([
+    const [material, relay, answer, pullRequest, notWaited, elsewhere] = await Promise.all([
       readMaterial(ctx.db, approval_id),
       row.relay === true ? readRelay(ctx.db, approval_id) : null,
       answerOf(ctx.db, row),
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
       waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
+      waiting && isHandledElsewhere({ ...deps, db: ctx.db }, row, nowMs),
     ]);
     // 答えられない理由。待っていない依頼は、だれが読んでも同じ理由にする（#1181）
     const cannotAnswer = !waiting ? null : (notWaited ?? (place === null ? "not_owner" : null));
@@ -141,7 +142,7 @@ export const approvalsGetHandler =
         ok: true,
         item: {
           // 一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う
-          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null, isHeld(row, nowMs))),
+          ...listView(ctx, row, waiting && requestAnswerable(notWaited === null, row.pr, material, pullRequest?.github ?? null, elsewhere)),
           ...(row.tracker === undefined ? {} : { tracker: row.tracker }),
           delivery: row.delivery ?? null,
           delivery_reason: row.delivery_reason ?? null,

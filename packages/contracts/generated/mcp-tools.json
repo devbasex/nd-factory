@@ -16519,6 +16519,8 @@
                         "github_request",
                         "machine_added",
                         "secret_entry",
+                        "acceptance_start",
+                        "acceptance_drop",
                         "session_message"
                       ]
                     },

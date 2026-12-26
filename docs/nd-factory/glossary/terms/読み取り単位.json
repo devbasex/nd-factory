@@ -1,0 +1,6 @@
+{
+  "term": "読み取り単位",
+  "context": "platform",
+  "meaning": "DynamoDB が読み取りの費用を数える単位。強整合の読みは行の大きさ 4 KB ごとに 1、結果整合の読みはその半分になる。受け取る列を絞っても減らない",
+  "source": "docs/nd-factory/detail/cost.md"
+}

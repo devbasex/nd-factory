@@ -3624,12 +3624,13 @@ describe("session.sh", { timeout: 30_000 }, () => {
       expect(await readdir(root)).not.toContain("plugins");
     });
 
-    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る */
-    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean } = {}): Promise<string[]> => {
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る。`local` は、clone の個人設定に書いてある queue.sub_repository の値 */
+    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean; local?: Record<string, boolean> } = {}): Promise<string[]> => {
       await written(["acme/plugins", "acme/docs"], more.consultation);
       for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
+      for (const [name, value] of Object.entries(more.local ?? {})) await writeFile(join(root, name, "local"), String(value));
       for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
-      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings get queue.sub_repository") ${more.old === true ? "exit 2" : `if [ -e local ]; then echo '{"items":[{"scope":"local","value":'"$(cat local)"'}]}'; else echo '{"items":[{"scope":"default","value":false}]}'; fi`} ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
       // 立ち上がりを見る回数だけ子を起こさず、1 回見て諦めた後の判断を確かめる
       await writeFile(join(root, "bin", "seq"), "#!/bin/sh\necho 1\n", { mode: 0o755 });
       expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
@@ -3653,6 +3654,15 @@ describe("session.sh", { timeout: 30_000 }, () => {
 
     it("project: 計画に既にあるサブリポジトリにも、サブリポジトリとして扱うよう伝える。主リポジトリには伝えない（#2194）", async () => {
       expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } })).toEqual([marked("plugins"), marked("docs")]);
+    });
+
+    it.each([false, true])("project: 個人設定に %s と書いてあるサブリポジトリの値は書き換えず、範囲を付けて計画へ加える。値の無いものには true を書く（#2682）", async (value) => {
+      const local = { plugins: value };
+      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, { local })).toEqual([added("plugins"), marked("docs"), added("docs")]);
+    });
+
+    it("project: 計画に既にあるサブリポジトリも、個人設定に書いてある値は書き換えない（#2682）", async () => {
+      expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } }, { local: { plugins: false } })).toEqual([marked("docs")]);
     });
 
     describe("人が計画から外したサブリポジトリ（#2191）", () => {
@@ -4094,6 +4104,27 @@ esac
     expect(args.filter((arg) => /^--(strict-mcp-config|setting-sources|tools|disallowed-?tools|bare|safe-mode)/i.test(arg))).toEqual([]);
   });
 
+  describe("ミッションのセッションの、テーマの資料の置き場（#2681）", () => {
+    const MISSION = ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`];
+    const guideOf = (args: readonly string[]): string => args[args.indexOf("--append-system-prompt") + 1] ?? "";
+
+    it("start: 資料は theme.md と同じフォルダの Markdown に作り、theme.md からリンクし、どちらも ndf-home に push すると案内する", async () => {
+      const line = guideOf((await spawned({ more: MISSION })).args).split("\n").find((text) => text.startsWith("- テーマの資料"));
+      for (const part of [/theme\.md と同じフォルダに Markdown のファイルで作る/, /theme\.md の本文に.*リンクを書/, /資料と theme\.md の両方を.*ndf-home に push する/]) expect(line).toMatch(part);
+    });
+
+    it("start: MCP・コネクタ・claude.ai の道具を断つ環境変数を渡さず、使うことを禁じる文を案内に置かない", async () => {
+      await writeFile(join(root, "onboarding.json"), "{}");
+      await mkdir(join(root, "mission-scenarios"));
+      const { args, environment } = await spawned({ more: MISSION, vars: { ND_ONBOARDING: join(root, "onboarding.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios") } });
+      expect(environment["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBeUndefined();
+      const about = guideOf(args).split(/[。\n]/).filter((text) => /MCP|コネクタ|claude\.ai|Claude Docs|artifact/i.test(text));
+      // 1 つも拾えなければ、下の確かめが空振りになる
+      expect(about).not.toEqual([]);
+      expect(about.filter((text) => /ない|ません|禁|避け|やめ|断/.test(text))).toEqual([]);
+    });
+  });
+
   it("start: ミッションの証明の宛先が置いてあるときだけ、nd-factory の API の呼び方を案内する（#2506）", async () => {
     const secrets = join(root, "secrets");
     const guideOf = async () => {
@@ -4435,6 +4466,15 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
         expect([...args.slice(2, 5), ...args.slice(6)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--resume", "x"]);
       });
 
+      it("ミッションのセッションの会話に渡す設定も言語だけで、MCP・コネクタ・claude.ai の道具を断つ設定と引数を足さない（#2681）", async () => {
+        await placeLanguage("ja");
+        await mkdir(join(root, ".nd"));
+        await writeFile(join(root, ".nd", "consultation"), "thm_new -\n");
+        await writeFile(join(root, ".nd", "mission"), `mission/${SES}\n`);
+        const args = await launched(["--append-system-prompt", oldConsult, "--resume", "x"]);
+        expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--settings", JSON.stringify({ language: "Japanese" }), "--append-system-prompt", "--resume", "x"]);
+      });
+
       it("言語を置いていなければ、設定を渡さない", async () => {
         expect(await launched(["--append-system-prompt", old, "--resume", "x"])).not.toContain("--settings");
       });
@@ -4507,6 +4547,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("copy nd-secret-transfer scan\n");
     // ミッションのセッションで使う nd-settings も、同じ場所に置く（#2078）
     expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("copy nd-settings show\n");
+    // 接続の確認の nd-secret-check も、同じ場所に置く（#2549）
+    expect(await sh([join(root, "nd-secret-check"), "openai"], join(root, "elsewhere"))).toBe("copy nd-secret-check openai\n");
     // ストレージの片付けの依頼に返す nd-storage も、同じ場所に置く（#1764）
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
     // 別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）

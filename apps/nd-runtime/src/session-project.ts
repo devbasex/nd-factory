@@ -43,7 +43,7 @@ export function projectContext(project: SessionProject): string {
   const plan = project.consultation
     ? "これは相談なので、ndf supervisor の計画へは加えない。"
     : subs
-      ? "サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加えてよい。サブリポジトリで流してよいのは、利用者が求めたものと、主リポジトリの開発・運用に必要なものだけである。どちらでもない改善は、見つけても起票も着手もしない。計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない。あなたも、利用者が戻すよう求めるまで加えない。戻すときは、その clone で ndf supervisor --detach を打つ。"
+      ? "サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加えてよい。サブリポジトリで流してよいものは、その clone で ndf settings get queue.sub_repository を打って見分ける。個人設定（scope が local）の値が false のサブリポジトリは、巡回を戻したものなので、主リポジトリと同じに扱い、見つけた改善の起票と着手をしてよい。それ以外（値が true か、scope が default で値を書いていないもの）で流してよいのは、利用者が求めたものと、主リポジトリの開発・運用に必要なものだけである。どちらでもない改善は、見つけても起票も着手もしない。計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない。あなたも、利用者が戻すよう求めるまで加えない。戻すときは、その clone で ndf supervisor --detach を打つ。"
       : null;
   return [
     `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory のフロントで設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,

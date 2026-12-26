@@ -76,15 +76,16 @@ export async function sendTo(deps: DeliverDeps, read: Loaded<DestinationRow>, me
 }
 
 /**
- * 送る直前に、通知の依頼を一覧（approvals.list）と同じ判定で読み直す。ready は一覧に行が出る、later は待っているが今は答えられない（捌いている途中・CI が動いているなど）、
+ * 送る直前に、通知の依頼を一覧（approvals.list）と同じ判定で読み直す。ready は一覧に行が出る、later は待っているが今は答えられない（捌いている途中・人が始めた受け入れテスト・CI が動いているなど）、
  * gone は答え済み・取り下げ済み・出し直し済みで、もう出ない。依頼を持たない通知はいつも ready
  */
-export async function readinessOf({ db, github, clock }: Pick<DeliverDeps, "db" | "github" | "clock">, notice: Pick<NoticeRow, "project_id" | "target_id">): Promise<"ready" | "later" | "gone"> {
+export async function readinessOf(deps: Pick<DeliverDeps, "db" | "github" | "clock" | "flags">, notice: Pick<NoticeRow, "project_id" | "target_id">): Promise<"ready" | "later" | "gone"> {
+  const { db, clock } = deps;
   if (!notice.target_id.startsWith("apr_") || notice.project_id === undefined) return "ready";
   const row = (await loadApproval(db, notice.project_id, notice.target_id))?.row;
   if (row === undefined || stateOf(row) !== "waiting") return "gone";
   const waiting = await waitingApprovals(db, row.project_id);
-  if (await answerableNow(github, db, row, waiting, clock.epochMs())) return "ready";
+  if (await answerableNow(deps, row, waiting, clock.epochMs())) return "ready";
   return (await notWaitedOf(db, row, waiting)) === null ? "later" : "gone";
 }
 

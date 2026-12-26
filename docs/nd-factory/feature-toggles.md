@@ -1,6 +1,6 @@
-# フィーチャートグルと SaaS 管理ページ（承認を受け、指針の更新のほかを作った）
+# フィーチャートグルと SaaS 管理ページ（承認を受け、作った）
 
-機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）と、[SaaS 管理ページ](#saas-管理ページ)（R26 と、初めの 3 つの項目）と、[通知のトグル化](#トグルの下に置く既存の機能) はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。指針の更新は、まだ作っていない。
+機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）と、[SaaS 管理ページ](#saas-管理ページ)（R26 と、初めの 3 つの項目）と、[通知のトグル化](#トグルの下に置く既存の機能) と、指針の更新を作った。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。
 
 nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B）の工程は変えない。NDF の側のトグルは devbasex/ai-plugins#6691 が扱い、SaaS 管理ページで決めた値を NDF へ渡す道は [NDF のフラグ](detail/saas-admin.md#ndf-のフラグ) にある。Issue は [#1686](https://github.com/devbasex/nd-factory/issues/1686) である。
 
@@ -34,7 +34,7 @@ nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B�
 | 権限と記録 | SaaS 管理の操作は、API で SaaS オーナーかを確かめ、書く操作は `human_only` にする。誰がいつ何を変えたかを、状態と同じトランザクションで操作の記録に残す（[権限と記録](#権限と記録)） |
 | 既存の機能 | Web Push と Slack の通知を、それぞれのトグルの下に置く。既定は On で、届くのは自分で通知先を登録した人だけである。メールはサービスが送っていないので、対象が無い（[トグルの下に置く既存の機能](#トグルの下に置く既存の機能)） |
 | 既定値 | 原則 On。SaaS オーナーは、使ってみて止めたいものだけを Off にする。値を読めない間は、既定値によらず Off にする（[既定値の決まり](#既定値の決まり)） |
-| 新しい機能の決まり | 新しい機能とページは原則トグルの下に置き、本番で On のまま 30 日たったらトグルを外す。片付けの期限を定義に持たせ、過ぎたら CI が落とす。決まりは、承認の後に `.ndf/policy.md` と Skill `nd-factory-dev-guidelines` に書く（[新しい機能の決まりと片付け](#新しい機能の決まりと片付け)） |
+| 新しい機能の決まり | 新しい機能とページは原則トグルの下に置き、本番で On のまま 30 日たったらトグルを外す。片付けの期限を定義に持たせ、過ぎたら CI が落とす。判断の基準は `.ndf/policy.md`、手順は Skill `nd-factory-dev-guidelines` が持つ（[新しい機能の決まりと片付け](#新しい機能の決まりと片付け)） |
 
 ## ライブラリの比べ
 
@@ -195,7 +195,7 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 
 ## 新しい機能の決まりと片付け
 
-承認の後に、次を `.ndf/policy.md`（判断の基準）と Skill `nd-factory-dev-guidelines`（手順）に書く。
+次の決まりは、判断の基準を [`.ndf/policy.md`](../../.ndf/policy.md#フィーチャートグル) に、手順を Skill [`nd-factory-dev-guidelines`](../../.claude/skills/nd-factory-dev-guidelines/SKILL.md#フィーチャートグル) に書いた。
 
 | 決まり | 中身 |
 | --- | --- |
@@ -208,7 +208,7 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 
 ## 作るときの形
 
-次の Issue に分けて作る。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。残りは指針の更新だけである。
+次の Issue に分けて作った。順は、土台 → SaaS オーナー → SaaS 管理ページ → 通知のトグル化 → 指針の更新である。
 
 | Issue | 中身 | 置き場 |
 | --- | --- | --- |
@@ -216,7 +216,7 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 | SaaS オーナー（できた） | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守りと、SaaS 管理の API の操作（フラグの値・SaaS オーナー・操作の記録） | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts`・`packages/contracts/src/operations/saas.ts` |
 | SaaS 管理ページ（できた） | R26 と、初めの 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC の幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/`・`apps/api/src/modules/saas/`（`saas_users.get`）・`packages/contracts/src/tables.ts`（メールアドレスの索引） |
 | 通知のトグル化（できた） | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
-| 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
+| 指針の更新（できた） | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 
 できた部分は、決まりを受け持つ詳細設計書 [SaaS 管理とフィーチャートグル](detail/saas-admin.md) へ移し、`covers:` に新しいファイルを当てる。
 

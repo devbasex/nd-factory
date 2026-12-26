@@ -1,1 +1,1 @@
-| 補助パネルとエディターのパネル | [detail/web-panels.md](detail/web-panels.md) |
+| 会話から開くパネルとエディターのパネル | [detail/web-panels.md](detail/web-panels.md) |

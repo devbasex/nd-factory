@@ -47,6 +47,7 @@ import enScreensCloudFederation from "./messages/en/screens/cloud-federation.jso
 import enScreensDecision from "./messages/en/screens/decision.json";
 import enScreensDocumentPlaces from "./messages/en/screens/document-places.json";
 import enScreensDocuments from "./messages/en/screens/documents.json";
+import enScreensHelp from "./messages/en/screens/help.json";
 import enScreensHome from "./messages/en/screens/home.json";
 import enScreensMe from "./messages/en/screens/me.json";
 import enScreensMission from "./messages/en/screens/mission.json";
@@ -115,6 +116,7 @@ import jaScreensCloudFederation from "./messages/ja/screens/cloud-federation.jso
 import jaScreensDecision from "./messages/ja/screens/decision.json";
 import jaScreensDocumentPlaces from "./messages/ja/screens/document-places.json";
 import jaScreensDocuments from "./messages/ja/screens/documents.json";
+import jaScreensHelp from "./messages/ja/screens/help.json";
 import jaScreensHome from "./messages/ja/screens/home.json";
 import jaScreensMe from "./messages/ja/screens/me.json";
 import jaScreensMission from "./messages/ja/screens/mission.json";
@@ -185,6 +187,7 @@ export const en = {
   ...enScreensDecision,
   ...enScreensDocumentPlaces,
   ...enScreensDocuments,
+  ...enScreensHelp,
   ...enScreensHome,
   ...enScreensMe,
   ...enScreensMission,
@@ -356,6 +359,7 @@ export const ja = {
   ...jaScreensDecision,
   ...jaScreensDocumentPlaces,
   ...jaScreensDocuments,
+  ...jaScreensHelp,
   ...jaScreensHome,
   ...jaScreensMe,
   ...jaScreensMission,

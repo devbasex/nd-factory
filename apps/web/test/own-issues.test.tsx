@@ -69,6 +69,21 @@ async function open(host: HTMLElement): Promise<void> {
   await act(async () => void (card(host)!.querySelector("details")!.open = true));
   await settle();
 }
+/** 「⋯」を開いて、項目の名前と、読み上げで項目に結び付く説明を読む */
+function menuOf(host: HTMLElement, key: string): { item: string | null | undefined; description: string | null | undefined } {
+  const row = card(host)!.querySelector(`[data-own="${key}"]`)!;
+  click(row.querySelector(".nd-menu-button"));
+  const item = row.querySelector('[data-control="own-add"]');
+  const id = item?.getAttribute("aria-describedby");
+  const description = id == null ? undefined : document.getElementById(id)?.textContent;
+  click(row.querySelector(".nd-menu-button"));
+  return { item: item?.textContent, description };
+}
+/** 題の右の短いラベル。shown は目に見える文字、spoken は読み上げの文 */
+function stateOf(host: HTMLElement, key: string) {
+  const label = card(host)!.querySelector(`[data-own="${key}"] [data-part="own-state"]`);
+  return label === null ? null : { role: label.getAttribute("role"), shown: label.querySelector("[aria-hidden]")?.textContent, spoken: label.querySelector(":scope > :not([aria-hidden])")?.textContent };
+}
 async function choose(host: HTMLElement, key: string): Promise<void> {
   click(card(host)!.querySelector(`[data-own="${key}"] .nd-menu-button`));
   click(card(host)!.querySelector(`[data-own="${key}"] [data-control="own-add"]`));
@@ -104,7 +119,6 @@ describe("カードの読み取り", () => {
     expect([more.textContent, more.getAttribute("href")]).toEqual(["ほか 12 件", url]);
     const first = card(host)!.querySelector('[data-own="acme/web#101"]')!;
     expect(first.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/web/issues/101");
-    expect(first.textContent).toContain("実行してよい範囲の外");
     click(card(host)!.querySelector('[data-control="own-refresh"]'));
     await settle();
     expect(sent.at(-1)?.item).toEqual({ machine_id: MACHINE, session_id: SES, refresh: true });
@@ -129,6 +143,27 @@ describe("カードの読み取り", () => {
     await open(host);
     expect(ownRows(host)).toEqual(["acme/web#1"]);
     expect(host.querySelector('[data-repo="acme/api"] [data-part="own-unread"]')?.textContent).toContain("Redmine の認証に失敗");
+  });
+
+  it("「実行してよい範囲の外」は行に出さず、「⋯」のメニューの項目の説明で読める。理由の無い行のメニューには出さない", async () => {
+    const { host } = setup({ found: foundOf({ issues: [issue(1, { reason: "out_of_scope" }), issue(2)] }) });
+    await open(host);
+    expect(card(host)!.textContent).not.toContain("実行してよい範囲の外");
+    expect(menuOf(host, "acme/web#1")).toEqual({ item: "計画に入れる", description: "実行してよい範囲の外" });
+    expect(menuOf(host, "acme/web#2")).toEqual({ item: "計画に入れる", description: undefined });
+  });
+
+  it.each([
+    ["ja", "repo_not_in_plan", "計画に無いリポジトリ"],
+    ["ja", "repo_left", "計画から除いたリポジトリ"],
+    ["en", "repo_not_in_plan", "Not in the plan"],
+    ["en", "repo_left", "Removed from the plan"],
+  ] as const)("リポジトリの全体に当てはまる理由は、リポジトリの名前の横に 1 回だけ出す（%s・%s）", async (locale, reason, text) => {
+    const { host } = setup({ locale, found: foundOf({ repositories: [{ github: "acme/web" }, { github: "acme/api" }], issues: [issue(1, { reason }), issue(2, { reason }), issue(3, { github: "acme/api" })] }) });
+    await open(host);
+    expect(card(host)!.textContent!.split(text)).toHaveLength(2);
+    const label = part(host, "own-repo-reason")!;
+    expect([label.textContent, label.previousElementSibling?.textContent]).toEqual([text, "acme/web"]);
   });
 
   it("持ち主でなければカードを出さない。実行の無いセッションでも、持ち主には出す", () => {
@@ -172,20 +207,23 @@ describe("計画に入れる", () => {
   });
 
   it.each([
-    ["NDF が断った", { adds: [addOf({ state: "failed", problem: "計画が中断しています" })] }, "計画に入れられませんでした。理由: 計画が中断しています"],
-    ["NDF は受けたが、待っても計画に現れない", { adds: [addOf({ state: "applied", at: ago(6) })] }, "進捗にまだ現れていません"],
-  ] as const)("%s ときは、元のカードに理由を添えて出す", async (_name, { adds }, text) => {
-    const { host } = setup({ adds: [...adds], found: foundOf({ issues: [issue(5)] }) });
+    ["NDF が断った", addOf({ state: "failed", problem: "計画が中断しています" }), "alert", "失敗", "計画に入れられませんでした。理由: 計画が中断しています"],
+    ["1 件だけの実行を断った", addOf({ how: { kind: "run_once" }, state: "failed", problem: "実行の上限です" }), "alert", "失敗", "実行できませんでした。理由: 実行の上限です"],
+    ["実行を依頼している", addOf({ how: { kind: "run_once" } }), "status", "依頼中", "実行を依頼しています"],
+    ["NDF は受けたが、待っても計画に現れない", addOf({ state: "applied", at: ago(6) }), "status", "反映待ち", "NDF は受け付けましたが、進捗にまだ現れていません"],
+  ] as const)("%s ときは、元のカードの行に短いラベルを出し、全文を読み上げと「⋯」のメニューで伝える", async (_name, add, role, shown, spoken) => {
+    const { host } = setup({ adds: [add], found: foundOf({ issues: [issue(5)] }) });
     await open(host);
     expect(before(host).querySelector("[data-placing]")).toBeNull();
-    expect(card(host)!.querySelector('[data-own="acme/web#5"]')?.textContent).toContain(text);
+    expect(stateOf(host, "acme/web#5")).toEqual({ role, shown, spoken });
+    expect(menuOf(host, "acme/web#5").description).toBe(spoken);
   });
 
   it("API が断ったら元のカードへ戻し、次の Issue を頼んでも、断られた理由を残す", async () => {
     const { host } = setup({ refused: "queue_adds_full", found: foundOf({ issues: [issue(5), issue(6)] }) });
     await open(host);
     await choose(host, "acme/web#5");
-    const failed = () => card(host)!.querySelector('[data-own="acme/web#5"]')?.textContent;
+    const failed = () => stateOf(host, "acme/web#5")?.spoken;
     expect(failed()).toContain("上限の 20 件に達しています");
     await choose(host, "acme/web#6");
     expect(failed()).toContain("上限の 20 件に達しています");
@@ -201,7 +239,7 @@ describe("計画に入れる", () => {
     await settle();
     expect(sent.at(-1)?.item["how"]).toEqual({ kind: "run_once" });
     expect(before(host).querySelector("[data-placing]")).toBeNull();
-    expect(card(host)!.querySelector('[data-own="acme/web#5"]')?.textContent).toContain("実行を依頼しています");
+    expect(stateOf(host, "acme/web#5")).toEqual({ role: "status", shown: "依頼中", spoken: "実行を依頼しています" });
   });
 
   it("PC とつながっていなければ、押せない理由を出して頼まない", async () => {

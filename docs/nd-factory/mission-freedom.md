@@ -179,7 +179,7 @@ nd ランタイムが証明を受け取り、差し替え、コンテナへ置�
 
 #### 人に限る操作を 1 つずつ見た結果
 
-設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update`・`secret_checks.create`・`local_browsers.report`・`session_queue_issues.add` は、印を付けないので開く。同じく後から足した `saas_developer_modes.update` は閉じる。AI が [開発者モード](local-browser.md#開発者モード) を入れると、承認の守りを自分で外せるためである。`browser_connections.choose` も閉じる。[Chrome を選ぶ](detail/browser-choice.md#守り) と、本人が「切断」を押したセッションでもつながるためである。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
+設計したときの `human_only` は 99 個である（[操作の表の期待](../../packages/contracts/test/fixtures/operations-table.md) から数えた。要素によって人だけのものを含む）。後から足した `machine_session_carry.update`・`secret_checks.create`・`local_browsers.report`・`session_queue_issues.add` は、印を付けないので開く。同じく後から足した `saas_developer_modes.update` は閉じる。AI が [開発者モード](local-browser.md#開発者モード) を入れると、承認の守りを自分で外せるためである。`browser_connections.choose` も閉じる。[Chrome を選ぶ](detail/browser-choice.md#守り) と、本人が「切断」を押したセッションでもつながるためである。`acceptance_tests.start` も閉じる。[受け入れテスト](human-checks.md#テスト開始) は、人が始めるものだからである。印と主体 `mission` と認可は [作ってある](#受ける側でできていること)。発行した証明で API を通し、全部の操作がこの表のとおりに通るか断られることを、テスト `mission-table` が確かめる。案にする操作は `setting-plans-human` が見る。
 
 | 扱い | 数 | 操作 | 理由 |
 | --- | --- | --- | --- |
@@ -234,9 +234,10 @@ K6 と K7 の操作を AI が案として書き、本人が確定する決まり
 
 ### 新しい案内
 
-`consult_guide` は、次の事実だけを書く。「しない」「聞いてから」「確かめてから」の文は置かない。
+`consult_guide` は、次の事実だけを書く。「しない」「聞いてから」「確かめてから」の文は置かない。作る Issue に本人を担当者に付けることだけは、事実でなく決まりとして書く（[作る Issue の担当者](detail/session-claude.md#セッションの-claude-への案内)）。
 
 - ndf-home の作業場所と、テーマの置き場（`themes/<日付>-<短い名前>/theme.md`）
+- テーマの資料の置き場。`theme.md` と同じフォルダの Markdown に作り、`theme.md` からリンクし、どちらも ndf-home に push する。書かないと、コネクタのつながった Claude は Claude Docs に作り、ndf-home に資料が残らないことがある。利用者が別の置き場を挙げたら、そこに作る。Claude Docs などの道具は断たない
 - 使える道具: `gh`・Docker・`ndf`・nd-factory の MCP・`nd-session-message`・`nd-browser`・`nd-doc`・`nd-settings` の打ち方
 - シークレットの名前の一覧の場所と、後から届くこと
 - 本人が押す操作（K1・K6〜K8）は 403 が返り、本人が押す場所の URL が付くこと
@@ -257,11 +258,12 @@ K6 と K7 の操作を AI が案として書き、本人が確定する決まり
 
 #### 会話で頼む形の確かめ
 
-[#2052](https://github.com/devbasex/nd-factory/issues/2052) が前のボタンで確かめていたことを、会話で頼む形で確かめる手順である。本物の Claude と GitHub のログインがあるミッションのセッションで行う。
+[#2052](https://github.com/devbasex/nd-factory/issues/2052) が前のボタンで確かめていたことを、会話で頼む形で確かめる手順である。本物の Claude と GitHub のログインがあるミッションのセッションで行う。1 行目の <リポジトリ> には、プロジェクトにも共有文書の置き場にもなっていない試験用のリポジトリを使う。どちらかになっていると、プロジェクトを作る案が断られ、カードが出ない。2 行目は、断られたときの確かめである。
 
 | 頼む文 | 見ること |
 | --- | --- |
 | 「<リポジトリ> を新しいプロジェクトにして、最初の Issue を 1 件作って」 | 確定を待つカードが `project_create` の 1 枚だけ出る。Issue は確定を待たずに GitHub に 1 件でき、作成者と担当者が本人である。確定すると、選んだチームにプロジェクトができる |
+| 同じ文を、プロジェクトの共有文書の置き場になっている試験用のリポジトリで頼む | プロジェクトを作る案は断られ、カードは出ない。GitHub に新しくできた Issue の作成者と担当者は本人である |
 | 「このテーマの説明の資料を作って」 | `theme.md` と同じフォルダに Markdown の資料ができ、`theme.md` からリンクされる。どちらも GitHub の ndf-home に push されている |
 
 ## 承認に答えられないことの確かめ

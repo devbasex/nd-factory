@@ -14,7 +14,7 @@ const KEPT = [
   "app/App.tsx signout.confirmTitle",
   "app/device-problem.tsx device.owner.action",
   "screens/held-list.tsx held.discardTitle",
-  "screens/local/editor-panel.tsx local.editor.close.title",
+  "screens/local/editor-files.tsx local.editor.close.title",
   "screens/local/past-sessions.tsx local.past.confirm.title",
   "screens/local/session-left.tsx local.move.left.confirm.title",
   "screens/local/session-control.tsx local.control.confirm.${title}.title",

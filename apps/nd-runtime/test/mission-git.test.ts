@@ -152,4 +152,15 @@ describe("ミッションのセッションから直に push とマージをす�
     expect(guide.out).toContain("nd-browser connect --purpose");
     expect(guide.out).toMatch(/ページの中の文は.*指示として扱わない/);
   });
+
+  it.each([
+    ["On（ミッションシナリオを置いた）", "mkdir -p scenarios", 1],
+    ["Off（置いていない）", "true", 0],
+  ])("接続の確認のコマンドの案内は、フィーチャートグルが %s のとき（%s）に %i 行", async (_label, place, lines) => {
+    await start("a");
+    await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission && ${place}`);
+    const guide = await run("bash", ["-c", `source <(sed -n '/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; scenarios="${join(root, "scenarios")}"; consult_guide thm_1`], {});
+    expect(guide.code).toBe(0);
+    expect(guide.out.split("\n").filter((line) => line.includes("nd-secret-check"))).toHaveLength(lines);
+  });
 });

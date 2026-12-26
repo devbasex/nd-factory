@@ -135,7 +135,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
   const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
   const handlers: DispatchDeps["handlers"] = {
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
-    ...createDecisionHandlers({ ...modules, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
+    ...createDecisionHandlers({ ...modules, flags, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log, projectsOf }),
     "users.update": usersUpdateHandler({ log } as never),
     "users.delete": users["users.delete"],
@@ -177,7 +177,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
 
   // マシン側の部品は、マシンの API の関数に許した表だけに触れる
   const machineDb = grantedDb(db);
-  const approvalMachineRoutes = createApprovalMachineRoutes({ github });
+  const approvalMachineRoutes = createApprovalMachineRoutes({ github, flags });
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   // オーガナイザーの会話へ頼んだことを残す操作の記録の行（#1385）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });

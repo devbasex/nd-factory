@@ -177,6 +177,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_queue_items.dismiss",
   "session_queue_order.update",
   "acceptance_tests.list",
+  "acceptance_tests.start",
   "session_own_issues.get",
   "session_queue_issues.add",
   "session_context_extensions.answer",

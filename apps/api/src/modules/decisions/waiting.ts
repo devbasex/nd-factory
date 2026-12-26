@@ -1,6 +1,8 @@
 import { answerCodec, answerKey, type AnswerRow, approvalCodec, approvalKey, type ApprovalRow, isHeld, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import type { AcceptanceStartRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import { sha256Hex } from "../machines/rows.ts";
+import { startedTestOf } from "../local/acceptance-starts.ts";
 import { load, loadAll, type Loaded, parsed, projectPk } from "../projects/rows.ts";
 
 export const loadApproval = (db: Db, projectId: string, approvalId: string) => load(db, approvalCodec, approvalKey({ project_id: projectId, approval_id: approvalId }), "decisions");
@@ -59,11 +61,20 @@ export async function openApprovals(db: Db, machineId: string): Promise<Open[]> 
   return await Promise.all(rows.map(async (open) => ({ open, approval: await loadApproval(db, open.row.project_id, open.row.approval_id) })));
 }
 
+/** 受け入れテストの検証依頼の、持ち主がそのテストを始めた記録。受け入れテストでない依頼と、始めていないテストの依頼は null */
+export async function startOf(db: Db, { origin, acceptance_test_id: test_id }: Pick<ApprovalRow, "origin" | "acceptance_test_id">, nowMs: number): Promise<Loaded<AcceptanceStartRow> | null> {
+  return origin === undefined || test_id === undefined ? null : await startedTestOf(db, { user_id: origin.owner_id, github: origin.repository, test_id }, nowMs);
+}
+
 /**
  * マシンのコンテナごとの、待っている依頼が変わると変わる値を引く関数。フロントが 5 秒ごとに読む一覧に添えるので、GitHub を読まない。
- * 依頼が出た・答えた・取り下げた・行が書き換わった（人へ出した、通知の行を作った）ときと、捌く期限を過ぎて人へ出たときに変わる
+ * 依頼が出た・答えた・取り下げた・行が書き換わった（人へ出した、通知の行を作った）ときと、捌く期限を過ぎて人へ出たときと、受け入れテストを始めたか、始めていない状態へ戻したときに変わる
  */
 export async function approvalMarksOf(db: Db, machineId: string, nowMs: number): Promise<(containerId: string) => string> {
-  const waiting = (await openApprovals(db, machineId)).flatMap(({ open, approval }) => (approval !== null && stateOf(approval.row) === "waiting" ? [{ containerId: open.row.container_id, facts: [approval.row.approval_id, approval.row.version, isHeld(approval.row, nowMs)] }] : []));
+  const waiting = await Promise.all(
+    (await openApprovals(db, machineId))
+      .flatMap(({ open, approval }) => (approval !== null && stateOf(approval.row) === "waiting" ? [{ containerId: open.row.container_id, row: approval.row }] : []))
+      .map(async ({ containerId, row }) => ({ containerId, facts: [row.approval_id, row.version, isHeld(row, nowMs), (await startOf(db, row, nowMs))?.row.start_id ?? null] })),
+  );
   return (containerId) => sha256Hex(JSON.stringify(waiting.filter((row) => row.containerId === containerId).map((row) => row.facts))).slice(0, 16);
 }

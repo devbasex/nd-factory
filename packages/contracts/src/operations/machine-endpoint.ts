@@ -117,6 +117,7 @@ import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOp
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../secret-sources.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
+import { substitution } from "../rows/local/acceptance-environments.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, acceptanceTest, acceptanceTestId, acceptanceTestsHeading } from "../rows/local/acceptance-tests.ts";
 import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
@@ -306,12 +307,12 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // approval_evidence は、承認の答えに付けた答えた時刻の受け取り（#2418。知らせない版は answered_at を知らず、応答の全体を読めない）。
 // browser_finished は、手元の Chrome への接続が切れた理由 finished（AI が使い終わった）の読み取り（#2516。知らせない版は知らない理由で応答の全体を読めないので、page にして返す）。
 // direct_transfer は、確定を待たずに始めた転送の結果と断る理由の読み取り（#2540。知らせない版は応答の全体を読めないので、前と同じく案として受ける）。
-// secret_check はシークレットの接続の確認の依頼の受け取り（#2186。知らせない版には、印も依頼も渡さない）。確認を打つ nd ランタイムができるまで、どの版も知らせない。
+// secret_check はシークレットの接続の確認の依頼の受け取り（#2186。知らせない版には、印も依頼も渡さない）。
 // own_issues は計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼みの受け取り（#2275・#2615。知らせない版には、どちらも頼まない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues"] as const;
-export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check" | "secret_check";
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues", "secret_check"] as const;
+export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
 export const CHUNK_LIMIT = 262_144;
@@ -538,6 +539,8 @@ export const approvalAnswer = z.discriminatedUnion("kind", [
     by: z.string().min(1).max(100),
     // 検証依頼の「期待と違う」で、違った手順の番号。ほかの回答には無い。検証依頼は、それを読める nd ランタイムだけが送るので、前の版には届かない
     step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
+    // 受け入れテストを、要る環境の代わりに別の環境で行ったこと。代えていない回答には無い。行の ID を付けた検証依頼への回答だけが持ち、行の ID を送る nd ランタイムはこれを読めるので、前の版には届かない
+    substitution: substitution.optional(),
   }),
 ]);
 export type ApprovalAnswer = z.infer<typeof approvalAnswer>;
@@ -1420,7 +1423,7 @@ export const INPUT_BATCH_MAX = 16;
 // messages は会話の文を、interrupts は応答の停止を、origins はエージェントが組んだ会話の文（出所の付いた文）を受け取れる nd ランタイムだけが付ける。
 // 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける。
 // session_messages は、別のセッションから届いた文（origin が session_message）を読める nd ランタイムだけが付ける。前の版は知らない出所で応答の全体を読めなくなるので、付けない版には返さない。
-// acceptance_tests は、「テスト開始」が送る受け入れテストの文を読める nd ランタイムだけが付ける（#2520）。その文の出所は #2686 が足し、付けない版には返さない
+// acceptance_tests は、受け入れテストの依頼の文（origin が acceptance_start か acceptance_drop）を読める nd ランタイムだけが付ける。理由は session_messages と同じで、付けない版には返さない
 export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional(), acceptance_tests: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す

@@ -5,6 +5,7 @@ import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
+import { isHeavyRead, meterReads } from "@nd-factory/core/read-meter";
 import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { CarryAnswer } from "../local/session-carries.ts";
@@ -115,7 +116,7 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
   // 実行環境ごとに 1 回だけ、最初の要求で残す。起点（api-fn.ts）は WebSocket・定期ジョブ・通知の関数にも束ねられ、
   // 読み込みのときに残すと、フロントの URL を使わない関数のログにも出る
   let webOriginReported = deps.webOrigin !== null;
-  return async (event) => {
+  return (event) => meterReads(async (readUnits) => {
     const requestId = event.requestContext.requestId;
     const log = deps.logFor({ request_id: requestId, fn: FN, endpoint: "machine" });
     if (!webOriginReported) {
@@ -128,8 +129,12 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
       // nd ランタイムは 5xx を同じ中身で送り直し、4xx を送り直さない
       return isContentRejected(error) ? problem(422, "content_rejected") : problem(503, "unavailable");
     });
+    const units = readUnits();
+    const read = { operation: operationByRoute(event.rawPath)?.name ?? null, status: response.statusCode, read_units: units };
+    if (isHeavyRead(units)) log.warn("手元のマシンの要求を終えた", { ...read, heavy_read: true });
+    else log.info("手元のマシンの要求を終えた", read);
     return await signed(event, response, deps, log);
-  };
+  });
 }
 
 // 拒む応答も含めて、応答に署名のヘッダを足す。署名できなければ、そのまま返す（検証する nd ランタイムは受けずに送り直し、検証を知らない版は動き続ける）
@@ -287,7 +292,8 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
   if (recorded === null) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...recorded.writes, auditOf()], async () => {
+  const starts = await local.acceptanceDeliveredWrites(deps.db, auth.row.user_id as Id<"usr">, recorded.delivered, nowMs);
+  return commitAndReply(exchange, [...recorded.writes, ...starts, auditOf()], async () => {
     // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
     await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
     return { results: recorded.results };

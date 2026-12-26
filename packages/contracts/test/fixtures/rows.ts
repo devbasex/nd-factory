@@ -81,6 +81,8 @@ import {
   retiredKeyRow,
   runsKey,
   runsRow,
+  sessionCommandsKey,
+  sessionCommandsRow,
   statusKey,
   statusRow,
   tailKey,
@@ -400,6 +402,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: purgeMarkKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, machine_id: id("mch", 9), user_id: USR, deleted_at: AT, purge_pending: "1" },
+  },
+  session_commands: {
+    schema: sessionCommandsRow,
+    keyOf: sessionCommandsKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", commands: { skills: [], builtins: ["compact"] }, expire_at: 1_900_000_000 },
   },
   status: {
     schema: statusRow,

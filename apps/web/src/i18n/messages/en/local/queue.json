@@ -282,8 +282,13 @@
         },
         "reason": {
           "out_of_scope": "Outside the allowed scope",
-          "repo_not_in_plan": "Repository not in the plan",
-          "repo_left": "Repository removed from the plan"
+          "repo_not_in_plan": "Not in the plan",
+          "repo_left": "Removed from the plan"
+        },
+        "state": {
+          "running": "Requested",
+          "failed": "Failed",
+          "absent": "Pending"
         },
         "rest_one": "{{count}} more",
         "rest_other": "{{count}} more",
@@ -303,6 +308,38 @@
           "offline": "Cannot add to the plan while offline",
           "machine": "Cannot add to the plan because the machine is disconnected or paused",
           "halted": "Cannot add to the plan because the session is not running"
+        }
+      },
+      "acceptance": {
+        "card": "Acceptance tests",
+        "place": "Where to test",
+        "allPlaces": "All ({{count}})",
+        "placeCount": "{{place}} ({{count}})",
+        "emptyPlace": "No tests can be done here",
+        "more": "Show {{count}} more",
+        "rest": "{{repo}} has {{count}} more. They appear as you finish the ones here",
+        "readAll": "Read all in the issues of {{repo}}",
+        "cut": " (Cut short. Read the rest in the issue)",
+        "next": "Acceptance test comes next",
+        "places": {
+          "phone": "Phone",
+          "pc_browser": "PC browser",
+          "os_device": "Specific OS device",
+          "permission": "Settings that need permission",
+          "occasion": "When the occasion comes"
+        },
+        "state": {
+          "turn": "Your turn",
+          "failed": "Not delivered",
+          "running": "Testing",
+          "sending": "Sending",
+          "elsewhere": "Testing in another session",
+          "dropping": "Being dropped"
+        },
+        "wait": {
+          "release": "Waiting for the release",
+          "delivery": "Waiting for it to arrive",
+          "ai_check": "AI is checking"
         }
       }
     }

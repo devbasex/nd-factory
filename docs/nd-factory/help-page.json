@@ -100,6 +100,24 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/secret-entry.md",
+      "id": "secret-entry",
+      "audience": "user",
+      "en": {
+        "title": "Register a secret and check the connection",
+        "summary": "Register a key for an external service from a card in the conversation, and check that it connects"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/help.md",
+      "id": "help",
+      "audience": "user",
+      "en": {
+        "title": "How to use Help",
+        "summary": "Open and read the guides in Help, then return to your conversation"
+      }
+    },
+    {
       "path": "docs/operations/start-and-plan.md",
       "id": "start-and-plan",
       "audience": "user",
@@ -260,6 +278,10 @@
     {
       "path": "docs/operations/retire-accounts-table.md",
       "reason": "1 回だけの移行の手順"
+    },
+    {
+      "path": "docs/nd-factory/manual/acceptance-tests.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするとき（#2669）に目次へ移す"
     }
   ]
 }

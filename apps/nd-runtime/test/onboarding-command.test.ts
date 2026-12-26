@@ -97,7 +97,7 @@ describe("ミッションのセッションの案内", () => {
     const definitions = join(root, "onboarding.json");
     await writeFile(mission, "mission/ses_1\n");
     if (placed) await writeFile(definitions, onboardingDefinitions());
-    const script = `source <(sed -n '/^onboarding_guide()/,/^}/p;/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${mission}"; onboarding="${definitions}"; work="${root}"; consult_guide thm_1 no ""`;
+    const script = `source <(sed -n '/^issue_assignee_guide=/p;/^onboarding_guide()/,/^}/p;/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${mission}"; onboarding="${definitions}"; work="${root}"; consult_guide thm_1 no ""`;
     return await new Promise((resolve, reject) => execFile("bash", ["-c", script], (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
   };
 
@@ -117,6 +117,13 @@ describe("ミッションのセッションの案内", () => {
     const waiting = onboarding.filter((line) => line.includes("確定"));
     expect(waiting).toEqual([expect.stringContaining("project_create")]);
     for (const direct of ["gh repo create", "gh issue create", "session_containers/create"]) expect(onboarding.filter((line) => line.includes(direct) && line.includes("直に作って"))).toHaveLength(1);
+  });
+
+  it("Issue を作るときは本人を担当者に付け、利用者がほかの担当者を挙げたら従うことを、選べる書き方でなく決まりとして伝える（#2680）", async () => {
+    const rules = (await guide(false)).split("\n").filter((line) => line.includes("担当者"));
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatch(/Issue を作るときは、本人を担当者に付ける.*--assignee @me/);
+    expect(rules[0]).toMatch(/利用者がほかの担当者を挙げたら、それに従う/);
   });
 
   it("定義が置かれていなければ、オンボーディングの案内を足さない", async () => {

@@ -33,7 +33,6 @@
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
       "waiting": "承認待ちの詳細",
-      "editorOf": "エディター: {{name}}",
       "workspace": "作業場所",
       "workspaceOf": "作業場所: {{name}}",
       "search": "検索",
@@ -113,7 +112,8 @@
       "truncated": "種類ごとに {{count}} 件まで表示しています。文字を追加すると絞り込めます",
       "documents": "{{project}} の文書",
       "sharedDocuments": "{{project}} の共有文書",
-      "openFile": "ファイルの名前で開く"
+      "openFile": "ファイルの名前で開く",
+      "help": "ヘルプを開く"
     }
   },
   "routes": {
@@ -182,6 +182,9 @@
     },
     "browserPage": {
       "title": "PC の Chrome の接続"
+    },
+    "help": {
+      "title": "ヘルプ"
     }
   }
 }

@@ -285,6 +285,11 @@
           "repo_not_in_plan": "計画に無いリポジトリ",
           "repo_left": "計画から除いたリポジトリ"
         },
+        "state": {
+          "running": "依頼中",
+          "failed": "失敗",
+          "absent": "反映待ち"
+        },
         "rest_one": "ほか {{count}} 件",
         "rest_other": "ほか {{count}} 件",
         "restAtLeast_one": "ほか {{count}} 件以上",
@@ -303,6 +308,38 @@
           "offline": "この端末がオフラインのため、計画に入れられません",
           "machine": "PC がオフラインか一時停止中のため、計画に入れられません",
           "halted": "セッションが動いていないため、計画に入れられません"
+        }
+      },
+      "acceptance": {
+        "card": "受け入れテスト",
+        "place": "行える場所",
+        "allPlaces": "すべて（{{count}}）",
+        "placeCount": "{{place}}（{{count}}）",
+        "emptyPlace": "この場所で行えるテストはありません",
+        "more": "ほかの {{count}} 件を表示",
+        "rest": "{{repo}} に、ほかに {{count}} 件あります。終えると、残りが順に出ます",
+        "readAll": "{{repo}} の Issue で全部を読む",
+        "cut": "（長いため途中まで。続きは Issue で読めます）",
+        "next": "このあと受け入れテスト",
+        "places": {
+          "phone": "スマートフォン",
+          "pc_browser": "PC のブラウザー",
+          "os_device": "特定の OS の実機",
+          "permission": "権限が必要な設定",
+          "occasion": "場面が来たとき"
+        },
+        "state": {
+          "turn": "あなたの番",
+          "failed": "届きませんでした",
+          "running": "テスト中",
+          "sending": "送っています",
+          "elsewhere": "別のセッションでテスト中",
+          "dropping": "不要にしています"
+        },
+        "wait": {
+          "release": "リリースを待っています",
+          "delivery": "届くのを待っています",
+          "ai_check": "AI が確認しています"
         }
       }
     }

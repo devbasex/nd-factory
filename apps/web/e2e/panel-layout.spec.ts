@@ -12,7 +12,7 @@ const STRICT_CSP = "script-src 'self'; style-src 'self'";
 // 線の色のトークン（ui/tokens.json・ui/tokens.dark.json の color.border）
 const BORDER = { light: "rgb(226, 223, 212)", dark: "rgb(63, 62, 58)" } as const;
 
-// Dockview のパネルの組のうち、中に置いた描き先の種類（screens/frame/panel-hosts.tsx の data-panel-host）
+// Dockview のペインのうち、中に置いた描き先の種類（screens/frame/panel-hosts.tsx の data-panel-host）
 const groupKinds = (page: Page) => page.locator(".nd-panels .dv-groupview [data-panel-host]").evaluateAll((hosts) => hosts.map((host) => host.getAttribute("data-panel-host")));
 
 // 見えている組ごとの、タブの種類の並び。左から、上から順

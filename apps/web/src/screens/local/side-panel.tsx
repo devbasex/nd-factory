@@ -8,7 +8,7 @@ import { Loading } from "../../ui/loading.tsx";
 import { usePlace } from "../shared/place.tsx";
 import type { DockPanelId } from "../../ui/panels.ts";
 
-// 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
+// 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
 const KINDS = ["queue", "run", "talk", "approval", "question", "verification", "editor"] as const;
@@ -88,16 +88,16 @@ const PanelIcon = () => (
   </Icon>
 );
 
-/** 補助パネルを開くボタン。パネルの配置で描かない幅で、会話の見出しに置く。開いている間は会話ごと隠れるので、見えるのは閉じている間だけ */
+/** 会話から開くパネルを開くボタン。名前は、パネルの配置で描く幅のボタン（ProgressOpen）と同じ「進捗」で、最後に見ていた中身があればそれを開く。パネルの配置で描かない幅で、会話の見出しに置く。開いている間は会話ごと隠れるので、見えるのは閉じている間だけ */
 export function PanelToggle({ open }: { open: () => void }) {
   const { t } = useI18n();
   return (
     <button
       type="button"
       className="nd-panel-toggle"
-      aria-label={t("local.sidePanel.name")}
+      aria-label={t("local.panel.queue")}
       aria-expanded={false}
-      title={t("local.sidePanel.open")}
+      title={t("frame.panels.progress.open")}
       onClick={open}
       data-part="panel-toggle"
     >
@@ -166,7 +166,7 @@ function PanelTabs({ id, kind, tabs, onTab }: { id: string; kind: PanelKind; tab
     if (to !== selected) onTab(tabs[to]!.search);
   };
   return (
-    <div className="nd-panel-tabs" role="tablist" aria-label={t("local.sidePanel.name")} onKeyDown={onKeyDown}>
+    <div className="nd-panel-tabs" role="tablist" aria-label={t("local.panel.tabs")} onKeyDown={onKeyDown}>
       {tabs.map((tab) => (
         <button
           key={tab.kind}
@@ -231,6 +231,7 @@ export function SidePanel({
   goesBack = false,
   dock = null,
   heading = null,
+  title = null,
   children,
 }: {
   kind: PanelKind;
@@ -245,6 +246,8 @@ export function SidePanel({
   dock?: DockPanelId | null;
   // 見出しの上に出す行（進捗のパネルの、どのセッションか）
   heading?: ReactNode;
+  // 見出しのタブの代わりに出す題（エディターの、開いているファイルを替える題）。あれば「戻る」を先に置く
+  title?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -252,15 +255,18 @@ export function SidePanel({
   const host = dock === null ? undefined : hosts?.dock(dock);
   const id = dock === null ? PANEL_ID : `${PANEL_ID}-${dock}`;
   const panel = usePanelFocus(stay, tabFocus);
-  const tabbed = dock === null || tabs.length > 1;
+  const tabbed = title === null && (dock === null || tabs.length > 1);
+  const back = dock === null ? <Button onClick={onClose}>{t(goesBack || title !== null ? "common.back" : "common.close")}</Button> : null;
   const content = (
     <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
       {heading}
-      <header className="nd-panel-head" hidden={!tabbed}>
+      <header className="nd-panel-head" hidden={!tabbed && title === null}>
+        {title === null ? null : back}
+        {title}
         {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
         {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
         {/* パネルの配置では、パネルのタブで閉じる */}
-        {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
+        {title === null ? back : null}
       </header>
       <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
         {children}

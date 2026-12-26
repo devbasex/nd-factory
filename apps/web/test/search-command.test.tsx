@@ -106,7 +106,8 @@ describe("候補", () => {
     expect(ids(all(), "setting:/p/").map((id) => toOf(id))).toEqual(["/p/prj_a/settings"]);
     expect(ids(all(), "documents:")).toEqual(["documents:prj_a", "documents:prj_b"]);
     expect(toOf("documents:prj_a")).toBe("/p/prj_a/docs");
-    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:past-sessions"]);
+    expect(ids(all(), "action:")).toEqual(["action:new-session", "action:create-project/team_a", "action:approvals", "action:help", "action:past-sessions"]);
+    expect(toOf("action:help")).toBe("/help");
     expect(toOf("action:create-project/team_a")).toBe("/projects?team=team_a&new=1");
     // やめたルート（R10〜R13）と、URL の # の節へは移さない
     const targets = ids(all(), "setting:").map((id) => toOf(id));

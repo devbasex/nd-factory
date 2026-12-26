@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatPanelId, editorPanelId, homeOf, isPanelOf, isSideKind, paneLimits, PANEL_KINDS, type PanelKindId, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
+import { chatPanelId, homeOf, isPanelOf, isSideKind, paneLimits, PANEL_KINDS, type PanelKindId, sessionOfPanel, SIDE_KINDS } from "../src/ui/panels.ts";
 import { SIDE_WIDTH } from "../src/ui/side-width.ts";
 import tokens from "../src/ui/tokens.json" with { type: "json" };
 
@@ -26,7 +26,7 @@ describe("パネルの種類", () => {
     const at = (pane: string) => (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((kind) => homeOf({}, kind) === pane);
     expect(at("side")).toEqual(["side", ...SIDE_KINDS]);
     expect(at("sub")).toEqual(["progress", "run"]);
-    expect(at("main")).toEqual(["chat", "page", "document", "waiting", "editor", "settings"]);
+    expect(at("main")).toEqual(["chat", "page", "document", "waiting", "editor", "settings", "help"]);
     expect([homeOf({ chat: "sub" }, "chat"), homeOf({ chat: "sub" }, "document")]).toEqual(["sub", "main"]);
   });
 
@@ -64,9 +64,9 @@ describe("チャットのタブの id", () => {
     expect(isPanelOf("document", "document:prj_1?doc=doc_1")).toBe(true);
     expect(isPanelOf("document", "document")).toBe(false);
     expect(isPanelOf("progress", "chat:mch_1/dev-0/organizer-1")).toBe(false);
-    expect(isPanelOf("editor", editorPanelId({ container_id: "dev-0" }))).toBe(true);
-    // フロント全体で 1 つだったときに覚えた配置も捨てない
+    expect(isPanelOf("editor", "editor:1")).toBe(true);
+    // フロント全体かセッションごとに 1 つだったときに覚えた配置も捨てず、エディターだけを外す
+    expect(isPanelOf("editor", "editor:dev-0")).toBe(true);
     expect(isPanelOf("editor", "editor")).toBe(true);
-    expect(isPanelOf("editor", "editor:mch_1/dev-0")).toBe(false);
   });
 });

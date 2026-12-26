@@ -2,6 +2,7 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import { AuditAppendOnlyError, checkAuditAppendOnly, expressionsOf, WriteConversionError, type Condition, type TransactItem, type Update } from "./conditional-write.ts";
 import { awsClient } from "./outbound.ts";
+import { addReadUnits } from "./read-meter.ts";
 
 // Db のポートと、DynamoDB の文書のクライアントで満たす実装。条件式は conditional-write の expressionsOf だけが書き出す
 
@@ -166,13 +167,17 @@ function markConversion<C extends TransactWriteCommand | UpdateCommand>(command:
   return command;
 }
 
+// 読みの応答に、使った読み取り単位を付けさせる（費用は変わらない）
+const METERED = { ReturnConsumedCapacity: "TOTAL" } as const;
+
 // 1 回のまとめての読みで渡せる鍵の数（DynamoDB の上限）
 const BATCH_GET_MAX = 100;
 
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
   return {
     async get(table, key, consistent) {
-      const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent }));
+      const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent, ...METERED }));
+      addReadUnits(out.ConsumedCapacity?.CapacityUnits);
       return out.Item ?? null;
     },
     async getMany(table, keys, consistent, columns) {
@@ -187,7 +192,8 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
         let Keys: Record<string, unknown>[] = batch.map(keyOf);
         // 応答の大きさの上限などで残った鍵を読み直す。1 件も読めない回は DynamoDB が例外にするので、必ず減る
         while (Keys.length > 0) {
-          const out = await client.send(new BatchGetCommand({ RequestItems: { [TableName]: { ...shared, Keys } } }));
+          const out = await client.send(new BatchGetCommand({ RequestItems: { [TableName]: { ...shared, Keys } }, ...METERED }));
+          for (const used of out.ConsumedCapacity ?? []) addReadUnits(used.CapacityUnits);
           rows.push(...(out.Responses?.[TableName] ?? []));
           Keys = out.UnprocessedKeys?.[TableName]?.Keys ?? [];
         }
@@ -203,8 +209,10 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
           ...keyConditionOf(keyCond),
           ConsistentRead: opts.consistent,
           ...pageOptionsOf(opts),
+          ...METERED,
         }),
       );
+      addReadUnits(out.ConsumedCapacity?.CapacityUnits);
       return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
     },
     async queryIndex(table, index, keyCond, opts) {
@@ -214,8 +222,10 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
           IndexName: index,
           ...keyConditionOf(keyCond),
           ...pageOptionsOf(opts),
+          ...METERED,
         }),
       );
+      addReadUnits(out.ConsumedCapacity?.CapacityUnits);
       return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
     },
     async scan(table, opts) {
