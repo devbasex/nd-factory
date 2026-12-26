@@ -1,7 +1,7 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, redo, redoDepth, selectAll, undo, undoDepth } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
@@ -42,7 +42,58 @@ export const readOnlyPart = new Compartment();
 /** 言語の色分けの部品。ファイルの名前から遅れて読む */
 export const languagePart = new Compartment();
 
-export const readOnlyOf = (readOnly: boolean): Extension => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
+/** 読むだけの間も本文がフォーカスを受けられるようにし、コピー・すべて選択・検索のキーを効かせる */
+export const readOnlyOf = (readOnly: boolean): Extension => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly), readOnly ? EditorView.contentAttributes.of({ tabindex: "0" }) : []];
+
+/** 読むだけと書けるを切り替える。検索の欄を開いたまま読むだけになったら、欄の中の置換も押せなくする（読むだけの間に開いた検索の欄には、置換が無い） */
+export function setReadOnly(view: EditorView, readOnly: boolean): void {
+  view.dispatch({ effects: readOnlyPart.reconfigure(readOnlyOf(readOnly)) });
+  for (const control of view.dom.querySelectorAll<HTMLInputElement | HTMLButtonElement>(".cm-search :is([name=replace], [name=replaceAll])")) control.disabled = readOnly;
+}
+
+/** メニューから呼ぶ、キーと同じ命令 */
+export const editorCommands = { undo, redo, selectAll, find: openSearchPanel } as const;
+export const canUndo = (state: EditorState): boolean => undoDepth(state) > 0;
+export const canRedo = (state: EditorState): boolean => redoDepth(state) > 0;
+
+/** 写す文と、切り取りで消す範囲。選んでいなければ、キーと同じくカーソルのある行 */
+function pickedOf(state: EditorState): { readonly text: string; readonly from: number; readonly to: number } {
+  const { from, to, empty } = state.selection.main;
+  if (!empty) return { text: state.sliceDoc(from, to), from, to };
+  const line = state.doc.lineAt(from);
+  return { text: line.text, from: line.from, to: Math.min(state.doc.length, line.to + 1) };
+}
+
+/** 選んだ所をクリップボードへ写す。写せなければ false */
+export async function copyPicked({ state }: EditorView): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(pickedOf(state).text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 選んだ所を切り取る。写せなければ、本文を消さずに false。写す間に本文が変わるか読むだけになっても、消さない */
+export async function cutPicked(view: EditorView): Promise<boolean> {
+  const { state } = view;
+  if (!(await copyPicked(view))) return false;
+  const { from, to } = pickedOf(state);
+  if (view.state.doc === state.doc && !view.state.readOnly) view.dispatch({ changes: { from, to }, scrollIntoView: true, userEvent: "delete.cut" });
+  return true;
+}
+
+/** クリップボードの文を貼り付ける。ブラウザーが断ったか、読む口が無ければ false */
+export async function pasteText(view: EditorView): Promise<boolean> {
+  let text: string;
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    return false;
+  }
+  if (!view.state.readOnly) view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: "input.paste" });
+  return true;
+}
 
 /** 1 つのファイルの本文の状態を作る。onSave は Ctrl S（Mac は ⌘ S）で呼び、onUpdate は状態が替わるたび（検索の欄を開いたときなども）に呼ぶ */
 export function codeState(doc: string, options: { readonly readOnly: boolean; readonly onSave: () => void; readonly onUpdate: (update: ViewUpdate) => void; readonly label: string }): EditorState {

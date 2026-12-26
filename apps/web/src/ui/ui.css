@@ -1203,6 +1203,12 @@ textarea {
   flex: 1;
   min-inline-size: 0;
 }
+.nd-menu-keys {
+  flex: none;
+  color: var(--color-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-note);
+}
 /* 押せない理由と説明は、項目の名前の頭にそろえて、すぐ下に出す */
 .nd-menu-reason {
   margin: 0;
@@ -4230,6 +4236,38 @@ input.nd-head-name {
   flex-direction: column;
   min-block-size: 0;
   min-inline-size: 0;
+  container: editor / inline-size;
+}
+/* 本文の上のメニューの 1 行。開いた面を、本文（CodeMirror は行番号に大きい重なりの順を付ける）の前に出す */
+.nd-editor-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-block-size: 2rem;
+  padding-inline: var(--space-2);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-editor-bar .nd-menu-button {
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.nd-editor-bar .nd-menu-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--color-hover);
+}
+.nd-editor-bar-all {
+  display: none;
+}
+/* サブペインは窓が広くても 360 px なので、窓でなくエディターの幅で 1 つにまとめる */
+@container editor (max-width: 479.98px) {
+  .nd-editor-bar-each {
+    display: none;
+  }
+  .nd-editor-bar-all {
+    display: block;
+  }
 }
 .nd-editor > .nd-note,
 .nd-editor-block {
@@ -4247,7 +4285,7 @@ input.nd-head-name {
 .nd-editor-code[hidden] {
   display: none;
 }
-/* スマートフォンの幅の題の行。題を押して開いているファイルを替え、右の × で閉じる。長い名前は省き、行を 1 段に収める */
+/* スマートフォンの幅の題の行。題を押して開いているファイルを替え、右の「⋯」からメニューを開く。長い名前は省き、行を 1 段に収める */
 .nd-editor-title {
   display: flex;
   flex: 1;
@@ -4264,17 +4302,15 @@ input.nd-head-name {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nd-editor-title-close {
+.nd-editor-title-menu {
   flex: none;
-  min-block-size: 2.75rem;
-  min-inline-size: 2.75rem;
   margin-inline-start: auto;
+}
+.nd-editor-title-menu .nd-menu-button {
   padding: 0;
   border: 0;
   background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+  text-align: center;
 }
 .nd-editor-banner {
   display: flex;
@@ -4304,11 +4340,13 @@ input.nd-head-name {
   min-block-size: 0;
   min-inline-size: 0;
   overflow: hidden;
+  isolation: isolate;
 }
 .nd-editor-code > .cm-editor {
   block-size: 100%;
 }
 .nd-editor-merge {
+  isolation: isolate;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -4362,9 +4400,9 @@ input.nd-head-name {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 保存のボタンは狭い幅だけに出す。広い幅では Ctrl S（⌘ S）で保存する */
 .nd-editor-save {
-  display: none;
+  flex: none;
+  white-space: nowrap;
 }
 @media (max-width: 639px) {
   .nd-editor-status {
@@ -4372,9 +4410,6 @@ input.nd-head-name {
   }
   .nd-editor-cursor {
     display: none;
-  }
-  .nd-editor-save {
-    display: contents;
   }
 }
 /* どのセッションの作業場所か。ツリーを送っても上端に残し、長い名前はサイドバーの幅で切る。送った行を上にのぞかせないよう、欄（.nd-side-files）の余白まで広げる */

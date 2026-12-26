@@ -146,6 +146,8 @@ e2e は、幅を変えるだけの 3 つの枠（`phone` 360 px・`tablet` 768 p
 
 e2e は、[幅の枠](#幅の枠) に加えて、スマートフォンの機種の枠 `mobile` を持つ（`apps/web/playwright.config.ts`）。`mobile` は Playwright の機種の設定 `Pixel 7`（幅 412 px）で、モバイルの表示（`isMobile`）・タッチ（`hasTouch`）・端末の倍率を真似る。`mobile` が打つのは崩れの検査（`apps/web/e2e/mobile-layout.spec.ts`）だけである。
 
+WebKit と Firefox の枠 `webkit`・`firefox`（幅 1280 px）は、ブラウザーで振る舞いが分かれる所の spec（`OTHER_BROWSER_SPECS`）だけを打つ。今はメニューの貼り付けを断られたとき（`editor-paste-denied.spec.ts`）だけである。ほかの spec は Chromium で打つ。ブラウザーは、CI が使う Playwright のイメージに入っている。
+
 崩れの検査は、フロントの主なページ（セッション一覧・過去のセッション・承認待ち・承認の詳細・設定・プロジェクトの設定・会話と進捗の帯・実行の詳細）を、機種の幅と 360 px の幅、ライトとダーク、上端と本文の途中で開き、次を一律に調べる（`apps/web/e2e/support/measure.ts` の `layoutFaults` と `smallTargets`）。
 
 | 崩れ | 見つけ方 |
