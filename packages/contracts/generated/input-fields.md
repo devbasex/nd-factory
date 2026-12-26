@@ -154,6 +154,12 @@
 | `answer` = `"cannot"` | `answer` | 定数 `"cannot"` | 必須 | — |
 | `answer` = `"cannot"` | `reason` | 文字列 | 必須 | 1〜2000 字 |
 
+## `notices.mark_read`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `via` | 列挙（`"web_push"`・`"slack"`） | 任意 | — |
+
 ## `notification_targets.create`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
@@ -250,6 +256,7 @@
 | — | `answers` | 配列（文字列） | 必須 | 4 件まで |
 | — | `images` | 配列（文字列（形の決まり）） | 任意 | 5 件まで |
 | — | `origin` | 列挙（`"ask_conversation"`） | 任意 | — |
+| — | `feature` | 列挙（`"element_pick"`・`"onboarding"`・`"mission_scenarios"`） | 任意 | — |
 
 ## `local_input_images.create`
 

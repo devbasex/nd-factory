@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { NO_ASSIGNEE } from "@nd-factory/contracts/values";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -156,7 +157,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
 }
 
 // onSend は会話へすぐ送る（ミッションのセッションのシナリオ）。sending は送っている途中か
-type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void; onSend: (text: string) => void; sending: boolean };
+type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void; onSend: (text: string, feature: MessageFeature) => void; sending: boolean };
 
 /** 開始のページ。会話にまだ人の発言が無い、フロントから始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
  * ミッションのセッションには、テーマの続きと新しく考えはじめる所を出す（screens/mission/mission-start.tsx） */

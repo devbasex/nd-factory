@@ -115,12 +115,12 @@ const auditRow = z.strictObject({
   changes: z.array(change).min(1).max(100),
 });
 
-// 機能 1 つの使われ方。uses は判定に使う日の合計で、unmeasured は null。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
+// 機能 1 つの使われ方。uses は判定に使う日の合計。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
 const featureUsage = z.strictObject({
   kind: z.enum(["operation", "flag"]),
   name: z.string().min(1).max(100),
   status: usageStatus,
-  uses: z.int().min(0).nullable(),
+  uses: z.int().min(0),
   days: z.array(z.strictObject({ day: z.iso.date(), uses: z.int().min(1), people: z.int().min(1) })),
 });
 
@@ -201,7 +201,7 @@ export const SAAS_OPERATIONS = [
           low_below: 10,
           features: [
             { kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-01-14", uses: 2, people: 1 }] },
-            { kind: "flag", name: "element_pick", status: "unmeasured", uses: null, days: [] },
+            { kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] },
             { kind: "operation", name: "local_inputs.create", status: "used", uses: 58, days: [{ day: "2026-01-15", uses: 30, people: 2 }, { day: "2026-01-14", uses: 28, people: 2 }] },
           ],
         }),

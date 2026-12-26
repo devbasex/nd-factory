@@ -11061,6 +11061,13 @@
       "notices.mark_read.item": {
         "type": "object",
         "properties": {
+          "via": {
+            "type": "string",
+            "enum": [
+              "web_push",
+              "slack"
+            ]
+          },
           "notice_id": {
             "type": "string",
             "pattern": "^ntc_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -11798,6 +11805,14 @@
             "type": "string",
             "enum": [
               "ask_conversation"
+            ]
+          },
+          "feature": {
+            "type": "string",
+            "enum": [
+              "element_pick",
+              "onboarding",
+              "mission_scenarios"
             ]
           },
           "machine_id": {
@@ -73273,21 +73288,13 @@
                             "low",
                             "used",
                             "recent",
-                            "not_judged",
-                            "unmeasured"
+                            "not_judged"
                           ]
                         },
                         "uses": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": 0,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
                         },
                         "days": {
                           "type": "array",

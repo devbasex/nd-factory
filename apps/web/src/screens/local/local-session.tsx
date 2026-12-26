@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
 import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
@@ -802,7 +803,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       setSending(null);
     }
   }, [sending, listedSending, busy]);
-  const sendMessage = (text: string, images: readonly File[], onFailed: () => void) => {
+  const sendMessage = (text: string, images: readonly File[], onFailed: () => void, feature?: MessageFeature) => {
     const canceller = new AbortController();
     const current = { text, images, putBack: onFailed, canceller };
     flight.current = current;
@@ -811,7 +812,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     setSending({ key, text, images: images.length, at: new Date(io.clock.epochMs()).toISOString(), inputId: null });
     const ids = { machine_id: machineId, container_id: containerId, session_id: currentId };
     const create = (imageIds: readonly string[]) =>
-      action.run("local_inputs.create", { question_id: null, answers: text.trim() === "" ? [] : [text], ...(imageIds.length === 0 ? {} : { images: imageIds }) }, { ids }, "local.message.sent", (item) => {
+      action.run("local_inputs.create", { question_id: null, answers: text.trim() === "" ? [] : [text], ...(imageIds.length === 0 ? {} : { images: imageIds }), ...(feature === undefined ? {} : { feature }) }, { ids }, "local.message.sent", (item) => {
         // 送ったことは行の状態で分かるので、知らせない
         action.setNote(null);
         const inputId = String(item["input_id"]);
@@ -1248,7 +1249,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
             }
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}
             // 送れなくても入力欄へは戻さない。書きかけの文を消さず、もう一度選べば送れる
-            onSend={session.role === "organizer" && !refused && !stopped ? (text) => sendMessage(text, [], () => {}) : null}
+            onSend={session.role === "organizer" && !refused && !stopped ? (text, feature) => sendMessage(text, [], () => {}, feature) : null}
             sending={busy || sending !== null}
           />
           <QueueBand
@@ -1276,7 +1277,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text) => sendMessage(text, [], () => onFill(text))} sending={busy || sending !== null} /> : null}
+          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text, feature) => sendMessage(text, [], () => onFill(text), feature)} sending={busy || sending !== null} /> : null}
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>

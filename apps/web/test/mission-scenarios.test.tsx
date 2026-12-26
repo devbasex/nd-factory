@@ -77,7 +77,7 @@ describe("送る文", () => {
     const { host, onSend } = openStart();
     for (const { id } of missionScenarios) {
       click(host.querySelector(`[data-mission-scenario="${id}"] button`));
-      expect(onSend).toHaveBeenLastCalledWith(`/${plugin}:${id}`);
+      expect(onSend).toHaveBeenLastCalledWith(`/${plugin}:${id}`, "mission_scenarios");
       expect(files[`skills/${id}/SKILL.md`]).toBeDefined();
     }
     expect(onSend).toHaveBeenCalledTimes(missionScenarios.length);
@@ -122,7 +122,7 @@ describe("会話の見出しの「⋯」", () => {
     expect(onSend).not.toHaveBeenCalled();
     click(buttonNamed(dialog!, "初期設定"));
     expect(host.querySelector("dialog")).toBeNull();
-    expect(onSend.mock.calls).toEqual([["/nd-factory:setup"]]);
+    expect(onSend.mock.calls).toEqual([["/nd-factory:setup", "mission_scenarios"]]);
   });
 
   it.each<[string, HeadOptions]>([

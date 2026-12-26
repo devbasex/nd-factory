@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { SCENARIOS, textIn } from "@nd-factory/contracts/onboarding";
 import { useContext, useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -28,7 +29,7 @@ type Theme = ThemeSet["themes"][number];
 const byTouched = (a: Theme, b: Theme): number => Number(a.problem !== null) - Number(b.problem !== null) || (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
 
 // onSend は会話へすぐ送る。送れなければ、送る文を入力欄へ戻す
-type StartProps = { client: RouteClient<"R17">; io: ScreenIo; projectId: string; onFill: (text: string) => void; onSend: (text: string) => void; busy: boolean };
+type StartProps = { client: RouteClient<"R17">; io: ScreenIo; projectId: string; onFill: (text: string) => void; onSend: (text: string, feature: MessageFeature) => void; busy: boolean };
 
 export function MissionStartPanel({ client, io, projectId, onFill, onSend, busy }: StartProps) {
   const { t } = useI18n();
@@ -102,7 +103,7 @@ export function MissionStartPanel({ client, io, projectId, onFill, onSend, busy 
   );
 }
 
-type MakingProps = { online: boolean; busy: boolean; onSend: (text: string) => void; onThink: () => void };
+type MakingProps = { online: boolean; busy: boolean; onSend: (text: string, feature: MessageFeature) => void; onThink: () => void };
 
 /** 「新しく作る」。シナリオを押すと、シナリオの名前と ID と、書いてあれば作りたいものを、その場で会話へ送る。新しい API は使わない */
 function NewMaking({ online, busy, onSend, onThink }: MakingProps) {
@@ -110,7 +111,7 @@ function NewMaking({ online, busy, onSend, onThink }: MakingProps) {
   const [wish, setWish] = useState("");
   const start = (name: string, id: string) => {
     const head = t("screens.mission.scenarioPrompt", { name, id });
-    onSend(wish.trim() === "" ? head : `${head}\n${t("screens.mission.wishLine", { text: wish.trim() })}`);
+    onSend(wish.trim() === "" ? head : `${head}\n${t("screens.mission.wishLine", { text: wish.trim() })}`, "onboarding");
   };
   return (
     <section aria-label={t("screens.mission.makeTitle")} data-part="new-making">

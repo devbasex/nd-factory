@@ -1531,6 +1531,17 @@ describe("手元の入力（local_inputs.*）", () => {
     expect(JSON.stringify(e.table.rows("audit"))).not.toContain("はい");
   });
 
+  it("使った機能の名前は、操作の記録の 1 行だけに残し、入力の行と一覧には出さない（#2580）", async () => {
+    const e = opened();
+    const sent = (await create(e, { question_id: null, answers: ["色を薄くして"], feature: "element_pick" })) as { item: { input_id: string } };
+    expect(e.table.rows("audit").flatMap((row) => row["feature"] ?? [])).toEqual(["element_pick"]);
+    expect(inputRow(e, sent.item.input_id)).not.toHaveProperty("feature");
+    expect(JSON.stringify(await call(e, "local_inputs.list", sessionItem()))).not.toContain("element_pick");
+    // 受けなかった文は、使ったことにならない
+    expect(await create(e, { answers: [], feature: "onboarding" })).toMatchObject({ ok: false });
+    expect(e.table.rows("audit").filter((row) => row["feature"] !== undefined)).toHaveLength(1);
+  });
+
   it("ほかの人には、答える・読む・取り下げるのどれも 404 で、行が増えない", async () => {
     const e = opened();
     const inputId = await created(e);

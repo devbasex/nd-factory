@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AttachedElement, elementLine, messageWith, useAttachedElements } from "../src/screens/local/attached-elements.ts";
 import { forgetKeptDrafts } from "../src/screens/local/kept-draft.ts";
@@ -48,7 +48,7 @@ describe("AI に渡す行", () => {
   });
 });
 
-type Send = (text: string, images: readonly File[], onFailed: () => void) => void;
+type Send = ComponentProps<typeof MessageComposer>["send"];
 function open(elements: readonly AttachedElement[]) {
   const send = vi.fn<Send>();
   let store!: ReturnType<typeof useAttachedElements>;
@@ -77,6 +77,7 @@ describe("入力欄に添えた要素", () => {
     typeInto(view.box, "色を薄くして");
     view.submit();
     expect(view.send.mock.calls[0]![0]).toBe(["色を薄くして", "", NOTE, ...left].join("\n"));
+    expect(view.send.mock.calls[0]![3]).toBe("element_pick");
     expect([view.box.value, view.lines()]).toEqual(["", []]);
     act(() => view.send.mock.calls[0]![2]());
     expect([view.box.value, view.lines()]).toEqual(["色を薄くして", left]);
