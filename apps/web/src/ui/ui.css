@@ -1235,12 +1235,11 @@ textarea {
   white-space: nowrap;
 }
 
-/* アクティビティバーと、サイドバーのセッションのほかの中身と、左右のペインの分割線。スマートフォンでは出さない */
+/* アクティビティバーと、サイドバーのセッションのほかの中身。スマートフォンでは出さない */
 .nd-activity-bar,
 .nd-side-files,
 .nd-side-approvals,
-.nd-side-documents,
-.nd-side-divider {
+.nd-side-documents {
   display: none;
 }
 
@@ -2148,7 +2147,7 @@ div.nd-settings-head::after {
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-frame[data-side="closed"] #side,
-  .nd-side:not([data-kind="session"]) > :not(.nd-side-files, .nd-side-approvals, .nd-side-documents, .nd-side-divider) {
+  .nd-side:not([data-kind="session"]) > :not(.nd-side-files, .nd-side-approvals, .nd-side-documents) {
     display: none;
   }
   /* 作業場所のツリーと検索。長い名前は、サイドバーの幅で切る */
@@ -2172,34 +2171,6 @@ div.nd-settings-head::after {
   }
   :is(.nd-side-files, .nd-side-approvals) h2 {
     font-size: var(--font-size-body);
-  }
-  /* つかめる範囲は、サイドバーと本文の余白にまたがらせる。見える線はサイドバーの縁と同じ所に出す */
-  .nd-side-divider {
-    position: absolute;
-    inset-block: 0;
-    inline-size: calc(var(--space-2) + var(--space-4));
-    cursor: col-resize;
-    touch-action: none;
-    user-select: none;
-  }
-  .nd-side-divider[data-side="left"] {
-    inset-inline-end: calc(-1 * var(--space-4));
-    display: block;
-  }
-  .nd-side-divider::after {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    inline-size: 3px;
-  }
-  .nd-side-divider[data-side="left"]::after {
-    inset-inline-start: calc(var(--space-2) - 2px);
-  }
-  .nd-side-divider[data-side="right"]::after {
-    inset-inline-end: calc(var(--space-2) - 2px);
-  }
-  .nd-side-divider:is(:hover, :active, :focus-visible)::after {
-    background: var(--color-focus);
   }
   .nd-sessions {
     flex: 1;
@@ -4080,8 +4051,7 @@ input.nd-head-name {
     --nd-side-room: calc(100vw - var(--size-activity) - var(--nd-chat-room) - var(--size-panel-min));
     --nd-panel-max: calc(100vw - var(--nd-chat-room) - var(--nd-left));
     --nd-panel-default: var(--size-panel);
-    /* --nd-panel-width は、人が変えた幅（side-panel.tsx が入れる） */
-    --nd-panel-space: clamp(var(--size-panel-min), var(--nd-panel-width, var(--nd-panel-default)), var(--nd-panel-max));
+    --nd-panel-space: clamp(var(--size-panel-min), var(--nd-panel-default), var(--nd-panel-max));
   }
   /* 資料とエディターは広く使うので、初めは会話 2・資料 3 の幅にする */
   .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"], [data-panel="editor"])) {
@@ -4116,13 +4086,6 @@ input.nd-head-name {
   }
   .nd-panel-head > .nd-button-box {
     display: none;
-  }
-  .nd-side-divider[data-side="right"] {
-    position: fixed;
-    inset-block: var(--nd-top-space) var(--nd-bar-height);
-    inset-inline-end: calc(var(--nd-panel-space) - var(--space-2));
-    z-index: 1;
-    display: block;
   }
   /* 本文の上の知らせを、会話の横のパネルと開閉のボタンの下に隠さない */
   .nd-body:has(.nd-panel-toggle) > :not(main) {

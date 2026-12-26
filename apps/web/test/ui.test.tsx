@@ -37,8 +37,8 @@ describe("部品のカタログ", () => {
   it("ディレクトリの部品のファイルと両方向で一致する", () => {
     const files = readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(CATALOG.map((c) => c.file).sort()).toEqual(files.sort());
-    expect(CATALOG).toHaveLength(30);
-    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(30);
+    expect(CATALOG).toHaveLength(29);
+    expect(new Set(CATALOG.map((c) => c.name)).size).toBe(29);
     expect(CATALOG.filter((c) => c.component.name !== c.name)).toEqual([]);
   });
 });
@@ -80,12 +80,11 @@ describe("枠", () => {
       const { host } = render(frame({ banner: <p>知らせ</p>, settings: settings(focus) }));
       return {
         side: host.querySelector("#side")?.textContent,
-        divider: host.querySelector("#side [role=separator]")?.getAttribute("aria-valuenow"),
         bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),
       };
     };
-    expect(drawn("talk")).toEqual({ side: "一覧", divider: "270", bodies: [["知らせ本文", "main", null]] });
-    expect(drawn("settings")).toEqual({ side: "一覧", divider: "270", bodies: [["知らせ設定の中身", "main", "settings"]] });
+    expect(drawn("talk")).toEqual({ side: "一覧", bodies: [["知らせ本文", "main", null]] });
+    expect(drawn("settings")).toEqual({ side: "一覧", bodies: [["知らせ設定の中身", "main", "settings"]] });
   });
 });
 

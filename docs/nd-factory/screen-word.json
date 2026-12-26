@@ -491,12 +491,6 @@
         "other_product"
       ]
     },
-    "apps/web/src/ui/side-divider.tsx": {
-      "lines": 2,
-      "reasons": [
-        "physical"
-      ]
-    },
     "apps/web/src/ui/ui.css": {
       "lines": 16,
       "reasons": [
