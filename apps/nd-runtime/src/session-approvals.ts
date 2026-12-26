@@ -100,6 +100,13 @@ async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: reado
   return kept;
 }
 
+/** コンテナ 1 つのクローンで、`ndf run`・スーパーバイザー・`ndf ask` が待つものを並べて読む */
+async function readWaiting(place: SessionPlace, path: string, signal?: AbortSignal) {
+  const ndf = place.run("ndf");
+  const [runs, askings, asks] = await Promise.all([readRunApprovals(ndf, path, signal), readSupervisorAskings(ndf, path, signal), readAsks(ndf, path, signal)]);
+  return { runs, askings, asks };
+}
+
 /**
  * 動いているコンテナの承認。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
  * 計画はマシンに 1 つで、同じマシンのコンテナは同じ計画を読む。サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目は、
@@ -114,19 +121,20 @@ export type UnreadPlace = { container_id: WaitingPlace["container_id"]; reason: 
 
 /** readSessionApprovals と同じく読み、読めなかったコンテナ（クローンの無いコンテナは除く）を理由とともに添える */
 export async function readSessionApprovalsOr(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<{ places: PlaceApprovals[]; unread: UnreadPlace[] }> {
-  const clones: { place: SessionPlace; clone: { path: string; repository: string } }[] = [];
-  for (const place of places) {
-    const clone = await cloneOf(place, signal);
-    if (clone !== null) clones.push({ place, clone });
-  }
+  // コンテナごとの `ndf` は、合わせて数秒かかる。コンテナの数だけ遅れないよう並べて読み、重なりを除くまとめは、渡された順に行う
+  const clones = (
+    await Promise.all(
+      places.map(async (place) => {
+        const clone = await cloneOf(place, signal);
+        return clone === null ? [] : [{ place, clone, ...(await readWaiting(place, clone.path, signal)) }];
+      }),
+    )
+  ).flat();
   const mains = new Set(clones.map(({ clone }) => clone.repository.toLowerCase()));
   const taken = new Set<string>();
   const out: PlaceApprovals[] = [];
   const unread: UnreadPlace[] = [];
-  for (const { place, clone } of clones) {
-    const runs = await readRunApprovals(place.run("ndf"), clone.path, signal);
-    const askings = runs === null ? null : await readSupervisorAskings(place.run("ndf"), clone.path, signal);
-    const asks = askings === null || askings === UNKNOWN_VERSION ? null : await readAsks(place.run("ndf"), clone.path, signal);
+  for (const { place, clone, runs, askings, asks } of clones) {
     if (runs === null || askings === null || askings === UNKNOWN_VERSION || asks === null) {
       // 待っている承認が無いと読まない。送らなければ、サーバーは前の依頼を保つ
       unread.push({ container_id: place.container_id, reason: askings === UNKNOWN_VERSION ? "version" : "failed" });
