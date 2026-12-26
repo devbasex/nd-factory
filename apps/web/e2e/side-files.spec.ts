@@ -79,7 +79,7 @@ const node = (page: Page, path: string) => tree(page).locator(`[data-file="${pat
 const names = (page: Page) => tree(page).getByRole("treeitem").evaluateAll((items) => items.map((item) => item.getAttribute("data-file")));
 const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
 const code = (page: Page) => panel(page).locator('[data-part="editor-code"] .cm-content');
-const fileTabs = (page: Page) => panel(page).locator(".nd-editor-tab");
+const fileTabs = (page: Page) => panel(page).locator(".nd-editor-tab-name");
 /** エディターのファイルのタブの、名前とプレビューか */
 const tabs = (page: Page) => fileTabs(page).evaluateAll((all) => all.map((one) => [one.textContent, getComputedStyle(one).fontStyle === "italic"]));
 const field = (page: Page, name: string) => page.getByRole("searchbox", { name, exact: true });
@@ -279,7 +279,7 @@ test.describe("4 つのペインを並べる幅", () => {
     await code(page).click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type("// 追記");
-    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts ●", false]]);
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts ● 保存していない変更", false]]);
 
     // ツリーとエディターは 1 本の接続を分け合い、サイドバーを替えても切らない
     await icon(page, "セッション").click();

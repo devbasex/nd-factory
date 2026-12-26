@@ -30,6 +30,7 @@ import { DEVICE_PARTS, deviceBrowser } from "./device.ts";
 import { type DeviceProblem, DeviceUnavailable } from "./device-problem.tsx";
 import { forgetKeptDrafts } from "../screens/local/kept-draft.ts";
 import { forgetLayout } from "../screens/frame/kept-layout.ts";
+import { forgetSessionFiles } from "../screens/local/editor-connection.ts";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
 import { routeClientOf } from "./operations.ts";
@@ -224,7 +225,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュと、書きかけの文も消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れのキャッシュと、書きかけの文と、開いているファイルも消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
@@ -232,6 +233,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       forgetKeptDrafts(win.sessionStorage);
       // 次の人へ前の人のパネルの配置を残さない。左ペインの開閉と幅は残す（panel-layout.md の「配置を覚える所」）
       forgetLayout(win.localStorage);
+      forgetSessionFiles();
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),
@@ -435,7 +437,13 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
     signoutFlag: { present: flagPresent, watch: (onFlag) => watchFlag(onFlag, win) },
     connectivity,
     signout: (config) => signoutPortOf({ win, config, auth: authOf(config), apiFetch, loginStore, connectivity, channel, log }),
-    signedOut: { watch: (onSignedOut) => watchSignedOut(win, channel, onSignedOut) },
+    signedOut: {
+      watch: (onSignedOut) =>
+        watchSignedOut(win, channel, () => {
+          forgetSessionFiles();
+          onSignedOut();
+        }),
+    },
     sender,
     offlineData: {
       async open(api) {

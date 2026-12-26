@@ -1,6 +1,6 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
 import { mockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
-import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
+import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isAcceptanceTest, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
 import type { Clock } from "@nd-factory/core/clock";
@@ -22,7 +22,7 @@ import { loadApproval } from "./waiting.ts";
 
 // 依頼を先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
 // ワーカーとレフェリーの依頼は、同じセッションにバトラーの会話があればバトラー待ち（期限 10 分）、無くオーガナイザーの会話があれば
-// オーガナイザー待ち（期限 20 分）で作り、フロントに出さない。どちらも無ければすぐ人へ出す。捌く者はコンテナの中の `nd-approvals` で、
+// オーガナイザー待ち（期限 20 分）で作り、フロントに出さない。どちらも無いか、受け入れテストの行の ID の付いた検証依頼なら、すぐ人へ出す。捌く者はコンテナの中の `nd-approvals` で、
 // 自分で答える・人へ出す・取り下げるを返す。期限を過ぎたものは、読むたびの判定（isHeld）で人へ出る。
 // バトラーが捌いた結果と期限切れは、オーガナイザーの会話があれば、1 つの文で知らせる
 
@@ -30,11 +30,12 @@ type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_r
 
 /**
  * 依頼を作るときと、送り直した前の答えを渡せずに待ちへ戻すときの、だれが捌くか。ワーカーとレフェリーの依頼は、バトラーがいればバトラー待ち、いなくてオーガナイザーがいればオーガナイザー待ち、
- * どちらもいなければ人へ出す（no_organizer）。オーガナイザーかバトラーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
+ * どちらもいなければ人へ出す（no_organizer）。受け入れテストの行の ID の付いた検証依頼（acceptanceTest が真）は、だれがいても人へ出す。オーガナイザーかバトラーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
  */
-export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: SessionContainerRow, issuer: ApprovalIssuer | undefined, nowMs: number): Promise<Triage> {
+export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: SessionContainerRow, issuer: ApprovalIssuer | undefined, acceptanceTest: boolean, nowMs: number): Promise<Triage> {
   if (issuer === undefined) return {};
   if (issuer === "organizer" || issuer === "butler") return { issuer };
+  if (acceptanceTest) return { issuer, triage: "human" };
   const triager = triagerOf(container, await readSessions(db, machineId), nowMs);
   if (triager === null) return { issuer, triage: "human", triage_reason: "no_organizer" };
   return { issuer, triage: triager, triage_until: new Date(nowMs + TRIAGE_WINDOW_MS[triager]).toISOString() };
@@ -228,7 +229,7 @@ async function applyEscalate({ db, log, found, recorded, applied }: Held, item: 
 
 /**
  * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
- * 答えるのは organizerMayAnswer が許すものだけ（要求・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
+ * 答えるのは organizerMayAnswer が許すものだけ（要求・リリースの承認・取り返しのつかない操作・受け入れテストの検証依頼は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
  * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
  * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
  */
@@ -241,6 +242,8 @@ async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_i
   // 応答を失って送り直した返しは、もう当たっていれば受けたと返す
   if (alreadyApplied(item, row)) return plain(RECORDED);
   if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
+  // 受け入れテストの検証依頼は、はじめから人へ出ている。AI の答えには、捌く期限でなく、人に限ることを理由に返す
+  if (item.action === "answer" && row.gate === "verify" && isAcceptanceTest(await readMaterial(db, row.approval_id))) return plain(refused(403, "human_only"));
   if (!isHeld(row, clock.epochMs())) return plain(refused(409, "triage_closed"));
   const by: Triager = row.triage === "butler" ? "butler" : "organizer";
   const held: Held = {

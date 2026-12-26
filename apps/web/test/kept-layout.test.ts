@@ -87,6 +87,34 @@ describe("パネルの配置を覚える", () => {
     expect(of([leaf("side", 270, ["side"]), leaf("main", 1010, ["waiting"])], ["side", "waiting"])).toBeNull();
   });
 
+  it("エディターのパネルは覚えず、前の版が書いた配置からもエディターだけを外す", () => {
+    const EDITOR = "editor:ses_1";
+    const leaf = (id: string, size: number, views: string[]) => ({ type: "leaf", size, data: { id, views, activeView: views.at(-1) } });
+    const layoutOf = (data: object[], active: string) => ({
+      ...LAYOUT,
+      grid: { ...LAYOUT.grid, root: { type: "branch", size: 700, data }, maximizedNode: { location: [1] } },
+      panels: { side: { id: "side", contentComponent: "side" }, [CHAT]: { id: CHAT, contentComponent: "chat" }, [EDITOR]: { id: EDITOR, contentComponent: "editor" } },
+      activeGroup: active,
+    });
+    const beside = layoutOf([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT, EDITOR])], "main");
+    const alone = layoutOf([leaf("side", 270, ["side"]), leaf("main", 650, [CHAT]), leaf("sub", 360, [EDITOR])], "sub");
+    const before = (desktop: object) => memoryStorage({ [PANEL_LAYOUT_KEY]: JSON.stringify({ version: PANEL_LAYOUT_VERSION, desktop }) }).storage;
+    const written = (desktop: object) => {
+      const { storage, values } = memoryStorage();
+      keepLayout(storage, "desktop", desktop as never);
+      expect(values.get(PANEL_LAYOUT_KEY)).not.toContain("editor");
+      return storage;
+    };
+    for (const storageOf of [before, written]) {
+      const [kept, moved] = [keptLayout(storageOf(beside), "desktop")!, keptLayout(storageOf(alone), "desktop")!];
+      expect(kept).toMatchObject({ activeGroup: "main", grid: { root: { data: [leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT])] }, maximizedNode: { location: [1] } } });
+      expect(Object.keys(kept.panels)).toEqual(["side", CHAT]);
+      // エディターだけのペインはペインごと外し、選んでいたペインと最大化は持ち越さない
+      expect(moved.grid.root.data).toEqual([leaf("side", 270, ["side"]), leaf("main", 1010, [CHAT])]);
+      expect([moved.activeGroup, "maximizedNode" in moved.grid]).toEqual([undefined, false]);
+    }
+  });
+
   it("文書のパネルの先頭にあった文書の一覧だけを外し、同じペインの文書のタブと会話を引き継ぐ", () => {
     const DOCUMENT = "document:prj_1?doc=doc_1";
     const views = (...ids: string[]) => ({ type: "leaf", size: 1010, data: { id: "main", views: ids, activeView: "documents" } });

@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -44,7 +44,7 @@ export const languagePart = new Compartment();
 
 export const readOnlyOf = (readOnly: boolean): Extension => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 
-/** 1 つのファイルの本文の状態を作る。onSave は Ctrl S（Mac は ⌘ S）で呼び、onUpdate は中身かカーソルが動くたびに呼ぶ */
+/** 1 つのファイルの本文の状態を作る。onSave は Ctrl S（Mac は ⌘ S）で呼び、onUpdate は状態が替わるたび（検索の欄を開いたときなども）に呼ぶ */
 export function codeState(doc: string, options: { readonly readOnly: boolean; readonly onSave: () => void; readonly onUpdate: (update: ViewUpdate) => void; readonly label: string }): EditorState {
   return EditorState.create({
     doc,
@@ -61,7 +61,7 @@ export function codeState(doc: string, options: { readonly readOnly: boolean; re
       keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) }, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
       EditorView.contentAttributes.of({ "aria-label": options.label }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged || update.selectionSet) options.onUpdate(update);
+        if (update.state !== update.startState) options.onUpdate(update);
       }),
       readOnlyPart.of(readOnlyOf(options.readOnly)),
       languagePart.of([]),
@@ -69,9 +69,15 @@ export function codeState(doc: string, options: { readonly readOnly: boolean; re
   });
 }
 
-/** 差分の 2 つの面の本文の拡張。色はほかの本文と同じ */
-export function mergeSideExtensions(label: string, readOnly: boolean): Extension {
-  return [lineNumbers(), syntaxHighlighting(highlight), theme, EditorView.contentAttributes.of({ "aria-label": label }), readOnlyOf(readOnly)];
+/** 差分の 2 つの面の本文の拡張。色はほかの本文と同じ。onDoc を渡した面は書け、変わるたびに今の中身を渡す */
+export function mergeSideExtensions(label: string, onDoc: ((doc: Text) => void) | null): Extension {
+  return [
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) onDoc?.(update.state.doc);
+    }),
+    lineNumbers(), syntaxHighlighting(highlight), theme, EditorView.contentAttributes.of({ "aria-label": label }),
+    readOnlyOf(onDoc === null),
+  ];
 }
 
 /** ファイルの名前に合う言語の色分けを読む。合う言語が無ければ null */

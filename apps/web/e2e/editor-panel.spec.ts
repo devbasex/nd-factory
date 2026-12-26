@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { layoutTab, materialPanel, showChat } from "./support/panel.ts";
+import { closePanel, layoutTab, materialPanel, showChat } from "./support/panel.ts";
 
 // セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // メインペインに開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
@@ -107,6 +107,17 @@ const reads = (files: FakeWorkspace) => files.requests.filter((request) => reque
 const writes = (files: FakeWorkspace) => files.requests.filter((request) => request.op === "write");
 const listButton = (page: Page) => page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:42" });
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
+
+const listTab = (page: Page) => panel(page).locator(".nd-editor-tab").filter({ hasText: "list.ts" });
+const closeDialog = (page: Page) => page.getByRole("dialog", { name: "「list.ts」に保存していない変更があります" });
+/** ファイルのタブの閉じるボタンを押す */
+const closeList = (page: Page) => panel(page).getByRole("button", { name: "list.ts を閉じる" }).click();
+/** 会話へ戻って、もう一度ファイルを開く */
+async function reopenList(page: Page): Promise<void> {
+  if (isPhone(page)) await closePanel(page);
+  await showChat(page);
+  await openList(page);
+}
 
 /** 会話のファイルの名前から、その行を開く */
 async function openList(page: Page): Promise<void> {
@@ -241,6 +252,8 @@ test.describe("4 つのペインを並べる幅", () => {
     await editorButton(page).click();
     await expect(panel(page)).toBeVisible();
     await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    // パネルを閉じても、書きかけは置き場に残る
+    await expect(code(page)).toContainText("// 書きかけ");
     expect(Math.round((await pane("editor").boundingBox())!.x)).toBe(Math.round(sub.x));
   });
 
@@ -329,6 +342,23 @@ test.describe("4 つのペインを並べる幅", () => {
     expectSameLink(world, files, SES);
   });
 
+  test("窓の幅が 1024 px か 640 px を跨いでも、書きかけが残り、そのまま保存できる", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { files } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, "// 書きかけ");
+    for (const width of [1000, 600, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(code(page)).toContainText("// 書きかけ");
+      await expect(listTab(page)).toContainText("●");
+    }
+    await expect(async () => {
+      await save(page);
+      await expect(stateText(page)).toHaveText("保存済み", { timeout: 1000 });
+    }).toPass();
+    expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST}// 書きかけ`);
+  });
+
   test("パネルを開いている間は 10 分ごとに接続の期限を延ばし、開き直さない。セッションの一覧を読み直しても、中継へつなぎ直さない", async ({ page }) => {
     await page.clock.install();
     const { world, files } = await open(page);
@@ -355,7 +385,7 @@ test.describe("4 つのペインを並べる幅", () => {
     // カーソルは 42 行目にあり、その行が見えている
     await expect(panel(page).locator(".nd-editor-cursor")).toHaveText("42:1");
     await expect(panel(page).locator(".cm-activeLine")).toHaveText(LINE_42);
-    await expect(panel(page).getByRole("button", { name: "list.ts" })).toHaveAttribute("aria-current", "page");
+    await expect(panel(page).getByRole("button", { name: "list.ts", exact: true })).toHaveAttribute("aria-current", "page");
     expect(reads(files)).toEqual(["src/invoice/list.ts"]);
     await showChat(page);
     await listButton(page).click();
@@ -437,6 +467,89 @@ test.describe("スマートフォンの幅", () => {
   });
 });
 
+test.describe("ファイルのタブを閉じる", () => {
+  test("変更の無いタブは聞かずに閉じる。変更があれば聞き、「やめる」は書きかけを残し、「保存せずに閉じる」は書かずに、「保存して閉じる」は書いてから閉じる", async ({ page }) => {
+    const { files } = await open(page);
+    await openList(page);
+    await closeList(page);
+    await expect(listTab(page)).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(panel(page).locator('[data-part="editor-empty"]')).toBeVisible();
+
+    await reopenList(page);
+    await typeAtEnd(page, " // 書きかけ");
+    await closeList(page);
+    // 開いたときのフォーカスは、失うものの無い「やめる」にある
+    await expect(closeDialog(page).getByRole("button", { name: "やめる" })).toBeFocused();
+    await expect(closeDialog(page).getByRole("button")).toHaveText(["やめる", "保存せずに閉じる", "保存して閉じる"]);
+    await closeDialog(page).getByRole("button", { name: "やめる" }).click();
+    await expect(closeDialog(page)).toHaveCount(0);
+    await expect(code(page)).toContainText("// 書きかけ");
+
+    await closeList(page);
+    await closeDialog(page).getByRole("button", { name: "保存せずに閉じる" }).click();
+    await expect(listTab(page)).toHaveCount(0);
+    expect(writes(files)).toEqual([]);
+
+    await reopenList(page);
+    await expect(code(page)).not.toContainText("// 書きかけ");
+    await typeAtEnd(page, " // 追記");
+    await closeList(page);
+    await closeDialog(page).getByRole("button", { name: "保存して閉じる" }).click();
+    await expect(listTab(page)).toHaveCount(0);
+    expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 追記`);
+  });
+
+  test("保存に失敗したら閉じず、書きかけと知らせを残す", async ({ page }) => {
+    const { files } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, " // 書きかけ");
+    files.dropNextWriteReply();
+    await closeList(page);
+    await closeDialog(page).getByRole("button", { name: "保存して閉じる" }).click();
+    await expect(panel(page).locator('[data-part="editor-note"]')).toContainText("保存できませんでした");
+    await expect(listTab(page)).toContainText("●");
+    await expect(code(page)).toContainText("// 書きかけ");
+  });
+
+  test("AI が先に変えたか作業中で保存できない間は、「保存して閉じる」を押せず、理由を出す", async ({ page }) => {
+    const { world, files } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, " // 書きかけ");
+    await files.change("src/invoice/list.ts", `${LIST}\n// AI の変更`);
+    await expect(panel(page).getByRole("alert")).toBeVisible();
+    await closeList(page);
+    const saveAndClose = closeDialog(page).getByRole("button", { name: "保存して閉じる" });
+    await expect(saveAndClose).toBeDisabled();
+    await expect(closeDialog(page).getByRole("status")).toContainText("AI が先にこのファイルを変更した");
+    // 出している間に作業中になっても、理由が替わる
+    world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
+    await expect(closeDialog(page).getByRole("status")).toContainText("Claude が作業中", { timeout: 15_000 });
+    await expect(saveAndClose).toBeDisabled();
+    await closeDialog(page).getByRole("button", { name: "やめる" }).click();
+    await expect(code(page)).toContainText("// 書きかけ");
+    expect(writes(files)).toEqual([]);
+  });
+
+  test("セッションが停止しただけなら、タブと書きかけを残して「再開」を出し、動き出したらそのまま保存できる", async ({ page }) => {
+    const { world, files } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, " // 書きかけ");
+    const containers = (state: string) => void (world.replies["session_containers.list"] = listOf([containerOf(state), containerOf("running", OTHER_SES)]));
+    containers("stopped");
+    await expect(panel(page).locator('[data-editor-block="stopped"]').getByRole("button", { name: "再開" })).toBeVisible({ timeout: 15_000 });
+    await expect(listTab(page)).toContainText("●");
+    await expect(code(page)).toContainText("// 書きかけ");
+    containers("running");
+    await expect(panel(page).locator("[data-editor-block]")).toHaveCount(0, { timeout: 15_000 });
+    await expect.poll(() => files.connections()).toBe(2);
+    await expect.poll(() => files.requests.filter(({ op }) => op === "watch").length).toBe(2);
+    await save(page);
+    await expect(stateText(page)).toHaveText("保存済み");
+    expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 書きかけ`);
+  });
+});
+
 // モックの 6 つの場面（docs/nd-factory/mock/editor/）。どの幅の project でも、ライトとダークで流す
 for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`モックの場面（${colorScheme}）`, () => {
@@ -450,11 +563,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(stateText(page)).toHaveText("保存済み");
       await typeAtEnd(page, " // 追記");
       await expect(stateText(page)).toHaveText("保存していない変更");
-      await expect(panel(page).getByRole("button", { name: "list.ts ●" })).toBeVisible();
+      await expect(listTab(page)).toContainText("●");
+      await expect(panel(page).getByRole("button", { name: "list.ts 保存していない変更", exact: true })).toBeVisible();
       await expectInside(page);
       await save(page);
       await expect(stateText(page)).toHaveText("保存済み");
       expect(writes(files)).toEqual([{ op: "write", path: "src/invoice/list.ts", content: `${LIST} // 追記`, base: sha256(LIST) }]);
+      await expect(listTab(page)).not.toContainText("●");
       expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST} // 追記`);
       await expectInside(page);
     });

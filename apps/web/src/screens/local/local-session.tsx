@@ -226,8 +226,7 @@ const UnitRow = memo(
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
 // docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）。
-// editing は、この会話のエディターを開いているか。開いている間は、会話のタブが見えていなくても読み続ける
-function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean, editing: boolean) {
+function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, containerId: string, sessionId: string, rows: readonly SessionRow[] | null, docked: boolean) {
   const transcript = useTranscript(`${machineId}/${containerId}/${sessionId}`);
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
@@ -438,7 +437,7 @@ function useLocalSession(client: LocalClient, io: ScreenIo, machineId: string, c
     setReadFor(kept);
   }, [addAgents, cache, client, reader, serial, restore, markGone, syncEpoch, loadLatest, readNewer, readInputs]);
 
-  const polling = useForegroundPolling(read, POLL_MS, editing || (docked && readFor !== io.device));
+  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
 
   // 端末のデータはフロントより後に開くことがある。開いたら、次の読み出しを待たずにキャッシュの分を出す
   useEffect(() => {
@@ -626,7 +625,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const unjoined = movedFrom !== undefined && linked !== undefined && !rows.some((row) => row.machine_id === movedFrom);
   const needsPast = unlisted || unjoined;
   useEffect(() => (needsPast ? watchPast() : undefined), [needsPast, watchPast]);
-  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, ownDocks.length > 0, ownEditor !== undefined);
+  const s = useLocalSession(client, io, machineId, containerId, sessionId, feed.kind === "loading" ? null : rows, ownDocks.length > 0);
   const { transcript, machine } = s;
   // 今の会話。送る文・状態・見出しは、どれもこの会話のもの
   const session = useMemo(() => {
@@ -1210,7 +1209,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     editor: () =>
       container === null ? null : (
         <Suspense fallback={null}>
-          <EditorPanel client={client} machine={editorMachine} container={container} working={session.state?.kind === "working"} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
+          <EditorPanel client={client} machine={editorMachine} container={container} onFind={fileSearch === null ? null : fileSearch.open} resume={control === null ? null : <ControlButtons control={control} only={["resume"]} />} />
         </Suspense>
       ),
     talk: (search) => runContent("talk", search),
