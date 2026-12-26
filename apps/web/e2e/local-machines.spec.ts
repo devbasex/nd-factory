@@ -265,7 +265,7 @@ test("2 つのセッションが、それぞれの名前で並び、会話の状
   expect(await fits(page)).toBe(true);
 });
 
-test("終わった会話は左ペインにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
+test("終わった会話はサイドバーにも過去のセッションにも出さず、ヘッダーの検索で探して開くと今までどおり読める（#991・#1104）", async ({ page }) => {
   const at = new Date().toISOString();
   const world = threePlaces();
   world.session = sessionRow({ state: { kind: "ended", at } });

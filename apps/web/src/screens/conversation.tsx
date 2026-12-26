@@ -239,7 +239,7 @@ export type ConversationFlowProps = {
   unseenLabel?: (count: number) => string;
   // 末尾へ戻るボタンの読み上げの名前
   toEndLabel: string;
-  // 変わると流れの幅が変わる値（補助パネルの開閉）。変わっても、読んでいた位置を保つ
+  // 変わると流れの幅が変わる値（会話から開くパネルの開閉）。変わっても、読んでいた位置を保つ
   layoutKey?: string | null;
   // 流れのすぐ下に出すもの
   children?: ReactNode;

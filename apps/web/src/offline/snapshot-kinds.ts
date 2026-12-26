@@ -35,7 +35,7 @@ const SNAPSHOT_KINDS = {
   // ヘッダーで選んだチームと、会話をチームに結び付けるのに使うチーム・プロジェクト・リポジトリ
   "selected-team": { operations: [] },
   "team-places": { operations: [] },
-  // 左ペインに固定したセッションと、外したセッション
+  // サイドバーに固定したセッションと、外したセッション
   "session-marks": { operations: [] },
   // 止まった置き場の会話（過去のセッション）の最後に読んだ値。枠の一覧（local-sessions）は動いている置き場の会話だけを持つ（#1267）
   "past-sessions": { operations: [] },

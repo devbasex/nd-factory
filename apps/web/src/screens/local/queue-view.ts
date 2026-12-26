@@ -8,7 +8,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { issueRefText, type Redmine } from "../../ui/github-ref.tsx";
 import { sameRepository } from "./session-place.ts";
 
-// セッションのキューと実行を、進捗のパネルの組と帯の件数に分ける（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
+// セッションのキューと実行を、進捗のカードと帯の件数に分ける（docs/nd-factory/detail/local-conversation.md の「進捗と実行の詳細」）。
 // NDF の状態の語は nd ランタイムが訳さずに送るので、ここで知っている語だけを言い換え、知らない語は NDF の文をそのまま出す。
 // 題・並び順・待つ理由・上限を持たない前の NDF の値でも、読めた範囲で組む
 

@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 
-// サイドバーの開閉と幅（docs/nd-factory/detail/web-navigation.md の「左ペインの開閉と幅」）。中身の切り替えは activity-bar.spec.ts が見る
+// サイドバーの開閉と幅（docs/nd-factory/detail/web-navigation.md の「サイドバーの開閉と幅」）。中身の切り替えは activity-bar.spec.ts が見る
 
 const DUMMY = "http://localhost:4174";
 // 前に開閉と幅を置いていたキー。今は配置と同じ値（nd-panel-layout）に覚え、無ければここから引き継ぐ
@@ -163,7 +163,7 @@ async function expectLogoFirst(page: Page): Promise<void> {
     // モードの切り替えはやめたので、ロゴのすぐ右がチームの切り替え（#1596）
     expect(items[1]).toContain("nd-teams");
   }).toPass({ timeout: 5_000 });
-  await expect(page.locator("header").getByRole("button", { name: /左ペインを|^セッション$/ })).toHaveCount(0);
+  await expect(page.locator("header").getByRole("button", { name: /サイドバーを|^セッション$/ })).toHaveCount(0);
 }
 
 test("ロゴはヘッダーの先頭にあって開閉で動かず、マウスとキーボードで開閉してもフォーカスがアイコンに残る（#750）", async ({ page }) => {

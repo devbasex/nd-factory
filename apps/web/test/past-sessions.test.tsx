@@ -10,7 +10,7 @@ import { SessionNav } from "../src/screens/local/session-nav.tsx";
 import { PastSessionsScreen } from "../src/screens/local/past-sessions.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 左ペインに残す停止中のセッションと、過去のセッション（R25）のページ（#991）
+// サイドバーに残す停止中のセッションと、過去のセッション（R25）のページ（#991）
 
 type SessionRow = ListRow<"local_sessions.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -123,7 +123,7 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-describe("左ペインに残す停止中のセッション", () => {
+describe("サイドバーに残す停止中のセッション", () => {
   it("再開できて最近使ったものと、古くても未保存の変更があるものだけを出し、印を付ける。ほかは過去のセッションに並ぶ", async () => {
     const { side, main } = await show();
     expect(idsIn(side)).toEqual(["recent", "dirty"]);
@@ -155,7 +155,7 @@ describe("左ペインに残す停止中のセッション", () => {
   it("過去のセッションから固定すると先頭に残り、開き直しても残る。解除すると外れる", async () => {
     const device = fakeDevice();
     const first = await show({ device });
-    menu(first.main, "old", "左ペインに固定");
+    menu(first.main, "old", "サイドバーに固定");
     expect(idsIn(first.side)).toEqual(["old", "recent", "dirty"]);
     expect(rowOf(first.side, "old").querySelector('[data-part="pinned"]')!.textContent).toBe("固定");
     unmountAll();
@@ -167,11 +167,11 @@ describe("左ペインに残す停止中のセッション", () => {
 
   it("手で外すと過去のセッションにだけ残り、また使うと戻る。未保存の変更があるものは外せない", async () => {
     const { side, main, update } = await show();
-    menu(side, "recent", "左ペインに表示しない");
+    menu(side, "recent", "サイドバーに表示しない");
     expect(idsIn(side)).toEqual(["dirty"]);
     expect(idsIn(main)).toContain("recent");
     click(rowOf(side, "dirty").querySelector(".nd-menu-button"));
-    expect(buttonNamed(rowOf(side, "dirty"), "左ペインに表示しない")).toBeUndefined();
+    expect(buttonNamed(rowOf(side, "dirty"), "サイドバーに表示しない")).toBeUndefined();
     update(feedOf([talk("recent", sesOf(1), 0.5)], [held(1, 0.5)]));
     expect(idsIn(side)).toEqual(["recent"]);
   });

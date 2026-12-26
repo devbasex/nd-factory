@@ -22,7 +22,7 @@ import { nameOf, SessionRow } from "./session-nav.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // R25 過去のセッション（docs/nd-factory/detail/local-conversation.md の「過去のセッション」）。
-// 片付けられるコンテナ（停止中で残っているもの）を 1 つ 1 行で並べ、探す・左ペインに固定する・まとめて削除する。値は枠の一覧と同じものを使う
+// 片付けられるコンテナ（停止中で残っているもの）を 1 つ 1 行で並べ、探す・サイドバーに固定する・まとめて削除する。値は枠の一覧と同じものを使う
 
 type ContainerRow = ListRow<"session_containers.list">;
 

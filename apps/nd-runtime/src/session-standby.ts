@@ -9,7 +9,7 @@ import { isSessionContainer, type SessionQueue } from "@nd-factory/contracts/row
 export const STANDBY_AFTER_MS = 50 * 60_000;
 
 /**
- * キューの項目の結果のうち、動いているもの（スロットを使う実行と、CI とマージを待つ実行）か順番待ちに数えるもの。進捗のパネルの組（apps/web の queue-view.ts の ITEM_RESULTS）と同じ。
+ * キューの項目の結果のうち、動いているもの（スロットを使う実行と、CI とマージを待つ実行）か順番待ちに数えるもの。進捗のカードの分け方（apps/web の queue-view.ts の ITEM_RESULTS）と同じ。
  * 人の確認・着手の条件・前工程・失敗・中断・済んだものは、スロットの空きを待たないので数えない
  */
 const MOVING_ITEMS: ReadonlySet<string> = new Set(["running", "queued", "answered"]);
