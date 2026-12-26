@@ -1,5 +1,5 @@
 import { createContext, lazy, type ReactNode, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Link, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
+import { createBrowserRouter, Link, matchPath, Navigate, RouterProvider, useLocation, useNavigate, useParams } from "react-router";
 import { createI18n, type I18n, I18nContext, useI18n } from "../i18n/context.ts";
 import { ConversationLanguageContext } from "../i18n/conversation-language.ts";
 import { type MessageKey, operationKey, reasonKey } from "../i18n/translate.ts";
@@ -49,6 +49,7 @@ import { byNameOrder } from "../screens/local/group-sessions.ts";
 import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
+import { HelpLink } from "../screens/frame/help-link.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
@@ -72,7 +73,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, routedKindOf, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { drawsInTab, type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -133,6 +134,8 @@ const BrowserPageScreen = lazy(async () => ({ default: (await import("../screens
 // 別の端末から選べるように、この Chrome でフロントを開いていることを知らせる。フィーチャートグル local_browser が On の人だけが読み込む
 const BrowserPresence = lazy(async () => ({ default: (await import("../screens/local/browser-presence.tsx")).BrowserPresence }));
 const AdminScreen = lazy(async () => ({ default: (await import("../screens/admin/admin.tsx")).AdminScreen }));
+// ヘルプの文書の本文は 1 つの塊で、ヘルプを開いたときだけ読む
+const HelpScreen = lazy(async () => ({ default: (await import("../screens/help/help.tsx")).HelpScreen }));
 const ThemeScreen = lazy(async () => ({ default: (await import("../screens/work/theme.tsx")).ThemeScreen }));
 
 export type AppDeps = {
@@ -499,7 +502,17 @@ export const SCREENS: Readonly<Record<Exclude<RouteId, "R1">, (p: ScreenProps) =
   R27: routed("R27", ProjectsScreen),
   R28: routed("R28", ProjectScreen),
   R29: routed("R29", BrowserPageScreen),
+  R30: (p) => <HelpRoute {...p} />,
 };
+
+// 1 つずつ出す幅で、ヘルプを閉じて開く前のページへ戻る口。パネルの配置で描く幅では、タブの「×」で閉じるので null
+const HelpCloseContext = createContext<(() => void) | null>(null);
+
+function HelpRoute({ params }: ScreenProps) {
+  const { t } = useI18n();
+  const close = useContext(HelpCloseContext);
+  return <HelpScreen documentId={params["documentId"]} exit={close === null ? null : <Button onClick={close}>{t("help.close")}</Button>} />;
+}
 
 // 設定の「SaaS 管理」。SaaS オーナーでなければ、知らない URL と同じく R2 へ移す。自分を外した後は設定の「アカウント」へ移す
 function AdminRoute(p: ScreenProps) {
@@ -851,7 +864,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 承認待ちと文書の一覧の URL では、サイドバーの一覧から選ぶ案内を描く
   const pageShown = paneled && panels.chat !== null && drawsInTab(panels.chat) ? null : panels.chat;
   // つながっていないと開けない設定（チーム）は、設定のパネルの中だけに開けないことを出し、会話はそのまま使える（panel-layout.md の「権限とオフライン」）
-  const settingsBody = panels.settings === null ? null : !online && !panels.settings.route.offline ? <SettingsOffline /> : screenOf(panels.settings, panels.settingsKept);
+  const { settings, help } = panels.routed;
+  const settingsBody = settings === null ? null : !online && !settings.route.offline ? <SettingsOffline /> : screenOf(settings, panels.focus !== "settings");
+  const helpBody = help === null ? null : <HelpCloseContext value={paneled ? null : panels.leaveHelp}>{screenOf(help, panels.focus !== "help")}</HelpCloseContext>;
   // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
   const workspace = !paned && route.id === "R2" && bandKindOf(visit) === "workspace";
   const teamId = seatedTeam(feed, choice.teamId);
@@ -873,7 +888,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       projects={projectsEntry}
       attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
-      focusSettings={paneled && panels.settings !== null ? () => panels.onFocus("settings") : null}
+      focusSettings={paneled && settings !== null ? () => panels.onFocus("settings") : null}
       stop={stop}
     />
   );
@@ -905,6 +920,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           side={paned ? choice.side : null}
         />
       }
+      help={<HelpLink focusHelp={help !== null && (paneled || panels.focus === "help") ? () => panels.onFocus("help") : null} />}
       waiting={<WaitingLink items={feed.bell} side={paned ? choice.side : null} />}
       // 同じメニューの入口は 1 か所だけに出す。アクティビティバーを出さない幅では、ヘッダーに置く
       account={paned ? null : account()}
@@ -955,7 +971,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           <StorageBanner machines={feed.kind === "ready" ? feed.machines : []} client={storageClient} targets={targetsClient} io={io} reload={feed.reload} />
         </>
       }
-      settings={{ body: settingsBody, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onCloseSettings }}
+      routed={{ bodies: { settings: settingsBody, help: helpBody }, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onClose }}
     >
       {workspace ? <PhoneWorkspace deps={deps} state={state} io={io} searching={isBandSearch(visit)} /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
@@ -1033,9 +1049,9 @@ function NoConversation() {
 }
 
 // 今のページの書きかけの入力が、ほかのページへ移ると消えるか。会話と答えの欄の書きかけはタブに残り、
-// パネルの配置では設定と文書のパネルも描き続けるので、消えない
+// パネルの配置では設定・ヘルプ・文書のパネルも描き続けるので、消えない
 const KEPT_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R6", "R16", "R17"]);
-const losesDraft = (route: RouteId): boolean => writingHere() && !KEPT_ROUTES.has(route) && !(window.matchMedia(PANELS_MEDIA).matches && (SETTINGS_ROUTES.has(route) || TAB_ROUTES.has(route)));
+const losesDraft = (route: RouteId): boolean => writingHere() && !KEPT_ROUTES.has(route) && !(window.matchMedia(PANELS_MEDIA).matches && (routedKindOf(route) !== null || TAB_ROUTES.has(route)));
 
 const NOTICE_SCOPE = "notice-open";
 
@@ -1320,6 +1336,47 @@ function Signin({ state, online }: { state: Extract<BootState, { kind: "signin" 
   );
 }
 
+// ルートマップのほかのページは、読み込み直して起動からやり直す
+function Reloaded() {
+  useEffect(() => window.location.reload(), []);
+  return <Loading />;
+}
+
+function SignedOutHelpPage() {
+  const { t } = useI18n();
+  const { documentId } = useParams();
+  return (
+    <main id="main" className="nd-help-page" tabIndex={-1}>
+      <ErrorBoundary resetKeys={[documentId]} fallback={() => <ErrorNotice code="unavailable" onRetry={() => window.location.reload()} />}>
+        <Suspense fallback={<Loading />}>
+          <HelpScreen
+            documentId={documentId}
+            exit={
+              <a className="nd-button" href={routePath("R2")}>
+                {t("help.backToSignin")}
+              </a>
+            }
+          />
+        </Suspense>
+      </ErrorBoundary>
+    </main>
+  );
+}
+
+// サインインしていない人のヘルプ（docs/nd-factory/help.md の「URL」）。枠の無い 1 枚のページで、API を呼ばない
+function SignedOutHelp() {
+  const [router] = useState(() =>
+    createBrowserRouter([
+      { path: routePath("R30"), element: <SignedOutHelpPage /> },
+      { path: "*", element: <Reloaded /> },
+    ]),
+  );
+  return <RouterProvider router={router} />;
+}
+
+/** 使える状態にならず、ヘルプだけを読める起動の状態 */
+const HELP_ONLY: ReadonlySet<BootState["kind"]> = new Set<BootState["kind"]>(["config_unavailable", "login_waiting", "signin", "restore_unavailable"]);
+
 // サインアウトを進める部品。サインアウトの途中か、使える状態のときだけある
 function signoutPortOf(state: BootState) {
   return state.kind === "signing_out" ? state.port : state.kind === "ready" ? state.signout : undefined;
@@ -1381,6 +1438,7 @@ function Content({ deps, state }: { deps: AppDeps; state: BootState }) {
 // 起動の状態ごとのページ。サインアウトの途中と後のページは、呼ぶ側（Content）が先に出す
 function BootScreen({ deps, state, online, entry, message }: { deps: AppDeps; state: Exclude<BootState, { kind: "signing_out" }>; online: boolean; entry: SignoutEntry | null; message: SignoutView["message"] }) {
   const { t } = useI18n();
+  if (HELP_ONLY.has(state.kind) && matchPath(routePath("R30"), window.location.pathname) !== null) return <SignedOutHelp />;
   switch (state.kind) {
     case "config_unavailable":
       return <ErrorNotice code="config_unavailable" onRetry={deps.reload} />;

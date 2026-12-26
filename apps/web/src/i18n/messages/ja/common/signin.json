@@ -19,7 +19,8 @@
     "idps": {
       "google": "Google でサインイン",
       "github": "GitHub でサインイン"
-    }
+    },
+    "help": "ヘルプを見る"
   },
   "signout": {
     "action": "サインアウト",

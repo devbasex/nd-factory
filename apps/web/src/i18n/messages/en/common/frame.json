@@ -113,7 +113,8 @@
       "truncated": "Showing up to {{count}} per type. Type more to narrow down",
       "documents": "Documents of {{project}}",
       "sharedDocuments": "Shared documents of {{project}}",
-      "openFile": "Open file by name"
+      "openFile": "Open file by name",
+      "help": "Open help"
     }
   },
   "routes": {
@@ -182,6 +183,9 @@
     },
     "browserPage": {
       "title": "Chrome connection"
+    },
+    "help": {
+      "title": "Help"
     }
   }
 }

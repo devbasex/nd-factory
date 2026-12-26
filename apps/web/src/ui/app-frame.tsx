@@ -16,13 +16,13 @@ import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx
 import { FrameHeader, type FrameHeaderProps } from "./frame/frame-header.tsx";
 import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameRun } from "./frame/frame-run.tsx";
-import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
+import { FrameRouted, type RoutedPanels } from "./frame/frame-routed.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { type DetailTabId, editorPanelId, isRunPanelId, PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
+import { byRoutedKind, type DetailTabId, editorPanelId, isRunPanelId, PANELS_MEDIA, ROUTED_KINDS, STACKED_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
-// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・承認待ちの詳細・実行の詳細）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// 枠の領域（ヘッダー・サイドバー・設定とヘルプ・チャットのタブ・文書のパネル・承認待ちの詳細・実行の詳細）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
@@ -31,8 +31,9 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
   banner?: ReactNode;
-  // 設定のパネル（docs/nd-factory/panel-layout.md の「設定のパネル」）。パネルの配置で描かない幅では、URL が設定を指す間だけ children の代わりに描く
-  settings?: SettingsPanel | null;
+  // 設定とヘルプのパネル（docs/nd-factory/panel-layout.md の「設定のパネル」・docs/nd-factory/help.md の「開き方」）。
+  // パネルの配置で描かない幅では、URL がそのパネルを指す間だけ children の代わりに描く
+  routed?: RoutedPanels | null;
   sessions?: FrameSessions;
   documents?: FrameDocuments;
   children: ReactNode;
@@ -41,7 +42,7 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
 // 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、広い幅（PANELS_MEDIA）では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
-  const { view, sidePane, activity, bar, banner, settings = null, sessions, documents, children } = props;
+  const { view, sidePane, activity, bar, banner, routed = null, sessions, documents, children } = props;
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -56,13 +57,14 @@ export function AppFrame(props: AppFrameProps) {
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
   const [placed, setPlaced] = useState(false);
   // 知らせの帯は、URL が指すパネルの本文の上に出す。同じペインの選んでいないタブは文書から外れるので、隠れたパネルに出すと見えない
-  const settingsFocused = settings?.focus === "settings";
+  const routedFocused = routed !== null && routed.focus !== "talk";
   // 設定のパネルが見えているか。URL が会話を指している間の設定（前に開いた URL のまま残した中身）は、見えている間だけ描く。
   // 見えないパネルは描かず（docs/nd-factory/panel-layout.md の「見えないパネル」）、隠れた設定が自分の操作の続きで URL を移すなどの動きをしない。
   // 会話のタブの部品は隠れている間も残り、つながらない間も戻れば同じ会話を出す
-  const [settingsShown, setSettingsShown] = useState(true);
+  // ヘルプは読むだけなので、隠れている間も残し、読んでいた文書と位置を保つ
+  const [routedShown, setRoutedShown] = useState(() => byRoutedKind(() => true));
   const body = (
-    <FrameBody owner={!settingsFocused} banner={banner}>
+    <FrameBody owner={!routedFocused} banner={banner}>
       {children}
     </FrameBody>
   );
@@ -87,9 +89,9 @@ export function AppFrame(props: AppFrameProps) {
   const page = !tabbed || sessions.page || here?.settles === true || ((waitingList || documentList) && nothingOpen);
   const talk = panels.places.talk === null ? null : idsOfPath(panels.places.talk);
   // ページの描き先が、パネルの配置に付いているか。会話・文書・承認待ちの詳細を開いている間はページのタブを外すので、ほかのルートへ移るたびに、付け直すまで描かない。
-  // 設定のパネルにフォーカスがある間は、会話のペインも文書のパネルも空なら案内のページを置くので、付いていれば描く
+  // 設定かヘルプのパネルにフォーカスがある間は、会話のペインも文書のパネルも空なら案内のページを置くので、付いていれば描く
   const [pagePlaced, setPagePlaced] = useState(false);
-  const pageOpen = page || settingsFocused;
+  const pageOpen = page || routedFocused;
   if (!pageOpen && pagePlaced) setPagePlaced(false);
   const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
   // 詳細のタブ（承認待ちの詳細・実行の詳細）の題（中身が読めたもの）と、見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
@@ -179,8 +181,8 @@ export function AppFrame(props: AppFrameProps) {
             dock={dock}
             sidePane={sidePane}
             sessions={sessions}
-            settings={settings}
-            onSettingsShown={setSettingsShown}
+            routed={routed}
+            onRoutedShown={(kind, shown) => setRoutedShown((before) => ({ ...before, [kind]: shown }))}
             onDetailShown={(id, shown) => setDetailShown((before) => (shown || before[id] !== undefined ? { ...before, [id]: shown } : before))}
             panels={panels}
             session={talk}
@@ -209,7 +211,7 @@ export function AppFrame(props: AppFrameProps) {
                   )
                 : null}
               {documentsShown ? createPortal(<PageTitleContext value={false}>{documents?.list({ talk, choice: documentChoice, seen: seen.url, onVersion: retarget })}</PageTitleContext>, hosts.documents) : null}
-              {paneled || !settingsFocused ? createPortal(<PageTitleContext value={!settingsFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
+              {paneled || !routedFocused ? createPortal(<PageTitleContext value={!routedFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
               {(tabbed ? openDetailTabs(panels.places) : []).map(({ id, place }) => {
                 const shown = detailShown[id];
                 if (shown === undefined) return null;
@@ -217,7 +219,7 @@ export function AppFrame(props: AppFrameProps) {
                   place,
                   owner: !pageOpen && documentUrl === null && talk === null && lastDetailTab(panels.places)?.id === id,
                   pointed: panels.places.url === id,
-                  titleFree: !settingsFocused,
+                  titleFree: !routedFocused,
                   shown,
                   banner,
                   onTitle: (title: string | null) => setDetailTitles((before) => ({ ...before, [id]: title })),
@@ -232,7 +234,12 @@ export function AppFrame(props: AppFrameProps) {
                 );
                 return createPortal(detail, hosts.dock(id), id);
               })}
-              {settings?.body != null && (settingsFocused || (paneled && settingsShown)) ? createPortal(<FrameSettings body={settings.body} focused={settingsFocused} banner={banner} />, hosts.settings) : null}
+              {ROUTED_KINDS.map((kind) => {
+                const body = routed?.bodies[kind] ?? null;
+                const focused = routed?.focus === kind;
+                if (body === null || !(focused || (paneled && (kind === "help" || routedShown[kind])))) return null;
+                return createPortal(<FrameRouted kind={kind} body={body} focused={focused} banner={banner} />, hosts[kind], kind);
+              })}
             </>
           ) : null}
         </>

@@ -19,7 +19,8 @@
     "idps": {
       "google": "Sign in with Google",
       "github": "Sign in with GitHub"
-    }
+    },
+    "help": "Open help"
   },
   "signout": {
     "action": "Sign out",

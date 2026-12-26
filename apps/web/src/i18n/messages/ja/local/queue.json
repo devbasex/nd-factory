@@ -285,6 +285,11 @@
           "repo_not_in_plan": "計画に無いリポジトリ",
           "repo_left": "計画から除いたリポジトリ"
         },
+        "state": {
+          "running": "依頼中",
+          "failed": "失敗",
+          "absent": "反映待ち"
+        },
         "rest_one": "ほか {{count}} 件",
         "rest_other": "ほか {{count}} 件",
         "restAtLeast_one": "ほか {{count}} 件以上",
