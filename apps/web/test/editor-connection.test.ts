@@ -83,17 +83,4 @@ describe("セッションごとに 1 本の接続", () => {
     await vi.advanceTimersByTimeAsync(EDITOR_EXTEND_INTERVAL_MS);
     expect(names()).toEqual(["session_editors.open", "session_editors.extend", "session_editors.close"]);
   });
-
-  it("使い終えても、受け取られていない開く求めは、次に使う部品へ渡す", () => {
-    const { client } = newClient();
-    const files = newFiles();
-    const release = files.hold(client);
-    const waiting = { target: { path: "README.md", line: null, issue: null }, preview: true };
-    files.openFile(waiting);
-    release();
-    expect(files.getState()).toMatchObject({ waiting, opened: false });
-    files.taken();
-    files.hold(client)();
-    expect(files.getState()).toMatchObject({ waiting: null });
-  });
 });

@@ -232,6 +232,7 @@ export function SidePanel({
   goesBack = false,
   dock = null,
   heading = null,
+  title = null,
   children,
 }: {
   kind: PanelKind;
@@ -246,6 +247,8 @@ export function SidePanel({
   dock?: DockPanelId | null;
   // 見出しの上に出す行（進捗のパネルの、どのセッションか）
   heading?: ReactNode;
+  // 見出しのタブの代わりに出す題（エディターの、開いているファイルを替える題）。あれば「戻る」を先に置く
+  title?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useI18n();
@@ -253,15 +256,18 @@ export function SidePanel({
   const host = dock === null ? undefined : hosts?.dock(dock);
   const id = dock === null ? PANEL_ID : `${PANEL_ID}-${dock}`;
   const panel = usePanelFocus(stay, tabFocus);
-  const tabbed = dock === null || tabs.length > 1;
+  const tabbed = title === null && (dock === null || tabs.length > 1);
+  const back = dock === null ? <Button onClick={onClose}>{t(goesBack || title !== null ? "common.back" : "common.close")}</Button> : null;
   const content = (
     <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
       {heading}
-      <header className="nd-panel-head" hidden={!tabbed}>
+      <header className="nd-panel-head" hidden={!tabbed && title === null}>
+        {title === null ? null : back}
+        {title}
         {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
         {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
         {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
-        {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
+        {title === null ? back : null}
       </header>
       <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
         {children}

@@ -1,5 +1,6 @@
 import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-react";
-import { chatPanelId, type DockKind, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
+import { chatPanelId, type DockKind, isEditorPanelId, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
+import { pinOpenFile } from "../local/editor-open-files.ts";
 import type { OpenHome } from "./panes.ts";
 
 // チャットのタブ（docs/nd-factory/panel-layout.md の「セッションのタブ」）を Dockview に開く・入れ替える・固定する。
@@ -17,8 +18,9 @@ export type PreviewParams = { preview?: boolean };
 /** プレビューのタブか */
 export const isPreview = (panel: Pick<IDockviewPanel, "params">): boolean => (panel.params as PreviewParams | undefined)?.preview === true;
 
-/** プレビューのタブを固定する。固定したタブは、次に開いた中身と入れ替わらない */
+/** プレビューのタブを固定する。固定したタブは、次に開いた中身と入れ替わらない。ファイルのタブは、置き場のファイルも固定する */
 export function pinTab(panel: Pick<IDockviewPanel, "params" | "api">): void {
+  if (isEditorPanelId(panel.api.id)) pinOpenFile(panel.api.id);
   if (isPreview(panel)) panel.api.updateParameters({ preview: false } satisfies PreviewParams);
 }
 

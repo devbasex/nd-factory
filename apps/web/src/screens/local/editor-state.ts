@@ -83,22 +83,30 @@ function folderHint(own: readonly string[], others: readonly (readonly string[])
   return tail(own, n);
 }
 
+/** 見分けるファイル。session はセッションを指す鍵、sessionName はその名前（まだ分からなければ null） */
+type NamedFile = { readonly id: string; readonly path: string; readonly session: string; readonly sessionName: string | null };
+
 /**
- * 同じ名前のファイルが並んだときだけ、名前の後ろに添える見分け（path から引く）。違うフォルダーと、違う作業場所（main はメインの作業場所の呼び名、実行の作業場所は `#番号`）を、この順に「·」でつなぐ。
- * リポジトリの違いは、タブがいつも出すリポジトリの名前で見分ける
+ * 同じ名前のファイルが並んだときだけ、名前の後ろに添える見分け（id から引く）。違うフォルダーと、違う作業場所（main はメインの作業場所の呼び名、実行の作業場所は `#番号`）と、違うセッションの名前を、この順に「·」でつなぐ。
+ * フォルダーと作業場所は、同じセッションの中で違うときだけ添える。リポジトリの違いは、タブがいつも出すリポジトリの名前で見分ける
  */
-export function fileTabHints(paths: readonly string[], main: string): ReadonlyMap<string, string> {
-  const files = paths.map((path) => {
-    const { path: inner } = splitEditorPath(path);
+export function fileTabHints(named: readonly NamedFile[], main: string): ReadonlyMap<string, string> {
+  const files = named.map((file) => {
+    const { path: inner } = splitEditorPath(file.path);
     const [, run = null, rest = inner] = /^\.worktrees\/run\/(\d+)\/(.+)$/.exec(inner) ?? [];
-    return { path, name: fileNameOf(rest), place: run === null ? main : `#${run}`, folders: rest.split("/").slice(0, -1) };
+    return { ...file, name: fileNameOf(rest), place: run === null ? main : `#${run}`, folders: rest.split("/").slice(0, -1) };
   });
   return new Map(
     files.flatMap((file) => {
-      const same = files.filter(({ path, name }) => path !== file.path && name === file.name);
-      const others = same.map(({ folders }) => folders).filter((folders) => folders.join("/") !== file.folders.join("/"));
-      const hints = [...(others.length === 0 ? [] : [folderHint(file.folders, others)]), ...(same.some(({ place }) => place !== file.place) ? [file.place] : [])];
-      return hints.length === 0 ? [] : [[file.path, hints.join("·")] as const];
+      const same = files.filter(({ id, name }) => id !== file.id && name === file.name);
+      const beside = same.filter(({ session }) => session === file.session);
+      const others = beside.map(({ folders }) => folders).filter((folders) => folders.join("/") !== file.folders.join("/"));
+      const hints = [
+        ...(others.length === 0 ? [] : [folderHint(file.folders, others)]),
+        ...(beside.some(({ place }) => place !== file.place) ? [file.place] : []),
+        ...(same.length > beside.length && file.sessionName !== null ? [file.sessionName] : []),
+      ];
+      return hints.length === 0 ? [] : [[file.id, hints.join("·")] as const];
     }),
   );
 }
@@ -111,7 +119,7 @@ export function saveBlockOf({ working, linked, conflicted }: { readonly working:
 }
 
 type Candidate = { readonly path: string; readonly place: EditorFilePlace };
-export type OpenPlan = { readonly issue: number | null; readonly candidates: readonly Candidate[] };
+export type OpenPlan = { readonly issue: number | null; readonly candidates: readonly [Candidate, ...Candidate[]] };
 
 /**
  * 開くファイルの候補と、実行の Issue。実行の Issue があれば、その作業場所を先に探す。サブリポジトリ（subs にあるもの）を指すなら、その clone の中だけを探し、
@@ -123,8 +131,6 @@ export function openPlanOf(target: Pick<EditorFileTarget, "path" | "issue" | "re
   const sub = isMain ? undefined : subs.find(isSame);
   const issue = isMain || sub !== undefined ? target.issue : null;
   const pathIn = (path: string): string => (sub === undefined ? path : editorPathOf(sub, path));
-  return {
-    issue,
-    candidates: [...(issue === null ? [] : [{ path: pathIn(`.worktrees/run/${issue}/${target.path}`), place: "worktree" as const }]), { path: pathIn(target.path), place: "main" }],
-  };
+  const inMain: Candidate = { path: pathIn(target.path), place: "main" };
+  return { issue, candidates: issue === null ? [inMain] : [{ path: pathIn(`.worktrees/run/${issue}/${target.path}`), place: "worktree" }, inMain] };
 }

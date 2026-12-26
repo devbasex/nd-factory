@@ -8,7 +8,6 @@
       "github": "GitHub",
       "machineSettings": "PC の設定",
       "reconnect": "接続し直す",
-      "empty": "会話や資料のファイルの名前を押すと、ここでその行を開きます",
       "connecting": "エディターに接続しています",
       "files": "開いているファイル",
       "saved": "保存済み",
@@ -26,6 +25,7 @@
       "diffTheirs": "AI の変更（ファイル）",
       "diffMine": "あなたの変更（保存前）",
       "mainFolder": "メイン",
+      "placeOf": "{{session}} の {{path}}",
       "close": {
         "tab": "{{name}} を閉じる",
         "title": "「{{name}}」に保存していない変更があります",

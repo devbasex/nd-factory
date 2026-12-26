@@ -4140,6 +4140,11 @@ input.nd-head-name {
   flex: 1;
   min-block-size: 0;
   padding: 0;
+  isolation: isolate;
+}
+/* 題の行のメニューを、本文（CodeMirror は行番号に大きい重なりの順を付ける）の前に出す */
+.nd-panel[data-panel="editor"] > .nd-panel-head {
+  z-index: 1;
 }
 .nd-editor {
   display: flex;
@@ -4153,7 +4158,7 @@ input.nd-head-name {
   margin: 0;
   padding: var(--space-2) var(--space-4);
 }
-/* エディターの本文（CodeMirror 6）。ファイルのタブ・知らせの帯・本文・状態の行を縦に並べ、本文だけが送る。色はトークンの変数だけで付ける */
+/* エディターの本文（CodeMirror 6）。知らせの帯・本文・状態の行を縦に並べ、本文だけが送る。色はトークンの変数だけで付ける */
 .nd-editor-doc {
   display: flex;
   flex: 1;
@@ -4161,46 +4166,37 @@ input.nd-head-name {
   min-block-size: 0;
   min-inline-size: 0;
 }
-.nd-editor-doc[hidden],
 .nd-editor-code[hidden] {
   display: none;
 }
-.nd-editor-tabs {
+/* スマートフォンの幅の題の行。題を押して開いているファイルを替え、右の × で閉じる。長い名前は省き、行を 1 段に収める */
+.nd-editor-title {
   display: flex;
-  flex: none;
-  overflow-x: auto;
-  border-block-end: 1px solid var(--color-border);
-  background: var(--color-side);
+  flex: 1;
+  align-items: center;
+  min-inline-size: 0;
 }
-.nd-editor-tab {
-  display: flex;
-  flex: none;
-  min-block-size: 2rem;
-  border-inline-end: 1px solid var(--color-border);
-  color: var(--color-muted);
+.nd-editor-title > .nd-menu {
+  flex: 0 1 auto;
+  min-inline-size: 0;
 }
-.nd-editor-tab > button {
+.nd-editor-title > .nd-menu > button {
+  overflow: hidden;
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-editor-title-close {
+  flex: none;
+  min-block-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  margin-inline-start: auto;
+  padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: var(--font-size-note);
-  white-space: nowrap;
   cursor: pointer;
-}
-.nd-editor-tab-name {
-  padding: 0 var(--space-1) 0 var(--space-3);
-}
-.nd-editor-tab-close {
-  min-inline-size: 1.75rem;
-  padding: 0;
-}
-.nd-editor-tab-close:hover {
-  background: var(--color-hover);
-}
-.nd-editor-tab[data-current="true"] {
-  background: var(--color-surface);
-  color: var(--color-text);
 }
 .nd-editor-banner {
   display: flex;
@@ -4276,6 +4272,12 @@ input.nd-head-name {
   color: var(--color-muted);
   font-size: var(--font-size-note);
 }
+.nd-editor-session {
+  overflow: hidden;
+  max-inline-size: 12rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .nd-editor-path {
   flex: 1;
   overflow: hidden;
@@ -4296,16 +4298,6 @@ input.nd-head-name {
   .nd-editor-save {
     display: contents;
   }
-  .nd-editor-tab {
-    min-block-size: 2.75rem;
-  }
-  .nd-editor-tab-close {
-    min-inline-size: 2.75rem;
-  }
-}
-/* プレビューのタブ。次に開くファイルと入れ替わる */
-.nd-editor-tab[data-preview="true"] {
-  font-style: italic;
 }
 /* どのセッションの作業場所か。ツリーを送っても上端に残し、長い名前はサイドバーの幅で切る。送った行を上にのぞかせないよう、欄（.nd-side-files）の余白まで広げる */
 .nd-files-place {

@@ -87,8 +87,8 @@ describe("パネルの配置を覚える", () => {
     expect(of([leaf("side", 270, ["side"]), leaf("main", 1010, ["waiting"])], ["side", "waiting"])).toBeNull();
   });
 
-  it("エディターのパネルは覚えず、前の版が書いた配置からもエディターだけを外す", () => {
-    const EDITOR = "editor:ses_1";
+  // editor:ses_1 はセッションごとに 1 つだった版の id
+  it.each(["editor:3", "editor:ses_1"])("ファイルのタブは覚えず、前の版が書いた配置からもエディターだけを外す（%s）", (EDITOR) => {
     const leaf = (id: string, size: number, views: string[]) => ({ type: "leaf", size, data: { id, views, activeView: views.at(-1) } });
     const layoutOf = (data: object[], active: string) => ({
       ...LAYOUT,

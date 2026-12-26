@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DockPanelId, isDetailPanelId } from "../src/ui/panels.ts";
+import { type DockPanelId, isDetailPanelId, isSessionFilesId } from "../src/ui/panels.ts";
 import { BY_FOCUS, dockPlace, type DockPlaces, lastDetail, lastDetailTab, NO_PLACES, openDetails, openDocks, placeAt, restored, shownRun, sideListPlace, withoutSession } from "../src/screens/frame/dock-places.ts";
 
 // 会話の横のパネルが、それぞれどの場所を出しているか（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）
@@ -30,14 +30,14 @@ describe("URL が指すパネル", () => {
     ["/approvals", null],
     ["/approvals?item=approval%3Aa1", "waiting:approval:a1"],
     ["/p/prj_1/approvals/a1", "waiting:approval:a1"],
-    [`${A}?panel=editor&path=README.md`, "editor:dev-0"],
+    [`${A}?panel=editor`, "files:dev-0"],
     [A, null],
     ["/settings", null],
   ] as const)("%s は %s", (path, kind) => {
     const places = visit(path);
     expect(places.url).toBe(kind);
     // 会話の資料と R6 は、承認待ちの詳細の場所にそろう
-    if (kind !== null) expect(shown(places, kind)).toBe(isDetailPanelId(kind) ? `/approvals?${new URLSearchParams({ item: kind.slice("waiting:".length) })}` : path);
+    if (kind !== null && !isSessionFilesId(kind)) expect(shown(places, kind)).toBe(isDetailPanelId(kind) ? `/approvals?${new URLSearchParams({ item: kind.slice("waiting:".length) })}` : path);
   });
 
   it("承認待ちの一覧を開いても、見ている会話と進捗は残る", () => {
@@ -155,27 +155,16 @@ describe("実行の詳細の場所", () => {
   });
 });
 
-describe("エディターの場所", () => {
-  const C = "/m/mch_1/c/dev-1/sessions/organizer-3";
-
-  it("セッションのコンテナごとに 1 つ開き、別のセッションの会話かエディターを開いても、前のエディターは開いた会話のまま残る", () => {
-    const places = visit(`${A}?panel=editor`, C, `${C}?panel=editor`);
-    expect(places.url).toBe("editor:dev-1");
-    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([
-      ["editor:dev-0", `${A}?panel=editor`],
-      ["editor:dev-1", `${C}?panel=editor`],
-    ]);
+describe("エディターの URL", () => {
+  it("そのセッションのファイルを指し、開いたファイルは開いているファイルの置き場が持つので、横のパネルの場所には残さない", () => {
+    const places = visit(`${A}?panel=queue`, `${A}?panel=editor`);
+    expect([places.url, places.talk, openDocks(places).map(({ id }) => id)]).toEqual(["files:dev-0", A, ["progress"]]);
   });
 
-  it("別の PC へ移したセッションのエディターは、元の PC の会話から開いたものと入れ替わり、2 つにならない", () => {
-    const moved = `${A.replace("mch_1", "mch_2")}?panel=editor`;
-    const places = visit(`${A}?panel=editor`, moved);
-    expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([["editor:dev-0", moved]]);
-  });
-
-  it("会話を閉じると、その会話のエディターだけを閉じる", () => {
-    const places = withoutSession(visit(`${A}?panel=editor`, `${C}?panel=editor`), A, C);
-    expect(openDocks(places).map(({ id }) => id)).toEqual(["editor:dev-1"]);
+  it("別のセッションのファイルのタブへ移っただけなら、見ている会話を変えない", () => {
+    const C = "/m/mch_1/c/dev-1/sessions/organizer-3";
+    const places = placeAt(visit(A), at(`${C}?panel=editor`, BY_FOCUS));
+    expect([places.url, places.talk]).toEqual(["files:dev-1", A]);
   });
 });
 

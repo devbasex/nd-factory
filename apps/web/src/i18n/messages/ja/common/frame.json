@@ -33,7 +33,6 @@
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
       "waiting": "承認待ちの詳細",
-      "editorOf": "エディター: {{name}}",
       "workspace": "作業場所",
       "workspaceOf": "作業場所: {{name}}",
       "search": "検索",

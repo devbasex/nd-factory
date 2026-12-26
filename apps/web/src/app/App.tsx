@@ -25,6 +25,7 @@ import { RunDetailScreen } from "../screens/local/run-detail.tsx";
 import { type NewSessionDraft, NewSessionDraftContext, NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
 import { idsOfPath } from "../screens/frame/dock-places.ts";
+import { OpenFilesKeeper } from "../screens/local/editor-files.tsx";
 import { withPanel } from "../screens/local/side-panel.tsx";
 import { useLastOpened } from "../screens/shared/last-opened.ts";
 import type { SideFilesProps } from "../screens/local/side-files.tsx";
@@ -72,7 +73,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, type EditorPanelId, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, type SessionIds, SETTINGS_ROUTES, TAB_ROUTES } from "../ui/panels.ts";
 import { drawsInTab, type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -127,6 +128,7 @@ const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/d
 const SideDocuments = lazy(async () => ({ default: (await import("../screens/documents/side-documents.tsx")).SideDocuments }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const EditorFileView = lazy(async () => ({ default: (await import("../screens/local/editor-file-view.tsx")).EditorFileView }));
 const SideFiles = lazy(async () => ({ default: (await import("../screens/local/side-files.tsx")).SideFiles }));
 // 接続専用のページ（R29）は、フィーチャートグルが On の人が、アプリの窓から開くときにだけ使う
 const BrowserPageScreen = lazy(async () => ({ default: (await import("../screens/local/browser-page.tsx")).BrowserPageScreen }));
@@ -635,6 +637,20 @@ function RunPanelScreen({ deps, state, io, path }: Pick<ScreenProps, "deps" | "s
   );
 }
 
+/** ファイルのタブ（docs/nd-factory/editor-tabs.md）1 つの中身。会話のルート（R17）の操作で、会話のタブから離して描く */
+function FileTabScreen({ deps, state, io, id, name }: Pick<ScreenProps, "deps" | "state" | "io"> & { id: EditorPanelId; name: string | null }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  return (
+    <GuardedScreen route={SESSION_ROUTE} io={io} reload={deps.reload}>
+      {(used) => (
+        <Suspense fallback={<Loading />}>
+          <EditorFileView client={client} io={used} id={id} name={name} />
+        </Suspense>
+      )}
+    </GuardedScreen>
+  );
+}
+
 const APPROVALS_ROUTE = ROUTES.find((route) => route.id === "R16")!;
 
 /** 承認待ちの詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）1 つの中身。R16 のページと同じ部品で描き、出す行は中身が読む場所（PlaceContext）で決まる */
@@ -805,6 +821,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // ストレージの通知の帯と PC のシステムメッセージは、所有PC と同じ操作を送り、通知先の有無をアカウントの設定と同じ操作で読む
   const [storageClient] = useState(() => routeClientOf("R19", deps.sender(state.api)));
   const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  // 開いているファイルの接続は、どのページにいても保つ
+  const [filesClient] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const { projectNames, projectTeams } = frameStateOf(source, route.id, params);
   const heldPlaces = { projectNames, projectTeams };
   const answered = useState<ReadonlyMap<string, string>>(new Map());
@@ -936,6 +954,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         detailTitleOf: (id) => feed.bell?.find(({ key }) => key === itemOfDetail(id))?.title ?? null,
         waitingList: () => <WaitingSideScreen deps={deps} state={state} io={io} />,
         files: ({ kind, talk: seen, openEditor }) => <SideFilesScreen named deps={deps} state={state} io={io} kind={kind} talk={seen} onChoose={() => choice.side.show("session")} onOpenEditor={openEditor} />,
+        file: (id, name) => <FileTabScreen deps={deps} state={state} io={io} id={id} name={name} />,
         nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),
         currentOf,
         linksKnown: feed.kind !== "loading",
@@ -959,6 +978,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     >
       {workspace ? <PhoneWorkspace deps={deps} state={state} io={io} searching={isBandSearch(visit)} /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
+    <OpenFilesKeeper client={filesClient} />
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
     <ToastStack />
     {current === null || current.machine_id === given?.machine_id ? null : <Navigate to={`${sessionPath(current)}${search}`} replace state={visit} />}
@@ -993,6 +1013,13 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
   const talk = last === null || last === undefined ? null : currentPlaceIn(feed, last);
   const name = talk === null ? null : sessionNameOf([...feed.rows, ...feed.movedAway], talk, i18n);
   const kind = searching ? "search" : "workspace";
+  // 続けて 2 回押す（ダブルクリックで固定する）と、替わり終える前に 2 回呼ばれる。「戻る」1 回で作業場所へ戻れるよう、履歴に積むのは 1 回だけにする
+  const isLeaving = useRef(false);
+  const openEditor = () => {
+    if (talk === null) return;
+    void navigate({ pathname: sessionPath(talk), search: withPanel("", { panel: "editor" }) }, { replace: isLeaving.current, state: { stay: true, fromFiles: true } });
+    isLeaving.current = true;
+  };
   return (
     <>
       <TopBar title={name === null || searching ? t(PANEL_KINDS[kind].title) : t("frame.panels.workspaceOf", { name })} />
@@ -1012,7 +1039,7 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
           kind={kind}
           talk={talk}
           onChoose={() => void navigate(routePath("R2"), { state: { showList: true } })}
-          onOpenEditor={() => (talk === null ? undefined : void navigate({ pathname: sessionPath(talk), search: withPanel("", { panel: "editor" }) }, { state: { stay: true, fromFiles: true } }))}
+          onOpenEditor={openEditor}
         />
       )}
     </>

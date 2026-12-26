@@ -2,6 +2,8 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
+import { forgetSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
+import { openFilesOf } from "../src/screens/local/editor-open-files.ts";
 import { EditorPanel } from "../src/screens/local/editor-panel.tsx";
 import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, editorPathLabel, fileTabHints, openPlanOf, placeNoteOf, saveBlockOf } from "../src/screens/local/editor-state.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
@@ -39,7 +41,10 @@ const flush = () => act(async () => {});
 
 function show(over: { machine?: MachineRow | null; container?: ContainerRow; working?: boolean; client?: RouteClient<"R17"> } = {}) {
   const client = over.client ?? clientWith(opened()).client;
-  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), resume: <button data-control="resume">再開</button>, onFind: null };
+  // ファイルのタブを 1 つ開いてから描く
+  const files = openFilesOf(sessionFilesOf({ machine_id: "mch_1", session_id: "ses_1" }));
+  void files.open({ target: { path: "README.md", line: null, issue: null }, preview: false, talk: "/m/mch_1/c/ses_1/sessions/claude-1" }, { issue: null, candidates: [{ path: "README.md", place: "main" }] });
+  const props = { client, machine: over.machine === undefined ? machine() : over.machine, container: over.container ?? container(), id: files.current()!.id, name: "認証", resume: <button data-control="resume">再開</button>, onFind: null };
   const node = ({ working = over.working ?? false, ...next }: Partial<typeof props> & { working?: boolean }) => (
     <SessionFeedContext value={feedWith(working)}>
       <EditorPanel {...props} {...next} />
@@ -50,7 +55,7 @@ function show(over: { machine?: MachineRow | null; container?: ContainerRow; wor
 }
 
 const blockOf = (host: HTMLElement) => host.querySelector<HTMLElement>("[data-editor-block]");
-const docOf = (host: HTMLElement) => host.querySelector<HTMLElement>(".nd-editor-doc");
+const openPaths = () => openFilesOf(sessionFilesOf({ machine_id: "mch_1", session_id: "ses_1" })).list().map(({ path }) => path);
 
 /** 中継の WebSocket の偽。開いた URL と Sec-WebSocket-Protocol を残し、つながった・切れたを真似る */
 class FakeSocket extends EventTarget {
@@ -97,6 +102,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountAll();
+  forgetSessionFiles();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -151,7 +157,11 @@ describe("ファイルの名前から開くファイルの場所", () => {
 });
 
 describe("同じ名前のファイルの見分け", () => {
-  const hints = (...paths: string[]) => paths.map((path) => fileTabHints(paths, "メイン").get(path) ?? null);
+  const hints = (...paths: string[]) => {
+    const named = paths.map((path, i) => ({ id: `editor:${i}`, path, session: "ses_1", sessionName: "認証" }) as const);
+    const found = fileTabHints(named, "メイン");
+    return named.map(({ id }) => found.get(id) ?? null);
+  };
 
   it("同じ名前が並ばなければ添えない", () => {
     expect(hints("src/index.ts", "src/list.ts", "README.md")).toEqual([null, null, null]);
@@ -166,6 +176,12 @@ describe("同じ名前のファイルの見分け", () => {
   it("作業場所が違えば「メイン」か実行の番号を添え、フォルダーも違えば「·」でつなぐ", () => {
     expect(hints("src/index.ts", ".worktrees/run/42/src/index.ts")).toEqual(["メイン", "#42"]);
     expect(hints("src/index.ts", ".worktrees/run/42/web/index.ts")).toEqual(["src·メイン", "web·#42"]);
+  });
+
+  it("違うセッションの同じ名前のファイルには、セッションの名前を添える", () => {
+    const at = (id: string, path: string, session: string, sessionName: string | null) => ({ id, path, session, sessionName });
+    const found = fileTabHints([at("1", "src/index.ts", "ses_1", "認証"), at("2", "src/index.ts", "ses_2", "検索"), at("3", "src/list.ts", "ses_2", "検索")], "メイン");
+    expect([...found]).toEqual([["1", "認証"], ["2", "検索"]]);
   });
 });
 
@@ -196,7 +212,6 @@ describe("開けないときの理由と次の操作", () => {
     expect(call).toHaveBeenCalledWith("session_editors.open", [{ machine_id: "mch_1", session_id: "ses_1" }]);
     expect(blockOf(view.host)).toBeNull();
     expect(sockets()).toHaveLength(1);
-    expect(docOf(view.host)?.hidden).toBe(false);
   });
 
   it("マシンとつながっていなければ、理由とマシンの設定へのリンクを出す", async () => {
@@ -224,10 +239,9 @@ describe("開けないときの理由と次の操作", () => {
     expect(blockOf(host)).toBeNull();
     expect(call).toHaveBeenCalledTimes(1);
     expect(sockets()).toHaveLength(1);
-    expect(docOf(host)?.hidden).toBe(false);
   });
 
-  it("開いた後に中継が切れたら、新しいチケットでつなぎ直し、30 秒戻らなければ理由と「接続し直す」を出す。開いていた本文は残す", async () => {
+  it("開いた後に中継が切れたら、新しいチケットでつなぎ直し、30 秒戻らなければ理由と「接続し直す」を出す。開いていたファイルは残す", async () => {
     vi.useFakeTimers();
     const { client, call } = clientWith(opened(1), opened(2), opened(3));
     const { host } = show({ client });
@@ -242,7 +256,7 @@ describe("開けないときの理由と次の操作", () => {
       vi.advanceTimersByTime(EDITOR_DROP_WAIT_MS);
     });
     expect(blockOf(host)?.dataset["editorBlock"]).toBe("dropped");
-    expect(docOf(host)?.hidden).toBe(false);
+    expect(openPaths()).toEqual(["README.md"]);
     click(buttonNamed(host, "接続し直す"));
     await flush();
     expect(call.mock.calls.filter(([name]) => name === "session_editors.open")).toHaveLength(3);
@@ -294,12 +308,10 @@ describe("接続チケットの渡し方", () => {
     expect(host.querySelector("iframe")).toBeNull();
     expect(sockets().map((socket) => ({ url: socket.url, protocols: socket.protocols }))).toEqual([{ url: RELAY_URL, protocols: ["nd-editor.v1", `nd-ticket.${TICKET}`] }]);
     expect(lastSocket().url).not.toContain(TICKET);
-    // つながると、鍵を交わす最初の通（公開鍵）だけを送る。開くファイルが無い間は「つないでいます」から「ファイルの名前を押すと開く」に替わる
-    expect(host.querySelector("[data-part='editor-empty']")?.textContent).toBe("エディターに接続しています");
+    // つながると、鍵を交わす最初の通（公開鍵）だけを送る
+    expect(host.querySelector("[data-part='editor-connecting']")?.textContent).toBe("エディターに接続しています");
     await act(async () => lastSocket().link());
     await vi.waitFor(() => expect(lastSocket().sent).toHaveLength(1));
-    await flush();
-    expect(host.querySelector("[data-part='editor-empty']")?.textContent).toBe("会話や資料のファイルの名前を押すと、ここでその行を開きます");
   });
 
   it("パネルを閉じたら、中継の接続を切り、エディターを閉じる", async () => {

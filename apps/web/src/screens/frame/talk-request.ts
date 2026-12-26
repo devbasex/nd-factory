@@ -8,13 +8,12 @@ import { isSessionStopped } from "../local/session-head.tsx";
 import { containerOfRow } from "../local/session-list.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { listedAtPlace } from "../local/session-place.ts";
-import { withPanel } from "../local/side-panel.tsx";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 
 // 承認待ちの詳細から会話へ頼むこと（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」）。詳細は会話のタブから離して描くので、
 // 会話の部品を直に呼べない。枠が 1 つだけ持ち、会話の部品（local-session.tsx）が受け取ったら消す。会話のタブが無ければ、開いて読み終えるまで残る
 
-/** path は頼む会話のパス。draft は入力欄へ足す下書き、file はエディターのパネルで開くファイル */
+/** path は頼む会話のパス。draft は入力欄へ足す下書き、file はファイルのタブで開くファイル */
 export type TalkRequest = { path: string } & ({ draft: string } | { file: EditorFileTarget });
 
 /** パネルの配置で描く幅だけ渡す。ほかの幅では null で、会話の部品が資料を自分で描く */
@@ -23,7 +22,7 @@ export const TalkRequestContext = createContext<readonly [TalkRequest | null, (n
 type DetailTalk = {
   // 会話の入力欄に下書きを入れ、会話のタブへ移る。送れない会話では null
   ask: ((draft: string) => void) | null;
-  // 会話のエディターのパネルでファイルを開く。開けない会話では null
+  // 会話へ移り、そのセッションのファイルのタブを開く。開けない会話では null
   openFile: EditorOpener | null;
 };
 
@@ -51,7 +50,7 @@ export function useDetailTalk(place: ListRow<"approvals.list">["place"]): Detail
         ? null
         : (file) => {
             send({ path, file });
-            void navigate({ pathname: path, search: withPanel("", { panel: "editor" }) }, { state: { stay: true } });
+            void navigate(path);
           },
   };
 }

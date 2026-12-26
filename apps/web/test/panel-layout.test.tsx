@@ -76,6 +76,7 @@ function open(first: LayoutForm, start = TALK) {
         onCloseSettings={() => {}}
         onSettingsShown={() => {}}
         onDetailShown={() => {}}
+        fileLabels={new Map()}
         onPlaced={() => {}}
       />
       {createPortal(<input name="answer" />, hosts.dock(DETAIL))}
@@ -306,6 +307,7 @@ describe("つながる会話のタブ", () => {
           onCloseSettings={() => {}}
           onSettingsShown={() => {}}
           onDetailShown={() => {}}
+        fileLabels={new Map()}
           onPlaced={() => {}}
         />
       );

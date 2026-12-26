@@ -6,23 +6,26 @@ import { DocumentListContext, documentUrlOf, KEEP_FOCUS, type OpenDocumentUrl, u
 import { useMedia } from "../screens/documents/media.ts";
 import { useDocumentChoice } from "../screens/frame/document-choice.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
-import { dockPlace, idsOfPath, isWaitingList, lastDetail, lastDetailTab, openDetailTabs, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
+import { idsOfPath, isWaitingList, lastDetail, lastDetailTab, openDetailTabs, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
-import { withPanel } from "../screens/local/side-panel.tsx";
+import { useFileLabels } from "../screens/local/editor-file-label.tsx";
+import { lastSeenFile, useOpenFiles } from "../screens/local/editor-open-files.ts";
+import { withoutPanel, withPanel } from "../screens/local/side-panel.tsx";
 import { PlaceContext } from "../screens/shared/place.tsx";
 import { FrameBody } from "./frame/frame-body.tsx";
 import { chatBodies, type FrameSessions } from "./frame/frame-chat.tsx";
 import { documentBodies, type FrameDocuments } from "./frame/frame-documents.tsx";
+import { FrameFile } from "./frame/frame-file.tsx";
 import { FrameHeader, type FrameHeaderProps } from "./frame/frame-header.tsx";
 import { FrameHosts } from "./frame/frame-hosts.tsx";
 import { FrameRun } from "./frame/frame-run.tsx";
 import { FrameSettings, type SettingsPanel } from "./frame/frame-settings.tsx";
 import { FrameSide, type FrameSideProps } from "./frame/frame-side.tsx";
 import { FrameWaiting } from "./frame/frame-waiting.tsx";
-import { type DetailTabId, editorPanelId, isRunPanelId, PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
+import { containerOfFiles, type DetailTabId, type EditorPanelId, isRunPanelId, isSessionFilesId, PANELS_MEDIA, STACKED_MEDIA } from "./panels.ts";
 import { PageTitleContext } from "./top-bar.tsx";
 
-// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・承認待ちの詳細・実行の詳細）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
+// 枠の領域（ヘッダー・サイドバー・設定・チャットのタブ・文書のパネル・承認待ちの詳細・実行の詳細・ファイルのタブ）は frame/ に 1 領域 1 ファイルで置き、受け取る値の型も領域のファイルが持つ。
 // このファイルは、領域の置き場所と、領域をまたぐ状態（幅・描き先・フォーカス）だけを持つ
 
 export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
@@ -92,9 +95,9 @@ export function AppFrame(props: AppFrameProps) {
   const pageOpen = page || settingsFocused;
   if (!pageOpen && pagePlaced) setPagePlaced(false);
   const pageBody = !pageOpen || (paneled && !pagePlaced) ? null : body;
-  // 詳細のタブ（承認待ちの詳細・実行の詳細）の題（中身が読めたもの）と、見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
+  // 詳細のタブ（承認待ちの詳細・実行の詳細）の題（中身が読めたもの）と、ファイルのタブも含めて見えているか。見えたことの無いタブは中身を描かず、依頼も読まない
   const [detailTitles, setDetailTitles] = useState<Readonly<Partial<Record<DetailTabId, string | null>>>>({});
-  const [detailShown, setDetailShown] = useState<Readonly<Partial<Record<DetailTabId, boolean>>>>({});
+  const [detailShown, setDetailShown] = useState<Readonly<Partial<Record<DetailTabId | EditorPanelId, boolean>>>>({});
   const bodies = { ...chatBodies(sessions, banner, dockPanels, detailTitles), ...documentBodies(documents, banner, talk) };
   // 承認待ちの一覧は、サイドバーに出している間だけ描いて読む。アクティビティバーの無い幅では、選んだ中身を使わない
   const listShown = activity !== null && sidePane.open && sidePane.kind === "approvals";
@@ -131,12 +134,22 @@ export function AppFrame(props: AppFrameProps) {
     if (opened?.id === url.id) return void navigate(to, { replace: true, state: KEEP_FOCUS });
     dock.retargetDocument(url.id, to);
   };
-  // 今見ている会話のセッションのエディターのパネルを出す。開いていれば、開いた場所のまま前へ出す
+  // 今見ている会話のセッションのエディターの URL へ移る。どのファイルのタブを出すかは、開いているファイルの置き場が決める
   const openEditor = () => {
-    if (talk === null) return;
-    const { pathname, search } = dockPlace(panels.places, editorPanelId(talk)) ?? { pathname: panels.places.talk!, search: withPanel("", { panel: "editor" }) };
-    if (pathname !== location.pathname || search !== location.search) void navigate({ pathname, search }, { state: { stay: true } });
+    const [pathname, search] = [panels.places.talk, withPanel("", { panel: "editor" })];
+    if (pathname !== null && (pathname !== location.pathname || search !== location.search)) void navigate({ pathname, search }, { state: { stay: true } });
   };
+  const openFiles = useOpenFiles();
+  const fileLabels = useFileLabels(openFiles.rows, bodies.nameOf);
+  // エディターの URL を開いたのに、そのセッションで開いているファイルが無ければ、作業場所のツリーを出し、URL を会話にする
+  const filesUrl = tabbed && drawn && activity !== null && panels.places.url !== null && isSessionFilesId(panels.places.url) ? panels.places.url : null;
+  useEffect(() => {
+    if (filesUrl === null || lastSeenFile(openFiles.rows, containerOfFiles(filesUrl)) !== undefined) return;
+    showSideKind(shownDock, sidePane, "workspace");
+    void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true, state: { stay: true } });
+  }, [filesUrl, location.key]);
+  // 会話も詳細も文書も無いときに、読み飛ばしの行き先と帯を持つファイルのタブ
+  const mainFile = pageOpen || documentUrl !== null || talk !== null || lastDetailTab(panels.places) !== null ? undefined : openFiles.rows.find(({ id }) => detailShown[id] === true)?.id;
   // 作業場所のツリーと検索も、サイドバーに出している間だけ描いて、セッションの接続を使う
   const files = activity !== null && sidePane.open && (sidePane.kind === "workspace" || sidePane.kind === "search") ? (sessions?.files({ kind: sidePane.kind, talk, openEditor }) ?? null) : null;
   // サイドバーの検索の名前の欄を開く口。開くたびに作り直し、出したままの検索の部品にも、フォーカスの求めを届ける
@@ -181,6 +194,7 @@ export function AppFrame(props: AppFrameProps) {
             sessions={sessions}
             settings={settings}
             onSettingsShown={setSettingsShown}
+            fileLabels={fileLabels}
             onDetailShown={(id, shown) => setDetailShown((before) => (shown || before[id] !== undefined ? { ...before, [id]: shown } : before))}
             panels={panels}
             session={talk}
@@ -232,6 +246,18 @@ export function AppFrame(props: AppFrameProps) {
                 );
                 return createPortal(detail, hosts.dock(id), id);
               })}
+              {(tabbed ? openFiles.rows : []).map(({ id }) =>
+                // 隠れたタブは描かない。読んでいた位置とカーソルは、置き場が持つ
+                detailShown[id] === true
+                  ? createPortal(
+                      <FrameFile owner={mainFile === id} banner={banner}>
+                        {sessions?.file(id, fileLabels.get(id)?.session ?? null)}
+                      </FrameFile>,
+                      hosts.dock(id),
+                      id,
+                    )
+                  : null,
+              )}
               {settings?.body != null && (settingsFocused || (paneled && settingsShown)) ? createPortal(<FrameSettings body={settings.body} focused={settingsFocused} banner={banner} />, hosts.settings) : null}
             </>
           ) : null}

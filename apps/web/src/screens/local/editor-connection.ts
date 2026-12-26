@@ -1,5 +1,4 @@
 import type { EditorFileEvent, EditorFileReply, EditorFileRequest, EditorRepository } from "@nd-factory/core/editor-files";
-import type { EditorFileTarget } from "@nd-factory/core/editor-relay";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { startEvery } from "../shared/poll.ts";
@@ -7,7 +6,7 @@ import { containerKey } from "./session-list.ts";
 import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
 import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf } from "./editor-state.ts";
 
-// 作業場所のツリー・検索・エディターのパネルが分け合う、セッションごとに 1 本のファイルの操作の接続（docs/nd-factory/panel-layout.md の「作業場所と検索」）。
+// 作業場所のツリー・検索・開いているファイルが分け合う、セッションごとに 1 本のファイルの操作の接続（docs/nd-factory/panel-layout.md の「作業場所と検索」）。
 // どれかが使っている間だけつなぎ、どれも使わなくなったら切る。ファイルの名前も中身も、このページのメモリの外へ残さない
 
 type MachineRow = ListRow<"machines.list">;
@@ -15,23 +14,18 @@ type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
 type FilesPlace = Pick<ContainerRow, "machine_id" | "session_id">;
 
-/** エディターのパネルで開く求め。line が null なら、開いているファイルの今の行のまま出す。preview は、次に開くファイルと入れ替わるプレビューのタブで開くか */
-export type FileOpen = { readonly target: Omit<EditorFileTarget, "line"> & { readonly line: number | null }; readonly preview: boolean };
-
 type FilesState = {
   /** 開く操作が断られたか、切れて戻らない理由 */
   readonly refused: EditorBlock | null;
   readonly opened: boolean;
   readonly linked: boolean;
-  /** エディターのパネルがまだ受け取っていない、開く求め */
-  readonly waiting: FileOpen | null;
   /** 開いているファイルのうち、AI が変えて、まだ開き直していないもの */
   readonly changed: ReadonlySet<string>;
   /** 主リポジトリのほかのリポジトリ。まだ答えを受けていないか、リポジトリが 1 つか、前の版の nd ランタイムなら空 */
   readonly others: readonly EditorRepository[];
 };
 
-const INITIAL: FilesState = { refused: null, opened: false, linked: false, waiting: null, changed: new Set(), others: [] };
+const INITIAL: FilesState = { refused: null, opened: false, linked: false, changed: new Set(), others: [] };
 const FAILED: EditorFileReply = { ok: false, error: "failed" };
 
 const isSameRepositories = (a: readonly EditorRepository[], b: readonly EditorRepository[]): boolean => a.length === b.length && a.every(({ repo, cloned }, i) => repo === b[i]?.repo && cloned === b[i].cloned);
@@ -131,6 +125,8 @@ function createSessionFiles(place: FilesPlace) {
   };
 
   return {
+    /** どのセッションの接続か */
+    place,
     /** ツリーの開いているフォルダー。ツリーを描き直しても、会話を行き来しても保つ */
     expanded: [] as string[],
     /** リポジトリの行を 1 度でも並べたか。初めて並べるときだけ、主リポジトリを開いて始める */
@@ -153,8 +149,7 @@ function createSessionFiles(place: FilesPlace) {
         holders -= 1;
         if (holders > 0) return;
         disconnect();
-        // 開く求めが残っていれば、次に描くエディターのパネルへ渡す（スマートフォンの幅で、作業場所からエディターへ移る間）
-        set({ ...INITIAL, others: state.others, waiting: state.waiting });
+        set({ ...INITIAL, others: state.others });
       };
     },
     allow(next: boolean) {
@@ -177,10 +172,6 @@ function createSessionFiles(place: FilesPlace) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
-    /** エディターのパネルに開かせる。受け取られる前の求めは、後の求めに替える */
-    openFile: (waiting: FileOpen) => set({ waiting }),
-    /** 開く求めを受け取り終えた */
-    taken: () => set({ waiting: null }),
     /** 接続を切り、ファイルの名前と中身を捨てる */
     forget() {
       allowed = false;

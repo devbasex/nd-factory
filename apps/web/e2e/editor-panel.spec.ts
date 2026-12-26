@@ -4,10 +4,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { closePanel, layoutTab, materialPanel, showChat } from "./support/panel.ts";
+import { layoutTab, materialPanel, showChat } from "./support/panel.ts";
 
-// セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
-// メインペインに開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
+// ファイルのタブ（#682・#1738・#2678。docs/nd-factory/editor-tabs.md）。
+// 開いたファイル 1 つがメインペインのタブ 1 つになること・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
 // モックの 6 つの場面（開いて編集する・ファイルの中を探す・AI が同じファイルを変えた・差分を見て選ぶ・AI が作業中・停止中）が
 // どの幅（phone・tablet・desktop の project）でもライトとダークで動き、はみ出さないこと・AI が変えたファイルを黙って上書きしないこと・
 // 配色のトークンで色が変わること・開くファイルと行と接続チケットがページの URL に入らないことを見る。
@@ -108,14 +108,22 @@ const writes = (files: FakeWorkspace) => files.requests.filter((request) => requ
 const listButton = (page: Page) => page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:42" });
 const isPhone = (page: Page) => page.viewportSize()!.width < 640;
 
-const listTab = (page: Page) => panel(page).locator(".nd-editor-tab").filter({ hasText: "list.ts" });
+/** 開いているファイルの名前を出す所。パネルの配置ではペインのタブ、スマートフォンの幅では題の行 */
+const fileTabs = (page: Page) => (isPhone(page) ? page.locator(".nd-editor-title") : layoutTab(page, "editor"));
+const listTab = (page: Page) => fileTabs(page).filter({ hasText: "list.ts" });
+const tree = (page: Page) => page.getByRole("tree", { name: "作業場所のファイル" });
+/** もう 1 つのセッションのファイルのタブと、そのタブのあるペイン。同じ名前のファイルが並ぶと、タブにセッションの名前を添える */
+const tabIn = (page: Page, isOther: boolean) => layoutTab(page, "editor").filter(isOther ? { hasText: "beta-organizer" } : { hasNotText: "beta-organizer" });
+const paneIn = (page: Page, isOther: boolean) => page.locator(".nd-panels .dv-groupview").filter({ has: page.locator('[data-layout-tab="editor"]').filter(isOther ? { hasText: "beta-organizer" } : { hasNotText: "beta-organizer" }) });
 const closeDialog = (page: Page) => page.getByRole("dialog", { name: "「list.ts」に保存していない変更があります" });
 /** ファイルのタブの閉じるボタンを押す */
-const closeList = (page: Page) => panel(page).getByRole("button", { name: "list.ts を閉じる" }).click();
-/** 会話へ戻って、もう一度ファイルを開く */
+const closeList = (page: Page) => (isPhone(page) ? panel(page).getByRole("button", { name: "list.ts を閉じる" }) : listTab(page).locator(".dv-default-tab-action")).click();
+/** 最後のファイルを閉じた後に、会話からもう一度開く。スマートフォンの幅では作業場所のページに替わっている */
 async function reopenList(page: Page): Promise<void> {
-  if (isPhone(page)) await closePanel(page);
-  await showChat(page);
+  if (isPhone(page)) {
+    await expect(tree(page)).toBeVisible();
+    await page.goBack();
+  }
   await openList(page);
 }
 
@@ -147,10 +155,8 @@ async function typeAtEnd(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text);
 }
 
-/** その種類の、そのセッションを指すタブ。エディターの id はコンテナ、会話の id はその会話まで持つ */
-const tabOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="${kind}"][data-layout-panel*="${container}"])`);
-/** そのタブのあるペイン */
-const paneOf = (page: Page, kind: "chat" | "editor", container: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"][data-layout-panel*="${container}"])`);
+/** そのセッションの会話のタブ */
+const chatTab = (page: Page, container: string) => page.locator(`.nd-panels .dv-tab:has([data-layout-tab="chat"][data-layout-panel*="${container}"])`);
 
 /** セッションの一覧から、もう 1 つのセッションの会話を開く */
 async function openOther(page: Page): Promise<void> {
@@ -170,7 +176,7 @@ function expectNothingInUrls(page: Page, words: readonly string[]): void {
   for (const url of [page.url(), ...page.frames().map((frame) => frame.url())]) for (const word of [TICKET, ...words]) expect(url, url).not.toContain(word);
 }
 
-/** パネルとその中身が、ページの幅とパネルの外へはみ出さない。本文・ファイルのタブ・差分は、自分の枠の中で送る */
+/** パネルとその中身が、ページの幅とパネルの外へはみ出さない。本文・差分は、自分の枠の中で送る */
 async function expectInside(page: Page): Promise<void> {
   const faults = await page.evaluate(() => {
     const out: string[] = [];
@@ -180,7 +186,7 @@ async function expectInside(page: Page): Promise<void> {
     if (document.documentElement.scrollWidth > innerWidth) out.push(`ページの横幅 ${document.documentElement.scrollWidth} > ${innerWidth}`);
     if (box.right > innerWidth + 1 || box.left < -1) out.push(`パネル ${box.left}..${box.right}`);
     for (const e of root.querySelectorAll<HTMLElement>("*")) {
-      if (e.parentElement?.closest(".cm-scroller, .nd-editor-tabs, .nd-editor-merge-body") || !e.checkVisibility()) continue;
+      if (e.parentElement?.closest(".cm-scroller, .nd-editor-merge-body") || !e.checkVisibility()) continue;
       const one = e.getBoundingClientRect();
       if (one.width <= 1 || one.height <= 1) continue;
       if (one.right > box.right + 1 || one.left < box.left - 1) out.push(`${e.tagName}.${e.className} ${(e.textContent ?? "").slice(0, 20)}`);
@@ -213,26 +219,80 @@ const editorColors = (page: Page) =>
 test.describe("4 つのペインを並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
-  test("見出しのボタンでメインペインに開く。「広げる」も「戻す」も、そのための空の行も出さない", async ({ page }) => {
+  test("開いているファイルが無いとき、見出しの「エディター」も ?panel=editor も、空のエディターを出さずに作業場所のツリーを出す。ファイルがあれば最後に見たファイルのタブへ移る", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    const { world } = await open(page);
+    await open(page, { path: `${SESSION}?panel=editor` });
+    await expect(tree(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${SESSION}$`));
+    await expect(layoutTab(page, "editor")).toHaveCount(0);
+    await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "セッション", exact: true }).click();
+    await expect(tree(page)).toHaveCount(0);
     await editorButton(page).click();
-    await expect(panel(page)).toBeVisible();
-    await expect(page).toHaveURL(/\?panel=editor$/);
-    await expect(page.locator(".nd-sessions")).toBeInViewport();
-    await expect(panel(page).locator('[data-part="editor-empty"]')).toHaveText("会話や資料のファイルの名前を押すと、ここでその行を開きます");
-    // エディターのオリジンの枠は開かない
-    await expect(panel(page).locator("iframe")).toHaveCount(0);
+    await expect(tree(page)).toBeVisible();
+    await expect(layoutTab(page, "editor")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${SESSION}$`));
 
-    // パネルのタブのすぐ下から本文が始まり、見出しの空の行を残さない
+    await tree(page).locator('[data-file="docs"]').click();
+    await tree(page).locator('[data-file="docs/design.md"]').dblclick();
+    await expect(code(page)).toContainText("# 設計");
+    await showChat(page);
+    await openList(page);
+    await fileTabs(page).filter({ hasText: "design.md" }).click();
+    await expect(code(page)).toContainText("# 設計");
+    await showChat(page);
+    await expect(panel(page)).toBeHidden();
+    await editorButton(page).click();
+    await expect(code(page)).toContainText("# 設計");
+    await expect(page).toHaveURL(/\?panel=editor$/);
+
+    // エディターのオリジンの枠は開かず、パネルのタブのすぐ下から本文が始まる
+    await expect(panel(page).locator("iframe")).toHaveCount(0);
     await expectNoWideButtons(page);
     const [aside, body] = [(await panel(page).boundingBox())!, (await panel(page).locator('[data-part="editor"]').boundingBox())!];
     expect(Math.round(body.y)).toBe(Math.round(aside.y));
-    expect(opens(world)).toBe(1);
-    expectNothingInUrls(page, []);
+    expectNothingInUrls(page, ["design.md", "list.ts"]);
   });
 
-  test("エディターは、会話と同じメインペインに開き、サブペインへ動かしても書きかけを失わず、閉じて開き直すとサブペインに開く", async ({ page }) => {
+  test("会話のタブを閉じても、ファイルのタブと書きかけは残り、そのまま保存できる", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { world, files } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, "// 書きかけ");
+    await chatTab(page, SES).locator(".dv-default-tab-action").click({ force: true });
+    await expect(layoutTab(page, "chat")).toHaveCount(0);
+    await expect(listTab(page)).toContainText("●");
+    await expect(code(page)).toContainText("// 書きかけ");
+    await save(page);
+    await expect(stateText(page)).toHaveText("保存済み");
+    expect(files.files.get("src/invoice/list.ts")).toBe(`${LIST}// 書きかけ`);
+    expectSameLink(world, files, SES);
+  });
+
+  test("読み直すとファイルのタブは戻らず、会話のタブは戻る。端末に覚えた配置に、ファイルの名前も場所も入らない", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    await openList(page);
+    const stored = () => page.evaluate(() => JSON.stringify({ ...localStorage }));
+    await expect.poll(stored).toContain("claude-1");
+    const kept = await stored();
+    for (const word of ["list.ts", "invoice", "editor:"]) expect(kept).not.toContain(word);
+    await page.reload();
+    await expect(chatTab(page, SES)).toHaveCount(1);
+    await expect(tree(page)).toBeVisible();
+    await expect(layoutTab(page, "editor")).toHaveCount(0);
+  });
+
+  test("セッションを削除すると、書きかけがあっても聞かずにファイルのタブを外す", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { world } = await open(page);
+    await openList(page);
+    await typeAtEnd(page, "// 書きかけ");
+    world.replies["session_containers.list"] = listOf([containerOf("running", OTHER_SES)]);
+    await expect(layoutTab(page, "editor")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("ファイルのタブは、会話と同じメインペインに開き、サブペインへ動かしても書きかけを失わず、閉じて開き直すとサブペインに開く", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const { world } = await open(page);
     await openList(page);
@@ -248,52 +308,41 @@ test.describe("4 つのペインを並べる幅", () => {
     await expect(code(page)).toContainText("// 書きかけ");
     expect(opens(world)).toBe(1);
     await pane("editor").locator('.dv-tab:has([data-layout-tab="editor"]) .dv-default-tab-action').click();
+    await closeDialog(page).getByRole("button", { name: "保存せずに閉じる" }).click();
     await expect(pane("editor")).toHaveCount(0);
-    await editorButton(page).click();
-    await expect(panel(page)).toBeVisible();
+    await openList(page);
     await expect(pane("editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
-    // パネルを閉じても、書きかけは置き場に残る
-    await expect(code(page)).toContainText("// 書きかけ");
     expect(Math.round((await pane("editor").boundingBox())!.x)).toBe(Math.round(sub.x));
   });
 
-  test("?panel=editor&wide=1 の URL を直に開くと、付いていないのと同じに、最大化せずに開く。会話が隠れていても、作業中になったことが届く", async ({ page }) => {
-    const { world, files } = await open(page, { path: `${SESSION}?panel=editor&wide=1` });
-    await expect(panel(page)).toBeVisible();
-    await expect(page.locator(".nd-sessions")).toBeInViewport();
-    await expectNoWideButtons(page);
+  test("ファイルのタブを開いて会話が隠れていても、作業中になったことが届く", async ({ page }) => {
+    const { world, files } = await open(page);
+    await openList(page);
     await expect(page.locator(".nd-local-main")).toBeHidden();
-    await expect(panel(page).locator('[data-part="editor-empty"]')).toBeVisible();
     await expect(panel(page).locator('[data-part="editor-readonly"]')).toHaveCount(0);
     world.session = { ...world.session, state: { kind: "working", at: ago(0), since: ago(5) } };
-    await expect(panel(page).locator('[data-part="editor-readonly"]')).toBeVisible();
+    await expect(panel(page).locator('[data-part="editor-readonly"]')).toBeVisible({ timeout: 15_000 });
     expectSameLink(world, files, SES);
   });
 
-  test("会話の「エディター」で、そのセッションの名前を添えたエディターがメインペインに開く。2 つのセッションのエディターを同時に開け、それぞれ開いたセッションのファイルを読み書きする", async ({ page }) => {
+  test("2 つのセッションの同じ名前のファイルを同時に開くと、タブにセッションの名前を添え、それぞれ開いたセッションのファイルを読み書きする", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const { world, files, otherFiles } = await open(page);
-    await editorButton(page).click();
-    await expect(tabOf(page, "editor", SES)).toHaveClass(/dv-active-tab/);
-    await expect(paneOf(page, "editor", SES).locator('[data-layout-tab="chat"]')).toHaveCount(1);
-    await expect(tabOf(page, "editor", SES)).toContainText("エディター: ");
-    await showChat(page);
     await openList(page);
+    await expect(listTab(page).locator('[data-part="file-label"]')).toHaveText("list.ts");
 
-    // もう 1 つのエディターを開き、サブペインへ動かして、2 つを並べる
+    // もう 1 つのセッションのファイルを開き、サブペインへ動かして、2 つを並べる
+    await showChat(page);
     await openOther(page);
-    await expect(editorButton(page)).toHaveAttribute("aria-pressed", "false");
-    await editorButton(page).click();
-    await expect(tabOf(page, "editor", OTHER_SES)).toHaveText("エディター: beta-organizer");
-    await expect(layoutTab(page, "editor")).toHaveCount(2);
-    await tabOf(page, "chat", OTHER_SES).click();
     await page.locator(".nd-question-card").getByRole("button", { name: "src/invoice/list.ts:7" }).click();
-    await paneOf(page, "editor", OTHER_SES).locator(".nd-layout-menu > .nd-menu-button").click();
+    await expect(tabIn(page, true).locator('[data-part="file-label"]')).toHaveText("list.ts beta-organizer");
+    await expect(layoutTab(page, "editor")).toHaveCount(2);
+    await paneIn(page, true).locator(".nd-layout-menu > .nd-menu-button").click();
     await page.locator('[data-control="move-to-sub"]').click();
-    await tabOf(page, "editor", SES).click();
+    await tabIn(page, false).click();
     await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=editor$`));
     await expect(panel(page)).toHaveCount(2);
-    const [mine, others] = [paneOf(page, "editor", SES), paneOf(page, "editor", OTHER_SES)];
+    const [mine, others] = [paneIn(page, false), paneIn(page, true)];
     await expect(mine.locator(".cm-content")).toContainText(LINE_42);
     await expect(others.locator(".cm-activeLine")).toHaveText("  // other line 7");
 
@@ -309,11 +358,9 @@ test.describe("4 つのペインを並べる幅", () => {
     expectSameLink(world, files, SES);
     expectSameLink(world, otherFiles, OTHER_SES);
 
-    // 片方を閉じるとその会話へ移り、もう片方は残る
-    await tabOf(page, "editor", OTHER_SES).locator(".dv-default-tab-action").click();
-    await expect(tabOf(page, "editor", OTHER_SES)).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`${OTHER_SESSION}$`));
-    await tabOf(page, "editor", SES).click();
+    // 片方を閉じても、もう片方は残る
+    await tabIn(page, true).locator(".dv-default-tab-action").click();
+    await expect(layoutTab(page, "editor")).toHaveCount(1);
     await expect(mine.locator(".cm-content")).toContainText(LINE_42);
     expectSameLink(world, files, SES);
   });
@@ -325,15 +372,13 @@ test.describe("4 つのペインを並べる幅", () => {
     await typeAtEnd(page, "// 書きかけ");
     await showChat(page);
     await expect(panel(page)).toBeHidden();
-    // 会話には何も打っていない。エディターを開いた会話は、次に開いた会話と入れ替わらない
     await openOther(page);
-    await expect(tabOf(page, "chat", SES)).toHaveCount(1);
-    await tabOf(page, "editor", SES).click();
+    await listTab(page).click();
     await expect(page).toHaveURL(new RegExp(`${SESSION}\\?panel=editor$`));
     await expect(code(page)).toContainText("// 書きかけ");
-    await paneOf(page, "editor", SES).locator(".nd-layout-menu > .nd-menu-button").click();
+    await paneIn(page, false).locator(".nd-layout-menu > .nd-menu-button").click();
     await page.locator('[data-control="move-to-sub"]').click();
-    await expect(paneOf(page, "editor", SES).locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    await expect(paneIn(page, false).locator('[data-layout-tab="chat"]')).toHaveCount(0);
     await expect(code(page)).toContainText("// 書きかけ");
     // 今の接続で、そのまま保存できる
     await save(page);
@@ -363,8 +408,7 @@ test.describe("4 つのペインを並べる幅", () => {
     await page.clock.install();
     const { world, files } = await open(page);
     const extends_ = () => world.calls.filter((call) => call.name === "session_editors.extend");
-    await editorButton(page).click();
-    await expect(panel(page)).toBeVisible();
+    await openList(page);
     await expect.poll(() => opens(world)).toBe(1);
     await page.clock.runFor("09:59");
     expect(extends_()).toEqual([]);
@@ -385,7 +429,7 @@ test.describe("4 つのペインを並べる幅", () => {
     // カーソルは 42 行目にあり、その行が見えている
     await expect(panel(page).locator(".nd-editor-cursor")).toHaveText("42:1");
     await expect(panel(page).locator(".cm-activeLine")).toHaveText(LINE_42);
-    await expect(panel(page).getByRole("button", { name: "list.ts", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(listTab(page)).toHaveClass(/dv-active-tab/);
     expect(reads(files)).toEqual(["src/invoice/list.ts"]);
     await showChat(page);
     await listButton(page).click();
@@ -447,8 +491,7 @@ test.describe("会話と同じ組のタブで開く幅", () => {
 
   test("会話と同じ組のタブで開いて会話を隠し、「広げる」も「戻す」も出さない", async ({ page }) => {
     await open(page);
-    await editorButton(page).click();
-    await expect(panel(page)).toBeVisible();
+    await openList(page);
     await expect(page.locator(".nd-local-main")).toBeHidden();
     await expectNoWideButtons(page);
   });
@@ -465,6 +508,12 @@ test.describe("スマートフォンの幅", () => {
     await expect(panel(page).locator(".nd-editor-cursor")).toBeHidden();
     expect(opens(world)).toBe(1);
   });
+
+  test("開いているファイルが無い ?panel=editor は、空のエディターを出さずに、そのセッションの作業場所のページへ移る", async ({ page }) => {
+    await open(page, { path: `${SESSION}?panel=editor` });
+    await expect(tree(page)).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+  });
 });
 
 test.describe("ファイルのタブを閉じる", () => {
@@ -474,7 +523,7 @@ test.describe("ファイルのタブを閉じる", () => {
     await closeList(page);
     await expect(listTab(page)).toHaveCount(0);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(panel(page).locator('[data-part="editor-empty"]')).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
 
     await reopenList(page);
     await typeAtEnd(page, " // 書きかけ");
@@ -564,7 +613,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await typeAtEnd(page, " // 追記");
       await expect(stateText(page)).toHaveText("保存していない変更");
       await expect(listTab(page)).toContainText("●");
-      await expect(panel(page).getByRole("button", { name: "list.ts 保存していない変更", exact: true })).toBeVisible();
+      await expect(listTab(page)).toContainText("保存していない変更");
       await expectInside(page);
       await save(page);
       await expect(stateText(page)).toHaveText("保存済み");
