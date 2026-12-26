@@ -19,7 +19,7 @@ type PanelKind = {
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // files は作業場所のツリーと検索
-  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "run" | "waiting" | "editor" | "settings" | "help";
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "run" | "test" | "waiting" | "editor" | "settings" | "help";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -28,8 +28,8 @@ type PanelKind = {
   movable: boolean;
   // タブの「×」と「このパネルを閉じる」で閉じられるか。ページは URL の今の中身なので閉じず、サイドバーとその中身はタブを持たない（畳むのはアクティビティバーと Ctrl B）
   closable: boolean;
-  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、file は開いているファイルごと、row は承認待ちの一覧の行ごと、run は実行ごと
-  one: "panel" | "session" | "file" | "document" | "row" | "run";
+  // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、file は開いているファイルごと、row は承認待ちの一覧の行ごと、run は実行ごと、test は受け入れテストごと
+  one: "panel" | "session" | "file" | "document" | "row" | "run" | "test";
   // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定とヘルプはその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
@@ -65,6 +65,8 @@ export const PANEL_KINDS = {
   progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
   // 実行の詳細と、その実行の会話。題は、読めたらその実行の題にする
   run: { title: "local.panel.run", draws: "run", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "run", content: true },
+  // 受け入れテストの詳細（docs/nd-factory/human-checks.md の「詳細」）。題は、読めたらそのテストの Issue の番号と題にする
+  test: { title: "local.panel.test", draws: "test", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "test", content: true },
   waiting: { title: "frame.panels.waiting", draws: "waiting", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "row", content: true },
   editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "file", content: false },
   // 設定。初めの配置には置かず、設定のルートを開いたときに開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
@@ -126,7 +128,7 @@ export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unkn
 export const isBandSearch = (state: unknown): boolean => (state as { search?: unknown } | null)?.search === true;
 
 /** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
-export const DOCK_KINDS = ["progress", "run", "waiting"] as const satisfies readonly PanelKindId[];
+export const DOCK_KINDS = ["progress", "run", "test", "waiting"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
 /** ファイルのタブ（エディターのパネル）の id。開いているファイルごとに 1 つで、ファイルの名前も場所も含めない通し番号にする */
@@ -137,8 +139,12 @@ export type SessionFilesId = `files:${string}`;
 export type DetailPanelId = `waiting:${string}`;
 /** 実行の詳細のパネルの id。セッションのコンテナの実行（リポジトリと名前）ごとに 1 つ。その実行の会話も同じパネルに出す */
 export type RunPanelId = `run:${string}`;
+/** 受け入れテストの詳細のパネルの id。セッションのコンテナのテスト（リポジトリと行の ID）ごとに 1 つ */
+export type TestPanelId = `test:${string}`;
+/** 会話の URL（R17 の ?panel=）で開く詳細（実行の詳細と受け入れテストの詳細）のパネルの id */
+export type TalkDetailId = RunPanelId | TestPanelId;
 /** 詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）の id。会話のタブから離して枠が描き、次に開いた同じ種類の詳細と入れ替わるプレビューのタブで開く */
-export type DetailTabId = DetailPanelId | RunPanelId;
+export type DetailTabId = DetailPanelId | TalkDetailId;
 /** 会話とは別の場所を覚えて開くパネルの id。進捗は 1 つだけで、種類の id と同じ */
 export type DockPanelId = "progress" | DetailTabId;
 
@@ -161,9 +167,16 @@ export const itemOfDetail = (id: DetailPanelId): string => id.slice("waiting:".l
 /** 実行の詳細のパネルの id。name は、進捗の行の名前（Issue なら `#番号`） */
 export const runPanelId = ({ container_id }: Pick<SessionIds, "container_id">, repo: string, name: string): RunPanelId => `run:${container_id}/${encodeURIComponent(repo)}/${encodeURIComponent(name)}`;
 
-export const isRunPanelId = (id: string): id is RunPanelId => /^run:[^/]+\/[^/]*\/[^/]*$/.test(id);
+const isRunPanelId = (id: string): id is RunPanelId => /^run:[^/]+\/[^/]*\/[^/]*$/.test(id);
 
-export const isDetailTabId = (id: string): id is DetailTabId => isDetailPanelId(id) || isRunPanelId(id);
+/** 受け入れテストの詳細のパネルの id。行の ID はリポジトリが違えば同じになりうるので、リポジトリ（`owner/name`）も含める */
+export const testPanelId = ({ container_id }: Pick<SessionIds, "container_id">, repo: string, testId: string): TestPanelId => `test:${container_id}/${encodeURIComponent(repo)}/${encodeURIComponent(testId)}`;
+
+export const isTestPanelId = (id: string): id is TestPanelId => /^test:[^/]+\/[^/]*\/[^/]*$/.test(id);
+
+export const isTalkDetailId = (id: string): id is TalkDetailId => isRunPanelId(id) || isTestPanelId(id);
+
+export const isDetailTabId = (id: string): id is DetailTabId => isDetailPanelId(id) || isTalkDetailId(id);
 
 /** やめたパネルの id。前は、承認待ちの材料を 1 つだけのパネル（waiting）に、文書の一覧を文書のパネルの先頭のタブ（documents）に出していた。覚えた配置から、これらのパネルだけを外す（kept-layout.ts） */
 export const RETIRED_PANEL_IDS: readonly string[] = ["waiting", "documents"];
@@ -171,7 +184,7 @@ export const RETIRED_PANEL_IDS: readonly string[] = ["waiting", "documents"];
 export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || isDetailTabId(id);
 
 /** そのパネルの種類 */
-export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" ? id : isDetailPanelId(id) ? "waiting" : "run");
+export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" ? id : isDetailPanelId(id) ? "waiting" : isTestPanelId(id) ? "test" : "run");
 
 /** ペインをこれより小さくしない大きさ（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話を置くペインもほかのパネルの下限にする */
 export function paneLimits(id: PaneId, form: LayoutForm): { minimumWidth: number; minimumHeight: number } {
@@ -241,6 +254,8 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
       return isDetailPanelId(id);
     case "run":
       return isRunPanelId(id);
+    case "test":
+      return isTestPanelId(id);
     case "panel":
       return id === kind;
   }

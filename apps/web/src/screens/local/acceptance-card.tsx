@@ -1,16 +1,20 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
+import { talkDetailOf } from "../frame/dock-places.ts";
+import { PanelDockContext } from "../frame/panel-dock.ts";
+import { SearchLink, usePlace } from "../shared/place.tsx";
 import { type AcceptanceList, type AcceptancePlace, type AcceptanceTest, type AcceptanceWait, listedTests, PLACES } from "./acceptance-view.ts";
+import { samePanel, withPanel } from "./side-panel.tsx";
 
 // 進捗のパネルの「受け入れテスト」のカードと、「マージ後の確認」の行に添える文（#2522。docs/nd-factory/human-checks.md の「進捗のカード」）
 
 /** 初めに出す件数。何十件あっても、下のカードを押し下げない */
 const FIRST_COUNT = 5;
 
-/** カード。開いて始め、出すテストが無ければ出さない */
-export function AcceptanceCard({ lists }: { lists: readonly AcceptanceList[] }) {
+/** カード。開いて始め、出すテストが無ければ出さない。search は進捗の、opened は最後に見た中身の、URL の後ろの値 */
+export function AcceptanceCard({ lists, search, opened }: { lists: readonly AcceptanceList[]; search: string; opened: string }) {
   const { t } = useI18n();
   const [all, setAll] = useState(false);
   const [place, setPlace] = useState<AcceptancePlace | "">("");
@@ -44,7 +48,7 @@ export function AcceptanceCard({ lists }: { lists: readonly AcceptanceList[] }) 
         ) : null}
         <ul className="nd-local-rows">
           {shown.map((test) => (
-            <AcceptanceRow key={`${test.github}/${test.test_id}`} test={test} isMixed={isMixed} />
+            <AcceptanceRow key={`${test.github}/${test.test_id}`} test={test} isMixed={isMixed} search={search} opened={opened} />
           ))}
           {all && shown.length === 0 ? <li className="nd-note nd-queue-more">{t("local.queue.acceptance.emptyPlace")}</li> : null}
           {all
@@ -70,22 +74,31 @@ export function AcceptanceCard({ lists }: { lists: readonly AcceptanceList[] }) 
   );
 }
 
-/** 1 件。詳細がまだ無いので、行は押せない。リポジトリは、2 つ以上が混ざるときだけ番号に添える */
-function AcceptanceRow({ test, isMixed }: { test: AcceptanceTest; isMixed: boolean }) {
+/** 1 件。押すと詳細を開き、Issue の番号だけは GitHub を開く。リポジトリは、2 つ以上が混ざるときだけ番号に添える */
+function AcceptanceRow({ test, isMixed, search, opened }: { test: AcceptanceTest; isMixed: boolean; search: string; opened: string }) {
   const { t } = useI18n();
   const { state } = test;
+  const dock = useContext(PanelDockContext);
+  const { pathname } = usePlace();
+  const to = withPanel(search, { panel: "test", repo: test.github, item: test.test_id });
+  const current = samePanel(to, opened);
+  // 行をダブルクリックしたら、詳細のタブを固定する（進捗のほかの行と同じ）
+  const pin = () => {
+    const id = talkDetailOf({ pathname, search: to });
+    if (id !== null) dock?.pinPanel(id);
+  };
   return (
-    <li className="nd-acceptance-row" data-test={`${test.github}/${test.test_id}`} data-state={state ?? "ready"}>
+    <li className="nd-acceptance-row" data-test={`${test.github}/${test.test_id}`} data-state={state ?? "ready"} data-current={current ? "true" : undefined}>
       <span className="nd-queue-tag" data-part="acceptance-label">
         {t(state === null ? `local.queue.acceptance.places.${test.environment.place}` : `local.queue.acceptance.state.${state}`)}
       </span>
       <a className="nd-inline" data-part="acceptance-issue" href={test.url} target="_blank" rel="noopener noreferrer">
         {isMixed ? `${test.github}#${test.issue}` : `#${test.issue}`}
       </a>
-      <span data-part="acceptance-check">
+      <SearchLink className="nd-acceptance-open" data-part="acceptance-check" search={to} onDoubleClick={pin} aria-current={current ? "true" : undefined}>
         {test.check}
         {test.truncated.includes("check") ? <span className="nd-note" data-part="acceptance-cut">{t("local.queue.acceptance.cut")}</span> : null}
-      </span>
+      </SearchLink>
     </li>
   );
 }

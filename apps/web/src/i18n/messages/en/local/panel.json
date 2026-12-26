@@ -3,6 +3,7 @@
     "panel": {
       "queue": "Progress",
       "run": "Run details",
+      "test": "Acceptance test details",
       "approval": "Approval material",
       "question": "Decision material",
       "verification": "Verification request",

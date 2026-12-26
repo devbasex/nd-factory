@@ -3,6 +3,7 @@
     "panel": {
       "queue": "進捗",
       "run": "実行の詳細",
+      "test": "受け入れテストの詳細",
       "approval": "承認資料",
       "question": "判断資料",
       "verification": "検証依頼",

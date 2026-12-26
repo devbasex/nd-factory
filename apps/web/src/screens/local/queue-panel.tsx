@@ -64,7 +64,7 @@ import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./accept
 import { landedAdds, placingAdds, type QueueAdds } from "./queue-adds.tsx";
 import { type AskNow, askedEntry, askNow } from "./queue-ask.ts";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
-import { runPanelOf } from "../frame/dock-places.ts";
+import { talkDetailOf } from "../frame/dock-places.ts";
 import { PanelDockContext } from "../frame/panel-dock.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { type MaterialPanel, panelOfGate, samePanel, withPanel } from "./side-panel.tsx";
@@ -371,7 +371,7 @@ function Row({ id, group, idText, name, label, to, action, fold, issue = null, t
   const dock = useContext(PanelDockContext);
   const { pathname } = usePlace();
   const pinRun = () => {
-    const id = runPanelOf({ pathname, search: to });
+    const id = talkDetailOf({ pathname, search: to });
     if (id !== null) dock?.pinPanel(id);
   };
   // 番号のリンクは行の押し先（実行の詳細）の外に置き、当たり判定を分ける（a の中に a を置けない）
@@ -944,7 +944,7 @@ export function QueuePanelBody({
     const empty = (
       <>
         {unreadable ?? <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command })}</p>}
-        <AcceptanceCard lists={acceptance} />
+        <AcceptanceCard lists={acceptance} search={search} opened={opened} />
       </>
     );
     if (own === null) return empty;
@@ -1065,7 +1065,7 @@ export function QueuePanelBody({
         const omitted = omittedOf(card);
         return (
           <Fragment key={card}>
-            {card === "verify" ? <AcceptanceCard lists={acceptance} /> : null}
+            {card === "verify" ? <AcceptanceCard lists={acceptance} search={search} opened={opened} /> : null}
             {rows.length + omitted.size === 0 && EMPTY_NOTES[card] === undefined ? null : (
               <Card card={card} count={rows.length} empty={rows.length + omitted.size === 0}>
                 {rowsOf(rows, omitted)}

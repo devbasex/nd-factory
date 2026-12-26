@@ -1,17 +1,16 @@
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { DetailTabContext } from "../../screens/frame/detail-tab.ts";
 import { PollingShownContext } from "../../screens/shared/foreground-polling.ts";
 import { PlaceContext } from "../../screens/shared/place.tsx";
 import { PageTitleContext } from "../top-bar.tsx";
-import { type FrameWaitingProps, useDetailGone } from "./frame-waiting.tsx";
+import { type FrameWaitingProps, useDetailTab } from "./frame-waiting.tsx";
 
 type FrameRunProps = Omit<FrameWaitingProps, "onEdit"> & { children: ReactNode };
 
-// 実行の詳細のタブ 1 つの中身。会話のタブから離して描くので、会話のタブを閉じても残る。
+// 実行の詳細か受け入れテストの詳細のタブ 1 つの中身。会話のタブから離して描くので、会話のタブを閉じても残る。
 // 会話の横に並べて見るので main にはせず、ほかに本文が無い間（owner）だけ、読み飛ばしの行き先と帯を持つ本文にする
 export function FrameRun({ place, owner, pointed, titleFree, shown, banner, onTitle, onGone, children }: FrameRunProps) {
-  const gone = useDetailGone({ pointed, onTitle, onGone });
-  const tab = useMemo(() => ({ named: onTitle, gone }), []);
+  const tab = useDetailTab({ pointed, onTitle, onGone });
   return (
     <PlaceContext value={place}>
       <PollingShownContext value={shown}>

@@ -3398,7 +3398,7 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   padding: var(--space-1) var(--space-2);
 }
 /* 隣のタブで詳細を開いている行。「承認待ち・問い合わせ」の選んだ行と同じ印にする */
-.nd-run-row[data-current="true"] {
+:is(.nd-run-row, .nd-acceptance-row)[data-current="true"] {
   background: var(--color-hover);
   box-shadow: inset 3px 0 0 var(--color-focus);
   padding-inline-start: var(--space-2);
@@ -3559,8 +3559,9 @@ summary.nd-run-line::after {
 .nd-queue-card[data-card="develop"] [data-part="row-ref"] {
   font-weight: 400;
 }
-/* 受け入れテストのカードの行。押せないので、確認することを切らずに折り返して全部出す（#2522） */
+/* 受け入れテストのカードの行。確認することは切らずに折り返して全部出す（#2522）。Issue の番号のほかは、どこを押しても詳細を開く（#2718） */
 .nd-acceptance-row {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3574,6 +3575,8 @@ summary.nd-run-line::after {
   font-weight: 600;
 }
 .nd-acceptance-row > [data-part="acceptance-issue"] {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   min-inline-size: var(--size-target-min);
@@ -3583,7 +3586,27 @@ summary.nd-run-line::after {
 .nd-acceptance-row > [data-part="acceptance-check"] {
   flex: 1 0 100%;
   min-inline-size: 0;
+  min-block-size: var(--size-target-min);
+  color: inherit;
+  text-decoration: none;
   overflow-wrap: anywhere;
+}
+.nd-acceptance-open::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+/* 受け入れテストの詳細（#2718） */
+.nd-acceptance-detail {
+  overflow-wrap: anywhere;
+}
+.nd-acceptance-note {
+  display: block;
+}
+.nd-acceptance-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
 }
 .nd-acceptance-filter,
 .nd-acceptance-more {
@@ -5287,8 +5310,8 @@ li[data-step-state="done"] .nd-setup-no {
   .nd-panels .dv-default-tab[data-preview="true"] .dv-default-tab-content {
     font-style: italic;
   }
-  /* 承認待ちの詳細の題は問いの 1 文、実行の詳細の題は Issue の題で長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
-  .nd-panels :is([data-layout-tab="waiting"], [data-layout-tab="run"]) .dv-default-tab-content {
+  /* 承認待ちの詳細の題は問いの 1 文、実行の詳細と受け入れテストの詳細の題は Issue の題で長いので、省いてタブの列に収める。全文はツールチップと読み上げで分かる */
+  .nd-panels :is([data-layout-tab="waiting"], [data-layout-tab="run"], [data-layout-tab="test"]) .dv-default-tab-content {
     overflow: hidden;
     max-inline-size: 9rem;
     text-overflow: ellipsis;

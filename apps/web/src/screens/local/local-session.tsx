@@ -75,6 +75,7 @@ import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
 import { type KnownRepos, KnownReposContext, QueueBand } from "./queue-panel.tsx";
 import { hasMoving, isQueueActive, queueCounts } from "./queue-view.ts";
+import { AcceptanceDetail } from "./acceptance-detail.tsx";
 import { RunContent } from "./run-detail.tsx";
 import { SessionQueuePanel } from "./session-queue-panel.tsx";
 import { useSessionQueue } from "./session-queue.ts";
@@ -615,10 +616,16 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ownPaths = new Set([location.pathname, sessionPath({ machine_id: machineId, container_id: containerId, session_id: sessionId }), ...rows.map(sessionPath)]);
   const ownDocks = dock === null ? [] : talkDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname));
   const progressPlace = ownDocks.find(({ id }) => id === "progress")?.place ?? null;
-  const requested = dock === null ? panelOf(location.search) : null;
+  // 受け入れテストの詳細は、フィーチャートグルが Off の間は出さない
+  const testsOn = useContext(FeatureFlagsContext).get("acceptance_tests") === true;
+  const kindOf = (search: string): PanelKind | null => {
+    const kind = panelOf(search);
+    return kind === "test" && !testsOn ? null : kind;
+  };
+  const requested = dock === null ? kindOf(location.search) : null;
   // 進捗の、URL の後ろの値。パネルの配置で描かない幅では、実行の詳細も同じ欄に描く
   const progressSearch = dock === null ? location.search : (progressPlace?.search ?? "");
-  const progressKind = panelOf(progressSearch);
+  const progressKind = kindOf(progressSearch);
   // 一覧に無い会話（止まった置き場の会話）を開いている間は、前の会話とのつながりを出せるよう止まった置き場の会話も読む（#1267）
   const { watchPast } = feed;
   const unlisted = feed.kind === "ready" && linked === undefined;
@@ -1218,6 +1225,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       ),
     talk: (search) => runContent("talk", search),
     run: (search) => runContent("run", search),
+    test: (search) => <AcceptanceDetail key={search} client={client} device={device} machineId={machineId} containerId={containerId} search={search} projectId={container?.project_id ?? null} online={online} back />,
   };
   const panelBody = (kind: PanelKind, search: string) => <KnownReposContext value={knownRepos}>{panelBodies[kind](search)}</KnownReposContext>;
 
