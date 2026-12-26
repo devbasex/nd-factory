@@ -30,6 +30,7 @@ const WORKSPACES: { dir: string; manifest: Record<string, unknown> }[] = [
   { dir: "packages/contracts", manifest: { exports: { "./schema": "./src/schema.ts" } } },
   { dir: "apps/api", manifest: { dependencies: { "@nd-factory/contracts": "*" } } },
   { dir: "apps/nd-runtime", manifest: {} },
+  { dir: "apps/browser-extension", manifest: {} },
   { dir: "apps/web", manifest: { exports: { "./main": "./src/main.ts" } } },
   { dir: "infra", manifest: {} },
   { dir: "tools", manifest: {} },

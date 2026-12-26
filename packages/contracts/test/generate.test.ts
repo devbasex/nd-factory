@@ -8,7 +8,7 @@ import { idOf } from "../src/ids.ts";
 import { defineOperation, okItem } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { money } from "../src/values.ts";
-import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
+import { FIXTURE_CREATE, FIXTURE_LIST, FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
 import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
 
 const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md", "packages/contracts/schema/approval-evidence.schema.json"];
@@ -229,6 +229,8 @@ describe("json", () => {
   });
 });
 
+// 生成の時間は操作の数に比例し、本番の表で何度も生成すると、遅い機械で 1 件の上限の時間を超える。
+// 操作の表の中身に依らないこと（setup.md の置き換えと古いダミーの掃除）は、テスト用の操作だけの表で確かめる
 describe("generateArtifacts", () => {
   it("生成物の JSON は、空行と空行の間が 20 KB を超えない。超えてよいのは 12 桁の数を含まない 1 つの文字列だけ（#557）", async () => {
     await generateArtifacts(root, "write");
@@ -260,8 +262,8 @@ describe("generateArtifacts", () => {
     mkdirSync(join(root, "docs/operations"), { recursive: true });
     const before = "# 手順\n\n前の本文\n\n<!-- exit-codes:begin -->\n古い表\n<!-- exit-codes:end -->\n\n後の本文\n";
     writeFileSync(join(root, OUTPUTS[2]!), before);
-    expect(await generateArtifacts(root, "check")).toContain(OUTPUTS[2]);
-    await generateArtifacts(root, "write");
+    expect(await generateArtifactsFor(root, "check", FIXTURE_OPERATIONS)).toContain(OUTPUTS[2]);
+    await generateArtifactsFor(root, "write", FIXTURE_OPERATIONS);
     const after = readFileSync(join(root, OUTPUTS[2]!), "utf8");
     expect(after.startsWith("# 手順\n\n前の本文\n\n<!-- exit-codes:begin -->\n")).toBe(true);
     expect(after.endsWith("<!-- exit-codes:end -->\n\n後の本文\n")).toBe(true);
@@ -317,22 +319,23 @@ describe("generateArtifacts", () => {
   });
 
   it("消えた操作のダミーは write で消え、その後の check は空", async () => {
-    await generateArtifactsFor(root, "write", [...OPERATIONS, ...FIXTURE_OPERATIONS]);
-    for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(true);
-    await generateArtifacts(root, "write");
-    for (const p of FIXTURE_DUMMIES) expect(existsSync(join(root, p))).toBe(false);
-    expect(await generateArtifacts(root, "check")).toEqual([]);
+    const [gone, kept] = [FIXTURE_CREATE, FIXTURE_LIST].map((op) => join(root, DUMMY_DIR, `${op.name}.json`)) as [string, string];
+    await generateArtifactsFor(root, "write", FIXTURE_OPERATIONS);
+    expect([existsSync(gone), existsSync(kept)]).toEqual([true, true]);
+    await generateArtifactsFor(root, "write", [FIXTURE_LIST]);
+    expect([existsSync(gone), existsSync(kept)]).toEqual([false, true]);
+    expect(await generateArtifactsFor(root, "check", [FIXTURE_LIST])).toEqual([]);
   });
 
   it("古いダミーの掃除は生成したダミー JSON だけを消し、サブディレクトリと .json でないファイルを残す", async () => {
-    await generateArtifacts(root, "write");
+    await generateArtifactsFor(root, "write", FIXTURE_OPERATIONS);
     const dir = join(root, DUMMY_DIR);
     mkdirSync(join(dir, "notes"), { recursive: true });
     writeFileSync(join(dir, "notes", "keep.json"), "{}\n");
     writeFileSync(join(dir, "README.md"), "メモ\n");
     writeFileSync(join(dir, "gone.json"), "{}\n");
-    expect(await generateArtifacts(root, "check")).toEqual([`${DUMMY_DIR}/gone.json`]);
-    await generateArtifacts(root, "write");
+    expect(await generateArtifactsFor(root, "check", FIXTURE_OPERATIONS)).toEqual([`${DUMMY_DIR}/gone.json`]);
+    await generateArtifactsFor(root, "write", FIXTURE_OPERATIONS);
     expect(existsSync(join(dir, "gone.json"))).toBe(false);
     expect(existsSync(join(dir, "notes", "keep.json"))).toBe(true);
     expect(existsSync(join(dir, "README.md"))).toBe(true);

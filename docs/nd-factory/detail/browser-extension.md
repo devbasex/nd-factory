@@ -8,6 +8,7 @@ covers:
   - "apps/web/scripts/pack-browser-extension.ts"
   - "apps/web/src/app/browser-extension-package.d.ts"
   - "apps/web/src/app/extension-folder.ts"
+  - "packages/contracts/src/app-mark.ts"
 ---
 # 手元の Chrome の拡張機能
 
