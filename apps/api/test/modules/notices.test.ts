@@ -91,11 +91,11 @@ function setup() {
     createNotifyHandler(() => ({ db: w.db, github, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN }))({
       Records: w.table.rows("notices").map((r) => ({ eventName: "INSERT", dynamodb: { Keys: { pk: { S: r["pk"] }, sk: { S: r["sk"] } } } })),
     } as DynamoDBStreamEvent);
-  // Issue 12 が設計の承認で止まり、マシンが承認の依頼を作る
+  // Issue 12 が要求の承認で止まり、マシンが承認の依頼を作る
   const requestApproval = async (machineId = MCH, owner = OWNER, more: { step?: string; pr?: number | null; material?: object; digest?: string } = {}) => {
     w.session({ machine_id: machineId });
     const material = { ...more.material, summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: { pulls: [], head: HEAD.slice(0, 8), into: null, deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] };
-    const request = { container_id: SES, repository: "acme/web", issue: 12, pr: more.pr === undefined ? 80 : more.pr, step: more.step ?? "approve_design", what: ISSUE_TITLE, digest: more.digest ?? "a".repeat(64), material };
+    const request = { container_id: SES, repository: "acme/web", issue: 12, pr: more.pr === undefined ? 80 : more.pr, step: more.step ?? "approve_requirement", what: ISSUE_TITLE, digest: more.digest ?? "a".repeat(64), material };
     const recorded = await w.requestApproval(request, machineId, owner);
     return { recorded, again: () => w.requestApproval(request, machineId, owner) };
   };
@@ -154,10 +154,10 @@ describe("人を待つものを知らせる（S5-1）", () => {
     expect(push?.headers.get("content-encoding")).toBe("aes128gcm");
     expect(push?.headers.get("authorization")).toContain(VAPID.publicKey);
     // 題は「承認: 依頼の題」。詳しい内容を出さない通知先にも載せる（#2288）。tag は依頼の ID（答えたフロントがこれで閉じる）
-    expect(phone.open(push?.body as Buffer)).toEqual({ title: `承認: ${ISSUE_TITLE}`, body: "設計の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["target_id"], kind: "approval" });
+    expect(phone.open(push?.body as Buffer)).toEqual({ title: `承認: ${ISSUE_TITLE}`, body: "要求の承認（#12）。CI は通過し、今承認できます", url, tag: notice?.["target_id"], kind: "approval" });
     // 設定が切なら、本文は何を承認するか・課題の番号・CI の 1 文と ID だけの URL で、名前も Issue の題も持たない
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
-    expect(JSON.parse(slack)).toEqual({ text: `設計の承認（#12）。CI は通過し、今承認できます\n${url}` });
+    expect(JSON.parse(slack)).toEqual({ text: `要求の承認（#12）。CI は通過し、今承認できます\n${url}` });
     for (const name of ["acme-web", "acme/Web", ISSUE_TITLE]) expect(slack).not.toContain(name);
     expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "sent", attempts: 1 }, { state: "sent", attempts: 1 }]);
 
@@ -178,7 +178,7 @@ describe("人を待つものを知らせる（S5-1）", () => {
     await s.requestApproval();
     await s.deliver();
     const opened = phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer) as { title: string; body: string };
-    expect(opened.body).toBe("設計の承認（#12）。CI は通過し、今承認できます\nacme-web");
+    expect(opened.body).toBe("要求の承認（#12）。CI は通過し、今承認できます\nacme-web");
     // 通知の題は「承認待ち・問い合わせ」の行の題（依頼の題）にする（#1329）
     expect(opened.title).toBe(`承認: ${ISSUE_TITLE}`);
     const slack = s.sent.find((r) => r.url === SLACK_URL)?.body.toString() ?? "";
@@ -439,13 +439,13 @@ describe("承認の通知に、何を承認するかと CI を載せる（#1106�
     expect(slack.text).not.toContain("何を承認するかと CI を送る");
   });
 
-  it("PR の無い設計の承認は、CI の対象が無いと示す", async () => {
+  it("PR の無い要求の承認は、CI の対象が無いと示す", async () => {
     const s = setup();
     await s.slack();
     await s.requestApproval(MCH, OWNER, { pr: null });
     await s.deliver();
-    expect(s.rows()).toMatchObject([{ approval: { gate: "design", ci: "none" } }]);
-    expect(JSON.parse(String(s.sent[0]?.body)).text.split("\n")[0]).toBe("設計の承認（#12）。CI の対象が無く、今承認できます");
+    expect(s.rows()).toMatchObject([{ approval: { gate: "requirement", ci: "none" } }]);
+    expect(JSON.parse(String(s.sent[0]?.body)).text.split("\n")[0]).toBe("要求の承認（#12）。CI の対象が無く、今承認できます");
   });
 });
 
@@ -485,7 +485,8 @@ describe("通知の文（#606）", () => {
   it.each([
     ["ja", { gate: "requirement", ci: "none" }, "要求の承認（#7）。CI の対象が無く、今承認できます"],
     ["en", { gate: "requirement", ci: "none" }, "Requirement approval (#7). No CI to wait for; you can approve now"],
-    ["ja", { gate: "design", ci: "none" }, "設計の承認（#7）。CI の対象が無く、今承認できます"],
+    // 廃止した設計の承認の、残っている前の通知（#1961）
+    ["ja", { gate: "design", ci: "none" }, "承認の依頼（#7）"],
     ["ja", { gate: "merge", ci: "passed" }, "本番へのマージの承認（#7）。CI は通過し、今承認できます"],
     ["ja", { gate: "release", ci: "passed", version: "v0.0.11" }, "v0.0.11 のリリースの確認（#7）。CI は通過し、今承認できます"],
     ["ja", { gate: "release", ci: "none" }, "リリースの確認（#7）。CI の対象が無く、今承認できます"],
@@ -493,7 +494,7 @@ describe("通知の文（#606）", () => {
     ["ja", { gate: "issue_request", ci: "none" }, "起票の依頼（#7）。CI の対象が無く、今回答できます"],
     ["ja", { gate: "other", ci: "passed" }, "その他の質問（#7）。CI は通過し、今回答できます"],
     ["en", { gate: "other", ci: "passed" }, "Other question (#7). CI passed; you can answer now"],
-    ["en", { gate: "design", ci: "none" }, "Design approval (#7). No CI to wait for; you can approve now"],
+    ["en", { gate: "design", ci: "none" }, "Approval requested (#7)"],
     ["en", { gate: "release", ci: "passed", version: "v0.0.11" }, "Approval to release v0.0.11 (#7). CI passed; you can approve now"],
     ["en", { gate: "release_pull", ci: "passed", version: "v0.0.11" }, "Approval to merge the release pull request for v0.0.11 (#7). CI passed; you can approve now"],
   ] as const)("%s の承認の 1 行目は、何を承認するかと CI の状態を示す（#1106）: %j", (language, approval, text) => {
@@ -728,7 +729,7 @@ describe("まとめて受け取る通知先（#814）", () => {
       repository: "acme/web",
       issue: 13,
       pr: null,
-      step: "approve_design",
+      step: "approve_requirement",
       what: ISSUE_TITLE,
       digest: "b".repeat(64),
       material: { summary: ISSUE_TITLE, design_review: { skipped: null, rounds: 1, findings: [] }, diff: "", merge: { pulls: [], head: HEAD.slice(0, 8), into: null, deploys_checked: [], risks: [], reask: null }, unknown_fields: [], truncated: [] },
@@ -805,7 +806,7 @@ describe("まとめて受け取る通知先（#814）", () => {
     queue(s, [[12, "asking"], [15, "blocked"]]);
     await s.requestApproval();
     await s.deliver();
-    expect(slackTexts(s)).toEqual([`設計の承認（#12）。CI は通過し、今承認できます\n${ORIGIN}/approvals?item=approval%3A${String(s.rows()[0]?.["target_id"])}&notice=${String(s.rows()[0]?.["notice_id"])}`]);
+    expect(slackTexts(s)).toEqual([`要求の承認（#12）。CI は通過し、今承認できます\n${ORIGIN}/approvals?item=approval%3A${String(s.rows()[0]?.["target_id"])}&notice=${String(s.rows()[0]?.["notice_id"])}`]);
     expect(s.rows()[0]?.["digest_pending"]).toBeUndefined();
   });
 
@@ -821,7 +822,7 @@ describe("まとめて受け取る通知先（#814）", () => {
     queue(s, [[12, "asking"], [14, "done"]]);
     await s.digest();
     expect(slackTexts(s)).toHaveLength(1);
-    expect(slackTexts(s)[0]).toMatch(/^設計の承認（#12）。/);
+    expect(slackTexts(s)[0]).toMatch(/^要求の承認（#12）。/);
     expect(s.rows()[0]?.["digest_pending"]).toBeUndefined();
     // 決めた時刻には、もう数えない
     at(s, "2026-12-10T09:00:00.000Z");
@@ -855,7 +856,7 @@ describe("まとめて受け取る通知先（#814）", () => {
     const [slack] = ((await s.w.read(human(OWNER), "notification_targets.list", {})) as unknown as { items: { destination_id: string; kind: string }[] }).items.filter((t) => t.kind === "slack");
     await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack?.destination_id, digest: false }, false);
     await s.digest();
-    expect(slackTexts(s)).toEqual([expect.stringMatching(/^設計の承認（#12）。/)]);
+    expect(slackTexts(s)).toEqual([expect.stringMatching(/^要求の承認（#12）。/)]);
     expect(s.rows()[0]?.["digest_pending"]).toBeUndefined();
   });
 

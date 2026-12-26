@@ -318,19 +318,12 @@ describe("nd ランタイムが返しを受け渡す", () => {
     expect(await outcomeOf(escalate, refused, async () => null, null, null)).toEqual(refused);
   });
 
-  it("モックのリンクの無い設計の承認の資料が断られたら、直し方を添える。設計でない依頼には添えない（#1698）", async () => {
+  it("モックのリンクも無い理由も無い要求の承認の資料が断られたら、直し方を添える。ほかの依頼には添えない（#1698・#2560）", async () => {
     const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: { ...RELAY, free_text: true, evidence: [] } } as unknown as PlacedTriage;
     const refused = { result: "refused", status: 400, reason: "item_invalid" } as const;
-    const text = expect.stringContaining("モック（docs/mock/index.html）を開くリンクがありません") as string;
-    expect(await outcomeOf(escalate, refused, async () => null, null, null, { gate: "design", diff: "+++ b/docs/mock/index.html" })).toEqual({ ...refused, text });
+    expect(await outcomeOf(escalate, refused, async () => null, null, null, "requirement")).toEqual({ ...refused, text: expect.stringContaining("no_mock") as string });
     expect(await outcomeOf(escalate, refused, async () => null)).toEqual(refused);
-    expect(await outcomeOf(escalate, refused, async () => null, null, null, { gate: "merge", diff: null })).toEqual(refused);
-  });
-
-  it("モックのリンクも無い理由も無い要求の承認の資料が断られたら、直し方を添える（#2560）", async () => {
-    const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: { ...RELAY, free_text: true, evidence: [] } } as unknown as PlacedTriage;
-    const refused = { result: "refused", status: 400, reason: "item_invalid" } as const;
-    expect(await outcomeOf(escalate, refused, async () => null, null, null, { gate: "requirement", diff: null })).toEqual({ ...refused, text: expect.stringContaining("no_mock") as string });
+    expect(await outcomeOf(escalate, refused, async () => null, null, null, "merge")).toEqual(refused);
   });
 
   it("断られた結果に添えた文は、コマンドが理由に続けて出す", async () => {

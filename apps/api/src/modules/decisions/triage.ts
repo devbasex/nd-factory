@@ -214,8 +214,8 @@ async function applyEscalate({ db, log, found, recorded, applied }: Held, item: 
   // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
   const askLabels = row.gate === "ask" ? ((await readMaterial(db, row.approval_id)).ask?.options.map((o) => o.label) ?? null) : null;
   if (!relayFits(row.gate, item.relay, askLabels)) return plain(refused(400, "item_invalid"));
-  // 要求の承認と設計の承認は、描かれたモックを開くリンクか、モックが無い理由を持つ。モックは同じプロジェクトの共有文書だけを指す（#1698・#2560）
-  if (mockProblem(row.gate, item.relay, (await readMaterial(db, row.approval_id)).diff) !== null) return plain(refused(400, "item_invalid"));
+  // 要求の承認は、描かれたモックを開くリンクか、モックが無い理由を持つ。モックは同じプロジェクトの共有文書だけを指す（#1698・#2560）
+  if (mockProblem(row.gate, item.relay) !== null) return plain(refused(400, "item_invalid"));
   if (item.relay.evidence.some((e) => e.kind === "mock" && mockTargetOf(e.ref)?.project_id !== row.project_id)) return plain(refused(400, "item_invalid"));
   const language = await conversationLanguageOfUser(db, userId);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
@@ -228,7 +228,7 @@ async function applyEscalate({ db, log, found, recorded, applied }: Held, item: 
 
 /**
  * 捌く者の返し 1 件を当てる。依頼は捌く者を待っていて期限の前のものだけを受ける（期限を過ぎたか人へ出したものは triage_closed）。返した者は、依頼が待っていた者（バトラーかオーガナイザー）とする。
- * 答えるのは organizerMayAnswer が許すものだけ（要求・設計・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
+ * 答えるのは organizerMayAnswer が許すものだけ（要求・リリースの承認・取り返しのつかない操作は human_only。バトラーも同じ）。取り下げは `ndf ask` の質問と検証依頼だけで、
  * 受けたら NDF の質問の ID を返し、nd ランタイムが NDF で取り下げる（待ちが解けたら、ハートビートが依頼を取り消す）。
  * キューの失敗を人へ回す返しは、依頼を持たないので、セッションの行に残す（escalateFailure）
  */

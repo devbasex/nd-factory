@@ -4,7 +4,7 @@ import { askMaterial, askOption } from "./rows/decisions.ts";
 import { githubRepo, utcDateTime } from "./values.ts";
 
 // 承認の証拠（docs/nd-factory/detail/ndf-contract.md の「承認の証拠」）。本人がフロントで答えた承認を、nd ランタイムがミッションのセッションのコンテナに root で書き、NDF が読む。
-// JSON Schema（schema/approval-evidence.schema.json）はここから作る。NDF が読む契約なので、項目を変えるときは version を上げる。kind の値を足すだけなら上げない（知らない値の証拠は、NDF がほかの承認に使わない）
+// JSON Schema（schema/approval-evidence.schema.json）はここから作る。NDF が読む契約なので、項目を変えるときは version を上げる。kind の値を足すか、書かなくなった値を外すだけなら上げない（知らない値の証拠は、NDF がほかの承認に使わない）
 
 /** 証拠と、照合を求める印を置く、コンテナの中のディレクトリ。ミッションのセッションにだけ作る */
 export const APPROVAL_EVIDENCE_DIR = "/opt/nd-session/approvals";
@@ -14,7 +14,7 @@ export const APPROVAL_EVIDENCE_MODE = { file: "mode", text: "all\n" } as const;
 export const approvalEvidence = z.strictObject({
   version: z.literal(1),
   request_id: z.union([askMaterial.shape.question_id, sha256Hex]).describe("依頼の ID。ndf ask の質問は質問の ID、ほかの承認は人が読んだ資料の要約値"),
-  kind: z.enum(["requirement", "design", "release", "irreversible", "other"]).describe("承認の種類（要求・設計・リリース・取り返しのつかない操作・そのほかの人だけが答える承認）"),
+  kind: z.enum(["requirement", "release", "irreversible", "other"]).describe("承認の種類（要求・リリース・取り返しのつかない操作・そのほかの人だけが答える承認）"),
   repository: githubRepo.describe("依頼のリポジトリ（owner/name）"),
   issue: z.int().min(1).nullable().describe("依頼の Issue の番号。Issue を持たないリリースと質問は null"),
   pull_request: z.url().nullable().describe("承認する Pull Request の URL。人が読んだ資料が 1 つに決めていなければ null"),

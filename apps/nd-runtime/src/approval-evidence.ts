@@ -6,11 +6,8 @@ import type { Approval } from "./approvals.ts";
 // 本人の答えから、コンテナに置く承認の証拠を組む（docs/nd-factory/detail/ndf-contract.md の「承認の証拠」）。
 // 材料は、答えの要約値と合った依頼の資料だけから取る。要約値に入らない項目（質問の links など）は、人が読んだ後に中の AI が書き換えられるので使わない
 
-/** 着手の条件の行のうち、承認を求めるもの。NDF は行の文を質問の根拠に載せる */
-const CONDITIONS = [
-  ["requirement", /^decide:\s*要求の承認/],
-  ["design", /^decide:\s*設計の承認/],
-] as const;
+/** 着手の条件の行のうち、要求の承認を求めるもの。NDF は行の文を質問の根拠に載せる */
+const REQUIREMENT_LINE = /^decide:\s*要求の承認/;
 const PULL_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*$/;
 
 /** 並びの中の Pull Request の URL が 1 種類なら、それ。無いか、どれか決められなければ null */
@@ -19,8 +16,8 @@ function onlyPull(urls: readonly (string | null)[]): string | null {
   return first === undefined || others.length > 0 ? null : first;
 }
 
-/** `ndf ask` の質問の承認の種類。承認を求める行が根拠に無ければ、取り返しのつかない操作 */
-const askKind = (evidence: readonly { readonly excerpt: string }[]): ApprovalEvidence["kind"] => CONDITIONS.find(([, line]) => evidence.some((e) => line.test(e.excerpt)))?.[0] ?? "irreversible";
+/** `ndf ask` の質問の承認の種類。要求の承認を求める行が根拠に無ければ、取り返しのつかない操作 */
+const askKind = (evidence: readonly { readonly excerpt: string }[]): ApprovalEvidence["kind"] => evidence.some((e) => REQUIREMENT_LINE.test(e.excerpt)) ? "requirement" : "irreversible";
 
 /** 人だけが答える承認か。オーガナイザーも答えられる質問と検証依頼は、証拠を持たない（本人の答えと決まらない） */
 export const isHumanOnly = (waiting: Pick<Approval, "step" | "material">): boolean => !organizerMayAnswer(gateOf(waiting.step), waiting.material);

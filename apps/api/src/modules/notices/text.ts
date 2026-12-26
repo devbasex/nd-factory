@@ -31,11 +31,11 @@ const ISSUES: Record<Language, (first: number, others: number) => string> = {
   en: (first, others) => ` (#${first}${others === 0 ? "" : ` and ${others} more`})`,
 };
 
-// 何を承認するか。版はリリースの区分だけが使う。ask と verify は質問と検証依頼の通知になるので、ここに来ない
-const GATE: Record<Language, Record<Approval["gate"], (version: string) => string>> = {
+// 何を承認するか。版はリリースの区分だけが使う。ask と verify は質問と検証依頼の通知になるので、ここに来ない。
+// 廃止した設計の承認（design）は文を持たず、残っている前の通知は、何を承認するかの無い前の版の通知と同じ文にする（#1961）
+const GATE: Record<Language, Record<Exclude<Approval["gate"], "design">, (version: string) => string>> = {
   ja: {
     requirement: () => "要求の承認",
-    design: () => "設計の承認",
     merge: () => "本番へのマージの承認",
     release: (v) => `${v === "" ? "" : `${v} の`}リリースの確認`,
     release_pull: (v) => `${v === "" ? "" : `${v} の`}リリースの PR のマージの承認`,
@@ -46,7 +46,6 @@ const GATE: Record<Language, Record<Approval["gate"], (version: string) => strin
   },
   en: {
     requirement: () => "Requirement approval",
-    design: () => "Design approval",
     merge: () => "Approval to merge to production",
     release: (v) => `Approval to release${v === "" ? "" : ` ${v}`}`,
     release_pull: (v) => `Approval to merge the release pull request${v === "" ? "" : ` for ${v}`}`,
@@ -62,16 +61,26 @@ const CI: Record<Language, Record<Approval["ci"], string>> = {
   ja: { passed: "CI は通過し、今承認できます", none: "CI の対象が無く、今承認できます" },
   en: { passed: "CI passed; you can approve now", none: "No CI to wait for; you can approve now" },
 };
-// 承認の区分（要求の承認・設計の承認・リリースの承認）に当たらない依頼は、承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
+// 承認の区分（要求の承認・リリースの承認）に当たらない依頼は、承認と呼ばない（docs/nd-factory/detail/decisions.md の「承認の区分」）
 const CI_ANSWER: Record<Language, Record<Approval["ci"], string>> = {
   ja: { passed: "CI は通過し、今回答できます", none: "CI の対象が無く、今回答できます" },
   en: { passed: "CI passed; you can answer now", none: "No CI to wait for; you can answer now" },
 };
 const ciText = (language: Language, a: Approval): string => (APPROVAL_CATEGORIES[a.gate] === null ? CI_ANSWER : CI)[language][a.ci];
 
+/** 何を承認するか。前の版の書き手が作った通知と、廃止した設計の承認の通知は null */
+const gateText = (language: Language, { gate, version = "" }: Partial<Approval>, plain: (text: string) => string): string | null =>
+  gate === undefined || gate === "design" ? null : GATE[language][gate](plain(oneLine(version, VERSION_MAX)));
+
 const approvalLine: Record<Language, (issues: string, approval: Approval | undefined, plain: (text: string) => string) => string> = {
-  ja: (issues, a, plain) => (a === undefined ? `承認の依頼${issues}` : `${GATE.ja[a.gate](plain(oneLine(a.version ?? "", VERSION_MAX)))}${issues}。${ciText("ja", a)}`),
-  en: (issues, a, plain) => (a === undefined ? `Approval requested${issues}` : `${GATE.en[a.gate](plain(oneLine(a.version ?? "", VERSION_MAX)))}${issues}. ${ciText("en", a)}`),
+  ja: (issues, a, plain) => {
+    const name = gateText("ja", a ?? {}, plain);
+    return a === undefined || name === null ? `承認の依頼${issues}` : `${name}${issues}。${ciText("ja", a)}`;
+  },
+  en: (issues, a, plain) => {
+    const name = gateText("en", a ?? {}, plain);
+    return a === undefined || name === null ? `Approval requested${issues}` : `${name}${issues}. ${ciText("en", a)}`;
+  },
 };
 
 // sprint_ の 2 つは、廃止したスプリントの通知（#632）。廃止の前にできて、まだ送っていない通知だけが使う
@@ -143,6 +152,6 @@ export function pushTitle(message: Message, language: Language): string {
   const heads = SUBJECT_HEAD[language];
   const head = kind === "approval" && approval !== undefined && APPROVAL_CATEGORIES[approval.gate] === null ? heads.question : heads[kind];
   const subject = oneLine(message.details?.subject ?? "", TITLE_MAX);
-  const fallback = approval === undefined ? "nd-factory" : GATE[language][approval.gate](oneLine(approval.version ?? "", VERSION_MAX));
+  const fallback = gateText(language, approval ?? {}, (text) => text) ?? "nd-factory";
   return `${head}: ${subject === "" ? fallback : subject}`;
 }

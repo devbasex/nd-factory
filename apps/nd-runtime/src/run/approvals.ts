@@ -61,9 +61,9 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
         const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
         // 断られた取り次ぎの資料に、元の質問の使える選択肢を添える（#1489）
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
-        // 断られた要求の承認と設計の承認に、モックの直し方を添える（#1698・#2560）
-        const asked = found === undefined ? null : { gate: gateOf(found.step), diff: found.material?.diff ?? null };
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, asked), signal);
+        // 断られた要求の承認に、モックの直し方を添える（#1698・#2560）
+        const gate = found === undefined ? null : gateOf(found.step);
+        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, gate), signal);
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       readSoon();
