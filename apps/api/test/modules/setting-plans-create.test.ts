@@ -82,7 +82,13 @@ describe("設定の案を書いて確定する", () => {
     expect(settingsOf(w)).toBe(before);
     const [listed] = (await w.list()).items;
     expect(listed).toMatchObject({ plan_id: id, session_id: SES, direct: false });
-    expect(listed!["changes"]).toEqual([CREATE, INVITE].map((change) => ({ change, before: {}, names: { team: "acme", project: null, machine: null }, state: "open" })));
+    // 案に書いたチームは捨て、本人が確定で選ぶ
+    const { team_id: _, ...unassigned } = CREATE as Extract<SettingChange, { kind: "project_create" }>;
+    const names = { team: null, project: null, machine: null };
+    expect(listed!["changes"]).toEqual([
+      { change: unassigned, before: {}, names, state: "open" },
+      { change: INVITE, before: {}, names: { ...names, team: "acme" }, state: "open" },
+    ]);
     expect(await w.apply(id, 0, { ...CREATE, name: "acme-shop" })).toMatchObject({ ok: true, item: { plan_id: id, index: 0 } });
     expect(await w.apply(id, 1, INVITE)).toMatchObject({ ok: true, item: { plan_id: id, index: 1 } });
     expect((await w.read(ME, "projects.list", {})).items.map((project) => project["name"]).sort()).toEqual(["acme-shop", "acme-web"]);
@@ -153,7 +159,6 @@ describe("本人の権限を超えない（I46）", () => {
     const none = { team: `team_${uuid(0x90)}`, project: `prj_${uuid(0x91)}`, machine: `mch_${uuid(0x92)}` };
     const pairs: [SettingChange, SettingChange][] = [
       [{ ...INVITE, team_id: OTHER_TEAM }, { ...INVITE, team_id: none.team }],
-      [{ ...CREATE, team_id: OTHER_TEAM }, { ...CREATE, team_id: none.team }],
       [{ kind: "project_archive", project_id: OTHER_PRJ }, { kind: "project_archive", project_id: none.project }],
       [{ kind: "session_delete", machine_id: MEMBER_MCH, session_id: SES }, { kind: "session_delete", machine_id: none.machine, session_id: SES }],
     ];
@@ -169,7 +174,8 @@ describe("本人の権限を超えない（I46）", () => {
     const w = setup();
     w.seat(TEAM, OWNER, "member");
     expect(await w.plan(INVITE)).toEqual({ result: "refused", reason: "role_insufficient", index: 0 });
-    expect(await w.plan(CREATE)).toEqual({ result: "refused", reason: "role_insufficient", index: 0 });
+    // 作るプロジェクトのチームは確定で選ぶので、確定で断る
+    expect(await w.apply(await w.planned(CREATE), 0, CREATE)).toEqual(refusal(403, "role_insufficient"));
   });
 
   it("プロジェクトの作成の案は、DB で分かる理由なら受けず、登録できないリポジトリは確定で断って何も作らない", async () => {
@@ -177,7 +183,6 @@ describe("本人の権限を超えない（I46）", () => {
     const create = (primary_repository: string, sub_repositories: string[] = []): SettingChange => ({ kind: "project_create", team_id: TEAM, name: "x", primary_repository, sub_repositories });
     const refused = (reason: string) => ({ result: "refused", reason, index: 0 });
     expect(await w.plan(create("acme/new-site", ["acme/New-Site"]))).toEqual(refused("repository_already_added"));
-    expect(await w.plan(create("acme/web"))).toEqual(refused("primary_repository_taken"));
 
     const before = JSON.stringify(w.table.rows("projects"));
     const id = await w.planned(create("acme/unknown"), create("acme/new-site", ["acme/unknown"]));
@@ -193,6 +198,23 @@ describe("本人の権限を超えない（I46）", () => {
     const before = JSON.stringify(w.table.rows("projects"));
     expect(await w.apply(id, 0, create)).toEqual(refusal(409, "repository_not_allowed"));
     expect(JSON.stringify(w.table.rows("projects"))).toBe(before);
+  });
+
+  it("プロジェクトは、本人がチームを選んで確定するまでできない。AI の案のチームは使わない（P2）", async () => {
+    const w = setup();
+    const before = JSON.stringify(w.table.rows("projects"));
+    const { team_id: _, ...unassigned } = CREATE as Extract<SettingChange, { kind: "project_create" }>;
+    // 案に書いたチームが、本人の見られないチームでも、確かめずに捨てる
+    const id = await w.planned({ ...unassigned, team_id: OTHER_TEAM });
+    expect(await w.apply(id, 0, unassigned)).toEqual(refusal(409, "state_mismatch"));
+    expect(await w.apply(id, 0, { ...unassigned, team_id: OTHER_TEAM })).toEqual(NOT_FOUND);
+    expect(JSON.stringify(w.table.rows("projects"))).toBe(before);
+
+    expect(await w.apply(id, 0, CREATE)).toMatchObject({ ok: true });
+    expect(w.table.rows("projects")).toContainEqual(expect.objectContaining({ sk: "PROJECT", name: "新しいサイト", current_team_id: TEAM }));
+    // 確定を送り直しても、案を出し直しても、2 つ目はできない
+    expect(await w.apply(id, 0, CREATE)).toEqual(refusal(409, "state_mismatch"));
+    expect(await w.apply(await w.planned(unassigned), 0, CREATE)).toEqual(refusal(409, "primary_repository_taken"));
   });
 
   it("案の後に持ち主でなくなれば、確定も断る", async () => {
@@ -322,7 +344,6 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
       { kind: "machine_team", machine_id: MCH, team_id: TEAM, use: "on" },
       { kind: "machine_concurrency", machine_id: MCH, container: 4, machine: null },
       { kind: "session_create", project_id: PRJ, machine_id: MCH, repository: "acme/web", name: "直し", first_message: "表示を直してください。" },
-      { kind: "project_create", name: "x", primary_repository: "acme/new-site" },
       { kind: "project_create", team_change: 0, name: "x", primary_repository: "acme/new-site" },
       { kind: "project_transfer", project_id: PRJ, team_id: TEAM },
       { kind: "seat_update", team_id: TEAM, role: "owner" },

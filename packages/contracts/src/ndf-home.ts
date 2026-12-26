@@ -55,7 +55,7 @@ export function freeNdfHomeName(taken: readonly string[]): string {
 }
 
 /** GitHub の新しいリポジトリのページ。名前・private・持ち主（既定は本人のアカウント @me）を埋めて開く */
-export function newNdfHomeUrl(name: string, owner = "@me"): string {
+export function newPrivateRepositoryUrl(name: string, owner = "@me"): string {
   return `https://github.com/new?${new URLSearchParams({ name, visibility: "private", owner }).toString()}`;
 }
 

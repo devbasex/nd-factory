@@ -40,7 +40,7 @@ const USAGE = `使い方:
   nd-settings plan --file <案の JSON>
       利用者が確定する変更の案を出す。割り当てと見られる範囲を変える変更・消すと戻せない変更・シークレットの入力だけで、ほかの設定は、下の「API で直に変える設定」のとおりに変える。案は {"changes": [<変更>, …]}（${SETTING_PLAN_CHANGES_MAX} 件まで）。変更は次のどれか。ID は nd-settings show の値を使う。
       案のファイルは /tmp に置き、リポジトリの中に置かない
-        {"kind": "project_create", "team_id": <ID>, "name": <名前>, "primary_repository": "owner/name", "sub_repositories"?: ["owner/name"]}
+        {"kind": "project_create", "name": <名前>, "primary_repository": "owner/name", "sub_repositories"?: ["owner/name"]}
         {"kind": "secret_entry", "place": <置き場>, "name": <環境変数の名前>, "secret_kind": "env" | "file", "delivery": "always" | "ask", "tool"?: <ツールの ID>, "description"?: <用途>}
           置き場は {"holder": "user", "project_ids": [<渡すプロジェクトの ID>]} か {"holder": "project", "project_id": <ID>} か {"holder": "team", "team_id": <ID>, "project_ids": [<ID>]}
         {"kind": "project_transfer", "project_id": <ID>, "to_team_id": <移す先のチームの ID>}
@@ -59,8 +59,8 @@ const USAGE = `使い方:
       登録済みの名前なら、カードで値を入れ直せる。登録されると、この会話に知らせが届く。届くまで、登録されたと言わない。tool が無ければ description が要る。ツールの ID: ${registeredToolId.options.join("・")}
       project_archive・work_repository_update・work_repository_delete と、名前が delete で終わるほかの種類は、確定すると元に戻せない。何を失うかを先に利用者へ伝える
       移しの ID は nd-settings show に出ない（nd-factory の API の project_transfers.list が返す）
-      チームの作成からセッションの開始までを頼まれたら、チームを API で直に作り、その ID で project_create の案を出し、利用者が確定してから、API でセッションを始める
-      project_create のリポジトリを GitHub App で登録できるかは、利用者が確定するときに確かめる。断られたら、設定の「チーム > GitHub App 連携」で選ぶよう伝える
+      project_create を割り当てるチームは、利用者がカードで選ぶ。案に team_id を書いても使われない。チームの作成からセッションの開始までを頼まれたら、チームを API で直に作ってから project_create の案を出し、利用者が確定してから、API でセッションを始める
+      project_create のリポジトリを GitHub App で登録できるかは、利用者が確定するときに確かめる。リポジトリがまだ無いか GitHub App から見えなければ、カードに、GitHub で作るボタンと GitHub App に接続するボタンが出る
       案は何も変えない。利用者が、この会話の「設定の案」を読んで確定したときだけ変わる
   nd-settings add-pc --os macos | linux | wsl
       利用者の PC を 1 台追加する手順と、登録のページを開くリンクを出す。--os は追加する PC の OS（Windows は wsl）で、先に利用者に聞く

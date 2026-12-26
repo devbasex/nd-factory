@@ -63,9 +63,9 @@ export const openPlansOf = async (db: Db, userId: string, nowMs: number): Promis
     .filter((row) => !isExpired(row.expire_at, nowMs))
     .sort((a, b) => (a.plan_id < b.plan_id ? 1 : -1));
 
-const withState = (row: SettingPlanRow, index: number, state: SettingPlanChange["state"], change?: SettingChange): SettingPlanRow => ({
+const withApplied = (row: SettingPlanRow, index: number, over: Pick<SettingPlanChange, "change"> & Partial<Pick<SettingPlanChange, "names">>): SettingPlanRow => ({
   ...row,
-  changes: row.changes.map((entry, i) => (i === index ? { ...entry, state, change: change ?? entry.change } : entry)),
+  changes: row.changes.map((entry, i) => (i === index ? { ...entry, state: "applied", ...over } : entry)),
 });
 
 /** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す */
@@ -320,11 +320,11 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
   return read === null || isExpired(read.row.expire_at, ctx.clock.epochMs()) ? null : { userId, read };
 }
 
-// 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
+// 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ。作るプロジェクトのチームは、本人が確定で選ぶ（P2）
 const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id", "tool", "secret_kind"] as const;
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
-  return [...SUBJECT_KEYS.map((key) => values[key]), change.kind === "account" ? Object.keys(change).sort() : null];
+  return [...SUBJECT_KEYS.map((key) => (change.kind === "project_create" && key === "team_id" ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null];
 };
 
 /** 今は AI が元の操作を直に呼ぶ設定の、前に書いた案か。読めるだけで、確定できない */
@@ -367,7 +367,7 @@ async function applySecretEntry(deps: LocalDeps, ctx: HandlerContext, read: Load
   const told = conversation === null ? [] : askConversationWrites({ machineId, conversation, text: entryNoticeText(change), origin: "secret_entry", clock: ctx.clock });
   return {
     result: { ok: true, item: { plan_id, index, secret_id: change.secret_id } },
-    writes: [...told, markWrite(read, withState(read.row, index, "applied", storedChange(change)), ctx.clock)],
+    writes: [...told, markWrite(read, withApplied(read.row, index, { change: storedChange(change) }), ctx.clock)],
     afterCommit: async () => void (await wakeMachines(deps, ctx.db, user_id as Id<"usr">, { type: "input", machineId })),
   };
 }
@@ -398,7 +398,8 @@ const applyHandler =
     // 前のリポジトリは、呼んだ操作の要素だけが持つ
     const targets: Readonly<Record<string, unknown>> = { repo_id: call.item["repo_id"], ...made };
     const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id"] as const).flatMap((key) => (targets[key] === undefined ? [] : [[key, targets[key]]])));
-    const next = withState(read.row, item.index, "applied", storedChange(item.change));
+    // 作ったプロジェクトのチームは、確定で初めて決まる
+    const next = withApplied(read.row, item.index, { change: storedChange(item.change), names: call.names });
     return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
   };
 
@@ -520,6 +521,14 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
       const reason = sameCard ? await entryRefusal(deps, ctx, userId, change) : "item_invalid";
       if (reason !== null) return refused(reason, index);
       changes.push({ change, before: {}, names: NO_NAMES, state: "open" });
+      continue;
+    }
+    if (change.kind === "project_create") {
+      // 見える人を AI に決めさせない。書いてあるチームは捨て、チームの役割は本人が選んだ確定で確かめる（P2）
+      const { team_id: _, ...rest } = change;
+      const reason = await newProjectRefusal(db, userId, rest);
+      if (reason !== null) return refused(reason, index);
+      changes.push({ change: rest, before: {}, names: NO_NAMES, state: "open" });
       continue;
     }
     const prepared = await prepare(operateOf(deps), ctx, userId, change);

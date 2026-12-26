@@ -5,7 +5,9 @@ import { ONBOARDING_LIMITS, ONBOARDING_MODES, type OnboardingMode, REQUIREMENT_I
 import { answersInput, finishInput, finishProbing, nextStep, OnboardingAnswerError, PROBING_ENDS, type ProbingEnd, recordAnswers, startRequirements } from "@nd-factory/core/onboarding-answers";
 import { readRequirementsFile, RequirementsFileError, writeRequirementsFile, type RequirementsFile } from "@nd-factory/core/requirements-file";
 import { z } from "zod";
+import { type CommandRunner, createCommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
+import { createRepository, LATER, repositoryStatus } from "./onboarding-repository.ts";
 
 // オンボーディングの聞き取りと掘り下げを、ミッションのセッションの AI が requirements.md へ書く口（docs/nd-factory/onboarding.md の「NDF との分担」）。
 // 問いの順・上限・終わり方・秘密の形の文字を書かないことを、AI の判断に任せず、ここの規則で守る。定義は nd ランタイムに束ねたシナリオを使う
@@ -16,7 +18,7 @@ const EXIT_USAGE = 2;
 
 const FILE = "requirements.md";
 
-const ONBOARDING_USAGE = `onboarding start <フォルダ> <シナリオ> | next <ファイル> | answer <ファイル> | finish <ファイル> <none|limit|user> の形で実行してください（--mode standard|beginner・--lang <言語> を付けられる。answer と finish は標準入力に JSON を渡す）`;
+const ONBOARDING_USAGE = `onboarding start <フォルダ> <シナリオ> | next <ファイル> | answer <ファイル> | finish <ファイル> <none|limit|user> | repository <ファイル> [<持ち主>/<名前>|later] の形で実行してください（--mode standard|beginner・--lang <言語> を付けられる。answer と finish は標準入力に JSON を渡す）`;
 
 /** ミッションのセッションのコンテナに置く、シナリオの定義と上限 */
 export const onboardingDefinitions = (): string => `${JSON.stringify({ limits: ONBOARDING_LIMITS, scenarios: SCENARIOS }, null, 2)}\n`;
@@ -90,7 +92,22 @@ async function jsonIn<T>(schema: z.ZodType<T>, io: CommandIo): Promise<T> {
   return parsed.data;
 }
 
-async function run(command: string, args: readonly string[], options: Options, io: CommandIo): Promise<number> {
+/** リポジトリの今の状態か、作った結果を出す。値が無ければ読むだけ。later は、まだ作り始めていないときだけ残す */
+async function repositoryOf(path: string, value: string | undefined, options: Options, io: CommandIo, gh: CommandRunner): Promise<void> {
+  const file = await readFileOf(path);
+  const scenario = scenarioOf(file.meta.scenario);
+  const { repository: current } = file.meta;
+  const saveRepository = async (repository: NonNullable<typeof current>): Promise<void> =>
+    await writeFile(path, writeRequirementsFile({ ...file, meta: { ...file.meta, repository } }, headingsOf(scenario, options.lang)));
+  if (value === LATER) {
+    if (typeof current !== "object") await saveRepository(LATER);
+    io.out(JSON.stringify(typeof current === "object" ? await repositoryStatus(current, scenario, gh) : { state: LATER }));
+    return;
+  }
+  io.out(JSON.stringify(value === undefined ? await repositoryStatus(current, scenario, gh) : await createRepository(current, value, gh, saveRepository)));
+}
+
+async function run(command: string, args: readonly string[], options: Options, io: CommandIo, gh: CommandRunner): Promise<number> {
   const [target, extra] = args;
   if (command === "start" && target !== undefined && extra !== undefined && args.length === 2) {
     const scenario = scenarioOf(extra);
@@ -112,6 +129,10 @@ async function run(command: string, args: readonly string[], options: Options, i
     await save(target, recordAnswers(file, scenario, options.mode, await jsonIn(answersInput, io)), scenario, options, io);
     return 0;
   }
+  if (command === "repository" && args.length <= 2) {
+    await repositoryOf(target, extra, options, io, gh);
+    return 0;
+  }
   const end = PROBING_ENDS.find((e): e is ProbingEnd => e === extra);
   if (command === "finish" && end !== undefined && args.length === 2) {
     const file = await readFileOf(target);
@@ -128,12 +149,12 @@ function usage(io: CommandIo): number {
 }
 
 /** `onboarding` のコマンド。規則に外れた答えは書かず、理由を出して 1 で終わる */
-export async function onboardingCommand(rest: readonly string[], io: CommandIo): Promise<number> {
+export async function onboardingCommand(rest: readonly string[], io: CommandIo, gh: CommandRunner = createCommandRunner("gh")): Promise<number> {
   const parsed = optionsOf(rest.slice(1));
   const command = rest[0];
   if (parsed === null || command === undefined) return usage(io);
   try {
-    return await run(command, parsed.args, parsed.options, io);
+    return await run(command, parsed.args, parsed.options, io, gh);
   } catch (error) {
     if (error instanceof OnboardingAnswerError || error instanceof RequirementsFileError) {
       io.err(error.message);
