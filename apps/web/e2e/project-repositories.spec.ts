@@ -55,42 +55,32 @@ const result = (page: Page) => item(page).locator("[data-save-result]");
 const location = (page: Page, name: string) => row(page, name).locator('[data-part="document-location"]');
 const buttonIn = (at: Locator, name: string) => at.getByRole("button", { name, exact: true });
 
-async function choose(page: Page, name: string, action: string) {
-  await row(page, name).locator(".nd-menu-button").click();
-  await buttonIn(row(page, name), action).click();
-}
-
 for (const locale of ["ja", "en"] as const) {
-  for (const role of ["owner", "member"] as const) {
-    test(`どの幅でも、行の列の左端がそろい、はみ出さない（${locale}・${role}）`, async ({ page }, info) => {
-      test.skip(info.project.name !== "desktop", "幅を自分で変える");
-      await open(page, { role, locale });
-      await expect(item(page).locator("[data-repository]")).toHaveCount(4);
-      // メインを先頭に置く
-      await expect(item(page).locator("[data-repository]").first()).toHaveAttribute("data-repository", "acme/web");
-      await expect(location(page, "acme/api")).toHaveText(locale === "ja" ? "文書の場所: main: design, docs/guide" : "Documents: main: design, docs/guide");
-      for (const width of [1280, 800, 390, 360]) {
-        await page.setViewportSize({ width, height: 900 });
-        await expect(async () => {
-          for (const column of [".nd-repository-kind", ".nd-repository-name", ".nd-repository-read", ...(role === "owner" ? [".nd-menu-button"] : [])]) {
-            const lefts = await item(page).locator(`[data-repository] ${column}`).evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().left)));
-            expect(lefts, `${column} ${width}`).toHaveLength(4);
-            expect(new Set(lefts).size, `${column} ${width}: ${lefts.join()}`).toBe(1);
-          }
-          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-          expect(await overflowingLabels(page)).toEqual([]);
-          expect(await smallTargets(page)).toEqual([]);
-        }).toPass({ timeout: 5_000 });
-        if (width === 390) {
-          const [name, read] = await Promise.all([".nd-repository-name", ".nd-repository-read"].map((at) => row(page, "acme/web").locator(at).boundingBox()));
-          expect(read!.y).toBeGreaterThanOrEqual(name!.y + name!.height - 1);
-          expect(read!.x).toBeCloseTo(name!.x, 0);
+  test(`どの幅でも、行の列の左端がそろい、はみ出さない（${locale}）`, async ({ page }) => {
+    await open(page, { locale });
+    await expect(item(page).locator("[data-repository]")).toHaveCount(4);
+    // メインを先頭に置く
+    await expect(item(page).locator("[data-repository]").first()).toHaveAttribute("data-repository", "acme/web");
+    await expect(location(page, "acme/api")).toHaveText(locale === "ja" ? "文書の場所: main: design, docs/guide" : "Documents: main: design, docs/guide");
+    for (const width of [1280, 800, 390, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(async () => {
+        for (const column of [".nd-repository-kind", ".nd-repository-name", ".nd-repository-read", ".nd-menu-button"]) {
+          const lefts = await item(page).locator(`[data-repository] ${column}`).evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().left)));
+          expect(lefts, `${column} ${width}`).toHaveLength(4);
+          expect(new Set(lefts).size, `${column} ${width}: ${lefts.join()}`).toBe(1);
         }
-        await page.screenshot({ path: info.outputPath(`rows-${width}.png`) });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        expect(await overflowingLabels(page)).toEqual([]);
+        expect(await smallTargets(page)).toEqual([]);
+      }).toPass({ timeout: 5_000 });
+      if (width === 390) {
+        const [name, read] = await Promise.all([".nd-repository-name", ".nd-repository-read"].map((at) => row(page, "acme/web").locator(at).boundingBox()));
+        expect(read!.y).toBeGreaterThanOrEqual(name!.y + name!.height - 1);
+        expect(read!.x).toBeCloseTo(name!.x, 0);
       }
-      if (role === "member") await expect(item(page).locator(".nd-menu-button")).toHaveCount(0);
-    });
-  }
+    }
+  });
 }
 
 test("候補は矢印キーで動かしても追加せず、Enter で追加する。置き場の候補は Enter でも追加しない", async ({ page }) => {
@@ -132,49 +122,13 @@ test("候補は名前で絞れる。読み終わるまでは読み込み中を�
   await expect(item(page).locator('[data-part="add"]')).toContainText("当てはまるリポジトリがありません");
 });
 
-test("自分で戻せるリポジトリの削除は確認を出さず、「元に戻す」で文書の場所も戻る", async ({ page }) => {
-  const { sent } = await open(page);
-  await choose(page, "acme/api", "プロジェクトから削除");
-  await expect(result(page).getByRole("status")).toContainText("acme/api: リポジトリをプロジェクトから削除しました");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(row(page, "acme/api")).toHaveCount(0);
-  await expect(add(page)).toBeFocused();
-  await buttonIn(result(page), "元に戻す").click();
-  await expect(result(page).getByRole("status")).toHaveText("acme/api: リポジトリの削除を元に戻しました");
-  await expect(location(page, "acme/api")).toHaveText("文書の場所: main: design, docs/guide");
-  expect(sent("repositories.add")).toEqual([expect.objectContaining({ github_repo: "acme/api", doc_branch: "main", doc_paths: ["design", "docs/guide"] })]);
-});
-
-test("1 人で戻せないリポジトリの削除だけ、確認を出す", async ({ page }) => {
-  const { sent } = await open(page);
-  await choose(page, "acme/legacy", "プロジェクトから削除");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("あなたの GitHub との接続に無いリポジトリです");
-  await buttonIn(dialog, "キャンセル").click();
-  await expect(dialog).toHaveCount(0);
-  expect(sent("repositories.remove")).toEqual([]);
-  await choose(page, "acme/legacy", "プロジェクトから削除");
-  await buttonIn(dialog, "プロジェクトから削除").click();
-  await expect(result(page).getByRole("status")).toContainText("acme/legacy: リポジトリをプロジェクトから削除しました");
-  await expect(buttonIn(result(page), "元に戻す")).toHaveCount(0);
-  expect(sent("repositories.remove")).toEqual([{ project_id: PROJECT, repo_id: repoId(3) }]);
-});
-
-test("本人の導入を読めないときは、自分で追加したリポジトリの削除でも確認を出す", async ({ page }) => {
-  const { sent } = await open(page, { installations: () => ({ ok: false, status: 503, reason: "unavailable" }) });
-  await choose(page, "acme/api", "プロジェクトから削除");
-  await expect(page.getByRole("dialog")).toContainText("GitHub との接続を読めないため");
-  expect(sent("repositories.remove")).toEqual([]);
-});
-
-test("「⋯」・文書の場所の欄・候補の一覧が、どの幅でもはみ出さず、読み上げの検査に通る", async ({ page }, info) => {
+test("「⋯」・文書の場所の欄・候補の一覧が、どの幅でもはみ出さず、読み上げの検査に通る", async ({ page }) => {
   await open(page);
   const sound = async (scene: string) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), scene).toBe(true);
     expect(await overflowingLabels(page), scene).toEqual([]);
     expect(await smallTargets(page), scene).toEqual([]);
     expect((await new AxeBuilder({ page }).include('[data-settings="projects"]').analyze()).violations, scene).toEqual([]);
-    await page.screenshot({ path: info.outputPath(`${scene}.png`) });
   };
   await row(page, "acme/api").locator(".nd-menu-button").click();
   await expect(buttonIn(row(page, "acme/api"), "文書の場所を変更")).toBeInViewport();

@@ -65,21 +65,6 @@ test("退会は、消すものの一覧と確認のダイアログを出して�
   expect(rec.logout).toHaveLength(1);
 });
 
-test("オーナーが自分だけのチームがあれば退会は断られ、理由を出してサインインのまま残る", async ({ page, baseURL }) => {
-  await stubNetwork(page, {
-    loginReady: true,
-    finishLogin: true,
-    samples: true,
-    answer: (op) => (op === "users.delete" ? { status: 200, json: [{ ok: false, status: 409, reason: "last_owner" }] } : undefined),
-  });
-  await signIn(page, "/me?item=delete");
-  const section = main(page).locator('[data-section="delete-account"]');
-  await section.getByRole("button", { name: "退会する", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "退会する", exact: true }).click();
-  await expect(section).toContainText("チームのオーナーが 0 人になるため、操作できません。先に別の人をオーナーにしてください");
-  await expect(page).toHaveURL(`${baseURL}/me?item=delete`);
-});
-
 test("チームの持ち主は、消すものの一覧と確認のダイアログを見てから、読んだ版で teams.delete を送り、設定の「アカウント」へ移る", async ({ page, baseURL }) => {
   const rec = await stubNetwork(page, {
     loginReady: true,

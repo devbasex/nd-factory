@@ -22,18 +22,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function Links() {
+function Links({ href }: { href: string }) {
   const { follow, dialog } = useExternalLink();
   return (
     <>
-      <button type="button" onClick={() => follow(HREF)}>リンク</button>
+      <button type="button" onClick={() => follow(href)}>リンク</button>
       {dialog}
     </>
   );
 }
 
 // answer が投げたら、通信の失敗
-async function screen(answer: (name: string, item: Record<string, unknown>) => Reply, online = true) {
+async function screen(answer: (name: string, item: Record<string, unknown>) => Reply, online = true, href = HREF) {
   const calls: string[] = [];
   const client = {
     call: async (name: string, [item]: readonly [Record<string, unknown>]) => {
@@ -45,7 +45,7 @@ async function screen(answer: (name: string, item: Record<string, unknown>) => R
     const { value, failed } = useAllowedDomains(client, false, online, clock);
     return (
       <AllowedDomainsContext value={value}>
-        <Links />
+        <Links href={href} />
         <button type="button" onClick={value.reload}>読み直す</button>
         <output>{failed === null ? "" : `${failed.domain} ${failed.reason}`}</output>
       </AllowedDomainsContext>
@@ -67,6 +67,14 @@ describe("useExternalLink と useAllowedDomains", () => {
     click(buttonNamed(s.host, "リンク"));
     expect(open).toHaveBeenCalledExactlyOnceWith(HREF, "_blank", "noopener,noreferrer");
     expect(s.dialog()).toBeNull();
+  });
+
+  it("許可されたドメインをユーザー名に入れて見せかけた URL は確かめ、チェックも出さない", async () => {
+    const s = await screen(() => rows("docs.example.com"), true, "https://docs.example.com@evil.example.net/");
+    await s.press("リンク");
+    expect(s.dialog()?.textContent).toContain("evil.example.net");
+    expect(s.host.querySelector("dialog input")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("チェックは初めは外れていて、付けずに開くと登録せず、次も確かめる", async () => {
