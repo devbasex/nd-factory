@@ -15,7 +15,7 @@ export type Connection = "online" | "offline" | "pending";
 const SAMPLE_PARAMS: Readonly<Record<string, string>> = {
   projectId: "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
 };
-const concrete = (path: string) => path.replace(/:(\w+)/g, (_, name: string) => SAMPLE_PARAMS[name] ?? "x_1");
+const concrete = (path: string) => path.replace(/:(\w+)\??/g, (_, name: string) => SAMPLE_PARAMS[name] ?? "x_1");
 
 /** connection を渡さなければ、URL に connection を付けない */
 export function comboUrl(route: RouteDef, scenario: Scenario, connection?: Connection): string {

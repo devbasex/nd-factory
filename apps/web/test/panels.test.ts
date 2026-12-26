@@ -27,7 +27,7 @@ describe("パネルの種類", () => {
     const at = (pane: string) => (Object.keys(PANEL_KINDS) as PanelKindId[]).filter((kind) => homeOf({}, kind) === pane);
     expect(at("side")).toEqual(["side", ...SIDE_KINDS]);
     expect(at("sub")).toEqual(["progress", "run"]);
-    expect(at("main")).toEqual(["chat", "page", "document", "waiting", "editor", "settings"]);
+    expect(at("main")).toEqual(["chat", "page", "document", "waiting", "editor", "settings", "help"]);
     expect([homeOf({ chat: "sub" }, "chat"), homeOf({ chat: "sub" }, "document")]).toEqual(["sub", "main"]);
   });
 

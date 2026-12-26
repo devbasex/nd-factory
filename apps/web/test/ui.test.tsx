@@ -45,7 +45,7 @@ describe("部品のカタログ", () => {
 
 describe("枠", () => {
   const frame = (over: Partial<Parameters<typeof AppFrame>[0]> = {}) => (
-    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, kind: "session", setWidth: () => {}, toggle: () => {}, show: () => {} }} activity={null} newSession={null} {...over}>
+    <AppFrame view="main" teams={<p>切り替え</p>} search={<p>検索</p>} help={null} waiting={<p>入口</p>} side={<p>一覧</p>} bar={<p>帯</p>} sidePane={{ open: true, width: 270, kind: "session", setWidth: () => {}, toggle: () => {}, show: () => {} }} activity={null} newSession={null} {...over}>
       <p>本文</p>
     </AppFrame>
   );
@@ -75,9 +75,9 @@ describe("枠", () => {
 
   // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅の左ペイン・設定・帯の置き方を固定する）
   it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
-    const settings = (focus: "talk" | "settings") => ({ body: <p>設定の中身</p>, focus, onFocus: () => {}, onClose: () => {} });
+    const settings = (focus: "talk" | "settings") => ({ bodies: { settings: <p>設定の中身</p>, help: null }, focus, onFocus: () => {}, onClose: () => {} });
     const drawn = (focus: "talk" | "settings") => {
-      const { host } = render(frame({ banner: <p>知らせ</p>, settings: settings(focus) }));
+      const { host } = render(frame({ banner: <p>知らせ</p>, routed: settings(focus) }));
       return {
         side: host.querySelector("#side")?.textContent,
         bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),

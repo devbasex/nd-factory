@@ -84,6 +84,14 @@ describe("操作の見本の値", () => {
     expect(findDummyLeaks(modules, [{ path: "a.js", text: '"see acme/api#34 here"' }], ["acme/api#34"])).toEqual([]);
   });
 
+  it("ヘルプの文書が「`」で囲んで書く表記は通し、ほかの引用符で囲んだ同じ値は違反にする", () => {
+    const modules = [{ id: "/repo/apps/web/src/main.tsx", renderedExports: [] }];
+    const prose = "設定は `.ndf/project.json` に書く";
+    expect(findDummyLeaks(modules, [{ path: "a.js", text: JSON.stringify(prose) }], [".ndf/project.json"], prose)).toEqual([]);
+    expect(findDummyLeaks(modules, [{ path: "a.js", text: JSON.stringify(prose) }], [".ndf/project.json"])).toHaveLength(1);
+    expect(findDummyLeaks(modules, [{ path: "a.js", text: 'x=".ndf/project.json"' }], [".ndf/project.json"], prose)).toHaveLength(1);
+  });
+
   it("見本を外すと、見本の値は null になり、最上位の定数は使われなければ落とせる形になる", () => {
     const out = stripExamples('const A = make("acme/api#34");\nexport const OPS = [def({ name: "x", examples: { normal: [A] } })];\n');
     expect(out).not.toContain("normal");

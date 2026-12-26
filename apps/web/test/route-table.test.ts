@@ -65,6 +65,7 @@ describe("ルートマップの表", () => {
     expect(isMapPath("/p/prj_1/approvals/apr_1")).toBe(true);
     expect(isMapPath("/approvals")).toBe(true);
     expect(isMapPath("/p/prj_1/docs")).toBe(true);
+    expect([isMapPath("/help"), isMapPath("/help/setup-manual"), isMapPath("/help/a/b")]).toEqual([true, true, false]);
     expect(isMapPath("/nowhere")).toBe(false);
     expect(isMapPath("/signed-out")).toBe(false);
     expect(isMapPath("/me/machines")).toBe(true);

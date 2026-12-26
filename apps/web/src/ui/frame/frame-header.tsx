@@ -10,6 +10,8 @@ export type FrameHeaderProps = {
   teams: ReactNode;
   // ヘッダーの検索・コマンド
   search: ReactNode;
+  // ヘッダーの「ヘルプ」の入口。どの幅でも「承認待ち・問い合わせ」の左に置く
+  help: ReactNode;
   // ヘッダーに置く「承認待ち・問い合わせ」の入口。どの幅でもここの 1 つだけにする
   waiting: ReactNode;
   // ヘッダーの人のマーク（アカウントのメニュー）。スマートフォンの幅だけで渡す（横に並べる幅ではアクティビティバーに置く）
@@ -18,8 +20,8 @@ export type FrameHeaderProps = {
   newSession: ReactNode;
 };
 
-// ヘッダー。ロゴ・チームの切り替え・検索・承認待ちの入口・人のマークと、スマートフォンの幅の下端の帯（「セッション」「作業場所」「新しいセッション」）を並べる
-export function FrameHeader({ teams, search, waiting, account, newSession }: FrameHeaderProps) {
+// ヘッダー。ロゴ・チームの切り替え・検索・ヘルプと承認待ちの入口・人のマークと、スマートフォンの幅の下端の帯（「セッション」「作業場所」「新しいセッション」）を並べる
+export function FrameHeader({ teams, search, help, waiting, account, newSession }: FrameHeaderProps) {
   const { t } = useI18n();
   const { pathname, state } = useLocation();
   // 帯から開いた中身。会話などのほかのページでは、どれでもない
@@ -35,6 +37,7 @@ export function FrameHeader({ teams, search, waiting, account, newSession }: Fra
       </Link>
       {teams}
       {search}
+      {help}
       {waiting}
       {account}
       {/* スマートフォンだけに出す。CSS が見える範囲の下端に置き、高さの低い端末ではヘッダーの右端に並べる */}

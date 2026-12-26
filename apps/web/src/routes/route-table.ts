@@ -37,6 +37,7 @@ const ROWS: Row[] = [
   ["R27", "/projects", "me", "projects", false],
   ["R28", "/p/:projectId/settings", "project", "projectSettings", false],
   ["R29", "/m/:machineId/c/:containerId/browser", "main", "browserPage", false],
+  ["R30", "/help/:documentId?", "main", "help", true],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -58,7 +59,7 @@ export function routePath(id: RouteId): string {
 /** ページの題の文言のキー */
 export const titleKeyOf = (id: RouteId): MessageKey => ROUTES.find((r) => r.id === id)!.titleKey;
 
-const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/:\w+/g, "[^/]+")}/?$`));
+const PATTERNS = ROUTES.map((r) => new RegExp(`^${r.path.replace(/\/:\w+\?/g, "(?:/[^/]+)?").replace(/:\w+/g, "[^/]+")}/?$`));
 
 // 設定にまとめてやめたチームのルート（R11〜R13。#621）の古い URL と、移す先の R9 の項目（?item=）。
 // ブックマークと、届いた通知から開けるようにする。番号は使い回さない
@@ -105,6 +106,9 @@ export function projectsPath(teamId?: string, create = false): string {
 
 /** PC の Chrome の接続専用のページ（R29）を開く path。載せるのはマシンとセッションの ID だけで、チケットなどの秘密は載せない */
 export const browserPagePath = (machineId: string, containerId: string): string => routePath("R29").replace(":machineId", encodeURIComponent(machineId)).replace(":containerId", encodeURIComponent(containerId));
+
+/** ヘルプ（R30）を開く path。文書の id を渡さなければ目次を開く */
+export const helpPath = (documentId?: string, hash = ""): string => `/help${documentId === undefined ? "" : `/${encodeURIComponent(documentId)}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
 
 /** 設定の「ndf-home」を開く path */
 export const myWorkPath = `${routePath("R14")}?item=work`;

@@ -22,7 +22,7 @@ const CONTENTS_DEPTH = 3;
 const WIDE_BODY = 1100;
 
 // 本文の欄に、目次を右に並べる幅があるか
-function useWideBody(place: RefObject<HTMLElement | null>): boolean {
+export function useWideBody(place: RefObject<HTMLElement | null>): boolean {
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
     const body = place.current?.closest(".nd-body");
@@ -48,7 +48,7 @@ export function unread<T>(read: ScreenReadView<T>): ReactNode {
   return null;
 }
 
-function Contents({ headings, to, wide }: { headings: readonly Heading[]; to: (slug: string) => string; wide: boolean }) {
+export function Contents({ headings, to, wide }: { headings: readonly Heading[]; to: (slug: string) => string; wide: boolean }) {
   const { t } = useI18n();
   const shown = headings.filter((heading) => heading.depth <= CONTENTS_DEPTH);
   if (shown.length < 2) return null;
