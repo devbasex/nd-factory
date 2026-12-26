@@ -18,6 +18,9 @@ export function ndfRunArgs(command: NdfRunCommand): string[] {
   }
 }
 
+/** Issue 1 件だけを、計画に入れずに流し始める引数（計画から外したリポジトリの Issue。#2615） */
+export const ndfRunOnceArgs = (issue: number): string[] => ["--output-format=json", "run", String(issue), "--detach"];
+
 /** 進みを読む引数 */
 export const NDF_STATUS_ARGS = ["run", "--status"] as const;
 

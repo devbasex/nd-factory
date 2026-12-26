@@ -50,6 +50,19 @@ describe("計画に無い自分の Issue / チケットを読む", () => {
     expect((await at.asks()).reads).toEqual([]);
   });
 
+  it("読めた分だけの結果は、頼みを待ちのまま残して返し、続きを受けると入れ替える", async () => {
+    const at = setup();
+    await at.get();
+    const read_id = (await at.asks()).reads[0]?.read_id ?? "";
+    const send = (more: { more?: true }, ...issues: OwnIssuesFound["issues"]) => ownIssuesResults(at.machineDb, MCH, [{ session_id: SESSION, read_id, found: foundOf(...issues), ...more }], at.now.ms);
+    await send({ more: true }, issueOf("acme/web", 21));
+    expect((await at.get()).item).toMatchObject({ reading: true, issues: [{ number: 21 }] });
+    expect((await at.asks()).reads).toMatchObject([{ read_id }]);
+    await send({}, issueOf("acme/web", 21), issueOf("acme/web", 20));
+    expect((await at.get()).item).toMatchObject({ reading: false, issues: [{ number: 21 }, { number: 20 }] });
+    expect((await at.asks()).reads).toEqual([]);
+  });
+
   it("結果を 5 分覚え、過ぎるか「更新」を指定すると、前の結果を出したまま頼み直す", async () => {
     const at = setup();
     await at.get();

@@ -110,7 +110,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `mission_token` | [ミッションの証明](mission-tokens.md) の受け取りと差し替え。知らせないマシンには発行しない | なし |
 | `approval_evidence` | 承認の答えに付けた、答えた時刻の受け取り。ミッションのセッションに置く [承認の証拠](ndf-contract.md#承認の証拠) に書く。知らせないマシンには付けない | なし |
 | `secret_check` | シークレットの [接続の確認](secrets.md#接続の確認) の依頼の受け取り。どの版もまだ知らせない。知らせないマシンには渡さず、依頼は `runtime_outdated` で断る。[入力のカード](secrets.md#カードでの接続の確認) は、確認を勧めずに更新を案内する | なし |
-| `own_issues` | [計画に無い自分の Issue / チケット](own-issues.md) を読む頼みと、計画に入れる頼みの受け取り。どの版もまだ知らせない。知らせないマシンには渡さず、読む操作は理由 `runtime_outdated` を返し、計画に入れる操作は断る | なし |
+| `own_issues` | [計画に無い自分の Issue / チケット](own-issues.md) を読む頼みと、計画に入れる頼みの受け取り。知らせないマシンには渡さず、読む操作は理由 `runtime_outdated` を返し、計画に入れる操作は断る | なし |
 | `browser_finished` | 手元の Chrome への接続が切れた [理由 `finished`](browser-connections.md#期限と切れた理由) の読み取り。知らせないマシンには、`page` にして返す | なし |
 | `direct_transfer` | ミッションのセッションで、[確定を待たずに始めた転送](../secret-transfer.md#確定を待たずに送る) の結果と断られた理由の読み取り。知らせないマシンからの依頼は、転送を始めずに案として残す | なし |
 

@@ -1,0 +1,228 @@
+import { ownIssuesResult, type OwnIssuesWanted } from "@nd-factory/contracts/machine-endpoint";
+import type { OwnIssuesFound } from "@nd-factory/contracts/rows/local";
+import { describe, expect, it } from "vitest";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
+import { createOwnIssuesReader, readOwnIssues } from "../src/own-issues.ts";
+import { type PlanFacts, planFactsOf } from "../src/plan-facts.ts";
+
+// 計画に無い自分の Issue / チケットを、コンテナの中で読む（#2615。own-issues.md）。コンテナの中のコマンドは偽物
+
+const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001" as OwnIssuesWanted["session_id"];
+const READ = "01890a5d-ac96-774b-bcce-0000000000d1";
+const NOW = Date.parse("2026-12-26T00:00:00Z");
+const ME = { databaseId: 1001, login: "mika" };
+const REDMINE = "https://redmine.example.com";
+
+type Issue = { number: number; assignee?: string | null; minutesAgo?: number; title?: string };
+const ok = (stdout: string): CommandResult => ({ code: 0, stdout, stderr: "" });
+const timeOf = (minutesAgo: number): string => new Date(NOW - minutesAgo * 60_000).toISOString();
+/** 番号の大きいものほど新しい、本人が担当の Issue */
+const issues = (from: number, count: number): Issue[] => Array.from({ length: count }, (_, i) => ({ number: from + i }));
+const range = (from: number, count: number): number[] => issues(from, count).map(({ number }) => number);
+
+type World = {
+  /** GitHub のリポジトリごとの開いた Issue。無いリポジトリは、本人に見えないもの */
+  github: Record<string, Issue[]>;
+  viewer?: { databaseId: number; login: string };
+  configured?: string | null;
+  clones?: { path: string; github: string; joined?: boolean; redmine?: string | null }[];
+  tickets?: { mine: { id: number; assigned_to: { id: number } }[]; listed: object };
+  /** GitHub への n 回目（0 から）の答えを差し替える */
+  gh?: (index: number) => CommandResult | Error | undefined;
+};
+
+function container(world: World) {
+  const queries: string[] = [];
+  const viewer = world.viewer ?? ME;
+  const answer = (query: string): CommandResult => {
+    const data: Record<string, unknown> = { viewer };
+    const errors: object[] = [];
+    for (const [, key = "", owner, name, args = ""] of query.matchAll(/(r\d+):repository\(owner:"([^"]+)",name:"([^"]+)"\)\{issues\(([^{]*\{[^}]*\}[^{]*\{[^}]*\})\)/g)) {
+      const open = world.github[`${owner}/${name}`];
+      if (open === undefined) {
+        errors.push({ type: "NOT_FOUND", path: [key] });
+        data[key] = null;
+        continue;
+      }
+      const login = /assignee:"([^"]+)"/.exec(args)?.[1];
+      const mine = open.filter(({ assignee = ME.login }) => assignee === login).map((one) => ({ number: one.number, title: one.title ?? `作業 ${one.number}`, updatedAt: timeOf(one.minutesAgo ?? 10_000 - one.number) }));
+      mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      const from = Number(/after:"(\d+)"/.exec(args)?.[1] ?? 0);
+      const to = from + 100;
+      data[key] = { issues: { totalCount: mine.length, pageInfo: { hasNextPage: to < mine.length, endCursor: String(to) }, nodes: mine.slice(from, to) } };
+    }
+    return { code: errors.length === 0 ? 0 : 1, stdout: JSON.stringify({ data, ...(errors.length === 0 ? {} : { errors }) }), stderr: "" };
+  };
+  const gh: CommandRunner = async (args) => {
+    if (args[0] === "config") return world.configured === null ? { code: 1, stdout: "", stderr: "" } : ok(`${world.configured ?? viewer.login}\n`);
+    const query = args.at(-1) ?? "";
+    const given = world.gh?.(queries.length);
+    queries.push(query);
+    if (given instanceof Error) throw given;
+    return given ?? answer(query);
+  };
+  const sh: CommandRunner = async (args) => {
+    const script = args[1] ?? "";
+    if (script.includes("remote get-url")) {
+      const lines = (world.clones ?? []).map(({ path, github, joined, redmine }) => [path, `https://x:token@github.com/${github}.git`, joined === true ? "joined" : "", redmine === undefined ? "" : JSON.stringify({ issues: { primary: "redmine", redmine: redmine === null ? {} : { url: redmine } } })].join("\t"));
+      return ok(`${lines.join("\n")}\n`);
+    }
+    if (script.includes("tickets list")) return ok(JSON.stringify(world.tickets?.listed));
+    const url = args[args.indexOf("api") + 1];
+    const mine = world.tickets?.mine ?? [];
+    return ok(JSON.stringify({ status_code: 200, body: url === "/users/current.json" ? { user: { id: 7 } } : { issues: mine, total_count: mine.length } }));
+  };
+  const run = (command: string): CommandRunner => (command === "gh" ? gh : command === "sh" ? sh : async () => ({ code: 1, stdout: "", stderr: "" }));
+  return { queries, place: { container_id: SESSION, run } };
+}
+
+/** 計画の `--status`。repos は、場所ごとの順番待ち・範囲の外の番号 */
+const planOf = (repos: Record<string, { queue?: number[]; outside?: number[]; leaving?: boolean; items?: object[] }>): PlanFacts | null =>
+  planFactsOf(
+    {
+      metrics: { repos: Object.entries(repos).map(([repo, { queue = [], outside = [], leaving = false }]) => ({ repo, queue, running: [], leaving, outside_why: { scope: outside, no_assignee: [] } })) },
+      items: Object.entries(repos).flatMap(([repo, { items = [] }]) => items.map((item) => ({ kind: "issue", repo, ...item }))),
+    },
+    NOW,
+  );
+
+const WEB = { path: "/work/web", github: "acme/web" };
+const API = { path: "/work/api", github: "acme/api" };
+
+async function read(world: World, plan: PlanFacts | null = planOf({ "/work/web": {} }), repositories = ["acme/web"]) {
+  const { place, queries } = container(world);
+  const parts: OwnIssuesFound[] = [];
+  const wanted: OwnIssuesWanted = { session_id: SESSION, read_id: READ, github_user_ids: ["1001"], repositories };
+  const found = await readOwnIssues(wanted, { sessionPlace: async () => place, maskOf: async () => (text) => text.replaceAll("hunter2", "***"), planOf: () => plan, nowMs: () => NOW }, (part) => parts.push(part));
+  for (const one of [...parts, found]) expect(ownIssuesResult.safeParse({ session_id: SESSION, read_id: READ, found: one }).error).toBeUndefined();
+  return { found, parts, queries, numbers: found.issues.map(({ number }) => number) };
+}
+
+describe("計画に無い自分の Issue を GitHub から読む", () => {
+  it("計画のどの状態にもある Issue を除き、更新の新しい順に 50 件まで返す。51 件目からは件数とリンクにする", async () => {
+    const states = ["running", "queued", "blocked", "waiting_on", "verifying", "asking", "done"].map((result, i) => ({ name: `#${60 - i}`, result }));
+    const { found, numbers } = await read({ github: { "acme/web": issues(1, 60) }, clones: [WEB] }, planOf({ "/work/web": { items: states, queue: [53] } }));
+    // 60〜54 は計画の項目、53 は順番待ちの番号だけにあるもの
+    expect(numbers).toEqual(range(3, 50).reverse());
+    expect(found.repositories).toEqual([{ github: "acme/web", rest: { count: 2, url: expect.stringMatching(/^https:\/\/github\.com\/acme\/web\/issues\?q=.*assignee/) } }]);
+    expect(found.issues[0]).toEqual({ github: "acme/web", number: 52, title: "作業 52", url: "https://github.com/acme/web/issues/52", updated_at: timeOf(9_948), reason: null });
+  });
+
+  it("50 件に届くまで続きを読む。初めに読めた分がすべて計画にあれば、先には渡さない", async () => {
+    const { numbers, parts, queries } = await read({ github: { "acme/web": issues(1, 250) }, clones: [WEB] }, planOf({ "/work/web": { queue: range(121, 130) } }));
+    expect(numbers).toEqual(range(71, 50).reverse());
+    expect(parts).toEqual([]);
+    expect(queries).toHaveLength(2);
+  });
+
+  it("続きを読む間に、初めに読めた分を先に渡す", async () => {
+    const { numbers, parts } = await read({ github: { "acme/web": issues(1, 200) }, clones: [WEB] }, planOf({ "/work/web": { queue: range(101, 90) } }));
+    expect(parts.map(({ issues: part }) => part.map(({ number }) => number))).toEqual([range(191, 10).reverse()]);
+    expect(numbers).toEqual([...range(191, 10).reverse(), ...range(61, 40).reverse()]);
+  });
+
+  it("続きを読むのは 3 回までにし、読み切れなければ、件数がこれより多いかもしれない印を付ける", async () => {
+    const { numbers, found, queries } = await read({ github: { "acme/web": issues(1, 400) }, clones: [WEB] }, planOf({ "/work/web": { queue: range(51, 340) } }));
+    expect(queries).toHaveLength(3);
+    expect(numbers).toEqual(range(391, 10).reverse());
+    // 読んでいない 100 件のうち、50 件は計画にある
+    expect(found.repositories[0]?.rest).toMatchObject({ count: 50, at_least: true });
+  });
+
+  it("続きだけを読めなければ、読めた分を返す", async () => {
+    const { numbers, found } = await read({ github: { "acme/web": issues(1, 200) }, clones: [WEB], gh: (index) => (index === 1 ? { code: 1, stdout: "", stderr: "gh: HTTP 502" } : undefined) }, planOf({ "/work/web": { queue: range(101, 90) } }));
+    expect(found.problem).toBeNull();
+    expect(numbers).toEqual(range(191, 10).reverse());
+  });
+
+  it("ほかの人の担当と担当者の無い Issue と、頼まれていないリポジトリの Issue を返さない", async () => {
+    const mixed: Issue[] = [{ number: 1 }, { number: 2, assignee: "someone" }, { number: 3, assignee: null }];
+    const { found, queries } = await read({ github: { "acme/web": mixed, "other/secret": issues(9, 1) }, clones: [WEB, { path: "/work/secret", github: "other/secret" }] });
+    expect(found.issues.map(({ github, number }) => [github, number])).toEqual([["acme/web", 1]]);
+    expect(queries.join()).not.toContain("secret");
+  });
+
+  it("本人が GitHub で見られないリポジトリは、題を返さず、そのリポジトリだけの読めない理由にする", async () => {
+    const { found } = await read({ github: { "acme/web": issues(1, 1) }, clones: [WEB] }, planOf({ "/work/web": {} }), ["acme/web", "acme/hidden"]);
+    expect(found.repositories).toEqual([{ github: "acme/web" }, { github: "acme/hidden", unread: "not_found" }]);
+    expect(found.issues.map(({ github }) => github)).toEqual(["acme/web"]);
+  });
+
+  it("計画に無い理由を、分かるものだけ付ける", async () => {
+    const world: World = { github: { "acme/web": issues(1, 2), "acme/api": issues(3, 1), "acme/docs": issues(4, 1), "acme/none": issues(5, 1) }, clones: [WEB, { ...API, joined: true }, { path: "/work/docs", github: "acme/docs" }] };
+    const { found } = await read(world, planOf({ "/work/web": { outside: [2] } }), ["acme/web", "acme/api", "acme/docs", "acme/none"]);
+    expect(Object.fromEntries(found.issues.map(({ number, reason }) => [number, reason]))).toEqual({ 1: null, 2: "out_of_scope", 3: "repo_left", 4: "repo_not_in_plan", 5: "repo_not_in_plan" });
+    const leaving = await read({ github: { "acme/web": issues(1, 1) }, clones: [WEB] }, planOf({ "/work/web": { leaving: true } }));
+    expect(leaving.found.issues[0]?.reason).toBe("repo_left");
+  });
+
+  it("題は、渡したシークレットの値を伏せて返す", async () => {
+    const { found } = await read({ github: { "acme/web": [{ number: 1, title: "hunter2 を消す" }] }, clones: [WEB] });
+    expect(found.issues[0]?.title).toBe("*** を消す");
+  });
+
+  it("`gh` の設定の名前が古ければ、今のアカウントの名前で読み直す", async () => {
+    for (const configured of ["old-name", null]) expect((await read({ github: { "acme/web": [{ number: 1 }, { number: 2, assignee: "old-name" }] }, clones: [WEB], configured })).numbers).toEqual([1]);
+  });
+
+  it.each([
+    ["GitHub に届かない", { gh: () => ({ code: 1, stdout: "", stderr: "error connecting to api.github.com" }) }, "unreachable"],
+    ["GitHub が時間内に返さない", { gh: () => Object.assign(new Error("時間切れ"), { code: "ETIMEDOUT" }) }, "unreachable"],
+    ["ログインしていない", { gh: () => ({ code: 4, stdout: "", stderr: "To get started with GitHub CLI, please run: gh auth login" }) }, "signed_out"],
+    ["token が切れている", { gh: () => ({ code: 1, stdout: '{"message":"Bad credentials"}', stderr: "gh: Bad credentials (HTTP 401)" }) }, "signed_out"],
+    ["つないだアカウントと違う", { viewer: { databaseId: 2002, login: "other" } }, "account_mismatch"],
+  ] as const)("%sときは、何も返さずに理由を返す", async (_name, over, problem) => {
+    const { found, parts } = await read({ github: { "acme/web": issues(1, 1) }, clones: [WEB], ...over });
+    expect(found).toEqual({ problem, repositories: [], issues: [] });
+    expect(parts).toEqual([]);
+  });
+
+  it("計画を読めなければ、計画に無いとは言えないので、理由を返す", async () => {
+    expect((await read({ github: { "acme/web": issues(1, 1) }, clones: [WEB] }, null)).found.problem).toBe("other");
+  });
+});
+
+describe("計画に無い自分のチケットを Redmine から読む", () => {
+  const listed = (...numbers: number[]) => ({ error: null, items: numbers.map((number) => ({ number, subject: `チケット ${number}`, updated_on: timeOf(100 - number) })) });
+  const mine = (id: number, user = 7) => ({ id, assigned_to: { id: user } });
+  const redmine = { ...API, redmine: REDMINE };
+
+  it("本人が担当のチケットを、Redmine のリンクと題で返す。同じ番号の GitHub の Issue は読まない", async () => {
+    const world: World = { github: { "acme/web": [{ number: 11, minutesAgo: 95 }], "acme/api": issues(11, 1) }, clones: [WEB, redmine], tickets: { mine: [mine(11), mine(12), mine(14), mine(15, 99)], listed: listed(11, 12, 13, 15) } };
+    const { found, queries } = await read(world, planOf({ "/work/web": {}, "/work/api": { queue: [12] } }), ["acme/web", "acme/api"]);
+    // 12 は計画にある。13 はほかの人の担当、14 は抽出条件の外、15 は本人の入るグループの担当
+    expect(found.issues.map(({ github, number, title, url }) => ({ github, number, title, url }))).toEqual([
+      { github: "acme/api", number: 11, title: "チケット 11", url: `${REDMINE}/issues/11` },
+      { github: "acme/web", number: 11, title: "作業 11", url: "https://github.com/acme/web/issues/11" },
+    ]);
+    expect(found.repositories).toEqual([{ github: "acme/web" }, { github: "acme/api", tracker: { kind: "redmine", url: REDMINE } }]);
+    expect(queries.join()).not.toContain('name:"api"');
+  });
+
+  it.each([
+    ["資格情報が無い", { error: "auth", items: [] }, REDMINE, "auth"],
+    ["リンクを作れる URL が設定に無い", listed(11), null, "other"],
+  ] as const)("%sときは、そのリポジトリだけの読めない理由にし、GitHub の分は返す", async (_name, tickets, url, unread) => {
+    const { found } = await read({ github: { "acme/web": issues(1, 1) }, clones: [WEB, { ...API, redmine: url }], tickets: { mine: [mine(11)], listed: tickets } }, planOf({ "/work/web": {} }), ["acme/web", "acme/api"]);
+    expect(found.repositories[1]).toMatchObject({ github: "acme/api", unread });
+    expect(found.issues.map(({ github }) => github)).toEqual(["acme/web"]);
+  });
+});
+
+describe("読む頼みを受ける", () => {
+  it("同じ頼みは、結果を送るまで読み直さない。読めた分は、続きの結果ができるまで印を付けて持つ", async () => {
+    const { place, queries } = container({ github: { "acme/web": issues(1, 200) }, clones: [WEB] });
+    const seen: (true | undefined)[] = [];
+    const reader = createOwnIssuesReader({ sessionPlace: async () => place, maskOf: async () => (text) => text, planOf: () => planOf({ "/work/web": { queue: range(101, 90) } }), nowMs: () => NOW, onDone: () => seen.push(...reader.results().map(({ more }) => more)) });
+    const wanted: OwnIssuesWanted = { session_id: SESSION, read_id: READ, github_user_ids: ["1001"], repositories: ["acme/web"] };
+    reader.accept([wanted]);
+    reader.accept([wanted]);
+    await reader.idle();
+    reader.accept([wanted]);
+    await reader.idle();
+    expect(seen).toEqual([true, undefined]);
+    expect(queries).toHaveLength(2);
+    reader.sent([...reader.results()]);
+    expect(reader.results()).toEqual([]);
+  });
+});
