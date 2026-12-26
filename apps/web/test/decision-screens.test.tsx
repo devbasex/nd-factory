@@ -781,3 +781,76 @@ describe("質問（ask）の回答の欄（現状固定。#1101）", () => {
     expect(answers()).toEqual([]);
   });
 });
+
+describe("承認の区分（#1252）", () => {
+  it.each<[string, Row, string, string | null]>([
+    ["要求の承認", { gate: "requirement" }, "要求の承認", "要求の承認"],
+    ["設計の承認", { gate: "design" }, "設計の承認", "設計の承認"],
+    ["本番へのマージの承認", { gate: "merge" }, "本番へのマージの承認", "リリースの承認"],
+    ["リリースの確認", { gate: "release" }, "リリースの確認", "リリースの承認"],
+    ["リリースの PR の承認", { gate: "release_pull" }, "リリースの Pull Request のマージの承認", "リリースの承認"],
+    ["質問", { gate: "ask" }, "質問", null],
+    ["検証依頼", { gate: "verify" }, "検証依頼", null],
+  ])("%s は、種類の印と区分を出す。区分に当たらない依頼は、承認と呼ばず区分の行を出さない", async (_name, { gate }, badge, category) => {
+    const { host } = screen({ rows: [samplesOf(approvalsGetDoc).find((row) => row["gate"] === gate)!] });
+    await ready(host);
+    expect(host.querySelector(".nd-badge")?.textContent).toContain(badge);
+    expect(host.querySelector("[data-category]")?.textContent ?? null).toBe(category);
+    if (category === null) expect(host.textContent).not.toContain("承認の区分");
+  });
+});
+
+describe("どの依頼にも当てる、読みやすさの決まり（#1488）", () => {
+  const count = (text: string, part: string): number => text.split(part).length - 1;
+  const waiting = samplesOf(approvalsGetDoc).filter((row) => row["state"] === "waiting" && row["gate"] !== "issue_request");
+
+  it.each(waiting.map((row) => [`${String(row["gate"])}${row["relay"] === null ? "" : "（取り次ぎの資料あり）"}: ${String(row["title"])}`, row] as const))("%s", async (_name, row) => {
+    const { host } = screen({ rows: [row] });
+    await ready(host);
+    // 見えている文だけを見る。閉じた折り畳みの元の資料は、元のまま残す
+    for (const folded of host.querySelectorAll('details[data-part="relay-original"]')) folded.remove();
+    const text = host.textContent!;
+    const decide = host.querySelector('[data-outline="decide"]')!.lastElementChild!.textContent!;
+    expect(count(text, decide), "決めることは 1 回だけ").toBe(1);
+    for (const absent of ["書かれていません", "ハッシュ値", String(row["material_digest"]).slice(0, 8), "`", "**"]) expect(text).not.toContain(absent);
+    for (const pre of host.querySelectorAll(".nd-excerpt pre")) expect(pre.textContent).not.toBe("");
+    for (const link of host.querySelectorAll('[data-outline="documents"] li > a[href^="https:"]')) {
+      expect(link.getAttribute("href")).toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+\/(issues|pull|blob|commit)\//);
+      expect(link.getAttribute("target")).toBe("_blank");
+    }
+  });
+
+  it("取り次ぎの資料がある質問は、元の資料を閉じた折り畳みに置き、決めること・推す理由・元の選択肢の比較を繰り返さない。回答の選択肢は 1 組だけ", async () => {
+    const row = waiting.find((one) => one["gate"] === "ask" && one["relay"] !== null)!;
+    const { host } = screen({ rows: [row] });
+    await ready(host);
+    const original = host.querySelector<HTMLDetailsElement>('details[data-part="relay-original"]')!;
+    expect(original.open).toBe(false);
+    const relay = row["relay"] as { decide: string; recommendation: { reason: string }; options: unknown[] };
+    const { ask } = row["material"] as { ask: { question: string; blocked: string; recommendation: { reason: string } } };
+    expect(original.textContent).toContain("e2e の確かめの場所が決まらず");
+    for (const repeated of [ask.question, ask.recommendation.reason, relay.decide, relay.recommendation.reason]) expect(original.textContent).not.toContain(repeated);
+    expect(original.querySelector('[data-part="ask-compare"]')).toBeNull();
+    expect(host.querySelectorAll('input[type="radio"]')).toHaveLength(relay.options.length);
+  });
+});
+
+it("PR を作らないリリースの承認は、バージョン・コミット・まだ出さない変更を先に出し、多くの含む PR はタブに分け、同じ文のリスクを 1 行にまとめる（#2306）", async () => {
+  const base = RELEASE_PULL["material"] as { merge: Row & { head: string } };
+  const { head } = base.merge;
+  const numbers = Array.from({ length: 98 }, (_, index) => 101 + index);
+  const unreleased = "まだ出さない変更は PR 2 件（コミット 3 件）";
+  const merge = { ...base.merge, pulls: numbers.map((n) => `https://github.com/acme/api/pull/${n}`), into: "承認すると GitHub Release を作る", risks: numbers.map((n) => `#${n}: 検証環境のデプロイの記録が無い`) };
+  const row = { ...RELEASE_PULL, gate: "release", pull_request: null, pull_titles: numbers.map((number) => ({ number, title: `作り物の変更 ${number}` })), material: { ...base, version: "2026.12.24-1225", unreleased, merge } };
+  const { host } = screen({ rows: [row] });
+  await ready(host);
+  const material = host.querySelector("[data-material]")!;
+  expect(host.querySelector('[data-outline="recommendation"]')?.textContent).toContain("承認してよい");
+  expect(material.querySelector('[data-part="merge-line"]')?.textContent).toBe(`承認すると GitHub Release を作る · ${head.slice(0, 7)}`);
+  for (const text of ["2026.12.24-1225", unreleased]) expect(material.querySelector(".nd-decide")?.textContent).toContain(text);
+  expect(material.querySelector('a[href*="/pull/"]')).toBeNull();
+  expect(material.querySelector('[data-risk-count="98"] summary')?.textContent).toBe("検証環境のデプロイの記録が無い（98 件）");
+  click(buttonNamed(host, "含まれる Pull Request 98"));
+  expect(material.querySelectorAll('[data-tab="pulls"] li')).toHaveLength(98);
+  expect(material.querySelector('[data-tab="pulls"] a')?.textContent).toBe("#101 作り物の変更 101");
+});

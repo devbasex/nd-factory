@@ -72,4 +72,15 @@ describe("質問の判断資料", () => {
     const evidence = render(<AskMaterial ask={linked} />, {}, "/?tab=evidence");
     expect(pressable(evidence.host.querySelector("[data-part='ask-evidence']")!)).toContain("https://example.com/note");
   });
+
+  it("文中の根拠のリンクは、その根拠を開く URL を指し、開くと該当する根拠に印が付いて、フォーカスが移る（#629）", () => {
+    const link = render(<AskText text={`${first!.ref} を見る`} ask={ask} />, {}, "/?panel=question").host.querySelector("a[data-evidence-link]");
+    expect(link?.getAttribute("href")).toBe("/?panel=question&tab=evidence&ev=0");
+    const { host } = render(<AskMaterial ask={ask} />, {}, "/?panel=question&tab=evidence&ev=0");
+    const opened = host.querySelector('[data-evidence="0"]')!;
+    expect(opened.getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement).toBe(opened);
+    expect(opened.textContent).toContain(first!.ref);
+    expect(host.querySelector('[data-evidence="1"]')?.getAttribute("aria-current")).toBeNull();
+  });
 });

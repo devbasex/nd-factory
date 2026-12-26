@@ -1427,3 +1427,34 @@ describe("工程のカード（#2035）", () => {
     expect(t("local.queue.noWaiting")).toContain(t("local.queue.card.before"));
   });
 });
+
+describe("題を読めない行（#2277・#2440）", () => {
+  const show = (queue: SessionQueue, name: string, locale: "ja" | "en") => {
+    const i18n = createI18n(locale, "UTC", () => NOW);
+    return {
+      t: i18n.t,
+      panel: render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />, i18n).host,
+      detail: render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name={name} search="" />, i18n).host,
+    };
+  };
+
+  it.each([
+    ["ja", "タイトルを読めませんでした"],
+    ["en", "Could not read the title"],
+  ] as const)("番号だけの行にせず、読めなかったことを行と実行の詳細に出す（%s）", (locale, unread) => {
+    const { panel, detail } = show(queueOf({ runs: [run(1, "stopped_by_user", { settled: false })] }), "#1", locale);
+    expect(panel.querySelector('[data-entry="acme-app/#1"] [data-line="title"]')?.textContent?.trim()).toBe(unread);
+    expect(detail.querySelector("h3")?.textContent).toContain(unread);
+    expect(detail.querySelector('[data-part="title-missing"]')).toBeNull();
+  });
+
+  const REASONS = ["no_cli", "auth", "forbidden", "connect", "not_found", "other"] as const;
+  it.each(REASONS.flatMap((reason) => (["ja", "en"] as const).map((locale) => [reason, locale] as const)))("Redmine から読めなかった理由（%s）を、ラベルを開いた補足と実行の詳細に出す（%s）", (reason, locale) => {
+    const redmine = { title_missing: reason, tracker: { kind: "redmine" as const, url: "https://redmine.example.com" } };
+    const { t, panel, detail } = show(queueOf({ runs: [run(1, "done", redmine)] }), "#1", locale);
+    const text = t(`local.queue.titleMissing.${reason}`);
+    click(panel.querySelector('[data-entry="acme-app/#1"] .nd-run-label'));
+    expect(panel.querySelector('[data-part="row-label-text"]')?.textContent).toContain(text);
+    expect(detail.querySelector('[data-part="title-missing"]')?.textContent).toBe(text);
+  });
+});

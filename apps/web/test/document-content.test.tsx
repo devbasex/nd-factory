@@ -84,3 +84,43 @@ describe("Markdown の抜粋の切り方", () => {
     expect(host.querySelectorAll("details table tr")).toHaveLength(9);
   });
 });
+
+describe("資料の種類ごとの中身（#1506）", () => {
+  const AS_OF = "2026-01-02T03:00:00.000Z";
+  const CHANGES = { files: [{ path: "src/env.ts", additions: 12, deletions: 3 }], total: 4, additions: 20, deletions: 5 };
+  const NO_REVIEWS = { approved: 0, changes_requested: 0, commented: 0 };
+  const withContent = (kind: DocumentEvidence["kind"], content: DocumentEvidence["content"], over: Partial<DocumentEvidence> = {}) => draw({ ...evidenceOf(kind, "acme/api#40", ""), content, ...over });
+  const textOf = (host: HTMLElement, part: string) => host.querySelector(`[data-content="${part}"]`)?.textContent;
+
+  it("Pull Request は、題・変わるファイルと行数・時点を添えた CI の結果・レビューの有無を出す", () => {
+    const host = withContent("issue", { kind: "pull", title: "環境を足す", changes: CHANGES, ci: { passed: 8, failed: 1, running: 2, as_of: AS_OF }, reviews: { ...NO_REVIEWS, approved: 1 } });
+    expect(textOf(host, "title")).toBe("環境を足す");
+    for (const part of ["変わるファイル 4 件（+20 −5）", "src/env.ts +12 −3", "ほか 3 件"]) expect(textOf(host, "changes")).toContain(part);
+    expect(textOf(host, "ci")).toMatch(/成功 8 件・失敗 1 件・実行中 2 件（2026\/01\/02.+時点）/);
+    expect(textOf(host, "reviews")).toContain("承認 1 件");
+  });
+
+  it("出したばかりの Pull Request は、CI の結果とレビューがまだ無いと出す", () => {
+    const host = withContent("issue", { kind: "pull", title: "環境を消す", changes: CHANGES, ci: { passed: 0, failed: 0, running: 0, as_of: AS_OF }, reviews: NO_REVIEWS });
+    expect(textOf(host, "ci")).toMatch(/まだ出ていません（2026\/01\/02.+時点）/);
+    expect(textOf(host, "reviews")).toContain("まだありません");
+  });
+
+  it("コミットは、題と変わるファイルだけを出し、CI の欄を出さない", () => {
+    const host = withContent("commit", { kind: "commit", title: "環境を試す", changes: CHANGES });
+    expect(textOf(host, "title")).toBe("環境を試す");
+    expect(textOf(host, "changes")).toContain("変わるファイル 4 件");
+    expect(textOf(host, "ci")).toBeUndefined();
+  });
+
+  it("取れなかった資料は、そのことだけを出す。リンクの無い資料（Redmine のチケット）には、リンクを案内しない（#2358）", () => {
+    const linked = withContent("issue", { kind: "unavailable" }, { url: "https://github.com/acme/api/issues/41" });
+    expect(textOf(linked, "unavailable")).toContain("中身を取得できませんでした");
+    expect(linked.querySelector(".nd-excerpt")).toBeNull();
+    expect(textOf(withContent("issue", { kind: "unavailable" }), "unavailable")).toBe("中身を取得できませんでした");
+  });
+
+  it("途中までの抜粋には、続きをリンクで読めることを添える", () => {
+    expect(withContent("issue", { kind: "issue", title: "環境を足す" }, { excerpt: "条件 1", clipped: true }).textContent).toContain("続きはリンクで確認できます");
+  });
+});
