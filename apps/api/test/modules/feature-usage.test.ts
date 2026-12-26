@@ -27,7 +27,7 @@ const [A, B] = [id("usr", 1), id("usr", 2)] as [Id<"usr">, Id<"usr">];
 const PROJECT = id("prj", 1) as Id<"prj">;
 const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "jti", boundAuthTime: NOW, authTime: 1 });
 
-type Used = Partial<Pick<AuditRow, "project_id" | "item_index" | "result">> & { readonly at?: string; readonly actor?: AuditRow["actor"] };
+type Used = Partial<Pick<AuditRow, "project_id" | "item_index" | "result" | "feature">> & { readonly at?: string; readonly actor?: AuditRow["actor"] };
 
 function world() {
   const table = fakeTable();
@@ -60,7 +60,7 @@ function world() {
   const read = async (principal: Principal) => {
     const handlers = createSaasHandlers(featureFlagsOf(db, clock, log), async () => []);
     const out = await dispatch({ endpoint: "user", channel: "screen", operation: "saas_feature_usage.get", token: null, principal, items: [{}], requestId: "req-1", remainingMs: () => 10_000 }, { operations: OPERATIONS, handlers, scope: createApiScope(db), auth: {} as AuthSetup, db, clock, log });
-    return (out.kind === "items" ? out.items[0] : out) as { ok: boolean; reason?: string; item?: { counted_days: string[]; features: { name: string; kind: string; status: string; uses: number | null; days: unknown[] }[] } };
+    return (out.kind === "items" ? out.items[0] : out) as { ok: boolean; reason?: string; item?: { counted_days: string[]; features: { name: string; kind: string; status: string; uses: number; days: unknown[] }[] } };
   };
   return { table, db, queried, scanned, saasOwner, used, count, dayRow, seedDay, read };
 }
@@ -99,7 +99,7 @@ describe("日ごとの集計", () => {
     expect(w.dayRow(TODAY!)).toBeUndefined();
   });
 
-  it("トグルは対応する操作の合計で数え、同じ人が 2 つの操作を使っても 1 人にする。断った理由のある行は数えない。Off のトグルと数えられないトグルは行に置かない", async () => {
+  it("トグルは対応する操作の合計で数え、同じ人が 2 つの操作を使っても 1 人にする。断った理由のある行は数えない。Off のトグルは行に置かない", async () => {
     const w = world();
     w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: false, updated_at: NOW }));
     w.used(A, "local_browsers.create");
@@ -109,7 +109,25 @@ describe("日ごとの集計", () => {
     const flags = w.dayRow(DAY!)?.flags;
     expect(of(flags, "local_browser")).toEqual({ name: "local_browser", uses: 2, people: 1 });
     expect(of(flags, "session_move")).toBeUndefined();
-    expect(of(flags, "element_pick")).toBeUndefined();
+  });
+
+  it("専用の操作を持たないトグルは、成功した記録に残した機能の名前で数え、要約の行と二重に数えない。使われなければ 0 で残す", async () => {
+    const w = world();
+    for (const feature of ["element_pick", "onboarding", "mission_scenarios"]) {
+      w.used(A, "local_inputs.create");
+      w.used(A, "local_inputs.create", { item_index: 0, feature });
+    }
+    w.used(B, "local_inputs.create", { item_index: 0, feature: "element_pick" });
+    w.used(B, "local_inputs.create", { item_index: 0, feature: "element_pick", result: { outcome: "rejected", status: 409, reasons: ["question_closed"] } });
+    w.used(A, "notices.mark_read", { item_index: 0, feature: "notice.web_push" });
+    w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "connectors.notion", on: true, updated_at: NOW }));
+    w.used(A, "", { feature: "connectors.notion" });
+    await w.count();
+    const row = w.dayRow(DAY!);
+    expect(of(row?.flags, "element_pick")).toMatchObject({ uses: 2, people: 2 });
+    for (const name of ["onboarding", "mission_scenarios", "notice.web_push", "connectors.notion"]) expect(of(row?.flags, name)).toMatchObject({ uses: 1, people: 1 });
+    expect(of(row?.flags, "notice.slack")).toMatchObject({ uses: 0, people: 0 });
+    expect(of(row?.operations, "local_inputs.create")).toMatchObject({ uses: 3, people: 1 });
   });
 
   it("行に、利用者とプロジェクトの ID・呼び名を残さない", async () => {
@@ -177,7 +195,7 @@ describe("saas_feature_usage.get", () => {
     expect(feature("consultations.create")?.status).toBe("low");
     expect(feature("local_inputs.create")).toMatchObject({ kind: "operation", status: "used", uses: 70 });
     expect([feature("teams.delete")?.status, feature("saas_flags.list")?.status, feature("saas_developer_modes.update")?.status]).toEqual(["not_judged", "not_judged", "not_judged"]);
-    expect(feature("element_pick")).toEqual({ kind: "flag", name: "element_pick", status: "unmeasured", uses: null, days: [] });
+    expect(feature("element_pick")).toEqual({ kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] });
     expect(item?.features.filter((f) => f.kind === "flag").map((f) => f.name)).toEqual([...FEATURE_FLAG_NAMES]);
   });
 

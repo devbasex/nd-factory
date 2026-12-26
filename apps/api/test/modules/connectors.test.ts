@@ -225,7 +225,7 @@ describe("呼び出し", () => {
     const text = textsOf(await w.search());
     expect(text).toMatch(/^Material read from an external service\..*\npage body$/);
     expect(w.upstream.calls).toEqual([{ name: "notion-search", args: { query: "x" } }]);
-    expect(w.records).toEqual([{ at: at(START), userId: HOLDER, sessionId: SESSION, connector: "notion", tool: "notion-search", outcome: "done" }]);
+    expect(w.records).toEqual([{ at: at(START), userId: HOLDER, sessionId: SESSION, connector: "notion", tool: "notion-search", outcome: "done", feature: "connectors.notion" }]);
   });
 
   it("始めた後につないだ種類も、connectors_list で見つけ、connectors_call で呼べる", async () => {
@@ -256,7 +256,7 @@ describe("呼び出し", () => {
     const result = await (await w.session()).callTool({ name, arguments: name === "connectors_call" ? { connector: "notion", tool: "notion-update-page" } : {} });
     expect(result.isError).toBe(true);
     expect(w.upstream.requests).toEqual([]);
-    expect(w.records).toMatchObject([{ tool: "notion-update-page", outcome: "refused" }]);
+    expect(w.records).toMatchObject([{ tool: "notion-update-page", outcome: "refused", feature: null }]);
   });
 
   it("宣言に無い道具と種類は、相手にあっても送らない。AI の書いた名前は記録に写さない", async () => {

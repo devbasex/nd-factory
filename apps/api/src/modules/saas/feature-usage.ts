@@ -15,22 +15,22 @@ import { loadAll, parsed } from "../projects/rows.ts";
 // 機能の使われ方（docs/nd-factory/feature-usage.md）。操作の記録（db-audit）から、操作とフィーチャートグルごとの使われた回数と使った人の数を日ごとに数え、
 // db-saas に 1 日 1 行で置く。読むのは SaaS オーナーとその委任だけ。利用者・チーム・プロジェクトの ID は行にも応答にもログにも出さない
 
-// トグルの機能を使ったことになる操作。空は、使っても専用の操作が呼ばれず、操作の記録から数えられないもの。
+// トグルの機能を使ったことになる操作。recorded は、使っても専用の操作が呼ばれないので、機能を使った要求の記録の行に残した名前（列 feature）で数えるもの。
 // ひとりでに呼ばれる操作（停止のたびのコピーの作成・押さずにつなぎ直す browser_connections.open など）は、使ったことにならないので書かない
-const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]>> = {
-  "notice.web_push": [],
-  "notice.slack": [],
-  onboarding: [],
-  mission_scenarios: [],
+const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[] | "recorded">> = {
+  "notice.web_push": "recorded",
+  "notice.slack": "recorded",
+  onboarding: "recorded",
+  mission_scenarios: "recorded",
   local_browser: ["local_browsers.create", "machine.browser_connections.create"],
   // 移す先の PC がコピーを受け取り終えた
   session_move: ["machine.session_carries.settle"],
   context_extension: ["session_context_extensions.answer"],
-  element_pick: [],
+  element_pick: "recorded",
   // このトグルが絞るのは証明の発行そのもの
   mission_token: ["machine.mission_tokens.create"],
   connectors: ["machine.connector_proofs.create"],
-  "connectors.notion": [],
+  "connectors.notion": "recorded",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、
@@ -46,7 +46,7 @@ const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
 
 const ALL: readonly OperationDef[] = OPERATIONS;
 const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
-const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flat());
+const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (counted === "recorded" ? [] : counted)));
 // 日ごとに数える操作。利用者が呼び、受けるコードがあるもの
 const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name));
 // 判定する操作。トグルの機能の操作は、トグルで判定する
@@ -71,34 +71,46 @@ function personWhoUsed(row: AuditRow): string | null {
   return row.operation.startsWith("machine.") ? (row.actor.user_id ?? null) : userOf(row);
 }
 
+// 機能の名前を残した記録の、使った人。名前は、成功した要素の行か、要素を持たない要求の行の 1 行だけが持つ
+function personWhoUsedFeature({ actor, result }: AuditRow): string | null {
+  return result.outcome === "ok" && result.reasons.length === 0 ? (actor.user_id ?? null) : null;
+}
+
 type Tally = { uses: number; readonly people: Set<string> };
 
 /** 1 日の記録を操作ごとに数え、トグルごとの数を組む。使われなかったものは 0 で返す */
 function createUsageCounter() {
-  const tallies = new Map<string, Tally>();
-  const countOf = (name: string, operations: readonly string[]): UsageCount => {
-    const found = operations.flatMap((operation) => tallies.get(operation) ?? []);
+  const byOperation = new Map<string, Tally>();
+  const byFeature = new Map<string, Tally>();
+  const tally = (tallies: Map<string, Tally>, name: string, person: string | null): void => {
+    if (person === null) return;
+    const found = tallies.get(name) ?? { uses: 0, people: new Set<string>() };
+    found.uses += 1;
+    found.people.add(person);
+    tallies.set(name, found);
+  };
+  const countOf = (name: string, tallies: ReadonlyMap<string, Tally>, keys: readonly string[]): UsageCount => {
+    const found = keys.flatMap((key) => tallies.get(key) ?? []);
     // 同じ人が 2 つの操作を使っても 1 人
     return { name, uses: found.reduce((sum, t) => sum + t.uses, 0), people: new Set(found.flatMap((t) => [...t.people])).size };
   };
   return {
     add(row: AuditRow): void {
-      const person = personWhoUsed(row);
-      if (person === null) return;
-      const tally = tallies.get(row.operation) ?? { uses: 0, people: new Set<string>() };
-      tally.uses += 1;
-      tally.people.add(person);
-      tallies.set(row.operation, tally);
+      tally(byOperation, row.operation, personWhoUsed(row));
+      if (row.feature !== undefined) tally(byFeature, row.feature, personWhoUsedFeature(row));
     },
     result: (flagsOn: readonly FeatureFlagName[]): Pick<UsageDayRow, "operations" | "flags"> => ({
-      operations: COUNTED.map(({ name }) => countOf(name, [name])),
-      flags: flagsOn.filter((name) => FLAG_OPERATIONS[name].length > 0).map((name) => countOf(name, FLAG_OPERATIONS[name])),
+      operations: COUNTED.map(({ name }) => countOf(name, byOperation, [name])),
+      flags: flagsOn.map((name) => {
+        const counted = FLAG_OPERATIONS[name];
+        return counted === "recorded" ? countOf(name, byFeature, [name]) : countOf(name, byOperation, counted);
+      }),
     }),
   };
 }
 
 /** 日ごとの数（新しい順）から、機能 1 つの使われ方を決める。1 日でも行に居なければ、出てから日数がたっていない（途中で Off にした・数えた日が足りないときも同じ） */
-export function judgeUsage(days: readonly (UsageCount | undefined)[], judged: boolean): { readonly status: Exclude<UsageStatus, "unmeasured">; readonly uses: number } {
+export function judgeUsage(days: readonly (UsageCount | undefined)[], judged: boolean): { readonly status: UsageStatus; readonly uses: number } {
   const recent = days.slice(0, JUDGED_DAYS);
   const uses = recent.reduce((sum, count) => sum + (count?.uses ?? 0), 0);
   if (!judged) return { status: "not_judged", uses };
@@ -173,7 +185,7 @@ export async function readFeatureUsage(db: Db): Promise<HandlerOutput> {
     });
     return { kind, name, ...judgeUsage(counts, judged), days };
   };
-  const flags = FEATURE_FLAG_NAMES.map((name) => (FLAG_OPERATIONS[name].length === 0 ? { kind: "flag", name, status: "unmeasured", uses: null, days: [] } : usageOf("flag", name, true)));
+  const flags = FEATURE_FLAG_NAMES.map((name) => usageOf("flag", name, true));
   const operations = COUNTED.map(({ name }) => usageOf("operation", name, JUDGED.has(name)));
   return { result: { ok: true, item: { counted_days: rows.map((row) => row.day), judged_days: JUDGED_DAYS, low_below: LOW_BELOW, features: rows.length === 0 ? [] : [...flags, ...operations] } }, writes: [] };
 }

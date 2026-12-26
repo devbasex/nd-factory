@@ -478,9 +478,13 @@ test.describe("承認待ちの詳細のタブ", () => {
   });
 
   test("通知のリンクで詳細を直に開いても、サイドバーの中身も、畳んだかも変わらない", async ({ page }) => {
-    const notice = `/approvals?item=approval%3A${IDS.approval}&notice=ntc_01935b4e-7c2a-7d10-8f3e-000000000001`;
-    await open(page, notice);
+    const world = twoSessions();
+    world.replies["notices.mark_read"] = { ok: true, item: { notice_id: "ntc_01935b4e-7c2a-7d10-8f3e-000000000001", read_at: "2026-01-02T03:10:00.000Z" } };
+    const notice = `/approvals?item=approval%3A${IDS.approval}&notice=ntc_01935b4e-7c2a-7d10-8f3e-000000000001&via=slack`;
+    await open(page, notice, world);
     await expect(shownDetail(page, "approval")).toBeVisible();
+    // どの種類の通知から開いたかを、既読の要求に 1 回だけ添える
+    await expect.poll(() => world.calls.filter((c) => c.name === "notices.mark_read").map((c) => c.item)).toEqual([{ notice_id: "ntc_01935b4e-7c2a-7d10-8f3e-000000000001", via: "slack" }]);
     await expect(page.locator('[data-activity-item="session"]')).toHaveAttribute("aria-pressed", "true");
     await expect(listed(page, "organizer-1")).toBeVisible();
     await expect(waitingRows(page)).toHaveCount(0);
