@@ -1,6 +1,6 @@
 # フィーチャートグルと SaaS 管理ページ（承認を受け、指針の更新のほかを作った）
 
-機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）と、[SaaS 管理ページ](#saas-管理ページ)（R26 と 3 つの項目）と、[通知のトグル化](#トグルの下に置く既存の機能) はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。指針の更新は、まだ作っていない。
+機能を環境ごとに On/Off する仕組み（フィーチャートグル）と、それを操作する SaaS オーナーと SaaS 管理ページの設計である。オーナーの承認を受けた。[作るときの形](#作るときの形) の順で作り、土台（フラグの定義・判定の関数・`db-saas`・API の評価と `feature_flags.get`・フロントと nd ランタイムへの受け渡し・片付けの期限の検査）と SaaS オーナー（最初の SaaS オーナーの付け方・導入の時の移行・足す・外す・退会の守り）と、SaaS 管理の API の操作（[権限と記録](#権限と記録) の表の操作）と、[SaaS 管理ページ](#saas-管理ページ)（R26 と、初めの 3 つの項目）と、[通知のトグル化](#トグルの下に置く既存の機能) はできた。できた部分の作りは [SaaS 管理とフィーチャートグル](detail/saas-admin.md) にある。指針の更新は、まだ作っていない。
 
 nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B）の工程は変えない。NDF の側のトグルは devbasex/ai-plugins#6691 が扱い、SaaS 管理ページで決めた値を NDF へ渡す道は [NDF のフラグ](detail/saas-admin.md#ndf-のフラグ) にある。Issue は [#1686](https://github.com/devbasex/nd-factory/issues/1686) である。
 
@@ -30,7 +30,7 @@ nd-factory 自体の開発（A）の土台で、nd-factory が回す開発（B�
 | 評価する所 | API の関数で評価する（作った）。フロントと nd ランタイムは、API が評価した結果だけを受け取る。フラグの名前は `packages/contracts/` の 1 か所で定義し、型で使う（[評価する所](#評価する所)） |
 | 対象の単位 | 全体と利用者の 2 段で始める。チームの段は、データの形だけ空けておき、要るときに足す（[対象の単位と決め方](#対象の単位と決め方)） |
 | SaaS オーナー | 利用者の属性として持つ。最初の SaaS オーナーは、その環境で最初に作られた利用者に付ける。SaaS オーナーは、ほかの利用者を SaaS オーナーにする・外すことができ、最後の 1 人は外せない（[SaaS オーナー](#saas-オーナー)） |
-| SaaS 管理ページ | 設定の 5 つ目の区分「SaaS 管理」として、SaaS オーナーにだけ出す。初めは「フィーチャートグル」「SaaS オーナー」「操作の記録」の 3 項目。CDK のパラメータと共通の Dockerfile の編集は、後の Issue で項目を足す（[SaaS 管理ページ](#saas-管理ページ)） |
+| SaaS 管理ページ | 設定の 6 つ目の区分「SaaS 管理」として、SaaS オーナーにだけ出す。初めは「フィーチャートグル」「SaaS オーナー」「操作の記録」の 3 項目。CDK のパラメータと共通の Dockerfile の編集は、後の Issue で項目を足す（[SaaS 管理ページ](#saas-管理ページ)） |
 | 権限と記録 | SaaS 管理の操作は、API で SaaS オーナーかを確かめ、書く操作は `human_only` にする。誰がいつ何を変えたかを、状態と同じトランザクションで操作の記録に残す（[権限と記録](#権限と記録)） |
 | 既存の機能 | Web Push と Slack の通知を、それぞれのトグルの下に置く。既定は On で、届くのは自分で通知先を登録した人だけである。メールはサービスが送っていないので、対象が無い（[トグルの下に置く既存の機能](#トグルの下に置く既存の機能)） |
 | 既定値 | 原則 On。SaaS オーナーは、使ってみて止めたいものだけを Off にする。値を読めない間は、既定値によらず Off にする（[既定値の決まり](#既定値の決まり)） |
@@ -139,12 +139,13 @@ SaaS オーナーは、その環境（nd-factory の 1 つの設置）を運営�
 
 ## SaaS 管理ページ
 
-設定の 5 つ目の区分「SaaS 管理」（R26 `/admin`）として置く。項目は `?item=` で開く（[ルートと操作](detail/web-routes.md) の決まり）。SaaS オーナーでない人には、設定の一覧に区分を出さず、URL を直に開くと知らない URL と同じく R2 へ移す。区分があること自体を伝えないためである。
+設定の 6 つ目の区分「SaaS 管理」（R26 `/admin`）として置く。項目は `?item=` で開く（[ルートと操作](detail/web-routes.md) の決まり）。SaaS オーナーでない人には、設定の一覧に区分を出さず、URL を直に開くと知らない URL と同じく R2 へ移す。区分があること自体を伝えないためである。
 
 | 項目 | 中身 | 操作 |
 | --- | --- | --- |
 | フィーチャートグル（`?item=flags`） | 定義のフラグと [NDF のフラグ](detail/saas-admin.md#ndf-のフラグ) を 1 行ずつ、名前・説明・種類（リリース・運用・NDF）・全体の値・利用者の段の数・片付けの期限で並べる。行を開くと利用者の段の一覧を出す | 全体の On/Off を押すとすぐ変わる（NDF のフラグは「決めない」も選べる）。利用者を指して On か Off を足す・外す |
 | SaaS オーナー（`?item=owners`） | SaaS オーナーの一覧。自分に「あなた」の印 | 利用者を指して足す。外す（最後の 1 人は理由を出して外せない） |
+| [開発者モード](local-browser.md#開発者モード)（`?item=developer`） | 本人が見られるプロジェクトと、本人が入れているか。後から足した項目で、フィーチャートグル `local_browser` が On のときだけ出す | プロジェクトごとの On/Off を押すとすぐ変わる |
 | 操作の記録（`?item=history`） | SaaS 管理の操作を新しい順に、誰が・いつ・何を・前と後の値で並べる | 読むだけ |
 
 - **切り替えに確認のダイアログを出さない。** On/Off は押し直せば戻せる（指針の「モーダルやアラートボックスでの確認」）。代わりに、運用のトグル（通知など外へ出るもの）の行には「On の間に送った通知は取り消せません」をいつも書く。[詳しい内容を表示する](detail/decisions.md#通知先) と同じ扱いである
@@ -213,7 +214,7 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 | --- | --- | --- |
 | 土台（できた） | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
 | SaaS オーナー（できた） | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守りと、SaaS 管理の API の操作（フラグの値・SaaS オーナー・操作の記録） | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts`・`packages/contracts/src/operations/saas.ts` |
-| SaaS 管理ページ（できた） | R26 と 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC の幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/`・`apps/api/src/modules/saas/`（`saas_users.get`）・`packages/contracts/src/tables.ts`（メールアドレスの索引） |
+| SaaS 管理ページ（できた） | R26 と、初めの 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC の幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/`・`apps/api/src/modules/saas/`（`saas_users.get`）・`packages/contracts/src/tables.ts`（メールアドレスの索引） |
 | 通知のトグル化（できた） | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
 | 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 

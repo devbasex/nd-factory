@@ -10,6 +10,7 @@
         "label": "項目",
         "flags": "フィーチャートグル",
         "owners": "SaaS オーナー",
+        "developer": "開発者モード",
         "history": "監査ログ"
       },
       "failed": "保存できませんでした。もう一度試してください",
@@ -54,6 +55,11 @@
         "added": "{{name}} を SaaS オーナーにしました。",
         "already": "{{name}} はもう SaaS オーナーです。",
         "removed": "{{name}} を SaaS オーナーから削除しました。"
+      },
+      "developer": {
+        "note": "nd-factory 自体を開発するための設定です。自分のセッションにだけ適用されます。まだ準備中のため、On にしても動作は何も変わりません。",
+        "of": "{{name}} の開発者モード",
+        "switched": "{{name}} の開発者モードを {{value}} にしました。"
       },
       "history": {
         "empty": "記録はありません",
