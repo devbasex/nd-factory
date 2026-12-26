@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { EditorPanel } from "../src/screens/local/editor-panel.tsx";
-import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, placeNoteOf } from "../src/screens/local/editor-state.ts";
+import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, editorPathLabel, openPlanOf, placeNoteOf } from "../src/screens/local/editor-state.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。開けないときの理由と次の操作・
@@ -108,6 +108,33 @@ describe("開けない理由の決め方", () => {
     expect(placeNoteOf(682, "worktree")).toBeNull();
     expect(placeNoteOf(null, "main")).toBeNull();
     expect(placeNoteOf(null, null)).toBe("local.editor.openFailed");
+  });
+});
+
+describe("ファイルの名前から開くファイルの場所", () => {
+  const plan = (target: { repo?: string; issue: number | null }) => {
+    const { issue, candidates } = openPlanOf({ path: "src/a.ts", ...target }, "acme/web", ["acme/web", "acme/api"]);
+    return { issue, paths: candidates.map(({ path }) => path) };
+  };
+
+  it("主リポジトリか、リポジトリの分からないファイルは、実行の作業場所、メインの作業場所の順に探す", () => {
+    for (const repo of [{}, { repo: "acme/web" }, { repo: "Acme/Web" }]) {
+      expect(plan({ ...repo, issue: 12 })).toEqual({ issue: 12, paths: [".worktrees/run/12/src/a.ts", "src/a.ts"] });
+      expect(plan({ ...repo, issue: null })).toEqual({ issue: null, paths: ["src/a.ts"] });
+    }
+  });
+
+  it("サブリポジトリのファイルは、その clone の中だけを探し、主リポジトリの同じ名前のファイルを代わりに開かない", () => {
+    expect(plan({ repo: "acme/api", issue: 12 })).toEqual({ issue: 12, paths: ["/acme/api/.worktrees/run/12/src/a.ts", "/acme/api/src/a.ts"] });
+    expect(plan({ repo: "acme/api", issue: null })).toEqual({ issue: null, paths: ["/acme/api/src/a.ts"] });
+  });
+
+  it("プロジェクトに無いリポジトリの Issue の番号を、主リポジトリの作業場所に当てない", () => {
+    expect(plan({ repo: "acme/unknown", issue: 12 })).toEqual({ issue: null, paths: ["src/a.ts"] });
+  });
+
+  it("サブリポジトリのファイルと、リポジトリが 2 つ以上あるときの主リポジトリのファイルに、リポジトリの名前を付ける", () => {
+    expect([editorPathLabel("src/a.ts"), editorPathLabel("src/a.ts", "acme/web"), editorPathLabel("/acme/api/src/a.ts"), editorPathLabel("/acme/api")]).toEqual(["src/a.ts", "acme/web: src/a.ts", "acme/api: src/a.ts", "acme/api"]);
   });
 });
 

@@ -124,6 +124,80 @@ describe("検索", () => {
   });
 });
 
+describe("サブリポジトリ", () => {
+  let api: string;
+  let multi: EditorFiles;
+  const OTHERS = [{ repo: "acme/api", cloned: true }, { repo: "acme/ui", cloned: true }, { repo: "acme/later", cloned: false }];
+  const repositories = async () => [["acme/demo", "demo"], ["acme/api", "api"], ["acme/ui", "ui"], ["acme/later", "later"]].map(([repo, name]) => ({ repo: repo!, root: join(place, name!) }));
+
+  beforeEach(async () => {
+    api = join(place, "api");
+    for (const name of ["api", "ui"]) {
+      await mkdir(join(place, name, "src"), { recursive: true });
+      await writeFile(join(place, name, "src/lib.ts"), `export const needle = "${name}";\n`);
+      await writeFile(join(place, name, ".env"), "TOKEN=needle-value\n");
+      execFileSync("git", ["init", "-q", join(place, name)]);
+    }
+    multi = await createEditorFiles(root, { emit: (event) => events.push(event), watchMs: 20, repositories });
+  });
+  afterEach(() => multi.close());
+
+  it("主リポジトリの一覧の答えに、ほかのリポジトリと clone の有無を添える。主リポジトリだけなら添えない", async () => {
+    expect(await multi.handle({ op: "list", path: "" })).toMatchObject({ ok: true, others: OTHERS });
+    const alone = await createEditorFiles(root, { emit: () => undefined, repositories: async () => [{ repo: "acme/demo", root }] });
+    expect(await alone.handle({ op: "list", path: "" })).not.toHaveProperty("others");
+  });
+
+  it("同じ path のファイルを 3 つのリポジトリから読み、書いたリポジトリのファイルだけが変わる", async () => {
+    expect(await multi.handle({ op: "list", path: "/acme/api" })).toMatchObject({ ok: true, entries: [{ name: "src", kind: "directory" }, { name: ".env", kind: "file" }] });
+    for (const [path, content] of [["src/lib.ts", "export const needle = 1;\n"], ["/acme/api/src/lib.ts", 'export const needle = "api";\n'], ["/acme/ui/src/lib.ts", 'export const needle = "ui";\n']] as const) {
+      expect(await multi.handle({ op: "read", path }), path).toMatchObject({ ok: true, content });
+    }
+    expect(await multi.handle({ op: "write", path: "/acme/api/src/lib.ts", content: "saved\n", base: sha('export const needle = "api";\n') })).toMatchObject({ ok: true });
+    expect(await Promise.all(["demo", "api", "ui"].map((name) => readFile(join(place, name, "src/lib.ts"), "utf8")))).toEqual(["export const needle = 1;\n", "saved\n", 'export const needle = "ui";\n']);
+  });
+
+  it("名前と中身の検索は、clone のあるリポジトリをすべて探し、どのリポジトリでも秘密を含みうるファイルを中身の検索から除く", async () => {
+    expect(await multi.handle({ op: "find", query: "lib" })).toMatchObject({ ok: true, paths: ["src/lib.ts", "/acme/api/src/lib.ts", "/acme/ui/src/lib.ts"] });
+    const reply = await multi.handle({ op: "grep", query: "needle" });
+    expect("matches" in reply ? reply.matches.map((one) => one.path).sort() : []).toEqual(["/acme/api/src/lib.ts", "/acme/ui/src/lib.ts", "notes.txt", "src/lib.ts"]);
+  });
+
+  it("検索の数の上限はリポジトリごとで、1 つのリポジトリの結果がほかを押し出さない", async () => {
+    await writeFile(join(root, "many.txt"), "needle\n".repeat(300));
+    const reply = await multi.handle({ op: "grep", query: "needle" });
+    const paths = "matches" in reply ? reply.matches.map((one) => one.path) : [];
+    expect(paths.filter((path) => !path.startsWith("/"))).toHaveLength(200);
+    expect(paths).toContain("/acme/ui/src/lib.ts");
+  });
+
+  it("プロジェクトに無いリポジトリ・clone の無いリポジトリ・.git の中・ほかのリポジトリや外を指すリンクは断る", async () => {
+    await symlink(join(outside, "secret.txt"), join(api, "out-link.txt"));
+    await symlink(join(root, "notes.txt"), join(api, "main-link.txt"));
+    const refused = ["/acme/unknown/a.txt", "/acme/later/a.txt", "/acme/demo/notes.txt", "/acme/api/.git/config", "/acme/api/out-link.txt", "/acme/api/main-link.txt"];
+    for (const path of refused) {
+      expect(await multi.handle({ op: "read", path }), path).toEqual({ ok: false, error: "outside" });
+      expect(await multi.handle({ op: "write", path, content: "x", base: null }), path).toEqual({ ok: false, error: "outside" });
+    }
+    expect(await readFile(join(outside, "secret.txt"), "utf8")).toBe("outside-content\n");
+    // リポジトリを渡さなければ、サブリポジトリの path はどれも断る
+    expect(await files.handle({ op: "read", path: "/acme/api/src/lib.ts" })).toEqual({ ok: false, error: "outside" });
+  });
+
+  it("clone の場所が外を指すリンクなら、clone とみなさない", async () => {
+    await symlink(outside, join(place, "later"));
+    execFileSync("git", ["init", "-q", outside]);
+    expect(await multi.handle({ op: "list", path: "" })).toMatchObject({ others: OTHERS });
+    expect(await multi.handle({ op: "read", path: "/acme/later/secret.txt" })).toEqual({ ok: false, error: "outside" });
+  });
+
+  it("変わった知らせは、変わったリポジトリの path で届く", async () => {
+    await multi.handle({ op: "watch", paths: ["src/lib.ts", "/acme/api/src/lib.ts"] });
+    await writeFile(join(api, "src/lib.ts"), "changed by ai\n");
+    await vi.waitFor(() => expect(events).toEqual([{ event: "changed", path: "/acme/api/src/lib.ts", sha256: sha("changed by ai\n") }]), { timeout: 5_000, interval: 10 });
+  });
+});
+
 describe("変わった知らせ", () => {
   it("見張るファイルが大きさの同じ中身へ書き換えられても知らせ、自分の保存では知らせない", async () => {
     expect(await files.handle({ op: "watch", paths: ["notes.txt"] })).toEqual({ ok: true });
@@ -140,7 +214,7 @@ describe("editor-files のコマンド", () => {
     const output = new PassThrough();
     const lines: string[] = [];
     output.on("data", (chunk: Buffer) => lines.push(...chunk.toString("utf8").split("\n").filter((one) => one !== "")));
-    const done = editorFilesCommand(root, input, output);
+    const done = editorFilesCommand(root, input, output, async () => []);
     input.write(`${JSON.stringify({ id: 3, op: "read", path: "src/lib.ts" })}\n`);
     input.write(`${JSON.stringify({ id: 4, op: "read", path: "../outside/secret.txt" })}\n`);
     input.end();

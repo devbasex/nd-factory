@@ -20,7 +20,7 @@ export function LinkedText({ markdown, copyCode = false }: { markdown: string; c
     linkParts(text, repo).map((part) =>
       typeof part === "string" || part.file === undefined || editor === null
         ? part
-        : { text: part.text, url: part.url, label: t("local.editor.github"), lead: <EditorFileButton target={{ ...part.file, issue: null }}>{part.text}</EditorFileButton> },
+        : { text: part.text, url: part.url, label: t("local.editor.github"), lead: <EditorFileButton target={{ ...part.file, issue: null, ...(repo === null ? {} : { repo: repo.repository }) }}>{part.text}</EditorFileButton> },
     );
   return <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode={copyCode} autolink={autolink} trackerUrl={repo?.redmine?.url ?? null} />;
 }
