@@ -1,3 +1,4 @@
+import { lastJsonOf } from "./result-json.ts";
 import type { AssistantBlock, ToolResult } from "./types.ts";
 
 // NDF の守りの検査（`ndf safety check`）の結果の読み方（docs/nd-factory/beginner-mode.md の「止めるときに出すもの」）。
@@ -30,21 +31,9 @@ function findingOf(item: unknown): SafetyFinding | null {
   return { rule: item["rule"], level: item["level"], where: filled(item["where"]) ? item["where"] : null, received, reason, alternatives: paths, nextStep };
 }
 
-function lastJsonLine(text: string): unknown {
-  const line = text.trimEnd().split("\n").at(-1)?.trim() ?? "";
-  if (!line.startsWith("{")) return null;
-  try {
-    return JSON.parse(line) as unknown;
-  } catch {
-    return null;
-  }
-}
-
 /** ツールの結果が、カードに出す守りの検査の結果ならそれを返す。「通す」・調べていない・形が違うものは null */
 export function safetyResultOf(result: ToolResult | null): SafetyResult | null {
-  if (result === null || result.isError) return null;
-  const text = result.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-  const json = lastJsonLine(text);
+  const json = lastJsonOf(result);
   if (!isObject(json) || json["tool"] !== "safety" || !isObject(json["metrics"]) || !Array.isArray(json["items"])) return null;
   const verdict = json["metrics"]["verdict"];
   if (!isLevel(verdict)) return null;

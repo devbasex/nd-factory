@@ -13,6 +13,7 @@ import { formatDateTime } from "../../i18n/format.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
+import { latestDraftOf } from "../../transcript/requirements-draft.ts";
 import { readImagesOf, shownUnits } from "../../transcript/shown.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
@@ -83,6 +84,7 @@ import { SessionActivity, SessionActivitySpoken } from "./session-activity-view.
 import { useProgressPane } from "./progress-pane.ts";
 import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
+import { RequirementsAnswersContext } from "./requirements-card.tsx";
 import { type SafetyChoices, SafetyChoicesContext } from "./safety-card.tsx";
 import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
@@ -880,6 +882,20 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
   // 会話のタブが見えているか。資料のタブの後ろに隠れている間は、下書きを入れた入力欄へのフォーカスを、見えるまで待つ
+  // 要件の案に答える入口。直せるのは最後の案だけで、カードから送った文が会話に載るまでは、送っている途中とする
+  const draftLeads = useMemo(() => [t("local.requirements.beginText"), t("local.requirements.talkText")], [t]);
+  const latestDraft = useMemo(() => latestDraftOf(transcript.units, draftLeads), [transcript.units, draftLeads]);
+  const requirementsAnswers =
+    answers === null || stopped
+      ? null
+      : {
+          latest: latestDraft,
+          sending: [sending?.text, ...inputs.filter(({ state, question_id }) => question_id === null && (state === "pending" || state === "claimed")).map((input) => input.answers[0])].some((text) => draftLeads.some((lead) => text?.startsWith(lead) === true)),
+          online,
+          busy: busy || sending !== null,
+          send: (text: string) => sendMessage(text, [], () => {}),
+          kept,
+        };
   const shownTab = useContext(PollingShownContext);
   // セッションのファイルを開けるか。持ち主のマシン（machines.list は自分のマシンだけを返す）の、フロントから始めたセッションのコンテナのとき。
   // スマートフォンの幅でも、ファイルの名前と URL から本文だけを開く。見出しの 1 行を保つため、見出しのボタンは 640 px 以上だけに出す（web-panels.md の「エディターのパネル」）。
@@ -1281,6 +1297,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>
+          <RequirementsAnswersContext value={requirementsAnswers}>
             <SessionRepoContext value={repo}>
             <ReadImagesContext value={readImages}>
               <ConversationFlow
@@ -1348,6 +1365,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>
+          </RequirementsAnswersContext>
           </SafetyChoicesContext>
           </QuestionAnswersContext>
           </TranscriptDetailContext>
