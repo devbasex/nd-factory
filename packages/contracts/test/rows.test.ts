@@ -52,8 +52,8 @@ const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "answered_digest"];
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
-// フィーチャートグルの値（#1750）と SaaS オーナー（#1751）
-const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner", "usage_day"];
+// フィーチャートグルの値（#1750）と SaaS オーナー（#1751）と開発者モード（#2209）と機能の使われ方（#2580）
+const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day"];
 // コネクタ（#2412）
 const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_value", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類

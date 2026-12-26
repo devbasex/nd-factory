@@ -1,3 +1,4 @@
+import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
@@ -126,7 +127,7 @@ type HeadProps = {
   // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
   detailToggle: ReactNode;
   // 会話へ文をすぐ送る。文を渡せない会話（停止中・読むだけ）では null
-  onSend: ((text: string) => void) | null;
+  onSend: ((text: string, feature: MessageFeature) => void) | null;
   // 会話へ文を送っている途中か
   sending: boolean;
 };

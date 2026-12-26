@@ -5,7 +5,7 @@ import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
 import { overwriteRow, versionlessRow, type RowKey } from "./common.ts";
 
-// db-saas の行（docs/nd-factory/detail/saas-admin.md の「db-saas の行」）。環境ごとのフィーチャートグルの値と SaaS オーナーを置く。
+// db-saas の行（docs/nd-factory/detail/saas-admin.md の「db-saas の行」）。環境ごとのフィーチャートグルの値と SaaS オーナーと開発者モードを置く。
 // フラグの値はどれも 1 つの区切り FLAGS に置き、API の提供者が 1 回の強整合の読みで全部を引く
 
 export const FLAGS_PK = "FLAGS";
@@ -49,6 +49,15 @@ export const saasOwnerKey = (row: Pick<SaasOwnerRow, "user_id">): RowKey => ({ p
 export const saasOwnerMarkCodec = rowCodec({ latest: { version: 1, schema: saasOwnerMarkRow }, writeVersion: 1, keyOf: saasOwnerMarkKey });
 export const saasOwnerCodec = rowCodec({ latest: { version: 1, schema: saasOwnerRow }, writeVersion: 1, keyOf: saasOwnerKey });
 
+// 開発者モード（USER#<利用者> / DEVELOPER#<プロジェクト>。docs/nd-factory/local-browser.md の「開発者モード」）。行があれば入っている。入れると作り、切ると消す。
+// 利用者の区切りに置き、本人の分だけを 1 回の強整合の読みで引く
+export const DEVELOPER_MODE_SK_PREFIX = "DEVELOPER#";
+export const developerModePk = (userId: string): string => `USER#${userId}`;
+export const developerModeRow = versionlessRow(1, { user_id: idOf("usr"), project_id: idOf("prj"), added_at: utcDateTime });
+export type DeveloperModeRow = z.infer<typeof developerModeRow>;
+export const developerModeKey = (row: Pick<DeveloperModeRow, "user_id" | "project_id">): RowKey => ({ pk: developerModePk(row.user_id), sk: `${DEVELOPER_MODE_SK_PREFIX}${row.project_id}` });
+export const developerModeCodec = rowCodec({ latest: { version: 1, schema: developerModeRow }, writeVersion: 1, keyOf: developerModeKey });
+
 // 機能の使われ方の、日ごとの数（USAGE / DAY#<UTC の年月日>。docs/nd-factory/feature-usage.md）。操作の記録から 1 日 1 回数えて作り、書き換えない。
 // 使った人は数だけを持ち、利用者・チーム・プロジェクトの ID を持たない。数えた日に出ていた操作とトグルは、使われなくても 0 で持つ（行に無い名前は、まだ出ていないか Off）
 export const USAGE_PK = "USAGE";
@@ -57,7 +66,6 @@ export type UsageCount = z.infer<typeof usageCount>;
 export const usageDayRow = versionlessRow(1, {
   day: z.iso.date(),
   operations: z.array(usageCount),
-  // 操作の記録から数えられないトグル（使っても操作が呼ばれないもの）は持たない
   flags: z.array(usageCount),
   counted_at: utcDateTime,
 });
@@ -66,7 +74,6 @@ export const usageDayKey = (row: Pick<UsageDayRow, "day">): RowKey => ({ pk: USA
 export const usageDayCodec = rowCodec({ latest: { version: 1, schema: usageDayRow }, writeVersion: 1, keyOf: usageDayKey });
 
 // 機能（操作かトグル）の使われ方の判定（docs/nd-factory/feature-usage.md の「使われ方の少ない機能」）。
-// low 使われ方が少ない・used 使われている・recent 出てから、判定に使う日数がたっていない・not_judged もともとめったに使わない操作などで判定しない・
-// unmeasured 操作の記録から数えられないトグル
-export const usageStatus = z.enum(["low", "used", "recent", "not_judged", "unmeasured"]);
+// low 使われ方が少ない・used 使われている・recent 出てから、判定に使う日数がたっていない・not_judged もともとめったに使わない操作などで判定しない
+export const usageStatus = z.enum(["low", "used", "recent", "not_judged"]);
 export type UsageStatus = z.infer<typeof usageStatus>;

@@ -65,6 +65,10 @@ export const FEATURE_FLAG_NAMES = Object.keys(FEATURE_FLAGS) as readonly Feature
 // 通知先の種類ごとの、通知を止める運用のフラグ。送る関数・設定の「通知」・導入の時の移行が同じ対応を引く
 export const NOTICE_FLAGS = { web_push: "notice.web_push", slack: "notice.slack" } as const satisfies Readonly<Record<"web_push" | "slack", FeatureFlagName>>;
 
+// 会話の文を送ると使ったことになるトグル。専用の操作が無いので、送る要求に名前を添える（docs/nd-factory/feature-usage.md の「トグルと操作の対応」）
+export const MESSAGE_FEATURES = ["element_pick", "onboarding", "mission_scenarios"] as const satisfies readonly FeatureFlagName[];
+export type MessageFeature = (typeof MESSAGE_FEATURES)[number];
+
 export function isFeatureFlagName(name: string): name is FeatureFlagName {
   return Object.hasOwn(FEATURE_FLAGS, name);
 }

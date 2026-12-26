@@ -1212,6 +1212,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/saas_developer_modes/list",
+    "operation": "saas_developer_modes.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/saas_developer_modes/update",
+    "operation": "saas_developer_modes.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/saas_audit_records/list",
     "operation": "saas_audit_records.list",
     "endpoint": "user"

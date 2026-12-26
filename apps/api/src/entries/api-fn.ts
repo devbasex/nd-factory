@@ -133,9 +133,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => value !==
 // 招待を受ける要素は、受ける人がまだ席を持たないため既にある対象を指さない要素とし、招待の宛先のメールとの照合はハンドラーが行う。
 // ほか（作る操作・自分の利用者・一覧）は既にある対象を指さない
 // 手元のマシンと手元の会話の操作も対象を持たず、持ち主の照合はハンドラーが行う
+// 開発者モードの操作も対象を持たせず、見えるプロジェクトかはハンドラーが照らす。対象にすると、断った要求の記録がプロジェクトの監査ログに残り、ほかのメンバーに開発者モードがあることが伝わる
 async function targetOf(db: Db, op: OperationDef, item: unknown): Promise<Target | null> {
   const local = machineTargetOf(op) ?? localTargetOf(op);
   if (local !== null) return local;
+  if (op.entity === "saas_developer_modes") return { kind: "none" };
   const fields = isRecord(item) ? item : {};
   if ("project_id" in fields) return projectTargetOf(db, fields["project_id"]);
   if ("approval_id" in fields) return approvalTargetOf(db, fields["approval_id"]);
@@ -520,7 +522,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createMachineHandlers(endpoint),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: endpoint.editors, db, nowMs: clock.epochMs(), log }, userId, localBrowserId)),
-    ...createSaasHandlers(flags),
+    ...createSaasHandlers(flags, visibleProjects),
   };
   return {
     ...(serviceVersion === undefined ? {} : { serviceVersion }),

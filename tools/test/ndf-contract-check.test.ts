@@ -130,11 +130,24 @@ describe("compareContract", () => {
     expect(compared(contract())).toEqual([]);
   });
 
+  it("1: Issue の番号の型が文字列の版（12.16.0 から）とも食い違わない。ほかの型なら食い違う", () => {
+    const typed = (type: string) => contract((args) => void ((args.issues as { items: Json }).items = { type }));
+    expect(compared(typed("string"))).toEqual([]);
+    expect(compared(typed("boolean"))).toEqual(["1 approve", "1 reject", "1 run_once"]);
+  });
+
   it("1: 打つ引数がスキーマから消えるか、値の形が変わると、打つものごとに食い違う", () => {
     expect(compared(contract((args) => delete args["--detach"]))).toEqual(["1 approve", "1 reject", "1 run_once"]);
     expect(compared(contract((args) => delete args["--status"]))).toEqual(["1 status"]);
     expect(compared(contract((args) => void (args["--reject"] = { type: "boolean" })))).toEqual(["1 reject"]);
     expect(compared(contract((args) => void (args["--reject"] = { type: "string", enum: ["no"] })))).toEqual(["1 reject"]);
+  });
+
+  it("1: Issue の番号は、整数でも文字列でも通り、ほかの型なら食い違う", () => {
+    const issuesOf = (type: string) => contract((args) => void ((args.issues as Json).items = { type }));
+    expect(compared(issuesOf("integer"))).toEqual([]);
+    expect(compared(issuesOf("string"))).toEqual([]);
+    expect(compared(issuesOf("object"))).toEqual(["1 approve", "1 reject", "1 run_once"]);
   });
 
   it("2: 読む項目がスキーマから消えると食い違う", () => {

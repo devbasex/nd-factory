@@ -98,6 +98,15 @@
       "matchStrings": ["ref: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>ndf--v[0-9.]+)"],
       "datasourceTemplate": "github-tags",
       "depNameTemplate": "devbasex/ai-plugins"
+    },
+    {
+      "customType": "regex",
+      "description": "ヘルプに載せる NDF の文書（配布のタグと、それが指すコミット）。契約を照らす NDF の Pull Request が検査で止まっても上がるよう、依存の名前を分けて別の Pull Request にする（docs/nd-factory/help.md の「NDF の文書のバージョン」）",
+      "managerFilePatterns": ["/^docs/nd-factory/help-page\\.json$/"],
+      "matchStrings": ["\"commit\": \"(?<currentDigest>[0-9a-f]{40})\",\\s*\"tag\": \"(?<currentValue>ndf--v[0-9.]+)\""],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "ndf-help-docs",
+      "packageNameTemplate": "devbasex/ai-plugins"
     }
   ]
 }

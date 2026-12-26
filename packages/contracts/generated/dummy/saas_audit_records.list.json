@@ -71,6 +71,26 @@
               "after": true
             }
           ]
+        },
+        {
+          "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f203",
+          "occurred_at": "2026-01-04T00:00:00.000Z",
+          "actor": {
+            "kind": "human",
+            "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+            "display_name": "acme"
+          },
+          "operation": "saas_developer_modes.update",
+          "changes": [
+            {
+              "kind": "developer_mode",
+              "user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+              "display_name": "acme",
+              "project": null,
+              "before": false,
+              "after": true
+            }
+          ]
         }
       ],
       "next_cursor": null

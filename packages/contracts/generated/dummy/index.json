@@ -172,6 +172,8 @@
   "saas_owners.list": "saas_owners.list.json",
   "saas_owners.add": "saas_owners.add.json",
   "saas_owners.remove": "saas_owners.remove.json",
+  "saas_developer_modes.list": "saas_developer_modes.list.json",
+  "saas_developer_modes.update": "saas_developer_modes.update.json",
   "saas_audit_records.list": "saas_audit_records.list.json",
   "saas_feature_usage.get": "saas_feature_usage.get.json",
   "organizers.list": "organizers.list.json",

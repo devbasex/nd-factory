@@ -411,21 +411,31 @@ function actorText(t: ReturnType<typeof useI18n>["t"], actor: Record_["actor"]):
   }
 }
 
+function changeText(t: ReturnType<typeof useI18n>["t"], change: Record_["changes"][number]): string {
+  const value = (v: boolean | null) => (v === null ? t("settings.saas.history.unset") : onOff(v));
+  switch (change.kind) {
+    case "owner":
+      return t(change.action === "add" ? "settings.saas.history.ownerAdd" : "settings.saas.history.ownerRemove", { name: nameOf(change) });
+    case "developer_mode":
+      return t("settings.saas.history.developerMode", { name: nameOf(change), project: change.project?.name ?? t("settings.saas.history.hiddenProject"), before: value(change.before), after: value(change.after) });
+    case "flag": {
+      const values = { flag: change.name, before: value(change.before), after: value(change.after) };
+      if (change.level === "global") return t("settings.saas.history.global", values);
+      return t("settings.saas.history.user", { ...values, name: change.user_id === undefined ? "" : nameOf({ user_id: change.user_id, display_name: change.display_name ?? "" }) });
+    }
+  }
+}
+
 function RecordRow({ record }: { record: Record_ }) {
   const i18n = useI18n();
   const { t } = i18n;
-  const value = (v: boolean | null) => (v === null ? t("settings.saas.history.unset") : onOff(v));
   const who = actorText(t, record.actor);
   return (
     <li data-record={record.record_id}>
       <span>
         {record.changes.map((change, index) => (
           <span key={index} className="nd-saas-change">
-            {change.kind === "owner"
-              ? t(change.action === "add" ? "settings.saas.history.ownerAdd" : "settings.saas.history.ownerRemove", { name: nameOf(change) })
-              : change.level === "global"
-                ? t("settings.saas.history.global", { flag: change.name, before: value(change.before), after: value(change.after) })
-                : t("settings.saas.history.user", { flag: change.name, name: change.user_id === undefined ? "" : nameOf({ user_id: change.user_id, display_name: change.display_name ?? "" }), before: value(change.before), after: value(change.after) })}
+            {changeText(t, change)}
           </span>
         ))}
       </span>

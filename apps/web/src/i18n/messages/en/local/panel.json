@@ -12,8 +12,7 @@
     "sidePanel": {
       "name": "Side panel",
       "open": "Open the side panel",
-      "close": "Close the side panel",
-      "resize": "Side panel width"
+      "close": "Close the side panel"
     }
   }
 }

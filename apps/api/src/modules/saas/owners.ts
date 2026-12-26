@@ -11,6 +11,7 @@ import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, type Id } from "@nd-factory/core/ids";
 import { load, loadAll, personOf, type Loaded } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
+import { releaseDeveloperModesOf } from "./developer-mode-rows.ts";
 
 // SaaS オーナー（docs/nd-factory/detail/saas-admin.md の「SaaS オーナー」）。行は db-saas の区切り OWNERS に、利用者ごとの行と「付けた」印の行を置く。
 // 印の行は SaaS オーナーの数と版を持ち、足す・外すたびに版を条件に数を変える。並んだ足し・外しは印の行で取り合い、負けた方は読み直して組み直す
@@ -32,8 +33,8 @@ const ownerUnchanged = (owner: Loaded<SaasOwnerRow>, onConflict: ConflictRule): 
 const deleteOwner = (owner: Loaded<SaasOwnerRow>, onConflict: ConflictRule): TransactItem =>
   deleteIfVersion({ table: "saas", key: saasOwnerKey(owner.row), expect: { version: owner.stored.version, incarnation: owner.stored.incarnation }, onConflict });
 
-// 印の行の数を by だけ変える。版の条件が外れたら組み直す（rebuild）か、onConflict の扱い
-const countBy = (mark: Loaded<SaasOwnerMarkRow>, by: 1 | -1, onConflict: ConflictRule): TransactItem =>
+// 印の行の数を by だけ変える。0 は数を変えずに版だけを進め、並んだ足し・外しと取り合う。版の条件が外れたら組み直す（rebuild）か、onConflict の扱い
+export const countBy = (mark: Loaded<SaasOwnerMarkRow>, by: 1 | 0 | -1, onConflict: ConflictRule): TransactItem =>
   replaceRead({ table: "saas", codec: saasOwnerMarkCodec, read: mark, next: { ...mark.row, owners: mark.row.owners + by }, onConflict });
 
 const createOwner = (userId: Id<"usr">, nowIso: string, onConflict: ConflictRule): TransactItem =>
@@ -121,7 +122,7 @@ export async function firstSaasOwnerAtSignin(db: Db, userId: Id<"usr">, nowIso: 
   };
 }
 
-// 退会で、その利用者の db-saas の行を消す件。利用者の段のフラグの値を消し、SaaS オーナーなら外す。最後の SaaS オーナーなら "last_saas_owner"。
+// 退会で、その利用者の db-saas の行を消す件。利用者の段のフラグの値と開発者モードを消し、SaaS オーナーなら外す。最後の SaaS オーナーなら "last_saas_owner"。
 // 退会は外へ働きかけた後に確定するため組み直さず、並んだ変更に負けたら 409 state_mismatch にする（送り直せば読み直す）
 export async function releaseSaasOwnerOf(db: Db, userId: Id<"usr">): Promise<SaasOwnerWrites | "last_saas_owner"> {
   const writes: TransactItem[] = [];
@@ -134,6 +135,10 @@ export async function releaseSaasOwnerOf(db: Db, userId: Id<"usr">): Promise<Saa
     writes.push(deleteOwner(owner, "state_mismatch"), countBy(mark, -1, "state_mismatch"));
     changes.push({ kind: "owner", user_id: userId, action: "remove" });
   }
+  // 印の行を読んだ後に読む。間に入れた開発者モードは、印の行の版で外れる
+  const modes = await releaseDeveloperModesOf(db, userId, "state_mismatch");
+  writes.push(...modes.writes);
+  changes.push(...modes.changes);
   for (const flag of await loadAll(db, userFlagCodec, FLAGS_PK, `USER#${userId}#`, "saas")) {
     writes.push(deleteIfVersion({ table: "saas", key: { pk: String(flag.raw["pk"]), sk: String(flag.raw["sk"]) }, expect: { version: flag.stored.version, incarnation: flag.stored.incarnation }, onConflict: "state_mismatch" }));
     changes.push({ kind: "flag", name: flag.row.name, level: "user", user_id: userId, before: flag.row.on, after: null });
@@ -161,7 +166,7 @@ export async function addSaasOwner(ctx: HandlerContext, me: Extract<SaasOwnerChe
   return withOwnerCheck(me, out);
 }
 
-// saas_owners.remove。指した SaaS オーナーを外す。自分も外せる。最後の 1 人は 409 last_saas_owner。
+// saas_owners.remove。指した SaaS オーナーを外し、その人の開発者モードも消す。自分も外せる。最後の 1 人は 409 last_saas_owner。
 // 並んだ外し合いは印の行の版で取り合い、負けた方は読み直して、最後の 1 人なら断る（0 人にならない）
 export async function removeSaasOwner(ctx: HandlerContext, me: Extract<SaasOwnerCheck, { ok: true }>, userId: Id<"usr">): Promise<HandlerOutput> {
   const target = await readOwner(ctx.db, userId);
@@ -169,10 +174,12 @@ export async function removeSaasOwner(ctx: HandlerContext, me: Extract<SaasOwner
   const mark = await readMark(ctx.db);
   if (mark === null) throw new Error("SaaS オーナーがいるのに、付けた印の行が無い");
   if (mark.row.owners <= 1) return { result: failed(409, "last_saas_owner"), writes: [] };
+  // 印の行を読んだ後に読む。間に入れた開発者モードは、印の行の版で外れて組み直す
+  const modes = await releaseDeveloperModesOf(ctx.db, userId, "rebuild");
   const out: HandlerOutput = {
     result: { ok: true, item: { user_id: userId } },
-    writes: [deleteOwner(target, "rebuild"), countBy(mark, -1, "rebuild")],
-    auditSaas: [{ kind: "owner", user_id: userId, action: "remove" }],
+    writes: [deleteOwner(target, "rebuild"), countBy(mark, -1, "rebuild"), ...modes.writes],
+    auditSaas: [{ kind: "owner", user_id: userId, action: "remove" }, ...modes.changes],
   };
   // 自分を外すときは、自分の行を消す件の条件が呼び出し元の照らしを兼ねる
   return userId === me.person ? out : withOwnerCheck(me, out);

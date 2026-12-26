@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FEATURE_FLAGS_MAX, flagName } from "../feature-flags.ts";
+import { FEATURE_DISABLED, FEATURE_FLAGS_MAX, flagName } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
@@ -7,14 +7,16 @@ import { NDF_SETTING_TEXT_MAX, ndfSettingValue, sessionNumber } from "../rows/lo
 import { usageStatus } from "../rows/saas.ts";
 import { emailLabel } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
+import { projectName } from "./projects.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F47: SaaS 管理（#1751。docs/nd-factory/detail/saas-admin.md）。SaaS オーナーと、その委任の読み出しだけが呼べる。
 // SaaS オーナーでない人には 404 not_found を返し、操作の先に何かがあることを伝えない。書く操作は人だけ（human_only）
 const { read, human } = ownedBy("#1751");
 const { read: readForPage } = ownedBy("#1752");
+const { read: readMode, human: humanMode } = ownedBy("#2209");
 const { read: readUsage } = ownedBy("#2580");
 
 // 最後の SaaS オーナーを外す・退会する要求の拒み（docs/nd-factory/feature-toggles.md の「SaaS オーナー」）
@@ -22,6 +24,7 @@ export const LAST_SAAS_OWNER = { code: "last_saas_owner", status: 409, when: "al
 
 const SELF = `usr_${uuid(0xb001)}`;
 const OTHER = `usr_${uuid(0xb002)}`;
+const PROJECT = `prj_${uuid(0xb201)}`;
 const displayName = z.string().max(32);
 
 // SaaS オーナーの 1 行。呼び名は利用者の行から引く
@@ -96,6 +99,8 @@ const change = z.discriminatedUnion("kind", [
     before: z.boolean().nullable(),
     after: z.boolean().nullable(),
   }),
+  // プロジェクトは、読む人に見えないとき null（Value 9）
+  z.strictObject({ kind: z.literal("developer_mode"), user_id: idOf("usr"), display_name: displayName, project: z.strictObject({ project_id: idOf("prj"), name: projectName }).nullable(), before: z.boolean(), after: z.boolean() }),
 ]);
 
 // 記録の主体。人か委任か、ミッションのセッションの AI（session_short_id は引けなければ null）か、導入の時の移行か、利用者を作った初めてのサインイン（人として残る）
@@ -115,12 +120,12 @@ const auditRow = z.strictObject({
   changes: z.array(change).min(1).max(100),
 });
 
-// 機能 1 つの使われ方。uses は判定に使う日の合計で、unmeasured は null。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
+// 機能 1 つの使われ方。uses は判定に使う日の合計。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
 const featureUsage = z.strictObject({
   kind: z.enum(["operation", "flag"]),
   name: z.string().min(1).max(100),
   status: usageStatus,
-  uses: z.int().min(0).nullable(),
+  uses: z.int().min(0),
   days: z.array(z.strictObject({ day: z.iso.date(), uses: z.int().min(1), people: z.int().min(1) })),
 });
 
@@ -165,6 +170,21 @@ export const SAAS_OPERATIONS = [
     reasons: [LAST_SAAS_OWNER],
     examples: { normal: [one({ user_id: OTHER })], edge: [] },
   }),
+  // 開発者モード（docs/nd-factory/local-browser.md の「開発者モード」）。呼んだ人に見えるプロジェクトと、本人が入れているか
+  readMode("saas_developer_modes.list", ["F47"], {
+    item: z.strictObject(pageItem),
+    result: okList(z.strictObject({ project_id: idOf("prj"), name: projectName, on: z.boolean() })),
+    reasons: [FEATURE_DISABLED],
+    examples: { normal: [list([{ project_id: PROJECT, name: "acme-web", on: true }])], edge: [list([])] },
+  }),
+  // 後の値を受け、今と同じなら何も変えない。セッションの AI（つないだタブを含む）には閉じる
+  humanMode("saas_developer_modes.update", ["F47"], "saas_developer_modes.list", missionClosed("/admin?item=developer"), {
+    item: z.strictObject({ project_id: idOf("prj"), on: z.boolean() }),
+    sameTarget: ["project_id"],
+    result: okItem(z.strictObject({ project_id: idOf("prj"), on: z.boolean() })),
+    reasons: [FEATURE_DISABLED, { code: "developer_mode_limit", status: 409, when: "always" }],
+    examples: { normal: [one({ project_id: PROJECT, on: true })], edge: [] },
+  }),
   read("saas_audit_records.list", ["F47"], {
     item: z.strictObject(pageItem),
     result: okList(auditRow),
@@ -185,6 +205,13 @@ export const SAAS_OPERATIONS = [
             operation: "saas_flags.update",
             changes: [{ kind: "flag", name: "notice.web_push", level: "user", user_id: OTHER, display_name: "acme-dev", before: null, after: true }],
           },
+          {
+            record_id: `aud_${uuid(0xf203)}`,
+            occurred_at: "2026-01-04T00:00:00.000Z",
+            actor: { kind: "human", user_id: SELF, display_name: "acme" },
+            operation: "saas_developer_modes.update",
+            changes: [{ kind: "developer_mode", user_id: SELF, display_name: "acme", project: null, before: false, after: true }],
+          },
         ]),
       ],
     },
@@ -201,7 +228,7 @@ export const SAAS_OPERATIONS = [
           low_below: 10,
           features: [
             { kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-01-14", uses: 2, people: 1 }] },
-            { kind: "flag", name: "element_pick", status: "unmeasured", uses: null, days: [] },
+            { kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] },
             { kind: "operation", name: "local_inputs.create", status: "used", uses: 58, days: [{ day: "2026-01-15", uses: 30, people: 2 }, { day: "2026-01-14", uses: 28, people: 2 }] },
           ],
         }),
