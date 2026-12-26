@@ -13,6 +13,7 @@ import { awsClient } from "@nd-factory/core/outbound";
 import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { type ConnectorCipher, createConnectorCipher } from "../modules/connectors/cipher.ts";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
+import { purgeConnectors } from "../modules/connectors/purge.ts";
 import { createConnectorRelay } from "../modules/connectors/relay.ts";
 import { createConnectorStore } from "../modules/connectors/store.ts";
 import { type ConnectorCaller, readConnectorCaller, readUsableConnector } from "../modules/local/connector-proofs.ts";
@@ -20,9 +21,15 @@ import { type FeatureFlags, featureFlagsOf } from "../modules/saas/flags.ts";
 import { tableNamesOf } from "./api-fn.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
-// 中継の本体につなぎ、応答を少しずつ流す。スタックにはまだ無く、どこからも呼ばれない
+// 中継の本体につなぎ、応答を少しずつ流す。相手の token を復号できるのはこの関数だけなので、残せない接続の取り消しと削除（「消し方」）も、
+// 定期のスケジュールに起こされて行う
 
 const FN = "connector-fn";
+// 接続に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す。取り消しの要求の全体の期限（http-connector-token の 20 秒）より長くする
+const PURGE_RESERVE_MS = 60_000;
+
+/** スケジュールが渡す入力。関数の URL の要求はいつも requestContext を持つので、外からこの形では呼べない */
+type PurgeEvent = { readonly scheduled: "purge" };
 
 export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
   readonly db: Db;
@@ -85,10 +92,30 @@ function requestOf({ rawPath, rawQueryString, headers, body, isBase64Encoded, re
   return new Request(url, { method, headers: given, ...(body === undefined || method === "GET" || method === "HEAD" ? {} : { body: isBase64Encoded ? Buffer.from(body, "base64") : body }) });
 }
 
-/** 要求 1 つに答える。start は、状態とヘッダーを先に出して、本文の流れを返す */
-export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: LambdaFunctionURLEvent, start: (head: { statusCode: number; headers: Record<string, string> }) => Writable) => Promise<void> {
-  return async (event, start) => {
+type Start = (head: { statusCode: number; headers: Record<string, string> }) => Writable;
+
+// 状態とヘッダーは初めの書き込みの前に出るので、本文が無くても 1 回書く
+function respondEmpty(start: Start, statusCode: number, headers: Record<string, string>): void {
+  const out = start({ statusCode, headers });
+  out.write("");
+  out.end();
+}
+
+/** 要求 1 つに答えるか、定期の削除を行う。start は、状態とヘッダーを先に出して、本文の流れを返す */
+export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: LambdaFunctionURLEvent | PurgeEvent, start: Start, remainingMs: () => number) => Promise<void> {
+  return async (event, start, remainingMs) => {
     const ready = deps();
+    if (!("requestContext" in event)) {
+      const log = ready.logFor("-");
+      try {
+        await purgeConnectors({ db: ready.db, cipher: ready.cipher, clock: ready.clock, log, ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }) }, () => remainingMs() < PURGE_RESERVE_MS);
+      } catch (error) {
+        // 投げると、Lambda が例外の文をログに残す。残りは次の回が消す
+        log.error("残せないコネクタの行を調べられない", { error: errorNameOf(error) });
+      }
+      respondEmpty(start, 204, {});
+      return;
+    }
     const { requestId } = event.requestContext;
     const log = ready.logFor(requestId);
     const relay = createConnectorRelay({
@@ -103,13 +130,12 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
       ...(ready.wait === undefined ? {} : { wait: ready.wait }),
     });
     const response = await relay(requestOf(event));
-    const out = start({ statusCode: response.status, headers: Object.fromEntries(response.headers) });
+    const headers = Object.fromEntries(response.headers);
     if (response.body === null) {
-      // 状態とヘッダーは初めの書き込みの前に出るので、本文が無くても 1 回書く
-      out.write("");
-      out.end();
+      respondEmpty(start, response.status, headers);
       return;
     }
+    const out = start({ statusCode: response.status, headers });
     try {
       await pipeline(response.body, out);
     } catch (error) {
@@ -133,4 +159,4 @@ function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>
 let ready: ConnectorFnDeps | undefined;
 const handle = createConnectorHandler(() => (ready ??= defaultConnectorFnDeps(process.env)));
 
-export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent>((event, stream) => handle(event, (head) => awslambda.HttpResponseStream.from(stream, head)));
+export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent>((event, stream, context) => handle(event, (head) => awslambda.HttpResponseStream.from(stream, head), () => context.getRemainingTimeInMillis()));

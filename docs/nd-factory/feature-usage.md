@@ -40,7 +40,7 @@
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない
 - `feature` を残すのは、1 回の使用につき 1 行だけである。成功した要素の行に残し、その要求の要約の行には残さないので、二重に数えない
-- `connectors.notion` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。起点はまだスタックに無く、呼ばれない。トグルも既定で Off なので、On にするまで `recent` になる
+- `connectors.notion` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグルが既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
 
 ## 使われ方の少ない機能
 
