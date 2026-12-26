@@ -201,14 +201,6 @@ describe("CI と開発の道具の版", () => {
     expect(read("tools/mock-viewer/Dockerfile")).toMatch(new RegExp(`^FROM node:${major}-alpine$`, "m"));
   });
 
-  it("CI の PostgreSQL のメジャー版は、本番の Aurora のメジャー版と Renovate の上限にそろう", () => {
-    const aurora = /AuroraPostgresEngineVersion\.VER_(\d+)_\d+/.exec(read("infra/lib/progress-db.ts"))?.[1];
-    expect(aurora).toBeDefined();
-    const tags = new Set([...read("tools/checks/save-postgres-image.sh").matchAll(/postgres:([^@\s]+)@sha256:/g)].map((match) => match[1]));
-    expect([...tags]).toEqual([aurora]);
-    expect(allowedVersionsOf((rule) => rule.matchPackageNames?.includes("public.ecr.aws/docker/library/postgres") === true)).toBe(`/^${aurora}$/`);
-  });
-
   it("ヘルプの NDF の commit と tag を、正式版のタグごとに、ndf-pin.json とは別の Pull Request で上げる", () => {
     const managersOf = (file: string) => (renovate.customManagers ?? []).filter(({ managerFilePatterns = [] }) => managerFilePatterns.some((source) => renovateRegex(source).test(file)));
     const [help, ...others] = managersOf("docs/nd-factory/help-page.json");

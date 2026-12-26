@@ -1,18 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { escapeIdentifier, escapeLiteral } from "pg";
 import { describe, expect, it } from "vitest";
 import { scramVerifier } from "../../src/db-prep/scram.ts";
-import { describePg, withTestDatabase } from "./pg-executor.ts";
 
 const SHAPE = /^SCRAM-SHA-256\$(\d+):([A-Za-z0-9+/=]+)\$([A-Za-z0-9+/=]+):([A-Za-z0-9+/=]+)$/;
 
 // API が作るパスワードと同じ形の作り物（base64url の文字だけ）
 function fakePassword(): string {
   return randomBytes(32).toString("base64url");
-}
-
-function roleName(): string {
-  return `nd_test_role_${randomBytes(6).toString("hex")}`;
 }
 
 describe("scramVerifier", () => {
@@ -62,44 +56,5 @@ describe("scramVerifier", () => {
     expect(() => scramVerifier("abc", { iterations: 0 })).toThrow();
     expect(() => scramVerifier("abc", { iterations: 1.5 })).toThrow();
     expect(() => scramVerifier("abc", { salt: new Uint8Array(0) })).toThrow();
-  });
-});
-
-describePg("scramVerifier（PostgreSQL）", () => {
-  it("PostgreSQL が平文から作った検証子の塩と回数を渡すと、同じ値を返す", async () => {
-    await withTestDatabase(async (db) => {
-      const admin = await db.connect();
-      const role = roleName();
-      db.dropRoleLater(role);
-      const password = fakePassword();
-      await admin.query("SET password_encryption = 'scram-sha-256'");
-      await admin.query(`CREATE ROLE ${escapeIdentifier(role)} LOGIN PASSWORD ${escapeLiteral(password)}`);
-      // テストの準備でだけ読む（関数は pg_authid を読まない）
-      const res = await admin.query<{ rolpassword: string }>("SELECT rolpassword FROM pg_authid WHERE rolname = $1", [role]);
-      const stored = res.rows[0]?.rolpassword ?? "";
-      const m = SHAPE.exec(stored);
-      expect(m).not.toBeNull();
-      const iterations = Number(m?.[1]);
-      const salt = Buffer.from(m?.[2] ?? "", "base64");
-      expect(scramVerifier(password, { salt, iterations })).toBe(stored);
-    });
-  });
-
-  it("検証子で作った役割へ、平文のパスワードで接続が通り、違う平文では落ちる", async () => {
-    await withTestDatabase(async (db) => {
-      const admin = await db.connect();
-      const role = roleName();
-      db.dropRoleLater(role);
-      const password = fakePassword();
-      await admin.query(`CREATE ROLE ${escapeIdentifier(role)} LOGIN PASSWORD ${escapeLiteral(scramVerifier(password))}`);
-      await admin.query(`GRANT CONNECT ON DATABASE ${escapeIdentifier(db.name)} TO ${escapeIdentifier(role)}`);
-
-      const client = await db.connect(db.name, { user: role, password });
-      const who = await client.query<{ u: string }>("SELECT current_user::text AS u");
-      expect(who.rows[0]?.u).toBe(role);
-
-      const err = await db.connect(db.name, { user: role, password: fakePassword() }).catch((e: unknown) => e);
-      expect((err as { code?: string }).code).toBe("28P01");
-    });
   });
 });

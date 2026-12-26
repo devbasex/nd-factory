@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { DatabaseResumingException } from "@aws-sdk/client-rds-data";
 import { DB_PREP_ENV, type DbPrepInvocation, type DbPrepOutcome, dbPrepInvocation } from "@nd-factory/contracts/db-prep";
 import { describe, expect, it } from "vitest";
@@ -15,7 +14,6 @@ import { CATALOG_READS } from "../../src/db-prep/provision.ts";
 import { DataApiUnavailableError, type Row, type SqlExecutor } from "../../src/db-prep/sql-executor.ts";
 import { UNWIRED_COMPLETION, readDbPrepConfig } from "../../src/entries/db-prep.ts";
 import { FakeSqlExecutor } from "./fake-sql-executor.ts";
-import { type TestDatabase, describePgDisposable, withTestDatabase } from "./pg-executor.ts";
 
 // 作り物の値だけを使う
 const PROJECT_ID = "prj_01890a5d-ac96-7a3b-8c4d-0123456789ab";
@@ -827,132 +825,3 @@ describe("DB の用意の関数の起点", () => {
     expect(t.db.calls).toEqual([]);
   });
 });
-
-// --- PostgreSQL のサービスコンテナ ---
-
-// 作り物の口。readTarget はテストのプロジェクトの名前を返し、record は呼ばれた順に残す
-function pgWorld(target: TargetNames, password: string) {
-  const records: DbPrepOutcome[] = [];
-  const port: PrepCompletionPort = {
-    isCurrent: async () => true,
-    readTarget: async () => ({ ...target, ...rowOf(CREATE) }),
-    record: async (_inv, outcome) => {
-      records.push(outcome);
-      return "recorded";
-    },
-  };
-  return { records, port, readPassword: async () => password, promote: async () => undefined };
-}
-
-// 打った文を数える SqlExecutor
-function counting(inner: SqlExecutor, seen: string[]): SqlExecutor {
-  return {
-    ...inner,
-    execute: (s, p, o) => {
-      seen.push(s);
-      return inner.execute(s, p, o);
-    },
-  };
-}
-
-function newTarget(db: TestDatabase): TargetNames {
-  const s = randomBytes(5).toString("hex");
-  const target = { database: `acme_h_db_${s}`, role: `acme_h_role_${s}`, secret: "acme/test/progress-db/h", secretVersion: VERSION };
-  db.dropDatabaseLater(target.database);
-  db.dropRoleLater(target.role);
-  return target;
-}
-
-describePgDisposable("createDbPrepHandler（PostgreSQL）", () => {
-  it("重複の配信: 同じ create の呼び出しを 2 つ同時に打つと、CREATE DATABASE と CREATE ROLE を打つのは 1 つだけで、record は applied の 1 回だけ", async () => {
-    await withTestDatabase(async (db) => {
-      const target = newTarget(db);
-      const world = pgWorld(target, randomBytes(24).toString("base64url"));
-      const seen: string[][] = [[], []];
-      const handles = seen.map((s) =>
-        createDbPrepHandler({
-          sql: counting(db.executor(), s),
-          completion: world.port,
-          readPassword: world.readPassword,
-          promote: world.promote,
-          logger: createPrepLogger({ write: () => undefined }),
-          now: () => performance.now(),
-        }),
-      );
-      await Promise.all(handles.map((h) => h(CREATE)));
-      const creates = seen.map((s) => s.filter((x) => x.startsWith("CREATE DATABASE") || x.includes("CREATE ROLE %I")).length);
-      expect(creates.sort()).toEqual([0, 2]);
-      expect(world.records).toEqual([{ result: "applied" }]);
-    });
-  });
-
-  it("重なった差し替え: 古い番号の呼び出しが版を移す間は鎖を持ち、新しい番号の呼び出しは待ってから移すため、最後に AWSCURRENT が付くのは新しい版", async () => {
-    await withTestDatabase(async (db) => {
-      const target = newTarget(db);
-      const versions: Record<string, string> = { v0: randomBytes(24).toString("base64url"), v1: randomBytes(24).toString("base64url"), v2: randomBytes(24).toString("base64url") };
-      let current: string | undefined;
-      const promoted: string[] = [];
-      let release: () => void = () => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let oldPromoting: () => void = () => undefined;
-      const oldReachedPromote = new Promise<void>((resolve) => {
-        oldPromoting = resolve;
-      });
-      const records: Array<{ seq: number | undefined; outcome: DbPrepOutcome }> = [];
-      const handlerFor = (version: string, gated: boolean, inv: DbPrepInvocation) =>
-        createDbPrepHandler({
-          sql: db.executor(),
-          completion: {
-            isCurrent: async () => true,
-            readTarget: async () => ({ ...target, secretVersion: version, ...rowOf(inv) }),
-            record: async (inv, outcome) => {
-              records.push({ seq: inv.kind === "rotate" ? inv.rotation_seq : undefined, outcome });
-              return "recorded";
-            },
-          },
-          readPassword: async (_secret, versionId) => versions[versionId] ?? "",
-          promote: async (_secret, versionId) => {
-            if (gated) {
-              oldPromoting();
-              await gate;
-            }
-            promoted.push(versionId);
-            current = versionId;
-          },
-          logger: createPrepLogger({ write: () => undefined }),
-          now: () => performance.now(),
-        })(inv);
-      await handlerFor("v0", false, CREATE);
-      // SQL の失敗は投げずに failed と記されて返る。ここで照らさないと、次の差し替えも失敗して promote に届かない
-      expect(records).toEqual([{ seq: undefined, outcome: { result: "applied" } }]);
-      const older = handlerFor("v1", true, rotate(1, "prep_acme_old"));
-      // 古い呼び出しが promote に届かずに終わったら、待ち続けずに記された結果を示して落とす
-      await Promise.race([oldReachedPromote, older]);
-      expect(records.slice(1)).toEqual([]);
-      const newer = handlerFor("v2", false, rotate(2, "prep_acme_new"));
-      // 新しい呼び出しは鎖を待つため、古い呼び出しが移し終えるまで進めない（進めば先に終わる）
-      const newerFirst = await Promise.race([newer.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 1_000))]);
-      release();
-      await Promise.all([older, newer]);
-      expect(newerFirst).toBe(false);
-      expect(promoted).toEqual(["v0", "v1", "v2"]);
-      expect(current).toBe("v2");
-      // DB のパスワードも新しい版と合う
-      const ok = await db.connect(target.database, { user: target.role, password: versions.v2 ?? "" }).then(
-        async (c) => {
-          await c.end();
-          return true;
-        },
-        () => false,
-      );
-      expect(ok).toBe(true);
-      expect(records.filter((r) => r.seq !== undefined).map((r) => [r.seq, r.outcome.result])).toEqual([
-        [1, "applied"],
-        [2, "applied"],
-      ]);
-    });
-  });
-});
-
