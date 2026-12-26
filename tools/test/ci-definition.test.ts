@@ -227,14 +227,23 @@ const E2E_SCREENS_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e != 'fals
 const E2E_SHARD_IF = "${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}";
 const E2E_GATE_IF = "${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}";
 
+/** まとめのジョブ `check` は、全体の回が既に成功したコミットの定期の回でだけ飛ぶ（#1953） */
+const CHECK_GATE_IF = "${{ always() && needs.schedule-scope.outputs.full != 'false' }}";
+
 /**
  * まとめのジョブに許す if。どれも取り消し・失敗では動き、e2e に関わらない変更だけの Pull Request と、
  * 全体の回が既に成功したコミットの定期の回（e2e-scope が飛ばされた）のほかでは飛ばない
  */
-const GATE_IFS = ["${{ always() }}", E2E_GATE_IF];
+const GATE_IFS = ["${{ always() }}", E2E_GATE_IF, CHECK_GATE_IF];
 
 /** シャードの結果を判定する手順の名前 */
 const SHARD_JUDGE_STEP = "シャードの結果を判定する";
+
+/** まとめのジョブの最初の手順が、シャードのほかに結果を環境の変数で受けて判定するジョブの鍵 */
+function judgedJobs(doc: Workflow, gate: string): string[] {
+  const { SHARD_RESULT: _shard, ...others } = doc.jobs?.[gate]?.steps?.[0]?.env ?? {};
+  return Object.values(others).flatMap((value) => /^\$\{\{ needs\.([\w-]+)\.result \}\}$/.exec(String(value))?.[1] ?? []);
+}
 
 const hasConditions = (item: Job | Step | null | undefined) => item?.if !== undefined || item?.["continue-on-error"] !== undefined;
 
@@ -245,8 +254,9 @@ export function shardGroupViolations(workflow: LoadedWorkflow): string[] {
     const shardJob = workflow.doc.jobs?.[shard];
     const steps = gateJob?.steps ?? [];
     const found: string[] = [];
-    // まとめのジョブが待つのは、シャードと、シャードが待つジョブ（シャードを飛ばすかを決めるもの）だけ
-    if (JSON.stringify([...needsOf(gateJob)].sort()) !== JSON.stringify([...needsOf(shardJob), shard].sort())) found.push(`jobs.${gate}#needs`);
+    // まとめのジョブが待つのは、判定するジョブ（シャードを含む）と、シャードが待つジョブ（シャードを飛ばすかを決めるもの）だけ
+    const expected = new Set([...needsOf(shardJob), shard, ...judgedJobs(workflow.doc, gate)]);
+    if (JSON.stringify([...needsOf(gateJob)].sort()) !== JSON.stringify([...expected].sort())) found.push(`jobs.${gate}#needs`);
     if (typeof gateJob?.if !== "string" || !GATE_IFS.includes(gateJob.if)) found.push(`jobs.${gate}#if`);
     const first = steps[0];
     if (
@@ -415,9 +425,8 @@ export function scheduleViolations(ci: LoadedWorkflow): string[] {
     found.push(`jobs.${SCHEDULE_SCOPE_JOB}#run`);
   }
 
-  const shards = shardGroups(ci.doc);
-  const shardJobs = shards.map(({ shard }) => shard);
-  const shardInputs = shards.flatMap(({ shard }) => needsOf(jobs[shard]));
+  // まとめのジョブが結果を受け持つジョブは、知らせるジョブが待たなくてよい
+  const gated = shardGroups(ci.doc).flatMap(({ gate }) => needsOf(jobs[gate])).filter((id) => id !== SCHEDULE_SCOPE_JOB);
   const roots = Object.entries(jobs).filter(
     ([id, job]) => id !== SCHEDULE_SCOPE_JOB && job?.if !== "github.event_name == 'pull_request'" && needsOf(job).every((need) => need === SCHEDULE_SCOPE_JOB),
   );
@@ -433,7 +442,7 @@ export function scheduleViolations(ci: LoadedWorkflow): string[] {
 
   const notify = jobs[SCHEDULE_NOTIFY_JOB];
   const expected = Object.entries(jobs)
-    .filter(([id, job]) => id !== SCHEDULE_NOTIFY_JOB && job?.if !== "github.event_name == 'pull_request'" && !shardJobs.includes(id) && !shardInputs.includes(id))
+    .filter(([id, job]) => id !== SCHEDULE_NOTIFY_JOB && job?.if !== "github.event_name == 'pull_request'" && !gated.includes(id))
     .map(([id]) => id)
     .sort();
   if (JSON.stringify([...needsOf(notify)].sort()) !== JSON.stringify(expected) || notify?.if !== NOTIFY_IF) found.push(`jobs.${SCHEDULE_NOTIFY_JOB}#needs`);
@@ -448,9 +457,9 @@ export function scheduleViolations(ci: LoadedWorkflow): string[] {
   return found;
 }
 
-/** 判定の手順の `run` を、シャードの結果の値を渡して実行し、終了コードを返す（`bash` を起動できなければ null） */
-export function judgeStatus(run: string, result: string): number | null {
-  return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result }, encoding: "utf8" }).status;
+/** 判定の手順の `run` を、シャードの結果の値（と、ほかに判定する結果の環境の変数 `others`）を渡して実行し、終了コードを返す（`bash` を起動できなければ null） */
+export function judgeStatus(run: string, result: string, others: Record<string, string> = {}): number | null {
+  return spawnSync("bash", ["-e", "-c", run], { env: { PATH: process.env.PATH ?? "", SHARD_RESULT: result, ...others }, encoding: "utf8" }).status;
 }
 
 /** 模擬の実行で、動いたジョブが出す出力（ジョブの鍵ごと）。動いたジョブはどれも成功とする */
@@ -520,14 +529,14 @@ export function concurrencyViolations(workflow: LoadedWorkflow): string[] {
   return found;
 }
 
-/** Pull Request で起動するワークフローのジョブが報告するチェックの名前の和集合（`NOT_REQUIRED_JOBS` の鍵のジョブと、まとめのジョブにつながる matrix のジョブを除く） */
+/** Pull Request で起動するワークフローのジョブが報告するチェックの名前の和集合（`NOT_REQUIRED_JOBS` の鍵のジョブと、まとめのジョブが判定するジョブを除く） */
 function pullRequestChecks(workflows: LoadedWorkflow[]): string[] {
   return workflows
     .filter((workflow) => triggersPullRequest(workflow.doc))
     .flatMap((workflow) => {
-      const shards = shardGroups(workflow.doc).map((group) => group.shard);
+      const judged = shardGroups(workflow.doc).flatMap(({ shard, gate }) => [shard, ...judgedJobs(workflow.doc, gate)]);
       const jobs = Object.fromEntries(
-        Object.entries(workflow.doc.jobs ?? {}).filter(([id]) => !NOT_REQUIRED_JOBS.includes(id) && !shards.includes(id)),
+        Object.entries(workflow.doc.jobs ?? {}).filter(([id]) => !NOT_REQUIRED_JOBS.includes(id) && !judged.includes(id)),
       );
       return checkNames({ ...workflow.doc, jobs });
     });
@@ -1102,6 +1111,11 @@ function ciWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
   return replacedWorkflow({ path: CI_PATH, text, doc: {} as Workflow }, ...replacements);
 }
 
+/** ジョブ `job` の中で最初に出る `from` を `to` に置き換える組（同じ行を持つほかのジョブに当てない） */
+function inJob(job: string, from: string, to: string): [RegExp, string] {
+  return [new RegExp(`(\\n {2}${job}:\\n(?: {4}.*\\n|\\n)*?(?: {4}.*?)?)${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), `$1${to.replaceAll("$", "$$$$")}`];
+}
+
 /** 実際の `leak-check-push.yml` の文字列を置き換えた作り物を読む。置き換える元が無ければ失敗する */
 function pushWith(...replacements: [string | RegExp, string][]): LoadedWorkflow {
   const text = readFileSync(join(ROOT, LEAK_PUSH_PATH), "utf8");
@@ -1359,8 +1373,11 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     expect(needsOf(undefined)).toEqual([]);
   });
 
-  it("shardGroups は ci.yml の e2e-shard と e2e の 1 組を返し、matrix の無いワークフローは空", () => {
-    expect(shardGroups(ci().doc)).toEqual([{ shard: "e2e-shard", gate: "e2e" }]);
+  it("shardGroups は ci.yml の単体テストと e2e の 2 組を返し、matrix の無いワークフローは空", () => {
+    expect(shardGroups(ci().doc)).toEqual([
+      { shard: "check-test", gate: "check" },
+      { shard: "e2e-shard", gate: "e2e" },
+    ]);
     expect(shardGroups(docOf(CHECK_WORKFLOW))).toEqual([]);
   });
 
@@ -1390,7 +1407,7 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["まとめのジョブを出力が true でないときに飛ばす（e2e-scope が落ちると e2e が飛んで通る）", [[GATE_IF_LINE, "    if: ${{ always() && needs.e2e-scope.outputs.e2e == 'true' }}\n"]], ["jobs.e2e#if"]],
     [
       "判定を 2 番目の手順にする",
-      [["      - name: シャードの結果を判定する\n", "      - run: echo\n      - name: シャードの結果を判定する\n"]],
+      [inJob("e2e", "      - name: シャードの結果を判定する\n", "      - run: echo\n      - name: シャードの結果を判定する\n")],
       ["jobs.e2e#judge"],
     ],
     ["SHARD_RESULT を別のジョブの結果にする", [["SHARD_RESULT: ${{ needs.e2e-shard.result }}", "SHARD_RESULT: ${{ needs.e2e.result }}"]], ["jobs.e2e#judge"]],
@@ -1405,17 +1422,20 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
       ["jobs.e2e#conditions"],
     ],
     ["まとめのジョブに continue-on-error を付ける", [[GATE_NEEDS_LINE, `${GATE_NEEDS_LINE}    continue-on-error: true\n`]], ["jobs.e2e#conditions"]],
-    ["fail-fast を消す", [["      fail-fast: false\n", ""]], ["jobs.e2e-shard#fail-fast"]],
-    ["fail-fast を true にする", [["      fail-fast: false\n", "      fail-fast: true\n"]], ["jobs.e2e-shard#fail-fast"]],
+    ["fail-fast を消す", [inJob("e2e-shard", "      fail-fast: false\n", "")], ["jobs.e2e-shard#fail-fast"]],
+    ["fail-fast を true にする", [inJob("e2e-shard", "      fail-fast: false\n", "      fail-fast: true\n")], ["jobs.e2e-shard#fail-fast"]],
     ["シャードに continue-on-error を付ける", [[/( {2}e2e-shard:\n)/, "$1    continue-on-error: true\n"]], ["jobs.e2e-shard#continue-on-error"]],
     ["まとめのジョブの needs にほかのジョブを足す", [[GATE_NEEDS_LINE, "    needs: [e2e-scope, e2e-shard, synth]\n"]], ["jobs.e2e#needs"]],
     ["まとめのジョブの needs を、シャードの needs を除いてシャードだけにする", [[GATE_NEEDS_LINE, "    needs: [e2e-shard]\n"]], ["jobs.e2e#needs"]],
+    ["check が静的な検査の結果を判定しない", [["          STATIC_RESULT: ${{ needs.check-static.result }}\n", ""]], ["jobs.check#needs"]],
+    ["check が静的な検査を待たない", [["    needs: [schedule-scope, check-static, check-test]\n", "    needs: [schedule-scope, check-test]\n"]], ["jobs.check#needs"]],
+    ["check を分けたジョブの失敗で飛ばす（飛ばしたジョブは成功と数えられる）", [inJob("check", "always()", "success()")], ["jobs.check#if"]],
   ])("%s と、その印だけが出る（まとめのジョブの組）", (_label, replacements, expected) => {
     expect(shardGroupViolations(ciWith(...replacements))).toEqual(expected);
   });
 
   it.each<[string, [string | RegExp, string][], string[]]>([
-    ["総数を 3 と書く", [["SHARD_TOTAL: ${{ strategy.job-total }}", "SHARD_TOTAL: 3"]], ["jobs.e2e-shard#total"]],
+    ["総数を 3 と書く", [inJob("e2e-shard", "SHARD_TOTAL: ${{ strategy.job-total }}", "SHARD_TOTAL: 3")], ["jobs.e2e-shard#total"]],
     ["表示の速さの e2e を外す", [["npm run e2e:speed", "npm run other"]], ["jobs.e2e-shard#speed"]],
     ["表示の速さの e2e に条件を付ける", [["      - name: 表示の速さの e2e", "      - if: ${{ matrix.shard == 4 }}\n        name: 表示の速さの e2e"]], ["jobs.e2e-shard#speed"]],
     ["突き合わせの手順を外す", [["executed-tests-cli.ts", "other-cli.ts"]], ["jobs.e2e#executed"]],
@@ -1465,6 +1485,16 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
 
   it("判定の手順の run は、シャードの結果が success のときだけ終了コード 0", () => {
     expect(judgeStatus(ci().doc.jobs?.e2e?.steps?.[0]?.run as string, "success")).toBe(0);
+  });
+
+  it.each([
+    ["success", "success", 0],
+    ...["failure", "cancelled", "skipped", ""].flatMap((bad) => [
+      [bad, "success", 1],
+      ["success", bad, 1],
+    ]),
+  ] as [string, string, number][])("check の判定は、単体テストが %j・静的な検査が %j のとき終了コード %i", (test, statics, code) => {
+    expect(judgeStatus(ci().doc.jobs?.check?.steps?.[0]?.run as string, test, { STATIC_RESULT: statics })).toBe(code);
   });
 
   it("判定を != failure に変えた作り物は skipped を通してしまい、テストの値で違いが見える", () => {
@@ -1532,7 +1562,7 @@ describe("scheduleViolations・cronHours（main の定期の全体の実行。#1
     ["定期を 1 日 2 回にする", [[CRON_LINE, '    - cron: "23 0,10 * * *"\n']], ["on.schedule"]],
     ["定期を毎時 0 分にする", [[CRON_LINE, '    - cron: "0 0,5,10 * * *"\n']], ["on.schedule"]],
     ["schedule-scope を定期でないときも動かす", [["    if: github.event_name == 'schedule'\n", ""]], ["jobs.schedule-scope#run"]],
-    ["check を schedule-scope に待たせない", [[/( {2}check:\n) {4}needs: \[schedule-scope\]\n {4}if: .*\n/, "$1"]], ["jobs.check#full"]],
+    ["check-static を schedule-scope に待たせない", [[/( {2}check-static:\n) {4}needs: \[schedule-scope\]\n {4}if: .*\n/, "$1"]], ["jobs.check-static#full"]],
     [
       "synth を schedule-scope の失敗で飛ばす（流す側に倒れない）",
       [[/( {2}synth:\n {4}needs: \[schedule-scope\]\n) {4}if: .*\n/, "$1    if: ${{ needs.schedule-scope.outputs.full == 'true' }}\n"]],
@@ -1564,7 +1594,7 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
   const REPO = "example-owner/example-repo";
   const E2E_JOBS = ["e2e-shard", "e2e", "e2e-screens"];
   /** e2e のほかの短い検査。どの Pull Request でも動く */
-  const SHORT_JOBS = ["check", "synth", "ref-check", "workflow-audit", "leak-check"];
+  const SHORT_JOBS = ["check-static", "check-test", "check", "synth", "ref-check", "workflow-audit", "leak-check"];
   const pull = (base: string, head: string, headRepo = REPO) => ({
     event_name: "pull_request",
     repository: REPO,
@@ -1755,8 +1785,17 @@ describe("CI の定義", () => {
     expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);
   });
 
-  it("check は、拡張機能を束ねる（#2214）", () => {
-    expect((ci?.doc.jobs?.["check"]?.steps ?? []).some((step) => step.run === "npm run build -w apps/browser-extension" && step.if === undefined)).toBe(true);
+  it("手元の npm run check が打つ検査を、check-static と check-test がどれも条件なしで打つ（#1953）", () => {
+    const { scripts } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: { check: string } };
+    const steps = ["check-static", "check-test"].flatMap((id) => ci?.doc.jobs?.[id]?.steps ?? []);
+    const unconditional = steps.filter((step) => step.if === undefined).map((step) => step.run);
+    const sharded = (command: string) => (command === "npm run test" ? 'npm run test -- --shard="$SHARD_INDEX/$SHARD_TOTAL"' : command);
+    expect(unconditional).toEqual(expect.arrayContaining([...scripts.check.split(" && ").map(sharded), "npm run deps-check", "npm run knip"]));
+    expect(steps.find((step) => String(step.run).startsWith("npm run test -- "))?.env).toEqual({ SHARD_INDEX: "${{ matrix.shard }}", SHARD_TOTAL: "${{ strategy.job-total }}" });
+  });
+
+  it("check-static は、拡張機能を束ねる（#2214）", () => {
+    expect((ci?.doc.jobs?.["check-static"]?.steps ?? []).some((step) => step.run === "npm run build -w apps/browser-extension" && step.if === undefined)).toBe(true);
   });
 
   it("分けた e2e は、拡張機能の e2e も条件なしで打つ（#2222）", () => {
@@ -1833,7 +1872,7 @@ describe("CI の定義", () => {
   it.each<[string, [string | RegExp, string], string]>([
     ["ワークフローの全体", ["permissions:\n", "env:\n  T: ${{ secrets.DOCKERHUB_TOKEN }}\npermissions:\n"], `${CI_PATH}#`],
     ["synth のジョブの全体", ['      AWS_EC2_METADATA_DISABLED: "true"\n', "      T: ${{ secrets.DOCKERHUB_TOKEN }}\n"], `${CI_PATH}#jobs.synth`],
-    ["npm ci の手順", ["      - run: npm ci\n", "      - run: npm ci\n        env:\n          T: ${{ secrets['DOCKERHUB_TOKEN'] }}\n"], `${CI_PATH}#jobs.check.npm ci`],
+    ["npm ci の手順", ["      - run: npm ci\n", "      - run: npm ci\n        env:\n          T: ${{ secrets['DOCKERHUB_TOKEN'] }}\n"], `${CI_PATH}#jobs.check-static.npm ci`],
   ])("Docker Hub の秘密を%sに渡すと当たる", (_label, replacement, expected) => {
     const added = dockerHubSecretReaders([ciWith(replacement)]).filter((hit) => !dockerHubSecretReaders(workflows).includes(hit));
     expect(added).toEqual([expected]);
