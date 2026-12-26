@@ -91,9 +91,9 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
       Object.assign(connection, { state: "open", challenge: challengeOf(used), end_reason: null, local_browser_id, opened_at: CREATED_AT });
       api.container = relay!.instruct(SES, String(connection["connection_id"]));
       const soon = new Date(Date.now() + 60_000).toISOString();
-      return { ok: true, item: { connection_id: connection["connection_id"], session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon } };
+      return { ok: true, item: { connection_id: connection["connection_id"], session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon, developer_mode: false } };
     },
-    "browser_connections.extend": () => ({ ok: true, item: { connection_id: connection["connection_id"], link_expires_at: CREATED_AT } }),
+    "browser_connections.extend": () => ({ ok: true, item: { connection_id: connection["connection_id"], link_expires_at: CREATED_AT, developer_mode: false } }),
     "browser_connections.close": ({ connection_id, reason }: Row) => {
       if (api.isCloseDown) return { ok: false, status: 503, reason: "unavailable" };
       // 本物の API と同じく、送られた ID の接続だけを切る。ほかのページが送り直した前の接続の「切断」で、新しい頼みを閉じない
