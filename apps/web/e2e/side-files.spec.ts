@@ -40,7 +40,11 @@ const BETA_FILES = { "beta-only.txt": "beta", "src/other.ts": lines("other", 5) 
 
 type Opened = { world: LocalWorld; alpha: FakeWorkspace; beta: FakeWorkspace };
 
-async function open(page: Page, path: string, freeMemory = 8 * 1024 ** 3): Promise<Opened> {
+// サブリポジトリ 2 つと、まだ clone の無い 1 つ。同じ path のファイルを、主リポジトリにもサブリポジトリにも置く
+const SUBS = [{ repo: "acme/api", cloned: true }, { repo: "acme/ui", cloned: true }, { repo: "acme/later", cloned: false }];
+const SUB_FILES = { "/acme/api/README.md": "# api", "/acme/api/src/env.ts": lines("api-env", 3), "/acme/ui/README.md": "# ui" };
+
+async function open(page: Page, path: string, { subs = [], freeMemory = 8 * 1024 ** 3 }: { subs?: typeof SUBS; freeMemory?: number } = {}): Promise<Opened> {
   const world = newWorld({
     session: rowOf(ALPHA),
     others: [BETA, STOPPED, OTHERS, OUTSIDE].map(rowOf),
@@ -60,7 +64,7 @@ async function open(page: Page, path: string, freeMemory = 8 * 1024 ** 3): Promi
   pushLines(world, [humanLine(1)]);
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  const alpha = await serveEditorRelay(page, relayOf(ALPHA.container_id), ALPHA_FILES);
+  const alpha = await serveEditorRelay(page, relayOf(ALPHA.container_id), { ...ALPHA_FILES, ...(subs.length === 0 ? {} : SUB_FILES) }, undefined, subs);
   const beta = await serveEditorRelay(page, relayOf(BETA.container_id), BETA_FILES);
   await signIn(page, path);
   return { world, alpha, beta };
@@ -167,7 +171,7 @@ test.describe("サイドバーを横に並べる幅", () => {
   });
 
   test("空きのメモリが少ない PC でも、作業場所・検索・エディターが、知らせも確認も無く開く。「それでも開く」「広げる」「戻す」はどこにも出ない", async ({ page }) => {
-    await open(page, pathOf(ALPHA), 1024 ** 3);
+    await open(page, pathOf(ALPHA), { freeMemory: 1024 ** 3 });
     const expectOpen = async () => {
       await expect(page.locator("[data-editor-block]")).toHaveCount(0);
       for (const name of ["それでも開く", "広げる", "戻す"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -297,6 +301,75 @@ test.describe("4 つのペインを並べる幅", () => {
     expect(Math.round((await pane(page, "editor").boundingBox())!.x)).toBe(Math.round(sub.x));
     // 開くファイルの名前を URL に入れない
     expect(page.url()).not.toContain("README");
+  });
+
+  test("サブリポジトリがあれば、リポジトリの行を並べて主リポジトリだけを開いて始め、同じ名前のファイルをリポジトリごとに開いて保存する。閉じているリポジトリは読まない", async ({ page }) => {
+    const { alpha, world } = await open(page, pathOf(ALPHA), { subs: SUBS });
+    await icon(page, "作業場所").click();
+    await expect.poll(() => names(page)).toEqual(["/acme/web", "docs", "src", "README.md", "/acme/api", "/acme/ui", "/acme/later"]);
+    // リポジトリが 1 つのときと同じく、1 度の一覧だけで出す
+    expect(opsOf(alpha, "list")).toEqual([{ op: "list", path: "" }]);
+    await expect(node(page, "/acme/later")).toContainText("まだ clone されていません");
+    await expect(node(page, "/acme/later")).toHaveAttribute("aria-disabled", "true");
+    await expectClean(page, "リポジトリの行");
+
+    await node(page, "README.md").dblclick();
+    await expect(code(page)).toContainText("# alpha");
+    for (const name of ["api", "ui"]) {
+      await node(page, `/acme/${name}`).click();
+      await node(page, `/acme/${name}/README.md`).dblclick();
+      await expect(code(page)).toContainText(`# ${name}`);
+      await expect(panel(page).locator(".nd-editor-path")).toHaveText(`acme/${name}: README.md`);
+    }
+    expect(opsOf(alpha, "list")).toEqual([{ op: "list", path: "" }, { op: "list", path: "/acme/api" }, { op: "list", path: "/acme/ui" }]);
+    await expect.poll(() => tabs(page)).toEqual([["README.md web", false], ["README.md api", false], ["README.md ui", false]]);
+    for (const [tab, repo] of [["README.md web", "web"], ["README.md api", "api"], ["README.md ui", "ui"]] as const) {
+      await fileTabs(page).filter({ hasText: tab }).click();
+      await code(page).click();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.type(` saved-${repo}`);
+      await page.keyboard.press("Control+s");
+      await expect(panel(page).locator('[data-part="editor-state"]')).toHaveText("保存済み");
+    }
+    expect(["README.md", "/acme/api/README.md", "/acme/ui/README.md"].map((path) => alpha.files.get(path))).toEqual(["# alpha saved-web", "# api saved-api", "# ui saved-ui"]);
+
+    // AI の変更の印は、変わったリポジトリの行だけに付く
+    await alpha.change("/acme/api/README.md", "# api by ai");
+    await expect(node(page, "/acme/api/README.md")).toContainText("AI が変更");
+    await expect(node(page, "README.md")).not.toContainText("AI が変更");
+    expect([callsOf(world, "session_editors.open", ALPHA), alpha.connections()]).toEqual([1, 1]);
+
+    // 閉じた主リポジトリは、会話を行き来して戻っても閉じたまま
+    await node(page, "/acme/web").click();
+    await see(page, BETA);
+    await expect.poll(() => names(page)).toEqual(["src", "beta-only.txt"]);
+    await see(page, ALPHA);
+    await expect.poll(() => names(page)).toEqual(["/acme/web", "/acme/api", "/acme/api/src", "/acme/api/README.md", "/acme/ui", "/acme/ui/README.md", "/acme/later"]);
+  });
+
+  test("検索は、全部のリポジトリの結果をリポジトリごとに分けて出し、押すとそのリポジトリのファイルを開く", async ({ page }) => {
+    await open(page, pathOf(ALPHA), { subs: SUBS });
+    await icon(page, "検索").click();
+    await field(page, "ファイルの名前").fill("env.ts");
+    const results = page.locator('[data-results="find"]');
+    await expect(results.getByRole("heading")).toHaveText(["web", "api"]);
+    await expect(results.locator("li[data-file]")).toHaveText(["src/env.ts", "src/env.ts"]);
+    await field(page, "中身").fill("// env 2");
+    await expect(page.locator('[data-results="grep"]').getByRole("heading")).toHaveText(["web"]);
+    await field(page, "中身").fill("api-env 2");
+    await page.locator('[data-results="grep"]').getByRole("button", { name: "2: // api-env 2" }).click();
+    await expect(panel(page).locator(".cm-activeLine")).toHaveText("// api-env 2");
+    await expect(panel(page).locator(".nd-editor-path")).toHaveText("acme/api: src/env.ts");
+    await expectClean(page, "リポジトリごとの検索");
+  });
+
+  test("サブリポジトリを答えない前の版の nd ランタイムでは、プロジェクトにサブリポジトリがあっても、今までどおり主リポジトリだけを出す", async ({ page }) => {
+    await openWorkspace(page);
+    await expect.poll(() => names(page)).toEqual(["docs", "src", "README.md"]);
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    await expect.poll(() => tabs(page)).toEqual([["README.md", true]]);
+    await expect(panel(page).locator(".nd-editor-path")).toHaveText("README.md");
   });
 
   test("検索の結果をファイルごとにまとめ、行を押すと、エディターのその行を開く", async ({ page }) => {

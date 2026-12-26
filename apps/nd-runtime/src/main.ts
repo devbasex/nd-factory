@@ -86,7 +86,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
                                              コンテナの中で、オーガナイザーがストレージの片付けの依頼に、消したもの・残したものを返す
   session-dockerfile [<ファイル>]             コンテナの中で、プロジェクトの Dockerfile（既定は .ndf/session.Dockerfile）に、組み立ての前と同じ守りの検査を掛ける
   onboarding start|next|answer|finish        ミッションのセッションのコンテナの中で、オンボーディングの回答を requirements.md に書き、次の質問を出す
-  editor-files <作業場所>                     コンテナの中で、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
+  editor-files <作業場所>                     コンテナの中で、主リポジトリの作業場所とサブリポジトリの clone の、エディターのファイルの操作を標準入出力で受ける（nd ランタイムが docker exec で実行する）
   browser-port <接続の ID>                    コンテナの中で、PC の Chrome と接続する CDP の口を開く（nd ランタイムが docker exec で実行する）
   session-carry <コピーの事実>                一時のコンテナの中で、再開用のコピーの中身をまとめる（nd ランタイムが docker exec で実行する）
   session-carry-restore <受け取る分>          コンテナの中で、標準入力で受けた再開用のコピーを作業場所へ戻す（nd ランタイムが docker exec で実行する）

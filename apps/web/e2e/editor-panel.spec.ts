@@ -58,21 +58,21 @@ const FILES = { "src/invoice/list.ts": LIST, "src/env.ts": Array.from({ length: 
 const OTHER_LIST = Array.from({ length: 20 }, (_, i) => `  // other line ${i + 1}`).join("\n");
 const LINE_42 = '  return rows.sort(byNewest); // "newest"';
 
-type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string };
+type Opening = { readonly sessionState?: string; readonly containerState?: string; readonly path?: string; readonly design?: Row; readonly subFiles?: Record<string, string>; readonly talkRepository?: string };
 
 // もう 1 つの会話には、同じファイルの別の行を指す質問を置く
 const otherAsked = asked.replaceAll("list.ts:42", "list.ts:7").replace("a-1", "b-1");
 
-async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace; otherFiles: FakeWorkspace }> {
+async function open(page: Page, { sessionState = "waiting", containerState = "running", path = SESSION, design = DESIGN, subFiles, talkRepository = "acme/web-app" }: Opening = {}): Promise<{ world: LocalWorld; files: FakeWorkspace; otherFiles: FakeWorkspace }> {
   const world = newWorld({
-    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], state: { kind: sessionState, at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } }),
+    session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], state: { kind: sessionState, at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: talkRepository, commit: "4e1c9a7" } } }),
     others: [sessionRow({ ...OTHER, name: "beta-organizer", place: { name: "dev" }, open_questions: [QUESTION], state: { kind: "waiting", at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } })],
     machine: { ...newWorld().machine, free_memory_bytes: 8 * 1024 ** 3 },
     replies: {
       "session_containers.list": listOf([containerOf(containerState), containerOf("running", OTHER_SES)]),
       "projects.list": PROJECTS,
-      "approvals.list": listOf([rowOf(ASK), rowOf(DESIGN)]),
-      "approvals.get": (item: Row) => ({ ok: true, item: item["approval_id"] === ASK["approval_id"] ? ASK : DESIGN }),
+      "approvals.list": listOf([rowOf(ASK), rowOf(design)]),
+      "approvals.get": (item: Row) => ({ ok: true, item: item["approval_id"] === ASK["approval_id"] ? ASK : design }),
       "local_inputs.list": listOf([]),
       "session_queues.list": listOf([]),
       "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: item["session_id"] === OTHER_SES ? OTHER_RELAY_URL : RELAY_URL, ticket: TICKET, ticket_expires_at: ago(-60) } }),
@@ -87,7 +87,7 @@ async function open(page: Page, { sessionState = "waiting", containerState = "ru
   // 枠の一覧が読むほかの操作（チーム・リポジトリなど）は、契約の見本を返す
   await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true });
   await serveLocal(page, world);
-  const files = await serveEditorRelay(page, RELAY_URL, FILES);
+  const files = await serveEditorRelay(page, RELAY_URL, { ...FILES, ...subFiles }, undefined, subFiles === undefined ? [] : [{ repo: "acme/ui", cloned: true }]);
   const otherFiles = await serveEditorRelay(page, OTHER_RELAY_URL, { "src/invoice/list.ts": OTHER_LIST });
   await signIn(page, path);
   // 資料の URL では、会話は同じペインの資料のタブの後ろに隠れている
@@ -390,6 +390,25 @@ test.describe("4 つのペインを並べる幅", () => {
     expect(reads(files)).toEqual([".worktrees/run/12/docs/design.md", "docs/design.md"]);
     await expect(panel(page).locator('[data-part="editor-note"]')).toContainText("差分のバージョンと違う");
     expectNothingInUrls(page, ["design.md"]);
+  });
+
+  test("サブリポジトリで動く会話のファイル名:行から、そのリポジトリのファイルを開き、主リポジトリの同じ名前のファイルは開かない", async ({ page }) => {
+    const { files } = await open(page, { talkRepository: "acme/ui", subFiles: { "/acme/ui/src/invoice/list.ts": OTHER_LIST } });
+    await listButton(page).click();
+    await expect(code(page)).toContainText("// other line 1");
+    expect(reads(files)).toEqual(["/acme/ui/src/invoice/list.ts"]);
+    await expect(panel(page).locator(".nd-editor-path")).toHaveText("acme/ui: src/invoice/list.ts");
+  });
+
+  test("サブリポジトリの実行の承認資料の差分のファイルの名前から、その実行のリポジトリのファイルを開き、主リポジトリの同じ名前のファイルは開かない", async ({ page }) => {
+    const design = { ...DESIGN, issues: ["acme/ui#12"], pull_request: null };
+    const { files } = await open(page, { path: `${SESSION}?panel=approval&id=${String(DESIGN["approval_id"])}`, design, subFiles: { "/acme/ui/.worktrees/run/12/docs/design.md": "# ui の設計" } });
+    const material = materialPanel(page, "承認資料");
+    await material.getByRole("button", { name: /^差分/ }).click();
+    await material.getByRole("button", { name: "+++ b/docs/design.md" }).click();
+    await expect(code(page)).toContainText("# ui の設計");
+    expect(reads(files)).toEqual(["/acme/ui/.worktrees/run/12/docs/design.md"]);
+    await expect(panel(page).locator(".nd-editor-path")).toHaveText("acme/ui: .worktrees/run/12/docs/design.md");
   });
 });
 

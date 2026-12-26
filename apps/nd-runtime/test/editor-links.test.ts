@@ -202,7 +202,8 @@ describe("ファイルの操作", () => {
     calls.push(args);
     const input = new PassThrough();
     const output = new PassThrough();
-    void editorFilesCommand(workspace, input, output);
+    // テストを打つコンテナの、本物のプロジェクトの設定の写しを読まない
+    void editorFilesCommand(workspace, input, output, async () => []);
     const stream = Duplex.from({ readable: output, writable: input });
     return { stream, kill: () => void input.end() };
   };
