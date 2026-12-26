@@ -282,8 +282,13 @@
         },
         "reason": {
           "out_of_scope": "Outside the allowed scope",
-          "repo_not_in_plan": "Repository not in the plan",
-          "repo_left": "Repository removed from the plan"
+          "repo_not_in_plan": "Not in the plan",
+          "repo_left": "Removed from the plan"
+        },
+        "state": {
+          "running": "Requested",
+          "failed": "Failed",
+          "absent": "Pending"
         },
         "rest_one": "{{count}} more",
         "rest_other": "{{count}} more",

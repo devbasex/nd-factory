@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { reasonKey } from "../../i18n/translate.ts";
 import { Button, Icon } from "../../ui/button.tsx";
 import { IssueRef, issueRefText } from "../../ui/github-ref.tsx";
-import { Menu, MenuItem } from "../../ui/menu.tsx";
+import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { usePollWhile } from "../shared/poll.ts";
 import { AddAskDialog, isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, ownKey, type QueueAdds } from "./queue-adds.tsx";
@@ -101,19 +101,21 @@ export function OwnIssuesCard({ own, queue }: CardProps) {
         </summary>
         {open ? (
           <>
-            <p className="nd-note" data-part="group-note">
-              {t("local.queue.own.note")}
-            </p>
-            <div className="nd-own-tools">
+            {/* 見出しの行に重ねて置く。summary の中に置くと、押したときにカードも閉じる */}
+            <div className="nd-own-refresh">
               <Button busy={reading} onClick={refresh} data-control="own-refresh">
                 {t("local.queue.own.refresh")}
               </Button>
-              {reading ? (
-                <span className="nd-note" role="status" data-part="own-reading">
-                  {t("local.queue.own.reading")}
-                </span>
-              ) : null}
             </div>
+            <p className="nd-note" data-part="group-note">
+              {t("local.queue.own.note")}
+            </p>
+            {reading ? (
+              // 一覧が出ている間の読み直しは、行を動かさないよう読み上げだけで知らせる。目には「更新」の薄い表示で分かる
+              <p className={found === null ? "nd-note" : "nd-visually-hidden"} role="status" data-part="own-reading">
+                {t("local.queue.own.reading")}
+              </p>
+            ) : null}
             {failed === null ? null : (
               <p className="nd-note" role="alert" data-part="own-failed">
                 {t(failed.reason === null ? "local.queue.own.failed" : reasonKey(failed.reason))}
@@ -155,9 +157,7 @@ function Repositories({ found, issues, ...rest }: { found: OwnIssues; issues: re
     <ul className="nd-local-rows">
       {shown.map(({ github, tracker, unread, rest: more, issues: rows }) => (
         <li key={github} className="nd-queue-repo" data-part="own-repo" data-repo={github}>
-          <span className="nd-note" data-part="repo-name">
-            {github}
-          </span>
+          <RepoHead github={github} reason={rows.map(({ reason }) => reason).find(isRepoReason) ?? null} />
           {unread === undefined ? null : (
             <p className="nd-note nd-queue-more" data-part="own-unread">
               {t(`local.queue.own.unread.${unread}`)}
@@ -181,7 +181,52 @@ function Repositories({ found, issues, ...rest }: { found: OwnIssues; issues: re
   );
 }
 
-/** 1 件。左端の持ち手で着手前へドラッグするか、「⋯」から計画に入れる。計画から外したリポジトリでは 1 件だけ実行し、ドラッグは受けない */
+type Reason = NonNullable<OwnIssue["reason"]>;
+type RepoReason = Exclude<Reason, "out_of_scope">;
+/** リポジトリの全体に当てはまる理由か。行ごとに出さず、リポジトリの名前の横に 1 回だけ出す */
+const isRepoReason = (reason: Reason | null): reason is RepoReason => reason !== null && reason !== "out_of_scope";
+
+/** リポジトリの名前と、その全体に当てはまる、計画に無い理由の短いラベル */
+function RepoHead({ github, reason }: { github: string; reason: RepoReason | null }) {
+  const { t } = useI18n();
+  return (
+    <div className="nd-note nd-own-repo">
+      <span data-part="repo-name" title={github}>
+        {github}
+      </span>
+      {reason === null ? null : (
+        <span className="nd-queue-tag" data-part="own-repo-reason">
+          {t(`local.queue.own.reason.${reason}`)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 頼みの途中か失敗の知らせ。short は行のラベル、full は「⋯」のメニューと読み上げに出す全文 */
+type Notice = { role: "status" | "alert"; short: string; full: string };
+function useNotice(): (add: OwnAdd | undefined) => Notice | null {
+  const { t } = useI18n();
+  return (add) => {
+    if (add?.state === "waiting") return { role: "status", short: t("local.queue.own.state.running"), full: t("local.queue.own.running") };
+    if (add?.state === "absent") return { role: "status", short: t("local.queue.own.state.absent"), full: t("local.queue.own.absent") };
+    if (add?.state !== "failed") return null;
+    const reason = add.problem ?? t("local.queue.own.unknown");
+    return { role: "alert", short: t("local.queue.own.state.failed"), full: t(add.how.kind === "plan" ? "local.queue.own.addFailed" : "local.queue.own.runFailed", { reason }) };
+  };
+}
+
+/** 題の右の短いラベル。読み上げには、ラベルの代わりに知らせの全文を渡す */
+function NoticeLabel({ notice: { role, short, full } }: { notice: Notice }) {
+  return (
+    <span className="nd-note nd-own-state" role={role} title={full} data-part="own-state">
+      <span aria-hidden="true">{short}</span>
+      <span className="nd-visually-hidden">{full}</span>
+    </span>
+  );
+}
+
+/** 1 件。どの行も 1 行に収め、知らせの全文と計画に無い理由は「⋯」の中に出す（#2714）。左端の持ち手で着手前へドラッグするか、「⋯」から計画に入れる。計画から外したリポジトリでは 1 件だけ実行し、ドラッグは受けない */
 function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
   const { t } = useI18n();
   const narrow = useMedia(NARROW_MEDIA);
@@ -191,10 +236,8 @@ function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
   const isRunning = add?.state === "waiting";
   const canDrag = !narrow && !isOnce && own.block === null;
   const { ref, handleRef, isDragging } = useDraggable({ id: `own:${ownKey(issue)}`, type: ownDragType(issue.github), disabled: !canDrag || own.sending, data: { own: { issue, tracker } satisfies OwnDrag } });
-  let result: ReactNode = null;
-  if (isRunning) result = <span role="status">{t("local.queue.own.running")}</span>;
-  else if (add?.state === "failed") result = <span role="alert">{t(add.how.kind === "plan" ? "local.queue.own.addFailed" : "local.queue.own.runFailed", { reason: add.problem ?? t("local.queue.own.unknown") })}</span>;
-  else if (add?.state === "absent") result = <span role="status">{t("local.queue.own.absent")}</span>;
+  const notice = useNotice()(add);
+  const notes = [notice?.full, issue.reason === "out_of_scope" ? t("local.queue.own.reason.out_of_scope") : undefined].filter((note) => note !== undefined);
   return (
     // 持ち手の無い行を登録すると、部品が行の全体を押せないボタンとして読み上げさせ、中の「⋯」も押せなくなる
     <li ref={canDrag ? ref : undefined} className="nd-local-row nd-run-row" data-own={ownKey(issue)} data-dragging={isDragging ? "true" : undefined}>
@@ -212,31 +255,28 @@ function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
       <span className="nd-own-title" title={issue.title}>
         {issue.title}
       </span>
+      {notice === null ? null : <NoticeLabel notice={notice} />}
       <Menu label="⋯" name={t("local.queue.own.menu", { name: `${name} ${issue.title}` })} className="nd-own-menu" closeOutside>
         {(close) => (
-          <MenuItem
-            icon={isOnce ? "resume" : "top"}
-            data-control="own-add"
-            disabled={own.sending || isRunning}
-            reason={own.block === null ? null : t(`local.queue.own.block.${own.block}`)}
-            onSelect={() => {
-              close();
-              own.add(issue, tracker, isOnce ? { kind: "run_once" } : { kind: "plan", before: null });
-              // 計画に入れた行は着手前へ移って消えるので、フォーカスをカードの見出しに残す
-              if (!isOnce) onPlaced();
-            }}
-          >
-            {t(isOnce ? "local.queue.own.runOnce" : "local.queue.own.plan")}
-          </MenuItem>
+          <MenuGroup>
+            <MenuItem
+              icon={isOnce ? "resume" : "top"}
+              data-control="own-add"
+              disabled={own.sending || isRunning}
+              reason={own.block === null ? null : t(`local.queue.own.block.${own.block}`)}
+              notes={notes}
+              onSelect={() => {
+                close();
+                own.add(issue, tracker, isOnce ? { kind: "run_once" } : { kind: "plan", before: null });
+                // 計画に入れた行は着手前へ移って消えるので、フォーカスをカードの見出しに残す
+                if (!isOnce) onPlaced();
+              }}
+            >
+              {t(isOnce ? "local.queue.own.runOnce" : "local.queue.own.plan")}
+            </MenuItem>
+          </MenuGroup>
         )}
       </Menu>
-      {issue.reason === null && result === null ? null : (
-        <p className="nd-note nd-run-label-text" data-part="own-note">
-          {issue.reason === null ? null : <span data-part="own-reason">{t(`local.queue.own.reason.${issue.reason}`)}</span>}
-          {issue.reason === null || result === null ? null : " ・ "}
-          {result}
-        </p>
-      )}
     </li>
   );
 }
