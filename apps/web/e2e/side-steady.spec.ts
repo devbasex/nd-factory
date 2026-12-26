@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { listOf, type LocalWorld, machineRow, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
+import { listOf, type LocalWorld, machineRow, newWorld, receive, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 左ペインのセッションの一覧が、受信のたびに揺れない（#740）
@@ -35,9 +35,6 @@ const worldOf = (over: Partial<LocalWorld> = {}) =>
 const boxes = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((found) => found.map((e) => [e.className, e.getBoundingClientRect().toJSON()]));
 const ROW_PARTS = ".nd-sessions li, .nd-session-name, .nd-session-time, .nd-session-meta, .nd-sessions h2";
-
-// 次の間隔を待たずに受信させる。ページが見える状態へ戻ったときと同じ読み出し
-const receive = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 const reads = (world: LocalWorld) => world.calls.filter((c) => c.name === "local_sessions.list").length;
 

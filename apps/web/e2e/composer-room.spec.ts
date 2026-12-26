@@ -162,7 +162,12 @@ test("進捗の帯は、会話の末尾でも途中でも見出しのすぐ下�
   const scrolled = () => page.evaluate(() => document.querySelector(".nd-panels .nd-body")!.scrollTop);
   await expect.poll(scrolled).toBeGreaterThan(500);
   expect(await edges()).toEqual([0, 0, 0]);
-  await page.evaluate(() => document.querySelector(".nd-panels .nd-body")!.scrollTo(0, 300));
+  const toMiddle = () => page.evaluate(() => document.querySelector(".nd-panels .nd-body")!.scrollTo(0, 300));
+  // 開いた直後は新しい発言だけがあり、上へ送ると古い発言を読み足して、読んでいた行が動かないように位置を直す。読み終えてから、途中へ送り直す
+  await toMiddle();
+  await expect(page.locator("main .nd-chat-flow").getByText("発言 0", { exact: true })).toBeAttached();
+  await expect.poll(scrolled).toBeGreaterThan(500);
+  await toMiddle();
   // 行の高さが決まるとブラウザーが位置を少し直すので、途中にいることだけを見る
   await expect.poll(async () => (await scrolled()) > 200 && (await scrolled()) < 500).toBe(true);
   expect(await edges()).toEqual([0, 0, 0]);

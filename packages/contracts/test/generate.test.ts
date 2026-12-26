@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -204,6 +204,9 @@ const GENERATED = [
   `${DUMMY_DIR}/organizer_messages.create.json`,
   `${DUMMY_DIR}/organizer_messages.withdraw.json`,
 ];
+// 組み立てから通すテスト（誤った定義で投げる・見本を足す）に渡す小さい操作の表。全体の表は 1 回の組み立てに CI で 1〜2.5 秒かかるので、
+// 全体の表が要るテストは、下の generateBuilt で 1 回だけ組み立てた結果を使う
+const FEW_OPERATIONS = OPERATIONS.filter((op) => ["sessions.create", "sessions.delete", "issue_requests.create"].includes(op.name));
 const FIXTURE_DUMMIES = FIXTURE_OPERATIONS.map((op) => `${DUMMY_DIR}/${op.name}.json`);
 
 let root: string;
@@ -261,7 +264,7 @@ describe("generateArtifacts", () => {
 
   it("何も無い所の check はすべての生成物のパスを返し、書かない", async () => {
     expect(await generateBuilt(root, "check")).toEqual([...OUTPUTS, ...GENERATED]);
-    expect(await generateBuilt(root, "check")).toEqual([...OUTPUTS, ...GENERATED]);
+    expect(readdirSync(root)).toEqual([]);
   });
 
   it("生成物を書き換えると、そのパスだけを返す", async () => {
@@ -295,7 +298,7 @@ describe("generateArtifacts", () => {
   it("印の無い setup.md は書き換えずに誤りにする", async () => {
     mkdirSync(join(root, "docs/operations"), { recursive: true });
     writeFileSync(join(root, OUTPUTS[2]!), "# 手順\n");
-    await expect(generateArtifacts(root, "write")).rejects.toBeInstanceOf(GenerateError);
+    await expect(generateArtifactsFor(root, "write", FEW_OPERATIONS)).rejects.toBeInstanceOf(GenerateError);
     expect(readFileSync(join(root, OUTPUTS[2]!), "utf8")).toBe("# 手順\n");
   });
 
@@ -365,7 +368,7 @@ describe("generateArtifacts", () => {
       examples: { normal: [{ ok: true, item: { budget: { amount_minor: 1 } } }] },
       owner: "#2",
     });
-    await expect(generateArtifactsFor(root, "write", [...OPERATIONS, bad])).rejects.toBeInstanceOf(GenerateError);
+    await expect(generateArtifactsFor(root, "write", [...FEW_OPERATIONS, bad])).rejects.toBeInstanceOf(GenerateError);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
     expect(existsSync(join(root, OUTPUTS[0]!))).toBe(false);
   });
@@ -382,21 +385,21 @@ describe("generateArtifacts", () => {
       result: okItem(z.strictObject({ note: z.string() })),
       owner: "#2",
     });
-    const run = generateArtifactsFor(root, "write", [...OPERATIONS, bad]);
+    const run = generateArtifactsFor(root, "write", [...FEW_OPERATIONS, bad]);
     await expect(run).rejects.toThrow(/fixture_bills\.update の schema\.item\[0\]: 形を JSON Schema に変換できない（Error）/);
     await expect(run).rejects.not.toThrow(id);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
   });
 
   it("書いた後の反映先の読み出しが表に無い定義で、書かずに投げる", async () => {
-    const run = generateArtifactsFor(root, "write", [...OPERATIONS, FIXTURE_REVIEW_ANSWER]);
+    const run = generateArtifactsFor(root, "write", [...FEW_OPERATIONS, FIXTURE_REVIEW_ANSWER]);
     await expect(run).rejects.toBeInstanceOf(GenerateError);
     await expect(run).rejects.toThrow(/fixture_reviews\.answer の after\[0\]/);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
   });
 
   it("入力欄を持つ操作の型と上限の表を input-fields.md に書く", async () => {
-    await generateArtifactsFor(root, "write", [...OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
+    await generateArtifactsFor(root, "write", [...FEW_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
     const text = readFileSync(join(root, GENERATED_DIR, "input-fields.md"), "utf8");
     expect(text).toContain("## `fixture_reviews.answer`");
     expect(text).toContain("1〜2000 字");

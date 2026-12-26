@@ -317,9 +317,8 @@
       ]
     },
     "apps/web/e2e/session-control.spec.ts": {
-      "lines": 9,
+      "lines": 3,
       "reasons": [
-        "physical",
         "other_product"
       ]
     },

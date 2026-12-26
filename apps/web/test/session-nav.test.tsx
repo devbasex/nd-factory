@@ -286,6 +286,23 @@ describe("枠のセッションの一覧", () => {
       expect(buttonNamed(form, "名前を保存")!.disabled).toBe(true);
     });
 
+    it("行の「⋯」は、コピー・表示・セッション・削除のまとまりで並ぶ（#1496）", async () => {
+      const { host } = show({ sessions: [talk], containers: [held()], writer: true });
+      await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(host).querySelector(".nd-session-menu button"));
+      const groups = [...row(host).querySelectorAll(".nd-menu-group")].map((group) => [group.querySelector(".nd-menu-heading")?.textContent ?? null, ...[...group.querySelectorAll(".nd-menu-name")].map((name) => name.textContent)]);
+      expect(groups).toEqual([[null, "ID S12 をコピー"], ["表示", "左ペインに固定"], ["セッション", "名前を変更", "再起動", "停止", "強制モード"], [null, "削除"]]);
+    });
+
+    it("再起動の途中の行は、強制への切り替えを、再起動をやめる「停止」より先に出す（#1908）", async () => {
+      const { host } = show({ sessions: [talk], containers: [held({ state: "stopping", step: "settle", restarting: true })], writer: true });
+      await until(() => expect(row(host).querySelector(".nd-session-menu button")).not.toBeNull());
+      click(row(host).querySelector(".nd-session-menu button"));
+      const controls = [...row(host).querySelectorAll<HTMLElement>("[data-control]")].map((control) => control.dataset["control"]);
+      expect(controls.indexOf("force-now")).toBeGreaterThanOrEqual(0);
+      expect(controls.indexOf("force-now")).toBeLessThan(controls.indexOf("stop"));
+    });
+
     it("名前をまだ付けていない前からのセッションは、会話の名前を欄に出し、削除の途中は名前を変えさせない", async () => {
       const unnamed = show({ sessions: [talk], containers: [held({ name: null })], writer: true });
       await until(() => expect(row(unnamed.host).querySelector(".nd-session-menu button")).not.toBeNull());

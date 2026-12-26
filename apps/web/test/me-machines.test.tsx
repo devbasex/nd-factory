@@ -3,6 +3,7 @@ import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
@@ -105,13 +106,15 @@ function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
   return { ...view, calls, update: (over: Parameters<typeof screen>[0]) => view.rerender(screen(over)) };
 }
 
-function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[] }) {
+function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean }) {
   const { client, calls } = clientOf(o.handler);
   const view = render(
-    <SessionFeedContext value={{ ...NO_FEED, containers: (o.containers ?? []) as unknown as SessionFeed["containers"] }}>
-      <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />
-      <Url />
-    </SessionFeedContext>,
+    <FeatureFlagsContext value={new Map([["session_move", o.sessionMove === true]])}>
+      <SessionFeedContext value={{ ...NO_FEED, containers: (o.containers ?? []) as unknown as SessionFeed["containers"] }}>
+        <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />
+        <Url />
+      </SessionFeedContext>
+    </FeatureFlagsContext>,
     createI18n("ja", "UTC", () => NOW),
     o.at ?? "/me/machines",
   );
@@ -436,6 +439,31 @@ describe("R19 の同時実行の上限（#628）", () => {
     click(buttonNamed(part(host)!, "保存"));
     await until(() => expect(part(host)!.textContent).toContain("コンテナごとの上限を入力してください"));
     expect(calls.some((c) => c.name === "machine_concurrency.update")).toBe(false);
+  });
+});
+
+describe("R19 の別の PC で再開するためのコピー（#2251）", () => {
+  const box = (host: HTMLElement) => host.querySelector<HTMLInputElement>('[data-part="session-carry"] input') ?? null;
+
+  it("確認を出さずに切れて、もう一度押すと戻せる。フィーチャートグルが Off の間は切り替えを出さない", async () => {
+    let enabled = true;
+    const handler: Handler = (name, item) => {
+      if (name === "machine_session_carry.update") enabled = item["enabled"] === true;
+      return machinesHandler([machineRow({ session_carry: enabled })])(name, item);
+    };
+    const { host, calls } = machinesScreen({ handler, sessionMove: true });
+    await until(() => expect(box(host)?.checked).toBe(true));
+    for (const next of [false, true]) {
+      click(box(host));
+      await until(() => expect([box(host)!.checked, box(host)!.disabled]).toEqual([next, false]));
+      expect(dialog()).toBeNull();
+    }
+    expect(calls.filter((c) => c.name === "machine_session_carry.update").map((c) => c.item["enabled"])).toEqual([false, true]);
+    unmountAll();
+
+    const off = machinesScreen({ handler });
+    await until(() => expect(off.host.textContent).toContain("登録の解除"));
+    expect(box(off.host)).toBeNull();
   });
 });
 
