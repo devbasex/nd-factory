@@ -63,6 +63,16 @@
       }
     },
     {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/install-and-update.md",
+      "id": "ndf-install-and-update",
+      "audience": "user",
+      "en": {
+        "title": "Install, update, or roll back NDF",
+        "summary": "Install NDF on your computer, update it, and go back if needed"
+      }
+    },
+    {
       "path": "docs/operations/development-flow.md",
       "id": "development-flow",
       "audience": "user",
@@ -79,6 +89,16 @@
       "en": {
         "title": "Answer the approval before work starts",
         "summary": "Read the request, then approve it, ask for changes, or cancel it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-reading.md",
+      "id": "ndf-slack-reading",
+      "audience": "user",
+      "en": {
+        "title": "Let the AI read Slack",
+        "summary": "Give the AI read access to Slack, then ask it to find conversations"
       }
     },
     {
@@ -115,6 +135,56 @@
       "en": {
         "title": "Start a project and run a plan",
         "summary": "From preparing a repository to working through many issues"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/plan-and-run.md",
+      "id": "ndf-plan-and-run",
+      "audience": "user",
+      "en": {
+        "title": "Request work and follow it to completion",
+        "summary": "How work moves forward, how to answer approvals, and what to do when it stops"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/change-order.md",
+      "id": "ndf-change-order",
+      "audience": "user",
+      "en": {
+        "title": "Change the order or put an issue on hold",
+        "summary": "Move an issue ahead, or make it wait for another one"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/acceptance-check.md",
+      "id": "ndf-acceptance-check",
+      "audience": "user",
+      "en": {
+        "title": "Get help with checks only a person can do",
+        "summary": "Let the AI start the remaining checks, then answer with the result"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/skills.md",
+      "id": "ndf-skills",
+      "audience": "user",
+      "en": {
+        "title": "Choose the right skill",
+        "summary": "Find the skill that fits your goal and ask the AI to use it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/settings.md",
+      "id": "ndf-settings",
+      "audience": "user",
+      "en": {
+        "title": "Change NDF settings",
+        "summary": "Adjust the stage, approvals, and notifications for your project"
       }
     },
     {
