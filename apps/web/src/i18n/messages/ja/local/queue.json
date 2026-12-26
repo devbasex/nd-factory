@@ -77,7 +77,15 @@
         "paused": "中断中",
         "other_machine": "ほかの PC が実行中",
         "operations_full": "先に渡した運用の作業が終われば開始",
-        "postponed": "時間をおいて開始"
+        "postponed": "時間をおいて開始",
+        "outside_scope": "実行してよい範囲の外",
+        "open_pulls": "開いている PR が上限に達している",
+        "merge_full": "マージ待ちが上限に達している",
+        "environment": "同じ環境の確認が終われば開始",
+        "foreign": "ほかのリポジトリからの起票のため後回し",
+        "leaving": "計画の対象から除く途中",
+        "disk": "ディスクの空き不足",
+        "filter_fault": "チケットの抽出条件の誤り"
       },
       "operation": {
         "row": "次の手順 {{n}}（{{who}}）: {{text}}",
@@ -227,7 +235,9 @@
         "back": "戻る",
         "flow": "実行の会話の履歴"
       },
-      "held": "条件を待つ Issue {{count}}"
+      "held": "条件を待つ Issue {{count}}",
+      "more_one": "ほか {{count}} 件",
+      "more_other": "ほか {{count}} 件"
     }
   }
 }

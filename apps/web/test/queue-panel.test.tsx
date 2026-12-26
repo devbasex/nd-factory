@@ -1428,6 +1428,72 @@ describe("工程のカード（#2035）", () => {
   });
 });
 
+describe("着手前の、始まる見込みの順と絞った件数（#2625）", () => {
+  const slot = { waits: [{ kind: "slot", issues: [] }] };
+  const queued = (repo: string, name: string, position: number, start?: number, over: Partial<QueueItem> = {}): QueueItem => item(name, "queued", { repo, position, ...slot, ...(start === undefined ? {} : { start_position: start }), ...over });
+  const panel = (queue: SessionQueue, ordering: Parameters<typeof QueuePanelBody>[0]["ordering"] = null) => <QueuePanelBody queue={queue} ordering={ordering} receivedAt={null} halted={false} search="" now={NOW} />;
+  const before = 'section[data-card="before"]';
+  const branches = (host: HTMLElement) => [...host.querySelectorAll(`${before} [data-part="repo-branch"]`)].map((e) => e.getAttribute("data-repo"));
+  const labels = (host: HTMLElement) => keysIn(host, "before").map((key) => [key, stateOf(host, key!)]);
+  const more = (host: HTMLElement) => [...host.querySelectorAll('[data-part="queue-more"]')].map((e) => [e.closest("[data-repo]")?.getAttribute("data-repo") ?? null, e.closest('[data-part="before-held"]') !== null, e.textContent]);
+
+  it("NDF が見込みの順を返せば、枝・枝の中・番号をその順にする。片方が PR の上限で待てば、もう片方が先に出る。始まらないものは番号を出さず後ろに理由を出す", () => {
+    const queue = queueOf({
+      items: [
+        queued("acme-app", "#1", 1, 4, { waits: [{ kind: "open_pulls", issues: [] }] }),
+        queued("acme-app", "#2", 2, 3, { waits: [{ kind: "open_pulls", issues: [] }] }),
+        queued("acme-tools", "#7", 1, undefined, { waits: [{ kind: "outside_scope", issues: [] }] }),
+        queued("acme-tools", "#8", 2, 1),
+        queued("acme-tools", "#9", 3, 2),
+      ],
+    });
+    const { host } = render(panel(queue));
+    expect(branches(host)).toEqual(["acme-tools", "acme-app"]);
+    expect(labels(host)).toEqual([
+      ["acme-tools/#8", "1 番目"],
+      ["acme-tools/#9", "2 番目"],
+      ["acme-tools/#7", "実行してよい範囲の外"],
+      ["acme-app/#2", "3 番目"],
+      ["acme-app/#1", "4 番目"],
+    ]);
+  });
+
+  it("見込みの順を返さない版（前の nd ランタイムも同じ）では、両方の枝を position の順に出し、番号を出さない。実行の詳細にも出さない", () => {
+    const queue = queueOf({ items: [queued("acme-tools", "#8", 2), queued("acme-tools", "#7", 1), queued("acme-app", "#1", 1)] });
+    const { host } = render(panel(queue));
+    expect(branches(host)).toEqual(["acme-app", "acme-tools"]);
+    expect(keysIn(host, "before")).toEqual(["acme-app/#1", "acme-tools/#7", "acme-tools/#8"]);
+    expect(host.querySelector(before)?.textContent).not.toContain("番目");
+    expect(more(host)).toEqual([]);
+    expect(render(<RunDetailBody queue={queue} halted={false} repo="acme-tools" name="#7" search="" />).host.textContent).not.toContain("番目");
+  });
+
+  it("1 件が始まった後と並べ替えた後の値で、番号を付け直す。並べ替えの結果が届く前も、見せている順に付け直す", () => {
+    const first = [queued("acme-app", "#1", 1, 1), queued("acme-tools", "#7", 1, 2), queued("acme-app", "#2", 2, 3), queued("acme-app", "#3", 3, undefined, { waits: [{ kind: "outside_scope", issues: [] }] })];
+    const { host, rerender } = render(panel(queueOf({ items: first })));
+    expect(labels(host).map(([, label]) => label)).toEqual(["1 番目", "3 番目", "実行してよい範囲の外", "2 番目"]);
+    rerender(panel(queueOf({ items: [item("#1", "running"), queued("acme-tools", "#7", 1, 1), queued("acme-app", "#2", 1, 2)] })));
+    expect(labels(host)).toEqual([["acme-tools/#7", "1 番目"], ["acme-app/#2", "2 番目"]]);
+    const ordering = { orders: new Map([["acme-app", ["#3", "#2", "#1"]]]), problem: null, move: () => {}, action: { asked: null } as never };
+    rerender(panel(queueOf({ order: true, items: first }), ordering));
+    expect(labels(host)).toEqual([["acme-app/#3", "実行してよい範囲の外"], ["acme-app/#2", "1 番目"], ["acme-app/#1", "3 番目"], ["acme-tools/#7", "2 番目"]]);
+  });
+
+  it("絞った件数を、順番を待つものと条件を待つものに分けて枝ごとに出す。行の届かない枝も出し、ほかのカードの分は混ぜない", () => {
+    const omitted = [{ repo: "acme-app", result: "queued", count: 31 }, { repo: "acme-app", result: "waiting_on", count: 60 }, { repo: "acme-app", result: "blocked", count: 10 }, { repo: "acme-tools", result: "waiting_on", count: 5 }, { repo: "acme-app", result: "queued", verifies: true as const, count: 2 }];
+    const { host } = render(panel(queueOf({ items: [queued("acme-app", "#1", 1), queued("acme-tools", "#7", 1)], omitted })));
+    expect(more(host)).toEqual([["acme-app", false, "ほか 2 件"], ["acme-app", true, "ほか 70 件"], ["acme-tools", true, "ほか 5 件"], ["acme-app", false, "ほか 31 件"]]);
+    expect(host.querySelector('section[data-card="verify"] [data-part="queue-more"]')?.textContent).toBe("ほか 2 件");
+  });
+
+  it("リポジトリが 1 つだけなら、枝を出さず、見込みの順を返さない版でも今のとおり番号を出す", () => {
+    const { host } = render(panel(queueOf({ items: [queued("acme-app", "#2", 2), queued("acme-app", "#1", 1)] })));
+    expect(branches(host)).toEqual([]);
+    expect(labels(host)).toEqual([["acme-app/#1", "1 番目"], ["acme-app/#2", "2 番目"]]);
+    expect(more(host)).toEqual([]);
+  });
+});
+
 describe("題を読めない行（#2277・#2440）", () => {
   const show = (queue: SessionQueue, name: string, locale: "ja" | "en") => {
     const i18n = createI18n(locale, "UTC", () => NOW);

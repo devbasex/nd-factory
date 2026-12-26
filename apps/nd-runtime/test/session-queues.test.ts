@@ -876,6 +876,58 @@ describe("readSessionQueue", () => {
       expect(queue?.runs.find((r) => r.repo === "acme-tools" && r.issue === 13)?.interrupted).toBeUndefined();
     });
 
+    describe("上限を超える計画の絞り方（#2625）", () => {
+      const rows = (repo: string, from: number, count: number, result: string, over: (index: number) => object = () => ({})) =>
+        Array.from({ length: count }, (_, index) => ({ kind: "issue", name: `#${from + index}`, repo: `/work/${repo}`, result, reason: null, title: "題", ...over(index) }));
+      const placed = (index: number) => ({ position: index + 1, waits: [{ kind: "slot" }] });
+      // 主リポジトリ 148 件・サブリポジトリ 23 件。NDF はリポジトリごとに並べて返す
+      const MAIN_ITEMS = [...rows("acme-app", 1, 2, "running"), ...rows("acme-app", 100, 70, "queued", placed), ...rows("acme-app", 200, 60, "waiting_on"), ...rows("acme-app", 300, 6, "human_work"), ...rows("acme-app", 400, 10, "blocked")];
+      const SUB_ITEMS = [...rows("acme-tools", 1, 4, "running"), ...rows("acme-tools", 100, 7, "queued", placed), ...rows("acme-tools", 200, 10, "waiting_on"), ...rows("acme-tools", 300, 2, "human_work")];
+      const readPlanned = async (items: object[]) => {
+        const { docker } = subDocker((_place, command) => (isQueue(command) ? ok({ ...SUB_QUEUE, items }) : null));
+        return (await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))!;
+      };
+      const namesOf = (queue: Awaited<ReturnType<typeof readPlanned>>, repo: string, result: string) => queue.items.filter((i) => i.repo === repo && i.result === result).map((i) => i.name);
+      const numbers = (from: number, count: number) => Array.from({ length: count }, (_, index) => `#${from + index}`);
+
+      it("主リポジトリ 148 件・サブリポジトリ 23 件でも上限のまま、どちらの実行中・マージ後の確認待ちも残し、順番待ちを先頭から途切れずに残す", async () => {
+        expect([MAIN_ITEMS.length, SUB_ITEMS.length]).toEqual([148, 23]);
+        const queue = await readPlanned([...MAIN_ITEMS, ...SUB_ITEMS]);
+        expect(queue.items).toHaveLength(60);
+        expect(["running", "human_work", "queued"].map((result) => namesOf(queue, "acme-tools", result))).toEqual([numbers(1, 4), numbers(300, 2), numbers(100, 7)]);
+        expect(["running", "human_work", "queued"].map((result) => namesOf(queue, "acme-app", result))).toEqual([numbers(1, 2), numbers(300, 6), numbers(100, 39)]);
+        expect(queue.omitted).toEqual([
+          { repo: "acme-app", result: "queued", count: 31 },
+          { repo: "acme-app", result: "waiting_on", count: 60 },
+          { repo: "acme-app", result: "blocked", count: 10 },
+          { repo: "acme-tools", result: "waiting_on", count: 10 },
+        ]);
+      });
+
+      it("NDF が見込みの順を返せば、その順に取る。見込みの順では先頭が入らないリポジトリも、先頭を残す", async () => {
+        const queue = await readPlanned([...rows("acme-app", 100, 70, "queued", (index) => ({ ...placed(index), start_position: index + 1 })), ...rows("acme-tools", 100, 3, "queued", (index) => ({ ...placed(index), start_position: index + 71 }))]);
+        expect([namesOf(queue, "acme-app", "queued"), namesOf(queue, "acme-tools", "queued")]).toEqual([numbers(100, 59), ["#100"]]);
+        expect(queue.items.at(-1)).toMatchObject({ repo: "acme-tools", position: 1, start_position: 71 });
+      });
+
+      it("上限に収まる計画は、並びも中身も変えず、絞った数を付けない", async () => {
+        const queue = await readPlanned(SUB_ITEMS);
+        expect(queue.items.map((i) => i.name)).toEqual(SUB_ITEMS.map((i) => i.name));
+        expect(queue).not.toHaveProperty("omitted");
+      });
+
+      it("送らなかった Issue があるまま並べ替えても、ほかの Issue の順番は変わらない", async () => {
+        const plan = numbers(100, 70);
+        const sent = namesOf(await readPlanned(MAIN_ITEMS), "acme-app", "queued");
+        const moved = [sent.at(-1)!, ...sent.slice(0, -1)];
+        // NDF の `--order` の当てはめ方（ai-plugins の queue_order.py の apply_order）。渡した名前を、それらが占める位置へ渡した順で入れ直す
+        const next = [...moved];
+        const applied = plan.map((name) => (moved.includes(name) ? next.shift()! : name));
+        expect(sent.length).toBeLessThan(plan.length);
+        expect(applied).toEqual([...moved, ...plan.slice(sent.length)]);
+      });
+    });
+
     describe("停止の記録（#2450）", () => {
       const LATEST = "2026-12-14T09:59:00+00:00";
       const mark = (over: object) => JSON.stringify({ updated_at: LATEST, ...over });

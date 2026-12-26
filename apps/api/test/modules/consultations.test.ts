@@ -1,6 +1,6 @@
 import { type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, sessionQueueCodec } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionQueueCodec, type SessionQueueRow } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Id } from "@nd-factory/core/ids";
@@ -327,8 +327,9 @@ describe("材料を足す（#820）", () => {
     return at;
   };
   // 持ち主のマシンにある、材料のプロジェクトのふつうのセッションと、そのキュー
-  const queueOf = (at: ReturnType<typeof setup>) => {
-    at.session();
+  const RUNNING_ITEMS: SessionQueueRow["queue"]["items"] = [{ kind: "issue", repo: "Web", name: "#12", result: "running", reason: null, title: null, position: null, waits: null, github: "acme/Web" }];
+  const queueOf = (at: ReturnType<typeof setup>, items = RUNNING_ITEMS, session = SES) => {
+    at.session({ session_id: session });
     at.table.seed(
       "local",
       writeRow(sessionQueueCodec, {
@@ -336,13 +337,25 @@ describe("材料を足す（#820）", () => {
         version: 1,
         incarnation: INC,
         machine_id: MCH,
-        session_id: SES,
-        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items: [{ kind: "issue", repo: "Web", name: "#12", result: "running", reason: null, title: null, position: null, waits: null, github: "acme/Web" }], runs: [] },
+        session_id: session,
+        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items, runs: [] },
         received_at: new Date(at.now.ms).toISOString(),
         expire_at: Math.floor(at.now.ms / 1000) + DAY,
       }),
     );
   };
+
+  it("進みの項目が上限を超えても、サブリポジトリの実行中と順番待ちの先頭を落とさない（#2625）", async () => {
+    const at = materialSetup();
+    const rows = (repo: string, count: number, result: string) => Array.from({ length: count }, (_, i) => ({ kind: "issue", repo, name: `#${i + 1}`, result, reason: null, title: null, position: result === "queued" ? i + 1 : null, waits: null }));
+    // キューはセッションごとに 60 件までなので、同じプロジェクトの 2 つのセッションで上限を超える
+    queueOf(at, rows("Web", 60, "queued"));
+    queueOf(at, [...rows("api", 1, "running"), ...rows("api", 3, "queued").map((row) => ({ ...row, name: `#1${row.name.slice(1)}` }))], `ses_${uuid(0x52)}`);
+    await at.consult({ materials: [PRJ] });
+    const items = (await at.instructions(true, true))[0]?.materials?.[0]?.progress.items ?? [];
+    expect(items).toHaveLength(60);
+    expect(items.filter((item) => item.repo === "api").map((item) => item.name)).toEqual(["#1", "#11", "#12", "#13"]);
+  });
 
   it("選んだプロジェクトだけを、リポジトリ・文書の置き場・進みと一緒に、相談の start に添える。consultation には選んだ ID を載せない", async () => {
     const at = materialSetup();

@@ -77,7 +77,15 @@
         "paused": "Paused",
         "other_machine": "Running on another machine",
         "operations_full": "Starts after an earlier operation finishes",
-        "postponed": "Starts later"
+        "postponed": "Starts later",
+        "outside_scope": "Outside the allowed scope",
+        "open_pulls": "Open pull requests are at the limit",
+        "merge_full": "Merges in progress are at the limit",
+        "environment": "Starts after checks in the same environment finish",
+        "foreign": "Deferred: filed from another repository",
+        "leaving": "Being removed from the plan",
+        "disk": "Low disk space",
+        "filter_fault": "Ticket filter error"
       },
       "operation": {
         "row": "Next step {{n}} ({{who}}): {{text}}",
@@ -227,7 +235,9 @@
         "back": "Back",
         "flow": "Run conversation history"
       },
-      "held": "Issues waiting for conditions {{count}}"
+      "held": "Issues waiting for conditions {{count}}",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more"
     }
   }
 }

@@ -1,0 +1,7 @@
+{
+  "term": "始まる見込みの順",
+  "identifier": "start_position",
+  "context": "execution",
+  "meaning": "順番待ちの Issue が、計画の全体（すべてのリポジトリ）で何番目に始まる見込みかの順。NDF が決めて返し、いつ変わってもよい。リポジトリの中だけの順で、人が入れ替えられる「並び順」（position）とは分ける",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

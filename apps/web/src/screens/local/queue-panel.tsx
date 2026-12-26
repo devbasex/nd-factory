@@ -28,9 +28,11 @@ import {
   githubOfEntry,
   GROUPS,
   hasQueue,
+  isQueuedGroup,
   minutesOf,
   movedIndex,
   movedName,
+  omittedIn,
   operationWho,
   type OrderMove,
   orderOf,
@@ -82,7 +84,7 @@ function useGithubOf(): (entry: QueueEntry) => string | null {
  * 行を置くリポジトリの枝の名前（#1674）。キューに無い実行（`-`）は、セッションのリポジトリの短い名前の枝に置く。キューの行の repo は clone のディレクトリの名前なので、
  * 短い名前にそろえて同じ枝にまとめる。セッションのリポジトリも分からなければ `-`
  */
-function useBranchOf(): (entry: QueueEntry) => string {
+function useBranchOf(): (entry: Pick<QueueEntry, "repo">) => string {
   const known = useContext(KnownReposContext);
   return (entry) => repoLabel(entry) ?? known.session?.split("/").pop() ?? "-";
 }
@@ -265,7 +267,7 @@ function useStatus(): (entry: QueueEntry) => string {
       case "human_work": {
         if (entry.verifies !== null) return t("local.queue.summary.verifies", { count: entry.verifies.length });
         const wait = waits.find((w) => "issues" in w && w.issues !== "") ?? waits[0];
-        if (entry.position !== null && entry.group === "waiting") return t("local.queue.position", { n: entry.position });
+        if (entry.start !== null && entry.group === "waiting") return t("local.queue.position", { n: entry.start });
         if (wait === undefined) return label;
         if ("text" in wait) return wait.text;
         return wait.issues === "" ? t(wait.key, { issues: "" }) : t("local.queue.summary.blockedBy", { issues: wait.issues });
@@ -633,14 +635,28 @@ const DRAG_SENSORS = [PointerSensor.configure({ activationConstraints: () => [ne
 /** スマートフォンの幅ではドラッグを使わず、持ち手のタップで動かす。行を押して詳細を開く操作とぶつけない */
 const NO_SENSORS: typeof DRAG_SENSORS = [];
 
+/** 上限のために届かなかった件数。無ければ出さない。開いても読みに行かない（#2625） */
+function MoreRow({ count }: { count: number }) {
+  const { t } = useI18n();
+  return count === 0 ? null : (
+    <li className="nd-note nd-queue-more" data-part="queue-more">
+      {t("local.queue.more", { count })}
+    </li>
+  );
+}
+
 /**
  * 組の中の行を、リポジトリの枝に分けて出す（#1674）。tree が偽（パネルに出すリポジトリが 1 つだけ）なら枝を出さず、行をそのまま並べる。
- * 枝はリポジトリの名前の順に並べ、届いた順に頼らない。リポジトリが増えても減っても、ほかの枝の並びが入れ替わらないため。枝の中の行の並びは渡された順のまま
+ * 枝は、先に始まる見込みの行（番号の小さい行）を持つものから並べる（#2625）。番号の無い枝どうしはリポジトリの名前の順に並べ、届いた順に頼らない。
+ * リポジトリが増えても減っても、ほかの枝の並びが入れ替わらないため。枝の中の行の並びは渡された順のまま。omitted は、上限のために届かなかった数（リポジトリごと）
  */
-function RepoBranches({ entries, tree, rows }: { entries: readonly QueueEntry[]; tree: boolean; rows: (entries: readonly QueueEntry[]) => ReactNode }) {
+function RepoBranches({ entries, tree, rows, omitted }: { entries: readonly QueueEntry[]; tree: boolean; rows: (entries: readonly QueueEntry[]) => ReactNode; omitted: ReadonlyMap<string, number> }) {
   const branchOf = useBranchOf();
-  if (!tree) return <>{rows(entries)}</>;
-  const names = [...new Set(entries.map(branchOf))].sort((a, b) => a.localeCompare(b));
+  const counts = [...omitted].map(([repo, count]) => ({ name: branchOf({ repo }), count }));
+  const moreIn = (own: typeof counts) => <MoreRow count={own.reduce((sum, { count }) => sum + count, 0)} />;
+  if (!tree) return <>{rows(entries)}{moreIn(counts)}</>;
+  const firstOf = (name: string): number => Math.min(...entries.map((entry) => (branchOf(entry) === name && entry.start !== null ? entry.start : Number.MAX_SAFE_INTEGER)));
+  const names = [...new Set([...entries.map(branchOf), ...counts.map(({ name }) => name)])].sort((a, b) => firstOf(a) - firstOf(b) || a.localeCompare(b));
   return names.map((name) => (
     <li key={name} className="nd-queue-repo" data-part="repo-branch" data-repo={name}>
       <span className="nd-note" data-part="repo-name">
@@ -648,6 +664,7 @@ function RepoBranches({ entries, tree, rows }: { entries: readonly QueueEntry[];
       </span>
       <ul className="nd-local-rows" aria-label={name}>
         {rows(entries.filter((entry) => branchOf(entry) === name))}
+        {moreIn(counts.filter((one) => one.name === name))}
       </ul>
     </li>
   ));
@@ -657,7 +674,7 @@ function RepoBranches({ entries, tree, rows }: { entries: readonly QueueEntry[];
  * 順番待ちの行を、並び順を動かせる形で出す（#1580）。並び順は NDF がリポジトリごとに持つので、ドラッグも「先頭へ・上へ・下へ」もリポジトリの中だけで動かす。
  * リポジトリが 2 つ以上なら、ほかの組と同じくリポジトリの枝に分け、動かせる範囲が見て分かるようにする。動かしている間は、読み直した値で行が飛ばないよう、始めたときの並びのまま出す
  */
-function OrderedWaiting({ entries, ordering, render, tree }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender; tree: boolean }) {
+function OrderedWaiting({ entries, ordering, render, tree, omitted }: { entries: readonly QueueEntry[]; ordering: QueueOrdering; render: RowRender; tree: boolean; omitted: ReadonlyMap<string, number> }) {
   const narrow = useMedia(NARROW_MEDIA);
   const [frozen, setFrozen] = useState<readonly QueueEntry[] | null>(null);
   const held = useRef<readonly QueueEntry[] | null>(null);
@@ -686,7 +703,7 @@ function OrderedWaiting({ entries, ordering, render, tree }: { entries: readonly
         if (!sameOrder(names, next)) ordering.move(repo, next);
       }}
     >
-      <RepoBranches entries={shown} tree={tree} rows={rowsOf} />
+      <RepoBranches entries={shown} tree={tree} rows={rowsOf} omitted={omitted} />
     </DragDropProvider>
   );
 }
@@ -849,7 +866,7 @@ export function QueuePanelBody({
   const { slots } = view;
   // リポジトリは行に出さず、2 つ以上が混ざるときは組の中の枝の見出しに、1 つだけのときはパネルの頭に 1 回だけ出す（#1674。決めた理由は local-conversation.md の「進捗と実行の詳細」）
   const shown = GROUPS.flatMap((group) => view.groups[group]);
-  const branches = [...new Set(shown.map(branchOf))];
+  const branches = [...new Set([...shown, ...(queue.omitted ?? [])].map(branchOf))];
   const tree = branches.length > 1;
   const single = branches.length === 1 && branches[0] !== "-" ? branches[0]! : null;
   const isShown = (repo: string, issue: number): boolean => shown.some((entry) => entry.repo === repo && entry.issue === issue);
@@ -857,10 +874,12 @@ export function QueuePanelBody({
     const ask = askNow(entry, waiting, known, isShown);
     return <EntryRow key={entry.key} entry={askedEntry(entry, ask)} ask={ask} search={search} now={now} place={place} {...extra} />;
   };
-  const rowsOf = (entries: readonly QueueEntry[]) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} />;
+  const omittedOf = (card: QueueCard, held = false) => omittedIn(queue, card, held, halted || beforeResume);
+  const rowsOf = (entries: readonly QueueEntry[], omitted: ReadonlyMap<string, number>) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} omitted={omitted} />;
   const before = entriesIn(view.groups, "before");
-  const isQueued = ({ group }: QueueEntry): boolean => group === "waiting" || group === "answered";
+  const isQueued = ({ group }: QueueEntry): boolean => isQueuedGroup(group);
   const held = before.filter((entry) => !isQueued(entry));
+  const heldOmitted = omittedOf("before", true);
   // 動かした並びは、NDF の結果が届くまで、読み直した値に重ねて出す
   const orders = ordering?.orders ?? new Map<string, readonly string[]>();
   const queued = withOrders(before.filter(isQueued), orders);
@@ -897,8 +916,8 @@ export function QueuePanelBody({
               key={card}
               card={card}
               count={before.length}
-              empty={queued.length === 0}
-              held={held.length === 0 ? null : <HeldRows count={held.length}>{rowsOf(held)}</HeldRows>}
+              empty={queued.length + omittedOf(card).size === 0}
+              held={held.length + heldOmitted.size === 0 ? null : <HeldRows count={held.length}>{rowsOf(held, heldOmitted)}</HeldRows>}
               note={
                 ordering === null ? null : (
                   <>
@@ -917,23 +936,25 @@ export function QueuePanelBody({
                 )
               }
             >
-              {beforeOrdering === null ? rowsOf(queued) : <OrderedWaiting entries={queued} ordering={beforeOrdering} render={render} tree={tree} />}
+              {beforeOrdering === null ? rowsOf(queued, omittedOf(card)) : <OrderedWaiting entries={queued} ordering={beforeOrdering} render={render} tree={tree} omitted={omittedOf(card)} />}
             </Card>
           );
         }
         const rows = entriesIn(view.groups, card);
-        return rows.length === 0 && EMPTY_NOTES[card] === undefined ? null : (
-          <Card key={card} card={card} count={rows.length}>
-            {rowsOf(rows)}
+        const omitted = omittedOf(card);
+        return rows.length + omitted.size === 0 && EMPTY_NOTES[card] === undefined ? null : (
+          <Card key={card} card={card} count={rows.length} empty={rows.length + omitted.size === 0}>
+            {rowsOf(rows, omitted)}
           </Card>
         );
       })}
       {STATE_CARDS.map((card) => {
         // 行の無い組は出さない
         const rows = entriesIn(view.groups, card);
-        return rows.length === 0 ? null : (
+        const omitted = omittedOf(card);
+        return rows.length + omitted.size === 0 ? null : (
           <Card key={card} card={card} count={rows.length}>
-            {rowsOf(rows)}
+            {rowsOf(rows, omitted)}
           </Card>
         );
       })}
@@ -1047,7 +1068,7 @@ export function RunDetailBody({ queue, waiting = NONE, halted, repo, name, searc
       <p className="nd-local-meta">
         {repoName === null ? null : <span className="nd-note">{repoName}</span>}
         <StateBadge entry={entry} />
-        {entry.position === null ? null : <span>{t("local.queue.position", { n: entry.position })}</span>}
+        {entry.start === null ? null : <span>{t("local.queue.position", { n: entry.start })}</span>}
         {entry.waits.map((wait, i) => (
           <span key={i} data-wait="">
             <Wait wait={wait} github={github} redmine={entry.redmine} />

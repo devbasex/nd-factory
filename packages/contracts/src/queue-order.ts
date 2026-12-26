@@ -1,4 +1,4 @@
-import type { QueueItem, SessionQueue } from "./rows/local.ts";
+import type { QueueItem, QueueOmitted, SessionQueue } from "./rows/local.ts";
 
 // 順番待ちの並び順（#1580。docs/nd-factory/detail/session-queues.md の「順番待ちの並び順」）。API・nd ランタイム・フロントが、どの項目を並べ替えられるかを同じ決まりで決める。
 // NDF の並び順はリポジトリごとに持つので、並べ替えはリポジトリの中だけで行う
@@ -6,10 +6,62 @@ import type { QueueItem, SessionQueue } from "./rows/local.ts";
 /** 並べ替えられる順番待ちの項目か。スロットの空きを待つ Issue（確認の Issue を含む）だけで、ほかの PC が実行中のもの・回答の送信待ちのものは動かさない */
 export const isOrderable = (item: Pick<QueueItem, "kind" | "result">): boolean => item.kind === "issue" && item.result === "queued";
 
+const LAST = Number.MAX_SAFE_INTEGER;
+
+/** 始まる見込みの順。NDF が返した計画の全体の順（start_position）で比べ、無ければリポジトリの中の並び順で比べる。どちらも無いものは後ろ */
+export const byStart = (a: Pick<QueueItem, "position" | "start_position">, b: Pick<QueueItem, "position" | "start_position">): number =>
+  (a.start_position ?? LAST) - (b.start_position ?? LAST) || (a.position ?? LAST) - (b.position ?? LAST);
+
+/** 人が動いても空きができても、すぐには始まらない状態（着手の条件・前工程・確かめの残り・続きを待つもの） */
+const HELD_RESULTS: ReadonlySet<string> = new Set(["blocked", "waiting_on", "verifying", "continues"]);
+
+/** 上限まで絞るときに残す順。0 実行中、1 人の作業・判断・対処を待つものなど、2 順番待ち、3 条件を待つもの、4 終わったもの */
+function keepRank(item: QueueItem): number {
+  if (item.result === "running") return 0;
+  if (isOrderable(item)) return 2;
+  if (HELD_RESULTS.has(item.result)) return 3;
+  return item.result === "done" ? 4 : 1;
+}
+
+/**
+ * キューの項目を max 件まで絞る（#2625。session-queues.md の「キューの項目の絞り方」）。順番待ちは始まる見込みの順に、ほかはリポジトリから 1 件ずつ順に取る。
+ * どのリポジトリの順番待ちの先頭も必ず残す。返す並びは、渡された並びのまま
+ */
+export function pickItems(items: readonly QueueItem[], max: number): QueueItem[] {
+  if (items.length <= max) return [...items];
+  const taken = new Map<string, number>();
+  const ranked = items.map((item) => {
+    const rank = keepRank(item);
+    const key = `${rank}/${item.repo}`;
+    const turn = taken.get(key) ?? 0;
+    taken.set(key, turn + 1);
+    return { item, rank, turn };
+  });
+  ranked.sort((a, b) => a.rank - b.rank || (a.rank === 2 ? byStart(a.item, b.item) : a.turn - b.turn));
+  const queued = ranked.filter(({ rank }) => rank === 2).map(({ item }) => item);
+  const heads = queued.filter((item, index) => queued.findIndex(({ repo }) => repo === item.repo) === index);
+  const kept = new Set([...new Set([...heads, ...ranked.map(({ item }) => item)])].slice(0, max));
+  return items.filter((item) => kept.has(item));
+}
+
+/** 絞って外した項目の数を、リポジトリ・状態・確認の Issue かごとに。同じ Issue の別の項目を残していれば数えない */
+export function omittedItems(items: readonly QueueItem[], kept: readonly QueueItem[]): QueueOmitted[] {
+  const nameOf = ({ repo, name }: QueueItem): string => `${repo}/${name}`;
+  const seen = new Set(kept.map(nameOf));
+  const counts = new Map<string, QueueOmitted>();
+  for (const item of items) {
+    if (seen.has(nameOf(item))) continue;
+    seen.add(nameOf(item));
+    const { repo, result, verifies } = item;
+    const key = `${repo}/${result}/${verifies !== undefined}`;
+    counts.set(key, { repo, result, ...(verifies === undefined ? {} : { verifies: true }), count: (counts.get(key)?.count ?? 0) + 1 });
+  }
+  return [...counts.values()];
+}
+
 /** そのリポジトリ（キューの項目のディレクトリの名前）の、並べ替えられる順番待ちの項目を、今の並び順（並び順の無いものは後ろ）に */
 export function orderableItems(queue: Pick<SessionQueue, "items">, repo: string): QueueItem[] {
-  const last = Number.MAX_SAFE_INTEGER;
-  return queue.items.filter((item) => item.repo === repo && isOrderable(item)).sort((a, b) => (a.position ?? last) - (b.position ?? last));
+  return queue.items.filter((item) => item.repo === repo && isOrderable(item)).sort((a, b) => (a.position ?? LAST) - (b.position ?? LAST));
 }
 
 /** 2 つの名前の並びが、同じ名前を同じ順に持つか */
