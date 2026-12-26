@@ -59,6 +59,8 @@ export type FakeDocker = {
   ps: string[];
   /** 開発コンテナの中の `/proc/<番号>/stat` の行（Docker のコンテナの ID ごと）。無い ID への exec は失敗する */
   processes: Map<string, string[]>;
+  /** 真のあいだ、`docker ps` を失敗させる */
+  failPs: boolean;
   /** 真のあいだ、collect の exec を失敗させる */
   failExec: boolean;
   /** 真なら、collect の exec の出力を形の違うものにする */
@@ -77,6 +79,7 @@ export function fakeDocker(root: string, over: Partial<Pick<FakeDocker, "collect
     placed: new Set(),
     ps: over.ps ?? [],
     processes: new Map(),
+    failPs: false,
     failExec: false,
     badOutput: false,
     hiddenReads: new Set(),
@@ -86,6 +89,7 @@ export function fakeDocker(root: string, over: Partial<Pick<FakeDocker, "collect
       if (fake.collector === "no-docker") throw Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" });
       const ok = (stdout = ""): DockerResult => ({ code: 0, stdout, stderr: "" });
       const [command, ...rest] = args;
+      if (command === "ps" && fake.failPs) return { code: 1, stdout: "", stderr: "ps failed" };
       if (command === "ps") return ok(fake.ps.map((line) => `${line}\n`).join(""));
       if (command === "inspect") {
         if (fake.collector === "missing") return { code: 1, stdout: "", stderr: "Error: No such object: nd-relay-collector" };

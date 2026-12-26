@@ -23,6 +23,9 @@ import type { Storage } from "./storage.ts";
 // ハートビート。手元の様子を 1 つにまとめて送り、応答が知らせたものを領域へ配る
 
 const SESSIONS_MAX = 50;
+/** ハートビートに載せる置き場を選ぶ。サーバーは載っていない置き場を消えたとみなすので、動いているものを先に、残りを最後に動いていたのが新しい順に載せる */
+const placesToSend = (places: readonly HeartbeatPlace[]): HeartbeatPlace[] =>
+  [...places].sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at)).slice(0, PLACES_MAX);
 /** 止める合図の後の、最後のハートビートを待つ長さ */
 const GOODBYE_WAIT_MS = 5_000;
 
@@ -51,10 +54,10 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
   const { keeper } = storage;
 
   /**
-   * ハートビートの `places`（開発コンテナの置き場）。収集コンテナで読めなかった回と `docker ps` を打てなかった回は載せない（サーバーは前の値を保つ）。
+   * 開発コンテナの置き場のすべて。ハートビートの `places` には、ここから `placesToSend` が選んだものを載せる。収集コンテナで読めなかった回と `docker ps` を打てなかった回は載せない（サーバーは前の値を保つ）。
    * 状態は `container.json` の Docker のコンテナの ID を `docker ps -a` と照合して決め、`container.json` が無ければ前の値か `running` にする
    */
-  const heartbeatPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
+  const readPlaces = async (): Promise<HeartbeatPlace[] | undefined> => {
     // 一時停止の間は places を載せない（サーバーは前の値を保つ）。収集コンテナへも何も打たない
     if (muted || status.paused || readings.containerScan === null) return undefined;
     // フロントで選んだ開発コンテナがあれば、収集コンテナを読めない回も、前に読めた置き場と合わせて載せる。収集コンテナをまだ読めていなければ、その置き場が消えたと伝えないよう載せない
@@ -62,7 +65,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     const states = await dockerContainerStates(collector);
     if (states === null) return undefined;
     const at = now();
-    const places = readings.containerScan.containers.slice(0, PLACES_MAX).map((container): HeartbeatPlace => {
+    return readings.containerScan.containers.map((container): HeartbeatPlace => {
       const previous = readings.placeSeen.get(container.container_id);
       const docker = container.docker_container_id;
       const state: HeartbeatPlace["state"] = docker === undefined ? (previous?.state ?? "running") : (states.get(docker) ?? "removed");
@@ -72,8 +75,6 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
       readings.placeSeen.set(container.container_id, { at: seenAt, state, changedAt });
       return { container_id: container.container_id, container_name: container.container_name, state, last_seen_at: new Date(seenAt).toISOString() };
     });
-    readings.lastPlaces = places;
-    return places;
   };
 
   const heartbeatBody = (places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
@@ -169,8 +170,10 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
   };
 
   const doHeartbeat = async (): Promise<Step> => {
-    const places = await heartbeatPlaces();
-    if (!muted && !status.paused) await checkProcesses(places ?? []);
+    const allPlaces = await readPlaces();
+    if (!muted && !status.paused) await checkProcesses(allPlaces ?? []);
+    const places = allPlaces === undefined ? undefined : placesToSend(allPlaces);
+    if (places !== undefined) readings.lastPlaces = places;
     const containers = await heartbeatContainers();
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
     const stopMark = await interruptions.copy(containers);

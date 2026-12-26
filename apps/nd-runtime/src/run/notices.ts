@@ -21,6 +21,9 @@ type TerminalWait = { readonly since: string; readonly kind: TerminalWaitingKind
 /** 会話の状態に載せる、端末の選択画面の印 */
 export const waitFields = ({ since, kind }: TerminalWait) => ({ terminal_waiting: true as const, terminal_waiting_since: since, ...(kind === undefined ? {} : { terminal_waiting_kind: kind }) });
 
+/** プロセスの有無を確かめられなかった理由。コンテナの一覧に無い（一覧を読めなかった回を含む）・Docker のコンテナの ID が無い・`docker exec` の失敗か時間切れ */
+type UncheckedReason = "place_not_listed" | "no_docker_id" | "exec_failed";
+
 export type Notices = ReturnType<typeof createNotices>;
 
 export type NoticesDeps = {
@@ -32,13 +35,15 @@ export type NoticesDeps = {
   readonly placeApprovals: () => readonly PlaceApprovals[] | null;
 };
 
-export function createNotices({ initial, keep, now }: RunBase, { collector, readings, dev, sessionContainers, placeApprovals }: NoticesDeps) {
+export function createNotices({ initial, keep, now, log }: RunBase, { collector, readings, dev, sessionContainers, placeApprovals }: NoticesDeps) {
   const { reportedAll, sessionSkills } = readings;
   /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
   const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
   /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
+  /** 最後のハートビートの前に、プロセスの有無を確かめられなかった会話（`noticeKey`）と、その理由。同じ理由が続く間は、記録に書き直さない */
+  let unchecked: ReadonlyMap<string, UncheckedReason> = new Map();
   /**
    * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、その選択画面を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
    * 起き直した後は、最後に知らせた時刻から続ける
@@ -82,28 +87,41 @@ export function createNotices({ initial, keep, now }: RunBase, { collector, read
     isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice)]);
   const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
 
-  /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れない */
+  /** 会話ごとの Claude Code のプロセスがまだあるかを確かめる。確かめられなかったものは、どちらの集まりにも入れず、理由を記録に残す。`places` には、ハートビートに載せる件数に切る前の置き場を渡す */
   const checkProcesses = async (places: readonly HeartbeatPlace[]): Promise<void> => {
+    const failed = new Map<string, UncheckedReason>();
     aliveProcesses.clear();
     const notices = reportedAll().filter((notice) => !isGone(notice));
-    const readStarts = async (containerId: string, pids: readonly number[]): Promise<ReadonlyMap<number, string | null> | null> => {
-      const place = places.find((p) => p.container_id === containerId);
-      const dockerId = readings.containerScan?.containers.find((c) => c.container_id === containerId)?.docker_container_id;
+    const readStarts = async (containerId: string, pids: readonly number[]): Promise<ReadonlyMap<number, string | null> | UncheckedReason> => {
+      const container = readings.containerScan?.containers.find((c) => c.container_id === containerId);
+      if (container === undefined) return "place_not_listed";
+      const dockerId = container.docker_container_id;
       // どの Docker のコンテナか分からなければ、止まったかも確かめられない
-      if (place === undefined || dockerId === undefined) return null;
-      return place.state === "running" ? await containerProcesses(collector, dockerId, pids) : new Map(pids.map((pid) => [pid, null]));
+      if (dockerId === undefined) return "no_docker_id";
+      const place = places.find((p) => p.container_id === containerId);
+      if (place === undefined) return "place_not_listed";
+      return place.state === "running" ? ((await containerProcesses(collector, dockerId, pids)) ?? "exec_failed") : new Map(pids.map((pid) => [pid, null]));
     };
     await Promise.all(
       [...new Set(notices.map((notice) => notice.containerId))].map(async (containerId) => {
-        const here = notices.flatMap((notice) => (notice.containerId === containerId && notice.process !== undefined ? [{ key: processKeyOf(notice), process: notice.process }] : []));
+        const here = notices.flatMap((notice) => (notice.containerId === containerId && notice.process !== undefined ? [{ notice, key: processKeyOf(notice), process: notice.process }] : []));
         if (here.length === 0) return;
         const starts = await readStarts(containerId, here.map((item) => item.process.pid));
+        if (typeof starts === "string") {
+          for (const { notice } of here) failed.set(noticeKey(notice), starts);
+          return;
+        }
         for (const { key, process: { pid, started } } of here) {
-          const now = starts?.get(pid);
+          const now = starts.get(pid);
           if (now !== undefined) (now === started ? aliveProcesses : goneProcesses).add(key);
         }
       }),
     );
+    for (const { containerId, sessionId } of notices) {
+      const reason = failed.get(keyOf(containerId, sessionId));
+      if (reason !== undefined && reason !== unchecked.get(keyOf(containerId, sessionId))) log("session_state_unchecked", { container_id: containerId, session_id: sessionId, reason });
+    }
+    unchecked = failed;
   };
   /** 動いているセッションのコンテナが人を待っているかを見る。端末の選択画面の答え（閉じてよいお知らせは閉じる）と、コマンドのブラウザーでの承認 */
   const checkWaits = async (sessions: NonNullable<HeartbeatContainers["sessions"]>): Promise<void> => {
