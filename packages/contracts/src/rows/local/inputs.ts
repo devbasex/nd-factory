@@ -78,6 +78,8 @@ const localInputColumns = {
   state: localInputState,
   // 渡せなかった会話の文にだけ付く。0.10.1 までの nd ランタイムが返した結果には無い
   failure: inputFailure.optional(),
+  // 渡せなかった別のセッションへの文を、本人が「閉じる」で送り元の会話の末尾から外した（#2721）。送り先の会話の表示には使わない
+  dismissed: z.literal(true).optional(),
   created_at: utcDateTime,
   expire_at: expireAt,
 };

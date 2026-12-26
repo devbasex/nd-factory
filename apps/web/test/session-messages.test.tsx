@@ -25,7 +25,7 @@ const io = {
   clock: { epochMs: () => Date.now() },
 } as unknown as ScreenIo;
 
-const messageRow = (n: number, over: Row = {}): Row => ({ machine_id: MACHINE, container_id: TO, session_id: "organizer-1", input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000000${n}`, to: { short_id: 2, name: "開発" }, text: TEXT, state: "pending", created_at: "2026-01-02T00:00:00.000Z", ...over });
+const messageRow = (n: number, over: Row = {}): Row => ({ machine_id: MACHINE, container_id: TO, session_id: "organizer-1", input_id: `inp_01935b4e-7c2a-7d10-8f3e-00000000000${n}`, to: { short_id: 2, name: "開発" }, text: TEXT, state: "pending", dismissed: false, created_at: "2026-01-02T00:00:00.000Z", ...over });
 
 async function open(rows: Row[]) {
   const client = {
@@ -57,15 +57,24 @@ describe("送り元の会話", () => {
   });
 
   it.each([
-    ["pending", true],
-    ["claimed", false],
-    ["delivered", false],
-    ["failed", false],
-    ["withdrawn", false],
-  ])("取り下げのボタンは、渡す前の文にだけ出す: %s", async (state, shown) => {
-    const host = await open([messageRow(1, { state })]);
-    expect(host.querySelector(`section[data-state="${state}"] .nd-plain`)?.textContent).toBe(TEXT);
-    expect([...host.querySelectorAll("button")].some((button) => button.textContent?.includes("取り下げる"))).toBe(shown);
+    ["渡す前", { state: "pending" }, ["取り下げる"]],
+    ["渡している途中", { state: "claimed" }, []],
+    ["渡せなかった", { state: "failed", failure: "not_delivered" }, ["閉じる"]],
+    ["渡せたか分からない", { state: "failed", failure: "unconfirmed" }, ["閉じる"]],
+  ])("%s文は全文を出し、その状態でできる操作だけを付ける", async (_name, over, buttons) => {
+    const host = await open([messageRow(1, over)]);
+    expect(host.querySelector(`section[data-state="${over.state}"] .nd-plain`)?.textContent).toBe(TEXT);
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toEqual(buttons);
+  });
+
+  const DONE = [messageRow(1, { state: "delivered" }), messageRow(2, { state: "withdrawn" }), messageRow(3, { state: "failed", failure: "not_delivered", dismissed: true })];
+  it("渡し終えた文・取り下げた文・閉じた文だけなら、枠ごと出さない", async () => {
+    expect((await open(DONE)).innerHTML).toBe("");
+  });
+
+  it("渡し終えた文・取り下げた文・閉じた文は、残りの文と一緒でも出さない", async () => {
+    const host = await open([...DONE, messageRow(4)]);
+    expect([...host.querySelectorAll(".nd-session-message")].map((message) => message.getAttribute("data-state"))).toEqual(["pending"]);
   });
 
   it("送り先を見られなくなっても、全文は出し、行き先は出さない", async () => {

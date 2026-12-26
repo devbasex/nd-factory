@@ -22235,6 +22235,9 @@
                         "unconfirmed"
                       ]
                     },
+                    "dismissed": {
+                      "type": "boolean"
+                    },
                     "created_at": {
                       "type": "string",
                       "format": "date-time",
@@ -22249,6 +22252,7 @@
                     "to",
                     "text",
                     "state",
+                    "dismissed",
                     "created_at"
                   ],
                   "additionalProperties": false

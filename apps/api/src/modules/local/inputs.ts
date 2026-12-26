@@ -81,19 +81,21 @@ export async function readInputs(db: Db, machineId: string, nowMs: number): Prom
 // 渡す長さを過ぎた、渡していない応答の停止か
 const isMissedInterrupt = (row: LocalInputRow, nowMs: number): boolean => row.interrupt === true && row.state === "pending" && nowMs - Date.parse(row.created_at) > INTERRUPT_WINDOW_MS;
 
-// 状態を移す書き込み。読んだ版を条件にするので、並んだ 2 つの確定の片方だけが通る（I35）
-export const moveTo = (row: LocalInputRow, { state, failure }: Pick<LocalInputRow, "state" | "failure">, onConflict: TransactItem["onConflict"]): TransactItem => ({
+// 渡した列だけを書き換える書き込み。undefined の列は変えない。読んだ版を条件にするので、並んだ 2 つの確定の片方だけが通る（I35）
+export const patchInput = (row: LocalInputRow, patch: Partial<Pick<LocalInputRow, "state" | "failure" | "dismissed">>, onConflict: TransactItem["onConflict"]): TransactItem => ({
   table: "local",
   op: "update",
   key: keyOf(row.machine_id, row.input_id),
   update: [
-    { kind: "set", path: "state", value: state },
-    ...(failure === undefined ? [] : [{ kind: "set" as const, path: "failure", value: failure }]),
+    ...Object.entries(patch).flatMap(([path, value]) => (value === undefined ? [] : [{ kind: "set" as const, path, value }])),
     { kind: "increment", path: "version", by: 1 },
   ],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict,
 });
+
+// 状態を移す書き込み
+export const moveTo = (row: LocalInputRow, { state, failure }: Pick<LocalInputRow, "state" | "failure">, onConflict: TransactItem["onConflict"]): TransactItem => patchInput(row, { state, failure }, onConflict);
 
 // 会話 1 つの入力を返す。本人が読み、作ったばかりの渡す前の入力があれば、そのマシンを起こす（古いものは、ハートビートの応答が知らせる）。
 // 作る操作の中では確定の前にしか起こせず、nd ランタイムが先に読んで取りこぼすため、フロントが作った直後に読むここで起こす

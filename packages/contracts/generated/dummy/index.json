@@ -132,6 +132,7 @@
   "github_requests.answer": "github_requests.answer.json",
   "github_requests.dismiss": "github_requests.dismiss.json",
   "session_messages.list": "session_messages.list.json",
+  "session_messages.dismiss": "session_messages.dismiss.json",
   "ndf_auths.get": "ndf_auths.get.json",
   "ndf_auths.delete": "ndf_auths.delete.json",
   "ndf_auths.update": "ndf_auths.update.json",

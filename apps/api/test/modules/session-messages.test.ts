@@ -222,9 +222,20 @@ describe("マシンへの受け渡し", () => {
     expect(at.inputs().map((input) => input["state"])).toEqual(["pending", "pending"]);
     expect(await list({ session_messages: true })).toEqual([{ input_id: row?.["input_id"], container_id: DEV, session_id: "organizer-1", question_id: null, answers: [TEXT], origin: "session_message", from_short_id: 1, state: "pending" }]);
   });
+
+  it("マシンの経路には閉じる操作が無く、マシンの token で利用者の経路を呼んでも閉じられない", async () => {
+    const at = await setup();
+    await at.post();
+    at.e.table.seed("local", { ...at.inputs()[0], state: "failed", failure: "not_delivered" } as never);
+    const [row] = at.inputs();
+    const item = { machine_id: MCH, input_id: row?.["input_id"] };
+    expect((await at.step("/v1/machine/session_messages/dismiss", item)).status).toBe(404);
+    expect((await at.step("/v1/session_messages/dismiss", { items: [item] })).status).toBeGreaterThanOrEqual(400);
+    expect(at.inputs()).toEqual([row]);
+  });
 });
 
-describe("送り元の会話と送り先の会話での読み方と取り下げ", () => {
+describe("送り元の会話と送り先の会話での読み方・取り下げ・閉じる操作", () => {
   const [FROM, TO] = [`ses_${user.uuid(0x61)}`, `ses_${user.uuid(0x62)}`] as const;
   const request = (n: number, text: string) => ({ request_id: `01890a5d-ac96-474b-8cce-${String(n).padStart(12, "0")}`, session_id: FROM, to_short_id: 2, to_name: "開発", text });
 
@@ -249,7 +260,9 @@ describe("送り元の会話と送り先の会話での読み方と取り下げ"
       const row = w.table.rows("local").find((one) => one["input_id"] === input_id)!;
       w.table.seed("local", { ...row, ...over });
     };
-    return { ...w, post, sent, received, withdraw, move };
+    const dismiss = (input_id: string, principal = user.human(user.OWNER)) => w.read(principal, "session_messages.dismiss", { machine_id: user.MCH2, input_id });
+    const rowOf = (input_id: string) => w.table.rows("local").find((one) => one["input_id"] === input_id)!;
+    return { ...w, post, sent, received, withdraw, move, dismiss, rowOf };
   }
 
   it("送り元には全文・送り先・状態を送った順に返し、送り先の会話には全文と送り元の番号を返す", async () => {
@@ -259,8 +272,8 @@ describe("送り元の会話と送り先の会話での読み方と取り下げ"
     w.move(first, { state: "failed", failure: "not_delivered" });
     const place = { machine_id: user.MCH2, container_id: TO, session_id: "organizer-1", to: { short_id: 2, name: "開発" } };
     expect(await w.sent()).toEqual([
-      { ...place, input_id: first, text: `${TEXT}\n続きの行`, state: "failed", failure: "not_delivered", created_at: expect.any(String) },
-      { ...place, input_id: second, text: "次の指示", state: "pending", created_at: expect.any(String) },
+      { ...place, input_id: first, text: `${TEXT}\n続きの行`, state: "failed", failure: "not_delivered", dismissed: false, created_at: expect.any(String) },
+      { ...place, input_id: second, text: "次の指示", state: "pending", dismissed: false, created_at: expect.any(String) },
     ]);
     expect(await w.received()).toMatchObject([{ input_id: first, answers: [`${TEXT}\n続きの行`], origin: "session_message", from_short_id: 1 }, { input_id: second, from_short_id: 1 }]);
   });
@@ -294,5 +307,41 @@ describe("送り元の会話と送り先の会話での読み方と取り下げ"
     w.move(input, { state });
     expect(await w.withdraw(input)).toMatchObject({ ok: false, status: 409, reason: "already_delivered" });
     expect(await w.sent()).toMatchObject([{ state }]);
+  });
+
+  it.each(["not_delivered", "unconfirmed", undefined])("渡せなかった文（%s）を閉じると、閉じた印だけが付き、行の期限と送り先の会話の表示は変わらない", async (failure) => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    w.move(input, { state: "failed", ...(failure === undefined ? {} : { failure }) });
+    const [row, received] = [w.rowOf(input), await w.received()];
+    expect(await w.dismiss(input)).toMatchObject({ ok: true, item: { input_id: input } });
+    expect(await w.sent()).toMatchObject([{ input_id: input, state: "failed", dismissed: true }]);
+    expect(await w.received()).toEqual(received);
+    expect(w.rowOf(input)).toEqual({ ...row, dismissed: true, version: Number(row["version"]) + 1 });
+    // もう一度閉じても変わらない
+    const closed = w.rowOf(input);
+    expect(await w.dismiss(input)).toMatchObject({ ok: true });
+    expect(w.rowOf(input)).toEqual(closed);
+  });
+
+  it.each(["pending", "claimed", "delivered", "withdrawn"])("渡せなかった文でなければ（%s）、閉じる操作を断り、文は変わらない", async (state) => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    w.move(input, { state });
+    const row = w.rowOf(input);
+    expect(await w.dismiss(input)).toMatchObject({ ok: false, status: 409, reason: "state_mismatch" });
+    expect(w.rowOf(input)).toEqual(row);
+  });
+
+  it("ほかの人・委任・ミッションの証明と、別のセッションから届いた文でない入力は、閉じられない", async () => {
+    const w = sentWorld();
+    const input = await w.post(1, TEXT);
+    w.move(input, { state: "failed", failure: "not_delivered" });
+    const row = w.rowOf(input);
+    expect(await w.dismiss(input, user.human(user.MEMBER))).toMatchObject({ ok: false, status: 404 });
+    for (const principal of [user.delegation(user.OWNER), user.mission(user.OWNER)]) expect(await w.dismiss(input, principal)).toMatchObject({ status: 403 });
+    expect(w.rowOf(input)).toEqual(row);
+    w.move(input, { from_session: undefined, origin: undefined });
+    expect(await w.dismiss(input)).toMatchObject({ ok: false, status: 404, reason: "not_found" });
   });
 });
