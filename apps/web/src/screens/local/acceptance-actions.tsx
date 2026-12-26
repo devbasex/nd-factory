@@ -13,7 +13,7 @@ import { Loading } from "../../ui/loading.tsx";
 import { AnswerPart, useApproval } from "../shared/approval-answer.tsx";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
-import { ActionNotes } from "../shared/settings-parts.tsx";
+import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { isDoneAsk, VerifyMaterial } from "../shared/verify-material.tsx";
 import { type AcceptanceList, type AcceptanceTest, isAskedElsewhere, listedTests } from "./acceptance-view.ts";
 import { registeredBrowser } from "./browser-link.ts";
@@ -227,6 +227,7 @@ function Organizer({ client, io, machineId, containerId, container, search, test
       <ActionNotes action={action} online={online} />
       <div className="nd-answer-bar">{bar}</div>
       {resume.dialog}
+      <AskDialog action={action} />
     </>
   );
 }
