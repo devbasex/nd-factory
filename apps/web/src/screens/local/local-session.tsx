@@ -1225,7 +1225,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       ),
     talk: (search) => runContent("talk", search),
     run: (search) => runContent("run", search),
-    test: (search) => <AcceptanceDetail key={search} client={client} device={device} machineId={machineId} containerId={containerId} search={search} projectId={container?.project_id ?? null} online={online} back />,
+    test: (search) => <AcceptanceDetail key={search} client={client} io={io} machineId={machineId} containerId={containerId} search={search} back />,
   };
   const panelBody = (kind: PanelKind, search: string) => <KnownReposContext value={knownRepos}>{panelBodies[kind](search)}</KnownReposContext>;
 

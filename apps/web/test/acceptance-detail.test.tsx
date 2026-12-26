@@ -7,7 +7,9 @@ import { AcceptanceDetail, AcceptanceDetailScreen } from "../src/screens/local/a
 import type { AcceptanceList } from "../src/screens/local/acceptance-view.ts";
 import { DetailTabContext } from "../src/screens/frame/detail-tab.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import { NOW, render, unmountAll } from "./support/render.tsx";
+import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { io } from "./support/screen-io.ts";
+import { buttonNamed, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 受け入れテストの詳細（#2718。docs/nd-factory/human-checks.md の「詳細」）。値はどれも作り物
 
@@ -45,11 +47,13 @@ afterEach(() => {
 });
 const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 
-type Options = { search?: string; reply?: ApiReply; online?: boolean; projectId?: string | null; locale?: "ja" | "en" };
-async function detail(lists: readonly AcceptanceList[], { search = "?panel=test&repo=acme%2Fweb&item=t-1", reply = page(lists), online = true, projectId = null, locale = "ja" }: Options = {}) {
+type Options = { search?: string; reply?: ApiReply; online?: boolean; container?: object; locale?: "ja" | "en" };
+async function detail(lists: readonly AcceptanceList[], { search = "?panel=test&repo=acme%2Fweb&item=t-1", reply = page(lists), online = true, container, locale = "ja" }: Options = {}) {
   const { host } = render(
     <FeatureFlagsContext value={ON}>
-      <AcceptanceDetail client={clientOf(reply) as never} device={null} machineId={MACHINE} containerId={SES} search={search} projectId={projectId} online={online} back={false} />
+      <SessionFeedContext value={{ ...NO_FEED, containers: container === undefined ? [] : [{ machine_id: MACHINE, session_id: SES, state: "running", ...container } as never] }}>
+        <AcceptanceDetail client={clientOf(reply) as never} io={{ ...io, device: null, online: () => online }} machineId={MACHINE} containerId={SES} search={search} back={false} />
+      </SessionFeedContext>
     </FeatureFlagsContext>,
     createI18n(locale, "UTC", () => NOW),
   );
@@ -61,7 +65,7 @@ const guide = (host: HTMLElement) => host.querySelector<HTMLElement>("[data-guid
 const linksOf = (element: Element | null) => [...(element?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href"));
 
 describe("詳細に出すもの", () => {
-  it("確認すること・要る環境・元の Issue・手順・今の状態を出し、切った欄には続きを読む所を添える。始めるボタンは無い", async () => {
+  it("確認すること・要る環境・元の Issue・手順・今の状態を出し、切った欄には続きを読む所を添える", async () => {
     const host = await detail([
       listOf([testOf({ environment: { place: "os_device", os: "macos", note: "macOS 15 以降" }, steps: { open: "https://staging.example.com/a", do: "通知を押す", expect: "詳細が開く" }, truncated: ["do"] })]),
     ]);
@@ -71,21 +75,20 @@ describe("詳細に出すもの", () => {
     expect(part(host, "acceptance-waiting")).toBeNull();
     expect(host.querySelector('a[href="https://github.com/acme/web/issues/1"]')?.textContent).toBe("acme/web#1 通知から開く");
     expect([...guide(host)!.querySelectorAll("[data-line]")].map((line) => line.textContent)).toEqual(["開く所https://staging.example.com/a", "すること通知を押す（長いため途中まで。続きは Issue で読めます）", "よい状態詳細が開く"]);
-    // ボタンは、開く所の URL（外のページを開く前に確認を挟むリンク）だけで、始める操作は無い
-    expect([...host.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["https://staging.example.com/a"]);
   });
 
-  it("手順書の無いテストには「手順書なし」の案内と、元の Issue へのリンクを出す", async () => {
+  it("手順書の無いテストには「手順書なし」の案内と、元の Issue へのリンクを出し、「テスト開始」を押せる", async () => {
     const host = await detail([listOf([testOf()])]);
     expect(guide(host)?.dataset["guide"]).toBe("none");
     expect(guide(host)?.textContent).toContain("手順書なし");
     expect(linksOf(guide(host))).toEqual(["https://github.com/acme/web/issues/1"]);
+    expect(buttonNamed(host, "テスト開始")?.disabled).toBe(false);
   });
 
   it("テスト手順書を指すテストには、場所と見出しと、文書と GitHub へのリンクを出す。プロジェクトが分からなければ GitHub だけにする", async () => {
     const lists = [listOf([testOf({ document: { path: "docs/test guide.md", heading: "1. 通知" } })])];
     const github = "https://github.com/acme/web/blob/HEAD/docs/test%20guide.md";
-    const host = await detail(lists, { projectId: "prj_1" });
+    const host = await detail(lists, { container: { project_id: "prj_1", name: "S1" } });
     expect(guide(host)?.textContent).toContain("docs/test guide.md の「1. 通知」");
     expect(linksOf(guide(host))).toEqual([expect.stringMatching(/^\/p\/prj_1\/.*repo=acme%2Fweb&path=docs%2Ftest/), github]);
     expect(linksOf(guide(await detail(lists)))).toEqual([github]);
@@ -95,9 +98,10 @@ describe("詳細に出すもの", () => {
     ["release", "リリースを待っています"],
     ["delivery", "届くのを待っています"],
     ["ai_check", "AI が確認しています"],
-  ] as const)("%s を待つテストには、まだ始められないことと、待っているものを出す", async (step, text) => {
+  ] as const)("%s を待つテストには、まだ始められないことと、待っているものを出し、始めるボタンを出さない", async (step, text) => {
     const host = await detail([listOf([testOf({ waiting: { for: step, note: "v2.4.0 が出ています" } })])]);
     expect([part(host, "acceptance-state")?.textContent, part(host, "acceptance-waiting")?.textContent]).toEqual(["まだ始められません", `${text}v2.4.0 が出ています`]);
+    expect(host.querySelectorAll("button")).toHaveLength(0);
   });
 
   it("人が始める前にオーガナイザーが頼んだテストには、答える所を出す", async () => {
@@ -142,7 +146,7 @@ describe("フィーチャートグル", () => {
     const { host } = render(
       <FeatureFlagsContext value={flags}>
         <DetailTabContext value={tab}>
-          <AcceptanceDetailScreen {...({ client, io: { device: null, online: () => true }, params } as unknown as ComponentProps<typeof AcceptanceDetailScreen>)} />
+          <AcceptanceDetailScreen {...({ client, io: { ...io, device: null }, params } as unknown as ComponentProps<typeof AcceptanceDetailScreen>)} />
         </DetailTabContext>
       </FeatureFlagsContext>,
       {},

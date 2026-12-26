@@ -1,6 +1,0 @@
-{
-  "reason": "「テスト開始」は、受け入れテストの詳細を足す #2718 が使い始める（#2686 では契約と API だけを作った）",
-  "operations": [
-    "acceptance_tests.start"
-  ]
-}

@@ -38,7 +38,7 @@ const testOf = (issue: number, over: Partial<Test> = {}, place: Test["environmen
   ...over,
 });
 const started = (over: Partial<NonNullable<Test["started"]>> = {}, state: NonNullable<Test["delivery"]>["state"] = "delivered"): Partial<Test> => ({
-  started: { start_id: "01935b4e-7c2a-7d10-8f3e-000000002520", kind: "test", machine_id: MACHINE, session_id: SES, required: { place: "phone", os: null, note: null }, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: true, same_chrome: false, requested_at: AT, ...over },
+  started: { start_id: "01935b4e-7c2a-7d10-8f3e-000000002520", kind: "test", machine_id: MACHINE, session_id: SES, required: { place: "phone", os: null, note: null }, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: true, same_chrome: false, input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e501" as NonNullable<Test["started"]>["input_id"], requested_at: AT, ...over },
   delivery: { state, failure: null },
 });
 const listOf = (tests: readonly Test[], over: Partial<AcceptanceList> = {}): AcceptanceList => ({ machine_id: MACHINE, session_id: SES, github: "acme/web", read_at: AT, total: tests.length, url: "https://github.com/acme/web/issues", rest: 0, tests: [...tests], ...over });

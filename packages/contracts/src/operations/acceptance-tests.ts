@@ -46,7 +46,7 @@ const TEST: ListedTest = {
   delivery: null,
   approval_id: null,
 };
-const START: z.infer<typeof acceptanceStart> = { start_id: uuid(0x2520), kind: "test", machine_id: MACHINE, session_id: SESSION, required: TEST.environment, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: true, same_chrome: false, requested_at: AT };
+const START: z.infer<typeof acceptanceStart> = { start_id: uuid(0x2520), kind: "test", machine_id: MACHINE, session_id: SESSION, required: TEST.environment, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: true, same_chrome: false, input_id: `inp_${uuid(0xe501)}`, requested_at: AT };
 const STARTED: ListedTest = {
   ...TEST,
   started: START,

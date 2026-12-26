@@ -226,6 +226,13 @@ async function findOwn(client: Client): Promise<{ public_key: string; registered
   return { public_key, registered: browsers.find((browser) => browser.public_key === public_key)?.local_browser_id, browsers };
 }
 
+/** この Chrome の登録の ID。登録が無いか、拡張機能か API から分からなければ null */
+export const registeredBrowser = (client: Client): Promise<LocalBrowser["local_browser_id"] | null> =>
+  findOwn(client).then(
+    ({ registered }) => registered ?? null,
+    () => null,
+  );
+
 /** この Chrome の登録の ID。登録が無ければ、`nameOf` の名前で登録する */
 export async function ownBrowser(client: Client, io: ScreenIo, nameOf: (os: string) => string): Promise<string> {
   const { public_key, registered } = await findOwn(client);

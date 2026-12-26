@@ -17,9 +17,10 @@ type WriteName = Exclude<CallableName, ReadName>;
  * 呼べる書く操作を 1 つでも書き漏らすと、型検査が落ちる。表が操作の表と合うことをテストが照らすので書き出す @internal
  */
 export const STALE_READS = {
+  "acceptance_tests.start": ["acceptance_tests.list"],
   "allowed_domains.create": ["allowed_domains.list"],
   "allowed_domains.delete": ["allowed_domains.list"],
-  "approvals.answer": ["approvals.get", "approvals.list", "waiting_counts.get", "notices.list"],
+  "approvals.answer": ["approvals.get", "approvals.list", "waiting_counts.get", "notices.list", "acceptance_tests.list"],
   "browser_connections.choose": ["local_browsers.list"],
   "browser_connections.close": ["browser_connections.list"],
   "browser_connections.extend": [],
@@ -44,7 +45,7 @@ export const STALE_READS = {
   "local_input_images.create": [],
   "local_inputs.create": ["local_inputs.list", "local_messages.list"],
   "local_inputs.interrupt": ["local_inputs.list", "local_messages.list"],
-  "local_inputs.withdraw": ["local_inputs.list", "local_messages.list", "session_messages.list"],
+  "local_inputs.withdraw": ["local_inputs.list", "local_messages.list", "session_messages.list", "acceptance_tests.list"],
   "local_browsers.create": ["local_browsers.list"],
   "local_browsers.delete": ["local_browsers.list"],
   // 開いていることの知らせ。一覧を出しているページは、自分の間隔で読み直す
