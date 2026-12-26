@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readHelp } from "@nd-factory/contracts/help-docs";
 
 // 本番の成果物にダミーが入っていないことを、モジュールの一覧・残った書き出し・目印・操作の見本の値の 4 つで検査する
 
@@ -30,10 +31,11 @@ export function sampleValues(examples: readonly unknown[]): string[] {
   return [...values];
 }
 
-// 文字列のリテラルの全体として現れるかで照らす（部分の一致では、本番の文の一部に当たる）
+// 文字列のリテラルの全体として現れるかで照らす（部分の一致では、本番の文の一部に当たる）。
+// ヘルプの文書（prose）が「`」で囲んで書くコードの表記は、リテラルと同じ形になるので照らさない
 const QUOTES = ['"', "'", "`"];
 
-export function findDummyLeaks(modules: ModuleEntry[], files: { path: string; text: string }[], samples: readonly string[] = []): string[] {
+export function findDummyLeaks(modules: ModuleEntry[], files: { path: string; text: string }[], samples: readonly string[] = [], prose = ""): string[] {
   // 一覧が空のときは、プラグインが働いていないので通さない
   if (modules.length === 0) return ["モジュールの一覧が空である"];
   const leaks: string[] = [];
@@ -46,7 +48,7 @@ export function findDummyLeaks(modules: ModuleEntry[], files: { path: string; te
   }
   for (const file of files) {
     if (file.text.includes(MARK)) leaks.push(`目印 ${MARK} が成果物にある: ${file.path}`);
-    const found = samples.filter((value) => QUOTES.some((q) => file.text.includes(`${q}${value}${q}`)));
+    const found = samples.filter((value) => QUOTES.some((q) => file.text.includes(`${q}${value}${q}`) && !(q === "`" && prose.includes(`\`${value}\``))));
     if (found.length > 0) leaks.push(`操作の見本の値が成果物にある: ${file.path}: ${found.slice(0, 5).map((v) => JSON.stringify(v)).join(", ")}`);
   }
   return leaks;
@@ -66,7 +68,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         .map(async (e) => ({ path: join(e.parentPath, e.name), text: await readFile(join(e.parentPath, e.name), "utf8") })),
     );
     const { OPERATIONS } = await import("@nd-factory/contracts/operations");
-    const leaks = findDummyLeaks(modules, files, sampleValues(OPERATIONS.map((op) => op.examples)));
+    const { bodies } = readHelp(resolve(import.meta.dirname, "../../.."));
+    const leaks = findDummyLeaks(modules, files, sampleValues(OPERATIONS.map((op) => op.examples)), Object.values(bodies).join("\n"));
     if (leaks.length > 0) throw new Error(leaks.join("\n"));
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);

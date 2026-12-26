@@ -6,9 +6,10 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { openApprovals, stateOf } from "../decisions/waiting.ts";
-import { loadAll, personOf } from "../projects/rows.ts";
+import { load, loadAll, personOf } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
-import { readStarts, type Started, testKeyOf } from "./acceptance-starts.ts";
+import { acceptanceStartHandler } from "./acceptance-start-handler.ts";
+import { deleteStarts, readStarts, type Started, testKeyOf } from "./acceptance-starts.ts";
 import { readContainers } from "./consultations.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
@@ -32,6 +33,12 @@ const readHeadings = async (db: Db, machineId: string, sessionId: string, nowMs:
 
 const readTests = async (db: Db, machineId: string, sessionId: string, github: string): Promise<AcceptanceTestRow[]> =>
   (await loadAll<AcceptanceTestRow>(db, acceptanceTestCodec, pkOf(machineId), acceptanceTestPrefix(sessionId, github), "local")).map(({ row }) => row);
+
+/** セッションの一覧に出ている行。見出しに無い行（受けている途中の行）は、出ていないものとする */
+async function readListedTest(db: Db, item: { readonly machine_id: string; readonly session_id: string; readonly github: string; readonly test_id: string }, nowMs: number): Promise<AcceptanceTestRow | null> {
+  const [heading, test] = await Promise.all([load<AcceptanceTestsRow>(db, acceptanceTestsCodec, acceptanceTestsKey(item), "local"), load<AcceptanceTestRow>(db, acceptanceTestCodec, acceptanceTestKey(item), "local")]);
+  return heading === null || test === null || isExpired(heading.row.expire_at, nowMs) || !heading.row.test_ids.includes(item.test_id) ? null : test.row;
+}
 
 // ---- 答えを待つ依頼 ----
 
@@ -94,9 +101,10 @@ const listHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
 };
 
-export const acceptanceTestHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
-  "acceptance_tests.list": whenFlagOn(deps.flags ?? { isOn: async () => false }, "acceptance_tests", listHandler),
-});
+export const acceptanceTestHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => {
+  const whenOn = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "acceptance_tests", handler);
+  return { "acceptance_tests.list": whenOn(listHandler), "acceptance_tests.start": whenOn(acceptanceStartHandler(deps, readListedTest)) };
+};
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
@@ -120,6 +128,7 @@ export async function acceptanceTestsWanted(deps: LocalDeps, db: Db, machine: Pi
     for (const gone of held.values()) {
       await writeAtomically(db, [{ table: "local", op: "delete", key: acceptanceTestsKey(gone), condition: ANY, onConflict: "fail" }]);
       await purgePrefix(db, machineId, acceptanceTestPrefix(session_id, gone.github));
+      await deleteStarts(db, machine.user_id, session_id, gone.github, () => true);
     }
   }
   return wanted;
@@ -157,6 +166,7 @@ export async function acceptanceTestsCreate(deps: LocalDeps, db: Db, machine: Pi
       if (heading === undefined) return;
       const gone = [...known].filter((testId) => !kept.has(testId)).map((test_id): TransactItem => ({ table: "local", op: "delete", key: acceptanceTestKey({ machine_id, session_id, github, test_id }), condition: ANY, onConflict: "fail" }));
       for (let from = 0; from < gone.length; from += TRANSACT_MAX_ITEMS) await writeAtomically(db, gone.slice(from, from + TRANSACT_MAX_ITEMS));
+      if (gone.length > 0) await deleteStarts(db, machine.user_id, session_id, github, (testId) => !kept.has(testId));
     },
   };
 }

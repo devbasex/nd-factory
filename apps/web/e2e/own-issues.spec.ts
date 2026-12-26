@@ -11,7 +11,7 @@ const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e410";
 const ADD = "01935b4e-7c2a-7d10-8f3e-000000000d02";
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
-const TITLES: Record<string, string> = { "#11": "一覧を直す", "#12": "手順を足す", "#13": "検索を速くする", "#21": "通知を直す", "#22": "色を直す" };
+const TITLES: Record<string, string> = { "#11": "一覧を直す", "#12": "手順を足す", "#13": "検索を速くする", "#21": "通知を直す", "#22": "色を直す", "#23": "とても長い題でも、折り返さずに 1 行のまま末尾を省略して表示する", "#24": "表を直す", "#25": "図を直す" };
 
 type Add = { number: number; how: { kind: string; before?: string | null }; state: string; problem: string | null; [key: string]: unknown };
 /** 作り物のサーバーの様子。order は NDF の計画の順番待ちの並び、adds はコンテナの行に並ぶ頼み */
@@ -40,7 +40,7 @@ const containerOf = (fake: Fake) => ({
   created_at: ago(9000),
   updated_at: ago(9000),
 });
-const issueOf = (number: number) => ({ github: "acme/web", number, title: TITLES[`#${number}`], url: `https://github.com/acme/web/issues/${number}`, updated_at: ago(number), reason: "out_of_scope" });
+const issueOf = (number: number, reason: string | null = "out_of_scope") => ({ github: "acme/web", number, title: TITLES[`#${number}`], url: `https://github.com/acme/web/issues/${number}`, updated_at: ago(number), reason });
 
 async function open(page: Page): Promise<{ world: LocalWorld; fake: Fake }> {
   const fake: Fake = { order: ["#11", "#12", "#13"], adds: [] };
@@ -123,10 +123,62 @@ test("カードは閉じて始まり、開くまで読まない。着手前へ�
   await page.mouse.up();
   await expect.poll(() => shown(page)).toEqual(["#11", "#21", "#12", "#13", "#22"]);
   await answer(page, fake, "計画が中断しています");
-  await expect(ownRow(page, 22)).toContainText("計画に入れられませんでした。理由: 計画が中断しています");
+  await expect(ownRow(page, 22).getByRole("alert")).toContainText("計画に入れられませんでした。理由: 計画が中断しています");
   await expect(placing(page)).toHaveCount(0);
   // 入れた後も、順番待ちの行はドラッグで並べ替えられる
   await expect(rowOf(page, "#21").locator('[data-part="order-handle"]')).toBeVisible();
+});
+
+/** 行の高さ。行の間の線は、並びの先頭の行に付かないので除く */
+const heightsOf = (rows: Locator) => rows.evaluateAll((all) => all.map((row) => Math.round((row.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(row).borderBlockStartWidth)) * 10) / 10));
+
+test("理由・失敗・途中の知らせがあってもどの行も 1 行で、高さは順番待ちの行と同じ。「⋯」に枠が無く、「更新」は見出しの行にある", async ({ page }) => {
+  if (!isWide(page)) await page.setViewportSize({ width: 360, height: 780 });
+  const { world, fake } = await open(page);
+  const added = (number: number, how: Add["how"], state: string, problem: string | null, seconds: number): Add => ({ add_id: ADD.replace(/..$/, String(number)), github: "acme/web", tracker: "github", number, how, state, problem, at: ago(seconds) });
+  fake.adds.push(
+    added(23, { kind: "plan", before: null }, "failed", "計画が中断しています", 60),
+    added(24, { kind: "run_once" }, "pending", null, 0),
+    added(25, { kind: "plan", before: null }, "applied", null, 600),
+  );
+  const reply = world.replies["session_own_issues.get"] as { item: Record<string, unknown> };
+  reply.item["issues"] = [issueOf(21), issueOf(22, null), issueOf(23), issueOf(24), issueOf(25)];
+  await receive(page);
+  if (isWide(page)) {
+    await page.locator('.nd-panels .dv-sash[role="separator"]').last().focus();
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press("ArrowRight");
+    await expect.poll(async () => Math.round((await panel(page).boundingBox())!.width)).toBe(280);
+  }
+  const summary = ownCard(page).locator("summary");
+  await summary.click();
+  const rows = ownCard(page).locator("[data-own]");
+  await expect(rows).toHaveCount(5);
+  for (const [number, label] of [[23, "失敗"], [24, "依頼中"], [25, "反映待ち"]] as const) await expect(ownRow(page, number).getByText(label, { exact: true })).toBeVisible();
+  const [one, ...others] = await heightsOf(beforeCard(page).locator("li[data-entry]"));
+  expect(others).toEqual([one, one]);
+  expect(await heightsOf(rows)).toEqual([one, one, one, one, one]);
+  expect(await rows.evaluateAll((all) => all.filter((row) => row.scrollWidth > row.clientWidth).length)).toBe(0);
+  await expect(ownRow(page, 21).locator(".nd-menu-button")).toHaveCSS("border-top-width", "0px");
+
+  // 「更新」は見出しの行の中にあり、見出しの文字と重ならない。押すとカードは開いたまま読み直す
+  const refresh = ownCard(page).getByRole("button", { name: "更新" });
+  const [head, button, name] = [(await summary.boundingBox())!, (await refresh.boundingBox())!, (await summary.locator('[data-part="card-name"]').boundingBox())!];
+  expect(button.y).toBeGreaterThanOrEqual(head.y - 1);
+  expect(button.y + button.height).toBeLessThanOrEqual(head.y + head.height + 1);
+  expect(name.x + name.width).toBeLessThanOrEqual(button.x);
+  const before = callsOf(world, "session_own_issues.get").length;
+  reply.item["issues"] = [issueOf(21)];
+  await refresh.click();
+  await expect(rows).toHaveCount(1);
+  expect(callsOf(world, "session_own_issues.get").slice(before).map(({ item }) => item)).toEqual([expect.objectContaining({ refresh: true })]);
+  await expect(ownCard(page).locator("details")).toHaveAttribute("open", "");
+
+  // 行に出さない理由は「⋯」の中で読める
+  await expect(ownCard(page)).not.toContainText("実行してよい範囲の外");
+  await ownRow(page, 21).locator(".nd-menu-button").click();
+  await expect(ownRow(page, 21).getByText("実行してよい範囲の外")).toBeVisible();
+  expect(await menuOutside(ownRow(page, 21).locator(".nd-menu-panel"))).toEqual([]);
+  expect((await new AxeBuilder({ page }).include('section[data-card="own"]').analyze()).violations).toEqual([]);
 });
 
 test("キーボードだけで「計画に入れる」を選んで、計画に入れられる", async ({ page }) => {

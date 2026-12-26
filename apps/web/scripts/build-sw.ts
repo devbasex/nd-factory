@@ -16,10 +16,12 @@ type ViteManifest = Record<string, { file: string; css?: string[]; assets?: stri
 export async function precacheList(distDir: string): Promise<string[]> {
   const manifest = JSON.parse(await readFile(join(distDir, ".vite/manifest.json"), "utf8")) as ViteManifest;
   const paths = new Set(["/index.html", "/manifest.webmanifest"]);
+  // フロントの外から束ねた画像は、ヘルプの文書の画像である。つながらない間は代わりの文を出すので、保存しない（docs/nd-factory/help.md の「文書の出し方」）
+  const documentImages = new Set(Object.entries(manifest).flatMap(([source, { file }]) => (/^\.\.\/.*\.(?:png|jpe?g|gif|webp|svg)$/i.test(source) ? [file] : [])));
   for (const entry of Object.values(manifest)) {
     for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) {
       // mermaid の部品（約 6 MB）は、図のある文書を開いたときだけ読む。文書はつながっていないと読めないので、保存しない
-      if (!/^assets\/mermaid\./.test(file)) paths.add(`/${file}`);
+      if (!/^assets\/mermaid\./.test(file) && !documentImages.has(file)) paths.add(`/${file}`);
     }
   }
   // Web Worker の束ね（会話の解析。assets/<名前>.worker-<ハッシュ>.js）。ビルドの一覧に載らない版でも、オフラインの会話の読み出しに要るので保存する

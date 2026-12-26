@@ -266,6 +266,16 @@ describe("エンドポイント machine での受け渡し", () => {
     expect(e.table.rows("local").filter((row) => String(row["sk"]).startsWith("ACCEPTANCE"))).toHaveLength(2);
   });
 
+  it("「テスト開始」の文を渡した結果を受けると、始めた記録に届いた時刻を残す", async () => {
+    const { e, post } = await start();
+    const input_id = `inp_${uuid(0x71)}`;
+    const common = { schema_version: 1, version: 1, incarnation: INC, machine_id: ENDPOINT_MCH, session_id: SES, expire_at: 1_900_000_000 };
+    e.table.seed("local", writeRow(localInputCodec, { ...common, schema_version: 2, input_id, container_id: SES, session_id: "organizer-1", question_id: null, answers: ["始めてください"], origin: "acceptance_start", state: "claimed", created_at: AT } as never));
+    e.table.seed("local", writeRow(acceptanceStartCodec, { ...common, user_id: ENDPOINT_OWNER, github: "acme/web", test_id: "t-1", start_id: uuid(0x72), kind: "test", input_id, required: { place: "phone", os: null, note: null }, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: true, same_chrome: false, requested_at: AT, delivered_at: null } as never));
+    expect(await post("/v1/machine/local_input_results/create", { results: [{ input_id, state: "delivered" }] })).toMatchObject({ status: 200, body: { results: ["recorded"] } });
+    expect(e.table.rows("local").find((row) => String(row["sk"]).startsWith("ACCEPTANCE_START#"))?.["delivered_at"]).toEqual(expect.any(String));
+  });
+
   it("形の違う一覧は 400、動いていないセッションの一覧は 404 で断る", async () => {
     const { post } = await start();
     const twice = { session_id: SES, github: "acme/web", tests: [testOf(1), testOf(1)] };

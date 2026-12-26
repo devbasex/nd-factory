@@ -1,0 +1,96 @@
+{
+  "operation": "acceptance_tests.start",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "started": {
+          "start_id": "01935b4e-7c2a-7d10-8f3e-000000002520",
+          "kind": "test",
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "required": {
+            "place": "phone",
+            "os": null,
+            "note": null
+          },
+          "actual": {
+            "device": "pc",
+            "os": "macos",
+            "browser": "Chrome"
+          },
+          "substituted": true,
+          "same_chrome": false,
+          "requested_at": "2026-01-03T00:00:00.000Z"
+        },
+        "delivery": {
+          "state": "pending",
+          "failure": null
+        }
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "acceptance_test_waiting"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "session_not_running"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "no_organizer"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "local_machine_read_only"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "repository_not_private"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

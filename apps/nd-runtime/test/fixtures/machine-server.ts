@@ -1,4 +1,5 @@
 import { type ReceivingKeysListResponse, receivingKeysCreateRequest, sessionCarryPartRequest, type SessionCarryPartRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarrySettleRequest, type ApprovalAnswer, type ApprovalAnswerResult, approvalAnswerResultsRequest, approvalRequest, type ApprovalRequest, chunkRequest, heartbeatRequest, inputResultsRequest, inputsRequest, type ChunkItem, type ChunkResponse, type HeartbeatRequest, type HeartbeatResponse, type InputResult, type MachineInput, type NdfSettingReportRequest, ndfSettingReportRequest, ndfSettingsRequest, type NdfSettingsResponse, ndfSettingResultsRequest, type NdfSettingResultsRequest, type SessionInstruction, type SessionReport, type WantedApproval, type RuntimeUpdateRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, sessionReportsRequest, type SessionSecrets, sessionSecretsRequest, type CloudTokens, cloudTokensRequest, type MissionToken, missionTokensRequest, secretScanResultsRequest, type SecretScanResultsRequest, secretTransferDeliverRequest, type SecretTransferDeliverRequest, type SecretTransferOrder, type SettingPlanOutcome, type SettingsBackupHanded, settingsBackupUpdateRequest, type SettingsBackupUpdateRequest, type SettingPlanRequest, settingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import { isAcceptanceOrigin } from "@nd-factory/contracts/rows/local";
 import { sealCode } from "@nd-factory/core/sealed-code";
 import type { CarryPart } from "@nd-factory/contracts/session-carry";
 import type { ResponseSigner } from "@nd-factory/core/response-signature";
@@ -361,7 +362,7 @@ export async function startMachineServer(opts: MachineServerOptions = {}): Promi
       const request = inputsRequest.safeParse(json);
       if (!request.success) server.invalid += 1;
       // API と同じく、出所を読めると知らせない版には、出所の付いた文を返さない
-      const inputs = server.inputs.filter((i) => i.origin === undefined || (request.data?.origins === true && (i.origin !== "session_message" || request.data.session_messages === true)));
+      const inputs = server.inputs.filter((i) => i.origin === undefined || (request.data?.origins === true && (i.origin !== "session_message" || request.data.session_messages === true) && (!isAcceptanceOrigin(i.origin) || request.data.acceptance_tests === true)));
       const owner = inputs.some((i) => i.question_id === null) ? { owner_name: "ops" } : {};
       return reply(res, 200, { inputs, ...owner, request_interval_seconds: opts.interval ?? 2 });
     }

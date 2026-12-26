@@ -1,6 +1,7 @@
 {
-  "reason": "受け入れテストの一覧は、進捗のカードを足す #2522 が使い始める（#2520 では契約と API だけを作った）",
+  "reason": "受け入れテストの一覧と「テスト開始」は、進捗のカードを足す #2522 が使い始める（#2520・#2686 では契約と API だけを作った）",
   "operations": [
-    "acceptance_tests.list"
+    "acceptance_tests.list",
+    "acceptance_tests.start"
   ]
 }

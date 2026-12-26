@@ -287,7 +287,8 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, auditOf, log, nowMs } = exchange;
   const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
   if (recorded === null) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...recorded.writes, auditOf()], async () => {
+  const starts = await local.acceptanceDeliveredWrites(deps.db, auth.row.user_id as Id<"usr">, recorded.delivered, nowMs);
+  return commitAndReply(exchange, [...recorded.writes, ...starts, auditOf()], async () => {
     // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
     await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
     return { results: recorded.results };

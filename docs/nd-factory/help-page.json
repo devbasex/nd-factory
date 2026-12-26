@@ -100,6 +100,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/help.md",
+      "id": "help",
+      "audience": "user",
+      "en": {
+        "title": "How to use Help",
+        "summary": "Open and read the guides in Help, then return to your conversation"
+      }
+    },
+    {
       "path": "docs/operations/start-and-plan.md",
       "id": "start-and-plan",
       "audience": "user",
