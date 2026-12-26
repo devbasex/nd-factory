@@ -377,6 +377,7 @@ consult_guide() {
     cat << EOF
 これは、ndf-home のミッションのセッションである。利用者とねらいを決めてから進める。テーマにするときは themes/ の下にフォルダを作り、ID $1 の theme.md を置く。
 - 決まったことと理由を theme.md に書き、調べたことは同じフォルダの文書に書く。
+- テーマの資料（説明・まとめ・比較など）を頼まれたら、theme.md と同じフォルダに Markdown のファイルで作る。theme.md の本文に、その資料への相対パスのリンクを書く。資料と theme.md の両方を commit し、ndf-home に push するところまで続けて行う。利用者が Claude Docs などの別の置き場を挙げたら、そこに作る。
 - 始まりのブランチは $(cat "$mission") で、ほかのブランチへも移れる。nd-factory は commit を push もマージもしないので、区切りごとに自分で push し、Pull Request の作成とマージか、既定のブランチへの push まで進める。
 - token・鍵・パスワードなどの秘密の値を、ファイルにも commit にも会話にも書かない。
 - git と gh は、利用者本人の GitHub のログインで直に動く。利用者がアクセスできるどのリポジトリも clone でき、既定のブランチへの push・Pull Request の作成とマージ・Issue の作成もできる。codex と kiro-cli も、利用者のログインで使える。

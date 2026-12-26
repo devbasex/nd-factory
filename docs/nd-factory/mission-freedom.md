@@ -237,6 +237,7 @@ K6 と K7 の操作を AI が案として書き、本人が確定する決まり
 `consult_guide` は、次の事実だけを書く。「しない」「聞いてから」「確かめてから」の文は置かない。作る Issue に本人を担当者に付けることだけは、事実でなく決まりとして書く（[作る Issue の担当者](detail/session-claude.md#セッションの-claude-への案内)）。
 
 - ndf-home の作業場所と、テーマの置き場（`themes/<日付>-<短い名前>/theme.md`）
+- テーマの資料の置き場。`theme.md` と同じフォルダの Markdown に作り、`theme.md` からリンクし、どちらも ndf-home に push する。書かないと、コネクタのつながった Claude は Claude Docs に作り、ndf-home に資料が残らないことがある。利用者が別の置き場を挙げたら、そこに作る。Claude Docs などの道具は断たない
 - 使える道具: `gh`・Docker・`ndf`・nd-factory の MCP・`nd-session-message`・`nd-browser`・`nd-doc`・`nd-settings` の打ち方
 - シークレットの名前の一覧の場所と、後から届くこと
 - 本人が押す操作（K1・K6〜K8）は 403 が返り、本人が押す場所の URL が付くこと
