@@ -22,6 +22,7 @@ import {
 } from "../src/storage-asks.ts";
 import { createStorageCleaner, startsStopped, storageCap } from "../src/storage-cleanup.ts";
 import { sessionNames } from "../src/session-containers.ts";
+import { readFlowingIssues } from "../src/session-queues.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // 判断の要る片付け（#1764。docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）
@@ -497,8 +498,30 @@ describe("現状固定: 段階の移り変わりと読めないとき", () => {
 /** `ndf run --status` の出力。番号ごとの状態を渡す */
 const runs = (results: Record<number, string> = {}): CommandResult => ok(`${JSON.stringify({ tool: "run", status: "ok", items: Object.entries(results).map(([n, result]) => ({ kind: "issue", name: `#${n}`, result, step: "merge" })) })}\n`);
 
-/** 実行の状態を読めない答え: 打てない・JSON でない・形の違う行が混じる */
-const UNREADABLE: readonly CommandResult[] = [{ code: 1, stdout: "", stderr: "" }, ok("not json"), ok(JSON.stringify({ items: [{ name: "#53" }] }))];
+/** リリースの実行の行。`name` は Issue の番号でなく、上げる版の段になる（形は NDF 12.19.0 の `ndf run --status`。中身は作り物） */
+const RELEASE_RUN = { kind: "release", name: "minor", result: "waiting", step: "wait_approval" };
+/** リリースの承認を待つ間の `ndf run --status` の出力 */
+const runsWithRelease = (results: Record<number, string>): CommandResult => ok(JSON.stringify({ items: [RELEASE_RUN, ...(JSON.parse(runs(results).stdout) as { items: unknown[] }).items] }));
+
+/** 実行の状態を読めない答え: 打てない・JSON でない・形の違う行が混じる（リリースの行があっても、Issue の行の形は確かめる） */
+const UNREADABLE: readonly CommandResult[] = [
+  { code: 1, stdout: "", stderr: "" },
+  ok("not json"),
+  ok(JSON.stringify({ items: [{ name: "#53" }] })),
+  ok(JSON.stringify({ items: [RELEASE_RUN, { kind: "issue", name: "minor", result: "running" }] })),
+];
+
+describe("流している Issue の番号を読む", () => {
+  const read = (state: CommandResult) => readFlowingIssues(async () => state, "/work/acme");
+
+  it("リリースの行が混ざっていても、流している Issue の番号を読む", async () => {
+    expect(await read(runsWithRelease({ 50: "running", 51: "queued", 52: "stopped" }))).toEqual(new Set([50, 51]));
+  });
+
+  it.each(UNREADABLE)("打てないか、Issue の行の形が違えば null を返す（%#）", async (state) => {
+    expect(await read(state)).toBeNull();
+  });
+});
 
 describe("現状固定: 決めた操作を、消す直前に事実を読み直してから行う", () => {
   const names = sessionNames(SES, MACHINE_ID);
@@ -589,6 +612,12 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
         for (const name of [path(53), path(54)]) expect(text).toContain(name);
       }
       expect(pc.executed).toEqual([{ name: path(53), operation: "remove_worktree" }]);
+    });
+
+    it("リリースの承認を待つ間も、流している作業場所を候補に入れず、ほかは読めたものとして頼む", async () => {
+      const text = (await flow(runsWithRelease({ 50: "running", 51: "running", 52: "queued", 53: "stopped" }))).sent[0]?.text ?? "";
+      for (const name of [path(50), path(51), "/work/other/tree", "ndf run の状態を読めない"]) expect(text).not.toContain(name);
+      for (const name of [path(53), path(54)]) expect(text).toContain(name);
     });
 
     it("実行の状態を読めないときは、その事実を添えて頼み、判断が消すと答えても消さない", async () => {
