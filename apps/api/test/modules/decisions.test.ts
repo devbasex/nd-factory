@@ -817,22 +817,23 @@ describe("ndf ask の質問（#629）", () => {
 });
 
 // `ndf ask` の検証依頼（docs/nd-factory/detail/decisions.md の「検証依頼」）。中身は作り物
+const VERIFY: NonNullable<ApprovalMaterial["verify"]> = {
+  question_id: "fedcba9876543210fedcba9876543210",
+  title: "本物の SSO の設定で、セッションから AWS にログインできること",
+  target: { ref: "#123", title: "セッションのコンテナで AWS を使えるようにする", version: "nd ランタイム 0.14.0" },
+  purpose: "済むと #123 を閉じられる",
+  why_you: "あなたの AWS のアカウントでのログインが要る",
+  cost: "約 5 分。動いているセッションには影響しない",
+  preparation: "PC に AWS の SSO の設定があること",
+  steps: [
+    { open: "設定 → シークレット", do: "設定を貼り付けて保存する", expect: "一覧に 1 行増える" },
+    { open: "新しいセッション", do: "1 のシークレットを選んで始める", expect: "会話が始まる" },
+  ],
+  rollback: "設定 → シークレットで、1 の行を削除する",
+  asked_at: "2026-12-17T21:00:00.000Z",
+};
+
 describe("ndf ask の検証依頼（#1007）", () => {
-  const VERIFY: NonNullable<ApprovalMaterial["verify"]> = {
-    question_id: "fedcba9876543210fedcba9876543210",
-    title: "本物の SSO の設定で、セッションから AWS にログインできること",
-    target: { ref: "#123", title: "セッションのコンテナで AWS を使えるようにする", version: "nd ランタイム 0.14.0" },
-    purpose: "済むと #123 を閉じられる",
-    why_you: "あなたの AWS のアカウントでのログインが要る",
-    cost: "約 5 分。動いているセッションには影響しない",
-    preparation: "PC に AWS の SSO の設定があること",
-    steps: [
-      { open: "設定 → シークレット", do: "設定を貼り付けて保存する", expect: "一覧に 1 行増える" },
-      { open: "新しいセッション", do: "1 のシークレットを選んで始める", expect: "会話が始まる" },
-    ],
-    rollback: "設定 → シークレットで、1 の行を削除する",
-    asked_at: "2026-12-17T21:00:00.000Z",
-  };
   const materialOf = (verify = VERIFY): ApprovalMaterial => ({ summary: null, design_review: null, diff: null, merge: null, verify, unknown_fields: [], truncated: [] });
 
   async function requested(verify = VERIFY) {
@@ -851,6 +852,19 @@ describe("ndf ask の検証依頼（#1007）", () => {
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
     expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
     expect(w.table.rows("notices").map((row) => [row["kind"], row["target_id"], row["approval"]])).toEqual([["verification", id, undefined]]);
+  });
+
+  // 有無は 3 通り。「済んだ」「できない」の 2 つのボタンにするのは、無い（false）だけ
+  it.each<[string, Partial<typeof VERIFY>]>([
+    ["着手の条件がある", { acceptance_test_id: "acme-row-1", has_condition: true }],
+    ["着手の条件が無い", { acceptance_test_id: "acme-row-1", has_condition: false }],
+    ["行の ID も有無も添えない（前の版の nd ランタイム。分からない）", {}],
+  ])("検証依頼を読むと、行の ID と着手の条件の有無が送られたとおりに分かる: %s（#2685）", async (_name, sent) => {
+    const { w, id } = await requested({ ...VERIFY, ...sent });
+    const item = await detail(w, id);
+    const { acceptance_test_id, has_condition } = (item as { material: { verify: typeof VERIFY } }).material.verify;
+    expect({ acceptance_test_id, has_condition }).toEqual({ acceptance_test_id: sent.acceptance_test_id, has_condition: sent.has_condition });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
   });
 
   it("材料の秘密の形は、もう一度伏せ字にしてから置く", async () => {
@@ -1174,6 +1188,36 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const relay = !("step" in over) ? RELAY : { ...RELAY, no_mock: "見た目を変えない", options: [{ ...plain[0]!, word: "approved" as const }, { ...plain[1]!, word: "request_changes" as const }] };
     expect(await w.triages([triage({ action: "escalate", relay })])).toEqual([{ result: "recorded", question_id: null }]);
     expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "escalated" });
+  });
+
+  const verifying = (verify: typeof VERIFY, issuer: ApprovalRequest["issuer"] = "worker") =>
+    asking({ step: "ask_verification", issue: 123, what: verify.title, material: { ...materialOf(), ask: undefined, verify }, issuer });
+  const asExpected = () => triage({ action: "answer", word: "as_expected" as const });
+
+  it.each([["ワーカー", "worker"], ["レフェリー", "referee"], ["オーガナイザー", "organizer"], ["バトラー", "butler"], ["出した者を送らない前の版", undefined]] as const)(
+    "行の ID の付いた検証依頼は、%s が出しても捌く者に回さずすぐ人へ出し、AI の答えを 403 human_only で断って待ちのまま残す（#2685）",
+    async (_name, issuer) => {
+      const { w, id, row, asks, counts } = await held({ ...verifying({ ...VERIFY, acceptance_test_id: "acme-row-1" }), issuer }, { butler: true });
+      expect(row).toMatchObject({ gate: "verify", answerable: true, triaged_by: null });
+      expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
+      await w.waits([place([DIGEST])]);
+      expect(await asks()).toEqual([]);
+      expect(await w.triages([asExpected()])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: true, can_answer: true, triage_reason: null });
+      expect(await answerTo(w, id, { answer: "as_expected" })).toMatchObject({ ok: true });
+    },
+  );
+
+  it("行の ID の無い検証依頼は、今までどおり捌く者に回し、捌く者が答えられる（#2685）", async () => {
+    const { w, id, row } = await held(verifying(VERIFY), { butler: true });
+    expect(row).toMatchObject({ gate: "verify", answerable: false, triaged_by: "butler" });
+    expect(await w.triages([asExpected()])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await detail(w, id)).toMatchObject({ state: "answered", answer: { word: "as_expected" } });
+  });
+
+  it("行の ID の無い検証依頼は、人へ出た後の AI の答えを、今までどおり triage_closed で断る（#2685）", async () => {
+    const { w } = await held(verifying(VERIFY), { conversation: false });
+    expect(await w.triages([asExpected()])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
   });
 
   it("取り下げは `ndf ask` の質問と検証依頼だけで、受けたら NDF で取り下げる質問の ID を返す。承認は取り下げられない", async () => {
