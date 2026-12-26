@@ -181,14 +181,17 @@ export type MenuItemProps = {
   danger?: boolean;
   // 押せない理由。項目のすぐ下に出し、読み上げでも項目に結び付ける。null は押せる
   reason?: string | null;
+  // 項目に添える説明。押せるかどうかは変えず、押せない理由と同じ所に 1 つ 1 段落で出す
+  notes?: readonly string[];
   // 理由を出さずに押せなくする（操作の途中など）
   disabled?: boolean;
 } & Pick<ComponentProps<"button">, "aria-label"> & { "data-control"?: string };
 
 /** 「⋯」の中の、押すと始まる項目。押せない間も矢印キーで来られるようにし、理由を読み上げで聞けるようにする */
-export function MenuItem({ icon, children, onSelect, danger = false, reason = null, disabled = false, ...rest }: MenuItemProps) {
+export function MenuItem({ icon, children, onSelect, danger = false, reason = null, notes = [], disabled = false, ...rest }: MenuItemProps) {
   const note = useId();
   const blocked = disabled || reason !== null;
+  const isNoted = reason !== null || notes.length > 0;
   return (
     <>
       <button
@@ -198,16 +201,25 @@ export function MenuItem({ icon, children, onSelect, danger = false, reason = nu
         data-menu-item
         data-danger={danger}
         aria-disabled={blocked}
-        aria-describedby={reason === null ? undefined : note}
+        aria-describedby={isNoted ? note : undefined}
         onClick={blocked ? undefined : onSelect}
       >
         <Face icon={icon}>{children}</Face>
       </button>
-      {reason === null ? null : (
-        <p className="nd-note nd-menu-reason" id={note} data-part="menu-reason">
-          {reason}
-        </p>
-      )}
+      {isNoted ? (
+        <div id={note}>
+          {reason === null ? null : (
+            <p className="nd-note nd-menu-reason" data-part="menu-reason">
+              {reason}
+            </p>
+          )}
+          {notes.map((text) => (
+            <p key={text} className="nd-note nd-menu-reason" data-part="menu-note">
+              {text}
+            </p>
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }

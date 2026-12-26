@@ -1197,11 +1197,12 @@ textarea {
   flex: 1;
   min-inline-size: 0;
 }
-/* 押せない理由は、項目の名前の頭にそろえて、すぐ下に出す */
+/* 押せない理由と説明は、項目の名前の頭にそろえて、すぐ下に出す */
 .nd-menu-reason {
   margin: 0;
   padding-block-end: var(--space-1);
   padding-inline: calc(1.25rem + 2 * var(--space-3)) var(--space-3);
+  overflow-wrap: anywhere;
   white-space: normal;
 }
 .nd-menu-foot {
@@ -3249,7 +3250,8 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
 .nd-order-handle {
   flex: none;
 }
-.nd-order-menu > .nd-menu-button {
+/* 行の中の小さなメニューのボタン。「自分のIssue / Ticket」の「⋯」も同じ見た目にする（#2714） */
+:is(.nd-order-menu, .nd-own-menu) > .nd-menu-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3259,18 +3261,65 @@ label:has(> input:is([type="checkbox"], [type="radio"])) .nd-note {
   border: 0;
   background: none;
   color: var(--color-muted);
+}
+.nd-order-menu > .nd-menu-button {
   cursor: grab;
+}
+.nd-own-menu {
+  flex: none;
 }
 .nd-run-row[data-dragging="true"] {
   opacity: 0.6;
 }
 /* 「自分のIssue / Ticket」の行（#2616）。左端の持ち手は、マウスで着手前へドラッグするときだけに使う */
-.nd-own-tools {
+.nd-run-row[data-own] {
+  flex-wrap: nowrap;
+}
+/* 「更新」はカードの見出しの行の、開閉の印の左に重ねる。開いている間は、見出しの文字がその下に入らないよう空ける */
+.nd-queue-card[data-card="own"] {
+  --own-refresh-size: 5.5rem;
+  position: relative;
+}
+.nd-queue-card[data-card="own"] > details[open] [data-part="card-name"] {
+  max-inline-size: calc(100% - var(--own-refresh-size));
+}
+.nd-own-refresh {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: calc(var(--space-3) + 1.25rem);
+}
+.nd-own-refresh .nd-button {
+  border: 0;
+  background: none;
+  color: var(--color-link);
+}
+.nd-own-refresh .nd-button[aria-disabled="true"] {
+  color: var(--color-muted);
+}
+/* リポジトリの名前と、その全体に当てはまる理由。名前だけを「…」で省略する */
+.nd-own-repo {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  padding: var(--space-1) var(--space-3);
+  gap: var(--space-2);
+  padding-block: var(--space-1) 0;
+}
+.nd-own-repo > [data-part="repo-name"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-own-repo > .nd-queue-tag {
+  flex: none;
+}
+/* 途中と失敗の知らせの短いラベル。読み上げ用の全文を中に隠すので、位置の基準にする */
+.nd-own-state {
+  position: relative;
+  flex: none;
+  align-self: center;
+}
+.nd-own-state[role="alert"] {
+  color: var(--color-danger-ink);
 }
 .nd-own-grip {
   display: inline-flex;
