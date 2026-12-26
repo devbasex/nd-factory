@@ -1,4 +1,5 @@
-import type { EditorFilePlace } from "@nd-factory/core/editor-relay";
+import { editorPathOf, splitEditorPath } from "@nd-factory/core/editor-files";
+import type { EditorFilePlace, EditorFileTarget } from "@nd-factory/core/editor-relay";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 
@@ -63,4 +64,32 @@ export const blockOfRefusal = (reason: string | undefined): EditorBlock => (reas
 export function placeNoteOf(issue: number | null, place: EditorFilePlace | null): MessageKey | null {
   if (place === null) return "local.editor.openFailed";
   return issue !== null && place === "main" ? "local.editor.mainPlace" : null;
+}
+
+/** ファイルの場所の書き方。サブリポジトリのファイルと、リポジトリが 2 つ以上あるときの主リポジトリ（main）のファイルには、リポジトリの名前を付ける */
+export function editorPathLabel(path: string, main: string | null = null): string {
+  const { repo, path: inner } = splitEditorPath(path);
+  const name = repo ?? main;
+  return name === null ? path : inner === "" ? name : `${name}: ${inner}`;
+}
+
+/** リポジトリの短い名前（owner を除く） */
+export const shortRepository = (repo: string): string => repo.slice(repo.lastIndexOf("/") + 1);
+
+type Candidate = { readonly path: string; readonly place: EditorFilePlace };
+
+/**
+ * 開くファイルの候補と、実行の Issue。実行の Issue があれば、その作業場所を先に探す。サブリポジトリ（subs にあるもの）を指すなら、その clone の中だけを探し、
+ * 主リポジトリの同じ名前のファイルを代わりに開かない。知らないリポジトリの Issue の番号は、主リポジトリの作業場所に当てない
+ */
+export function openPlanOf(target: Pick<EditorFileTarget, "path" | "issue" | "repo">, main: string, subs: readonly string[]): { readonly issue: number | null; readonly candidates: readonly Candidate[] } {
+  const isSame = (one: string): boolean => one.toLowerCase() === target.repo?.toLowerCase();
+  const isMain = target.repo === undefined || isSame(main);
+  const sub = isMain ? undefined : subs.find(isSame);
+  const issue = isMain || sub !== undefined ? target.issue : null;
+  const pathIn = (path: string): string => (sub === undefined ? path : editorPathOf(sub, path));
+  return {
+    issue,
+    candidates: [...(issue === null ? [] : [{ path: pathIn(`.worktrees/run/${issue}/${target.path}`), place: "worktree" as const }]), { path: pathIn(target.path), place: "main" }],
+  };
 }

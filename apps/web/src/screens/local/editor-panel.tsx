@@ -1,9 +1,8 @@
 import { MergeView } from "@codemirror/merge";
 import { type EditorState, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { EditorFileEvent, EditorFileReply } from "@nd-factory/core/editor-files";
-import type { EditorFilePlace } from "@nd-factory/core/editor-relay";
-import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type EditorFileEvent, type EditorFileReply, splitEditorPath } from "@nd-factory/core/editor-files";
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -12,8 +11,9 @@ import { isShortcut } from "../frame/shortcut.ts";
 import { digestOf } from "../shared/digest.ts";
 import { codeState, goToLine, languageOf, languagePart, mergeSideExtensions, readOnlyOf, readOnlyPart } from "./editor-code.ts";
 import { EditorBlockNotice } from "./editor-block.tsx";
-import { placeNoteOf } from "./editor-state.ts";
+import { editorPathLabel, openPlanOf, placeNoteOf, shortRepository } from "./editor-state.ts";
 import { type FileOpen, useSessionFiles } from "./editor-connection.ts";
+import { KnownReposContext } from "./queue-panel.tsx";
 
 // セッションのエディターのパネル（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、フロントのオリジンから中継へ直につなぎ、ファイルの操作（読む・書く・見張る）で CodeMirror 6 の本文を描く。
@@ -24,7 +24,7 @@ type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 type LocalClient = RouteClient<"R17">;
 
-/** 開いているファイル 1 つ。path は作業場所からの相対の path（実行の作業場所なら `.worktrees/run/<番号>/` から） */
+/** 開いているファイル 1 つ。path は作業場所からの相対の path（実行の作業場所なら `.worktrees/run/<番号>/` から）で、サブリポジトリのファイルなら `/<owner>/<name>/` から始まる */
 type FileTab = {
   readonly path: string;
   state: EditorState;
@@ -111,20 +111,25 @@ function EditorCode({ empty, linked, diffing, host, diffHost }: EditorCodeProps)
   );
 }
 
-type EditorTabsProps = { tabs: readonly FileTab[]; current: string | null; onShow: (path: string) => void; onPin: (tab: FileTab) => void };
+/** main は、リポジトリが 2 つ以上あるときの主リポジトリの名前。1 つだけなら null で、どのリポジトリのファイルかを出さない */
+type EditorTabsProps = { main: string | null; tabs: readonly FileTab[]; current: string | null; onShow: (path: string) => void; onPin: (tab: FileTab) => void };
 
 /** 開いているファイルのタブ。押すとそのファイルを本文に出し、プレビューのタブはダブルクリックで残す */
-function EditorTabs({ tabs, current, onShow, onPin }: EditorTabsProps) {
+function EditorTabs({ main, tabs, current, onShow, onPin }: EditorTabsProps) {
   const { t } = useI18n();
   if (tabs.length === 0) return null;
   return (
     <div className="nd-editor-tabs" role="group" aria-label={t("local.editor.files")}>
-      {tabs.map((tab) => (
-        <button key={tab.path} type="button" className="nd-editor-tab" title={tab.path} aria-current={tab.path === current ? "page" : undefined} data-preview={tab.preview} onClick={() => onShow(tab.path)} onDoubleClick={() => onPin(tab)}>
-          {baseName(tab.path)}
-          {tab.dirty ? " ●" : ""}
-        </button>
-      ))}
+      {tabs.map((tab) => {
+        const repo = splitEditorPath(tab.path).repo ?? main;
+        return (
+          <button key={tab.path} type="button" className="nd-editor-tab" title={editorPathLabel(tab.path, main)} aria-current={tab.path === current ? "page" : undefined} data-preview={tab.preview} onClick={() => onShow(tab.path)} onDoubleClick={() => onPin(tab)}>
+            {baseName(tab.path)}
+            {tab.dirty ? " ●" : ""}
+            {repo === null ? null : <span className="nd-editor-repo"> {shortRepository(repo)}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -168,12 +173,12 @@ function EditorBanner({ tab, working, onShowDiff, onTakeTheirs, onOverwrite, onS
 }
 
 /** 下の帯。今のファイルの場所・カーソルの位置・保存の状態と「保存」 */
-function EditorStatus({ tab, cursor, working, onSave }: { tab: FileTab; cursor: { line: number; column: number }; working: boolean; onSave: () => void }) {
+function EditorStatus({ main, tab, cursor, working, onSave }: { main: string | null; tab: FileTab; cursor: { line: number; column: number }; working: boolean; onSave: () => void }) {
   const { t } = useI18n();
   const status = working ? "local.editor.readOnlyState" : tab.dirty ? "local.editor.unsaved" : "local.editor.saved";
   return (
     <div className="nd-editor-status" data-part="editor-status">
-      <span className="nd-editor-path">{tab.path}</span>
+      <span className="nd-editor-path">{editorPathLabel(tab.path, main)}</span>
       <span className="nd-editor-cursor">
         {cursor.line}:{cursor.column}
       </span>
@@ -208,17 +213,16 @@ function adoptOwnWrite(tab: FileTab, sha: string | null): boolean {
 
 const shaOf = (reply: EditorFileReply): string | null => (reply.ok && "sha256" in reply ? reply.sha256 : null);
 
-/** 開くファイルの候補。実行の Issue があれば、その作業場所を先に探す */
-const candidatesOf = (target: FileOpen["target"]): readonly { readonly path: string; readonly place: EditorFilePlace }[] => [
-  ...(target.issue === null ? [] : [{ path: `.worktrees/run/${target.issue}/${target.path}`, place: "worktree" as const }]),
-  { path: target.path, place: "main" },
-];
-
 export function EditorPanel({ client, machine, container, working, resume, onFind }: EditorPanelProps) {
   const { t } = useI18n();
   // 接続は、サイドバーの作業場所と検索と分け合う
   const { files, state: connection, block } = useSessionFiles(client, machine, container);
   const { opened, linked, waiting } = connection;
+  const main = connection.others.length === 0 ? null : container.repository;
+  // ファイルの名前から開くときの、そのファイルのリポジトリを探す先
+  const { repositories } = useContext(KnownReposContext);
+  const plan = useRef((target: FileOpen["target"]) => openPlanOf(target, container.repository, repositories));
+  plan.current = (target) => openPlanOf(target, container.repository, repositories);
   const [note, setNote] = useState<MessageKey | null>(null);
   // 開いているファイルの並びと、今のファイル。中身は tabs に置き、描き直すときは version を進める
   const [order, setOrder] = useState<readonly string[]>([]);
@@ -257,7 +261,7 @@ export function EditorPanel({ client, machine, container, working, resume, onFin
     (path: string, doc: string): EditorState =>
       codeState(doc, {
         readOnly: workingRef.current,
-        label: path,
+        label: editorPathLabel(path),
         onSave: () => void saveRef.current(),
         onUpdate: (update) => {
           const tab = tabs.current.get(path);
@@ -368,12 +372,13 @@ export function EditorPanel({ client, machine, container, working, resume, onFin
     async (open: FileOpen) => {
       const { target, preview } = open;
       setNote(null);
-      for (const { path, place } of candidatesOf(target)) {
+      const { issue, candidates } = plan.current(target);
+      for (const { path, place } of candidates) {
         const shown = tabs.current.get(path);
         if (shown !== undefined) {
           shown.preview &&= preview;
           show(path, target.line);
-          setNote(placeNoteOf(target.issue, place));
+          setNote(placeNoteOf(issue, place));
           redraw();
           return;
         }
@@ -385,11 +390,11 @@ export function EditorPanel({ client, machine, container, working, resume, onFin
         tabs.current.set(path, { path, state, base: reply.sha256, saved: state.doc, unconfirmed: new Map(), dirty: false, preview, conflict: null, diff: null });
         setOrder((last) => [...last.filter((one) => one !== path), path]);
         show(path, target.line);
-        setNote(placeNoteOf(target.issue, place));
+        setNote(placeNoteOf(issue, place));
         watch();
         return;
       }
-      setNote(placeNoteOf(target.issue, null));
+      setNote(placeNoteOf(issue, null));
     },
     [ask, dropPreview, show, stateOf, watch],
   );
@@ -494,7 +499,7 @@ export function EditorPanel({ client, machine, container, working, resume, onFin
       {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onForce={files.force} onRetry={files.retry} />}
       {/* 中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
       <div className="nd-editor-doc" hidden={!opened || (block !== null && block !== "dropped")}>
-        <EditorTabs tabs={order.flatMap((path) => tabs.current.get(path) ?? [])} current={current} onShow={(path) => show(path, null)} onPin={pin} />
+        <EditorTabs main={main} tabs={order.flatMap((path) => tabs.current.get(path) ?? [])} current={current} onShow={(path) => show(path, null)} onPin={pin} />
         {tab === undefined ? null : (
           <EditorBanner
             tab={tab}
@@ -506,7 +511,7 @@ export function EditorPanel({ client, machine, container, working, resume, onFin
           />
         )}
         <EditorCode empty={order.length === 0} linked={linked} diffing={diff !== null} host={host} diffHost={diffHost} />
-        {tab === undefined ? null : <EditorStatus tab={tab} cursor={cursor} working={working} onSave={() => void save()} />}
+        {tab === undefined ? null : <EditorStatus main={main} tab={tab} cursor={cursor} working={working} onSave={() => void save()} />}
       </div>
     </div>
   );

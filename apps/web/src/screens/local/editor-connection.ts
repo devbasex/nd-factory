@@ -1,4 +1,4 @@
-import type { EditorFileEvent, EditorFileReply, EditorFileRequest } from "@nd-factory/core/editor-files";
+import type { EditorFileEvent, EditorFileReply, EditorFileRequest, EditorRepository } from "@nd-factory/core/editor-files";
 import type { EditorFileTarget } from "@nd-factory/core/editor-relay";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
@@ -28,10 +28,14 @@ type FilesState = {
   readonly waiting: FileOpen | null;
   /** 開いているファイルのうち、AI が変えて、まだ開き直していないもの */
   readonly changed: ReadonlySet<string>;
+  /** 主リポジトリのほかのリポジトリ。まだ答えを受けていないか、リポジトリが 1 つか、前の版の nd ランタイムなら空 */
+  readonly others: readonly EditorRepository[];
 };
 
-const INITIAL: FilesState = { refused: null, confirmed: false, opened: false, linked: false, waiting: null, changed: new Set() };
+const INITIAL: FilesState = { refused: null, confirmed: false, opened: false, linked: false, waiting: null, changed: new Set(), others: [] };
 const FAILED: EditorFileReply = { ok: false, error: "failed" };
+
+const isSameRepositories = (a: readonly EditorRepository[], b: readonly EditorRepository[]): boolean => a.length === b.length && a.every(({ repo, cloned }, i) => repo === b[i]?.repo && cloned === b[i].cloned);
 
 function createSessionFiles(place: FilesPlace) {
   let state = INITIAL;
@@ -130,6 +134,8 @@ function createSessionFiles(place: FilesPlace) {
   return {
     /** ツリーの開いているフォルダー。ツリーを描き直しても、会話を行き来しても保つ */
     expanded: [] as string[],
+    /** リポジトリの行を 1 度でも並べたか。初めて並べるときだけ、主リポジトリを開いて始める */
+    hasRepositories: false,
     /** 検索の 2 つの欄の文。結果の行を開いて戻っても保つ */
     queries: { find: "", grep: "" },
     getState: () => state,
@@ -147,7 +153,7 @@ function createSessionFiles(place: FilesPlace) {
         if (holders > 0) return;
         disconnect();
         // 開く求めが残っていれば、次に描くエディターのパネルへ渡す（スマートフォンの幅で、作業場所からエディターへ移る間）。そのときは「それでも開く」も聞き直さない
-        set({ ...INITIAL, waiting: state.waiting, confirmed: state.confirmed && state.waiting !== null });
+        set({ ...INITIAL, others: state.others, waiting: state.waiting, confirmed: state.confirmed && state.waiting !== null });
       };
     },
     allow(next: boolean) {
@@ -161,7 +167,11 @@ function createSessionFiles(place: FilesPlace) {
       set({ refused: null, opened: false, linked: false });
       sync();
     },
-    request: (one: EditorFileRequest): Promise<EditorFileReply> => link?.request(one) ?? Promise.resolve(FAILED),
+    async request(one: EditorFileRequest): Promise<EditorFileReply> {
+      const reply = await (link?.request(one) ?? FAILED);
+      if (reply.ok && !isSameRepositories(reply.others ?? [], state.others)) set({ others: reply.others ?? [] });
+      return reply;
+    },
     /** 見張っているファイルが変わった知らせを受ける */
     listen(listener: (event: EditorFileEvent) => void) {
       listeners.add(listener);

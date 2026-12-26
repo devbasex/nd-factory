@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EDITOR_FILE_LIMITS, editorFileRequest, isSecretFile } from "../src/editor-files.ts";
+import { EDITOR_FILE_LIMITS, editorFileRequest, editorPathOf, isSecretFile, splitEditorPath } from "../src/editor-files.ts";
 
 // エディターのファイルの操作の要求の形（session-editor.md の「軽いエディターに替える」の「決めたこと」）
 
@@ -18,6 +18,25 @@ describe("ファイルの操作の要求", () => {
       { op: "watch", paths: ["src/a.ts", ".worktrees/run/1/src/a.ts"] },
     ];
     for (const value of good) expect(editorFileRequest(value), JSON.stringify(value)).toEqual(value);
+  });
+
+  it("サブリポジトリのファイルは /<owner>/<name>/ から始まる path で受ける。根を受けるのは一覧だけで、上の階層へは出られない", () => {
+    const good = [
+      { op: "list", path: "/acme/api" },
+      { op: "list", path: "/acme/api/src" },
+      { op: "read", path: "/acme/api/src/a.ts" },
+      { op: "write", path: "/acme/.github/a.ts", content: "x", base: null },
+      { op: "watch", paths: ["src/a.ts", "/acme/api/src/a.ts"] },
+    ];
+    for (const value of good) expect(editorFileRequest(value), JSON.stringify(value)).toEqual(value);
+    const bad = ["/acme/api", "/acme/api/", "/acme", "/", "//acme/api/a", "/acme/../a.ts", "/../etc/a", "/acme/api/../web/a.ts", "/acme/api/-rf", "/acme/api//a", "/acme/api/a\nb"];
+    for (const path of bad) expect(editorFileRequest({ op: "read", path }), path).toBeNull();
+    for (const path of ["/", "/acme", "/acme/..", "/acme/api/"]) expect(editorFileRequest({ op: "list", path }), path).toBeNull();
+  });
+
+  it("リポジトリの path は、分けると元のリポジトリと相対の path に戻る", () => {
+    for (const path of ["", "src/a.ts"]) expect(splitEditorPath(editorPathOf("acme/api", path))).toEqual({ repo: "acme/api", path });
+    expect(splitEditorPath("acme/api/a.ts")).toEqual({ repo: null, path: "acme/api/a.ts" });
   });
 
   it("作業場所の外を指す path・要約値の無い保存・空の検索・知らない操作は受けない", () => {

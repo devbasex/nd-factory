@@ -75,6 +75,10 @@ describe("エディターのファイルの操作の通し", () => {
     docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/session.sh"], await readFile(SESSION_SCRIPT, "utf8"));
     docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/nd-runtime.mjs"], await readFile(bundle, "utf8"));
     await rm(out, { recursive: true, force: true });
+    // サブリポジトリ acme/api は clone があり、acme/later はまだ無い
+    const project = { name: "demo", consultation: false, repositories: [{ github_repo: "acme/demo", primary: true }, { github_repo: "acme/api", primary: false }, { github_repo: "acme/later", primary: false }], secrets: [], clouds: [] };
+    docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/project.json"], JSON.stringify(project));
+    inContainer(`set -e; mkdir -p "$1"; cd "$1"; git init -q .; printf 'api file\\n' > notes.txt`, "/work/api");
     inContainer(
       `set -e; mkdir -p "$1/src" /work/outside; cd "$1"; git init -q .
        printf 'export const needle = 1;\\n' > src/lib.ts
@@ -129,17 +133,23 @@ describe("エディターのファイルの操作の通し", () => {
     expect(list["entries"]).not.toContainEqual(expect.objectContaining({ name: ".git" }));
 
     const read = await request({ op: "read", path: "notes.txt" });
-    expect(read).toEqual({ ok: true, content: `${PLAIN} needle\n`, sha256: sha(`${PLAIN} needle\n`) });
+    expect(read).toMatchObject({ ok: true, content: `${PLAIN} needle\n`, sha256: sha(`${PLAIN} needle\n`) });
     expect(await request({ op: "read", path: "out-link.txt" })).toEqual({ ok: false, error: "outside" });
     expect(await request({ op: "read", path: ".git/config" })).toEqual({ ok: false, error: "outside" });
 
-    expect(await request({ op: "watch", paths: ["notes.txt"] })).toEqual({ ok: true });
-    expect(await request({ op: "write", path: "notes.txt", content: `${PLAIN} saved\n`, base: read["sha256"] })).toEqual({ ok: true, sha256: sha(`${PLAIN} saved\n`) });
+    // 同じ 1 本で、サブリポジトリの同じ名前のファイルを別に読む
+    const others = [{ repo: "acme/api", cloned: true }, { repo: "acme/later", cloned: false }];
+    expect(list["others"]).toEqual(others);
+    expect(await request({ op: "read", path: "/acme/api/notes.txt" })).toMatchObject({ ok: true, content: "api file\n" });
+    expect(await request({ op: "read", path: "/acme/later/notes.txt" })).toEqual({ ok: false, error: "outside" });
+
+    expect(await request({ op: "watch", paths: ["notes.txt"] })).toEqual({ ok: true, others });
+    expect(await request({ op: "write", path: "notes.txt", content: `${PLAIN} saved\n`, base: read["sha256"] })).toMatchObject({ ok: true, sha256: sha(`${PLAIN} saved\n`) });
     expect(inContainer('cat "$1/notes.txt"', WORKSPACE)).toBe(`${PLAIN} saved\n`);
     // 古い要約値での保存は書かない
     expect(await request({ op: "write", path: "notes.txt", content: "stale\n", base: read["sha256"] })).toEqual({ ok: false, error: "conflict", sha256: sha(`${PLAIN} saved\n`) });
 
-    expect(await request({ op: "find", query: "lib" })).toEqual({ ok: true, paths: ["src/lib.ts"] });
+    expect(await request({ op: "find", query: "lib" })).toMatchObject({ ok: true, paths: ["src/lib.ts"] });
     const grep = await request({ op: "grep", query: "needle" });
     expect((grep["matches"] as { path: string }[]).map((one) => one.path)).toEqual(["src/lib.ts"]);
 

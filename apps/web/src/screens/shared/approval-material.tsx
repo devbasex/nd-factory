@@ -13,7 +13,7 @@ import { AskMaterial } from "./ask-material.tsx";
 import { RequirementMaterial } from "./requirement-material.tsx";
 import { VerifyMaterial } from "./verify-material.tsx";
 import { DiffText } from "./diff-text.tsx";
-import { diffFileTargets } from "../local/editor-open.tsx";
+import { diffFileTargets, type RunPlace } from "../local/editor-open.tsx";
 import { groupRisks } from "./risk-groups.ts";
 
 // 承認資料の中身（docs/nd-factory/detail/decisions.md の「承認資料」）。承認の詳細（R6）と、会話の横のパネル（R17）が同じものを出す。
@@ -395,13 +395,14 @@ function Overview({ approval }: { approval: Approval }) {
 // ---- 差分・含まれる PR ----
 
 /**
- * 差分の実行の作業場所（`.worktrees/run/<番号>/`）の Issue の番号。依頼が、待っている実行の置き場のリポジトリの Issue を 1 つだけ指すときだけ。
- * ほかのリポジトリの Issue は、セッションの作業場所に無い
+ * 承認の実行のリポジトリと Issue の番号。番号は、Issue を 1 つだけ指し、それが承認のリポジトリのものであるときだけ持ち、
+ * 差分の実行の作業場所（`.worktrees/run/<番号>/`）を探すのに使う
  */
-function runIssueOf(approval: Approval): number | null {
-  const [only, ...rest] = approval.issues;
-  const [repository, number] = only?.split("#") ?? [];
-  return rest.length === 0 && repository !== undefined && repository === approval.place?.repository && number !== undefined ? Number(number) : null;
+function runPlaceOf(approval: Approval): RunPlace {
+  const repo = repositoryOf(approval);
+  const [only, ...rest] = approval.issues.map(issueOf);
+  const isRun = only !== undefined && rest.length === 0 && only.repository === repo;
+  return { issue: isRun ? Number(only.number) : null, ...(repo === null ? {} : { repo }) };
 }
 
 function Diff({ approval }: { approval: Approval }) {
@@ -417,7 +418,7 @@ function Diff({ approval }: { approval: Approval }) {
           <h3>{t("screens.approvalDetail.items.documentDiff")}</h3>
           <div className="nd-scroll nd-code" tabIndex={0}>
             <pre data-diff="">
-              <DiffText text={material.diff} files={diffFileTargets(material.diff, runIssueOf(approval))} />
+              <DiffText text={material.diff} files={diffFileTargets(material.diff, runPlaceOf(approval))} />
             </pre>
           </div>
         </section>
@@ -635,7 +636,7 @@ export function Material({ approval }: { approval: Approval }) {
       {approval.material?.verify !== undefined ? (
         <VerifyMaterial approvalId={approval.approval_id} verify={approval.material.verify} relayed={relayed} />
       ) : approval.material?.ask !== undefined ? (
-        <AskMaterial ask={approval.material.ask} relayed={relayed} />
+        <AskMaterial ask={approval.material.ask} repo={runPlaceOf(approval).repo} relayed={relayed} />
       ) : request === null ? (
         <RunApprovalMaterial approval={approval} />
       ) : (

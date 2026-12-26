@@ -36,10 +36,10 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
 export const RELAY_KINDS = { files: 8, browser: 10, carry: 11, browserStream: 12 } as const;
 
 /**
- * 開くファイルと行。path はリポジトリの作業場所からの相対の path、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
+ * 開くファイルと行。path はリポジトリの作業場所からの相対の path、repo はそのリポジトリ（owner/name。無ければセッションの主リポジトリ）、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。
  * 開くファイルと行は URL に入れない（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）
  */
-export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null };
+export type EditorFileTarget = { readonly path: string; readonly line: number; readonly issue: number | null; readonly repo?: string };
 /** ファイルを開いた作業場所。worktree は実行の作業場所、main はメインの作業場所 */
 export type EditorFilePlace = "worktree" | "main";
 
