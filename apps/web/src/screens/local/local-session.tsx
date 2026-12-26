@@ -41,7 +41,7 @@ import { containerOfRow, currentConversation, isBeforeResume, isContainerStopped
 import { isSessionStopped, LocalSessionHead } from "./session-head.tsx";
 import { goesToComposer, sessionPath } from "./session-nav.tsx";
 import { ControlButtons, isProgressDocked, ProgressNotices, useSessionControl } from "./session-control.tsx";
-import { DockLoading, isWide, type PanelKind, panelOf, panelTabs, PanelToggle, ProgressOpen, ProgressPin, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
+import { DockLoading, type PanelKind, panelOf, panelTabs, PanelToggle, ProgressOpen, ProgressPin, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { sessionFilesOf } from "./editor-connection.ts";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
 import { usePanelWidth } from "./panel-width.ts";
@@ -923,7 +923,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (refusedEditor !== undefined) close?.(refusedEditor);
   }, [refusedEditor, close]);
-  const wide = panel === "editor" && isWide(location.search);
   const panelWidth = usePanelWidth();
   // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
   const seenPanel = useRef("");
@@ -984,12 +983,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         : null,
     [editorAllowed, openInEditor, openEditorPanel],
   );
-  // 「広げる」は履歴に積み、「戻す」とブラウザーの「戻る」で並べた形へ戻る
-  const widen = () => void navigate({ pathname: editorPath, search: withPanel(location.search, { panel: "editor", wide: "1" }) }, { state: { stay: true, widened: true } });
-  const unwiden = () => {
-    if (((editorPlace ?? location).state as { widened?: unknown } | null)?.widened === true) void navigate(-1);
-    else void navigate({ pathname: editorPath, search: withPanel(location.search, { panel: "editor" }) }, { replace: true, state: { stay: true } });
-  };
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
   const ask = (title: string) => {
     appendDraft(t("local.approval.askDraft", { title }));
@@ -1199,11 +1192,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   // 人がまだ何も頼んでいない会話には、開始のページを出す
   const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !isAsked(units);
 
-  const editorWide = (isOpen: boolean) => (
-    <span className="nd-editor-wide" data-part="editor-wide">
-      <Button onClick={isOpen ? unwiden : widen}>{t(isOpen ? "local.editor.narrow" : "local.editor.wide")}</Button>
-    </span>
-  );
   const material = () => (
     <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
   );
@@ -1234,7 +1222,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
 
   return (
     <EditorOpenerContext value={editorOpener}>
-    <div className="nd-local-session" data-state="rows" data-paneled={panel !== null} data-wide={wide}>
+    <div className="nd-local-session" data-state="rows" data-paneled={panel !== null}>
       <div className="nd-local-main">
         <div className="nd-local-top">
           <LocalSessionHead
@@ -1376,8 +1364,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           onTab={openTab}
           onClose={closePanel}
           goesBack={isFromFiles}
-          wide={wide}
-          actions={panel === "editor" ? editorWide(wide) : null}
         >
           {panelBody(panel, location.search)}
         </SidePanel>
@@ -1400,10 +1386,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 tabs={[]}
                 onTab={openTab}
                 onClose={() => dock.close(id)}
-                wide={kind === "editor" && isWide(place.search)}
                 heading={id === "progress" ? <ProgressPin name={tab?.name ?? t("local.session.flow")} /> : null}
-                // 会話の横に並べない幅では「広げる」を出さないので（ui.css）、空の見出しも出さない
-                actions={kind === "editor" && !stacked ? editorWide(isWide(place.search)) : null}
               >
                 {panelBody(kind, place.search)}
               </SidePanel>

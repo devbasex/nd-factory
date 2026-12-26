@@ -4087,18 +4087,6 @@ input.nd-head-name {
   .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"], [data-panel="editor"])) {
     --nd-panel-default: calc((100vw - var(--nd-left)) * 0.6);
   }
-  /* エディターを広げた形（&wide=1）。会話を隠し、サイドバーの右から画面の幅いっぱいに出す */
-  .nd-panel[data-wide="true"] {
-    inset-inline-start: var(--nd-left);
-    inline-size: auto;
-    max-inline-size: none;
-  }
-  .nd-local-session[data-wide="true"] > .nd-local-main {
-    visibility: hidden;
-  }
-  .nd-frame:has(.nd-panel[data-wide="true"]) .nd-side-divider[data-side="right"] {
-    display: none;
-  }
   .nd-body > main:has(.nd-panel-toggle) {
     max-inline-size: none;
     padding-inline-end: var(--nd-panel-space);
@@ -4141,8 +4129,7 @@ input.nd-head-name {
     margin-inline-end: var(--nd-panel-space);
   }
 }
-/* セッションのエディターのパネル。本文を、見出しの下の高さいっぱいに広げる。
-   「広げる」「戻す」は会話の横に並べられる幅（1024 px 以上）だけに出す。それより狭い幅では、初めから会話を覆う */
+/* セッションのエディターのパネル。本文を、見出しの下の高さいっぱいに広げる */
 .nd-panel[data-panel="editor"] {
   display: flex;
   flex-direction: column;
@@ -4298,14 +4285,6 @@ input.nd-head-name {
   }
   .nd-editor-tab {
     min-block-size: 2.75rem;
-  }
-}
-.nd-editor-wide {
-  display: none;
-}
-@media (min-width: 1024px) {
-  .nd-editor-wide {
-    display: contents;
   }
 }
 /* プレビューのタブ。次に開くファイルと入れ替わる */
