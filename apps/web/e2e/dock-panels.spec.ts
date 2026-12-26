@@ -61,6 +61,23 @@ function twoSessions(): LocalWorld {
   return world;
 }
 
+// 「承認」の依頼に答えると、一覧から消えて答え済みになる
+function answeringWorld(): LocalWorld {
+  const world = twoSessions();
+  const answered = () => world.calls.some((c) => c.name === "approvals.answer");
+  const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+  world.replies["approvals.answer"] = { ok: true, item: { approval_id: IDS.approval } };
+  Object.defineProperty(world.replies, "approvals.list", { enumerable: true, get: () => listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])) && !(answered() && row["approval_id"] === IDS.approval))) });
+  Object.defineProperty(world.replies, "approvals.get", {
+    enumerable: true,
+    get: () => {
+      const item = DETAILS.find((detail) => detail["approval_id"] === world.calls.findLast((c) => c.name === "approvals.get")?.item["approval_id"])!;
+      return { ok: true, item: answered() && item === MERGE ? { ...item, state: "answered", delivery: "delivered", answer } : item };
+    },
+  });
+  return world;
+}
+
 async function open(page: Page, path: string, world = twoSessions()): Promise<void> {
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   await serveLocal(page, world);
@@ -496,18 +513,7 @@ test.describe("承認待ちの詳細のタブ", () => {
   });
 
   test("答えても、結果を出したままタブに残り、一覧の行だけが消える。答えるだけでは固定せず、次の行と入れ替わる", async ({ page }) => {
-    const world = twoSessions();
-    const answered = () => world.calls.some((c) => c.name === "approvals.answer");
-    const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
-    world.replies["approvals.answer"] = { ok: true, item: { approval_id: IDS.approval } };
-    Object.defineProperty(world.replies, "approvals.list", { enumerable: true, get: () => listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])) && !(answered() && row["approval_id"] === IDS.approval))) });
-    Object.defineProperty(world.replies, "approvals.get", {
-      enumerable: true,
-      get: () => {
-        const item = DETAILS.find((detail) => detail["approval_id"] === world.calls.findLast((c) => c.name === "approvals.get")?.item["approval_id"])!;
-        return { ok: true, item: answered() && item === MERGE ? { ...item, state: "answered", delivery: "delivered", answer } : item };
-      },
-    });
+    const world = answeringWorld();
     await open(page, FIRST, world);
     await bell(page).click();
     await rowOf(page, "approval").click();
@@ -842,4 +848,141 @@ test("英語でも、実行の詳細のタブと、セッションの名前が�
   await expect(host(page, "run").locator('[data-part="run-session"]')).toHaveText(`Session: ${NAMES["organizer-1"]}`);
   await groupOf(page, "run:").locator(".nd-layout-menu > .nd-menu-button").click();
   await expect(page.locator('[data-part="panel-home"]')).toHaveText("Run details opens in Sub pane");
+});
+
+// 狭い幅の一覧と詳細（docs/nd-factory/panel-layout-waiting.md の「狭い幅の承認待ち」、#2110）
+const bandItems = (page: Page) => page.locator(".nd-band > *").filter({ visible: true });
+const backTo = (page: Page, name: string) => page.locator("main").getByRole("link", { name, exact: true });
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+// リンクが、見出しと同じ行の左にあるか
+async function expectLeftOf(page: Page, name: string, heading: string): Promise<void> {
+  const [link, title] = [(await backTo(page, name).boundingBox())!, (await page.locator("main").locator(heading).first().boundingBox())!];
+  expect(link.x + link.width).toBeLessThanOrEqual(title.x);
+  expect(Math.min(link.y + link.height, title.y + title.height)).toBeGreaterThan(Math.max(link.y, title.y));
+}
+
+test.describe("800 px の一覧と詳細", () => {
+  test.skip(({ viewport }) => viewport!.width !== 768, "タブレットの幅だけで見る");
+
+  test("一覧と詳細が 2 列に並び、ペインは増えない。動かす項目は無く、開いても 1280 px の出現場所は変わらない", async ({ page }) => {
+    const homes = () => page.evaluate(() => (JSON.parse(localStorage.getItem("nd-panel-layout") ?? "{}") as { homes?: object }).homes ?? {});
+    const panes = page.locator(".nd-panels .dv-groupview").filter({ visible: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, FIRST);
+    await bell(page).click();
+    await waitingRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
+    await choose(page, "waiting", "move-to-sub");
+    await expect.poll(homes).toEqual({ waiting: "sub" });
+    await layoutTab(page, "waiting").locator(".dv-default-tab-action").click();
+    await expect(layoutTab(page, "waiting")).toHaveCount(0);
+
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect(panes).toHaveCount(2);
+    await waitingRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
+    await expect(detailOf(page)).toBeVisible();
+    await expect(waitingRows(page)).toHaveCount(OPEN.length);
+    await expect(panes).toHaveCount(2);
+    const [list, detail] = [(await page.locator(".nd-side-approvals").boundingBox())!, (await detailOf(page).boundingBox())!];
+    expect(detail.x).toBeGreaterThanOrEqual(list.x + list.width - 1);
+    expect(await fits(page)).toBe(true);
+    // 会話も同じペインのタブ。一覧が見えているので、戻るリンクは出さない
+    await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+    await expect(backTo(page, "一覧へ戻る")).toHaveCount(0);
+    await groupOf(page, "waiting").locator(".nd-layout-menu > .nd-menu-button").click();
+    await expect(page.locator('.nd-menu-panel [data-control="close"]').filter({ visible: true })).toHaveCount(1);
+    await expect(page.locator('[data-control^="move-to"], [data-part="panel-home"]')).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // 実行の詳細も、同じペインのタブになる
+    await page.goto(`${FIRST}?panel=queue`);
+    await openRun(page, 569);
+    await expect(runOf(page, 569)).toBeVisible();
+    await expect(panes).toHaveCount(2);
+    await expect(backTo(page, "進捗へ戻る")).toHaveCount(0);
+
+    expect(await homes()).toEqual({ waiting: "sub" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(groupOf(page, "waiting").locator('[data-layout-tab="progress"]')).toHaveCount(1);
+    await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    expect(await homes()).toEqual({ waiting: "sub" });
+  });
+});
+
+test.describe("390 px の一覧と詳細", () => {
+  test.skip(({ viewport }) => viewport!.width >= 640, "スマートフォンの幅だけで見る");
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const detail = (page: Page) => page.locator('main [data-part="detail"]');
+  const row = (page: Page) => waitingRows(page).filter({ hasText: MERGE_TITLE });
+
+  test("一覧から詳細を開いて答えると、結果を出したまま残り、「一覧へ戻る」で戻ると答えた行が無い。下端の帯は 3 つのまま", async ({ page }) => {
+    await open(page, FIRST, answeringWorld());
+    await bell(page).click();
+    await row(page).getByRole("link").click();
+    await expect(row(page)).toHaveCount(1);
+    await expect(row(page)).toBeHidden();
+    await expect(backTo(page, "一覧へ戻る")).toHaveText("← 一覧");
+    await expectLeftOf(page, "一覧へ戻る", '[data-part="detail-head"]');
+    await expect(bandItems(page)).toHaveCount(3);
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await fits(page)).toBe(true);
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => v.id)).toEqual([]);
+
+    await detail(page).getByRole("button", { name: "承認", exact: true }).click();
+    await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
+    await expect(detail(page).locator("[data-answered]")).toContainText("acme");
+    await expect(page).toHaveURL(new RegExp(`/approvals\\?item=approval%3A${IDS.approval}$`));
+    await expect(detail(page)).toBeFocused();
+    await backTo(page, "一覧へ戻る").click();
+    await expect(page).toHaveURL("/approvals");
+    await expect(waitingRows(page)).toHaveCount(OPEN.length - 1);
+    await expect(waitingRows(page).first()).toBeVisible();
+    await expect(row(page)).toHaveCount(0);
+    await expect(bandItems(page)).toHaveCount(3);
+  });
+
+  for (const [name, path] of [
+    ["承認の URL", `/approvals?item=approval%3A${IDS.approval}`],
+    ["会話の承認資料の URL", `${FIRST}?panel=approval&id=${IDS.approval}`],
+    ["会話の判断資料の URL", `${FIRST}?panel=question&id=${IDS.question}`],
+    ["会話の検証依頼の URL", `${FIRST}?panel=verification&id=${IDS.verification}`],
+  ] as const) {
+    test(`通知から${name}を直に開いても、「一覧へ戻る」で一覧へ行ける`, async ({ page }) => {
+      await open(page, path);
+      await expect(backTo(page, "一覧へ戻る")).toHaveText("← 一覧");
+      expect(await smallTargets(page)).toEqual([]);
+      expect(await fits(page)).toBe(true);
+      await backTo(page, "一覧へ戻る").click();
+      await expect(page).toHaveURL("/approvals");
+      await expect(waitingRows(page)).toHaveCount(OPEN.length);
+      await expect(waitingRows(page).first()).toBeVisible();
+    });
+  }
+
+  test("進捗から実行の詳細を開き、「進捗へ戻る」で進捗へ戻る", async ({ page }) => {
+    await open(page, `${FIRST}?panel=queue`);
+    const entry = page.locator('main [data-entry="-/#569"]');
+    await entry.locator("summary").click();
+    await entry.locator('[data-part="row-detail"]').click();
+    await expect(page).toHaveURL(`${FIRST}${RUN}`);
+    await expect(backTo(page, "進捗へ戻る")).toHaveText("← 進捗");
+    await expectLeftOf(page, "進捗へ戻る", '[data-part="run-detail"] h3');
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await fits(page)).toBe(true);
+    await backTo(page, "進捗へ戻る").click();
+    await expect(page).toHaveURL(`${FIRST}?panel=queue`);
+    await expect(entry).toBeVisible();
+  });
+
+  test("英語でも、一覧と進捗へ戻るリンクが英語で出て、幅からはみ出さない", async ({ page }) => {
+    const world = twoSessions();
+    world.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
+    await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
+    await expect(backTo(page, "Back to the list")).toHaveText("← List");
+    expect(await fits(page)).toBe(true);
+    await page.goto(`${FIRST}${RUN}`);
+    await expect(backTo(page, "Back to progress")).toHaveText("← Progress");
+    expect(await fits(page)).toBe(true);
+  });
 });

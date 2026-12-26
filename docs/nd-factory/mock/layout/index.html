@@ -44,8 +44,9 @@ main { display: grid; gap: 32px; padding: 16px }
 .panes { display: flex }
 .pane { flex: 1 1 0; padding: 8px 12px; min-height: 256px }
 .pane + .pane { border-left: 1px solid var(--border) }
-/* スマートフォンの幅では、右の欄（パネル・詳細）だけを出す。左の欄は「一覧に戻る」「進捗」のタブで行き来する */
+/* スマートフォンの幅では、右の欄（パネル・詳細）だけを出す。左の欄は「← 一覧」「← 進捗」で行き来する */
 [data-view=phone] .pane.wide-only { display: none }
+[data-view=pc] .narrow-only { display: none }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--ok); font-size: 12px }
 .badge.ng { background: var(--ng) }
 .note { color: var(--muted); font-size: 12px }
@@ -103,7 +104,7 @@ const menu = `<div class="menu"><div>☐ 内部の行と思考を表示</div><di
 const progressRows = (current) => `<ul class="rows">
   <li class="${current ? "current" : ""}"><strong>#569</strong><span>一覧の並び順を直す</span><span class="note">コードを書く 2 / 4</span></li>
   <li><strong>#570</strong><span>検索の速度を測る</span><span class="note">順番待ち 1 番目</span></li></ul>`;
-const runDetail = `<p><span class="link">進捗へ戻る</span></p><h3 class="detail-head"><span class="link">#569</span> 一覧の並び順を直す</h3><p class="note">実行中 ・ コードを書く 2 / 4 ・ 12 分</p>`;
+const runDetail = `<h3 class="detail-head"><span class="link narrow-only">← 進捗</span><span class="link">#569</span> 一覧の並び順を直す</h3><p class="note">実行中 ・ コードを書く 2 / 4 ・ 12 分</p>`;
 
 const waitingRows = `<ul class="rows">
   <li class="current"><span class="badge">本番へのマージの承認</span><span>請求の API の本番へのマージ</span><span class="note">待機 2 時間</span></li>
@@ -129,7 +130,7 @@ const SCENES = [
     title: "3. 承認待ち・問い合わせと、その詳細パネル",
     note: "PC では一覧の右に詳細を並べ、スマートフォンでは一覧と入れ替える。",
     before: { note: "詳細の先頭は「止まるもの」の 1 文と資料の題で、選んだ行の問いと違う語のことがある。スマートフォンでは一覧が見えないので、どの行を開いたかが分からない", body: `${bar}<div class="panes"><div class="pane wide-only">${waitingRows}</div><div class="pane"><p class="link">一覧に戻る</p><p class="note">回答するまで、この変更はマージされません</p>${material}</div></div>` },
-    after: { note: "詳細の先頭に、選んだ行と同じ印と問いの 1 文を出す。資料の題はその下に続く", body: `${bar}<div class="panes"><div class="pane wide-only">${waitingRows}</div><div class="pane"><p class="link">一覧に戻る</p><h3 class="detail-head"><span class="badge">本番へのマージの承認</span>請求の API の本番へのマージ</h3><p class="note">回答するまで、この変更はマージされません</p>${material}</div></div>` },
+    after: { note: "詳細の先頭に、選んだ行と同じ印と問いの 1 文を出す。資料の題はその下に続く", body: `${bar}<div class="panes"><div class="pane wide-only">${waitingRows}</div><div class="pane"><h3 class="detail-head"><span class="link narrow-only">← 一覧</span><span class="badge">本番へのマージの承認</span>請求の API の本番へのマージ</h3><p class="note">回答するまで、この変更はマージされません</p>${material}</div></div>` },
   },
   {
     title: "4. チームのプロジェクトの設定への道",

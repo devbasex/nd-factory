@@ -169,6 +169,7 @@
       "run": {
         "holder": "Handled by {{who}}. If it is not resolved by this time, it appears in Approvals and questions:",
         "back": "Back to progress",
+        "backShort": "← Progress",
         "tokens": "{{used}} tokens (plus {{cached}} read from cache)",
         "cost": "Cost",
         "started": "Started",

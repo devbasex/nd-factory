@@ -874,7 +874,7 @@ describe("承認待ちの一覧（R16）", () => {
     const detail = host.querySelector('[data-part="detail"]')!;
     // 先頭に、一覧の行と同じ印と問いを出す（#1250）
     expect(detail.querySelector('[data-part="detail-head"]')?.textContent).toBe("✕失敗0.0.2 のリリース");
-    expect(detail.querySelector("h2 + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
+    expect(detail.querySelector(".nd-back-head + .nd-note")?.textContent).toBe(link.querySelector('[data-part="blocks"]')?.textContent);
     click(buttonNamed(host, "対処済み"));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「0.0.2 のリリース」を一覧から削除しました閉じる"));
     expect(rowIdsIn(host, "waiting")).toEqual([]);
@@ -957,7 +957,7 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() => expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません"));
   });
 
-  it("640 px 未満では、承認が答えられたら、一覧から外して次の行を開き、枠の一覧も読み直す。（#763）", async () => {
+  it("640 px 未満でも、承認が答えられたら一覧から外し、次の行に替えずに答えた行を出し続ける。枠の一覧も読み直す（#763・#2110）", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const first = MINE[0]!;
     let state = "waiting";
@@ -975,14 +975,17 @@ describe("承認待ちの一覧（R16）", () => {
     act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
     expect(rowIdsIn(host, "waiting")).not.toContain(idOfWaiting(first));
-    expect(host.querySelector('[data-row] a[aria-current="true"]')).not.toBeNull();
+    // どの行も選ばず、答えた行の詳細と、一覧へ戻るリンクが残る
+    expect(host.querySelector('[data-row] a[aria-current="true"]')).toBeNull();
+    expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull();
+    expect(host.querySelector('[data-part="detail"] [data-control="back"]')?.getAttribute("href")).toBe("/approvals");
     expect(feed.reload).toHaveBeenCalled();
   });
 
   // 答えた後は一覧と依頼を同時に読み直すので、どちらが先に届くかは決まらない（#1901）
-  it("640 px 未満では、答えた承認が、確定を読むより先に一覧から消えても、その次の行を開く", async () => {
+  it("640 px 未満でも、答えた承認が、確定を読むより先に一覧から消えても、答えた行を出し続ける", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const [, answered, next] = MINE.map(idOfWaiting);
+    const [, answered] = MINE.map(idOfWaiting);
     const settled = new Set<string>();
     let state = "waiting";
     const sample = (approvalsGetDoc as unknown as { normal: { item: Record<string, unknown> }[] }).normal[0]!.item;
@@ -999,7 +1002,8 @@ describe("承認待ちの一覧（R16）", () => {
     state = "answered";
     act(() => void vi.advanceTimersByTime(RELOAD_INTERVAL_MS));
     await until(() => expect(host.querySelector('[data-part="answered-notice"]')).not.toBeNull());
-    expect(host.querySelector('[data-row]:has(a[aria-current="true"])')?.getAttribute("data-row")).toBe(next);
+    expect(host.querySelector('[data-row] a[aria-current="true"]')).toBeNull();
+    expect(host.querySelector('[data-part="detail"] dl')).not.toBeNull();
   });
 
   describe("640 px 以上", () => {
