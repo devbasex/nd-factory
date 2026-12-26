@@ -58,6 +58,10 @@ describe("8 項目の印と今の値", () => {
     ]);
     expect([...need(host).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["シークレット", "共有文書の置き場", "セッションのイメージ", "クラウドの連携"]);
     expect(need(host).querySelector("strong")).toBeNull();
+    // 名前を押すと、その項目が開き、見出しへフォーカスが移る
+    click(need(host).querySelectorAll("button")[3]);
+    expect(opened(host)).toEqual(["cloud-federation"]);
+    expect(document.activeElement).toBe(row(host, "cloud-federation").querySelector(".nd-settings-head"));
   });
 
   it("値の無いシークレットと、中身の食い違いで作れなかった Pull Request は要対応にし、1 件ずつ「対応する」を添える", async () => {

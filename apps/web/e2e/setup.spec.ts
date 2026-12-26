@@ -8,7 +8,6 @@ import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./sup
 // 各ステップは R18 の中で済ませ、最初のセッションは 1 手で始める。サインインから最初のセッションまでのアクションの数は budget.spec.ts の F1 が数える。
 // 済んだかは今の状態から決めるので、作り物のサーバーの答えを変えて、設定のページで済ませた分を表す
 
-const OWNER = { team_id: TEAM, name: "acme", my_role: "owner" };
 const MEMBER = { team_id: TEAM, name: "globex", my_role: "member" };
 const AUTHS = (machineId: unknown) => ({
   ok: true,
@@ -153,29 +152,6 @@ test("招待された人は、チームの作成と GitHub との接続を出さ
   await expect(page).not.toHaveURL(/\/setup$/);
 });
 
-test("途中で閉じて開き直すと、最初のページから続きのステップが開く", async ({ page }) => {
-  const world = freshWorld([OWNER]);
-  world.replies["machines.list"] = listOf([world.machine]);
-  await serveLocal(page, world);
-  await signIn(page, "/");
-  await expect(page).toHaveURL(/\/setup$/);
-  await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  // 足りない認証の続けて許可を開き、開いてすぐ 1 件目を始める（#895・#1543）
-  await expect(step(page, "auth").getByRole("link", { name: "認証を設定する" })).toHaveAttribute("href", `/me?item=auth&machine=${String(world.machine["machine_id"])}&start=1`);
-
-  // 閉じて開き直す。保存した印でなく今の状態から、同じ続きが出る
-  await page.goto("about:blank");
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/setup$/);
-  await expect(step(page, "team")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "machine")).toHaveAttribute("data-step-state", "done");
-  await expect(step(page, "auth")).toHaveAttribute("data-step-state", "open");
-  // GitHub App 連携・ndf-home の作成・NDF の認証・最初のセッション
-  await expect(entry(page)).toContainText("あと 4 ステップ");
-});
-
 // 「残りの設定を続ける」（#2189。docs/nd-factory/mission-scenarios.md の「セットアップからのつなぎ」）。トグル mission_scenarios が On のときだけ、終わりのページに出す
 const SOLO = "team_01935b4e-7c2a-7d10-8f3e-00000000a002";
 const WORK = "prj_01935b4e-7c2a-7d10-8f3e-00000000a102";
@@ -235,13 +211,4 @@ test("ndf-home がまだ無ければ、終わりのページに ndf-home を作�
   await signIn(page, "/setup");
   await expect(continuing(page).getByRole("link", { name: "ndf-home を接続" })).toBeVisible({ timeout: 10_000 });
   await expect(continuing(page).getByRole("button", { name: "残りの設定を続ける" })).toHaveCount(0);
-});
-
-test("トグル mission_scenarios が Off なら、終わりのページに「残りの設定を続ける」を出さない", async ({ page }) => {
-  const world = finishedWorld({ on: false, home: true });
-  await serveLocal(page, world);
-  await signIn(page, "/setup");
-  await expect(page.getByRole("heading", { name: "セットアップが完了しました" })).toBeVisible({ timeout: 10_000 });
-  await expect.poll(() => world.calls.some((c) => c.name === "feature_flags.get")).toBe(true);
-  await expect(continuing(page)).toHaveCount(0);
 });

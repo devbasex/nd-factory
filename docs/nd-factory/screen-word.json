@@ -293,7 +293,7 @@
       ]
     },
     "apps/web/e2e/machine-register.spec.ts": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "other_product"
       ]
@@ -321,12 +321,6 @@
       "reasons": [
         "physical",
         "other_product"
-      ]
-    },
-    "apps/web/e2e/settings.spec.ts": {
-      "lines": 2,
-      "reasons": [
-        "physical"
       ]
     },
     "apps/web/e2e/shared-documents.spec.ts": {

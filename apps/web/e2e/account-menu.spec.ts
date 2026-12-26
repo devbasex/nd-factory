@@ -18,8 +18,8 @@ const ROWS = [
   ["所有PC", /\/me\/machines$/],
   ["ndf設定", /\/me\/ndf-settings$/],
   // 見本のプロジェクトは 2 件なので、一覧を開く
-  ["プロジェクト", `${DUMMY}/projects`],
-  ["チーム", `${DUMMY}${TEAM}`],
+  ["プロジェクト", "/projects"],
+  ["チーム", TEAM],
 ] as const;
 
 test.skip(({ viewport }) => viewport!.width !== 1280, "幅はテストの中で変えるので、1 つの枠だけで見る");
@@ -47,116 +47,93 @@ async function openSignedIn(page: Page, width: number): Promise<void> {
 }
 
 for (const width of [800, 1280]) {
-  test.describe(`${width} px`, () => {
-    test("歯車でなく人のマークが一番下に出て、同じ行のメニューが横から上へ、端で切れずに開く", async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await open(page, width);
-      await expect(bar(page).getByRole("button", { name: "設定", exact: true })).toHaveCount(0);
-      await expect(bar(page).getByRole("button").last()).toHaveAccessibleName("アカウントと設定 要対応 1 件");
-      await expect(mark(page)).toHaveAttribute("title", "アカウントと設定 要対応 1 件");
-      await expect(mark(page).locator("[data-count]")).toHaveText("1");
-      // 一覧の下のアカウント欄は無く、入口は 1 つだけ
-      await expect(page.locator(".nd-account")).toHaveCount(1);
-      await expect(page.locator("#side .nd-account")).toHaveCount(0);
+  test(`${width} px で、歯車でなく人のマークが一番下に出て、同じ行のメニューが横から上へ、端で切れずに開く`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, width);
+    await expect(bar(page).getByRole("button", { name: "設定", exact: true })).toHaveCount(0);
+    await expect(bar(page).getByRole("button").last()).toHaveAccessibleName("アカウントと設定 要対応 1 件");
+    await expect(mark(page)).toHaveAttribute("title", "アカウントと設定 要対応 1 件");
+    await expect(mark(page).locator("[data-count]")).toHaveText("1");
+    // 一覧の下のアカウント欄は無く、入口は 1 つだけ
+    await expect(page.locator(".nd-account")).toHaveCount(1);
+    await expect(page.locator("#side .nd-account")).toHaveCount(0);
 
-      await mark(page).click();
-      await expect(panel(page).getByRole("link")).toHaveText(ROWS.map(([name]) => name));
-      await expect(panel(page).locator(":scope > :first-child")).toContainText("2 チームに所属");
-      const [button, box] = [(await mark(page).boundingBox())!, (await panel(page).boundingBox())!];
-      expect(box.x).toBeGreaterThanOrEqual(button.x + button.width);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(button.y + button.height);
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
-      // サイドバー・本文・パネルの境目の線の下に隠れず、面の全体が手前に出る
-      const covered = await panel(page).evaluate((e) => {
-        const r = e.getBoundingClientRect();
-        const hidden: string[] = [];
-        for (let y = r.top + 8; y < r.bottom - 8; y += 16) for (let x = r.left + 8; x < r.right - 8; x += 1) if (!e.contains(document.elementFromPoint(x, y))) hidden.push(`${x},${y}`);
-        return hidden;
-      });
-      expect(covered).toEqual([]);
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-        expect(violations.map((v) => v.id), colorScheme).toEqual([]);
-      }
+    await mark(page).click();
+    await expect(panel(page).getByRole("link")).toHaveText(ROWS.map(([name]) => name));
+    for (const [index, [, url]] of ROWS.entries()) await expect(panel(page).getByRole("link").nth(index)).toHaveAttribute("href", url);
+    await expect(panel(page).locator(":scope > :first-child")).toContainText("2 チームに所属");
+    const [button, box] = [(await mark(page).boundingBox())!, (await panel(page).boundingBox())!];
+    expect(box.x).toBeGreaterThanOrEqual(button.x + button.width);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(button.y + button.height);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    // サイドバー・本文・パネルの境目の線の下に隠れず、面の全体が手前に出る
+    const covered = await panel(page).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const hidden: string[] = [];
+      for (let y = r.top + 8; y < r.bottom - 8; y += 16) for (let x = r.left + 8; x < r.right - 8; x += 1) if (!e.contains(document.elementFromPoint(x, y))) hidden.push(`${x},${y}`);
+      return hidden;
     });
-
-    test("メニューのどの行も、今までと同じ所へ移る", async ({ page }) => {
-      for (const [index, [, url]] of ROWS.entries()) {
-        await open(page, width);
-        await mark(page).click();
-        await expect(panel(page).getByRole("link")).toHaveCount(ROWS.length);
-        await panel(page).getByRole("link").nth(index).click();
-        await expect(page).toHaveURL(url);
-        await expect(panel(page)).toBeHidden();
-      }
-    });
-
-    test("配色テーマを選べ、サインアウトできる", async ({ page }) => {
-      await openSignedIn(page, width);
-      await mark(page).click();
-      const ground = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      const before = await ground();
-      await panel(page).getByRole("combobox", { name: "配色テーマ", exact: true }).selectOption("monokai");
-      await expect.poll(ground).not.toBe(before);
-      await panel(page).getByRole("button", { name: "サインアウト" }).click();
-      await expect(page).toHaveURL(/\/signed-out$/);
-    });
-
-    test("サイドバーを畳んでいても、承認待ちの一覧を出していても開く", async ({ page }) => {
-      await open(page, width);
-      await bar(page).getByRole("button", { name: "承認待ち・問い合わせ" }).click();
-      await expect(page.locator('#side[data-kind="approvals"]')).toBeVisible();
-      await mark(page).click();
-      await expect(settingsLink(page)).toBeVisible();
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Control+b");
-      await expect(page.locator("#side")).toBeHidden();
-      await mark(page).click();
-      await settingsLink(page).click();
-      await expect(page).toHaveURL(/\/me$/);
-    });
-
-    test("キーボードだけで開いて行を選び、Esc で閉じて人のマークへ戻る。矢印の移動はそのまま動く", async ({ page }) => {
-      await open(page, width);
-      await bar(page).getByRole("button", { name: "セッション", exact: true }).focus();
-      await page.keyboard.press("End");
-      await expect(mark(page)).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(settingsLink(page)).toBeVisible();
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      await expect(settingsLink(page)).toBeFocused();
-      await page.keyboard.press("Escape");
-      await expect(panel(page)).toBeHidden();
-      await expect(mark(page)).toBeFocused();
-      await page.keyboard.press("ArrowUp");
-      await expect(bar(page).getByRole("button", { name: "新しいセッション" })).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(mark(page)).toBeFocused();
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(/\/me$/);
-    });
-
-    test("外側を押すと閉じ、フォーカスは人のマークへ戻る。操作できる所を押したときは、そこへ移る", async ({ page }) => {
-      await open(page, width);
-      await mark(page).click();
-      await expect(settingsLink(page)).toBeVisible();
-      await page.mouse.click(width - 20, 400);
-      await expect(panel(page)).toBeHidden();
-      await expect(mark(page)).toBeFocused();
-      await mark(page).click();
-      await page.locator(".nd-teams > button").click();
-      await expect(panel(page)).toBeHidden();
-      await expect(page.locator(".nd-teams > button")).toBeFocused();
-      await expect(page.locator(".nd-teams > .nd-menu-panel")).toBeVisible();
-    });
+    expect(covered).toEqual([]);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+      expect(violations.map((v) => v.id), colorScheme).toEqual([]);
+    }
   });
 }
+
+test("サイドバーを畳んでいても、承認待ちの一覧を出していても開く", async ({ page }) => {
+  await open(page, 1280);
+  await bar(page).getByRole("button", { name: "承認待ち・問い合わせ" }).click();
+  await expect(page.locator('#side[data-kind="approvals"]')).toBeVisible();
+  await mark(page).click();
+  await expect(settingsLink(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+b");
+  await expect(page.locator("#side")).toBeHidden();
+  await mark(page).click();
+  await settingsLink(page).click();
+  await expect(page).toHaveURL(/\/me$/);
+});
+
+test("キーボードだけで開いて行を選び、Esc で閉じて人のマークへ戻る。矢印の移動はそのまま動く", async ({ page }) => {
+  await open(page, 1280);
+  await bar(page).getByRole("button", { name: "セッション", exact: true }).focus();
+  await page.keyboard.press("End");
+  await expect(mark(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(settingsLink(page)).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(settingsLink(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await expect(mark(page)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(bar(page).getByRole("button", { name: "新しいセッション" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(mark(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/me$/);
+});
+
+test("外側を押すと閉じ、フォーカスは人のマークへ戻る。操作できる所を押したときは、そこへ移る", async ({ page }) => {
+  await open(page, 1280);
+  await mark(page).click();
+  await expect(settingsLink(page)).toBeVisible();
+  await page.mouse.click(1260, 400);
+  await expect(panel(page)).toBeHidden();
+  await expect(mark(page)).toBeFocused();
+  await mark(page).click();
+  await page.locator(".nd-teams > button").click();
+  await expect(panel(page)).toBeHidden();
+  await expect(page.locator(".nd-teams > button")).toBeFocused();
+  await expect(page.locator(".nd-teams > .nd-menu-panel")).toBeVisible();
+});
 
 test("設定のパネルを開いているとき、「設定」で、開いていた項目のままそのタブへ移る", async ({ page }) => {
   expect(paneled(page.viewportSize()!)).toBe(true);

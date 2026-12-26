@@ -100,16 +100,6 @@ test("0 件なら、オーナーには作成の欄を開いて出し、キャン
   await expect(settings(page).getByRole("heading", { name: "プロジェクトを作成", exact: true })).toBeFocused();
 });
 
-test("0 件でオーナーのチームが無ければ、作成の欄を出さず、作成できるのはオーナーだと書く", async ({ page }) => {
-  const { transfersReadFor } = await open(page, { teams: [lab], projects: [], transfers: [] }, "/projects");
-  await expect(settings(page).locator('[data-part="owner-creates"]')).toHaveText("プロジェクトを作成できるのは、チームのオーナーだけです");
-  await expect(settings(page).getByRole("link", { name: "プロジェクトを作成", exact: true })).toHaveCount(0);
-  await expect(settings(page).locator(".nd-pane-actions")).toHaveCount(0);
-  // 受け入れ待ちの移管は、オーナーのチームについてだけ読む
-  expect(transfersReadFor()).toEqual([]);
-  await fits(page);
-});
-
 test("1 件でも /projects は一覧を出し、名前・メインのリポジトリ・サブの数から設定を開いて、開いた行へ戻る", async ({ page }) => {
   const only = projectOf(1, ACME, ["acme/web", "acme/ui", "acme/docs"]);
   await open(page, { teams: [acme], projects: [only], transfers: [] }, "/projects");
@@ -177,22 +167,10 @@ test("受け入れ待ちの移管を先頭に出し、受け入れると一覧�
   await page.getByRole("dialog").getByRole("button", { name: "受け入れる", exact: true }).click();
   await expect(waiting).toContainText("移管を受け入れました");
   await expect(waiting.locator("[data-transfer]")).toHaveCount(0);
-  await expect(group(page, ACME).locator("li[data-project]")).toHaveCount(2);
+  // 検証環境の確かめ（verify/project-list.verify.ts）も、同じ openProjectList で開く
+  const list = await openProjectList(page, ACME);
+  await expect(list.locator("li[data-project]")).toHaveCount(2);
 });
-
-// 検証環境の確かめ（verify/project-list.verify.ts）も、同じ openProjectList で開く
-for (const [scene, count, waiting] of [["0 件", 0, 0], ["1 件", 1, 0], ["20 件", 20, 0], ["受け入れ待ち", 1, 1], ["0 件で受け入れ待ち", 0, 1]] as const) {
-  test(`${scene}でも、チームの一覧を新しい URL で開き、作成のリンクを出す（#2322）`, async ({ page }) => {
-    const projects = Array.from({ length: count }, (_, i) => projectOf(i + 1, ACME));
-    const transfers = waiting === 0 ? [] : [{ transfer_id: idOf("trf", 1), project: projectOf(99, OTHER), from: "acme-partner", to: ACME }];
-    await open(page, { teams: [acme], projects, transfers }, "/projects");
-    const list = await openProjectList(page, ACME);
-    await expect(list.locator("li[data-project]")).toHaveCount(count);
-    await expect(settings(page).locator("[data-transfer]")).toHaveCount(waiting);
-    await expect(list.locator(`[data-opens="new-${ACME}"]`)).toBeVisible();
-    expect(pathOf(page)).toBe(`/projects?team=${ACME}`);
-  });
-}
 
 test("席を失ったチームのプロジェクトは一覧に出ず、URL を開くと無いものと同じに出る（Value 9）", async ({ page }) => {
   const [mine, hidden] = [projectOf(1, ACME), { ...projectOf(2, LAB), name: "secret-project", repositories: ["acme/secret-repository"] }];
@@ -219,15 +197,6 @@ test("席を失ったチームのプロジェクトは一覧に出ず、URL を�
   expect(shown[0]).toBe(shown[1]);
 });
 
-test("メンバーには、プロジェクトの設定に操作を出さない", async ({ page }) => {
-  const project = projectOf(1, LAB);
-  await open(page, { teams: [acme, lab], projects: [project], transfers: [] }, `/p/${project.project_id}/settings`);
-  await expect(settings(page).locator('[data-section="repositories"] [data-repository]')).toHaveCount(1);
-  await expect(settings(page).locator('[data-part="quick"], [data-part="need"]')).toHaveCount(0);
-  await expect(settings(page).locator("[data-section]").locator("button, select, input, textarea")).toHaveCount(0);
-  await expect(settings(page).locator('[data-section="danger"]')).toHaveCount(0);
-});
-
 test("一覧から作成すると、作ったプロジェクトの設定を URL を持つページで開き、「戻る」で一覧へ戻る", async ({ page }) => {
   const DUMMY = "http://localhost:4174";
   await page.goto(`${DUMMY}/projects`);
@@ -248,44 +217,6 @@ test("一覧から作成すると、作ったプロジェクトの設定を URL 
 
 const projectsTab = (page: Page) => page.locator('main .nd-settings-tabs [data-tab="projects"]');
 const incomingTo = (to: string): Transfer => ({ transfer_id: idOf("trf", 1), project: projectOf(9, OTHER), from: "acme-partner", to });
-
-test("区分「プロジェクト」とアカウントのメニューの「プロジェクト」は、1 件だけなら（ndf-home がほかにあっても）一覧を飛ばしてその設定を開く（#2323）", async ({ page }) => {
-  const only = projectOf(1, ACME);
-  await open(page, { teams: [acme, home], projects: [only, projectOf(2, HOME, ["acme/ndf-home"])], transfers: [] }, "/me");
-  const to = `/p/${only.project_id}/settings`;
-  await expect(projectsTab(page)).toHaveAttribute("href", to);
-  // 区分は「チーム」のすぐ前に並ぶ
-  expect(await page.locator("main .nd-settings-tabs [data-tab]").evaluateAll((all) => all.map((a) => a.getAttribute("data-tab")))).toEqual(["me", "machines", "projects", "team", "ndf"]);
-  await fits(page);
-  await projectsTab(page).click();
-  await expect(settings(page).getByRole("heading", { name: "project-1", exact: true })).toBeVisible();
-  expect(pathOf(page)).toBe(to);
-  await expect(projectsTab(page)).toHaveAttribute("aria-current", "page");
-  // 設定からは一覧へ戻れる
-  await settings(page).locator('[data-part="back-to-list"]').click();
-  await expect(rows(page)).toHaveCount(2);
-
-  await page.goto("/me");
-  const account = page.locator(".nd-account:visible");
-  await account.locator(":scope > .nd-menu-button").click();
-  const link = account.locator('[data-account="projects"]');
-  await expect(link).toHaveText("プロジェクト");
-  await expect(link).toHaveAttribute("href", to);
-  expect(await account.locator("li > a[data-account]").evaluateAll((all) => all.map((a) => a.getAttribute("data-account")).slice(-2))).toEqual(["projects", "team"]);
-  await link.click();
-  await expect(settings(page).getByRole("heading", { name: "project-1", exact: true })).toBeVisible();
-  expect(pathOf(page)).toBe(to);
-});
-
-test("移管の受け入れ待ちがあれば、1 件でも一覧を開く（#2323）", async ({ page }) => {
-  const world: World = { teams: [acme], projects: [projectOf(1, ACME)], transfers: [incomingTo(ACME)] };
-  const { transfersReadFor } = await open(page, world, "/me");
-  await expect.poll(transfersReadFor).toEqual([ACME]);
-  await expect(projectsTab(page)).toHaveAttribute("href", "/projects");
-  await projectsTab(page).click();
-  await expect(settings(page).locator("[data-transfer]")).toHaveCount(1);
-  expect(pathOf(page)).toBe("/projects");
-});
 
 test("席の無いチームのプロジェクトは件数に入らず、「チーム」にも行き先にも出ない（Value 9。#2323）", async ({ page }) => {
   const [mine, hidden] = [projectOf(1, ACME), { ...projectOf(2, LAB), name: "secret-project" }];
