@@ -11,6 +11,8 @@ const OUT = join(ROOT, "../../docs/operations/browser-extension-store");
 const STAGE = "http://localhost";
 /** 図に出す nd-factory */
 const PAGE = "https://nd.example.com";
+/** icon-128.png の透明な余白を切り落とし、中央の 96x96 の絵だけを出す */
+const ICON_ART = "object-view-box: inset(16px);";
 
 type Window = "popup.html#new" | "popup.html#connected" | "scope.html";
 type Shot = { file: string; window: Window; width: number; height: number; title: string; text: string };
@@ -31,7 +33,7 @@ const STYLE = `
   * { box-sizing: border-box; margin: 0; }
   body { width: 1280px; height: 800px; overflow: hidden; display: flex; align-items: center; gap: 56px; padding: 0 64px; background: #1e3a8a; color: #fff; font-family: system-ui, sans-serif; }
   .words { width: 440px; }
-  .words img { width: 72px; border-radius: 12px; }
+  .words img { ${ICON_ART} width: 72px; border-radius: 12px; }
   h1 { margin: 28px 0 20px; font-size: 42px; line-height: 1.35; }
   .words p { font-size: 24px; line-height: 1.6; }
   .browser { flex: 1; height: 640px; border-radius: 14px; overflow: hidden; background: #f8fafc; }
@@ -49,7 +51,7 @@ const shotHtml = ({ window, width, height, title, text }: Shot) => `<!doctype ht
 const PROMO = `<!doctype html><meta charset="utf-8"><style>
   * { box-sizing: border-box; margin: 0; }
   body { width: 440px; height: 280px; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 24px; background: #1d4ed8; }
-  img { width: 120px; border-radius: 20px; }
+  img { ${ICON_ART} width: 120px; border-radius: 20px; }
   .line { width: 44px; height: 8px; border-radius: 4px; background: #93c5fd; }
   .window { width: 156px; height: 120px; border-radius: 12px; overflow: hidden; background: #fff; }
   .top { height: 28px; background: #0f172a; }
