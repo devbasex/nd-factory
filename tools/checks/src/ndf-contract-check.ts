@@ -37,7 +37,7 @@ import {
 export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5; path: string; id?: string; detail: string };
 
 const schemaNode = z.record(z.string(), z.unknown());
-const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), z.looseObject({ type: z.string() })) })]) });
+const argsSchema = z.looseObject({ oneOf: z.tuple([z.looseObject({ properties: z.record(z.string(), z.looseObject({ type: z.string(), items: z.looseObject({ type: z.string() }).optional() })) })]) });
 const resultSchema = z.looseObject({
   properties: z.looseObject({
     metrics: z.looseObject({ properties: schemaNode }),
@@ -81,13 +81,15 @@ function schemaError(schema: Record<string, unknown>, value: unknown, refs: read
 }
 
 /** 引数の配列を、スキーマが形を決めるオブジェクトへ直す。知らない引数はそのまま載せ、スキーマに落とさせる */
-function argsObject(args: readonly string[], properties: Record<string, { type: string }>): Record<string, unknown> {
+function argsObject(args: readonly string[], properties: Record<string, { type: string; items?: { type: string } | undefined }>): Record<string, unknown> {
   const rest = args.slice(args.indexOf("run") + 1);
   const object: Record<string, unknown> = {};
-  const issues: number[] = [];
+  // 番号の型は NDF の版で違う（12.16.0 から文字列）。コマンドの行では同じ字なので、スキーマの型に合わせる
+  const numeric = properties.issues?.items?.type === "integer";
+  const issues: (number | string)[] = [];
   for (let arg = rest.shift(); arg !== undefined; arg = rest.shift()) {
     if (!arg.startsWith("--")) {
-      issues.push(Number(arg));
+      issues.push(numeric ? Number(arg) : arg);
       continue;
     }
     const [name = "", ...inline] = arg.split("=");
