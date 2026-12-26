@@ -112,7 +112,8 @@ describe("新しい版への入れ替え", () => {
     const previous = join(h.dir, "nd-runtime.previous.mjs");
     expect(await readFile(previous, "utf8")).toBe(OLD);
     // サービスと同じ node で、入れ替える前に動くかを確かめる
-    expect(executed).toEqual([["/opt/homebrew/bin/node", [join(h.dir, "nd-runtime.next.mjs"), "--version"]]]);
+    // 起動した設定を見分けるために読む cgroup（own-service.ts）を除く
+    expect(executed.filter(([command]) => command !== "cat")).toEqual([["/opt/homebrew/bin/node", [join(h.dir, "nd-runtime.next.mjs"), "--version"]]]);
     expect(watched).toEqual([["/opt/homebrew/bin/node", previous]]);
     expect(await marker()).toEqual({ state: "restarting", from: "0.4.0", to: "0.5.0", pid: process.pid });
     expect((await stat(join(h.dir, RUNTIME_FILE))).mode & 0o777).toBe(0o600);

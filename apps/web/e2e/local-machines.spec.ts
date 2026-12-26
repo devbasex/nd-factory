@@ -195,6 +195,29 @@ test("同梱の Node.js へ移れていない PC には、動作環境に理由�
   await expect(notice).toHaveCount(0);
 });
 
+for (const [locale, text] of [
+  ["ja", "このPC では、起動の設定を自分で管理しています。設定の Node.js のパスを、同梱の Node.js に替えてください"],
+  ["en", "Change the Node.js path in that configuration to the bundled Node.js"],
+] as const) {
+  test(`起動の設定を自分で管理している PC には、設定の Node.js を替える先のパスを出し、更新の手順を出さず、横にはみ出さない（${locale}、#2202）`, async ({ page }) => {
+    const path = "/Users/acme/Library/Application Support/nd-runtime/node/current/bin/node";
+    const world = threePlaces({ node_switch_problem: "service_missing", own_service: { node_path: path } });
+    world.replies["users.get"] = { ok: true, item: { ...USER, locale } };
+    await serveLocal(page, world);
+    await signIn(page, "/me/machines?item=environment");
+    const notice = page.locator('[data-part="local-machines"] [data-notice="node"]');
+    await expect(notice).toContainText(text);
+    await expect(notice).toContainText(path);
+    await expect(notice.getByRole("button")).toHaveCount(0);
+    expect(await fits(page)).toBe(true);
+    world.machine["node_switch_problem"] = null;
+    world.machine["own_service"] = { node_path: null };
+    await page.reload();
+    await expect(page.locator('[data-part="local-machines"] [data-notice="paused"]').first()).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+}
+
 test("R19 はマシンと集めている置き場を出し、版の食い違いから更新の手順を開き、横にはみ出さない", async ({ page }) => {
   const world = threePlaces({ key_storage: "file" });
   await serveLocal(page, world);

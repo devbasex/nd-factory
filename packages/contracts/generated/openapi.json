@@ -40770,6 +40770,35 @@
                           "type": "null"
                         }
                       ]
+                    },
+
+                    "own_service": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "node_path": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4096
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "node_path"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
 
@@ -40812,7 +40841,8 @@
                     "editor_rename",
                     "response_unverified_at",
                     "runtime_update",
-                    "node_switch_problem"
+                    "node_switch_problem",
+                    "own_service"
                   ],
 
                   "additionalProperties": false

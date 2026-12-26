@@ -116,6 +116,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
     const rejected = readings.containerScan?.rejected ?? [];
     const waiting = approvals.waiting();
     const nodeProblem = updater.nodeSwitchProblem();
+    const ownService = updater.ownService();
     return heartbeatRequest.parse({
       sessions,
       ...(places === undefined ? {} : { places }),
@@ -130,6 +131,7 @@ export function createHeartbeat({ ctx, dir, initial, log, muted, now, persist, s
       key_storage: initial.key_storage,
       ...(unverified ? { reports: ["response_unverified"] } : {}),
       ...(nodeProblem === null ? {} : { node_switch_problem: nodeProblem }),
+      ...(ownService === null ? {} : { own_service: ownService }),
       ...storage.report(),
     });
   };

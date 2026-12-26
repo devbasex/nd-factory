@@ -51,6 +51,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   free_memory_bytes: 4 * GB,
   storage_unmeasured: false,
   node_switch_problem: null,
+  own_service: null,
   places: [],
   ...over,
 });

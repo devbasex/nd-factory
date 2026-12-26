@@ -282,6 +282,16 @@
       ]
     },
     {
+      "title": "自分で作った起動の設定を直すマニュアル",
+      "summary": "「起動の設定を自分で管理しています」と出た PC で、設定を直して案内を消す",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/own-startup-setting.md",
+      "covers": [
+        "apps/nd-runtime/src/own-service.ts",
+        "apps/web/src/screens/local/machine-notices.ts"
+      ]
+    },
+    {
       "title": "設置の手順",
       "summary": "自分の AWS に nd-factory を設置する",
       "section": "設置と運用",

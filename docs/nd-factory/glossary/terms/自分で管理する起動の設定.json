@@ -1,0 +1,6 @@
+{
+  "term": "自分で管理する起動の設定",
+  "context": "local",
+  "meaning": "nd ランタイムを起動する設定のうち、`install` が作った常駐サービスの設定でなく、利用者が自分で作ったもの（macOS の LaunchDaemon・Linux の systemd の単位など）。nd ランタイムは書き替えず、フロントが、設定の Node.js を替える先を案内する",
+  "source": "docs/nd-factory/detail/runtime-update.md"
+}

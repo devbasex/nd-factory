@@ -17,6 +17,10 @@ export type RuntimeUpdateProblem = z.infer<typeof runtimeUpdateProblem>;
 // service_missing は書き替える常駐サービスの設定が無い、rolled_back は移った後に応答を受けず前の形へ戻した
 export const nodeSwitchProblem = z.enum(["fetch_failed", "digest_mismatch", "start_failed", "replace_failed", "service_missing", "rolled_back"]);
 export type NodeSwitchProblem = z.infer<typeof nodeSwitchProblem>;
+// 起動の設定を利用者が自分で管理している PC（#2202）。node_path は、設定の Node.js を替える先（動くと確かめた同梱の Node.js）。
+// すでに同梱の Node.js で動いているか、まだ置けていなければ null
+export const machineOwnService = z.object({ node_path: z.string().min(1).max(4096).nullable() });
+export type MachineOwnService = z.infer<typeof machineOwnService>;
 // version は入れる（入れた）版。started_at はこの更新を始めた時刻、at は段階が最後に変わった時刻
 export const runtimeUpdate = z.object({
   phase: runtimeUpdatePhase,
