@@ -24,8 +24,8 @@ export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repos
 /** コンテナの中のクローンの場所の形（`/work/<名前>`）。主リポジトリとサブリポジトリのクローンはここに置く（session-project.ts） */
 const CLONE_PATH = /^\/work\/[A-Za-z0-9._-]+$/;
 
-/** コンテナの中のリポジトリのクローンの場所と、`origin` の指すリポジトリ。読めなければ null */
-async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
+/** コンテナの中の主リポジトリのクローンの場所と、`origin` の指すリポジトリ。読めなければ null */
+export async function cloneOf(place: SessionPlace, signal?: AbortSignal): Promise<{ path: string; repository: string } | null> {
   const result = await place.run("sh")(["-c", 'printf %s "$ND_RELAY_CONTAINER_NAME"'], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
   const name = result?.code === 0 ? result.stdout.trim() : "";

@@ -22,7 +22,7 @@ const START_TTL_SECONDS = 30 * 86_400;
 // ---- 送る文 ----
 
 const OS_NAMES = { macos: "macOS", windows: "Windows", linux: "Linux", chromeos: "ChromeOS", ios: "iOS", android: "Android" } as const;
-const PLACE_NAMES = { phone: "スマートフォン", pc_browser: "PC のブラウザー", os_device: "特定の OS の実機", permission: "権限の要る設定", occasion: "場面が来たとき" } as const;
+const PLACE_NAMES = { phone: "スマートフォン", pc_browser: "PC のブラウザー", os_device: "特定の OS の実機", permission: "権限の要る設定", occasion: "場面が来たとき", unspecified: "行える場所の記載なし" } as const;
 const DEVICE_NAMES = { phone: "スマートフォン", tablet: "タブレット", pc: "PC", unknown: "端末の種類は分からない" } as const;
 
 type StartFacts = Pick<AcceptanceStartRow, "kind" | "required" | "actual" | "substituted" | "same_chrome">;
