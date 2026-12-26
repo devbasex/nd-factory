@@ -28,7 +28,7 @@ const settingName = z.string().min(1).max(100);
 
 const teamCreate = z.strictObject({ kind: z.literal("team_create"), name: settingName });
 const teamRename = z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName });
-// 作るチーム（team_id）は、会話の AI の案では必ず書き、取り込みの案では書かずに本人が確定で選ぶ
+// 作るチーム（team_id）は、本人がフロントの確定で選ぶ（P2）。会話の AI の案に書いてあっても、案を受けるときに捨てる。取り込みの案には書けない
 const projectCreate = z.strictObject({
   kind: z.literal("project_create"),
   team_id: idOf("team").optional(),
@@ -93,7 +93,7 @@ const secretEntryChange = z.strictObject({
 });
 export type SecretEntryChange = z.infer<typeof secretEntryChange>;
 
-export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate.required({ team_id: true }), ...CONFIRMED_CHANGES, secretEntryChange]);
+export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate, ...CONFIRMED_CHANGES, secretEntryChange]);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。

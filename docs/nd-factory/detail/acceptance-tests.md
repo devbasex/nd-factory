@@ -3,17 +3,30 @@ covers:
   - "apps/api/src/modules/local/acceptance-start-handler.ts"
   - "apps/api/src/modules/local/acceptance-starts.ts"
   - "apps/api/src/modules/local/acceptance-tests.ts"
+  - "apps/nd-runtime/src/acceptance-tests.ts"
+  - "apps/web/src/app/browser-environment.ts"
   - "packages/contracts/src/operations/acceptance-tests.ts"
 ---
 # 受け入れテストの一覧の受け渡し
 
-受け入れテストの行と見出しを nd ランタイムから受けて置き、`acceptance_tests.list` で返し、`acceptance_tests.start` で始める API の作りである。始めたテストの検証依頼の扱いも持つ。どれもフィーチャートグル `acceptance_tests`（既定は Off）の下にある。Off の間は、一覧を受けず、読む操作と始める操作を 404 `feature_disabled` で断る。
+受け入れテストの行を [nd ランタイムが NDF から読んで送り](#nd-ランタイムの読み取り)、行と見出しを受けて置き、`acceptance_tests.list` で返し、`acceptance_tests.start` で始める API の作りである。始めたテストの検証依頼の扱いと、フロントが [今のブラウザーを見分ける判定](#ブラウザーの見分け) も持つ。API はどれもフィーチャートグル `acceptance_tests`（既定は Off）の下にある。Off の間は、一覧を受けず、読む操作と始める操作を 404 `feature_disabled` で断る。
 
 まだ無いものは次のとおりである。全体の設計は [受け入れテストの一覧](../human-checks.md) にある。
 
-- 一覧を読んで送る nd ランタイム
 - テストの詳細と「テスト開始」のボタン。一覧を出す進捗のカードはある（[手元の会話のページ](local-conversation.md#進捗と実行の詳細)）
-- 検証依頼に行の ID を付けて送り、答えに添えた代えたことを NDF へ渡す nd ランタイム
+- 答えに添えた代えたことを、nd ランタイムが NDF へ渡すこと（`ndf ask answer --substitution`）。渡すまでは、代えたことが Issue に残らない
+
+## nd ランタイムの読み取り
+
+動いているセッションのコンテナごとに、[セッションのキュー](session-queues.md#セッションのキュー) と同じ 1 回の `ndf supervisor --status` から、`metrics.acceptance_tests` を読む。1 分ごとと、待っている質問と承認の印が変わったとき（依頼が出たとき・答えたとき）に読む。検証依頼に付ける行の ID（`acceptance_test_id`）と着手の条件の有無（`has_condition`）は、`ndf ask list` の依頼から写す。
+
+- **項目が無ければ、行を持たない前の NDF である**。`acceptance_tests` を載せず、進捗と検証依頼は今までどおり送る
+- **リポジトリは、行の `repo_name` で分ける**。NDF がまだ読めていない間（`null`）は行の ID も仮のものなので送らず、前の一覧のままにする
+- **行える場所の書かれていない行は `unspecified`、手順の無い行は `steps` を `null` にして送る**。ほかの場所に読み替えると、書かれていないことが分からない。NDF が返した場所の語を nd ランタイムが知らないときも、`unspecified` にする
+- **全部を読む先は、行の Issue の URL から番号を除いた、管理先の Issue の一覧にする**
+- **検証依頼が答えを待つ行は、前の一覧から残す**。NDF は、行の ID の付いた依頼が答えを待つ間、その行を一覧から外す。そのまま送ると、API が始めた記録を消し、「あなたの番」が出なくなる。前の一覧の行が無くなった回だけ `ndf ask list` を読み、答えを待つ依頼の行の ID と照らす。残す行は、200 件の上限で切られないよう先頭に置く。依頼を読めなければ、その回は前の一覧のままにする
+- **一覧は状態ディレクトリの `acceptance-tests.json` にも置く**。nd ランタイムが入れ替わった後も、答えを待つ行を残すためである。文は伏せてある
+- 形の合わない行は送らず、その数だけをログに残す
 
 ## 受け取り
 
@@ -87,3 +100,19 @@ covers:
 - **始めた後にトグルを Off にするか、記録が消えると、依頼は承認待ち・問い合わせに戻る**。知らせていなければ、次のハートビートで 1 回だけ知らせる
 - **代えて始めたテストの答えには、要る環境と実際の環境（`substitution`）を添えて nd ランタイムへ渡す**。始めた記録は後で消えるので、答えた時点の値を答えの行に残す。代えていないテストと、行の ID の無い検証依頼の答えには、項目を付けない
 - **「後で」（できない）と答えると、答えと同じトランザクションで始めた記録を消す**。片方だけが残ると、答えたのに「テスト中」のままになる
+
+## ブラウザーの見分け
+
+フロントは、今のブラウザーの OS と端末（スマートフォン・タブレット・PC・見分けられない）を `apps/web/src/app/browser-environment.ts` で見分ける。[合うとする条件](../human-checks.md#実機に合うかの見分け) に照らし、合う・合わない・分からないを返す。権限の要る設定と場面が来たときは、ブラウザーの情報では決まらないので見分けない。行える場所の記載が無ければ（`unspecified`）、分からないとする。この判定を呼ぶテストの詳細はまだ無い。
+
+- **`userAgentData` の OS の名前を先に見て、無いか知らない名前なら `userAgent` で見分ける**。`userAgentData` は Chrome と Edge などだけが持つためである
+- **Mac と名乗り、タッチの点が 2 つ以上あれば iPad とする**。タッチできる Mac は無いためである
+- **要る環境に OS の指定があれば、スマートフォンと PC のブラウザーでも、OS が同じときだけ合うとする**
+
+フロントの OS の見分けは、どれもこのファイルを使う。同じ見分けを何か所にも書くと、片方だけを直して食い違うためである。使う所は OS を次のようにまとめる。
+
+| 使う所 | まとめ方 |
+| --- | --- |
+| [ショートカットのキー](web-ui.md) | Apple の OS（macOS・iOS・iPadOS）なら `⌘`、ほかは `Ctrl` |
+| [手元の Chrome の登録](users-and-teams.md) | Apple の OS は macOS、Windows は Windows、ほかと見分けられないときは Linux |
+| [マシンの登録](machine-setup.md) で初めに選んでおく OS | Apple の OS は macOS、ほかと見分けられないときは Linux |

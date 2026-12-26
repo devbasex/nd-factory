@@ -56052,7 +56052,8 @@
                                   "pc_browser",
                                   "os_device",
                                   "permission",
-                                  "occasion"
+                                  "occasion",
+                                  "unspecified"
                                 ]
                               },
                               "os": {
@@ -56249,7 +56250,8 @@
                                           "pc_browser",
                                           "os_device",
                                           "permission",
-                                          "occasion"
+                                          "occasion",
+                                          "unspecified"
                                         ]
                                       },
                                       "os": {
@@ -56645,7 +56647,8 @@
                               "pc_browser",
                               "os_device",
                               "permission",
-                              "occasion"
+                              "occasion",
+                              "unspecified"
                             ]
                           },
                           "os": {

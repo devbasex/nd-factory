@@ -34,11 +34,11 @@ export function addCheckRole(stack: Stack, s: Settings, { issuer_url, subject }:
       resources: [arn("codepipeline", names.pipeline)],
     }),
   );
-  // 準備と反映の記録だけ。アプリの関数のログは、ほかのチームの ID を含むので許さない
+  // 準備と反映の記録だけ（ロググループの名前はプロジェクトと同じ。log-groups.ts）。アプリの関数のログは、ほかのチームの ID を含むので許さない
   role.addToPolicy(
     new PolicyStatement({
       actions: ["logs:FilterLogEvents"],
-      resources: [names.prepareProject, names.deployProject].map((project) => arn("logs", `log-group:/aws/codebuild/${project}:*`)),
+      resources: [names.prepareProject, names.deployProject].map((project) => arn("logs", `log-group:${project}:*`)),
     }),
   );
   // シークレットの鍵の ID を引く。値とテンプレートは読めない

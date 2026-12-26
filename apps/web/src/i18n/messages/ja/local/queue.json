@@ -326,7 +326,8 @@
           "pc_browser": "PC のブラウザー",
           "os_device": "特定の OS の実機",
           "permission": "権限が必要な設定",
-          "occasion": "場面が来たとき"
+          "occasion": "場面が来たとき",
+          "unspecified": "行える場所の記載なし"
         },
         "state": {
           "turn": "あなたの番",

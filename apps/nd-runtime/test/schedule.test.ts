@@ -121,6 +121,12 @@ describe("nextSend", () => {
     expect(nextSend(view({ ...all, settingsDue: false }), T0 + sec(2)).kind).toBe("session_handoffs");
   });
 
+  it("受け入れテストの一覧は、引継ぎ文書の写しの後に送り、会話を送らない設定でも送る", () => {
+    const all = { paused: true, sessionHandoffsDue: true, acceptanceTestsDue: true };
+    expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_handoffs");
+    expect(nextSend(view({ ...all, sessionHandoffsDue: false }), T0 + sec(2)).kind).toBe("acceptance_tests");
+  });
+
   it("相談の差分は、ndf設定の読み取りの後、引継ぎ文書の写しと会話のチャンクより先に送る", () => {
     const all = { hasPending: true, settingsDue: true, consultationDiffsDue: true, sessionHandoffsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("settings");

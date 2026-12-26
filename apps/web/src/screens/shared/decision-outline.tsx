@@ -4,6 +4,7 @@ import {
   mockPathsOf,
   mockTargetOf,
 } from "@nd-factory/contracts/relay-rules";
+import { VERIFY_WORDS } from "@nd-factory/contracts/rows/decisions";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
@@ -27,6 +28,7 @@ import {
 } from "./approval-material.tsx";
 import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
 import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
+import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 
 // 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
@@ -339,16 +341,16 @@ function originalOutline(
   if (verify !== undefined) {
     // 対象は Issue と決まっているので、裸の番号でも管理先のリンクにする
     const target = Number(verify.target.ref.slice(1));
+    const doneAsk = isDoneAsk(verify);
+    const wordKeys = verifyWordKeys(verify);
     return {
       decide: t(DECIDE_KEYS.verify),
       recommendation: null,
       points: [verify.purpose, verify.why_you, verify.cost],
-      options: (["as_expected", "different", "cannot"] as const).map(
-        (word) => ({
-          label: t(`screens.approvalDetail.words.${word}`),
-          description: t(`local.outline.effects.verify.${word}`),
-        }),
-      ),
+      options: VERIFY_WORDS.filter((word) => word !== "different" || !doneAsk).map((word) => ({
+        label: t(wordKeys[word]),
+        description: t(word === "as_expected" && doneAsk ? "local.verify.doneEffect" : `local.outline.effects.verify.${word}`),
+      })),
       documents: [
         {
           title: `${issueRefText(target, redmine)} ${verify.target.title}`,

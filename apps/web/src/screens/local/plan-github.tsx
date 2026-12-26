@@ -1,7 +1,10 @@
+import { newPrivateRepositoryUrl } from "@nd-factory/contracts/ndf-home";
 import { useEffect, useMemo } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import { Button } from "../../ui/button.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
+import { openExternal } from "../../ui/external-link-dialog.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { availableRepositories, GithubConnect, installationsSpec } from "../project-new-github.tsx";
 import { useScreenRead, valueOf } from "../shared/read.ts";
@@ -9,8 +12,8 @@ import { useScreenRead, valueOf } from "../shared/read.ts";
 // 設定の案のカードの、プロジェクトを作るチームの GitHub App の接続（docs/nd-factory/detail/api.md の「プロジェクトを作る案と GitHub App の接続」）。
 // 要るリポジトリの名前は案から出すだけで、許すものは GithubConnect の欄で本人が選ぶ。案からは選ばない
 
-/** プロジェクトを作るチームと、要るリポジトリ */
-export type TeamNeed = { readonly teamId: string; readonly team: string | null; readonly repositories: readonly string[] };
+/** プロジェクトを作るチームと、要るリポジトリと、そのうちのメインのリポジトリ */
+export type TeamNeed = { readonly teamId: string; readonly team: string | null; readonly repositories: readonly string[]; readonly primaries: readonly string[] };
 /** チームの ID から、許したリポジトリの小文字の名前。読めていないチームは無い */
 export type LinkedRepositories = ReadonlyMap<string, ReadonlySet<string>>;
 
@@ -22,6 +25,11 @@ type Props = {
   returnTo: string;
   ready: boolean;
   onLinked: (teamId: string, repositories: ReadonlySet<string> | null) => void;
+};
+
+const createUrl = (repository: string): string => {
+  const slash = repository.indexOf("/");
+  return newPrivateRepositoryUrl(repository.slice(slash + 1), repository.slice(0, slash));
 };
 
 /** 要るリポジトリがまだ許されていなければ、その名前と接続の欄を出す。そろっていれば何も出さない */
@@ -48,6 +56,15 @@ export function PlanGithub({ client, io, need, returnTo, ready, onLinked }: Prop
           <li key={name}>{name}</li>
         ))}
       </ul>
+      {/* まだ無いのか、GitHub App から見えないだけかは、ここでは分からない。会話の AI が作れなかったときに、本人が GitHub で作る */}
+      {need.primaries
+        .filter((name) => missing.includes(name))
+        .map((name) => (
+          <div key={name} data-part="create-repository">
+            <p className="nd-note">{t("local.settingPlans.createNote")}</p>
+            <Button onClick={() => openExternal(createUrl(name))}>{t("local.settingPlans.createRepository", { repository: name })}</Button>
+          </div>
+        ))}
       <GithubConnect client={teamClient} io={io} teamId={teamId} returnTo={returnTo} back={returnTo} ready={ready} onLinked={read.reload} />
     </div>
   );

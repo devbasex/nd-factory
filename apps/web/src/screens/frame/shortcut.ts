@@ -1,15 +1,14 @@
 import { useEffect, useEffectEvent, useState } from "react";
-
-const isMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.platform);
+import { isAppleBrowser } from "../../app/browser-environment.ts";
 
 // macOS の Ctrl と文字の組は、入力欄の編集のキー（Ctrl K は行の終わりまでを消す、Ctrl B は 1 文字戻る）なので、取らない
 /** Ctrl（macOS は ⌘）とその文字の組か */
-export const isShortcut = (event: KeyboardEvent, letter: string, mac = isMac()): boolean =>
+export const isShortcut = (event: KeyboardEvent, letter: string, mac = isAppleBrowser()): boolean =>
   event.key.toLowerCase() === letter && !event.altKey && !event.shiftKey && !event.isComposing && event.metaKey === mac && event.ctrlKey === !mac;
 
 /** Ctrl（macOS は ⌘）と文字の組で onPress を呼ぶ。返すのは、フロントに出すキーの名前。active が偽の間は取らない */
 export function useShortcut(letter: string, onPress: () => void, active = true): string {
-  const [mac] = useState(isMac);
+  const [mac] = useState(isAppleBrowser);
   const press = useEffectEvent(onPress);
   useEffect(() => {
     if (!active) return;

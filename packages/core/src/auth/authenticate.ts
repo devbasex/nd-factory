@@ -486,10 +486,8 @@ export async function authenticate(req: InboundRequest, deps: AuthDeps): Promise
   }
   // token・要約値・秘密の部分・JWT の項目は出さない。unauthorized の内訳はログにだけ出す
   // 受け口はログの文脈の必須の endpoint が持つ（項目に重ねて書くと field.endpoint に避けられる）
-  if (outcome.ok) {
-    deps.log?.info("主体を決めた", { principal: outcome.value.principal.kind, result: "ok" });
-    return { ok: true, principal: outcome.value.principal, sessionRevokedAt: outcome.value.sessionRevokedAt };
-  }
+  // 決められたときは出さない。主体の種類は、要求の終わりの行が持つ（docs/nd-factory/detail/cost.md の「ログの量」）
+  if (outcome.ok) return { ok: true, principal: outcome.value.principal, sessionRevokedAt: outcome.value.sessionRevokedAt };
   if (outcome.reason === "unavailable") {
     deps.log?.warn("認証の依存先に届かない", { result: "unavailable", error: outcome.cause });
     return { ok: false, reason: "unavailable" };

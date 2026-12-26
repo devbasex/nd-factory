@@ -2,6 +2,7 @@ import type { ResultOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, matchPath, useNavigate, useSearchParams } from "react-router";
+import { isAppleBrowser } from "../app/browser-environment.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey, Translator } from "../i18n/translate.ts";
@@ -171,7 +172,7 @@ function CommandRegister({ client, io, machineId, codes, onCodes, onLegacy, read
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: routePath("R20"), failed: "screens.me.failed" });
   const online = io.online();
-  const [os, setOs] = useState<Os>(() => firstOs ?? (/Mac/i.test(globalThis.navigator?.userAgent ?? "") ? "macos" : "linux"));
+  const [os, setOs] = useState<Os>(() => firstOs ?? (isAppleBrowser() ? "macos" : "linux"));
   const known = codes !== null && codes.machineId === machineId ? codes : null;
 
   // 登録コードの作成と、確認コードの出し直しの結果。送り直しの成功はコードを null で返すので、消えたときと同じ表示で続ける

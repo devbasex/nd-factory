@@ -102,6 +102,8 @@ const EXPECTED: Record<string, FunctionShape> = {
   MigrateFunction86058513: expected("acme-test-row-migrate", 900, [...TABLES, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
   CensusFunction43817360: expected("acme-test-row-census", 900, [...TABLES, "CONNECTORS_TABLE", "SAAS_TABLE", "SECRETS_TABLE", "USAGE_TABLE"]),
   FeatureUsageFunction0342B6D6: expected("acme-test-feature-usage", 900, ["AUDIT_TABLE", "PROJECTS_TABLE", "SAAS_TABLE", "USERS_TABLE"], 1024),
+  // フロントの置き場の古い版のファイルを消す（#2710）
+  WebPurgeFunction63670240: expected("acme-test-web-purge", 300, ["WEB_BUCKET"]),
   DbPrepFunctionB84944D3: expected("acme-test-db-prep", 300, ["DB_PREP_ADMIN_SECRET_ARN", "DB_PREP_CLUSTER_ARN", "DB_PREP_SECRET_PREFIX"]),
 };
 

@@ -41,7 +41,8 @@ type FakeOptions = {
   saas?: "done" | "pending" | "none";
 };
 
-type Fake = { deps: SetupDeps; calls: Call[]; out: string[]; err: string[] };
+// logPrefixes は、期限を付ける先として渡されたロググループの名前の頭
+type Fake = { deps: SetupDeps; calls: Call[]; out: string[]; err: string[]; logPrefixes: string[] };
 
 function isCdk(call: Call, sub: string): boolean {
   return call.args.includes("cdk") && call.args.includes(sub);
@@ -74,6 +75,7 @@ function fake(o: FakeOptions = {}): Fake {
   const calls: Call[] = [];
   const out: string[] = [];
   const err: string[] = [];
+  const logPrefixes: string[] = [];
   const deps: SetupDeps = {
     repoRoot: "/repo",
     cwd: "/",
@@ -110,12 +112,16 @@ function fake(o: FakeOptions = {}): Fake {
     async readSaasMigration() {
       return o.saas ?? "done";
     },
+    async limitLogRetention(_target, prefixes) {
+      logPrefixes.push(...prefixes);
+      return [];
+    },
     files: defaultFiles,
     digest: assemblyDigest,
     stdout: (line) => out.push(line),
     stderr: (line) => err.push(line),
   };
-  return { deps, calls, out, err };
+  return { deps, calls, out, err, logPrefixes };
 }
 
 function writes(f: Fake): number {
@@ -397,6 +403,16 @@ describe("runDeploy", () => {
     expect(f.calls.filter((c) => isCdk(c, "synth") || c.args.includes("build"))).toHaveLength(0);
   });
 
+  it("反映の後に、前の版が残した関数と CodeBuild のロググループへ期限を付ける。付けられなくても反映は成功のまま知らせる（#2710）", async () => {
+    const { out, confirm } = await diffThen(fake());
+    const f = fake();
+    expect(await runDeploy(deployOpts(out, confirm), f.deps)).toBe(EXIT.OK);
+    expect(f.logPrefixes).toEqual(["/aws/lambda/acme-test-", "/aws/codebuild/acme-test-"]);
+    f.deps.limitLogRetention = async () => Promise.reject(new Error("AccessDenied"));
+    expect(await runDeploy(deployOpts(out, confirm), f.deps)).toBe(EXIT.OK);
+    expect(f.err.join("\n")).toContain("AccessDenied");
+  });
+
   it("置き場を書き換えると 7 で、AWS へ書かない", async () => {
     const { out, confirm } = await diffThen(fake());
     writeFileSync(join(out, "acme-test-app.template.json"), "{}");
@@ -479,6 +495,7 @@ describe("synthesize", () => {
     expect(JSON.parse(readFileSync(join(out, STACKS_FILE), "utf8"))).toEqual({
       stacks: ["app"],
       stack_names: ["acme-test-app"],
+      log_group_prefixes: ["/aws/lambda/acme-test-", "/aws/codebuild/acme-test-"],
     });
     expect(f.calls[0]).toMatchObject({ command: "npm", args: ["run", "build", "-w", "apps/web"] });
   });

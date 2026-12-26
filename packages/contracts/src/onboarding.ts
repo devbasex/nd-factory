@@ -3,6 +3,7 @@ import limitsData from "../data/onboarding-limits.json" with { type: "json" };
 import browserGame from "../data/scenarios/browser-game.json" with { type: "json" };
 import free from "../data/scenarios/free.json" with { type: "json" };
 import phoneGame from "../data/scenarios/phone-game.json" with { type: "json" };
+import { githubRepo } from "./values.ts";
 
 // オンボーディングのシナリオの定義と、途中の状態（requirements.md の先頭の YAML）の形（docs/nd-factory/onboarding.md の
 // 「シナリオの定義」と「途中の状態を残す」）。1 つのシナリオが data/scenarios/ の 1 つの JSON のファイルである
@@ -121,6 +122,12 @@ const answer = z.strictObject({ text: z.string().min(1), option: slug.optional()
 const probeAnswer = z.strictObject({ viewpoint: z.enum(PROBE_VIEWPOINTS), question: z.string().min(1), text: z.string().min(1), ai: z.boolean() });
 
 /**
+ * 作るリポジトリ。later は「あとで作る」。created が偽の間は、作り始めたが、できたことをまだ確かめていない。
+ * 途中で止まっても、次に GitHub でその名前を見て、できていれば使い、二重に作らない
+ */
+const repository = z.union([z.literal("later"), z.strictObject({ name: githubRepo, created: z.boolean() })]);
+
+/**
  * requirements.md の先頭の YAML。シナリオの ID と始めた版・問いの ID ごとの答え・掘り下げ・状態。
  * どこまで進んだかは持たず、答えの無い最初の問いで決める（Value 10）
  */
@@ -130,6 +137,7 @@ export const requirementsMeta = z.strictObject({
   state: z.enum(REQUIREMENTS_STATES),
   answers: z.record(slug, answer),
   probes: z.array(probeAnswer),
+  repository: repository.optional(),
 });
 export type RequirementsMeta = z.infer<typeof requirementsMeta>;
 

@@ -35,20 +35,22 @@ const planOf = (plan_id: string, changes: Row[], over: Row = {}): Row => ({
   ...over,
 });
 
-const PROJECT_CREATE = { kind: "project_create", team_id: TEAM, name: "acme-docs", primary_repository: "acme/docs" };
+// 案はチームを持たず、本人がカードで選ぶ
+const UNASSIGNED = { kind: "project_create", name: "acme-docs", primary_repository: "acme/docs" };
+const PROJECT_CREATE = { ...UNASSIGNED, team_id: TEAM };
 const INVITE = { kind: "invitation_create", team_id: TEAM, email: "ops@example.com", role: "member" };
 const ARCHIVE = { kind: "project_archive", project_id: WORK };
 const INVITE_TITLE = "ops@example.com をチーム「acme」に招待（メンバー）";
 const inviting = () => entry(INVITE, { names: { ...NAMES, team: "acme" } });
 const CHANGES = () => [
   inviting(),
-  entry(PROJECT_CREATE, { names: { ...NAMES, team: "acme" } }),
+  entry(UNASSIGNED),
   entry(ARCHIVE, { before: { name: "acme-web" }, names: { ...NAMES, project: "acme-web" } }),
 ];
 
 const installation = (repositories: readonly string[]): Row => ({ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories, private_repositories: [], readers: null });
 
-type State = { plans: Row[]; allowed?: string[]; refuse?: { index: number; status: number; reason: string } };
+type State = { plans: Row[]; allowed?: string[]; teams?: Row[]; refuse?: { index: number; status: number; reason: string } };
 
 async function open(page: Page, state: State, mission = true): Promise<LocalWorld> {
   const w = newWorld({ session: sessionRow({ container_id: SESSION, place: { name: SESSION } }) });
@@ -75,6 +77,7 @@ async function open(page: Page, state: State, mission = true): Promise<LocalWorl
     },
   ]);
   w.replies["setting_plans.list"] = () => listOf(state.plans);
+  w.replies["teams.list"] = () => listOf(state.teams ?? [{ team_id: TEAM, name: "acme", my_role: "owner" }]);
   // チームの導入で許したリポジトリ
   w.replies["github_installations.list"] = () => listOf((state.allowed ?? ["acme/docs"]).length === 0 ? [] : [installation(state.allowed ?? ["acme/docs"])]);
   // サーバーと同じく、確定した変更の状態を案に残す
@@ -151,7 +154,7 @@ test("コンテナの中の nd-settings で出した案が、nd ランタイム�
     expect(received).toHaveLength(1);
     await expect(card(page)).toHaveCount(0);
 
-    const changes = [INVITE, PROJECT_CREATE, ARCHIVE];
+    const changes = [INVITE, UNASSIGNED, ARCHIVE];
     const planned = await rig.runSettings(SESSION, "plan", { changes });
     expect(planned).toMatchObject({ code: 0, err: "" });
     expect(planned.out).toContain("確定するまで何も変わりません");
@@ -161,16 +164,16 @@ test("コンテナの中の nd-settings で出した案が、nd ランタイム�
     expect(callsOf(w, "setting_plans.apply")).toEqual([]);
     await card(page).getByRole("button", { name: "確定する（3 件）" }).click();
     await expect(card(page)).toContainText("設定を変更しました");
-    expect(callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual(changes);
+    expect(callsOf(w, "setting_plans.apply").map((item) => item["change"])).toEqual([INVITE, PROJECT_CREATE, ARCHIVE]);
   } finally {
     await rig.close();
   }
 });
 
 test("GitHub App の接続とプロジェクトの作成を、会話のカードだけをたどって終えられる。GitHub から戻った後は、続きから進む", async ({ page }) => {
-  const project = { ...PROJECT_CREATE, sub_repositories: ["acme/site"] };
+  const project = { ...UNASSIGNED, sub_repositories: ["acme/site"] };
   const state: State = {
-    plans: [planOf(PLAN, [entry(project, { names: { ...NAMES, team: "acme" } }), inviting()])],
+    plans: [planOf(PLAN, [entry(project), inviting()])],
     allowed: [],
   };
   const w = await open(page, state);
@@ -213,12 +216,12 @@ test("GitHub App の接続とプロジェクトの作成を、会話のカード
   await expect(card(page).getByRole("checkbox", { name: INVITE_TITLE })).not.toBeChecked();
   await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
   await expect(card(page).locator('[data-state="applied"]')).toHaveCount(1);
-  expect(callsOf(w, "setting_plans.apply")).toEqual([expect.objectContaining({ index: 0, change: { ...project, name: "acme-handbook" } })]);
+  expect(callsOf(w, "setting_plans.apply")).toEqual([expect.objectContaining({ index: 0, change: { ...project, team_id: TEAM, name: "acme-handbook" } })]);
 });
 
 test("要るリポジトリの一部しか許されていなければ、足りないものだけを示し、足りている変更は先に確定できる", async ({ page }) => {
-  const project = { ...PROJECT_CREATE, sub_repositories: ["acme/site"] };
-  const w = await open(page, { plans: [planOf(PLAN, [inviting(), entry(project, { names: { ...NAMES, team: "acme" } })])], allowed: ["Acme/Docs"] });
+  const project = { ...UNASSIGNED, sub_repositories: ["acme/site"] };
+  const w = await open(page, { plans: [planOf(PLAN, [inviting(), entry(project)])], allowed: ["Acme/Docs"] });
   await expect(card(page).locator('[data-part="plan-github"]').getByRole("listitem")).toHaveText(["acme/site"]);
   await card(page).getByRole("button", { name: "確定する（1 件）" }).click();
   await expect(card(page).locator('[data-state="applied"]')).toHaveCount(1);

@@ -403,8 +403,8 @@ export async function writeAtomically(db: Db, items: readonly TransactItem[], lo
         }
       },
     });
-    if (outcome.ok) log?.info("書き込みを確定した", { ...summary, result: "ok" });
-    else log?.info("書き込みの条件が外れた", { ...summary, result: "conflict", failed: outcome.failed.map((f) => f.onConflict) });
+    // 確定したときは、要求の終わりの行と重なるので出さない（docs/nd-factory/detail/cost.md の「ログの量」）
+    if (!outcome.ok) log?.info("書き込みの条件が外れた", { ...summary, result: "conflict", failed: outcome.failed.map((f) => f.onConflict) });
     return outcome;
   } catch (error) {
     const name = errorNameOf(error);
