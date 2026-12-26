@@ -563,6 +563,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       challenge: "a".repeat(43),
       link: { editor_id: id("edt", 1), local_browser_id: id("lbr", 1), cognito_sub: "sub-1", login_session_id: "session-1", runtime_ticket: "pending", opened_at: AT, linked_at: AT },
       end_reason: null,
+      developer_mode: false,
       created_at: AT,
       updated_at: AT,
       expire_at: 1_900_000_000,

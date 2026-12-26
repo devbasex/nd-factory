@@ -3,13 +3,14 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, machineCodec } from "@nd-factory/contracts/rows/local";
 import { type BrowserConnectionRow, browserConnectionCodec } from "@nd-factory/contracts/rows/local/browser-connections";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
 import { type LocalBrowserRow, localBrowserCodec } from "@nd-factory/contracts/rows/users";
 import { TABLE_PURPOSES } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { describe, expect, it } from "vitest";
 import { defaultApiDeps } from "../src/entries/api-fn.ts";
 import { defaultScheduledDeps } from "../src/entries/local-purge-fn.ts";
-import { human, INC, MCH, OWNER, SES, TEAM, uuid } from "./modules/world.ts";
+import { human, INC, MCH, MEMBER, OWNER, SES, TEAM, uuid } from "./modules/world.ts";
 
 // 中継の接続を切る処理（modules/local/relay-links.ts）を、起点が操作と定期ジョブに渡しているか。切る中身は modules/browser-connections.test.ts が見る。
 // 結んだ接続の無い行を使い、接続を管理する AWS の API は呼ばせない
@@ -40,14 +41,14 @@ const ROWS: readonly Record<string, unknown>[] = [
 ];
 
 /** 鍵で行を返し、チケットの表で閉じたエディターを控える文書のクライアント */
-function client() {
+function client(rows = ROWS) {
   const closed: unknown[] = [];
   const send = async (command: unknown) => {
     if (command instanceof QueryCommand) {
       const { ":kp": pk, ":ks": sk = "" } = command.input.ExpressionAttributeValues as Record<string, string>;
-      return { Items: ROWS.filter((row) => row["pk"] === pk && String(row["sk"]).startsWith(sk)) };
+      return { Items: rows.filter((row) => row["pk"] === pk && String(row["sk"]).startsWith(sk)) };
     }
-    if (command instanceof GetCommand) return {};
+    if (command instanceof GetCommand) return { Item: rows.find((row) => row["pk"] === command.input.Key?.["pk"] && row["sk"] === command.input.Key?.["sk"]) };
     if (command instanceof DeleteCommand && command.input.TableName === TICKETS) closed.push(command.input.Key?.["pk"]);
     return {};
   };
@@ -64,6 +65,17 @@ describe("起点の配線", () => {
     const out = await handlers[name]!(item, { principal: human(OWNER), db, clock, sessionRevokedAt: null } as unknown as HandlerContext);
     expect(out.result).toMatchObject({ ok: true });
     expect(at.closed).toEqual([]);
+    await out.afterCommit?.();
+    expect(at.closed).toEqual([`EDITOR#${EDITOR}`]);
+  });
+
+  it("席を外れる操作は、確定の後に、外れた開発者モードの接続を閉じる", async () => {
+    // 開発者モードの行もセッションの行も無いので、つないだ接続は、もう開発者モードでない
+    const rows = ROWS.map((row) => (row["connection_id"] === undefined ? row : { ...row, developer_mode: true }));
+    const at = client([...rows, writeRow(teamCodec, { ...BASE, team_id: TEAM, name: "acme", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }), ...[OWNER, MEMBER].map((user_id) => writeRow(seatCodec, { ...BASE, team_id: TEAM, user_id, role: "owner", added_at: AT }))]);
+    const { handlers, db, clock } = defaultApiDeps(ENV, at.client);
+    const out = await handlers["seats.leave"]!({ team_id: TEAM }, { principal: human(OWNER), db, clock } as unknown as HandlerContext);
+    expect(out.result).toMatchObject({ ok: true });
     await out.afterCommit?.();
     expect(at.closed).toEqual([`EDITOR#${EDITOR}`]);
   });

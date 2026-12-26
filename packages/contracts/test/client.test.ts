@@ -104,23 +104,25 @@ describe("createOperationClient", () => {
     return { ...Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withExtra(v)])), added_later: { any: 1 } };
   };
 
-  it("知らない項目の付いた応答は、どの操作でもその項目を落として読む", async () => {
-    let read = 0;
-    for (const op of OPERATIONS as readonly OperationDef[]) {
-      if (isPending(op.result) || isPending(op.item)) continue;
-      const doc = buildDummy(op);
-      for (const result of [...(doc?.normal ?? []), ...(doc?.failures ?? [])]) {
-        const body = [withExtra(result)];
-        // API と生成物の検査が使う形は、余分な項目を今までどおり拒む
-        expect(resultSchemaOf(op).safeParse(body[0]).success, op.name).toBe(false);
-        const client = createOperationClient<readonly OperationDef[]>(replying(200, body), OPERATIONS);
-        expect(await client.call(op.name as never, [{}] as never), op.name).toEqual({ ok: true, results: [result] });
-        // 受けた本文は書き換えない
-        expect(body).toEqual([withExtra(result)]);
-        read += 1;
-      }
+  // 操作の数に比例して時間が掛かるので、1 本で全部を回さず、操作ごとに分ける
+  const shaped = (OPERATIONS as readonly OperationDef[]).filter((op) => !isPending(op.result) && !isPending(op.item));
+
+  it("形のある操作がある", () => expect(shaped.length).toBeGreaterThan(0));
+
+  it.each(shaped.map((op) => [op.name, op] as const))("知らない項目の付いた応答は、その項目を落として読む: %s", async (_name, op) => {
+    const doc = buildDummy(op);
+    const samples = [...(doc?.normal ?? []), ...(doc?.failures ?? [])];
+    expect(samples.length).toBeGreaterThan(0);
+    const strict = resultSchemaOf(op);
+    for (const result of samples) {
+      const body = [withExtra(result)];
+      // API と生成物の検査が使う形は、余分な項目を今までどおり拒む
+      expect(strict.safeParse(body[0]).success).toBe(false);
+      const client = createOperationClient<readonly OperationDef[]>(replying(200, body), OPERATIONS);
+      expect(await client.call(op.name as never, [{}] as never)).toEqual({ ok: true, results: [result] });
+      // 受けた本文は書き換えない
+      expect(body).toEqual([withExtra(result)]);
     }
-    expect(read).toBeGreaterThan(0);
   });
 
   it("知らない項目があっても、知っている項目の型が違えば response_invalid", async () => {

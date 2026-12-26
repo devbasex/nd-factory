@@ -18,10 +18,10 @@ const browserConnectionState = z.enum(["requested", "open", "closed"]);
 /**
  * 切れた理由。拡張機能とフロントが知らせる理由のほかは、API が切った理由。lost は中継の接続が切れた、
  * unreachable は nd ランタイムが受け取らなかった、replaced は同じ接続をつなぎ直した、session は停止か削除、team は使用するチームから外れたか席を失った、
- * sign_out はサインアウトかログインの連携の解除、machine はマシンの登録の解除、browser は Chrome の登録の削除。
+ * sign_out はサインアウトかログインの連携の解除、machine はマシンの登録の解除、browser は Chrome の登録の削除、developer は開発者モードでなくなった。
  * idle（15 分の操作なし）と max_duration（8 時間）は前の版だけが書いた。残った行が期限で消えるまで読めるようにする
  */
-export const browserEndReason = z.enum([...browserDisconnectReason.options, "idle", "max_duration", "lost", "unreachable", "replaced", "session", "team", "sign_out", "machine", "browser"]);
+export const browserEndReason = z.enum([...browserDisconnectReason.options, "idle", "max_duration", "lost", "unreachable", "replaced", "session", "team", "sign_out", "machine", "browser", "developer"]);
 export type BrowserEndReason = z.infer<typeof browserEndReason>;
 
 // 接続 1 つ（MACHINE#<マシン> / BROWSER#<接続の ID>）。上書き。チケットと中継の接続の ID は、エディターと同じチケットの表だけが持つ。
@@ -55,6 +55,8 @@ export const browserConnectionRow = overwriteRow(1, {
     })
     .nullable(),
   end_reason: browserEndReason.nullable(),
+  // 最後につないだか延ばしたときに、開発者モードだったか（docs/nd-factory/local-browser.md の「開発者モード」）。無い行は、開発者モードではない
+  developer_mode: z.boolean().optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,

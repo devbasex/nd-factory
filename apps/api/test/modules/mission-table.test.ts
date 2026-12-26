@@ -5,6 +5,7 @@ import { operationByName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, registrationCodec } from "@nd-factory/contracts/rows/local";
 import { settingsBackupCodec } from "@nd-factory/contracts/rows/local/settings-backups";
+import { developerModeCodec, globalFlagCodec, saasOwnerCodec } from "@nd-factory/contracts/rows/saas";
 import { authorize } from "@nd-factory/core/authorize";
 import { sealCode, createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import { browserConnectionsCreate } from "../../src/modules/local/browser-connec
 import { authReportsCreate } from "../../src/modules/local/ndf-auths.ts";
 import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, signedIn, WAIT, WORK, WORKING } from "./mission-world.ts";
 import { COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
 import { human, linkGithub, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
@@ -336,6 +338,22 @@ describe("手元の Chrome のつないだタブの印を付けて、本人の�
     const { w, list, answer } = await waiting("release", "release");
     expect(await signedIn(w, ME, await connectionId(w, DEV))("approvals.answer", answer)).toMatchObject({ status: 403, reason: "human_only" });
     expect(await list()).toHaveLength(1);
+  });
+
+  it.each([true, false])("開発者モードを入れたプロジェクトの、開発者モードの接続でも、承認と開発者モードの切り替えは 403 で変わらない（local_browser: %s）", async (on) => {
+    const { w, list, answer } = await waiting("release", "release");
+    w.table.seed("saas", writeRow(saasOwnerCodec, { ...base, user_id: OWNER, added_at: AT }));
+    w.table.seed("saas", writeRow(developerModeCodec, { ...base, user_id: OWNER, project_id: PRJ, added_at: AT }));
+    const mark = await connectionId(w, DEV);
+    const row = w.table.rows("local").find((found) => found["connection_id"] === mark)!;
+    w.table.seed("local", { ...row, developer_mode: true } as never);
+    w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "local_browser", on, updated_at: AT }));
+    w.now.ms += FLAG_CACHE_MS;
+    const call = signedIn(w, ME, mark);
+    expect(await call("approvals.answer", answer)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await list()).toHaveLength(1);
+    expect(await call("saas_developer_modes.update", { project_id: PRJ, on: false })).toMatchObject({ status: 403, reason: "human_only" });
+    expect(w.table.rows("saas").filter((found) => String(found["sk"]).startsWith("DEVELOPER#"))).toHaveLength(1);
   });
 
   it.each(CLOSED_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {

@@ -669,9 +669,9 @@ export const browserConnectionsCreateRequest = z.strictObject({ ...containerIden
 export type BrowserConnectionsCreateRequest = z.infer<typeof browserConnectionsCreateRequest>;
 export const browserConnectionsCreateResponse = z.strictObject({ connection_id: idOf("bcn"), request_interval_seconds: requestIntervalSeconds });
 // セッションの、直前の接続が切れた理由と時刻（machine.browser_connections.get）。切れた接続が無ければ null。waiting は、本人の許可を待っている頼みがあること。
-// 目的・オリジン・接続の ID は返さない
+// 目的・オリジン・接続の ID は返さない。開発者モードでなくなって切れたこと（developer）は、本人が切った page として返す（前の版の nd ランタイムも読める）
 export const browserConnectionsGetRequest = z.strictObject({ session_id: idOf("ses") });
-export const browserConnectionStatus = z.strictObject({ ended: z.strictObject({ reason: browserEndReason, ended_at: utcDateTime }).nullable(), waiting: z.boolean() });
+export const browserConnectionStatus = z.strictObject({ ended: z.strictObject({ reason: browserEndReason.exclude(["developer"]), ended_at: utcDateTime }).nullable(), waiting: z.boolean() });
 export type BrowserConnectionStatus = z.infer<typeof browserConnectionStatus>;
 export const browserConnectionsGetResponse = z.strictObject({ ...browserConnectionStatus.shape, request_interval_seconds: requestIntervalSeconds });
 // 本人がつないだ接続 1 つへ、nd ランタイムがつなぐための値。relay_url と ticket の扱いはエディターと同じ（渡すのは 1 回だけ）

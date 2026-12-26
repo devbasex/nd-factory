@@ -24,7 +24,7 @@ import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/n
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import type { EditorAccess } from "../../src/modules/local/editors.ts";
 import type { ImageStore } from "../../src/modules/local/input-images.ts";
-import { closeChromeLinks, closeLoginLinks } from "../../src/modules/local/relay-links.ts";
+import { closeChromeLinks, closeLoginLinks, withDeveloperLinksClosed } from "../../src/modules/local/relay-links.ts";
 import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
@@ -133,7 +133,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
   // Cognito の利用者は、もう消えているものとする
   const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
   const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
-  const handlers: DispatchDeps["handlers"] = {
+  const handlers: DispatchDeps["handlers"] = withDeveloperLinksClosed({
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, flags, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log, projectsOf }),
@@ -152,7 +152,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
     ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
-  };
+  }, (on) => ({ access: options.editors, db: on, nowMs: now.ms }));
   const deps: DispatchDeps = {
     operations: OPERATIONS,
     handlers,

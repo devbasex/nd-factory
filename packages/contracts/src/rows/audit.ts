@@ -40,8 +40,9 @@ export const auditGithub = z.strictObject({
   outcome: z.enum(["done", "failed", "asked", "refused", "allowed", "denied"]),
 });
 export type AuditGithub = z.infer<typeof auditGithub>;
-// 手元の Chrome への接続（docs/nd-factory/local-browser.md の「記録の残り方」）。頼んだ・つないだ・切ったときのオリジンと、切れた理由だけで、目的の文・URL・命令・ページの中身は書かない
-export const auditBrowser = z.strictObject({ event: z.enum(["requested", "connected", "disconnected"]), origins: browserConnectionRow.shape.origins, reason: browserEndReason.nullable() });
+// 手元の Chrome への接続（docs/nd-factory/local-browser.md の「記録の残り方」）。頼んだ・つないだ・切ったときのオリジンと、切れた理由だけで、目的の文・URL・命令・ページの中身は書かない。
+// つないだ・切った記録には、開発者モードかどうかも残す（頼んだ記録と、足す前の記録には無い）
+export const auditBrowser = z.strictObject({ event: z.enum(["requested", "connected", "disconnected"]), origins: browserConnectionRow.shape.origins, reason: browserEndReason.nullable(), developer_mode: z.boolean().optional() });
 export type AuditBrowser = z.infer<typeof auditBrowser>;
 // 会話の量の上限の延長への答え（docs/nd-factory/context-extension.md の「API とフロント」）
 export const auditContextExtension = z.strictObject({ wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer });
