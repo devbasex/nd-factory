@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 // ページが見えている間だけ、間隔ごとに読む（#399 の設計書の決定 11）。
 // `visibilitychange` で hidden になったらタイマーを止め、visible に戻ったらすぐ 1 回読んでから間隔の読み出しを再開する。
 // ウィンドウのフォーカス（focus・blur）は見ない（別のウィンドウを前に出しても、ページが見えていれば読み続ける）。
-// 前の読み出しが終わるまで次を始めない。読み出しの失敗（reject）では止めず、次の間隔で読み直す
+// 前の読み出しが終わるまで次を始めない。その途中で visible に戻ったら、終わりしだいもう 1 回読む（途中の読み出しは、戻る前の中身を返しうる）。読み出しの失敗（reject）では止めず、次の間隔で読み直す
 
 /**
  * React の外（開いたサブエージェントの会話の読み出しなど）から使う入口。止める関数を返す。
@@ -13,6 +13,8 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 export function startForegroundPolling(read: () => Promise<void>, intervalMs: number, onResult: (ok: boolean) => void = () => {}): () => void {
   let alive = true;
   let running = false;
+  // 読み出しの途中で visible に戻ったか。終わりしだい、もう 1 回読む
+  let again = false;
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const tick = async () => {
@@ -26,15 +28,20 @@ export function startForegroundPolling(read: () => Promise<void>, intervalMs: nu
     } finally {
       running = false;
     }
+    if (!again) return;
+    again = false;
+    void tick();
   };
   const stop = () => {
+    again = false;
     if (timer === null) return;
     clearInterval(timer);
     timer = null;
   };
   const start = () => {
     stop();
-    void tick();
+    if (running) again = true;
+    else void tick();
     timer = setInterval(() => void tick(), intervalMs);
   };
   const onVisibility = () => {

@@ -135,6 +135,34 @@ describe("useForegroundPolling", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it("前の読み出しの途中で visible に戻ると、終わりしだい、間隔を待たずにもう 1 回だけ読む。その前に hidden になれば読まない", async () => {
+    let finish: () => void = () => {};
+    const read = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const finishRead = () => act(async () => finish());
+    mount(read);
+    await advance(0);
+    setVisibility("hidden");
+    setVisibility("visible");
+    setVisibility("visible");
+    expect(read).toHaveBeenCalledTimes(1);
+    await finishRead();
+    expect(read).toHaveBeenCalledTimes(2);
+    await finishRead();
+    expect(read).toHaveBeenCalledTimes(2);
+
+    await advance(2000);
+    expect(read).toHaveBeenCalledTimes(3);
+    setVisibility("visible");
+    setVisibility("hidden");
+    await finishRead();
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
   it("読み出しの失敗で止まらず、online が偽になる", async () => {
     const read = vi.fn(async () => {
       throw new Error("回線");
