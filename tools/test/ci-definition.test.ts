@@ -1750,11 +1750,64 @@ describe("CI の定義", () => {
     expect(integrationJobViolations(ci, files)).toEqual([]);
   });
 
-  it("PostgreSQL のイメージは、匿名の取得を断られる Docker Hub でなく public.ecr.aws から、1 つの要約値で取る", () => {
-    const images = workflows.flatMap((workflow) => workflow.text.match(/\S*postgres:\S*@sha256:\S+/g) ?? []);
-    expect(images.length).toBeGreaterThan(0);
-    expect(new Set(images).size).toBe(1);
-    expect(images[0]).toMatch(/^public\.ecr\.aws\/docker\/library\/postgres:/);
+  describe("PostgreSQL のイメージ（#2689）", () => {
+    const SCRIPT = "tools/checks/save-postgres-image.sh";
+    const stepsOf = (path: string, id: string) => workflows.find((workflow) => workflow.path === path)?.doc.jobs?.[id]?.steps ?? [];
+    const using = (steps: ReturnType<typeof stepsOf>, action: string) => steps.findIndex((step) => String(step.uses).startsWith(`${action}@`));
+    const checkTest = stepsOf(CI_PATH, "check-test");
+    const warm = stepsOf(".github/workflows/postgres-image.yml", "postgres-image");
+
+    it("配布元から取るのは、キャッシュに写しが無い回だけで、取ったらテストの前に写しを置く", () => {
+      for (const steps of [checkTest, warm]) {
+        const restore = using(steps, "actions/cache/restore");
+        const fetch = steps.findIndex((step) => String(step.run).startsWith(SCRIPT));
+        const save = using(steps, "actions/cache/save");
+        expect(restore).toBeGreaterThanOrEqual(0);
+        expect([fetch, save]).toEqual([restore + 1, restore + 2]);
+        const missed = "${{ steps.postgres-image.outputs.cache-hit != 'true' }}";
+        expect([steps[restore]?.if, steps[fetch]?.if, steps[save]?.if]).toEqual([undefined, missed, missed]);
+      }
+      expect(checkTest.findIndex((step) => String(step.run).startsWith("npm run test -- "))).toBeGreaterThan(using(checkTest, "actions/cache/save"));
+    });
+
+    it("check-test と main の写しは、同じパスと、イメージの要約値を持つスクリプトから作る同じ鍵を使う", () => {
+      const [mine, main] = [checkTest, warm].map((steps) => steps[using(steps, "actions/cache/restore")]?.with);
+      expect(mine?.["key"]).toBe(`postgres-image-\${{ hashFiles('${SCRIPT}') }}`);
+      expect([main?.["path"], main?.["key"]]).toEqual([mine?.["path"], mine?.["key"]]);
+    });
+
+    it("どのワークフローも PostgreSQL のイメージを直に取らず、check-test は読み込んだイメージだけで起こす", () => {
+      expect(workflows.filter((workflow) => /postgres:\S*@sha256:|image:\s*\S*postgres/.test(workflow.text)).map((workflow) => workflow.path)).toEqual([]);
+      const name = /^LOCAL_NAME=(\S+)$/m.exec(readFileSync(join(ROOT, SCRIPT), "utf8"))?.[1];
+      const starts = runsOf(ci?.doc.jobs?.["check-test"]).flatMap((run) => run.match(/^\s*docker run .*$/gm) ?? []);
+      expect(starts).toHaveLength(2);
+      for (const start of starts) expect(start).toMatch(new RegExp(` --pull=never .* ${name}( |$)`));
+    });
+
+    /** 偽の docker を PATH の先に置いてスクリプトを打つ。`failures` 回は取得を断る。sleep は待たせない */
+    const runScript = (failures: number) => {
+      const dir = mkdtempSync(join(tmpdir(), "postgres-image-"));
+      try {
+        writeFileSync(join(dir, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+        writeFileSync(
+          join(dir, "docker"),
+          `#!/bin/sh\necho "$1" >> "${dir}/calls"\n[ "$1" != pull ] || [ "$(grep -c pull "${dir}/calls")" -gt ${failures} ] || { echo toomanyrequests >&2; exit 1; }\n`,
+          { mode: 0o755 },
+        );
+        const { status } = spawnSync("bash", [join(ROOT, SCRIPT), join(dir, "image.tar")], { env: { PATH: `${dir}:${process.env.PATH ?? ""}` }, encoding: "utf8" });
+        return { status, calls: readFileSync(join(dir, "calls"), "utf8").trim().split("\n") };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+
+    it("取得を断られたら試し直し、取れたら書き出す", () => {
+      expect(runScript(2)).toEqual({ status: 0, calls: ["pull", "pull", "pull", "tag", "save"] });
+    });
+
+    it("3 回とも断られたら、書き出さずに落ちる", () => {
+      expect(runScript(3)).toEqual({ status: 1, calls: ["pull", "pull", "pull"] });
+    });
   });
 
   /** 要約値で固定した、@playwright/test と同じ版の Playwright のイメージ */
@@ -1843,7 +1896,7 @@ describe("CI の定義", () => {
     expect(writers).toEqual([`${CI_PATH}#jobs.${SCHEDULE_NOTIFY_JOB}`]);
   });
 
-  it("push で起動するワークフローは、ci が無く、漏れの検査・NDF の契約の照合・文書の公開が main だけで起動する", () => {
+  it("push で起動するワークフローは、ci が無く、漏れの検査・NDF の契約の照合・文書の公開・PostgreSQL のイメージの写しが main だけで起動する", () => {
     const pushBranches = workflows.flatMap((workflow) => {
       const push = (workflow.doc.on as { push?: { branches?: string[] } } | undefined)?.push;
       return push ? [[workflow.path, push.branches]] : [];
@@ -1852,6 +1905,7 @@ describe("CI の定義", () => {
       [PAGES_WORKFLOW_PATH, ["main"]],
       [LEAK_PUSH_PATH, ["main"]],
       [join(".github", "workflows", "ndf-contract.yml"), ["main"]],
+      [join(".github", "workflows", "postgres-image.yml"), ["main"]],
     ]);
   });
 
