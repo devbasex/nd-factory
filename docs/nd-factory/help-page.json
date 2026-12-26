@@ -251,6 +251,10 @@
     {
       "path": "docs/operations/retire-accounts-table.md",
       "reason": "1 回だけの移行の手順"
+    },
+    {
+      "path": "docs/nd-factory/manual/acceptance-tests.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするとき（#2669）に目次へ移す"
     }
   ]
 }
