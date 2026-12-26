@@ -36,7 +36,7 @@ export function buildApp(app: App, env: NodeJS.ProcessEnv): void {
   const settingsPath = required(env, "ND_SETTINGS");
   const account = required(env, "CDK_DEFAULT_ACCOUNT");
   const region = required(env, "CDK_DEFAULT_REGION");
-  const settings = loadSettingsFile(settingsPath);
+  const settings = loadSettingsFile(settingsPath, (line) => console.error(line));
   const stacks = selectedStacks(env, settings.pipeline !== undefined);
   if (stacks.includes("pipeline") && !settings.pipeline) {
     throw new Error("設定のファイルに pipeline が無いため、pipeline のスタックは作れない");

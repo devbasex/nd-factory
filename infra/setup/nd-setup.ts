@@ -21,7 +21,6 @@ import {
   type Target,
   readBootstrapVersion,
   readCostAllocationTags,
-  readGetAzsCount,
   readOrganizationManager,
   readSaasMigration,
   resolveProfile,
@@ -64,7 +63,6 @@ export type SetupDeps = {
   // 足りない設定の一覧のために読むもの（読むだけ）
   readCostAllocationTags: MissingContext["readCostAllocationTags"];
   readOrganizationManager: MissingContext["readOrganizationManager"];
-  readGetAzsCount: MissingContext["readGetAzsCount"];
   readSaasMigration: MissingContext["readSaasMigration"];
   // 名前の頭が当たる、期限の無いロググループに保持の期限を付け、その名前を返す（AWS へ書く）
   limitLogRetention: (target: Target, prefixes: readonly string[]) => Promise<string[]>;
@@ -314,7 +312,6 @@ export async function runDiff(a: DiffArgs, deps: SetupDeps): Promise<number> {
       target,
       readCostAllocationTags: deps.readCostAllocationTags,
       readOrganizationManager: deps.readOrganizationManager,
-      readGetAzsCount: deps.readGetAzsCount,
       readSaasMigration: deps.readSaasMigration,
     },
     MISSING_CHECKS,
@@ -449,7 +446,6 @@ export function defaultDeps(): SetupDeps {
     readBootstrapVersion,
     readCostAllocationTags,
     readOrganizationManager,
-    readGetAzsCount,
     readSaasMigration,
     limitLogRetention,
     files: defaultFiles,

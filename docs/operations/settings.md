@@ -42,13 +42,13 @@
 | `pipeline.session_image` | 任意 | 版ごとのセッションのイメージ（arm64 と x86_64）を反映のパイプラインで組み立てて置き、PC はそれを取るだけにする（[pipeline.md の「セッションのイメージ」](../nd-factory/detail/pipeline.md#セッションのイメージ)）。無ければ置かず、PC が最初のセッションの前に組み立てる | 反映のパイプラインのスタック（イメージの段）・PC へ配る nd ランタイム |
 | `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る | 同上 |
 | `pipeline.dockerhub_secret` | 任意 | Docker Hub の認証情報（`username` と `token`）を入れた Secrets Manager の秘密の名前。ARN でなく名前を書き、`<prefix>/<environment>/` の外の名前にする。秘密は同じアカウントとリージョンに、人が先に作る（[pipeline-approval.md の「Docker Hub の認証情報を使う」](pipeline-approval.md#docker-hub-の認証情報を使う)）。無ければ Docker Hub を認証なしで読む | 反映のパイプラインのスタック（準備の段と、セッションのイメージの段の組み立て） |
-| `network.vpc_cidr` | 任意 | VPC の IPv4 の CIDR。接頭辞の長さは 16〜20 で、ホストの部分を 0 にする。無ければ `10.80.0.0/16` | アプリのスタック（ネットワーク） |
-| `progress_db.max_acu` | 任意 | 進行表の DB（Aurora Serverless v2）の最大 ACU。1〜16 の 0.5 刻み。無ければ `2` | アプリのスタック（進行表の DB） |
 | `budget.monthly_usd` | 任意 | 月の予算の額（ドル）。1〜100,000 の整数。無ければ `30` | アプリのスタック（費用の見張り） |
 | `budget.scope` | 任意 | 予算が数える範囲。`tags` は資源のタグ `app-prefix` と `app-env` で絞り、`account` はアカウント全体を数える。無ければ `tags`。`tags` は 2 つのタグがアカウントのコスト配分タグとして有効なことが前提で、有効でない間は予算が費用を 0 と数え、知らせが来ない。有効にするのは組織に入っていないアカウントか組織の管理のアカウントで、請求の画面の「コスト配分タグ」で `app-prefix`・`app-env` を有効にする（タグの付いた資源ができた後でないと一覧に出ない） | アプリのスタック（費用の見張り）・設置のコマンド（足りない設定の一覧） |
 | `ops.notify_emails` | 任意 | 運用の知らせ（予算の超えなど）の宛先。0〜10 件。無ければ空で、メールの購読を作らない | アプリのスタック（費用の見張り） |
 
 未知のキーは誤りになる。読み手の無いキーを先に足さない。キーを足すときは、それを読む構成要素と同じ変更で足す。
+
+使わなくなった最上位のキー `network` と `progress_db` だけは、残っていても誤りにしない。値を読まずに飛ばし、合成のときに「使わなくなったので読み飛ばす」と知らせる。知らせが出たら、設定のファイルから消す。
 
 資源の名前は `<prefix>-<environment>-<用途>`、秘密の器の名前は `<prefix>/<environment>/<用途>` になる。すべての資源にタグ `app-prefix`（値は接頭辞）と `app-env`（値は環境の名前）が付き、費用をこのタグで分けて読める。
 
@@ -65,8 +65,6 @@
     "notify_emails": ["ops@example.com"],
     "dockerhub_secret": "example/dockerhub"
   },
-  "network": { "vpc_cidr": "10.80.0.0/16" },
-  "progress_db": { "max_acu": 2 },
   "budget": { "monthly_usd": 30, "scope": "tags" },
   "ops": { "notify_emails": ["ops@example.com"] }
 }

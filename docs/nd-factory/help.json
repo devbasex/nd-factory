@@ -332,7 +332,6 @@
       "path": "docs/operations/restore-data.md",
       "covers": [
         "infra/lib/service-table.ts",
-        "infra/lib/progress-db.ts",
         "packages/contracts/src/tables.ts"
       ]
     },

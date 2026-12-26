@@ -115,12 +115,6 @@ export function appResourceNames(s: Naming) {
     // フロントの置き場の古い版のファイルを消す関数とスケジュール（docs/nd-factory/detail/app-stack.md の「フロントの古い版のファイルを消す」）
     webPurgeFunction: resourceName(s, "web-purge"),
     webPurgeSchedule: resourceName(s, "web-purge"),
-    vpc: resourceName(s, "vpc"),
-    dbSecurityGroup: resourceName(s, "db-sg"),
-    progressDb: resourceName(s, "progress-db"),
-    progressDbAdminSecret: secretName(s, "progress-db-admin"),
-    dbPrepFunction: resourceName(s, "db-prep"),
-    dbPrepLogGroup: resourceName(s, "db-prep"),
     opsTopic: resourceName(s, "ops"),
     budget: resourceName(s, "budget"),
   };
