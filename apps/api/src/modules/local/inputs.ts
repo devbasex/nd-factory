@@ -78,7 +78,7 @@ export async function readInputs(db: Db, machineId: string, nowMs: number): Prom
   return rows;
 }
 
-async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
+export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
   const raw = await db.get("local", keyOf(machineId, inputId), true);
   const read = raw === null ? null : readRow(localInputCodec, raw);
   return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;

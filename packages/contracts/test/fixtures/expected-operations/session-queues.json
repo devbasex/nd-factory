@@ -1,6 +1,6 @@
 {
   "features": {
-    "F31": "セッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）と順番待ちの並び順の操作（#1580）と実行の会話の履歴を読む操作（#1458）と計画に無い自分の Issue / チケットの操作（#2275）"
+    "F31": "セッションのキューを読む操作（#625）と止まった実行の操作（#865・#974）と順番待ちの並び順の操作（#1580）と実行の会話の履歴を読む操作（#1458）と計画に無い自分の Issue / チケットの操作（#2275）と受け入れテストの一覧を読む操作（#2520）"
   },
   "operations": {
     "session_queues.list": {},
@@ -10,7 +10,9 @@
     "session_queue_items.dismiss": { "sameTarget": ["session_id", "repo", "name"] },
     "session_queue_order.update": { "sameTarget": ["session_id", "repo"] },
     "session_own_issues.get": {},
+    "acceptance_tests.list": {},
     "session_queue_issues.add": { "sameTarget": ["session_id", "github", "number"] },
-    "machine.run_talk_messages.create": { "pending": true }
+    "machine.run_talk_messages.create": { "pending": true },
+    "machine.acceptance_tests.create": { "pending": true }
   }
 }

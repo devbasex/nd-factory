@@ -42,7 +42,7 @@ covers:
 | --- | --- | --- |
 | `users` | 利用者・ログイン・セッションの取り消し・委任・[許可されたドメイン](users-and-teams.md#許可されたドメイン)・[手元の Chrome](../local-browser.md#登録の-api) の登録と、[フロントを開いていること](browser-choice.md)。メールアドレス（`account_label`）を持つ行だけが索引 `account-labels` に載り、SaaS 管理ページが [利用者を指す](saas-admin.md#利用者を指す) ときの候補を引く | 利用者 |
 | `teams` | チーム・席・招待 | チーム |
-| `local` | マシン・手元の会話・[NDF の設定の写しと、ユーザーの設定の正本](ndf-settings.md#保存するもの)・[渡したことのあるシークレットの名前](secrets.md#消す移す外れる)・[設定の案](api.md#設定の案)・[設定の控えの状態](settings-backup.md#控えの状態)・[手元の Chrome への頼みと接続](browser-connections.md) | 利用者とマシン |
+| `local` | マシン・手元の会話・[NDF の設定の写しと、ユーザーの設定の正本](ndf-settings.md#保存するもの)・[渡したことのあるシークレットの名前](secrets.md#消す移す外れる)・[設定の案](api.md#設定の案)・[設定の控えの状態](settings-backup.md#控えの状態)・[手元の Chrome への頼みと接続](browser-connections.md)・[受け入れテストの一覧](acceptance-tests.md#置き場所) | 利用者とマシン |
 | `audit` | 操作の記録。追記だけ | プロジェクト・チーム・利用者・日付 |
 | `idempotency` | 冪等キー。24 時間で消える | 主体・操作・キー |
 | `projects` | プロジェクト・リポジトリ・割り当て・[メインの控え](projects.md#メインの重なり)・GitHub App の導入。導入を結ぶ取引は 30 分で消える | プロジェクト。メインの控え・導入・取引はチーム |

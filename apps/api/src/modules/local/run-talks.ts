@@ -4,14 +4,14 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, talkChunkCodec, talkChunkKey, talkChunkPrefix, type TalkChunkRow, talkViewCodec, talkViewKey, type TalkViewRow } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
-import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
 import { load } from "../projects/rows.ts";
 import { ownSession } from "./inputs.ts";
 import { addStoredBytes, judgeStorage } from "./quota.ts";
-import { ANY } from "./rows.ts";
+import { ANY, purgePrefix } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
 
 // 実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）の会話ログを、開いたときだけ届ける（#1458。session-queues.md の「実行の会話の履歴」）。
@@ -27,8 +27,6 @@ const VIEW_MIN_GAP = 10_000;
 const CHUNK_TTL_SECONDS = 30 * 86_400;
 // 1 回の応答に入れる本文の合計（バイト）。base64 で増えた応答が Lambda の応答の上限に収まるようにする（手元の会話の読み出しと同じ）
 const RESPONSE_BODY_LIMIT = 4 * 1024 * 1024;
-// 消すときの 1 回の書き込みの行の数
-const PURGE_BATCH = 25;
 
 const pkOf = (machineId: string): string => `MACHINE#${machineId}`;
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
@@ -134,13 +132,4 @@ export const runTalkMessagesListHandler =
   };
 
 /** 削除したセッションの実行の会話の行を消す。開いた会話の行は、期限で消える */
-export async function purgeTalks(db: Db, machineId: string, sessionId: string): Promise<void> {
-  const pk = pkOf(machineId);
-  let startKey: StoredRow | null = null;
-  do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: `TALK#${sessionId}#` } }, { limit: PURGE_BATCH, consistent: true, startKey });
-    const writes = page.items.map((row): TransactItem => ({ table: "local", op: "delete", key: { pk, sk: String(row["sk"]) }, condition: ANY, onConflict: "fail" }));
-    if (writes.length > 0 && !(await writeAtomically(db, writes)).ok) throw new Error("実行の会話の削除が外れた");
-    startKey = page.lastKey;
-  } while (startKey !== null);
-}
+export const purgeTalks = (db: Db, machineId: string, sessionId: string): Promise<void> => purgePrefix(db, machineId, `TALK#${sessionId}#`);
