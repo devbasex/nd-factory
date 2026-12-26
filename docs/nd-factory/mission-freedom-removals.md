@@ -10,7 +10,7 @@
 
 「消す」は、どのセッションからも使われなくなるコードを指す。テストの場所は、`apps/nd-runtime/test`（nd）・`apps/api/test/modules`（api）・`apps/web/e2e` と `apps/web/test`（web）・`packages`（pkg）と略す。
 
-**1・3・4・5・6・9・15・19 の行はできた。** この 8 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
+**1・3・4・5・6・9・15・19・28 の行はできた。** この 9 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
 
 ## Issue の表の行
 
@@ -48,7 +48,7 @@
 | 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | できた。ミッションのセッションでは、本人が書けるすべてにし、確定を待たずに [その場で送る](secret-transfer.md#確定を待たずに送る)。ミッションでないセッションの案では、絞ったままにする。api: `secret-transfers`・`setting-plans-create` |
 | 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | ミッションでは案内も断りも外す。ログと操作の記録に値を書かない決まりは、nd-factory の側の守りなので変えない。nd: `onboarding-command`、api: `setting-plans-create` |
 | 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | 外した。どのセッションの接続も、[動いている間は時間で切らない](detail/browser-connections.md#期限と切れた理由)。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections`、web: `browser-connection` |
-| 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | [シナリオへの当たり](mission-freedom.md#ミッションシナリオへの当たり) に書く。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |
+| 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | できた。[シナリオへの当たり](mission-freedom.md#ミッションシナリオへの当たり) に書いた。`onboarding_guide` の秘密の形の案内は、断る検査と一緒に 26 の行で外す。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |
 | 29 | Google の中継を、相談のセッションでは使わない（設計だけで、まだ無い） | [Google アカウント](google-account.md) | 作るときに、アカウントの連携ならミッションでも使えるようにする |
 | 30 | テーマの相談（`theme_id` を付ける形）と、相談だけの使える機能・断る理由 | `consultations.create`・`runtime_outdated` の相談の分岐 | フロントから始める所はもう無い。最後の Issue で消す。api: `consultations`・`containers` |
 

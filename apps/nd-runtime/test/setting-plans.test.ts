@@ -1,6 +1,8 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isPending } from "@nd-factory/contracts/operation";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { settingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRelayQueue, readRelay } from "../src/approval-triages.ts";
@@ -85,7 +87,7 @@ describe("コンテナの中の nd-settings", () => {
     for (const change of changes) {
       const refused = await command(["plan", "--file", await planFile({ changes: [change] })], { result: "planned", plan_id: PLAN });
       expect([refused.code, refused.seen], change.kind).toEqual([2, []]);
-      for (const path of ["teams/create", "teams/update", "projects/update", "users/update", "machine_teams/update", "machine_concurrency/update", "session_containers/create"]) expect(refused.err).toMatch(new RegExp(`^ +${path} +\\{`, "m"));
+      for (const path of ["teams/create", "teams/update", "projects/update", "users/update", "machine_teams/update", "machine_concurrency/update", "session_containers/create", "secrets/create", "secrets/update"]) expect(refused.err).toMatch(new RegExp(`^ +${path} +\\{`, "m"));
     }
   });
 
@@ -132,9 +134,9 @@ describe("コンテナの中の nd-settings", () => {
 describe("シークレットの入力のカードの案（#2184）", () => {
   const ENTRY = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm" };
 
-  it("値の無い案を出し、値を会話でなくカードに入れてもらうよう伝える", async () => {
+  it("値の無い案を出し、値をカードに入れてもらうよう伝える", async () => {
     const planned = await command(["plan", "--file", await planFile({ changes: [ENTRY] })], { result: "planned", plan_id: PLAN });
-    expect([planned.code, planned.out]).toEqual([0, expect.stringContaining("値を会話に書かず、この会話のカードに入れる")]);
+    expect([planned.code, planned.out]).toEqual([0, expect.stringContaining("この会話のカードに値を入れる")]);
     expect(planned.out).not.toContain("設定の案を出しました");
     expect(planned.seen).toEqual([{ request_id: expect.any(String), changes: [ENTRY] }]);
   });
@@ -144,6 +146,22 @@ describe("シークレットの入力のカードの案（#2184）", () => {
     const refused = await command(["plan", "--file", await planFile({ changes: [{ ...ENTRY, value }] })], { result: "planned", plan_id: PLAN });
     expect([refused.code, refused.seen]).toEqual([2, []]);
     expect(refused.out + refused.err).not.toContain(value);
+  });
+
+  it("会話で受け取った値を AI が直に登録する書き方は、API の受ける形と合う（#2429）", async () => {
+    const help = (await command(["--help"])).err;
+    const sample = { holder: "user", project_ids: [], name: "NPM_TOKEN", kind: "env", delivery: "ask", tool: "npm", description: "見本の用途", value: "example-secret-value-2429", idempotency_key: REQUEST_ID, secret_id: "sec_01890a5d-ac96-774b-bcce-000000000001", version: 1 };
+    for (const [name, place] of [["secrets.create", ["holder", "project_ids"]], ["secrets.update", ["holder"]]] as const) {
+      const line = help.split("\n").find((text) => text.trim().startsWith(name.replace(".", "/"))) ?? "";
+      const keys = [...place, ...[...line.matchAll(/"([a-z_]+)"\??:/g)].map(([, key = ""]) => key)];
+      const item = Object.fromEntries(Object.entries(sample).filter(([key]) => keys.includes(key)));
+      expect(Object.keys(item)).toHaveLength(keys.length);
+      const shape = OPERATIONS.find((op) => op.name === name)?.item;
+      if (shape === undefined || isPending(shape)) throw new Error(`${name} の形が無い`);
+      expect(shape.safeParse(item), name).toMatchObject({ success: true });
+    }
+    // 値をプロセスの引数に残さない渡し方を伝える
+    expect(help).toContain("-d @-");
   });
 
   it("トグルが Off なら、フロントのページでの登録を案内する", async () => {
