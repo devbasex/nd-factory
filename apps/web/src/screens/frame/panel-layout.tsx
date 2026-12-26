@@ -30,7 +30,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
-import { PANEL_BODY } from "../../ui/panel-body.ts";
+import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
 import { type DetailPanelId, type DetailTabId, dockKindOfPanel, type DockPanelId, homeOf, type HostedKindId, type InitialWidths, isContentKind, isDetailTabId, isDockPanelId, isPaneId, isPanelKind, isRoutedKind, isRunPanelId, kindName, type LayoutForm, MOVE_PANES, paneLimits, PANEL_KINDS, type PanelHomes, type PanelKindId, type PaneId, PANES, ROUTED_KINDS, type RoutedKind, type RunPanelId, type SessionIds, sessionOfPanel, type SideKindId, type TalkTarget } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { type DocumentTab, DocumentTabContext, documentUrlOf, keepsFocus, type OpenDocumentUrl, urlTextOf } from "../documents/document-url.ts";
@@ -131,7 +131,7 @@ const isFocusInBody = (): boolean => document.activeElement?.closest("[data-pane
 function useShownBody(api: IDockviewPanelProps["api"]) {
   const [shown, setShown] = useState(api.isVisible);
   const box = useRef<HTMLDivElement>(null);
-  const kept = useRef<{ top: number; bottom: boolean } | null>(null);
+  const kept = useRef<{ place: ReadingPlace; bottom: boolean } | null>(null);
   useEffect(() => {
     setShown(api.isVisible);
     const changed = api.onDidVisibilityChange((event) => setShown(event.isVisible));
@@ -140,12 +140,13 @@ function useShownBody(api: IDockviewPanelProps["api"]) {
   useLayoutEffect(() => {
     const body = box.current?.querySelector<HTMLElement>(PANEL_BODY);
     if (!shown || body == null || kept.current === null) return;
-    body.scrollTop = kept.current.bottom ? body.scrollHeight : kept.current.top;
+    if (kept.current.bottom) body.scrollTop = body.scrollHeight;
+    else returnTo(kept.current.place, body);
   }, [shown]);
   const onScroll = (event: { target: EventTarget | null }) => {
     if (!(event.target instanceof HTMLElement) || !event.target.matches(PANEL_BODY)) return;
     const body = event.target;
-    kept.current = { top: body.scrollTop, bottom: body.scrollTop + body.clientHeight >= body.scrollHeight - 2 };
+    kept.current = { place: placeIn(body), bottom: body.scrollTop + body.clientHeight >= body.scrollHeight - 2 };
   };
   return { shown, box, onScroll };
 }

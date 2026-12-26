@@ -24,6 +24,12 @@ const pathOf = (page: Page) => decodeURIComponent(new URL(page.url()).pathname +
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 // 読んでいる欄の位置。640 px 以上ではパネルの中の欄、ほかではページ
 const scrollTop = (page: Page) => help(page).evaluate((element) => (element.closest(".nd-panels .nd-body") ?? document.scrollingElement!).scrollTop);
+// 図は後から描かれて高さが変わるので、読んでいた位置は、欄の位置の数でなく、本文の見出しの見える高さで比べる
+const headingTop = (page: Page) => help(page).locator("article h2").nth(1).evaluate((element) => element.getBoundingClientRect().top);
+const expectReading = async (page: Page, top: number) => {
+  await expect(help(page).locator('[data-diagram="drawn"] img')).toBeVisible();
+  await expect.poll(async () => Math.abs((await headingTop(page)) - top)).toBeLessThanOrEqual(1);
+};
 
 /** 会話を開き、送らずに文を書く。返すのは会話のパス */
 async function writeDraft(page: Page): Promise<string> {
@@ -70,7 +76,8 @@ test("もう開いていれば、ヘッダーの「ヘルプ」でそのタブ�
   await row(page, "development-flow").click();
   await expect(title(page)).toHaveText("開発の流れ");
   await help(page).evaluate((element) => element.closest(".nd-body")!.scrollTo(0, 600));
-  await expect.poll(() => scrollTop(page)).toBe(600);
+  await expect.poll(() => scrollTop(page)).toBeGreaterThanOrEqual(600);
+  const read = await headingTop(page);
 
   await layoutTab(page, "chat").click();
   await expect.poll(() => pathOf(page)).toBe(chat);
@@ -80,17 +87,15 @@ test("もう開いていれば、ヘッダーの「ヘルプ」でそのタブ�
   await entry(page).click();
   await expect.poll(() => pathOf(page)).toBe("/help/development-flow");
   await expect(title(page)).toHaveText("開発の流れ");
-  await expect.poll(() => scrollTop(page)).toBe(600);
+  await expectReading(page, read);
 
-  const next = help(page).locator(".nd-help-steps a").first();
-  await next.scrollIntoViewIfNeeded();
-  const read = await scrollTop(page);
-  await next.click();
+  // 末尾のリンクまで送ると、位置が文書の端で決まり、ずれが見えない。途中を読んだまま押す
+  await help(page).locator(".nd-help-steps a").first().dispatchEvent("click");
   await expect(title(page)).not.toHaveText("開発の流れ");
   await expect.poll(() => scrollTop(page)).toBe(0);
   await page.goBack();
   await expect(title(page)).toHaveText("開発の流れ");
-  await expect.poll(() => scrollTop(page)).toBe(read);
+  await expectReading(page, read);
   // タブは 1 つのままで、文書を替えても溜まらない
   await expect(layoutTab(page, "help")).toHaveCount(1);
 });

@@ -6,7 +6,7 @@ import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { helpPath } from "../../routes/route-table.ts";
-import { PANEL_BODY } from "../../ui/panel-body.ts";
+import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { Contents, useWideBody } from "../documents/document-view.tsx";
 import { ID_PREFIX } from "../documents/links.ts";
@@ -21,7 +21,7 @@ import { type HelpEntry, helpLinks, helpSections, type HelpSection } from "./cat
 const AUDIENCES: Record<HelpEntry["audience"], MessageKey | null> = { user: null, operator: "help.audience.operator", contributor: "help.audience.contributor" };
 
 // 目次と文書ごとの、読んでいた位置。「戻る」と、目次へ戻るリンクで戻す
-const places = new Map<string, number>();
+const places = new Map<string, ReadingPlace>();
 const BACK = { helpBack: true } as const;
 const isBack = (state: unknown): boolean => (state as Partial<typeof BACK> | null)?.helpBack === true;
 
@@ -36,14 +36,15 @@ function useReadingPlace(content: RefObject<HTMLElement | null>): void {
     const box = (): Element | null => (content.current?.isConnected === true ? (content.current.closest(PANEL_BODY) ?? document.scrollingElement) : null);
     const onScroll = ({ target }: Event) => {
       const now = box();
-      if (now !== null && (target === now || (target === document && now === document.scrollingElement))) places.set(at, now.scrollTop);
+      if (now !== null && (target === now || (target === document && now === document.scrollingElement))) places.set(at, placeIn(now));
     };
     const kept = type !== NavigationType.Push || isBack(state) ? places.get(at) : undefined;
     const slug = decoded(hash.slice(1));
     const heading = slug === "" ? undefined : [...(content.current?.querySelectorAll("[id]") ?? [])].find(({ id }) => id === `${ID_PREFIX}${slug}`);
     const now = box();
-    if (kept !== undefined) now?.scrollTo(0, kept);
-    else if (heading !== undefined) heading.scrollIntoView();
+    if (kept !== undefined) {
+      if (now !== null) returnTo(kept, now);
+    } else if (heading !== undefined) heading.scrollIntoView();
     else if (type === NavigationType.Push) now?.scrollTo(0, 0);
     // 押したリンクが消えたら、キーボードの位置を見失わないよう本文へ移す
     if (!first.current && document.activeElement === document.body) content.current?.closest("main")?.focus({ preventScroll: true });
