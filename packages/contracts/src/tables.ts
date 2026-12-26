@@ -9,7 +9,7 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
@@ -227,6 +227,7 @@ export const TABLES = defineTables([
       { name: "purge_mark", skPattern: /^PURGE$/, codec: purgeMarkCodec, writes: "append" },
       { name: "storage_watch", skPattern: /^STORAGE_WATCH$/, codec: storageWatchCodec, writes: "append" },
       { name: "storage_record", skPattern: /^STORAGE_LOG#\d{4}-\d{2}-\d{2}T[0-9:.]+Z#(?:machine|owner|server)$/, codec: storageRecordCodec, writes: "append" },
+      { name: "session_commands", skPattern: new RegExp(`^COMMANDS#${ID}#${ID}$`), codec: sessionCommandsCodec, writes: "overwrite" },
       { name: "status", skPattern: new RegExp(`^STATUS#${ID}#${ID}$`), codec: statusCodec, writes: "overwrite" },
       { name: "runs", skPattern: /^RUNS$/, codec: runsCodec, writes: "overwrite" },
       { name: "local_input", skPattern: new RegExp(`^INPUT#${ID}$`), codec: localInputCodec, writes: "overwrite" },

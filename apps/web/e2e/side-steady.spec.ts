@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { listOf, type LocalWorld, machineRow, newWorld, receive, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// 左ペインのセッションの一覧が、受信のたびに揺れない（#740）
+// サイドバーのセッションの一覧が、受信のたびに揺れない（#740）
 
 // 既定で隠れるスクロールバーを出し、出入りで行の幅が変わらないことも見る
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -31,7 +31,7 @@ const worldOf = (over: Partial<LocalWorld> = {}) =>
     ...over,
   });
 
-// フロントの中の、左ペインの要素の位置と大きさ
+// フロントの中の、サイドバーの要素の位置と大きさ
 const boxes = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((found) => found.map((e) => [e.className, e.getBoundingClientRect().toJSON()]));
 const ROW_PARTS = ".nd-sessions li, .nd-session-name, .nd-session-time, .nd-session-meta, .nd-sessions h2";
@@ -42,10 +42,10 @@ for (const [name, width] of [
   ["既定の幅", 270],
   ["一番狭い幅", 200],
 ] as const) {
-  test.describe(`左ペインが${name}`, () => {
+  test.describe(`サイドバーが${name}`, () => {
     test.beforeEach(async ({ page }) => {
-      // スマートフォンの幅（360 px）は、左ペインの幅を使わない
-      test.skip(page.viewportSize()!.width < 640 && width === 200, "左ペインを横に並べる幅だけで見る");
+      // スマートフォンの幅（360 px）は、サイドバーの幅を使わない
+      test.skip(page.viewportSize()!.width < 640 && width === 200, "サイドバーを横に並べる幅だけで見る");
       await stubNetwork(page, { loginReady: true, finishLogin: true });
       await page.addInitScript((value) => localStorage.setItem("nd-side-pane", value), JSON.stringify({ open: true, width }));
     });
@@ -108,7 +108,7 @@ for (const [name, width] of [
       }
     });
 
-    test("中身の変わらない受信で、左ペインの要素が変わらず、動かない", async ({ page }) => {
+    test("中身の変わらない受信で、サイドバーの要素が変わらず、動かない", async ({ page }) => {
       const world = worldOf();
       await serveLocal(page, world);
       await signIn(page, "/");

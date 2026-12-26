@@ -4,7 +4,7 @@ import { type ColorScheme, THEME_SCHEMES } from "./themes.ts";
 
 // フロントに出している配色テーマと、その明暗を読む 1 つの口（docs/nd-factory/detail/web-ui.md の「配色テーマ」）。
 // 出しているテーマは <html data-theme> が持ち、標準のときは属性を付けない。開いた直後は theme-boot.ts が端末の控えから付け、
-// アカウントの設定を読んだら合わせる。端末の控えは見え方だけの値で秘密を含まないので、左ペインの開閉と同じく localStorage に平文で置き、
+// アカウントの設定を読んだら合わせる。端末の控えは見え方だけの値で秘密を含まないので、サイドバーの開閉と同じく localStorage に平文で置き、
 // サインアウトでも消さない
 
 /** 端末に控える配色テーマのキー。theme-boot.ts も同じ名前を読む @internal */

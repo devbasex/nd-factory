@@ -36,5 +36,5 @@ export function pastListOf(sessions: readonly ListedSession[]): PastList {
   return { rows: leftovers.filter(reachable), unreachable: [...away.values()].sort((a, b) => byNameOrder(a.machine, b.machine)) };
 }
 
-/** 左ペインの入口に添える件数。指示の届かない PC のものも数える */
+/** サイドバーの入口に添える件数。指示の届かない PC のものも数える */
 export const pastCount = ({ rows, unreachable }: PastList): number => rows.length + unreachable.reduce((sum, { count }) => sum + count, 0);

@@ -4104,6 +4104,27 @@ esac
     expect(args.filter((arg) => /^--(strict-mcp-config|setting-sources|tools|disallowed-?tools|bare|safe-mode)/i.test(arg))).toEqual([]);
   });
 
+  describe("ミッションのセッションの、テーマの資料の置き場（#2681）", () => {
+    const MISSION = ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`];
+    const guideOf = (args: readonly string[]): string => args[args.indexOf("--append-system-prompt") + 1] ?? "";
+
+    it("start: 資料は theme.md と同じフォルダの Markdown に作り、theme.md からリンクし、どちらも ndf-home に push すると案内する", async () => {
+      const line = guideOf((await spawned({ more: MISSION })).args).split("\n").find((text) => text.startsWith("- テーマの資料"));
+      for (const part of [/theme\.md と同じフォルダに Markdown のファイルで作る/, /theme\.md の本文に.*リンクを書/, /資料と theme\.md の両方を.*ndf-home に push する/]) expect(line).toMatch(part);
+    });
+
+    it("start: MCP・コネクタ・claude.ai の道具を断つ環境変数を渡さず、使うことを禁じる文を案内に置かない", async () => {
+      await writeFile(join(root, "onboarding.json"), "{}");
+      await mkdir(join(root, "mission-scenarios"));
+      const { args, environment } = await spawned({ more: MISSION, vars: { ND_ONBOARDING: join(root, "onboarding.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios") } });
+      expect(environment["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBeUndefined();
+      const about = guideOf(args).split(/[。\n]/).filter((text) => /MCP|コネクタ|claude\.ai|Claude Docs|artifact/i.test(text));
+      // 1 つも拾えなければ、下の確かめが空振りになる
+      expect(about).not.toEqual([]);
+      expect(about.filter((text) => /ない|ません|禁|避け|やめ|断/.test(text))).toEqual([]);
+    });
+  });
+
   it("start: ミッションの証明の宛先が置いてあるときだけ、nd-factory の API の呼び方を案内する（#2506）", async () => {
     const secrets = join(root, "secrets");
     const guideOf = async () => {
@@ -4445,6 +4466,15 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
         expect([...args.slice(2, 5), ...args.slice(6)]).toEqual(["--permission-mode", "auto", "--append-system-prompt", "--resume", "x"]);
       });
 
+      it("ミッションのセッションの会話に渡す設定も言語だけで、MCP・コネクタ・claude.ai の道具を断つ設定と引数を足さない（#2681）", async () => {
+        await placeLanguage("ja");
+        await mkdir(join(root, ".nd"));
+        await writeFile(join(root, ".nd", "consultation"), "thm_new -\n");
+        await writeFile(join(root, ".nd", "mission"), `mission/${SES}\n`);
+        const args = await launched(["--append-system-prompt", oldConsult, "--resume", "x"]);
+        expect([...args.slice(0, 3), ...args.slice(4)]).toEqual(["--settings", JSON.stringify({ language: "Japanese" }), "--append-system-prompt", "--resume", "x"]);
+      });
+
       it("言語を置いていなければ、設定を渡さない", async () => {
         expect(await launched(["--append-system-prompt", old, "--resume", "x"])).not.toContain("--settings");
       });
@@ -4517,6 +4547,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-secret-transfer"), "scan"], join(root, "elsewhere"))).toBe("copy nd-secret-transfer scan\n");
     // ミッションのセッションで使う nd-settings も、同じ場所に置く（#2078）
     expect(await sh([join(root, "nd-settings"), "show"], join(root, "elsewhere"))).toBe("copy nd-settings show\n");
+    // 接続の確認の nd-secret-check も、同じ場所に置く（#2549）
+    expect(await sh([join(root, "nd-secret-check"), "openai"], join(root, "elsewhere"))).toBe("copy nd-secret-check openai\n");
     // ストレージの片付けの依頼に返す nd-storage も、同じ場所に置く（#1764）
     expect(await sh([join(root, "nd-storage"), "kept", "st-0123456789"], join(root, "elsewhere"))).toBe("copy nd-storage kept st-0123456789\n");
     // 別のセッションへ指示を送る nd-session-message も、同じ場所に置く（#2080）

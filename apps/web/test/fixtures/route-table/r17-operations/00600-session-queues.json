@@ -3,5 +3,6 @@
   "session_queue_order.update",
   "session_own_issues.get",
   "session_queue_issues.add",
+  "acceptance_tests.list",
   "run_talk_messages.list"
 ]

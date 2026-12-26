@@ -108,14 +108,16 @@ describe("続きの会話（#811）", () => {
 });
 
 describe("会話で使える命令（#1492）", () => {
-  it("載せた一覧を会話の行に残し、載せないハートビートでは前の一覧を残す", async () => {
+  it("載せた一覧を会話の行と別の行に残し、載せないハートビートでは前の一覧を残す", async () => {
     const e = await newEnv();
     const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
     const first = await send(e, { body: heartbeatBody({ sessions: [{ ...DEV_SESSION, commands }] }, e.key) });
     expect(first.statusCode).toBe(200);
-    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ commands });
+    const commandsKey = { ...sessionKeyOf("dev-0", "organizer-1"), sk: "COMMANDS#dev-0#organizer-1" };
+    expect(e.table.row("local", commandsKey)).toMatchObject({ commands });
     expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [DEV_SESSION] }) })).statusCode).toBe(200);
-    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ commands, version: 2 });
+    expect(e.table.row("local", commandsKey)).toMatchObject({ commands });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).not.toHaveProperty("commands");
   });
 
   it("許す一覧に無い組み込みの命令を載せたハートビートは、形の誤りとして受けない", async () => {
@@ -464,6 +466,16 @@ describe("mergePlaces", () => {
     expect(merged.some((p) => p.container_id === "old-removed")).toBe(false);
   });
 
+  it("removed で上限まで埋まっていても、報告の running は残り、前に removed だったものも running に戻る（#2722）", () => {
+    const at = (n: number): string => new Date(NOW - n * 60_000).toISOString();
+    const prev = [...Array.from({ length: 31 }, (_, n) => entry(`old-${n}`, "removed", { removed_at: at(n) })), entry("back", "removed", { removed_at: at(99) })];
+    const running = ["back", "new"].map((id) => ({ container_id: id, container_name: `acme-${id}`, state: "running" as const, last_seen_at: T }));
+    const removed = Array.from({ length: 30 }, (_, n) => ({ container_id: `other-${n}`, container_name: null, state: "removed" as const, last_seen_at: T }));
+    const merged = mergePlaces(prev, [...running, ...removed], NOW);
+    expect(merged).toHaveLength(32);
+    expect(merged.filter((p) => p.state === "running")).toEqual([entry("back", "running"), entry("new", "running")]);
+  });
+
   it("報告が無ければ前の値をそのまま返す", () => {
     const prev = [entry("dev-a", "running")];
     expect(mergePlaces(prev, undefined, NOW)).toBe(prev);
@@ -534,6 +546,15 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     const response = await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
     return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };
   };
+
+  it("要求の終わりに、操作の名前と読んだ量を 1 行出す（#2123）", async () => {
+    const e = await newEnv();
+    const lines: string[] = [];
+    const deps = { ...e.deps, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
+    await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
+    const ends = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "手元のマシンの要求を終えた");
+    expect(ends).toMatchObject([{ level: "info", operation: "machine.heartbeats.create", status: 200, read_units: 0 }]);
+  });
 
   it.each([
     ["無ければ、置き場を載せずに応答し、エラーのログに 1 回だけ残す", null, 1],

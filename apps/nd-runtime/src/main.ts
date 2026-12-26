@@ -7,6 +7,7 @@ import type { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { createClock } from "@nd-factory/core/clock";
 import { ndApprovalsCommand } from "./approvals-preview.ts";
+import { ndSecretCheckCommand } from "./secret-check.ts";
 import { ndSecretTransferCommand } from "./secret-transfer-plans.ts";
 import { ndSessionMessageCommand } from "./session-messages.ts";
 import { ndSettingsCommand } from "./setting-plans.ts";
@@ -332,6 +333,7 @@ const COMMANDS = new Map<string, Command>([
   ["nd-approvals", async (rest, io, deps) => await ndApprovalsCommand(rest, io, undefined, deps.relayRoot)],
   ["nd-secret-transfer", async (rest, io, deps) => await ndSecretTransferCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-settings", async (rest, io, deps) => await ndSettingsCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
+  ["nd-secret-check", async (rest, io) => await ndSecretCheckCommand(rest, io)],
   ["nd-session-message", async (rest, io, deps) => await ndSessionMessageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-browser", async (rest, io, deps) => await ndBrowserCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],
   ["nd-storage", async (rest, io, deps) => await ndStorageCommand(rest, io, deps.relayRoot === undefined ? {} : { relayRoot: deps.relayRoot })],

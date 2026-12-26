@@ -28,7 +28,7 @@
       "containerStopped": "Container stopped",
       "ended": "Conversation ended",
       "readableUntil": "(readable until {{date}})",
-      "unknownNote": "The nd runtime does not report a state. Update it, then send the next message to see the state",
+      "unknownNote": "The state is unknown because the nd runtime is outdated or could not check the session. If the nd runtime is outdated, update it, then send the next message. The state may still stay unknown",
       "otherAttention_one": "{{count}} other session needs attention",
       "otherAttention_other": "{{count}} other sessions need attention",
       "unassigned_one": "{{count}} session with no known team is listed under \"All teams\"",
@@ -37,10 +37,10 @@
       "past": "{{title}} ({{count}})",
       "unsaved_one": "{{count}} with unsaved changes",
       "unsaved_other": "{{count}} with unsaved changes",
-      "pin": "Pin to the left pane",
+      "pin": "Pin to the sidebar",
       "unpin": "Unpin",
       "pinned": "Pinned",
-      "remove": "Hide from the left pane"
+      "remove": "Hide from the sidebar"
     },
     "past": {
       "note": "Sessions that are stopped or failed to start or stop, and whose containers remain, are listed here, one per container. Select them to delete in bulk. To find a finished conversation, use the search in the header or ask the AI in a conversation.",

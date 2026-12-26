@@ -55,12 +55,12 @@ describe("承認待ちの詳細から会話へ頼む", () => {
     expect(url()).toBe(TALK);
   });
 
-  it("ファイルの名前は、会話のエディターのパネルで開く", () => {
+  it("ファイルの名前は、会話へ渡して会話へ移り、会話がファイルのタブで開く", () => {
     const { talk, sent, url } = open({});
     const file = { path: "src/env.ts", line: 10, issue: null };
     act(() => talk.openFile!(file));
     expect(sent).toEqual([{ path: TALK, file }]);
-    expect(url()).toBe(`${TALK}?panel=editor`);
+    expect(url()).toBe(TALK);
   });
 
   it.each<[string, Case, { ask: boolean; openFile: boolean }]>([

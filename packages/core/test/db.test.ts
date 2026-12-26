@@ -3,6 +3,7 @@ import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, Scan
 import { describe, expect, it } from "vitest";
 import { cond, deleteIfVersion, putIfAbsent, replaceIfVersion, writeAtomically, WriteConversionError, WriteUnavailableError } from "../src/conditional-write.ts";
 import { createLogger } from "../src/log.ts";
+import { meterReads } from "../src/read-meter.ts";
 import { createDb, dynamoDocumentClient, TABLE_PURPOSES, type TableNames } from "../src/db.ts";
 
 // 偽の文書のクライアントへ渡る命令の形を照らす。DynamoDB は呼ばない
@@ -32,7 +33,7 @@ describe("createDb", () => {
     const { sent, client } = fakeClient(() => ({}));
     const db = createDb(client, NAMES);
     expect(await db.get("idempotency", { pk: "usr_x#op#k", sk: null }, true)).toBeNull();
-    expect(inputOf(sent[0], GetCommand)).toEqual({ TableName: "acme-dev-db-idempotency", Key: { pk: "usr_x#op#k" }, ConsistentRead: true });
+    expect(inputOf(sent[0], GetCommand)).toEqual({ TableName: "acme-dev-db-idempotency", Key: { pk: "usr_x#op#k" }, ConsistentRead: true, ReturnConsumedCapacity: "TOTAL" });
   });
 
   it("getMany は 100 件ずつに分け、読む列だけを求め、表が返しきれなかった鍵を読み直す", async () => {
@@ -53,6 +54,20 @@ describe("createDb", () => {
     for (const request of requests) expect(request).toMatchObject({ ConsistentRead: true, ProjectionExpression: "#c0, #c1", ExpressionAttributeNames: { "#c0": "sk", "#c1": "name" } });
   });
 
+  it("get・getMany・query・queryIndex は使った読み取り単位を求め、要求の間の合計に足す。要求の外の読みは数えない", async () => {
+    const { sent, client } = fakeClient((command) => ({ ConsumedCapacity: command instanceof BatchGetCommand ? [{ CapacityUnits: 4 }] : { CapacityUnits: 1.5 } }));
+    const db = createDb(client, NAMES);
+    const key = { pk: "MACHINE#m", sk: "SESSION#1" };
+    const partition = { partition: { column: "pk", value: "MACHINE#m" } };
+    await db.get("local", key, true);
+    const units = await meterReads(async (readUnits) => {
+      await Promise.all([db.get("local", key, true), db.getMany("local", [key], true, ["sk"]), db.query("local", partition, { consistent: true }), db.queryIndex("local", "local-sessions", partition, {})]);
+      return readUnits();
+    });
+    expect(units).toBe(8.5);
+    for (const command of sent as { input: unknown }[]) expect(command.input).toMatchObject({ ReturnConsumedCapacity: "TOTAL" });
+  });
+
   it("getMany は鍵が無ければ何も送らない", async () => {
     const { sent, client } = fakeClient();
     expect(await createDb(client, NAMES).getMany("local", [], true, ["sk"])).toEqual([]);
@@ -70,6 +85,7 @@ describe("createDb", () => {
       ExpressionAttributeNames: { "#kp": "pk", "#ks": "sk" },
       ExpressionAttributeValues: { ":kp": "TEAM#t", ":ks": "SEAT#" },
       ConsistentRead: true,
+      ReturnConsumedCapacity: "TOTAL",
       Limit: 50,
     });
   });
@@ -207,12 +223,12 @@ describe("createDb の query・queryIndex の頁の選択肢", () => {
     {
       name: "query",
       run: (db: ReturnType<typeof createDb>, opts: Parameters<ReturnType<typeof createDb>["queryIndex"]>[3]) => db.query("events", KEY_COND, { ...opts, consistent: false }),
-      base: { TableName: "acme-dev-db-events", KeyConditionExpression: "#kp = :kp", ExpressionAttributeNames: { "#kp": "pk" }, ExpressionAttributeValues: { ":kp": "PROJECT#p" }, ConsistentRead: false },
+      base: { TableName: "acme-dev-db-events", KeyConditionExpression: "#kp = :kp", ExpressionAttributeNames: { "#kp": "pk" }, ExpressionAttributeValues: { ":kp": "PROJECT#p" }, ConsistentRead: false, ReturnConsumedCapacity: "TOTAL" },
     },
     {
       name: "queryIndex",
       run: (db: ReturnType<typeof createDb>, opts: Parameters<ReturnType<typeof createDb>["queryIndex"]>[3]) => db.queryIndex("events", "by-kind", KEY_COND, opts),
-      base: { TableName: "acme-dev-db-events", IndexName: "by-kind", KeyConditionExpression: "#kp = :kp", ExpressionAttributeNames: { "#kp": "pk" }, ExpressionAttributeValues: { ":kp": "PROJECT#p" } },
+      base: { TableName: "acme-dev-db-events", IndexName: "by-kind", KeyConditionExpression: "#kp = :kp", ExpressionAttributeNames: { "#kp": "pk" }, ExpressionAttributeValues: { ":kp": "PROJECT#p" }, ReturnConsumedCapacity: "TOTAL" },
     },
   ] as const;
 

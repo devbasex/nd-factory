@@ -118,10 +118,10 @@ describe("PipelineStack", () => {
     expect(hourlyCostResources(built.template)).toEqual([]);
   });
 
-  it("成果物の置き場は暗号化し 30 日で消す", () => {
+  it("成果物の置き場は暗号化し 7 日で消す", () => {
     built.template.hasResourceProperties("AWS::S3::Bucket", {
       BucketEncryption: Match.anyValue(),
-      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ ExpirationInDays: 30, Status: "Enabled" })]) },
+      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ ExpirationInDays: 7, Status: "Enabled" })]) },
     });
   });
 

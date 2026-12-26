@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "session_handoff" | "session_handoffs" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -87,6 +87,10 @@ export type SendView = {
   secretTransfersDue?: boolean;
   /** まだ値を送っていない、受け取った確定がある */
   secretDeliveriesDue?: boolean;
+  /** シークレットの接続の確認の依頼があると知らされて、まだ受け取っていない。一時停止の間は偽にして渡す */
+  secretChecksDue?: boolean;
+  /** まだ返していない、接続の確認の結果がある */
+  secretCheckResultsDue?: boolean;
   /** サーバーが求めた承認資料がある */
   approvalDue?: boolean;
   /** nd ランタイムの新しい版があると知らされて、まだ受け取っていない。会話を送らない設定でも、一時停止の間も送る */
@@ -154,6 +158,9 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   // 確定から 10 分で値を受けなくなる。フロントの人が結果を待っている
   ["secretDeliveriesDue", "secret_deliveries"],
   ["secretTransfersDue", "secret_transfers"],
+  // カードを開いている人が、結果を待っている。渡されてから 2 分で受けなくなる
+  ["secretCheckResultsDue", "secret_check_results"],
+  ["secretChecksDue", "secret_checks"],
   ["approvalDue", "approval"],
   ["runtimeUpdateDue", "runtime_update"],
   // フロントの人が待っている

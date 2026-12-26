@@ -241,7 +241,7 @@ describe("LocalSession", () => {
     expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(0);
   });
 
-  it("会話に承認の行を出さず、帯の回答待ちは今答えられる依頼だけを数える。資料は補助パネルで読み、質問は入力欄に下書きを入れるだけで送らない（#763・#1714）", async () => {
+  it("会話に承認の行を出さず、帯の回答待ちは今答えられる依頼だけを数える。資料は会話から開くパネルで読み、質問は入力欄に下書きを入れるだけで送らない（#763・#1714）", async () => {
     const samples = approvalsGetDoc as unknown as { normal: { item: Row }[] };
     const [, , merge] = samples.normal.map((r) => r.item) as [Row, Row, Row];
     const at = (container_id: string) => ({ machine_id: MACHINE, container_id, repository: "acme/api" });
@@ -388,10 +388,10 @@ describe("LocalSession", () => {
     ]);
   });
 
-  it("見出しの右には「⋯」と補助パネルの開閉だけを置き、「名前」「過去の会話」のメニューを置かない。「⋯」に表示とターミナルへの接続が入る（#1197）", async () => {
+  it("見出しの右には「⋯」と「進捗」のボタンだけを置き、「名前」「過去の会話」のメニューを置かない。「⋯」に表示とターミナルへの接続が入る（#1197）", async () => {
     const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
     const actions = host.querySelector<HTMLElement>(".nd-local-actions")!;
-    expect([...actions.querySelectorAll(":scope > * > button, :scope > button")].map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["acme-organizer の操作", "補助パネル"]);
+    expect([...actions.querySelectorAll(":scope > * > button, :scope > button")].map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["acme-organizer の操作", "進捗"]);
     expect(buttonNamed(host, "過去の会話")).toBeUndefined();
     expect(buttonNamed(host, "名前")).toBeUndefined();
     click(buttonNamed(host, "⋯"));

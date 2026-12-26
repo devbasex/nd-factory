@@ -7,11 +7,8 @@
       "question": "判断資料",
       "verification": "検証依頼",
       "editor": "エディター",
-      "talk": "実行の会話"
-    },
-    "sidePanel": {
-      "name": "補助パネル",
-      "open": "補助パネルを開く"
+      "talk": "実行の会話",
+      "tabs": "パネルの切り替え"
     }
   }
 }

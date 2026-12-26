@@ -6,7 +6,7 @@ import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, se
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // サイドバーの作業場所のツリーと検索（#1742。docs/nd-factory/panel-layout.md の「作業場所と検索」）。
-// 今見ている会話のセッションに合わせること・ファイルを押すとエディターのパネルのプレビューのタブで開くこと・検索の結果の行を開くこと・
+// 今見ている会話のセッションに合わせること・ファイルを押すとファイルのタブのプレビューで開くこと・検索の結果の行を開くこと・
 // Ctrl P・開けない理由・スマートフォンの幅の 1 つずつの形・1 本の接続を分け合うことを、偽の中継（support/editor-relay.ts）で見る
 
 type Row = Record<string, unknown>;
@@ -79,8 +79,8 @@ const node = (page: Page, path: string) => tree(page).locator(`[data-file="${pat
 const names = (page: Page) => tree(page).getByRole("treeitem").evaluateAll((items) => items.map((item) => item.getAttribute("data-file")));
 const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
 const code = (page: Page) => panel(page).locator('[data-part="editor-code"] .cm-content');
-const fileTabs = (page: Page) => panel(page).locator(".nd-editor-tab-name");
-/** エディターのファイルのタブの、名前とプレビューか */
+const fileTabs = (page: Page) => page.locator('.nd-panels [data-layout-tab="editor"] [data-part="file-label"]');
+/** ペインのファイルのタブの、名前とプレビューか */
 const tabs = (page: Page) => fileTabs(page).evaluateAll((all) => all.map((one) => [one.textContent, getComputedStyle(one).fontStyle === "italic"]));
 const field = (page: Page, name: string) => page.getByRole("searchbox", { name, exact: true });
 const pane = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupview:has([data-layout-tab="${kind}"])`);
@@ -259,7 +259,7 @@ test.describe("サイドバーを横に並べる幅", () => {
 test.describe("4 つのペインを並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
-  test("ファイルを押すと、エディターがメインペインにプレビューのタブで開き、次のファイルで入れ替わる。ダブルクリックか編集で残る。サブペインへ動かした後はサブペインに開く", async ({ page }) => {
+  test("ファイルを押すと、メインペインにプレビューのタブで開き、次のファイルで入れ替わる。ダブルクリックか編集で残る。サブペインへ動かした後はサブペインに開く", async ({ page }) => {
     const { world, alpha } = await openWorkspace(page);
     await node(page, "src").click();
     await node(page, "src/env.ts").click();
@@ -288,19 +288,58 @@ test.describe("4 つのペインを並べる幅", () => {
     expect([callsOf(world, "session_editors.open", ALPHA), callsOf(world, "session_editors.close", ALPHA), alpha.connections()]).toEqual([1, 0, 1]);
 
     // サブペインへ動かして閉じると、次はサブペインに開く
+    await code(page).click();
     await page.keyboard.press("Control+s");
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts", false]]);
     await pane(page, "editor").locator(".nd-layout-menu > .nd-menu-button").click();
     await pane(page, "editor").locator('[data-control="move-to-sub"]').click();
-    await expect(pane(page, "editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
-    const sub = (await pane(page, "editor").boundingBox())!;
-    await pane(page, "editor").locator('.dv-tab:has([data-layout-tab="editor"]) .dv-default-tab-action').click();
+    // 動くのは選んでいるファイルだけで、もう 1 つはメインペインに残る
+    const label = (name: string) => page.locator('[data-layout-tab="editor"]').filter({ hasText: name });
+    const moved = page.locator(".nd-panels .dv-groupview").filter({ has: label("env.ts") });
+    await expect(moved.locator('[data-layout-tab="chat"]')).toHaveCount(0);
+    const sub = (await moved.boundingBox())!;
+    for (const name of ["env.ts", "README.md"]) {
+      const tab = page.locator(".nd-panels .dv-tab").filter({ has: label(name) });
+      await tab.click();
+      await tab.locator(".dv-default-tab-action").click();
+    }
     await expect(pane(page, "editor")).toHaveCount(0);
     await node(page, "README.md").click();
     await expect(code(page)).toContainText("# alpha");
     await expect(pane(page, "editor").locator('[data-layout-tab="chat"]')).toHaveCount(0);
     expect(Math.round((await pane(page, "editor").boundingBox())!.x)).toBe(Math.round(sub.x));
+    // 別のペインへ動かしても残る
+    await expect.poll(() => tabs(page)).toEqual([["README.md", true]]);
+    await pane(page, "editor").locator(".nd-layout-menu > .nd-menu-button").click();
+    await pane(page, "editor").locator('[data-control="move-to-main"]').click();
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false]]);
     // 開くファイルの名前を URL に入れない
     expect(page.url()).not.toContain("README");
+  });
+
+  test("2 つのファイルをダブルクリックで開くと、メインペインのタブに 2 つ並んで段は 1 つで、それぞれ「×」で閉じられる。開いているファイルを押すと 2 つ目を出さずに移る", async ({ page }) => {
+    await openWorkspace(page);
+    await node(page, "src").click();
+    await node(page, "README.md").dblclick();
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false]]);
+    await node(page, "src/env.ts").dblclick();
+    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts", false]]);
+    const main = pane(page, "chat");
+    await expect(main.locator('.dv-tab [data-layout-tab="editor"]')).toHaveCount(2);
+    await expect(main.locator(".dv-tabs-and-actions-container")).toHaveCount(1);
+    await expect(panel(page).getByRole("tab")).toHaveCount(0);
+    await expectClean(page, "ファイルのタブ");
+
+    await node(page, "README.md").click();
+    await expect(code(page)).toContainText("# alpha");
+    expect(await tabs(page)).toEqual([["README.md", false], ["env.ts", false]]);
+    const closeOf = (name: string) => main.locator(".dv-tab").filter({ hasText: name }).locator(".dv-default-tab-action");
+    await closeOf("README.md").click();
+    await expect.poll(() => tabs(page)).toEqual([["env.ts", false]]);
+    await expect(code(page)).toContainText("// env 1");
+    await closeOf("env.ts").click();
+    await expect.poll(() => tabs(page)).toEqual([]);
+    await expect(page.locator(".nd-local-main")).toBeVisible();
   });
 
   test("サブリポジトリがあれば、リポジトリの行を並べて主リポジトリだけを開いて始め、同じ名前のファイルをリポジトリごとに開いて保存する。閉じているリポジトリは読まない", async ({ page }) => {
@@ -437,6 +476,30 @@ test.describe("390 px", () => {
     await expect(field(page, "中身")).toHaveValue("list 42");
     await expectClean(page, "検索");
     await page.goBack();
+    await expect(tree(page)).toBeVisible();
+  });
+
+  test("題の行の「ファイルの名前 ▾」から、開いているファイルを替え、「×」で閉じる。最後の 1 つを閉じると作業場所へ戻る", async ({ page }) => {
+    await open(page, pathOf(ALPHA));
+    await expect(page.locator(".nd-chat-flow > li").first()).toBeVisible();
+    await workspace(page).click();
+    await node(page, "src").click();
+    await node(page, "README.md").dblclick();
+    await expect(code(page)).toContainText("# alpha");
+    await panel(page).getByRole("button", { name: "戻る" }).click();
+    await node(page, "src/env.ts").click();
+    await expect(code(page)).toContainText("// env 1");
+
+    const title = page.locator(".nd-editor-title");
+    await title.getByRole("button", { name: "env.ts", exact: false }).first().click();
+    await expectClean(page, "開いているファイルの一覧");
+    await title.locator(".nd-menu-item").filter({ hasText: "README.md" }).click();
+    await expect(code(page)).toContainText("# alpha");
+    await expect(title.locator(".nd-menu-button")).toContainText("README.md");
+    for (const button of await title.locator("button:visible").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await title.getByRole("button", { name: "README.md を閉じる" }).click();
+    await expect(code(page)).toContainText("// env 1");
+    await title.getByRole("button", { name: "env.ts を閉じる" }).click();
     await expect(tree(page)).toBeVisible();
   });
 
