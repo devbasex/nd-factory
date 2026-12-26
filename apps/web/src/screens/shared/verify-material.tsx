@@ -5,6 +5,7 @@ import { Button } from "../../ui/button.tsx";
 import { DetailList } from "../../ui/detail-list.tsx";
 import { issueRefText, RefRepoContext } from "../../ui/github-ref.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
+import { UrlText } from "../../ui/url-text.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
@@ -12,7 +13,7 @@ import { useStepMarks } from "./verify-marks.ts";
 
 // `ndf ask` の検証依頼の材料と答えの欄（docs/nd-factory/detail/decisions.md の「検証依頼」）。
 // 書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、NDF の書式の順に出す。手順は、開く所・すること・こうなれば正しい、を分けて出し、
-// 印を付けながら進められる。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つで、添える文の欄には秘密の値を書かないよう案内する
+// 印を付けながら進められる。文の中の https: の URL は、会話の Markdown と同じ開き方のリンクにする（#2601）。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つで、添える文の欄には秘密の値を書かないよう案内する
 
 export type Verify = NonNullable<NonNullable<Approval["material"]>["verify"]>;
 type VerifyWord = "as_expected" | "different" | "cannot";
@@ -45,12 +46,12 @@ export function VerifyMaterial({ approvalId, verify, relayed = false }: { approv
           ...(relayed
             ? [
                 { name: t("local.verify.target"), value: t("local.verify.targetValue", { ref: issueRefText(Number(target.ref.slice(1)), redmine), title: target.title, version: target.version }) },
-                { name: t("local.verify.purpose"), value: verify.purpose },
-                { name: t("local.verify.whyYou"), value: verify.why_you },
-                { name: t("local.verify.cost"), value: verify.cost },
+                { name: t("local.verify.purpose"), value: <UrlText text={verify.purpose} /> },
+                { name: t("local.verify.whyYou"), value: <UrlText text={verify.why_you} /> },
+                { name: t("local.verify.cost"), value: <UrlText text={verify.cost} /> },
               ]
             : []),
-          { name: t("local.verify.preparation"), value: verify.preparation },
+          { name: t("local.verify.preparation"), value: <UrlText text={verify.preparation} /> },
         ]}
       />
       <section data-part="verify-steps" aria-labelledby={`${approvalId}-steps`}>
@@ -72,15 +73,21 @@ export function VerifyMaterial({ approvalId, verify, relayed = false }: { approv
                 <dl className="nd-verify-step">
                   <div data-line="open">
                     <dt>{t("local.verify.open")}</dt>
-                    <dd>{step.open}</dd>
+                    <dd>
+                      <UrlText text={step.open} />
+                    </dd>
                   </div>
                   <div data-line="do">
                     <dt>{t("local.verify.do")}</dt>
-                    <dd>{step.do}</dd>
+                    <dd>
+                      <UrlText text={step.do} />
+                    </dd>
                   </div>
                   <div data-line="expect">
                     <dt>{t("local.verify.expect")}</dt>
-                    <dd>{step.expect}</dd>
+                    <dd>
+                      <UrlText text={step.expect} />
+                    </dd>
                   </div>
                 </dl>
               </li>
@@ -88,7 +95,7 @@ export function VerifyMaterial({ approvalId, verify, relayed = false }: { approv
           })}
         </ol>
       </section>
-      <DetailList items={[{ name: t("local.verify.rollback"), value: verify.rollback }]} />
+      <DetailList items={[{ name: t("local.verify.rollback"), value: <UrlText text={verify.rollback} /> }]} />
     </div>
   );
 }

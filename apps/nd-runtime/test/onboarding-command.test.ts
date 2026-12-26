@@ -110,6 +110,15 @@ describe("ミッションのセッションの案内", () => {
     expect(text).toContain("答えていない問いから続ける");
   });
 
+  it("作り始めるときに確定を待つのは、プロジェクトを作る案だけで、リポジトリ・Issue・セッションは AI が直に作ると伝える（#2429）", async () => {
+    const lines = (await guide(true)).split("\n");
+    const start = lines.findIndex((line) => line.includes("オンボーディングである"));
+    const onboarding = lines.slice(start);
+    const waiting = onboarding.filter((line) => line.includes("確定"));
+    expect(waiting).toEqual([expect.stringContaining("project_create")]);
+    for (const direct of ["gh repo create", "gh issue create", "session_containers/create"]) expect(onboarding.filter((line) => line.includes(direct) && line.includes("直に作って"))).toHaveLength(1);
+  });
+
   it("定義が置かれていなければ、オンボーディングの案内を足さない", async () => {
     expect(await guide(false)).not.toContain("onboarding start");
   });

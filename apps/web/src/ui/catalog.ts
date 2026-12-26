@@ -26,6 +26,7 @@ import { TimeText } from "./time-text.tsx";
 import { ToastStack } from "./toast-stack.tsx";
 import { TopBar } from "./top-bar.tsx";
 import { UpdateNotice } from "./update-notice.tsx";
+import { UrlText } from "./url-text.tsx";
 import { WorkingNote } from "./working-note.tsx";
 
 // 部品のカタログ。このディレクトリの *.tsx と両方向で一致することを単体テストが照合する
@@ -59,5 +60,6 @@ export const CATALOG = [
   { name: "SelectField", file: "select-field.tsx", component: SelectField },
   { name: "UpdateNotice", file: "update-notice.tsx", component: UpdateNotice },
   { name: "ToastStack", file: "toast-stack.tsx", component: ToastStack },
+  { name: "UrlText", file: "url-text.tsx", component: UrlText },
   { name: "WorkingNote", file: "working-note.tsx", component: WorkingNote },
 ] as const;

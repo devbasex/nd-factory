@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { GenerateError } from "../scripts/generate-error.ts";
 import { missionScenarioList, readPluginFiles } from "../scripts/mission-scenarios.ts";
+import { OPERATIONS } from "../src/operations/index.ts";
+import { sessionSettingChange, settingChange } from "../src/rows/local/setting-proposals.ts";
 
 // ミッションシナリオの正本と、一覧の作り方（docs/nd-factory/mission-scenarios.md の「配り方」）
 
@@ -23,6 +25,27 @@ describe("ミッションシナリオの正本", () => {
     const [setup] = missionScenarioList(files);
     expect(setup).toMatchObject({ id: "setup", name: { ja: "初期設定", en: "Initial setup" } });
     for (const text of Object.values(setup?.summary ?? {})) expect(text).not.toBe("");
+  });
+
+  // 手順書を足したときにも効くよう、文でなく、手順書が名指しする案の種類と操作を見る（#2429。docs/nd-factory/mission-freedom.md の K6 と K7）
+  it("利用者の確定を待つと書く所は、割り当てと見られる範囲を変える案か、消すと戻せない案だけを名指しする", () => {
+    const kindsOf = (shape: typeof sessionSettingChange | typeof settingChange): string[] => shape.options.map((option) => option.shape.kind.value);
+    const confirmed = new Set(kindsOf(sessionSettingChange).filter((kind) => kind !== "secret_entry"));
+    const known = new Set(kindsOf(settingChange));
+    for (const [path, body] of Object.entries(files).filter(([name]) => name.endsWith("/SKILL.md"))) {
+      const waiting = body.split("\n").filter((line) => line.includes("確定"));
+      for (const line of waiting) {
+        const named = [...line.matchAll(/`([a-z_]+)`/g)].map(([, name = ""]) => name).filter((name) => known.has(name));
+        expect(named, `${path}: ${line}`).not.toEqual([]);
+        expect(named.filter((name) => !confirmed.has(name)), `${path}: ${line}`).toEqual([]);
+      }
+    }
+  });
+
+  it("AI が直に変えると書く操作は、ミッションの証明で通る。シークレットの登録を含む", () => {
+    const called = Object.values(files).flatMap((body) => [...body.matchAll(/`([a-z_]+)\/([a-z_]+)`/g)].map(([, entity, verb]) => `${entity}.${verb}`));
+    expect(called).toContain("secrets.create");
+    for (const name of called) expect(OPERATIONS.find((op) => op.name === name), name).toMatchObject({ missionClosed: null });
   });
 });
 
