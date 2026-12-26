@@ -1,33 +1,15 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, matchesGlob, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, matchesGlob, relative } from "node:path";
 import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
 import { coversFindings, coversIn, NOT_COVERED, NOT_COVERED_FIX } from "../checks/src/staged-covers.ts";
-import { fragmentsOf as readFragments, type Fragment } from "@nd-factory/contracts/docs-fragments";
+import type { Fragment } from "@nd-factory/contracts/docs-fragments";
 import { indexFindings, indexRows, linkOf } from "./support/docs-index.ts";
+import { brokenLinks, DOCS, fragmentsOf, GLOSSARY, ROOT, textOf, WORKTREE } from "./support/docs-text.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const DOCS = join(ROOT, "docs", "nd-factory");
 const DETAIL = join(DOCS, "detail");
 const OPERATIONS = join(ROOT, "docs", "operations");
-
-/** 用語集の文書。もとのデータから作り、Git で追わないので、無くても文書の一式にある */
-const GLOSSARY = "glossary.md";
-
-/** 引数 1 つの読み込みを、引数ごとに 1 度だけにする。テストごとに同じ文書を読み直すと、混んだ機械で時間の上限を超える */
-function once<T>(read: (key: string) => T): (key: string) => T {
-  const cache = new Map<string, { value: T }>();
-  return (key) => {
-    const kept = cache.get(key) ?? { value: read(key) };
-    cache.set(key, kept);
-    return kept.value;
-  };
-}
-
-/** 文書（DOCS からの相対。拡張子なし）の断片 */
-const fragmentsOf = once((document) => readFragments(DOCS, document));
 
 /** `place`（DOCS からの相対）の直下の文書の名前。Git で追わないまとめの文書は、手元に無くても、断片の置き場があれば数える（#1914） */
 function documentsIn(place: string): string[] {
@@ -59,35 +41,6 @@ function covered(path: string, glob: string): boolean {
 
 /** 断片から組み立てる文書（DOCS からの相対。拡張子なし） */
 const ASSEMBLED = ["README", "design", "mock/README"];
-
-/** 文書の本文。断片から組み立てる文書は Git に無いので、断片を読む。用語集の文書は見出しを数えない */
-const textOf = once((path) => {
-  if (path === join(DOCS, GLOSSARY)) return "";
-  const fragments = fragmentsOf(relative(DOCS, path).replace(/\.md$/, ""));
-  return fragments.length === 0 ? readFileSync(path, "utf8") : fragments.map(({ text }) => text).join("\n");
-});
-
-/** コードの囲みを除いた本文 */
-function proseOf(path: string): string {
-  return textOf(path).replace(/^```[\s\S]*?^```$/gm, "");
-}
-
-/** GitHub が見出しに付けるアンカー */
-const anchorsOf = once((path) => {
-  const anchors = new Set<string>();
-  for (const [, heading = ""] of proseOf(path).matchAll(/^#{1,6} +(.+)$/gm)) {
-    const base = heading
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .trim()
-      .toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
-      .replace(/ /g, "-");
-    let slug = base;
-    for (let n = 1; anchors.has(slug); n += 1) slug = `${base}-${n}`;
-    anchors.add(slug);
-  }
-  return anchors;
-});
 
 /** 1 本の文書の大きさの目安（バイト）。超えたら主題ごとに分ける（README の「機能の一覧」） */
 const SIZE_LIMIT = 64 * 1024;
@@ -284,17 +237,7 @@ describe("文書の一式 docs/nd-factory/", () => {
       ...readdirSync(join(DOCS, "mock"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => join(DOCS, "mock", name, "README.md")),
       ...readdirSync(OPERATIONS).filter((name) => name.endsWith(".md")).map((name) => join(OPERATIONS, name)),
     ];
-    /** 断片か用語集のもとのデータから作る文書か。手元に無くても、公開した文書にはある */
-    const built = (path: string): boolean => path === join(DOCS, GLOSSARY) || fragmentsOf(relative(DOCS, path).replace(/\.md$/, "")).length > 0;
-    const broken = docs.flatMap((from) =>
-      [...proseOf(from).matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, link = ""]) => {
-        if (/^[a-z]+:/i.test(link)) return [];
-        const [path = "", anchor] = decodeURIComponent(link).split("#");
-        const to = path === "" ? from : resolve(dirname(from), path);
-        const ok = (existsSync(to) || built(to)) && (anchor === undefined || anchorsOf(to).has(anchor));
-        return ok ? [] : [`${relative(ROOT, from)}: ${link}`];
-      }),
-    );
+    const broken = docs.flatMap((from) => brokenLinks(relative(ROOT, from), WORKTREE));
     expect(broken).toEqual([]);
   });
 });

@@ -5,16 +5,19 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { approvalEvidence } from "../src/approval-evidence.ts";
 import { EXIT_CODES } from "../src/exit-codes.ts";
+import { helpCatalog, helpPage } from "../src/help.ts";
 import type { OperationDef } from "../src/operation.ts";
 import { type Settings, settingsSchema } from "../src/settings.ts";
 import type * as Artifacts from "./artifacts.ts";
 import { GenerateError } from "./generate-error.ts";
 import { missionScenarioList, readPluginFiles } from "./mission-scenarios.ts";
 
-// 形の正本から生成物を作る（設定の 3 つと、承認の証拠の JSON Schema と、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
+// 形の正本から生成物を作る（設定の 3 つと、承認の証拠とヘルプの目次の JSON Schema と、操作の表からの generated/*）。手で直すと次の check で差が出るため、直すのは正本の側だけにする
 
 export const SCHEMA_PATH = "packages/contracts/schema/settings.schema.json";
 export const EVIDENCE_SCHEMA_PATH = "packages/contracts/schema/approval-evidence.schema.json";
+const HELP_SCHEMA_PATH = "packages/contracts/schema/help.schema.json";
+const HELP_PAGE_SCHEMA_PATH = "packages/contracts/schema/help-page.schema.json";
 export const EXAMPLE_PATH = "infra/settings.example.json";
 export const SETUP_DOC_PATH = "docs/operations/setup.md";
 
@@ -195,6 +198,8 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     [EXAMPLE_PATH, exampleText()],
     [SETUP_DOC_PATH, setupWanted],
     [EVIDENCE_SCHEMA_PATH, schemaText(approvalEvidence)],
+    [HELP_SCHEMA_PATH, schemaText(helpCatalog)],
+    [HELP_PAGE_SCHEMA_PATH, schemaText(helpPage)],
     ...(await missionScenarioFiles()),
     ...(await build(ops)),
   ];

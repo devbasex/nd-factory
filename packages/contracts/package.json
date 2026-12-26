@@ -61,6 +61,8 @@
     "./allowed-domain": "./src/allowed-domain.ts",
     "./version": "./src/version.ts",
     "./git-version": "./scripts/git-version.ts",
+    "./help": "./src/help.ts",
+    "./help-docs": "./scripts/help-docs.ts",
     "./docs-fragments": "./scripts/docs-fragments.ts",
     "./wording": "./src/wording.ts",
     "./document-outline": "./src/document-outline.ts",
