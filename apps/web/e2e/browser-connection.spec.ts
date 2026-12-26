@@ -94,8 +94,10 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
       return { ok: true, item: { connection_id: connection["connection_id"], session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon } };
     },
     "browser_connections.extend": () => ({ ok: true, item: { connection_id: connection["connection_id"], link_expires_at: CREATED_AT } }),
-    "browser_connections.close": ({ reason }: Row) => {
+    "browser_connections.close": ({ connection_id, reason }: Row) => {
       if (api.isCloseDown) return { ok: false, status: 503, reason: "unavailable" };
+      // 本物の API と同じく、送られた ID の接続だけを切る。ほかのページが送り直した前の接続の「切断」で、新しい頼みを閉じない
+      if (connection_id !== connection["connection_id"]) return { ok: true, item: { connection_id } };
       Object.assign(connection, { state: "closed", end_reason: reason, updated_at: new Date().toISOString() });
       relay?.cut();
       return { ok: true, item: { connection_id: connection["connection_id"] } };

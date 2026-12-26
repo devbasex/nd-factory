@@ -74,6 +74,18 @@ describe("プロジェクトの一覧（R27）の移管の受け入れ", () => {
   });
 });
 
+describe("プロジェクトの一覧（R27）で、オーナーのチームが無い人", () => {
+  it("0 件なら、作成の欄もリンクも出さず、作成できるのはオーナーだと書き、受け入れ待ちの移管を読まない", async () => {
+    const frame: FrameState = { projectNames: new Map(), projectTeams: new Map(), teams: [{ team_id: TEAM, name: "acme", my_role: "member" }], role: () => "member" };
+    const { client, calls } = clientOf({});
+    const { host } = render(<ProjectsScreen client={client as unknown as RouteClient<"R27">} io={io} role="member" frame={frame} self={null} params={{}} />);
+    await settle();
+    expect(host.querySelector('[data-part="owner-creates"]')?.textContent).toBe("プロジェクトを作成できるのは、チームのオーナーだけです");
+    expect(host.querySelector(`[data-opens="new-${TEAM}"], .nd-pane-actions`)).toBeNull();
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("「プロジェクト」の行き先（#2323）", () => {
   const OWN = { team_id: TEAM, name: "acme", my_role: "owner" };
   const LAB = { team_id: "team_lab", name: "acme-lab", my_role: "member" };

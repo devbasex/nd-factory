@@ -639,10 +639,15 @@ describe("R20 のコマンド 1 つの登録（#619・#668）", () => {
     expect(reg().textContent).toMatch(/Netskope.*最初のセッションが始まるまでオフ/);
     // 長いコマンドを手で選ばずに写せる
     expect(reg().querySelector(".nd-command + .nd-copy")?.getAttribute("aria-label")).toContain("コピー");
+    // どの OS でも、Node.js の用意（#1718）と Mac の許可の窓（#1965）を案内しない
+    const guidesNothing = () => expect(reg().textContent).not.toMatch(/Node\.js|brew install|ほかのアプリのデータ/);
+    guidesNothing();
     click(buttonNamed(reg(), "macOS"));
     await until(() => expect(reg().textContent).toContain(`macos-setup ${REG_CODE}`));
+    guidesNothing();
     click(buttonNamed(reg(), "Windows（WSL2）"));
     await until(() => expect(reg().textContent).toContain("WSL の Ubuntu のターミナル"));
+    guidesNothing();
     expect(reg().textContent).toContain(`linux-setup ${REG_CODE}`);
   });
 

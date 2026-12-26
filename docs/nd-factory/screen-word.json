@@ -239,7 +239,7 @@
       ]
     },
     "apps/web/e2e/composer-room.spec.ts": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
         "physical"
       ]
@@ -275,10 +275,9 @@
       ]
     },
     "apps/web/e2e/local-chat.spec.ts": {
-      "lines": 4,
+      "lines": 1,
       "reasons": [
-        "physical",
-        "other_product"
+        "physical"
       ]
     },
     "apps/web/e2e/local-offline.spec.ts": {
@@ -294,7 +293,7 @@
       ]
     },
     "apps/web/e2e/machine-register.spec.ts": {
-      "lines": 4,
+      "lines": 3,
       "reasons": [
         "other_product"
       ]
@@ -322,12 +321,6 @@
       "reasons": [
         "physical",
         "other_product"
-      ]
-    },
-    "apps/web/e2e/settings.spec.ts": {
-      "lines": 2,
-      "reasons": [
-        "physical"
       ]
     },
     "apps/web/e2e/shared-documents.spec.ts": {

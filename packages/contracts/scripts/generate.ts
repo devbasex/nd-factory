@@ -112,7 +112,7 @@ async function readOrNull(path: string): Promise<string | null> {
 const SHOWN_PROBLEMS = 10;
 
 // 操作の表からの生成物。見本の照らしで外れれば何も書かずに投げる（終了コード 2）
-async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[string, string]>> {
+export async function operationFiles(ops: readonly OperationDef[]): Promise<Array<[string, string]>> {
   // 操作の表とデータの読み込みの誤り（印の食い違い）も、ここで投げて終了コード 2 にするため、組む関数は呼ぶときに読む
   const a = await import("./artifacts.ts");
   const problems = [...a.checkExamples(ops), ...a.checkAfter(ops)];
@@ -178,8 +178,9 @@ export async function generateArtifacts(root: string, mode: Mode): Promise<strin
   return generateArtifactsFor(root, mode, OPERATIONS);
 }
 
-// 操作の表を渡して生成する。generateArtifacts は操作の表（OPERATIONS）でこれを呼び、テストは表を変えて呼ぶ
-export async function generateArtifactsFor(root: string, mode: Mode, ops: readonly OperationDef[]): Promise<string[]> {
+// 操作の表を渡して生成する。generateArtifacts は操作の表（OPERATIONS）でこれを呼び、テストは表を変えて呼ぶ。
+// 操作の表の組み立ては 1 回に 1 秒を超えるので、ファイルの扱いだけを見るテストは、組み立て済みの結果を返す関数を build に渡す
+export async function generateArtifactsFor(root: string, mode: Mode, ops: readonly OperationDef[], build: typeof operationFiles = operationFiles): Promise<string[]> {
   const currentSetup = await readOrNull(join(root, SETUP_DOC_PATH));
   let setupWanted: string | null;
   try {
@@ -195,7 +196,7 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     [SETUP_DOC_PATH, setupWanted],
     [EVIDENCE_SCHEMA_PATH, schemaText(approvalEvidence)],
     ...(await missionScenarioFiles()),
-    ...(await operationFiles(ops)),
+    ...(await build(ops)),
   ];
   const stale = await staleDummies(root, new Set(wanted.map(([rel]) => rel)));
 

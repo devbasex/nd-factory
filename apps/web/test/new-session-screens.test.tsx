@@ -373,6 +373,12 @@ describe("新しいセッションのダイアログ", () => {
     expect(sent).not.toHaveProperty("secret_ids");
   });
 
+  it("何も書かずに「このプロジェクトの設定」を開いたら、書きかけを残さない（#2319）", async () => {
+    const { host, keep } = await show(feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }));
+    click(host.querySelector('[data-part="project-settings"]'));
+    expect(keep.mock.calls).toEqual([[null]]);
+  });
+
   describe("前のセッションから続ける（#1162）", () => {
     const BEFORE = "ses_01935b4e-7c2a-7d10-8f3e-00000000e403";
     const OTHER_MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";

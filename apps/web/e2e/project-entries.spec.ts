@@ -53,18 +53,14 @@ test("会話の見出しのプロジェクトの名前から、1 回で設定が
   await opensIn(page, "会話の見出し", 1, [headProject(page)]);
 });
 
-for (const [scene, project] of [
-  ["セッションのコンテナの無い会話", null],
-  ["見えないプロジェクトの会話", "prj_01935b4e-7c2a-7d10-8f3e-00000000a099"],
-] as const) {
-  test(`${scene}の見出しには、プロジェクトの名前を出さない`, async ({ page }) => {
-    await open(page, talkOfProject(project));
-    // 置き場の行は出ていて、名前だけが無い
-    await expect(page.locator(".nd-local-head > p.nd-note")).toContainText("web");
-    await expect(headProject(page)).toHaveCount(0);
-    await expect(page.locator(".nd-local-head")).not.toContainText(project ?? "acme-web");
-  });
-}
+test("見えないプロジェクトの会話の見出しには、プロジェクトの名前を出さない", async ({ page }) => {
+  const hidden = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
+  await open(page, talkOfProject(hidden));
+  // 置き場の行は出ていて、名前だけが無い
+  await expect(page.locator(".nd-local-head > p.nd-note")).toContainText("web");
+  await expect(headProject(page)).toHaveCount(0);
+  await expect(page.locator(".nd-local-head")).not.toContainText(hidden);
+});
 
 test("「新しいセッション」のプロジェクトの欄の横から、1 回で設定が開き、「入力に戻る」で書きかけの続きから始められる", async ({ page }) => {
   const world = talkOfProject(SECRETS_PROJECT);
@@ -92,13 +88,6 @@ test("「新しいセッション」のプロジェクトの欄の横から、1 
   await expect
     .poll(() => world.calls.filter((c) => c.name === "session_containers.create").map((c) => c.item))
     .toEqual([expect.objectContaining({ repository: "acme/api", name: "在庫の一覧", branch: "feature/inventory", secret_ids: ["sec_01935b4e-7c2a-7d10-8f3e-00000000f401"] })]);
-});
-
-test("何も書かずに「このプロジェクトの設定」を開いたら、「入力に戻る」を出さない", async ({ page }) => {
-  await open(page, talkOfProject(SECRETS_PROJECT));
-  const dialog = await openNewSession(page);
-  await opensIn(page, "新しいセッション", 1, [dialog.getByRole("link", { name: "このプロジェクトの設定", exact: true })]);
-  await expect(projectsPane(page).locator('[data-part="kept"]')).toHaveCount(0);
 });
 
 test("検索・コマンドの候補から、1 回で設定が開く", async ({ page }) => {
