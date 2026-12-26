@@ -44,7 +44,6 @@ import { ControlButtons, isProgressDocked, ProgressNotices, useSessionControl } 
 import { DockLoading, type PanelKind, panelOf, panelTabs, PanelToggle, ProgressOpen, ProgressPin, SidePanel, withoutPanel, withPanel, withSeenPanel } from "./side-panel.tsx";
 import { sessionFilesOf } from "./editor-connection.ts";
 import { type EditorOpener, EditorOpenerContext } from "./editor-open.tsx";
-import { usePanelWidth } from "./panel-width.ts";
 import { useAttachedElements } from "./attached-elements.ts";
 import { conversationKey, keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
@@ -922,7 +921,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (refusedEditor !== undefined) close?.(refusedEditor);
   }, [refusedEditor, close]);
-  const panelWidth = usePanelWidth();
   // この会話で最後に見ていたパネルの、URL の後ろの値。開閉のボタンで、もう一度開く
   const seenPanel = useRef("");
   useEffect(() => {
@@ -1358,7 +1356,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           kind={panel}
           stay={stay}
           tabFocus={tabFocus}
-          width={panelWidth(panel)}
           tabs={panelTabs(location.search, content)}
           onTab={openTab}
           onClose={closePanel}
@@ -1381,7 +1378,6 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
                 kind={kind}
                 stay={state?.stay === true}
                 tabFocus={state?.tab === true}
-                width={panelWidth(kind)}
                 tabs={[]}
                 onTab={openTab}
                 onClose={() => dock.close(id)}

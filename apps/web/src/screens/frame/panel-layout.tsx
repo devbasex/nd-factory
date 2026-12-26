@@ -57,7 +57,7 @@ const THEME: DockviewTheme = { name: "nd", className: "nd-panels" };
 
 const storage = () => window.localStorage;
 
-/** 矢印キー 1 回で境目を動かす幅（px）。今の分割線（ui/side-divider.tsx）と同じ */
+/** 矢印キー 1 回で境目を動かす幅（px） */
 const SASH_STEP = 16;
 
 // 描き先と、描き先をパネルへ付けたことを知らせる口

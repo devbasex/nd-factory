@@ -6,7 +6,6 @@ import { closePanel, paneled, PANELS_MIN_WIDTH, panelToggle } from "./support/pa
 // 会話の横のパネルの開閉と幅（docs/nd-factory/detail/web-panels.md の「補助パネル」、#955）
 
 const DUMMY = "http://localhost:4174";
-const divider = (page: Page) => page.getByRole("separator", { name: "補助パネルの幅" });
 const panel = (page: Page) => page.locator(".nd-panel");
 const widthOf = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())?.width ?? 0;
 const expectPanel = (page: Page, width: number) => expect.poll(() => widthOf(page, ".nd-panel")).toBe(width);
@@ -37,7 +36,6 @@ test.describe("会話の横に並べる幅", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openConversation(page);
     await expectPanel(page, 360);
-    await expect(divider(page)).toHaveCount(0);
     await dragBy(page, -80);
     await expectPanel(page, 440);
     await page.reload();
@@ -47,6 +45,12 @@ test.describe("会話の横に並べる幅", () => {
     await expectPanel(page, 280);
     await page.keyboard.press("ArrowLeft");
     await expectPanel(page, 296);
+  });
+
+  test("配置を覚える前の端末に残る進捗の幅を、配置の初めの幅に引き継ぎ、下限より狭ければ下限で開く", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
+    await openConversation(page);
+    await expectPanel(page, 280);
   });
 
   for (const width of [1024, 1440]) {
@@ -100,7 +104,6 @@ test.describe("会話の横に並べる幅", () => {
       expect(await smallTargets(page)).toEqual([]);
       await closePanel(page);
       await expect(panel(page)).toHaveCount(0);
-      await expect(divider(page)).toHaveCount(0);
       await expect.poll(placeOf).toEqual(place);
       await testInfo.attach(`closed-${width}`, { body: await page.screenshot(), contentType: "image/png" });
       // 見出しと同じ行の右端にあり、見出しのほかの操作に重ならない
@@ -124,7 +127,7 @@ test.describe("会話の横に並べる幅", () => {
   });
 });
 
-test("640 px 未満では境界線を出さず、パネルの「閉じる」で閉じる。見出しのボタンの位置は動かない", async ({ page }) => {
+test("640 px 未満では、パネルの「閉じる」で閉じる。見出しのボタンの位置は動かない", async ({ page }) => {
   if (paneled(page.viewportSize()!)) await page.setViewportSize({ width: PANELS_MIN_WIDTH - 1, height: 800 });
   await openConversation(page, null);
   // 見出しは会話と一緒に送られることがあるので、見出しの 1 行目の中の位置で見る。スマートフォンの幅では、留める 1 行目だけが箱を持つ（#1213）
@@ -136,7 +139,6 @@ test("640 px 未満では境界線を出さず、パネルの「閉じる」で�
   expect(at[0]).toBe(0);
   await panelToggle(page).click();
   await expect(panel(page)).toBeFocused();
-  await expect(divider(page)).toBeHidden();
   await panel(page).getByRole("button", { name: "閉じる" }).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(panelToggle(page)).toBeFocused();

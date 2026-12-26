@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/context.ts";
 import { Button, Icon } from "../../ui/button.tsx";
@@ -7,8 +7,6 @@ import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { usePlace } from "../shared/place.tsx";
 import type { DockPanelId } from "../../ui/panels.ts";
-import { PaneDivider } from "../../ui/side-divider.tsx";
-import type { PanelWidth } from "./panel-width.ts";
 
 // 会話の横のパネルの枠（docs/nd-factory/detail/web-panels.md の「補助パネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
@@ -202,10 +200,15 @@ function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement 
   const refocus = (place.state as { focus?: unknown } | null)?.focus === true ? place.key : "";
   const moves = useRef(!stay);
   const toTab = useRef(tabFocus);
+  // 開いた所。会話を覆う幅では、開いたボタンが隠れてフォーカスを失うので、描かれる前に覚える
+  const openerRef = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    openerRef.current = document.activeElement;
+  }, [refocus]);
   // 開いたら中へ、閉じたら開いた所へフォーカスを移す。会話は動かさない。初めから開いたときは、入力の途中かもしれないので移さない。
   // 開閉のボタンで閉じたときのように、パネルの外にあるフォーカスは、閉じても動かさない
   useEffect(() => {
-    const opener = document.activeElement;
+    const opener = openerRef.current;
     if (toTab.current) panel.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     else if (moves.current) panel.current?.focus({ preventScroll: true });
     return () => {
@@ -223,7 +226,6 @@ export function SidePanel({
   kind,
   stay,
   tabFocus = false,
-  width,
   tabs,
   onTab,
   onClose,
@@ -235,7 +237,6 @@ export function SidePanel({
   kind: PanelKind;
   stay: boolean;
   tabFocus?: boolean;
-  width: PanelWidth;
   tabs: readonly PanelTab[];
   onTab: (search: string) => void;
   onClose: () => void;
@@ -254,22 +255,18 @@ export function SidePanel({
   const panel = usePanelFocus(stay, tabFocus);
   const tabbed = dock === null || tabs.length > 1;
   const content = (
-    <>
-      {/* パネルの配置では、幅は配置の境目で変える */}
-      {dock === null ? <PaneDivider {...width} controls={PANEL_ID} labelKey="local.sidePanel.resize" widthVar="--nd-panel-width" /> : null}
-      <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
-        {heading}
-        <header className="nd-panel-head" hidden={!tabbed}>
-          {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
-          {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
-          {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
-          {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
-        </header>
-        <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
-          {children}
-        </div>
-      </aside>
-    </>
+    <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
+      {heading}
+      <header className="nd-panel-head" hidden={!tabbed}>
+        {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
+        {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
+        {/* 会話の横に並ぶ幅では、見出しの開閉のボタンだけにする（ui.css が隠す）。パネルの配置では、パネルのタブで閉じる */}
+        {dock === null ? <Button onClick={onClose}>{t(goesBack ? "common.back" : "common.close")}</Button> : null}
+      </header>
+      <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
+        {children}
+      </div>
+    </aside>
   );
   return host === undefined ? content : createPortal(content, host);
 }
