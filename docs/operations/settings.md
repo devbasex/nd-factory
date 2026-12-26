@@ -40,7 +40,7 @@
 | `pipeline.check_role.issuer_url` | `pipeline.check_role` があれば必須 | 1 時間の証明の発行者の URL。`https://` で始まり、末尾に `/` を付けない。同じ URL の ID プロバイダは、アカウントに 1 つしか作れない | 同上 |
 | `pipeline.check_role.subject` | `pipeline.check_role` があれば必須 | 使えるチームとプロジェクト（`<チームの ID>:<プロジェクトの ID>`） | 同上 |
 | `pipeline.session_image` | 任意 | 版ごとのセッションのイメージ（arm64 と x86_64）を反映のパイプラインで組み立てて置き、PC はそれを取るだけにする（[pipeline.md の「セッションのイメージ」](../nd-factory/detail/pipeline.md#セッションのイメージ)）。無ければ置かず、PC が最初のセッションの前に組み立てる | 反映のパイプラインのスタック（イメージの段）・PC へ配る nd ランタイム |
-| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る | 同上 |
+| `pipeline.session_image.repository` | `pipeline.session_image` があれば必須 | ECR Public の置き場（`public.ecr.aws/<登録の別名>/<名前>`）。置き場は同じアカウントの us-east-1 に、人が先に作る。設置ごとに 1 つにし、ほかの設置と共有しない（共有すると、片方の片付けが、もう片方の配っているイメージを消し得る） | 同上 |
 | `pipeline.dockerhub_secret` | 任意 | Docker Hub の認証情報（`username` と `token`）を入れた Secrets Manager の秘密の名前。ARN でなく名前を書き、`<prefix>/<environment>/` の外の名前にする。秘密は同じアカウントとリージョンに、人が先に作る（[pipeline-approval.md の「Docker Hub の認証情報を使う」](pipeline-approval.md#docker-hub-の認証情報を使う)）。無ければ Docker Hub を認証なしで読む | 反映のパイプラインのスタック（準備の段と、セッションのイメージの段の組み立て） |
 | `network.vpc_cidr` | 任意 | VPC の IPv4 の CIDR。接頭辞の長さは 16〜20 で、ホストの部分を 0 にする。無ければ `10.80.0.0/16` | アプリのスタック（ネットワーク） |
 | `progress_db.max_acu` | 任意 | 進行表の DB（Aurora Serverless v2）の最大 ACU。1〜16 の 0.5 刻み。無ければ `2` | アプリのスタック（進行表の DB） |

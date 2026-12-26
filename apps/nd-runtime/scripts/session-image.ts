@@ -128,6 +128,15 @@ const KEEP_REPLACED_MS = 14 * 24 * 60 * 60_000;
 /** `batch-delete-image` が 1 回に受ける数の上限 */
 const DELETE_BATCH = 100;
 
+/** イメージを DELETE_BATCH 件ずつの要求で消す。消せないものがあれば、続きを消さずに投げる */
+function deleteImages(repository: string, digests: readonly string[], aws: Cli): void {
+  for (let at = 0; at < digests.length; at += DELETE_BATCH) {
+    const ids = digests.slice(at, at + DELETE_BATCH).map((digest) => `imageDigest=${digest}`);
+    const { failures = [] } = JSON.parse(must(aws, [...ecrArgs("batch-delete-image", repository), "--image-ids", ...ids], "aws")) as { failures?: { failureCode?: string }[] };
+    if (failures.length > 0) throw new Error(`置き場のイメージを ${failures.length} 件消せない: ${[...new Set(failures.map((failure) => failure.failureCode))].join(", ")}`);
+  }
+}
+
 /**
  * 置き場の古いイメージを消し、消したダイジェストを返す（session-images.md の「置き場の古いイメージを消す」）。
  * `distributed`（反映した nd ランタイムが指すイメージ）と、それより新しい最新のまとめと、次に替わってから KEEP_REPLACED_MS を過ぎていないまとめと、
@@ -151,14 +160,12 @@ export function pruneImages(repository: string, distributed: string, docker: Cli
     const { manifests } = JSON.parse(must(docker, ["manifest", "inspect", `${repository}@${digest}`])) as { manifests: { digest: string }[] };
     for (const child of manifests) keep.add(child.digest);
   }
-  // まとめから先に消す。ECR は、まとめが指しているイメージを消すことを断る
-  const old = [...indexes, ...singles].map((image) => image.digest).filter((digest) => !keep.has(digest));
-  for (let at = 0; at < old.length; at += DELETE_BATCH) {
-    const ids = old.slice(at, at + DELETE_BATCH).map((digest) => `imageDigest=${digest}`);
-    const { failures = [] } = JSON.parse(must(aws, [...ecrArgs("batch-delete-image", repository), "--image-ids", ...ids], "aws")) as { failures?: { failureCode?: string }[] };
-    if (failures.length > 0) throw new Error(`置き場のイメージを ${failures.length} 件消せない: ${[...new Set(failures.map((failure) => failure.failureCode))].join(", ")}`);
-  }
-  return old;
+  // まとめの削除の要求がすべて済んでから、CPU ごとのイメージを別の要求で消す。ECR は、まとめが指しているイメージを消すことを断る
+  const old = (group: readonly StoredImage[]): string[] => group.map((image) => image.digest).filter((digest) => !keep.has(digest));
+  const [oldIndexes, oldSingles] = [old(indexes), old(singles)];
+  deleteImages(repository, oldIndexes, aws);
+  deleteImages(repository, oldSingles, aws);
+  return [...oldIndexes, ...oldSingles];
 }
 
 const cli = (name: string): Cli => (args) => {
