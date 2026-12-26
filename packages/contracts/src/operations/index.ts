@@ -1,3 +1,4 @@
+import { ACCEPTANCE_TEST_OPERATIONS } from "./acceptance-tests.ts";
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { BROWSER_CONNECTION_OPERATIONS, BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION } from "./browser-connections.ts";
@@ -59,6 +60,7 @@ export const OPERATIONS = [
   ...MACHINE_REGISTRATION_OPERATIONS,
   ...LOCAL_OPERATIONS,
   ...SESSION_CONTAINER_OPERATIONS,
+  ...ACCEPTANCE_TEST_OPERATIONS,
   ...BROWSER_CONNECTION_OPERATIONS,
   ...GITHUB_REQUEST_OPERATIONS,
   ...SESSION_MESSAGE_OPERATIONS,

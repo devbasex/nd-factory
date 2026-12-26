@@ -3801,6 +3801,25 @@
       }
     ],
 
+    "acceptance_tests.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
     "browser_connections.list": [
       {
         "code": "item_invalid",
@@ -6584,6 +6603,29 @@
     ],
 
     "machine.browser_connections.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.acceptance_tests.create": [
       {
         "code": "item_invalid",
         "status": 400

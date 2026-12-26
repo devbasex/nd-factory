@@ -120,6 +120,7 @@
   "session_editors.open": "session_editors.open.json",
   "session_editors.close": "session_editors.close.json",
   "session_editors.extend": "session_editors.extend.json",
+  "acceptance_tests.list": "acceptance_tests.list.json",
   "browser_connections.list": "browser_connections.list.json",
   "browser_connections.get_session": "browser_connections.get_session.json",
   "browser_connections.open": "browser_connections.open.json",
@@ -227,6 +228,7 @@
   "machine.session_messages.create": null,
   "machine.browser_connections.create": null,
   "machine.browser_connections.get": null,
+  "machine.acceptance_tests.create": null,
   "machine.settings_backups.get": null,
   "machine.settings_backups.update": null,
   "machine.organizer_wipes.create": null

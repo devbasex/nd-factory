@@ -31,6 +31,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   mission_token: ["machine.mission_tokens.create"],
   connectors: ["machine.connector_proofs.create"],
   "connectors.notion": [],
+  // 一覧の受け取りと読み取りは、ひとりでに呼ばれる。「テスト開始」（#2686）を足すときに書く
+  acceptance_tests: [],
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

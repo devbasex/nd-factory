@@ -848,6 +848,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/acceptance_tests/list",
+    "operation": "acceptance_tests.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/browser_connections/list",
     "operation": "browser_connections.list",
     "endpoint": "user"
@@ -1592,6 +1599,13 @@
     "method": "POST",
     "path": "/v1/machine/browser_connections/get",
     "operation": "machine.browser_connections.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/acceptance_tests/create",
+    "operation": "machine.acceptance_tests.create",
     "endpoint": "machine"
   },
 

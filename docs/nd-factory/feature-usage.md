@@ -30,10 +30,10 @@
 | `context_extension` | 延長への答え（`session_context_extensions.answer`） |
 | `mission_token` | 証明の発行（`machine.mission_tokens.create`）。セッションが動くとひとりでに呼ばれるので、本人が使った数ではない |
 | `connectors` | コネクタの証明の発行（`machine.connector_proofs.create`） |
-| `element_pick`・`onboarding`・`mission_scenarios`・`notice.web_push`・`notice.slack`・`connectors.notion` | 無い。`status` は `unmeasured` |
+| `element_pick`・`onboarding`・`mission_scenarios`・`notice.web_push`・`notice.slack`・`connectors.notion`・`acceptance_tests` | 無い。`status` は `unmeasured` |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
-- `unmeasured` の 6 つは、使っても専用の操作が呼ばれない。要素を選ぶ・シナリオから始めることは会話の文として届き、通知の種類は操作の記録に残らないためである。数えるには、使った機能の名前を操作の記録に足す必要がある。0 回と返すと使われていないと取り違えるので、回数を null で返す
+- `unmeasured` の 7 つは、使っても専用の操作が呼ばれない。要素を選ぶ・シナリオから始めることは会話の文として届き、通知の種類は操作の記録に残らず、受け入れテストの一覧はひとりでに受けて読まれるためである。数えるには、使った機能の名前を操作の記録に足す必要がある。0 回と返すと使われていないと取り違えるので、回数を null で返す
 
 ## 使われ方の少ない機能
 

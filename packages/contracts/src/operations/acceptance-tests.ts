@@ -1,0 +1,66 @@
+import { z } from "zod";
+import { FEATURE_DISABLED } from "../feature-flags.ts";
+import { idOf } from "../ids.ts";
+import { okList } from "../operation.ts";
+import { inputFailure, localInputState } from "../rows/local.ts";
+import { acceptanceStart, acceptanceTest, acceptanceTestsHeading, ACCEPTANCE_TESTS_MAX } from "../rows/local/acceptance-tests.ts";
+import { githubRepo } from "../values.ts";
+import { ownedBy } from "./marks.ts";
+import { APPROVAL_A, list, MACHINE, uuid } from "./samples.ts";
+
+// F31: 受け入れテスト（docs/nd-factory/detail/acceptance-tests.md）。フィーチャートグル acceptance_tests が Off の間は 404 feature_disabled で断る
+const { read } = ownedBy("#2520");
+
+const listedTest = z.strictObject({
+  ...acceptanceTest.shape,
+  // 始めた記録。始めていなければ null
+  started: acceptanceStart.nullable(),
+  // 会話へ送った文が届いたか（delivered で届いた）。始めていなければ null
+  delivery: z.strictObject({ state: localInputState, failure: inputFailure.nullable() }).nullable(),
+  // 答えを待つ依頼。無ければ null
+  approval_id: idOf("apr").nullable(),
+});
+// リポジトリ 1 つの見出しと行。rest は tests に入らなかった数（待っているものがある行は数えない）で、url で全部を読む
+const acceptanceList = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), github: githubRepo, ...acceptanceTestsHeading.omit({ digest: true }).shape, rest: z.int().min(0), tests: z.array(listedTest).max(ACCEPTANCE_TESTS_MAX) });
+type ListedTest = z.infer<typeof listedTest>;
+type AcceptanceList = z.infer<typeof acceptanceList>;
+
+const SESSION = `ses_${uuid(0xe401)}`;
+const AT = "2026-01-03T00:00:00.000Z";
+const TEST: ListedTest = {
+  test_id: "EXAMPLE-test-1",
+  issue: 42,
+  title: "通知から承認待ちを開く",
+  url: "https://github.com/acme/web/issues/42",
+  check: "通知を押すと、その承認待ちが開く",
+  environment: { place: "phone", os: null, note: null },
+  steps: { open: "https://staging.example.com", do: "届いた通知を押す", expect: "その承認待ちが開く" },
+  document: null,
+  waiting: null,
+  truncated: [],
+  started: null,
+  delivery: null,
+  approval_id: null,
+};
+const STARTED: ListedTest = {
+  ...TEST,
+  started: { start_id: uuid(0x2520), kind: "test", machine_id: MACHINE, session_id: SESSION, required: TEST.environment, actual: { device: "pc", os: "macos", browser: "Chrome" }, substituted: true, same_chrome: false, requested_at: AT },
+  delivery: { state: "delivered", failure: null },
+  approval_id: APPROVAL_A,
+};
+const listOf = (over: Partial<AcceptanceList>): AcceptanceList => ({ machine_id: MACHINE, session_id: SESSION, github: "acme/web", read_at: AT, total: 1, url: "https://github.com/acme/web/issues", rest: 0, tests: [TEST], ...over });
+
+export const ACCEPTANCE_TEST_OPERATIONS = [
+  // 自分のマシンの 1 つのセッションの一覧を、リポジトリごとに 1 件で返す。読める人は session_queues.list と同じで、ほかの人のセッションは、無いセッションと同じ空の一覧にする。
+  // 応答の大きさの上限に収まらないリポジトリは、次のページに回す。cursor は前のページの next_cursor
+  read("acceptance_tests.list", ["F31"], {
+    item: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), cursor: z.string().min(1).max(256).optional() }),
+    result: okList(acceptanceList),
+    rowId: "github",
+    reasons: [FEATURE_DISABLED],
+    examples: {
+      normal: [list([listOf({ tests: [STARTED] })])],
+      edge: [list([]), list([listOf({ total: 230, rest: 229, tests: [{ ...TEST, steps: null, waiting: { for: "ai_check", note: null }, truncated: ["check"] }, TEST] })])],
+    },
+  }),
+] as const;

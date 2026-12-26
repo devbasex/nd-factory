@@ -129,6 +129,7 @@
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `acceptance_tests.list` | `/v1/acceptance_tests/list` | F31 | ツール | — | 読む（read） |
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
 | `browser_connections.get_session` | `/v1/browser_connections/get_session` | F30 | ツール | — | 読む（read） |
 | `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
@@ -276,6 +277,7 @@
 | `/v1/machine/session_messages/create` |
 | `/v1/machine/browser_connections/create` |
 | `/v1/machine/browser_connections/get` |
+| `/v1/machine/acceptance_tests/create` |
 | `/v1/machine/settings_backups/get` |
 | `/v1/machine/settings_backups/update` |
 | `/v1/machine/organizer_wipes/create` |
@@ -317,6 +319,7 @@
 | F31 の実行の無い止まった項目（`session_queue_items.*`） | #974 |
 | F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
 | F31 の計画に無い自分の Issue / チケット（`session_own_issues.*`・`session_queue_issues.*`） | #2275 |
+| F31 の受け入れテスト（`acceptance_tests.*`）と、一覧を受けるルート `/v1/machine/acceptance_tests/create` | #2520 |
 | F30 の会話の量の上限の延長（`session_context_extensions.*`） | #2333 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
