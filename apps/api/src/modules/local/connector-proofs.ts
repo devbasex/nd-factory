@@ -63,9 +63,12 @@ export async function readConnectorCaller(db: Db, flags: Pick<FeatureFlags, "isO
 }
 
 // 使えない理由。中継が、何をどこで直すかの文にして AI へ返す
-type ConnectorRefusal = "disabled" | "stopped_by_team" | "not_connected" | "reauth_required";
+type ConnectorRefusal = "disabled" | "stopped_by_team" | "not_connected";
 // access は、本人が選んだ範囲とチームの上限の狭い方。write は読むことも含む
-export type UsableConnector = { readonly ok: true; readonly connection: ConnectorConnectionRow; readonly access: ConnectorConnectionRow["access"] } | { readonly ok: false; readonly refusal: ConnectorRefusal };
+export type UsableConnector =
+  | { readonly ok: true; readonly connection: ConnectorConnectionRow; readonly access: ConnectorConnectionRow["access"] } | { readonly ok: false; readonly refusal: ConnectorRefusal }
+  // 再認証を待つ接続も、道具の一覧には残す
+  | { readonly ok: false; readonly refusal: "reauth_required"; readonly connection: ConnectorConnectionRow };
 
 // 接続が結んだアプリの登録が今もあるか。登録を消すか替えたら、前の登録で結んだ接続は使えない
 async function hasApp(db: Db, { app, connector }: ConnectorConnectionRow): Promise<boolean> {
@@ -85,6 +88,6 @@ export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "val
   const own = connections.map(({ row }) => row).filter((row) => row.connector === connector);
   const connection = own.find((row) => row.state === "connected") ?? own[0];
   if (connection === undefined || !(await hasApp(db, connection))) return { ok: false, refusal: "not_connected" };
-  if (connection.state === "reauth_required") return { ok: false, refusal: "reauth_required" };
+  if (connection.state === "reauth_required") return { ok: false, refusal: "reauth_required", connection };
   return { ok: true, connection, access: limit?.row.limit === "read_only" ? "read" : connection.access };
 }

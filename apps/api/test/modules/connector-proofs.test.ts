@@ -1,76 +1,17 @@
 import { createHash } from "node:crypto";
 import { connectorProofPlain, connectorProofsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectorAppCodec, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLimitCodec, type ConnectorLimitRow } from "@nd-factory/contracts/rows/connectors";
-import { machineCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
-import { createLogger } from "@nd-factory/core/log";
+import { connectorAppCodec, connectorConnectionKey } from "@nd-factory/contracts/rows/connectors";
+import { type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
-import { MACHINE_API_GRANTS } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
-import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
-import { readConnectorCaller, readUsableConnector } from "../../src/modules/local/connector-proofs.ts";
-import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
-import { createMachineHandler } from "../../src/modules/machines/index.ts";
-import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
-import { bodyOf, machineRowNow, NOW, newEnv, register, send } from "./machine-harness.ts";
-import { INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
+import { readConnectorCaller } from "../../src/modules/local/connector-proofs.ts";
+import { AT, base, CAP, CNN, HOUR, setup } from "./connector-harness.ts";
+import { bodyOf, NOW } from "./machine-harness.ts";
+import { MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid } from "./world.ts";
 
 // コネクタの証明の発行と、呼び出しごとの確かめ（docs/nd-factory/connectors.md の「コネクタの証明」）。
 // マシンの経路と確かめの部品を、同じ偽の表の上で動かす
-
-const AT = "2026-12-11T00:00:00.000Z";
-const HOUR = 3_600_000;
-const CNN = `cnn_${uuid(0x61)}` as const;
-const CAP = `cap_${uuid(0x62)}` as const;
-const base = { schema_version: 1, version: 1, incarnation: INC } as const;
-
-async function setup({ on = ["connectors", "connectors.notion"], canTouchTable = true }: { on?: readonly string[]; canTouchTable?: boolean } = {}) {
-  const w = world();
-  const e = await newEnv();
-  for (const name of ["teams", "projects"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
-  for (const name of on) e.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
-  const session = (over: Partial<SessionContainerRow> = {}) => {
-    w.session({ created_at: AT, ...over });
-    e.table.seed("local", w.table.row("local", { pk: `MACHINE#${over.machine_id ?? MCH}`, sk: `CONTAINER#${SES}` })!);
-  };
-  session();
-  const connection = (over: Partial<ConnectorConnectionRow> = {}) =>
-    e.table.seed("connectors", writeRow(connectorConnectionCodec, { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "write", state: "connected", connected_at: AT, updated_at: AT, ...over }));
-  connection();
-  const limit = (value: ConnectorLimitRow["limit"], team: string = TEAM) => e.table.seed("connectors", writeRow(connectorLimitCodec, { ...base, holder_id: team, connector: "notion", limit: value, updated_by: OWNER, updated_at: AT }));
-
-  const lines: string[] = [];
-  const db = canTouchTable ? e.deps.db : grantedDb(e.table.db, { ...MACHINE_API_GRANTS, connectors: [] });
-  const handler = createMachineHandler({ ...e.deps, db, logFor: (context) => createLogger(context, (line) => lines.push(line)) }, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null }));
-  const { token, nonce: first } = await register(e);
-  let nonce = first;
-  const post = async (path: string, body: object) => {
-    const response = await send({ ...e, handler }, { path, body, token, nonce });
-    nonce = response.headers["DPoP-Nonce"] ?? nonce;
-    return response;
-  };
-  const key = await createOpeningKey("connector-proof");
-  const ask = (over: object = {}) => post("/v1/machine/connector_proofs/create", { session_id: SES, generation: 1, public_key: key.publicKey, ...over });
-  const sealedOf = async () => connectorProofsResponse.parse(bodyOf(await ask())).sealed;
-  const issue = async () => connectorProofPlain.parse(JSON.parse(await key.open((await sealedOf())!)));
-
-  const flags = featureFlagsOf(e.userDb, w.clock, w.log);
-  const caller = (proof: string) => readConnectorCaller(e.userDb, flags, proof, e.clock.ms);
-  // 中継が呼び出しのたびに行う確かめ。証明 → コネクタの順
-  const call = async (proof: string, connector = "notion") => {
-    const found = await caller(proof);
-    return found === null ? "proof_refused" : readUsableConnector(e.userDb, flags, found, connector);
-  };
-  const proofs = () => e.table.rows("connectors").filter((row) => row["sk"] === "PROOF");
-  const audits = () => e.table.rows("audit").filter((row) => row["operation"] === "machine.connector_proofs.create");
-  const machine = (over: Partial<MachineRow>) => e.table.seed("local", writeRow(machineCodec, { ...(machineRowNow(e) as MachineRow), ...over }));
-  const project = (over: Partial<ProjectRow>) => e.table.seed("projects", writeRow(projectCodec, { ...(e.table.row("projects", { pk: `PROJECT#${PRJ}`, sk: "PROJECT" }) as ProjectRow), ...over }));
-  const leaveSeat = () => e.table.remove("teams", { pk: `TEAM#${TEAM}`, sk: `SEAT#${OWNER}` });
-  return { e, lines, session, connection, limit, post, ask, sealedOf, issue, caller, call, proofs, audits, machine, project, leaveSeat };
-}
 
 describe("コネクタの証明の発行", () => {
   it("動いているセッションに、1 時間の証明を包んで返し、ハッシュの行だけを置く", async () => {
@@ -191,7 +132,7 @@ describe("呼び出しごとの確かめ", () => {
     const { proof } = await t.issue();
     expect(await t.call(proof)).toMatchObject({ ok: true });
     change(t);
-    expect(await t.call(proof)).toEqual({ ok: false, refusal });
+    expect(await t.call(proof)).toMatchObject({ ok: false, refusal });
   });
 
   it("チームの登録で結んだ接続は、同じ登録がある間だけ使える", async () => {

@@ -9,7 +9,7 @@ import { createTokenSource, ReauthRequiredError } from "./tokens.ts";
 import { createUpstream, UpstreamProtocolError } from "./upstream.ts";
 
 // コネクタの中継の本体（docs/nd-factory/connectors.md の「コネクタの中継」）。セッションの MCP の要求を受け、道具の一覧は保存した分から答え、
-// 呼び出しだけを相手へ送る。Lambda の起点はまだ無く、どこからも呼ばれない（#2539 がつなぐ）。
+// 呼び出しだけを相手へ送る。Lambda の起点は entries/connector-fn.ts。
 // 道具の説明と結果の文は、読むのが言語モデルなので英語だけで書く（docs/nd-factory/detail/api.md の「MCP」）
 
 type Outcome = ConnectorCallRecord["outcome"];
@@ -49,6 +49,9 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
 
   const reauthText = (name: string): string => `${name} needs to be reconnected. Ask the user to reconnect it at ${settingsUrl}`;
   const changedText = (tool: string): string => `${tool} is paused because the service changed its description. Ask the user to review it at ${settingsUrl}`;
+  // 記録の失敗と想定外の例外の文は AI に返さず、いつもこの文にする
+  const INTERNAL_TEXT = "The connector relay failed. The call may have reached the service, but its result is withheld. Try again later.";
+  const UNREAD_TEXT = "The tool list has not been read from the service yet, so input schemas are missing. It is read on the first call with connectors_call; then use connectors_list again to see the schemas.";
   const WRITE_TEXT = "Tools that write are not available yet, so nothing was sent to the service.";
 
   /** 今使える接続。使えなければ、その理由の答え */
@@ -75,13 +78,16 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
     const connectors = grants.map((grant) => {
       const usable = usableConnection(grant);
       const { id, name, use, tools } = grant.connector;
+      const namesOf = (access: "read" | "write"): string[] => tools.filter((tool) => tool.access === access).map((tool) => tool.name);
       return {
         connector: id,
         name: name.en,
         use: use.en,
         ...("outcome" in usable ? { unavailable: usable.result.content } : {}),
         tools: readableTools(grant).map(({ name: tool, description, input_schema, changed }) => (changed === undefined ? { tool, description, input_schema } : { tool, unavailable: changedText(tool) })),
-        write_tools: { names: tools.filter(({ access }) => access === "write").map(({ name: tool }) => tool), unavailable: WRITE_TEXT },
+        // 道具の一覧は、初めの呼び出しの前に読む。それまでは、宣言にある読む道具の名前だけを知らせる
+        ...("outcome" in usable || usable.tools_read_at !== undefined ? {} : { unread_tools: { names: namesOf("read"), note: UNREAD_TEXT } }),
+        write_tools: { names: namesOf("write"), unavailable: WRITE_TEXT },
       };
     });
     return { content: [textOf(JSON.stringify(connectors))] };
@@ -132,15 +138,14 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
       return send(grant.connector, usable, tool.name, args);
     };
     const { outcome, result } = await answer();
-    await deps.record({ at: clock.iso(), userId: admission.userId, sessionId: admission.sessionId, connector: grant?.connector.id ?? null, tool: tool?.name ?? null, outcome, feature: outcome === "done" ? (grant?.connector.flag ?? null) : null });
+    await deps.record({ at: clock.iso(), userId: admission.userId, sessionId: admission.sessionId, projectId: admission.projectId, connector: grant?.connector.id ?? null, tool: tool?.name ?? null, outcome, feature: outcome === "done" ? (grant?.connector.flag ?? null) : null });
     return result;
   }
 
   function serverFor(admission: Admission): Server {
     const server = new Server({ name: "connectors", version: "1.0.0" }, { capabilities: { tools: {} } });
     server.setRequestHandler("tools/list", () => ({ tools: [LIST_TOOL, CALL_TOOL, ...listedTools(admission)] }));
-    server.setRequestHandler("tools/call", async ({ params }) => {
-      const { name, arguments: args = {} } = params;
+    const answerCall = async (name: string, args: Record<string, unknown>): Promise<CallToolResult> => {
       if (name === LIST_TOOL.name) return overview(admission);
       if (name === CALL_TOOL.name) {
         const input = callInput.safeParse(args);
@@ -148,16 +153,34 @@ export function createConnectorRelay(deps: ConnectorRelayDeps): (request: Reques
       }
       const [connectorId = "", ...rest] = name.split("__");
       return callTool(admission, connectorId, rest.join("__"), args);
+    };
+    server.setRequestHandler("tools/call", async ({ params }) => {
+      try {
+        return await answerCall(params.name, params.arguments ?? {});
+      } catch (error) {
+        // SDK は投げた例外の文をそのまま相手へ返すので、ここで止める
+        log.error("コネクタの呼び出しを扱えない", { error: errorNameOf(error) });
+        return failure("failed", INTERNAL_TEXT).result;
+      }
     });
     return server;
   }
 
-  return async (request) => {
+  async function answer(request: Request): Promise<Response> {
     const proof = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const admission = proof === undefined ? null : await deps.admit(proof);
     if (admission === null) return new Response(null, { status: 401, headers: { "www-authenticate": "Bearer" } });
     // SDK の知らせは要求の中身を含みうるので、名前だけを残す
     const onerror = (error: Error) => log.warn("コネクタの中継が MCP の要求を扱えない", { error: errorNameOf(error) });
     return createMcpHandler(() => serverFor(admission), { onerror, logger: {} }).fetch(request);
+  }
+
+  return async (request) => {
+    try {
+      return await answer(request);
+    } catch (error) {
+      log.error("コネクタの中継が要求を扱えない", { error: errorNameOf(error) });
+      return new Response(null, { status: 503 });
+    }
   };
 }
