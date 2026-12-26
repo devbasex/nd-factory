@@ -125,7 +125,7 @@ await pick("登録する");
 await pick("npm");
 await register();
 await pick("今は決めない");
-await press("確定してセッションを開始");
+await pick("この文で始める");
 const added = await text();
 check("プロジェクトの追加が、セッションの開始と接続の確認まで進む", added.includes("プロジェクト shop <b> を作成しました") && added.includes("NPM_TOKEN: 登録済み・接続できました") && (await card("終わり").count()) === 1, added.slice(-300));
 

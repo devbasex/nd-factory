@@ -26,15 +26,12 @@ export const SETTING_PLAN_TTL_SECONDS = 86_400;
 const SETTING_SUB_REPOSITORIES_MAX = 10;
 const settingName = z.string().min(1).max(100);
 
-// 取り込みの案も使う種類
 const teamCreate = z.strictObject({ kind: z.literal("team_create"), name: settingName });
 const teamRename = z.strictObject({ kind: z.literal("team_rename"), team_id: idOf("team"), name: settingName });
-// 作るチームは、今あるチーム（team_id）か、同じ案の前の team_create の番号（team_change）のどちらか 1 つで指す（JSON Schema で表せないので、案を受ける側が照らす）。
-// そのチームを確定すると、サーバーが team_change を、作ったチームの team_id に置き換える
+// 作るチーム（team_id）は、会話の AI の案では必ず書き、取り込みの案では書かずに本人が確定で選ぶ
 const projectCreate = z.strictObject({
   kind: z.literal("project_create"),
   team_id: idOf("team").optional(),
-  team_change: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional(),
   name: settingName,
   primary_repository: githubRepo,
   sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional(),
@@ -49,7 +46,7 @@ const account = z.strictObject({
   color_theme: colorTheme.optional(),
 });
 
-// 割り当てと見られる範囲を変える種類（docs/nd-factory/mission-freedom.md の K6。残りの 1 つは project_create）。AI は案まで作り、本人が確定する
+// 割り当てと見られる範囲を変える種類（docs/nd-factory/mission-freedom.md の K6。残りの 1 つは project_create）
 const ACCESS_CHANGES = [
   z.strictObject({ kind: z.literal("project_transfer"), project_id: idOf("prj"), to_team_id: idOf("team") }),
   z.strictObject({ kind: z.literal("project_transfer_accept"), transfer_id: idOf("trf"), team_id: idOf("team") }),
@@ -71,31 +68,9 @@ const DELETE_CHANGES = [
   z.strictObject({ kind: z.literal("session_delete"), machine_id: idOf("mch"), session_id: idOf("ses") }),
 ] as const;
 
-// ミッションのセッションの AI が書ける変更の種類。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
-// 承認への答え・席の変更・PC の登録の種類は無い。シークレットは、値を持たない secret_entry（下）だけがある
-const SESSION_SETTING_CHANGES = [
-  teamCreate,
-  teamRename,
-  projectCreate,
-  projectRename,
-  account,
-  z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
-  z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
-  // プロジェクトのセッションの開始。プロジェクトは project_create のチームと同じく、今あるもの（project_id）か、同じ案の前の project_create の番号（project_change）のどちらか 1 つで指す。
-  // 人が直せるのは名前と最初の文で、渡すシークレットは選ばない（「いつも渡す」だけが渡る）
-  z.strictObject({
-    kind: z.literal("session_create"),
-    project_id: idOf("prj").optional(),
-    project_change: z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional(),
-    machine_id: idOf("mch"),
-    repository: githubRepo,
-    branch: branchName.optional(),
-    name: sessionName,
-    first_message: firstMessage,
-  }),
-  ...ACCESS_CHANGES,
-  ...DELETE_CHANGES,
-] as const;
+// ミッションのセッションの AI が書き、本人が確定する変更の種類（K6 と K7）。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
+// ほかの設定は、AI がミッションの証明で元の操作を直に呼ぶ。シークレットは、値を持たない secret_entry（下）だけがある
+const CONFIRMED_CHANGES = [...ACCESS_CHANGES, ...DELETE_CHANGES] as const;
 
 // シークレットの入力のカード（docs/nd-factory/mission-scenarios.md の「シークレットの入力のカード」）。AI は値の無い案だけを書く。
 // 値の欄を形に持たないので、値を足した案は受けない。値は本人がカードに入れ、フロントから secrets.create か secrets.update へ直に送る。
@@ -118,7 +93,7 @@ const secretEntryChange = z.strictObject({
 });
 export type SecretEntryChange = z.infer<typeof secretEntryChange>;
 
-export const sessionSettingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretEntryChange]);
+export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate.required({ team_id: true }), ...CONFIRMED_CHANGES, secretEntryChange]);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
@@ -145,11 +120,31 @@ const IMPORT_ONLY_CHANGES = [
 const importedDocumentPlace = z.strictObject({ kind: z.literal("shared_document_place"), project_id: idOf("prj"), github_repo: githubRepo });
 
 // 取り込みの案に書ける変更の種類。PC とセッションを指す種類と、控えに無い表示名は無い。作るプロジェクトのチームは案に書かず、本人が確定で選ぶ（P2）
-export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true, team_change: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES, importedDocumentPlace]);
+export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.omit({ team_id: true }), projectRename, account.omit({ display_name: true }), ...IMPORT_ONLY_CHANGES, importedDocumentPlace]);
 export type ImportSettingChange = z.infer<typeof importSettingChange>;
 
-// 案の行が持つ変更の種類の全部
-export const settingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, secretEntryChange, secretTransferChange, ...IMPORT_ONLY_CHANGES]);
+// 確定できる種類のうち、送る形が案の行と同じもの
+const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES] as const;
+
+// 前にミッションのセッションの AI が書いた案の行にだけ残る種類。読めるだけで、もう書けず、確定もできない
+const madeByChange = z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional();
+const FORMER_CHANGES = [
+  z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
+  z.strictObject({ kind: z.literal("machine_concurrency"), machine_id: idOf("mch"), container: z.int().min(1).max(CONTAINER_CONCURRENCY_MAX), machine: z.int().min(1).max(MACHINE_CONCURRENCY_MAX).nullable() }),
+  z.strictObject({
+    kind: z.literal("session_create"),
+    project_id: idOf("prj").optional(),
+    project_change: madeByChange,
+    machine_id: idOf("mch"),
+    repository: githubRepo,
+    branch: branchName.optional(),
+    name: sessionName,
+    first_message: firstMessage,
+  }),
+] as const;
+
+// 案の行が持つ変更の種類の全部。project_create の team_change（同じ案で作るチームの番号）も、前に書いた行にだけある
+export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, secretEntryChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, ...FORMER_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
@@ -159,7 +154,7 @@ const appliedTransferChange = secretTransferChange.extend({
 // 入力のカードの確定は、登録したシークレットの ID を持つ。値は持たない。ID は案の行に残さない
 const appliedEntryChange = secretEntryChange.extend({ secret_id: idOf("sec") });
 export type AppliedSecretEntry = z.infer<typeof appliedEntryChange>;
-export const appliedSettingChange = z.discriminatedUnion("kind", [...SESSION_SETTING_CHANGES, appliedEntryChange, appliedTransferChange, ...IMPORT_ONLY_CHANGES]);
+export const appliedSettingChange = z.discriminatedUnion("kind", [...APPLIED_CHANGES, appliedEntryChange, appliedTransferChange]);
 export type AppliedSettingChange = z.infer<typeof appliedSettingChange>;
 
 // 変える前の値 1 つ。鍵は変更の種類の項目の名前で、知っている鍵だけを持つ（record にすると、応答を読む側が知らない項目を落とせない）
@@ -188,14 +183,14 @@ export const settingPlanChange = z.strictObject({
   change: settingChange,
   before: settingBefore,
   names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable(), session: z.string().nullable().optional() }),
-  // open は確定を待つ、applied は変えた、reverted は「元に戻す」で戻した
+  // open は確定を待つ、applied は変えた。reverted（元に戻した）は、前に書いた行にだけある
   state: z.enum(["open", "applied", "reverted"]),
 });
 export type SettingPlanChange = z.infer<typeof settingPlanChange>;
 
 // 設定の案 1 つ（USER#<利用者> / SETTING_PLAN#<案の ID>）。上書き。確定するまで何も変えない。
 // machine_id と session_id は案を書いたセッション。どちらも無い行は、どのセッションにも結ばない取り込みの案（importSettingChange の種類だけを持つ）。前の版の行はどちらも持つ。
-// direct は、確定なしで変えたもの（戻せる表示の好みだけ）。フロントに「元に戻す」を出す
+// direct が真なのは、確定なしで変えた前の行だけで、今は書かない
 export const settingPlanRow = overwriteRow(1, {
   user_id: idOf("usr"),
   plan_id: idOf("spl"),

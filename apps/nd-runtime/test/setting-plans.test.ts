@@ -16,7 +16,8 @@ const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
 // 作り物の秘密の形の値。どこにも出ないことを見る
 const SECRET = "ghp_" + "Z".repeat(36);
 const MACHINE = "mch_01890a5d-ac96-774b-bcce-000000000005";
-const CHANGE = { kind: "team_create", name: "acme-sales" };
+const TEAM = "team_01890a5d-ac96-774b-bcce-000000000006";
+const CHANGE = { kind: "project_create", team_id: TEAM, name: "acme-docs", primary_repository: "acme/docs" };
 
 let home: string;
 let relayRoot: string;
@@ -63,26 +64,29 @@ describe("コンテナの中の nd-settings", () => {
     expect(shown.seen).toEqual([{ request_id: expect.any(String), changes: [] }]);
   });
 
-  it("plan は案を出し、確定を待つか、その場で変わったかを伝える。確定する下位のコマンドは無い", async () => {
+  it("plan は案を出し、確定を待つことを伝える。確定する下位のコマンドは無い", async () => {
     const file = await planFile({ changes: [CHANGE] });
     const planned = await command(["plan", "--file", file], { result: "planned", plan_id: PLAN });
     expect([planned.code, planned.out]).toEqual([0, expect.stringContaining("確定するまで何も変わりません")]);
     expect(planned.seen).toEqual([{ request_id: expect.any(String), changes: [CHANGE] }]);
-    await rm(plansDir(), { recursive: true });
-    expect((await command(["plan", "--file", file], { result: "applied", plan_id: PLAN })).out).toContain("元に戻す");
     for (const action of ["apply", "confirm", "revert", "allow"]) expect((await command([action])).code).toBe(2);
   });
 
-  it("チームの作成からセッションの開始までを、番号で指して 1 つの案に出せる。最初の文は 1 文字も変えずに渡す。使い方にも書く", async () => {
+  it("AI が直に変える設定は、案として出さずに 2 で断り、API の経路と書き方を出す（#2541）", async () => {
     const changes = [
-      CHANGE,
-      { kind: "project_create", team_change: 0, name: "acme-docs", primary_repository: "acme/docs" },
-      { kind: "session_create", project_change: 1, machine_id: "mch_01890a5d-ac96-774b-bcce-000000000003", repository: "acme/docs", name: "手引きの最初の版", first_message: "  README を読んでください。\n\n- 章は 3 つまで\n" },
+      { kind: "team_create", name: "acme-lab" },
+      { kind: "team_rename", team_id: TEAM, name: "acme-lab" },
+      { kind: "project_rename", project_id: "prj_01890a5d-ac96-774b-bcce-000000000007", name: "acme-site" },
+      { kind: "account", color_theme: "dark-modern" },
+      { kind: "machine_team", machine_id: MACHINE, team_id: TEAM, use: "on" },
+      { kind: "machine_concurrency", machine_id: MACHINE, container: 4, machine: null },
+      { kind: "session_create", project_id: "prj_01890a5d-ac96-774b-bcce-000000000007", machine_id: MACHINE, repository: "acme/docs", name: "手引き", first_message: "README を読んでください。" },
     ];
-    const planned = await command(["plan", "--file", await planFile({ changes })], { result: "planned", plan_id: PLAN });
-    expect([planned.code, planned.seen]).toEqual([0, [{ request_id: expect.any(String), changes }]]);
-    const usage = (await command([])).err;
-    for (const word of ["session_create", "team_change", "project_change", "first_message"]) expect(usage).toContain(word);
+    for (const change of changes) {
+      const refused = await command(["plan", "--file", await planFile({ changes: [change] })], { result: "planned", plan_id: PLAN });
+      expect([refused.code, refused.seen], change.kind).toEqual([2, []]);
+      for (const path of ["teams/create", "teams/update", "projects/update", "users/update", "machine_teams/update", "machine_concurrency/update", "session_containers/create"]) expect(refused.err).toMatch(new RegExp(`^ +${path} +\\{`, "m"));
+    }
   });
 
   it("断られた理由と、断られた変更の番号を出して 1 で終わる。届かなければ、届かなかったことを出す", async () => {

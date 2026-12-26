@@ -585,8 +585,7 @@ export class AppStack extends Stack {
     // 設定の控えに、持ち主の通知の受け取り方を書く。通知先の行を引くだけ（apps/api/src/modules/local の settingsBackupGet。#2119）
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [props.shared.notices.table.tableArn] }));
     // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）
-    // 確定なしで変えたアカウントの表示の好みは、フロントの users.update と同じ書き込みで行を置き換える（modules/local の settingPlansCreate。#1935）
-    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:PutItem"], resources: [props.users.table.tableArn] }));
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [props.users.table.tableArn] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));

@@ -89,7 +89,6 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "secret_checks.create": ONLINE,
   "setting_plans.apply": ONLINE,
   "setting_plans.import": ONLINE,
-  "setting_plans.revert": ONLINE,
   "local_inputs.create": ONLINE,
   "local_input_images.create": ONLINE,
   "local_inputs.withdraw": ONLINE,

@@ -183,7 +183,6 @@ const GENERATED = [
   `${DUMMY_DIR}/setting_plans.list.json`,
   `${DUMMY_DIR}/setting_plans.apply.json`,
   `${DUMMY_DIR}/setting_plans.import.json`,
-  `${DUMMY_DIR}/setting_plans.revert.json`,
   `${DUMMY_DIR}/usage.get.json`,
   `${DUMMY_DIR}/usage_records.list.json`,
   `${DUMMY_DIR}/spend_caps.update.json`,

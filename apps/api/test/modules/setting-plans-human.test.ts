@@ -308,41 +308,6 @@ describe("人が確定する操作（K6 と K7）の案", () => {
     expect(w.rows()).toBe(rows);
   });
 
-  it("表示名の変更と退会を並べた案は、どちらも確定できる（#2534）", async () => {
-    const w = setup();
-    leavable(w);
-    const rename: SettingChange = { kind: "account", display_name: "acme-owner" };
-    const plan = await w.planned(rename, LEAVE);
-    expect(await w.apply(plan, rename)).toMatchObject({ ok: true });
-    // カードも、新しい表示名で退会を出す
-    expect((await w.listed())[1]).toMatchObject({ change: LEAVE, before: { display_name: "acme-owner" }, state: "open" });
-    expect(await w.apply(plan, LEAVE, ME, 1)).toMatchObject({ ok: true });
-    expect(w.user()).toBeUndefined();
-    expect(w.outside).toEqual([`google_${OWNER}`]);
-  });
-
-  it("同じ案の表示名の変更を確定した後に、ほかで表示名が変わっていれば、退会を断る（#2534）", async () => {
-    const w = setup();
-    leavable(w);
-    const rename: SettingChange = { kind: "account", display_name: "acme-owner" };
-    const plan = await w.planned(rename, LEAVE);
-    expect(await w.apply(plan, rename)).toMatchObject({ ok: true });
-    expect(await w.call(ME, "users.update", { display_name: "acme-other", locale: "ja", time_zone: "UTC", version: w.user()["version"] }, false)).toMatchObject({ ok: true });
-    expect(await w.apply(plan, LEAVE, ME, 1)).toEqual(MISMATCH);
-    expect(w.outside).toEqual([]);
-  });
-
-  it.each<[SettingChange, SettingChange]>([
-    [{ kind: "team_rename", team_id: EMPTY, name: "acme-research" }, { kind: "team_delete", team_id: EMPTY }],
-    [{ kind: "project_rename", project_id: PRJ, name: "acme-shop" }, { kind: "project_transfer", project_id: PRJ, to_team_id: EMPTY }],
-  ])("名前の変更と、同じ対象のほかの変更を並べた案も、直した名前でどちらも確定できる: %o", async (rename, next) => {
-    const w = setup();
-    const plan = await w.planned(rename, next);
-    expect(await w.apply(plan, { ...rename, name: "acme-edited" })).toMatchObject({ ok: true });
-    expect((await w.listed())[1]).toMatchObject({ before: { name: "acme-edited" }, names: { [rename.kind === "team_rename" ? "team" : "project"]: "acme-edited" } });
-    expect(await w.apply(plan, next, ME, 1)).toMatchObject({ ok: true });
-  });
-
   it("案の後に見えなくなったチームは、名前が変わっていても、無いものと同じに断る（I2）", async () => {
     const w = setup();
     const change: SettingChange = { kind: "team_delete", team_id: EMPTY };
@@ -404,7 +369,6 @@ describe("ミッションの証明", () => {
   it.each([
     ["setting_plans.apply", (plan_id: string) => ({ plan_id, index: 0, change: { kind: "team_delete", team_id: EMPTY } })],
     ["setting_plans.import", () => ({ commit: "a".repeat(40), items: [{ file: "account", index: 0 }] })],
-    ["setting_plans.revert", (plan_id: string) => ({ plan_id })],
   ])("%s は 403 で、案は確定を待つまま残る", async (operation, itemOf) => {
     const w = setup();
     const plan = await w.planned({ kind: "team_delete", team_id: EMPTY });

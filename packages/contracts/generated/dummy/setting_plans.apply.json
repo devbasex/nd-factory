@@ -86,16 +86,6 @@
     {
       "ok": false,
       "status": 409,
-      "reason": "containers_unavailable"
-    },
-    {
-      "ok": false,
-      "status": 409,
-      "reason": "machine_stopped"
-    },
-    {
-      "ok": false,
-      "status": 409,
       "reason": "repo_not_in_project"
     },
     {
@@ -107,16 +97,6 @@
       "ok": false,
       "status": 409,
       "reason": "project_transfer_in_progress"
-    },
-    {
-      "ok": false,
-      "status": 409,
-      "reason": "too_many_secrets"
-    },
-    {
-      "ok": false,
-      "status": 409,
-      "reason": "session_containers_full"
     },
     {
       "ok": false,

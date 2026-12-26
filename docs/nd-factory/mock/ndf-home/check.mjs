@@ -63,7 +63,7 @@ for (const [width, height] of [[360, 740], [768, 1024], [1280, 800]]) {
     await open(`color=${color}`, "#new");
     await overflow(`${width} ${color} new`);
     await open(`color=${color}`, "#chat");
-    for (const name of ["設定の案を書いた", "確定なしで変えた", "権限の無い依頼", "ほかのリポジトリに書いた", "PC の追加を案内"]) await press(name);
+    for (const name of ["設定の案を書いた", "直に変えた", "権限の無い依頼", "ほかのリポジトリに書いた", "PC の追加を案内"]) await press(name);
     await overflow(`${width} ${color} chat`);
   }
 }
@@ -94,15 +94,14 @@ await press("プロジェクト（リポジトリの開発）");
 await page.locator("#project").selectOption("acme-web");
 check("ふつうのプロジェクトではリポジトリとブランチを選ぶ", (await page.locator("#repo").count()) === 1 && (await page.locator("#branch").count()) === 1);
 
-// 5. 会話から設定を変える: 案はフロントで確定し、戻せる変更は「元に戻す」、権限の無いものは変えない
+// 5. 会話から設定を変える: プロジェクトの作成は案をフロントで確定し、ほかの設定は AI が直に変え、権限の無いものは変えない
 await open("", "#chat");
 await press("設定の案を書いた");
 await has("確定までは何も変わらない", "確定するまで何も変わりません");
-await press("確定する（2 件）");
-await has("確定すると変わる", "2 件を変えました");
-await press("確定なしで変えた");
-await press("元に戻す");
-await has("戻せる変更は元に戻せる", "日本語に戻しました");
+await press("確定する（1 件）");
+await has("確定すると変わる", "1 件を変えました");
+await press("直に変えた");
+await has("ほかの設定は確定を待たずに変わる", "English にしました");
 await press("権限の無い依頼");
 await has("権限の無いものは変えない", "権限がありません");
 

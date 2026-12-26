@@ -194,7 +194,7 @@ const STEPS = {
   setup() {
     const ctx = { project: 'acme-web', running: true };
     const parts = {
-      account: () => [choose('時刻帯は、この PC と同じ Asia/Tokyo にしますか', [{ label: 'Asia/Tokyo にする' }, { label: '今のまま（UTC）' }], (v) => { done.add('account'); mark(v.startsWith('Asia') ? '時刻帯を Asia/Tokyo に変えました（元に戻す）' : '時刻帯は変えていません'); })],
+      account: () => [choose('時刻帯は、この PC と同じ Asia/Tokyo にしますか', [{ label: 'Asia/Tokyo にする' }, { label: '今のまま（UTC）' }], (v) => { done.add('account'); mark(v.startsWith('Asia') ? '時刻帯を Asia/Tokyo に変えました' : '時刻帯は変えていません'); })],
       notice: () => [{
         say: '承認や質問が届いたときの通知を設定します。ブラウザーの許可が要るので、設定のページで行ってください。',
         card: (box) => { box.innerHTML = '<section class="card" aria-label="通知"><div class="acts"><button class="pri" data-act="open">通知の設定を開く</button><button data-act="skip">あとで</button></div></section>'; on('[data-act=open]', () => { done.add('notice'); mark('この端末の通知を設定しました'); next(); }); on('[data-act=skip]', () => { mark('通知はあとで設定します'); next(); }); },
@@ -217,14 +217,14 @@ const STEPS = {
   },
   project() {
     const ctx = { project: 'acme-shop', running: false, tool: null, subs: '無し' };
-    const start = plan('最初のセッションの案です。最初の文は、送る前に直せます。', 'セッションを開始', () => `<p>${esc(ctx.project)} / この PC / ブランチ main</p><label class="field">最初の文<textarea id="first" rows="3">README を読み、最初に作るものを相談したい</textarea></label><small>「いつも渡す」のシークレットが渡ります</small>`, '確定してセッションを開始', () => { mark(`セッション「${ctx.project} の開発」を始めました`); ctx.running = true; if (ctx.name) S.queue.unshift(ctx.check); });
+    const start = choose('最初のセッションを、この PC のブランチ main で始めます。最初の文は「README を読み、最初に作るものを相談したい」です。「いつも渡す」のシークレットが渡ります。', [{ label: 'この文で始める' }], () => { mark(`セッション「${ctx.project} の開発」を始めました`); ctx.running = true; if (ctx.name) S.queue.unshift(ctx.check); });
     return [
-      choose('どのチームに追加しますか', [{ label: 'acme-lab', note: '4 人が見られます' }, { label: '新しいチームを作る', value: 'new' }], (v) => { ctx.team = v; }),
+      choose('どのチームに追加しますか', [{ label: 'acme-lab', note: '4 人が見られます' }, { label: '新しいチームを作る', value: 'new' }], (v) => { ctx.team = v; if (v === 'new') { ctx.team = 'acme-shop-team'; mark('チーム acme-shop-team を作りました'); } }),
       choose('メインのリポジトリを選んでください', [{ label: 'acme/acme-shop' }, { label: 'acme/acme-api' }, { label: '新しく作る', note: 'private のリポジトリを作るカードを出します' }], (v) => { ctx.main = v === '新しく作る' ? 'acme/new-project' : v; ctx.project = ctx.main.split('/')[1]; }),
       choose('一緒に使うサブのリポジトリはありますか', [{ label: '無し' }, { label: 'acme/acme-docs' }], (v) => { ctx.subs = v; }),
-      plan('チームとリポジトリが決まりました。', 'プロジェクトを作成', () => `${ctx.team === 'new' ? '<label class="field">チームの名前<input type="text" id="team" value="acme-shop-team"></label>' : `<p>チーム: ${esc(ctx.team)}</p>`}<label class="field">プロジェクトの名前<input type="text" id="project" value="${esc(ctx.project)}"></label><p>メイン: ${esc(ctx.main)}<br>サブ: ${esc(ctx.subs)}</p>`, '確定して作成', (v) => { ctx.project = v('project') || ctx.project; done.add('project'); mark(`プロジェクト ${ctx.project} を作成しました`); mark('.ndf/ が無いので、設定を足す Pull Request を作っています'); }),
+      plan('チームとリポジトリが決まりました。', 'プロジェクトを作成', () => `<p>チーム: ${esc(ctx.team)}</p><label class="field">プロジェクトの名前<input type="text" id="project" value="${esc(ctx.project)}"></label><p>メイン: ${esc(ctx.main)}<br>サブ: ${esc(ctx.subs)}</p>`, '確定して作成', (v) => { ctx.project = v('project') || ctx.project; done.add('project'); mark(`プロジェクト ${ctx.project} を作成しました`); mark('.ndf/ が無いので、設定を足す Pull Request を作っています'); }),
       choose('このプロジェクトで使うシークレットはありますか', [{ label: '登録する' }, { label: '今は無い' }], (v) => { if (v === '登録する') S.queue.unshift(toolChoice(ctx), ...secretSteps(ctx)); }),
-      choose('共有文書の置き場を決めますか', [{ label: '今は決めない', note: 'あとで設定できます' }, { label: 'acme/acme-docs' }], (v) => { if (v !== '今は決めない') mark(`共有文書の置き場を ${v} にしました`); }),
+      choose('共有文書の置き場を決めますか', [{ label: '今は決めない', note: 'あとで設定できます' }, { label: 'acme/acme-docs' }], (v) => { if (v !== '今は決めない') S.queue.unshift(plan('共有文書の置き場の案です。', '共有文書の置き場', () => `<p>${esc(ctx.project)}: ${esc(v)}</p>`, '確定する', () => mark(`共有文書の置き場を ${v} にしました`))); }),
       start,
       end('プロジェクトを追加し、最初のセッションを始めました。'),
     ];

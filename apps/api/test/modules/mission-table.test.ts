@@ -236,7 +236,6 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["github_requests.dismiss", on(DEV, { request_id: REQUEST })],
   ["setting_plans.apply", { plan_id: PLAN, index: 0, change: { kind: "team_delete", team_id: TEAM } }],
   ["setting_plans.import", { commit: "a".repeat(40), items: [{ file: "account", index: 0 }] }],
-  ["setting_plans.revert", { plan_id: PLAN }],
 ];
 
 const namesOf = (rows: readonly Row<never>[]) => rows.map(([name]) => name);

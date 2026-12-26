@@ -118,7 +118,6 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   // もう確定したか戻した変更は、2 回目は断られる
   "setting_plans.apply": REPEATABLE,
   "setting_plans.import": REPEATABLE,
-  "setting_plans.revert": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,
   "ndf_auths.delete": REPEATABLE,
   // もう止まっていれば、2 回目は何もしない

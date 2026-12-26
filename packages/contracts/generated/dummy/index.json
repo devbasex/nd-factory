@@ -158,7 +158,6 @@
   "setting_plans.list": "setting_plans.list.json",
   "setting_plans.apply": "setting_plans.apply.json",
   "setting_plans.import": "setting_plans.import.json",
-  "setting_plans.revert": "setting_plans.revert.json",
   "usage.get": "usage.get.json",
   "usage_records.list": "usage_records.list.json",
   "spend_caps.update": "spend_caps.update.json",

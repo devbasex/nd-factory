@@ -10,7 +10,7 @@
 
 「消す」は、どのセッションからも使われなくなるコードを指す。テストの場所は、`apps/nd-runtime/test`（nd）・`apps/api/test/modules`（api）・`apps/web/e2e` と `apps/web/test`（web）・`packages`（pkg）と略す。
 
-**1・3・4・5・6・15・19 の行はできた。** この 7 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
+**1・3・4・5・6・9・15・19 の行はできた。** この 8 つの行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
 
 ## Issue の表の行
 
@@ -24,7 +24,7 @@
 | 6 | MCP・コネクタ・claude.ai の道具・Design・外で動くエージェント | 管理の設定ファイルを置かず、前に置いたものは再開のときに消す。[#2381](https://github.com/devbasex/nd-factory/issues/2381) のコネクタの選択は、ミッションでは「すべて」にする | nd の `session-containers.ts`・`session.sh` | `consult-settings` | nd: `session-containers`・`run`（管理の設定が無いことへ逆にする） |
 | 7 | Web の検索と閲覧 | 6 と同じ。`web` の値は受けても使わない | フロントの `mission-start.tsx`・`theme-list.tsx`・`theme.tsx`、`containers.ts` | 契約と行の `consultation.web`（前の行は読める形に残す） | web: `mission-session`・`mission-pages`、api: `mission-sessions` |
 | 8 | Docker のサイドカー・`ndf supervisor`・`ndf run`・Issue の作成 | 開発のセッションと同じ始め方を通す。`NDF_ASK_SCREEN=1` も渡し、中の `ndf` の承認を nd-factory のフロントで受ける | nd の `session-containers.ts`（`startConsultation`）・`session.sh`（`start`）・`session-project.ts` | `startConsultation` の専用の分岐 | nd: `session-containers`・`run`・`sessions` |
-| 9 | 設定の変更の確定（I47） | [ミッションの証明](mission-freedom.md#ミッションの証明) で、AI が API と MCP を直に呼ぶ。設定の案は K6 と K7 だけに残す | `operation.ts`・`authorize.ts`・`setting-plans.ts`・`operations/setting-proposals.ts`・フロントの設定の案のカード | 設定の案の、K6・K7 のほかの種類 | pkg: `core/authorize`・`operations`、api: `setting-plans`・`setting-plans-create`、nd: `setting-plans`・`setting-plans-run`、web: `setting-plans` |
+| 9 | 設定の変更の確定（I47） | [ミッションの証明](mission-freedom.md#ミッションの証明) で、AI が API を直に呼ぶ（MCP は [端点ができてから](detail/mission-tokens.md#置き場)）。設定の案は K6 と K7 と、値を本人が入れるシークレットの入力だけに残した。前に書いた行は読める形に残す | `operation.ts`・`authorize.ts`・`setting-plans.ts`・`operations/setting-proposals.ts`・フロントの設定の案のカード | 設定の案の、K6・K7 のほかの種類と、確定なしの変更と「元に戻す」（`setting_plans.revert`） | pkg: `core/authorize`・`operations`、api: `setting-plans`・`setting-plans-create`、nd: `setting-plans`・`setting-plans-run`、web: `setting-plans` |
 | 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](mission-freedom.md#手元の-chrome-で外すこと) に書く | 拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | ミッションの接続での遮断の規則 | 拡張機能: `guard.spec`（どのセッションの接続でも通る）、api: `browser-connections`、web: `browser-connection` |
 | 11 | ndf-home が `private` でないと止める（I38） | 開始・再開・文の送信・push を止めない。会話の見出しに 1 行だけ知らせる | `containers.ts`・`consultations.ts`・`inputs.ts`・`session-messages.ts`・nd の `prepareAccess` | `repository_not_private` を返す所のうち、登録と設定の控えのほか。`must_be_private` | api: `consultations`・`mission-sessions`・`session-messages`（止まることから、続くことへ逆にする） |
 | 12 | 別のセッションとのやり取り（I48） | 本人のどのセッションとも、ミッションのセッションから両方向に送れる。開発のセッションどうしは、今のまま送れない。送る条件の案内を消す。送り元の印は残す（K8） | `session-messages.ts`（API・nd）・`containers.ts`（`sessionNumberLists`）・`session.sh` | `not_mission`・`text_blocked`・`repository_not_private` の断り | api と nd: `session-messages`、web: `session-messages`・`session-message-send` |
@@ -59,6 +59,6 @@
 | I38 | 登録と設定の控えだけに絞る（K10） |
 | I39・I44・I45 | 消す。ミッションのセッションだけに掛かる決まりで、開発のセッションには今も無い |
 | I46 | 変えない（K2） |
-| I47 | 「割り当てと見られる範囲を変える操作と、消すと戻せない操作の確定は、フロントの本人の操作だけで起きる」に直す（K6・K7） |
+| I47 | 「割り当てと見られる範囲を変える操作と、消すと戻せない操作の確定は、フロントの本人の操作だけで起きる」に直した（K6・K7）。2 の行の許可と公開の宛先は、前の版の nd ランタイムのために、表にまだ残す |
 | I48 | 「別のセッションから入る文は、送り元か送り先がミッションのセッションである、同じ持ち主の動いているセッションの間だけで届き、答え・命令・承認にならない」に直す |
 | I49（足した） | 「nd-factory の API とミッションのセッションの `ndf` は、AI からの開発の承認の答えを受けない」。API は守っている。`ndf` は、順 5 で証拠と照らすようになると守る |

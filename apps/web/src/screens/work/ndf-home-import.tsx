@@ -192,6 +192,9 @@ function planTitle({ t }: I18n, { change, before, names }: PlanChange, targets: 
       return t("local.settingPlans.value", { label: t("screens.work.import.plan.documents", { project }), before: String(before.github_repo ?? none), after: change.github_repo ?? none });
     case "secret_transfer":
     case "secret_entry":
+    case "machine_team":
+    case "machine_concurrency":
+    case "session_create":
       // 取り込みの案には無い種類
       return t("local.settingPlans.unknown");
     default:

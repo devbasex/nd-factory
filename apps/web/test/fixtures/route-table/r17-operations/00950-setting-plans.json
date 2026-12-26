@@ -1,5 +1,4 @@
 [
   "setting_plans.list",
-  "setting_plans.apply",
-  "setting_plans.revert"
+  "setting_plans.apply"
 ]

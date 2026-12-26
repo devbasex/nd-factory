@@ -10,8 +10,8 @@
 - 順 4: [承認の証拠](#承認の証拠) を nd ランタイムが置く所。NDF はまだ照らさないので（順 5）、証拠の無い承認も通る
 - 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](mission-freedom-removals.md) の 1・3・4・15・19 行目が当たる
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](mission-freedom-removals.md) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
-- 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグル `mission_token` の既定は On で、AI は `curl` で API を直に呼べる。MCP からは [まだ呼べない](detail/mission-tokens.md#置き場)。[設定の案](detail/api.md#設定の案) の種類は、まだ絞っていないので、前の案の道も残る
-- 順 10 のうち、K6 と K7 の操作を [設定の案](mission-setting-plans.md) として出し、本人が確定する所
+- 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグル `mission_token` の既定は On で、AI は `curl` で API を直に呼べる。MCP からは [まだ呼べない](detail/mission-tokens.md#置き場)
+- 順 10 のうち、K6 と K7 の操作だけを [設定の案](mission-setting-plans.md) として出して本人が確定し、ほかの設定は AI が直に変える所。[外すものの一覧](mission-freedom-removals.md) の 9 行目が当たる
 - 順 10 のうち、PC から転送を、確定を待たずに、本人が書けるどのプロジェクトへも行う所。[外すものの一覧](mission-freedom-removals.md) の 25 行目が当たる
 - 順 13。[手元の Chrome](#手元の-chrome-で外すこと) のサイトとタブの範囲・命令・Cookie・AI への案内の縛りと、接続を時間で切る期限と、つなぐたびに押す「接続」を外す所。[外すものの一覧](mission-freedom-removals.md) の 20・27 行目と、10 行目の一部が当たる。nd-factory のページは、順 12 ができるまで止めたままにする
 
@@ -76,7 +76,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | Web の検索と閲覧 | 使える | 変えない |
 | MCP・コネクタ・claude.ai の道具 | 断たない | 変えない |
 | Docker・`ndf supervisor`・`ndf run` | 無し | 有り |
-| nd-factory の操作 | AI が本人の権限で API を直に呼べる。案を書き、本人が確定する道も残る | AI が本人の権限で直に行う。K6〜K8 だけが残る |
+| nd-factory の操作 | AI が本人の権限で API を直に呼ぶ。K6〜K8 だけが残る | 変えない |
 | 案内 | 守ることの一覧 | 場所と道具の説明 |
 
 前から動いているセッションは、次の再開から新しい形になる。再開では、作業場所を保ったままコンテナを作り直す。push していないコミットは作業場所に残り、AI が自分で push できる。
@@ -188,7 +188,7 @@ nd ランタイムが証明を受け取り、差し替え、コンテナへ置�
 | 案まで作り、本人が確定（K6） | 9 | `projects.create`・`project_transfers.create`・`project_transfers.accept`・`projects.archive`・`invitations.create`・`shared_document_places.update`・`work_repositories.create`・`work_repositories.update`・`work_repositories.delete` | プロジェクトをチームに割り当てる・変える・外すか、見られる人が増える（P2） |
 | 案まで作り、本人が確定（K7） | 4 | `users.delete`・`teams.delete`・`machines.delete`・`session_containers.delete` | 消すと戻せない（C3・C4）。最後の 1 つは、push していない作業が無ければ AI が直に消せる |
 | 要らなくなり消す | 4 | `consultations.push`・`consultations.hand`・`github_requests.answer`・`github_requests.dismiss` | [外すものの一覧](mission-freedom-removals.md) の 2・16・17 行目 |
-| 案の確定なので、本人だけ | 3 | `setting_plans.apply`・`setting_plans.import`・`setting_plans.revert` | K6 と K7 の確定に使う。案にしない変更は、元の操作を直に呼べる |
+| 案の確定なので、本人だけ | 3 | `setting_plans.apply`・`setting_plans.import`・`setting_plans.revert` | K6 と K7 の確定に使う。案にしない変更は、元の操作を直に呼ぶ。`setting_plans.revert` は、確定なしで変える案と一緒に消した |
 | 開く | 70 | 残りの全部。下の表 | 本人がフロントでできる操作で、承認にも P・C にも当たらない |
 
 開く 70 個の内訳である。
@@ -246,7 +246,7 @@ K6 と K7 の操作を AI が案として書き、本人が確定する決まり
 
 | Issue | 今の前提 | 直し方 |
 | --- | --- | --- |
-| [#2183](https://github.com/devbasex/nd-factory/issues/2183) 初期設定 | 設定ごとに案を出し、確定を待つ | 頼まれた設定を、AI が直に変えて結果を伝える |
+| [#2183](https://github.com/devbasex/nd-factory/issues/2183) 初期設定 | 設定ごとに案を出し、確定を待つ | できた。頼まれた設定を、AI が直に変えて結果を伝える |
 | [#2188](https://github.com/devbasex/nd-factory/issues/2188) プロジェクトの追加 | 案のカードを順に確定する | チームを決めるカードを 1 回だけ残す（K6）。リポジトリ・シークレット・`.ndf/` は AI が直に進める |
 | [#2184](https://github.com/devbasex/nd-factory/issues/2184) シークレットの入力のカード | 値を会話に書かせない | カードは、値を貼りやすくする手段として残す。会話で受け取った値も、AI が登録できる |
 | [#2186](https://github.com/devbasex/nd-factory/issues/2186) 接続の確認 | ミッションに値が無いので、プロジェクトのセッションで打つ | アカウントのシークレットは、ミッションのセッションで確かめる。チームとプロジェクトのものは、今の設計のまま |

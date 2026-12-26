@@ -1114,13 +1114,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/setting_plans/revert",
-    "operation": "setting_plans.revert",
-    "endpoint": "user"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/usage/get",
     "operation": "usage.get",
     "endpoint": "user"

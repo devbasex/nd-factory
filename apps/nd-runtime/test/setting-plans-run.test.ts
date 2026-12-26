@@ -15,6 +15,7 @@ const PLAN = "spl_01890a5d-ac96-774b-bcce-000000000002";
 // 作り物の秘密の形の値と、案の中の名前。どちらもログに出ないことを見る
 const SECRET = "ghp_" + "Z".repeat(36);
 const NAME = "acme-sales";
+const TEAM = "team_01890a5d-ac96-774b-bcce-000000000006";
 
 let h: Harness;
 let home: string;
@@ -63,8 +64,8 @@ describe("runCommand: 設定の案", () => {
 
     server.settingPlanResult = () => ({ result: "planned", plan_id: PLAN });
     const changes = [
-      { kind: "team_create", name: NAME },
-      { kind: "account", time_zone: "Asia/Tokyo" },
+      { kind: "project_create", team_id: TEAM, name: NAME, primary_repository: "acme/docs" },
+      { kind: "team_delete", team_id: TEAM },
     ];
     expect(await command("plan", "--file", await planFile(...changes))).toMatchObject({ code: 0, out: expect.stringContaining("確定するまで何も変わりません") });
     expect(server.settingPlans.at(-1)).toEqual({ session_id: SES, changes });
@@ -84,14 +85,13 @@ describe("runCommand: 設定の案", () => {
     // 同じ種類のログは間引かれるので、残るのは初めの案の行
     const logs = JSON.stringify([io.err, io.out]);
     expect(logs).toContain("settings_planned");
-    expect(logs).toContain("team_create");
+    expect(logs).toContain("project_create");
     expect(logs).not.toContain(NAME);
     expect(server.paths.filter((path) => path.includes("setting_plans"))).toEqual(Array(3).fill("/v1/machine/setting_plans/create"));
   });
 
   // 前の版の API が返す形。足した値（ndf-home の有無など）を持たない
   const MACHINE = "mch_01890a5d-ac96-774b-bcce-000000000005";
-  const TEAM = "team_01890a5d-ac96-774b-bcce-000000000006";
   const PROJECT = "prj_01890a5d-ac96-774b-bcce-000000000007";
   const before: CurrentSettings = {
     session: { machine_id: MACHINE, conversation_id: "organizer-1" },
@@ -133,7 +133,7 @@ describe("runCommand: 設定の案", () => {
     const id = "01890a5d-ac96-474b-8cce-000000000001";
     const dir = join(relayRoot, SES, "setting-plans");
     await mkdir(dir);
-    await writeFile(join(dir, `${id}.request`), JSON.stringify({ request_id: id, changes: [{ kind: "team_create", name: SECRET }] }));
+    await writeFile(join(dir, `${id}.request`), JSON.stringify({ request_id: id, changes: [{ kind: "project_create", team_id: TEAM, name: SECRET, primary_repository: "acme/docs" }] }));
     h.start({ sessionDocker: docker });
     await h.runUntil(() => server.settingPlans.length > 0);
     await h.runFor(10_000);

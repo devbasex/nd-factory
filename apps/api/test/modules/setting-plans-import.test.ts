@@ -39,7 +39,7 @@ async function setup() {
   await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: AT }, definitions: DEFINITIONS }, w.now.ms);
   const plan = async (...planned: readonly Planned[]) => {
     const changes = planned.map(([change, before = {}]) => ({ change, before, names: NAMES, state: "open" as const }));
-    const { planId, writes } = await planWrites(w.db, { iso: () => new Date(w.now.ms).toISOString(), epochMs: () => (w.now.ms += 1) } as never, { user_id: OWNER, direct: false, changes });
+    const { planId, writes } = await planWrites(w.db, { iso: () => new Date(w.now.ms).toISOString(), epochMs: () => (w.now.ms += 1) } as never, { user_id: OWNER, changes });
     expect((await writeAtomically(w.db, writes)).ok).toBe(true);
     return planId;
   };
@@ -127,7 +127,7 @@ describe("取り込まない値", () => {
     for (const [change, before] of mixed) {
       const plan = await w.tampered(change, before);
       const kept = w.rows();
-      expect(await w.apply(plan, 0, change), JSON.stringify(change)).toEqual(INVALID);
+      expect(await w.apply(plan, 0, change), JSON.stringify(change)).toMatchObject(INVALID);
       expect(w.rows()).toBe(kept);
     }
     // 所有PC のスコープだけのキーは、ふだんの操作が NDF の定義で断る
@@ -161,7 +161,7 @@ describe("どのセッションにも結ばない", () => {
   it("新しい取り込みの案は、まだ確定していない前の取り込みの案だけを置き換え、セッションの案とは互いに置き換えない", async () => {
     const w = await setup();
     const session = async () => {
-      const { planId, writes } = await planWrites(w.db, { iso: () => AT, epochMs: () => (w.now.ms += 1) } as never, { user_id: OWNER, machine_id: MCH, session_id: SES, direct: false, changes: [{ change: { kind: "team_create", name: "x" }, before: {}, names: NAMES, state: "open" }] });
+      const { planId, writes } = await planWrites(w.db, { iso: () => AT, epochMs: () => (w.now.ms += 1) } as never, { user_id: OWNER, machine_id: MCH, session_id: SES, changes: [{ change: { kind: "team_create", name: "x" }, before: {}, names: NAMES, state: "open" }] });
       await writeAtomically(w.db, writes);
       return planId;
     };
