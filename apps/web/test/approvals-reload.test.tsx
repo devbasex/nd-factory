@@ -81,7 +81,7 @@ const show = (visibility: "visible" | "hidden") => {
 };
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   feed = null;
 });
 afterEach(() => {
@@ -104,6 +104,24 @@ describe("承認待ちの読み直し", () => {
     Object.assign(w.now, { mark: "a", approvals: [] });
     await pass(5_000);
     expect(rows(host)).toBe(0);
+  });
+
+  it("値が変わった直後の読み直しに行がまだ無くても、30 秒ごとの読み直しを待たず、5 秒後にもう 1 回だけ読み直して行を出す", async () => {
+    const w = world("a");
+    const { host } = render(<Probe client={w.client} side />);
+    await settle();
+    // 索引の遅れ: 値は変わったが、一覧にはまだ行が無い
+    w.now.mark = "b";
+    await pass(5_000);
+    expect(rows(host)).toBe(0);
+    w.now.approvals = [APPROVAL];
+    const before = w.reads();
+    await pass(5_000);
+    expect(rows(host)).toBe(1);
+    // 枠と一覧が 1 回ずつ
+    expect(w.reads()).toBe(before + 2);
+    await pass(5_000);
+    expect(w.reads()).toBe(before + 2);
   });
 
   it("値が変わらない間に approvals.list を読む回数は、値を返さない API と同じ（30 秒ごと）", async () => {

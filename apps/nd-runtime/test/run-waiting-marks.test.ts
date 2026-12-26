@@ -116,4 +116,61 @@ describe("createPolls: 読んでいる間の変化", () => {
     await turn(10_000);
     expect(reads).toBe(2);
   });
+
+  it("キューの読み取りが長引いている間に印が変わっても、承認はその終わりを待たずに読み、読めたらすぐ起こす", async () => {
+    let mark = "1 1";
+    let reads = 0;
+    let wakes = 0;
+    const place: SessionPlace = { container_id: SES, run: () => async () => ok(`mark\t${mark}\n`) };
+    const base = { log: () => undefined, signal: undefined, status: { paused: false }, waker: { wake: () => (wakes += 1) } } as unknown as RunBase;
+    const polls = createPolls(base, {
+      sessions: { places: async () => [place], manager: { checkSidecars: async () => undefined } },
+      approvals: () => ({
+        read: async () => {
+          reads += 1;
+          return mark === "2 2";
+        },
+      }),
+      queues: () => ({ read: () => new Promise<boolean>(() => undefined) }),
+      areas: () => [],
+    } as unknown as PollsDeps);
+    const turn = async (at: number) => {
+      polls.area.poll?.(at);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    await turn(0);
+    expect(reads).toBe(1);
+    mark = "2 2";
+    await turn(5_000);
+    const before = wakes;
+    await turn(5_001);
+    expect(reads).toBe(2);
+    expect(wakes).toBe(before + 1);
+  });
+});
+
+describe("readSessionApprovals: 複数のコンテナ", () => {
+  it("1 つのコンテナの `ndf` が戻らない間も、ほかのコンテナの `ndf` を読み始める", async () => {
+    const { state, docker } = fakeContainer();
+    state.items = [WAITING];
+    const started: string[] = [];
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const placeOf = (container_id: string, isHeld: boolean): SessionPlace => ({
+      container_id: container_id as SessionPlace["container_id"],
+      run: (command) => async (args) => {
+        if (command === "ndf") {
+          started.push(container_id);
+          if (isHeld) await held;
+        }
+        return await docker(["exec", "c", command, ...args]);
+      },
+    });
+    const reading = readSessionApprovals([placeOf("ses_a", true), placeOf("ses_b", false)]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toContain("ses_b");
+    release();
+    // 結果は、渡したコンテナの順のまま
+    expect((await reading).map(({ container_id, approvals }) => [container_id, approvals.length])).toEqual([["ses_a", 1], ["ses_b", 1]]);
+  });
 });

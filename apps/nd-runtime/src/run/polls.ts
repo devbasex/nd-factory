@@ -11,42 +11,60 @@ import type { Sessions } from "./sessions.ts";
 export type PollsDeps = { readonly sessions: Sessions; readonly approvals: () => Approvals; readonly queues: () => Queues; readonly areas: () => readonly RunArea[] };
 
 export function createPolls({ log, signal, status, waker }: RunBase, { sessions, approvals, queues, areas }: PollsDeps) {
+  /** セッションのコンテナの中の `ndf` の様子の読み取り 1 つ。read は、変わったものがあれば真を返す */
+  const createNdfPoll = (read: (at: number) => Promise<boolean>) => {
+    let pollAtMs = 0;
+    let polling = false;
+    /** 間隔を待たずに読むよう頼まれた。読んでいる間に頼まれたら、読み終えてからもう一度読む（始めた後の変化を取りこぼさない） */
+    let asked = false;
+    return {
+      /** 間隔が来ていれば読み始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
+      poll: (at: number): void => {
+        if (at < pollAtMs && (polling || !asked)) return;
+        pollAtMs = at + RUNS_POLL_MS;
+        if (polling) return;
+        asked = false;
+        polling = true;
+        void read(at)
+          .then((changed) => {
+            if (changed && signal?.aborted !== true) waker.wake();
+          })
+          .catch(() => {
+            if (signal?.aborted !== true) log("session_ndf_not_read", { reason: "error" });
+          })
+          .finally(() => {
+            polling = false;
+            if (asked) waker.wake();
+          });
+      },
+      ask: (): void => {
+        asked = true;
+      },
+      nextAtMs: (): number => pollAtMs,
+      clockBack: (): void => {
+        pollAtMs = 0;
+      },
+    };
+  };
   /** 領域を 1 つずつ順に読む。変わったものがあれば真 */
   const readAreas = async (read: (area: RunArea) => Promise<boolean> | undefined): Promise<boolean> => {
     let changed = false;
     for (const area of areas()) if ((await read(area)) === true) changed = true;
     return changed;
   };
-  let ndfPollAtMs = 0;
-  let ndfPolling = false;
-  /** 間隔を待たずに読むよう頼まれた。読んでいる間に頼まれたら、読み終えてからもう一度読む（始めた後の変化を取りこぼさない） */
-  let ndfAsked = false;
-  /** 間隔が来ていれば、セッションのコンテナの中の `ndf` の様子を読み始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
-  const pollNdf = (at: number): void => {
-    if (at < ndfPollAtMs && (ndfPolling || !ndfAsked)) return;
-    ndfPollAtMs = at + RUNS_POLL_MS;
-    if (ndfPolling) return;
-    ndfAsked = false;
-    ndfPolling = true;
+  /** 承認と質問。ほかの読み取りの終わりを待たせず、読めて変わっていれば、すぐ待ちを切り上げて送る */
+  const approvalsPoll = createNdfPoll(async (at) => await approvals().read(at));
+  /** キューと、ほかの領域。セッションの数だけ長くなる。一時停止の間は読まない */
+  const workPoll = createNdfPoll(async (at) => {
     void sessions.manager.checkSidecars();
-    void (async () => {
-      const changed = await approvals().read(at);
-      if (signal?.aborted === true) return;
-      const queuesChanged = status.paused ? false : await queues().read(at);
-      const areasChanged = status.paused ? false : await readAreas((area) => area.readSessions?.());
-      if (changed || queuesChanged || areasChanged) waker.wake();
-    })()
-      .catch(() => {
-        if (signal?.aborted !== true) log("session_ndf_not_read", { reason: "error" });
-      })
-      .finally(() => {
-        ndfPolling = false;
-        if (ndfAsked) waker.wake();
-      });
-  };
+    const queuesChanged = status.paused ? false : await queues().read(at);
+    const areasChanged = status.paused ? false : await readAreas((area) => area.readSessions?.());
+    return queuesChanged || areasChanged;
+  });
   /** 次の間隔を待たずに、コンテナの中の `ndf` の様子を読む */
   const ndfSoon = (): void => {
-    ndfAsked = true;
+    approvalsPoll.ask();
+    workPoll.ask();
     waker.wake();
   };
   /** コンテナごとの、最後に読めた、待っている質問と承認の印（メモリ） */
@@ -88,14 +106,16 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
   return {
     ndfSoon,
     /** 次に見に行く時刻のうち早い方。一時停止の間は、依頼を見に行かない */
-    nextAtMs: (): number => Math.min(ndfPollAtMs, status.paused ? Number.POSITIVE_INFINITY : relayPollAtMs),
+    nextAtMs: (): number => Math.min(approvalsPoll.nextAtMs(), workPoll.nextAtMs(), status.paused ? Number.POSITIVE_INFINITY : relayPollAtMs),
     area: {
       poll: (at) => {
-        pollNdf(at);
+        approvalsPoll.poll(at);
+        workPoll.poll(at);
         pollRelay(at);
       },
       clockBack: () => {
-        ndfPollAtMs = 0;
+        approvalsPoll.clockBack();
+        workPoll.clockBack();
         relayPollAtMs = 0;
       },
     } satisfies RunArea as RunArea,

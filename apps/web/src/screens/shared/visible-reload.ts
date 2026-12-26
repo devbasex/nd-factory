@@ -33,13 +33,20 @@ export function useReloadOnChange(ids: string | null, reload: () => void): void 
   }, [ids, reload]);
 }
 
-// 中身が変わったと分かる値（mark）が、前に分かった値から変わったら読み直す。値の分からない間（null）は数えない
+// 値が変わって読み直した後に、もう 1 回読み直すまでの長さ
+const RECHECK_MS = 5_000;
+
+// 中身が変わったと分かる値（mark）が、前に分かった値から変わったら読み直す。値の分からない間（null）は数えない。
+// 値は 1 回しか変わらないので、索引の遅れや一時の失敗で取りこぼしても次の間隔まで待たせないよう、少し後にもう 1 回だけ読み直す
 export function useReloadOnMark(mark: string | null, reload: () => void): void {
   const last = useRef(mark);
   useEffect(() => {
     if (mark === null || last.current === mark) return;
     const known = last.current !== null;
     last.current = mark;
-    if (known) reload();
+    if (!known) return;
+    reload();
+    const timer = setTimeout(reload, RECHECK_MS);
+    return () => clearTimeout(timer);
   }, [mark, reload]);
 }
