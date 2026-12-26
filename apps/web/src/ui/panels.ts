@@ -127,6 +127,10 @@ export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unkn
 /** スマートフォンの幅で、帯の「作業場所」の上から検索を開いているか */
 export const isBandSearch = (state: unknown): boolean => (state as { search?: unknown } | null)?.search === true;
 
+/** スマートフォンの幅で、帯の「作業場所」の上から文書の一覧を開く履歴の値。プロジェクトが決まると、R22 の URL へ置き換わる */
+export const DOCUMENTS_PAGE_STATE = { showList: true, side: "workspace", documents: true } as const;
+export const isBandDocuments = (state: unknown): boolean => (state as { documents?: unknown } | null)?.documents === true;
+
 /** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
 export const DOCK_KINDS = ["progress", "run", "test", "waiting"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];

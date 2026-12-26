@@ -4470,6 +4470,12 @@ input.nd-head-name {
     display: none;
   }
 }
+/* スマートフォンの幅の作業場所の上の「検索」「文書」 */
+.nd-files-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+}
 /* どのセッションの作業場所か。ツリーを送っても上端に残し、長い名前はサイドバーの幅で切る。送った行を上にのぞかせないよう、欄（.nd-side-files）の余白まで広げる */
 .nd-files-place {
   position: sticky;
@@ -5113,21 +5119,6 @@ li[data-step-state="done"] .nd-setup-no {
 }
 .nd-docs-body .hljs-title {
   color: var(--color-code-title);
-}
-@media (max-width: 639px) {
-  .nd-docs[data-chosen="false"] > :not(.nd-docs-version) {
-    display: none;
-  }
-}
-@media (min-width: 640px) {
-  .nd-docs-back {
-    display: none;
-  }
-  .nd-docs-side {
-    flex: 1;
-    min-block-size: 0;
-    overflow-y: auto;
-  }
 }
 @media (min-width: 1024px) {
   .nd-body > main:has(> .nd-docs) {

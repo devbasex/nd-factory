@@ -133,22 +133,11 @@ test("本文が読める幅で出て、幅の広い表とコードがあって�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("スマートフォンでは一覧と本文を 1 つずつ出し、640 px 以上ではサイドバーの一覧と本文を並べる", async ({ page }, info) => {
+test("サイドバーの一覧と本文を並べる", async ({ page }) => {
   await openDocument(page);
-  const list = page.getByRole("navigation", { name: "文書の一覧" });
   const body = page.locator(".nd-docs-body");
-  if (info.project.name !== "phone") {
-    await expect(body).toBeVisible();
-    await showDocumentList(page);
-    await expect(list).toBeVisible();
-    await expect(body).toBeVisible();
-    return;
-  }
-  await expect(list).toBeHidden();
-  await page.getByRole("link", { name: "文書の一覧" }).click();
-  await expect(list).toBeVisible();
-  await expect(body).toBeHidden();
-  await list.locator('[data-section="repository"]').getByRole("link", { name: "設計", exact: true }).click();
   await expect(body).toBeVisible();
-  await expect(list).toBeHidden();
+  await showDocumentList(page);
+  await expect(page.getByRole("navigation", { name: "文書の一覧" })).toBeVisible();
+  await expect(body).toBeVisible();
 });

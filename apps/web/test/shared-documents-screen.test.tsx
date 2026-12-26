@@ -1,11 +1,13 @@
-import { act, useState } from "react";
+import { act, } from "react";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
 import { CurrentTalkContext } from "../src/screens/documents/attach-target.ts";
-import { DocumentSideContext } from "../src/screens/documents/side-slot.ts";
+import { DocumentListPage } from "../src/screens/documents/side-documents.tsx";
+import { documentUrlOf } from "../src/screens/documents/document-url.ts";
+import { useDocumentChoice } from "../src/screens/frame/document-choice.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
@@ -43,15 +45,18 @@ const io: ScreenIo = {
   clock: { epochMs: () => NOW } as ScreenIo["clock"],
 };
 
+// スマートフォンの幅の枠の代わり。文書を指さない URL では一覧のページを、指す URL では文書を描く
 function Frame({ client }: { client: RouteClient<"R22"> }) {
-  const [side, setSide] = useState<HTMLElement | null>(null);
+  const choice = useDocumentChoice();
   const location = useLocation();
+  const url = documentUrlOf(location.pathname + location.search)!;
   return (
     <>
-      <aside ref={setSide} />
-      <DocumentSideContext value={side}>
+      {url.names ? (
         <DocumentsScreen client={client} io={io} role="unknown" frame={{ projectNames: new Map(), projectTeams: new Map([[PROJECT_ID, TEAM_ID]]), teams: [], role: () => "unknown" }} self={null} params={{ projectId: PROJECT_ID }} />
-      </DocumentSideContext>
+      ) : (
+        <DocumentListPage client={client} io={io} projects={[{ project_id: PROJECT_ID, name: "acme-web" }]} retry={null} followed={null} choice={choice} url={url} />
+      )}
       <output>{location.pathname + location.search}</output>
     </>
   );
@@ -94,7 +99,7 @@ async function open(query: string, over: Record<string, (item: Row) => unknown> 
     </FeatureFlagsContext>, {}, docs(query));
   await settle();
   const version = () => [...host.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === PAST));
-  return { host, calls, side: host.querySelector("aside")!, url: () => host.querySelector("output")?.textContent, frame: () => host.querySelector("iframe")?.getAttribute("srcdoc"), version };
+  return { host, calls, side: host.querySelector(".nd-docs-list")!, url: () => host.querySelector("output")?.textContent, frame: () => host.querySelector("iframe")?.getAttribute("srcdoc"), version };
 }
 const choose = (select: HTMLSelectElement, value: string) =>
   act(() => {
@@ -294,14 +299,14 @@ describe("共有文書のページ", () => {
     expect(host.querySelector('[data-state="empty"]')).not.toBeNull();
   });
 
-  it("共有文書を開いている間も、同じ一覧のリポジトリの文書の節から、リポジトリの文書へ移れる", async () => {
+  it("一覧は「共有文書」と「リポジトリの文書」の節を並べ、どちらの文書へも移れる", async () => {
     const repository = { repo_id: "repo_1", project_id: PROJECT_ID, github_repo: "acme/web", primary: true, doc_branch: null, doc_paths: ["docs"] };
-    const { side, url, host } = await open(`doc=${REPORT}`, {
+    const { side, url, host } = await open("repo=shared_documents", {
       "repositories.list": () => list([repository]),
       "documents.list": (item) => list([item["repository"] === "shared_documents" ? SET : { ...SET, repository: "acme/web", documents: [{ ...row(NOTE, "設計", 1, "md"), path: "docs/design.md" }] }]),
       "documents.get": () => ({ ok: true, item: { project_id: PROJECT_ID, repository: "acme/web", commit: HEAD, path: "docs/design.md", format: "markdown", text: "# 設計の題" } }),
     });
-    expect([...side.querySelectorAll('[data-section="shared"] a[aria-current="true"]')].map((a) => a.getAttribute("href"))).toEqual([docs(`doc=${REPORT}`)]);
+    expect([...side.querySelectorAll('[data-section="shared"] li a')].map((a) => a.getAttribute("href"))).toContain(docs(`doc=${REPORT}`));
     click([...side.querySelectorAll('[data-section="repository"] li a')].find((a) => a.textContent === "設計"));
     await settle();
     expect(url()).toBe(docs("repo=acme%2Fweb&path=docs%2Fdesign.md"));
