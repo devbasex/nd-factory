@@ -9,8 +9,11 @@ export type HelpData = { catalog: HelpCatalog; page: HelpPage };
 /** `bodies` は、文書の id から本文の Markdown を引く */
 export type HelpContents = HelpData & { bodies: Record<string, string> };
 
-/** 固定したコミットの中身。`files` はすべてのファイルのパス、`read` は 1 つの本文 */
-export type PinnedRepository = { files: () => string[]; read: (path: string) => string };
+/** 固定したコミットの中身。`files` はすべてのファイルのパス、`read` は 1 つの本文、`bytes` は画像などの 1 つのファイル */
+export type PinnedRepository = { files: () => string[]; read: (path: string) => string; bytes: (path: string) => Buffer };
+
+/** 取ったものを使い回す置き場（リポジトリの根からの相対） */
+export const HELP_CACHE = "node_modules/.cache/nd-help";
 
 export function readHelpData(root: string): HelpData {
   const json = (path: string): unknown => JSON.parse(readFileSync(join(root, path), "utf8"));
@@ -22,10 +25,9 @@ export function readHelpData(root: string): HelpData {
  * 取れなければ投げる
  */
 export function pinnedRepository(root: string, { repository, commit }: HelpPage["source"], url = `https://github.com/${repository}`): PinnedRepository {
-  const git = (dir: string, ...args: string[]): string => {
+  const run = (dir: string, ...args: string[]): Buffer => {
     try {
       return execFileSync("git", ["--git-dir", dir, "-c", "gc.auto=0", ...args], {
-        encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
@@ -34,7 +36,8 @@ export function pinnedRepository(root: string, { repository, commit }: HelpPage[
       throw new Error(`ヘルプに載せる ${repository} の文書を取れない（${commit}、git ${args[0]}）`, { cause });
     }
   };
-  const cache = join(root, "node_modules/.cache/nd-help");
+  const git = (dir: string, ...args: string[]): string => run(dir, ...args).toString("utf8");
+  const cache = join(root, HELP_CACHE);
   const kept = join(cache, commit);
   if (!existsSync(kept)) {
     mkdirSync(cache, { recursive: true });
@@ -57,6 +60,7 @@ export function pinnedRepository(root: string, { repository, commit }: HelpPage[
   return {
     files: () => git(kept, "ls-tree", "-r", "-z", "--name-only", commit).split("\0").filter((path) => path !== ""),
     read: (path) => git(kept, "show", `${commit}:${path}`),
+    bytes: (path) => run(kept, "show", `${commit}:${path}`),
   };
 }
 

@@ -1,0 +1,191 @@
+import teamsListDoc from "@nd-factory/contracts/generated/dummy/teams.list.json" with { type: "json" };
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { helpPage } from "@nd-factory/contracts/help";
+import { overflowingLabels, smallTargets } from "./support/measure.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
+import { layoutTab } from "./support/panel.ts";
+
+// ヘルプ（docs/nd-factory/help.md）。ヘッダーから開くパネルと、サインインの前のページ。幅は、テストの中で決める
+
+const DUMMY = "http://localhost:4174";
+const PC = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+const DRAFT = "書きかけの指示";
+const { documents } = helpPage.parse(JSON.parse(readFileSync(new URL("../../../docs/nd-factory/help-page.json", import.meta.url), "utf8")));
+
+const entry = (page: Page) => page.locator('.nd-header [data-nav="help"]');
+const help = (page: Page) => page.locator(".nd-help");
+const title = (page: Page) => help(page).getByRole("heading", { level: 1 });
+const row = (page: Page, id: string) => help(page).locator(`[data-help="${id}"]`);
+const draft = (page: Page) => page.locator(".nd-composer textarea");
+const pathOf = (page: Page) => decodeURIComponent(new URL(page.url()).pathname + new URL(page.url()).hash);
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+// 読んでいる欄の位置。640 px 以上ではパネルの中の欄、ほかではページ
+const scrollTop = (page: Page) => help(page).evaluate((element) => (element.closest(".nd-panels .nd-body") ?? document.scrollingElement!).scrollTop);
+// 図は後から描かれて高さが変わるので、読んでいた位置は、欄の位置の数でなく、本文の見出しの見える高さで比べる
+const headingTop = (page: Page) => help(page).locator("article h2").nth(1).evaluate((element) => element.getBoundingClientRect().top);
+const expectReading = async (page: Page, top: number) => {
+  await expect(help(page).locator('[data-diagram="drawn"] img')).toBeVisible();
+  await expect.poll(async () => Math.abs((await headingTop(page)) - top)).toBeLessThanOrEqual(1);
+};
+
+/** 会話を開き、送らずに文を書く。返すのは会話のパス */
+async function writeDraft(page: Page): Promise<string> {
+  await page.goto(`${DUMMY}/`);
+  const href = (await page.locator(".nd-sessions [data-local-session] a").first().getAttribute("href"))!;
+  await page.goto(`${DUMMY}${href}`);
+  await draft(page).fill(DRAFT);
+  return href;
+}
+
+for (const [name, size] of Object.entries({ "PC の幅": PC, "390 px": PHONE })) {
+  test(`${name}: 1 回の操作で開き、文書を読んで目次へ戻れ、閉じると元の会話と書きかけの文が残っている`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const chat = await writeDraft(page);
+
+    await entry(page).click();
+    await expect(title(page)).toHaveText("ヘルプ");
+    expect(await fits(page)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await overflowingLabels(page)).toEqual([]);
+    expect((await new AxeBuilder({ page }).include(".nd-help").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+
+    await row(page, "setup-manual").click();
+    await expect(title(page)).toHaveText("セットアップマニュアル");
+    await expect(help(page).getByText("の説明", { exact: false }).first()).toBeVisible();
+    await expect(help(page).locator("article img").first()).toHaveJSProperty("complete", true);
+    expect(await help(page).locator("article img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    expect(await fits(page)).toBe(true);
+
+    await help(page).getByRole("link", { name: "← 目次" }).click();
+    await expect(title(page)).toHaveText("ヘルプ");
+    if (size === PC) await layoutTab(page, "help").locator(".dv-default-tab-action").click();
+    else await help(page).getByRole("button", { name: "閉じる" }).click();
+    await expect(help(page)).toHaveCount(0);
+    await expect.poll(() => pathOf(page)).toBe(chat);
+    await expect(draft(page)).toHaveValue(DRAFT);
+  });
+}
+
+test("もう開いていれば、ヘッダーの「ヘルプ」でそのタブへ戻り、読んでいた文書と位置が残る。ブラウザーの「戻る」で前の文書と目次へ戻る", async ({ page }) => {
+  await page.setViewportSize(PC);
+  const chat = await writeDraft(page);
+  await entry(page).click();
+  await row(page, "development-flow").click();
+  await expect(title(page)).toHaveText("開発の流れ");
+  await help(page).evaluate((element) => element.closest(".nd-body")!.scrollTo(0, 600));
+  await expect.poll(() => scrollTop(page)).toBeGreaterThanOrEqual(600);
+  const read = await headingTop(page);
+
+  await layoutTab(page, "chat").click();
+  await expect.poll(() => pathOf(page)).toBe(chat);
+  await expect(draft(page)).toHaveValue(DRAFT);
+  await expect(help(page)).toHaveCount(0);
+
+  await entry(page).click();
+  await expect.poll(() => pathOf(page)).toBe("/help/development-flow");
+  await expect(title(page)).toHaveText("開発の流れ");
+  await expectReading(page, read);
+
+  // 末尾のリンクまで送ると、位置が文書の端で決まり、ずれが見えない。途中を読んだまま押す
+  await help(page).locator(".nd-help-steps a").first().dispatchEvent("click");
+  await expect(title(page)).not.toHaveText("開発の流れ");
+  await expect.poll(() => scrollTop(page)).toBe(0);
+  await page.goBack();
+  await expect(title(page)).toHaveText("開発の流れ");
+  await expectReading(page, read);
+  // タブは 1 つのままで、文書を替えても溜まらない
+  await expect(layoutTab(page, "help")).toHaveCount(1);
+});
+
+test("検索・コマンドの「ヘルプを開く」でも開き、見出しの付いた URL はその見出しを出す", async ({ page }) => {
+  await page.setViewportSize(PC);
+  await page.goto(`${DUMMY}/`);
+  await expect(page.locator(".nd-sessions [data-local-session]").first()).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("ヘルプ");
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toHaveText("ヘルプ");
+
+  await row(page, "development-flow").click();
+  const contents = help(page).locator(".nd-docs-contents");
+  if ((await contents.getAttribute("open")) === null) await contents.locator("summary").click();
+  const last = contents.getByRole("link").last();
+  const heading = (await last.textContent())!;
+  await last.click();
+  await expect(help(page).locator("article").getByRole("heading", { name: heading, exact: true })).toBeInViewport();
+  await page.reload();
+  await expect(help(page).locator("article").getByRole("heading", { name: heading, exact: true })).toBeInViewport();
+});
+
+test("サインインせず、外への通信を止めたまま、サインインのページから目次のすべての文書を読める。API は呼ばない", async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize(PHONE);
+  const { api, authorize, token } = await stubNetwork(page, { loginReady: true, finishLogin: false });
+  const outside: string[] = [];
+  await page.route((url) => url.origin !== new URL(baseURL!).origin, (route) => {
+    outside.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: "ヘルプを見る" }).click();
+  await expect(title(page)).toHaveText("ヘルプ");
+  await expect(page.locator(".nd-header, .nd-side")).toHaveCount(0);
+  expect(await help(page).locator("[data-help]").count()).toBe(documents.length);
+
+  for (const { id } of documents) {
+    const name = (await row(page, id).locator("b").textContent())!;
+    await row(page, id).click();
+    await expect(title(page), id).toHaveText(name);
+    expect((await help(page).locator("article").innerText()).length, id).toBeGreaterThan(200);
+    expect(await fits(page), id).toBe(true);
+    await help(page).getByRole("link", { name: "← 目次" }).click();
+    await expect(title(page)).toHaveText("ヘルプ");
+  }
+  expect([api.length, authorize.length, token.length, outside]).toEqual([0, 0, 0, []]);
+
+  await page.getByRole("link", { name: "サインインへ戻る" }).click();
+  await expect(page.locator('[data-state="signin"]')).toBeVisible();
+});
+
+test("設置の途中でサインインの用意がまだでも、ヘルプを直に開ける", async ({ page }) => {
+  await stubNetwork(page, { loginReady: false, finishLogin: false });
+  await page.goto("/help/install-setup-none");
+  await expect(title(page)).toHaveText("ヘルプ");
+  await expect(help(page).getByRole("status")).toContainText("この文書は見つかりません");
+});
+
+test("360 px の幅で、長いチームの名前でもヘッダーの操作が全部見えて押せる", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const [sample] = teamsListDoc.normal;
+  const long = "とても長い名前のチームの開発と運用と企画と検証の担当";
+  const items = sample!.items.map((team, at) => (at === 0 ? { ...team, name: long } : team));
+  await stubNetwork(page, { loginReady: true, finishLogin: true, samples: true, answer: (op) => (op === "teams.list" ? { status: 200, json: [{ ...sample, items }] } : undefined) });
+  await signIn(page, "/");
+  const teams = page.locator(".nd-teams");
+  await teams.getByRole("button").first().click();
+  await teams.getByRole("button", { name: long, exact: true }).last().click();
+  await expect(teams.getByRole("button").first()).toContainText(long);
+
+  expect(await fits(page)).toBe(true);
+  const controls = page.locator(".nd-header > a, .nd-header > button, .nd-header > .nd-teams > button, .nd-header > .nd-account > button");
+  const boxes = await controls.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+      return { left, right, width: right - left, pressable: hit !== null && element.contains(hit) };
+    }),
+  );
+  // ロゴ・チーム・検索・ヘルプ・承認待ち・人のマーク
+  expect(boxes).toHaveLength(6);
+  for (const [at, { left, right, width, pressable }] of boxes.entries()) {
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(left).toBeGreaterThanOrEqual(at === 0 ? 0 : boxes[at - 1]!.right);
+    expect(right).toBeLessThanOrEqual(360);
+    expect(pressable).toBe(true);
+  }
+  await entry(page).click();
+  await expect(title(page)).toHaveText("ヘルプ");
+});

@@ -31,7 +31,7 @@ type Expectation = {
 
 // 設計の「オンラインの空と見つからないの出し方」の表のルートの種類
 // feed は、枠のセッションの一覧を使う R2・R18・R23・R25 と、枠のプロジェクトとチームの一覧を使う R27。一覧に「見つからない」は無いので、読めなかったときの表示になる
-type ReadKind = "none" | "list" | "target" | "setting" | "feed" | "name";
+type ReadKind = "none" | "static" | "list" | "target" | "setting" | "feed" | "name";
 
 const READ_KIND: Record<RouteId, ReadKind> = {
   R1: "none",
@@ -59,14 +59,17 @@ const READ_KIND: Record<RouteId, ReadKind> = {
   R28: "target",
   // セッションの名前だけを読む。名前には空の場面が無い
   R29: "name",
+  // 組み立てのときに入れた文書を出し、何も読まない
+  R30: "static",
 };
 
-const EMPTY_VIEW: Record<Exclude<ReadKind, "none">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset", name: "rows" };
+const EMPTY_VIEW: Record<Exclude<ReadKind, "none" | "static">, View> = { feed: "empty", list: "empty", target: "notFound", setting: "unset", name: "rows" };
 
 // 機能のページの出し方。オフラインでは読み直さず、「読める」ルートは組の準備で作った写しを、「読めない」ルートは「つながると読めます」を出す
 function viewFor(route: RouteDef, { scenario, connection }: Combo): View {
   const kind = READ_KIND[route.id];
   if (kind === "none") return "signin";
+  if (kind === "static") return "rows";
   if (connection === "offline") return route.offline ? "rows" : "offlineNotCached";
   if (scenario === "normal" || scenario === "slow") return "rows";
   if (scenario === "empty") return EMPTY_VIEW[kind];
@@ -77,7 +80,7 @@ function expectedFor(route: RouteDef, combo: Combo): Expectation {
   const base = { pending: route.id === "R29" ? null : combo.connection === "pending" ? 1 : 0, framed: route.id !== "R1" && route.id !== "R29", offline: combo.connection === "offline" };
   const view = viewFor(route, combo);
   // 読み出しが無いときは待たない。機能のページはオフラインでは読み直さない
-  const reads = view !== "signin" && combo.connection !== "offline";
+  const reads = view !== "signin" && READ_KIND[route.id] !== "static" && combo.connection !== "offline";
   return { ...base, loadingFirst: combo.scenario === "slow" && reads, view };
 }
 
@@ -93,6 +96,7 @@ const SNAPSHOTS: Partial<Record<RouteId, readonly string[]>> = {
   R23: ["local-sessions", "ndf-settings"],
   R24: ["theme"],
   R25: ["local-sessions"],
+  R30: [],
 };
 
 // 端末のデータベースにある写しの種類。データベースか保存先がまだ無ければ空

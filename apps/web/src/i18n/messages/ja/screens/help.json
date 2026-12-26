@@ -1,0 +1,20 @@
+{
+  "help": {
+    "lead": "nd-factory と NDF の使い方・設置・開発の文書です",
+    "first": "初めての方は、ここから",
+    "missing": "この文書は見つかりません。下の目次から選んでください",
+    "externalNote": "nd-factory の外のページです。別のタブで開きます",
+    "back": "← 目次",
+    "close": "閉じる",
+    "backToSignin": "サインインへ戻る",
+    "version": "{{version}} の説明",
+    "japaneseOnly": "この文書は日本語だけです",
+    "steps": "前と次の文書",
+    "previous": "前",
+    "next": "次",
+    "audience": {
+      "operator": "設置・運用する人",
+      "contributor": "直す人"
+    }
+  }
+}

@@ -3,7 +3,7 @@ import type { RouteId } from "../routes/route-table.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "./side-width.ts";
 
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「ペインとパネル」「パネルの種類」）。
-// パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・実行の詳細・承認待ちの詳細・エディター・設定を Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
+// パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・実行の詳細・承認待ちの詳細・エディター・設定・ヘルプを Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
 /** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
@@ -19,7 +19,7 @@ type PanelKind = {
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // files は作業場所のツリーと検索
-  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "run" | "waiting" | "editor" | "settings";
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "run" | "waiting" | "editor" | "settings" | "help";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -30,7 +30,7 @@ type PanelKind = {
   closable: boolean;
   // 何ごとに 1 つ開くか（docs/nd-factory/panel-layout.md の「開ける数」）。panel は 1 つだけで、パネルの id は種類の id と同じ。session は会話ごと、container はセッションのコンテナごと、row は承認待ちの一覧の行ごと、run は実行ごと
   one: "panel" | "session" | "container" | "document" | "row" | "run";
-  // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定はその横に開くので含めない
+  // 会話のペインか文書のパネルとして、URL が指す中身を描くか。どれかが必ず開いている。設定とヘルプはその横に開くので含めない
   content: boolean;
   // サイドバーの中身か（docs/nd-factory/panel-layout.md の「アクティビティバーとサイドバー」）。表の並びが、サイドバーの中身の並びになる
   // icon はアクティビティバーの絵（24 x 24 の線の path）
@@ -69,6 +69,8 @@ export const PANEL_KINDS = {
   editor: { title: "local.panel.editor", draws: "editor", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "container", content: false },
   // 設定。初めの配置には置かず、設定のルートを開いたときに開く（docs/nd-factory/panel-layout.md の「設定のパネル」）
   settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
+  // ヘルプ。設定と同じく、ヘルプのルートを開いたときに開く。文書を替えても同じタブの中で替わる（docs/nd-factory/help.md の「開き方」）
+  help: { title: "routes.help.title", draws: "help", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 /**
@@ -180,7 +182,20 @@ export const PANELS_MEDIA = "(min-width: 640px)";
 export const STACKED_MEDIA = "(max-width: 1023px)";
 
 /** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・プロジェクト（一覧と設定）・チーム・ndf設定・SaaS 管理 */
-export const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R27", "R28", "R9", "R23", "R26"]);
+const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R27", "R28", "R9", "R23", "R26"]);
+
+/** 会話のペインの横に、自分のルートの中身を描くパネルの種類と、そのルート。URL がほかのパネルを指す間も、最後に開いた URL の中身を持つ */
+const ROUTED_PANELS = { settings: SETTINGS_ROUTES, help: new Set<RouteId>(["R30"]) } as const satisfies Partial<Record<PanelKindId, ReadonlySet<RouteId>>>;
+export type RoutedKind = keyof typeof ROUTED_PANELS;
+export const ROUTED_KINDS = Object.keys(ROUTED_PANELS) as readonly RoutedKind[];
+
+export const isRoutedKind = (kind: string): kind is RoutedKind => Object.hasOwn(ROUTED_PANELS, kind);
+
+/** そのルートの中身を描く、会話のペインの横のパネル。会話・ページ・文書のルートでは null */
+export const routedKindOf = (route: RouteId): RoutedKind | null => ROUTED_KINDS.find((kind) => ROUTED_PANELS[kind].has(route)) ?? null;
+
+/** 種類ごとの値を作る */
+export const byRoutedKind = <T>(valueOf: (kind: RoutedKind) => T): Record<RoutedKind, T> => ({ settings: valueOf("settings"), help: valueOf("help") });
 
 /** ページのタブでなく、自分のパネルに描くルート。会話・文書・承認待ち・問い合わせ（一覧と承認の詳細） */
 export const TAB_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R17", "R22", "R16", "R6"]);
@@ -190,7 +205,7 @@ export const isPanelKind = (id: string): id is PanelKindId => Object.hasOwn(PANE
 /** チャットのタブが指すセッションの会話（R17 の URL の 3 つの値） */
 export type SessionIds = { machine_id: string; container_id: string; session_id: string };
 
-/** 設定のほかの、URL が指す中身のタブ。チャットのタブの会話か、ページか、文書のパネルのタブ（URL と履歴の値） */
+/** 設定とヘルプのほかの、URL が指す中身のタブ。チャットのタブの会話か、ページか、文書のパネルのタブ（URL と履歴の値） */
 export type TalkTarget = SessionIds | "page" | { to: string; state?: object };
 
 /** チャットのタブのパネルの id。セッションの会話ごとに 1 つ */
@@ -225,7 +240,7 @@ export function isPanelOf(kind: PanelKindId, id: string): boolean {
 }
 
 /** 中身を描き先（screens/frame/panel-hosts.tsx）へ描く種類のうち、1 つだけ開くもの */
-export type HostedKindId = "side" | "page" | "progress" | "session" | "approvals" | "documents" | "settings";
+export type HostedKindId = "side" | "page" | "progress" | "session" | "approvals" | "documents" | RoutedKind;
 
 /** 初めの大きさ。サイドバーの幅（kept-layout.ts の side）と、会話の横のパネルの幅（nd-panel-width の進捗。サブペインの幅にする） */
 export type InitialWidths = { session: number; dock: number };

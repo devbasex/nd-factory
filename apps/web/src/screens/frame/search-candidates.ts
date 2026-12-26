@@ -3,7 +3,7 @@ import { parseShortSessionId, shortSessionId } from "@nd-factory/contracts/rows/
 import { generatePath } from "react-router";
 import type { I18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { documentsPath, projectSettingsPath, projectsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
+import { documentsPath, helpPath, projectSettingsPath, projectsPath, routePath, titleKeyOf } from "../../routes/route-table.ts";
 import { byNameOrder } from "../local/group-sessions.ts";
 import type { SessionFeed } from "../local/session-feed.ts";
 import { inTeam } from "../local/session-list.ts";
@@ -120,6 +120,7 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
         }),
       ),
     { id: "action:approvals", kind: "action", label: t("nav.waitingList"), detail: "", go: { to: routePath("R16") } },
+    { id: "action:help", kind: "action", label: t("frame.search.help"), detail: "", go: { to: helpPath() } },
     { id: "action:past-sessions", kind: "action", label: t(titleKeyOf("R25")), detail: "", go: { to: routePath("R25") } },
     ...(sideOpen === null ? [] : [{ id: "action:toggle-side", kind: "action", label: t(sideOpen ? "frame.side.close" : "frame.side.open"), detail: "", go: { toggle: "side" } } satisfies Candidate]),
     ...(sideOpen === null ? [] : [{ id: "action:open-file", kind: "action", label: t("frame.search.openFile"), detail: "", go: { open: "fileSearch" } } satisfies Candidate]),

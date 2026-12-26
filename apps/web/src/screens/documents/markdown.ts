@@ -22,8 +22,10 @@ function elementsOf(node: Nodes, found: Element[] = []): Element[] {
   return found;
 }
 
-/** 解けなければ null（呼び手は文字のまま出す） */
-export function markdownTree(markdown: string, footnoteLabel: string): MarkdownTree | null {
+/**
+ * 解けなければ null（呼び手は文字のまま出す）。titled は、文書の題をページの題（h1）に出しているか。文書の先頭の題を外し、ほかの見出しの段は変えない
+ */
+export function markdownTree(markdown: string, footnoteLabel: string, titled = false): MarkdownTree | null {
   try {
     const parsed = parseMarkdown(markdown.replace(FRONT_MATTER, ""));
     if (parsed === null) return null;
@@ -40,10 +42,13 @@ export function markdownTree(markdown: string, footnoteLabel: string): MarkdownT
       // 脚注の見出しの id は、脚注の番号の読み上げの名前が指しているので残す
       if (element.properties["id"] !== FOOTNOTE_LABEL) element.properties["id"] = `${ID_PREFIX}${slug}`;
       // ページの題が h1 なので 1 つ下げる
-      element.tagName = `h${Math.min(depth + 1, 6)}`;
+      element.tagName = `h${titled ? Math.max(depth, 2) : Math.min(depth + 1, 6)}`;
       return [{ depth, slug: element.properties["id"] === FOOTNOTE_LABEL ? "footnote-label" : slug, text }];
     });
-    return { root, headings };
+    const [first] = headings;
+    if (!titled || first?.depth !== 1) return { root, headings };
+    const title = `${ID_PREFIX}${first.slug}`;
+    return { root: { ...root, children: root.children.filter((node) => node.type !== "element" || node.properties["id"] !== title) }, headings: headings.slice(1) };
   } catch {
     return null;
   }

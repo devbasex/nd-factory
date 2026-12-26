@@ -2,6 +2,7 @@ import type { WebConfig } from "@nd-factory/contracts/web-config";
 import { type ReactNode, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
+import { helpPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 
 type Idp = WebConfig["idps"][number];
@@ -91,6 +92,10 @@ export function SigninScreen({ idps, onSignin, onRestart, offline, moved = false
             </Button>
           </div>
         )}
+        {/* ルーターの外のページなので、読み込み直して開く */}
+        <a className="nd-signin-help" href={helpPath()}>
+          {t("signin.help")}
+        </a>
       </div>
     </section>
   );
