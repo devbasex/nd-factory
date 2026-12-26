@@ -2,7 +2,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionRow, readMarkCodec, statusCodec, statusRow, tailCodec, type LocalSessionRow, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -407,4 +407,11 @@ export function buildAccept(machineId: Id<"mch">, session: LocalSessionRow | nul
     writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, id) }, condition: ANY, onConflict: "fail" });
   }
   return writes;
+}
+
+/** 会話へ送った文 1 つ。無いか、期限を過ぎていれば null */
+export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
+  const raw = await db.get("local", { pk: `MACHINE#${machineId}`, sk: `INPUT#${inputId}` }, true);
+  const read = raw === null ? null : readRow(localInputCodec, raw);
+  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
 }

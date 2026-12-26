@@ -4,6 +4,7 @@ import { rowCodec } from "../../row-codec.ts";
 import { githubRepo, utcDateTime } from "../../values.ts";
 import { expireAt, ISSUE_TITLE_MAX, overwriteRow, type RowKey, sha256Hex, uuid } from "../common.ts";
 import { verifyStep } from "../decisions.ts";
+import { actualEnvironment, requiredEnvironment } from "./acceptance-environments.ts";
 
 // 受け入れテスト（#2520。docs/nd-factory/detail/acceptance-tests.md）。行と見出しは、セッションとリポジトリの組ごとに置く。
 // リポジトリの名前は大文字と小文字を区別しないので、キーには小文字で入れる
@@ -17,12 +18,6 @@ export const ACCEPTANCE_REPOSITORIES_MAX = 100;
 export const acceptanceTestId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const webUrl = z.url({ protocol: /^https$/ }).max(500);
 const note = z.string().min(1).max(500);
-
-const deviceOs = z.enum(["macos", "windows", "linux", "chromeos", "ios", "android"]);
-// 要る環境（NDF の「行える場所」）。os_device は特定の OS の実機、permission は権限の要る設定、occasion は場面が来たとき。os は OS が決まっているときだけ
-const requiredEnvironment = z.strictObject({ place: z.enum(["phone", "pc_browser", "os_device", "permission", "occasion"]), os: deviceOs.nullable(), note: note.nullable() });
-// 「テスト開始」を押したブラウザーの環境。見分けられなければ、device は unknown、os と browser は null
-export const actualEnvironment = z.strictObject({ device: z.enum(["phone", "tablet", "pc", "unknown"]), os: deviceOs.nullable(), browser: z.string().min(1).max(64).nullable() });
 
 // 行の中身。check（確認すること）と steps（開く所・すること・よい状態）の 1 つの欄の上限は、検証依頼の手順と同じ 2,000 文字で、
 // nd ランタイムが切り、切った欄の名前を truncated に入れる（続きは url の Issue で読む）。steps は手順の無い行、document はテスト手順書の無い行で null

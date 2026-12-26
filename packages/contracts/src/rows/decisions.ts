@@ -3,6 +3,7 @@ import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
+import { substitution } from "./local/acceptance-environments.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -394,6 +395,8 @@ export const approvalRow = overwriteRow(1, {
   title: z.string().min(1).max(200),
   // 検証依頼のかかる時間と影響（材料の cost を切ったもの）。一覧が資料を読まずに出す。ほかの区分と前に書いた行には無い
   estimate: z.string().min(1).max(200).optional(),
+  // 検証依頼の材料の、受け入れテストの行の ID。一覧と通知と 5 秒ごとの読み出しが、資料を読まずに、人が始めたテストの依頼かを決める。受け入れテストでない依頼には無い
+  acceptance_test_id: verifyMaterial.shape.acceptance_test_id,
   // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
   material_digest: sha256Hex,
@@ -490,6 +493,8 @@ export const answerRow = overwriteRow(1, {
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
   // 検証依頼の「期待と違う」で、違った手順の番号（1 から）
   step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
+  // 受け入れテストを、要る環境の代わりに別の環境で行ったこと。始めた記録は後で消えるので、答えた時点のものを残す。代えていない答えには無い
+  substitution: substitution.optional(),
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,

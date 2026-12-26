@@ -30,7 +30,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, type Loaded } from "../projects/rows.ts";
-import { awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
+import { type AwaitDeps, awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
@@ -136,9 +136,10 @@ const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | 
  * マシンの API の関数は GitHub App の秘密鍵を持たないので、PR の先頭と CI はここで読まず、送る関数（notices/deliver.ts）が一覧と同じ判定で確かめ、答えられるまで待たせる。
  * waitingOf は、印のある依頼があるときだけ呼ぶ
  */
-async function noticeWhenAwaited(db: Db, approval: Loaded<ApprovalRow>, waitingOf: (projectId: string) => Promise<readonly ApprovalRow[]>, now: string, log: Logger): Promise<void> {
+async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>, waitingOf: (projectId: string) => Promise<readonly ApprovalRow[]>, now: string, log: Logger): Promise<void> {
+  const { db } = deps;
   const { origin, notice_pending: pending, ...rest } = approval.row;
-  if (pending !== true || origin === undefined || !(await awaitsPerson(db, approval.row, await waitingOf(approval.row.project_id), Date.parse(now)))) return;
+  if (pending !== true || origin === undefined || !(await awaitsPerson(deps, approval.row, await waitingOf(approval.row.project_id), Date.parse(now)))) return;
   const next: ApprovalRow = { ...rest, origin };
   // 並んだ書き込みに外れたら、次のハートビートが同じ印から続ける
   const material = await readMaterial(db, next.approval_id);
@@ -147,9 +148,10 @@ async function noticeWhenAwaited(db: Db, approval: Loaded<ApprovalRow>, waitingO
 
 /** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
 async function approvalsHeartbeat(
-  db: Db,
+  deps: AwaitDeps,
   input: { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk },
 ): Promise<ApprovalsHeartbeat> {
+  const { db } = deps;
   const { machineId, waiting, containers, now, log } = input;
   if (waiting === undefined) return {};
   const opens = await openApprovals(db, machineId);
@@ -174,7 +176,7 @@ async function approvalsHeartbeat(
   for (const { approval } of kept) {
     if (approval === null) continue;
     try {
-      await noticeWhenAwaited(db, approval, waitingOf, now, log);
+      await noticeWhenAwaited(deps, approval, waitingOf, now, log);
     } catch (error) {
       failures.push({ approval_id: approval.row.approval_id, error: error instanceof Error ? error.name : "unknown" });
     }
@@ -227,11 +229,12 @@ function resentAnswer(previous: AnswerRow, answerId: string, ownerId: string, no
 }
 
 /** 作ったばかりの依頼か、捌く者が人へ出したばかりの依頼を、行を読み直して知らせる。知らせられなくても元の書き込みは済んでいるので止めない（印が残り、次のハートビートが続ける） */
-async function noticeNow(db: Db, key: Parameters<typeof openApprovalKey>[0], now: string, log: Logger): Promise<void> {
+async function noticeNow(deps: AwaitDeps, key: Parameters<typeof openApprovalKey>[0], now: string, log: Logger): Promise<void> {
+  const { db } = deps;
   try {
     const open = await load(db, openApprovalCodec, openApprovalKey(key), "decisions");
     const approval = open === null ? null : await loadApproval(db, open.row.project_id, open.row.approval_id);
-    if (approval !== null) await noticeWhenAwaited(db, approval, (projectId) => waitingApprovals(db, projectId), now, log);
+    if (approval !== null) await noticeWhenAwaited(deps, approval, (projectId) => waitingApprovals(db, projectId), now, log);
   } catch (error) {
     log.error("人へ出した承認を知らせられない", { machine_id: key.machine_id, container_id: key.container_id, error: error instanceof Error ? error.name : "unknown" });
   }
@@ -243,7 +246,8 @@ async function noticeNow(db: Db, key: Parameters<typeof openApprovalKey>[0], now
  * 同じ出所と要約値の問いに 24 時間以内の答え（人・バトラー・オーガナイザー）があれば、人に限るものを除き、その答えを主体 system で 1 回だけ送り直す。
  * 送り直した後にまた来たら、経緯の印（repeated）を付けて、ふつうの依頼と同じく捌く者へ回す
  */
-async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit): Promise<"recorded" | "closed"> {
+async function createApproval(deps: AwaitDeps & { readonly github: Github }, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit): Promise<"recorded" | "closed"> {
+  const { db, github } = deps;
   const { container_id, repository, digest } = request;
   const { machine_id, user_id: owner_id } = machine;
   const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
@@ -289,7 +293,7 @@ async function createApproval(github: Github, db: Db, machine: Pick<MachineRow, 
   if (written.ok) await syncMergeCheckOf(github, db, { ...about, origin: { owner_id, machine_id, container_id, repository }, ...(request.pr === null ? {} : { pr: request.pr }) }, log);
   // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
   if (written.ok) await cancelUnwaited(db, project_id, log);
-  if (written.ok) await noticeNow(db, openKey, now, log);
+  if (written.ok) await noticeNow(deps, openKey, now, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
   if (written.ok || (await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions")) !== null) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");
@@ -320,9 +324,9 @@ function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin
   const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest, ...(withAnsweredAt ? { answered_at: answered.answer.row.answered_at } : {}) };
   if (answered.questionId === null) return { ...place, kind: "approval", word: answered.word, reason: answered.answer.row.reason ?? null };
   const { answer, word, questionId } = answered;
-  const { answered_by, answered_by_name: by = answered_by.user_id, step } = answer.row;
-  // 検証依頼の答えは、NDF の回答の名前で渡し、「期待と違う」には違った手順の番号を添える
-  if (word !== "reply") return { ...place, kind: "ask", question_id: questionId, option: NDF_VERIFY_OPTIONS[word], note: answer.row.reason ?? null, by, ...(word === "different" && step !== undefined ? { step } : {}) };
+  const { answered_by, answered_by_name: by = answered_by.user_id, step, substitution } = answer.row;
+  // 検証依頼の答えは、NDF の回答の名前で渡し、「期待と違う」には違った手順の番号を、代えた受け入れテストには代えたことを添える
+  if (word !== "reply") return { ...place, kind: "ask", question_id: questionId, option: NDF_VERIFY_OPTIONS[word], note: answer.row.reason ?? null, by, ...(word === "different" && step !== undefined ? { step } : {}), ...(substitution === undefined ? {} : { substitution }) };
   return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by };
 }
 
@@ -376,11 +380,11 @@ async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result:
 
 
 /** 捌く者の返しを当て、人へ出した依頼は、次のハートビートを待たずに知らせる（#2289） */
-async function triagesNoticed(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext): Promise<ApprovalTriageResult[]> {
-  const results = await applyTriages(db, machine, items, context);
+async function triagesNoticed(deps: AwaitDeps, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext): Promise<ApprovalTriageResult[]> {
+  const results = await applyTriages(deps.db, machine, items, context);
   for (const [index, { action, container_id, digest }] of items.entries()) {
     if (action !== "escalate" || results[index]?.result !== "recorded") continue;
-    await noticeNow(db, { machine_id: machine.machine_id, container_id, digest }, context.clock.iso(), context.log);
+    await noticeNow(deps, { machine_id: machine.machine_id, container_id, digest }, context.clock.iso(), context.log);
   }
   return results;
 }
@@ -391,12 +395,12 @@ export async function closeMachineApprovals(db: Db, machineId: string, log: Logg
 }
 
 /** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組。github は、承認のチェックを付けるときだけ使う */
-export const createApprovalMachineRoutes = ({ github }: { readonly github: Github }) => ({
-  heartbeat: approvalsHeartbeat,
-  create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit) => createApproval(github, db, machine, request, clock, log, resent),
+export const createApprovalMachineRoutes = ({ github, ...flags }: { readonly github: Github } & Pick<AwaitDeps, "flags">) => ({
+  heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[1]) => approvalsHeartbeat({ db, ...flags }, input),
+  create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit) => createApproval({ db, github, ...flags }, machine, request, clock, log, resent),
   answers: (db: Db, machineId: string, withAnsweredAt: boolean, log: Logger) => approvalAnswers(github, db, machineId, withAnsweredAt, log),
   answerFailed,
   // バトラーかオーガナイザーの返し（#1385・#1445）
-  triages: triagesNoticed,
+  triages: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext) => triagesNoticed({ db, ...flags }, machine, items, context),
 });
 export type ApprovalMachineRoutes = ReturnType<typeof createApprovalMachineRoutes>;

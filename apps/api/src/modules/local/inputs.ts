@@ -15,7 +15,7 @@ import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
 import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
-import { isExpired, isPcConversation, readSession } from "./rows.ts";
+import { isExpired, isPcConversation, readInput, readSession } from "./rows.ts";
 import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -76,12 +76,6 @@ export async function readInputs(db: Db, machineId: string, nowMs: number): Prom
     startKey = page.lastKey;
   } while (startKey !== null);
   return rows;
-}
-
-export async function readInput(db: Db, machineId: string, inputId: string, nowMs: number): Promise<LocalInputRow | null> {
-  const raw = await db.get("local", keyOf(machineId, inputId), true);
-  const read = raw === null ? null : readRow(localInputCodec, raw);
-  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
 }
 
 // 渡す長さを過ぎた、渡していない応答の停止か

@@ -1,6 +1,6 @@
 # 受け入れテストの一覧
 
-リリースが確認する環境に届いた後に残る、人にしかできない確認（Issue の `human:` の行）を **受け入れテスト** と呼び、進捗のパネルのカードに並べる設計である。項目を開いて「テスト開始」を押すと、オーガナイザーが AI でできる手順を先に済ませ、人の番になったら案内する。人が OK と答えると、Issue の完了と、一覧から外れることまでが自動で終わる。2026-12-26 にオーナーの承認を受けた（[#2626](https://github.com/devbasex/nd-factory/pull/2626)）。作ったのは、[一覧を受けて返す API](detail/acceptance-tests.md) と [「テスト開始」を受ける API](detail/acceptance-tests.md#始める)（どちらもフィーチャートグルで隠してある）と、行の ID の付いた検証依頼に人だけが答えられる守り（[人の番](#人の番)）だけで、ほかはまだ作っていない。
+リリースが確認する環境に届いた後に残る、人にしかできない確認（Issue の `human:` の行）を **受け入れテスト** と呼び、進捗のパネルのカードに並べる設計である。項目を開いて「テスト開始」を押すと、オーガナイザーが AI でできる手順を先に済ませ、人の番になったら案内する。人が OK と答えると、Issue の完了と、一覧から外れることまでが自動で終わる。2026-12-26 にオーナーの承認を受けた（[#2626](https://github.com/devbasex/nd-factory/pull/2626)）。作ったのは、[一覧を受けて返す API](detail/acceptance-tests.md)と [「テスト開始」を受ける API](detail/acceptance-tests.md#始める)（どちらもフィーチャートグルで隠してある）と、行の ID の付いた検証依頼に人だけが答えられる守り（[人の番](#人の番)）と、[始めたテストの検証依頼の扱い](detail/acceptance-tests.md#始めたテストの検証依頼)（承認待ちから外す・代えたことを答えに添える・「後で」で戻す）だけで、ほかはまだ作っていない。
 
 nd-factory が回す開発（B）のための製品の機能である。Issue は [#2045](https://github.com/devbasex/nd-factory/issues/2045)（設計のやり直しは [#2570](https://github.com/devbasex/nd-factory/issues/2570)）、見た目は [モック](mock/human-checks/README.md) にある。作るのは [#2520](https://github.com/devbasex/nd-factory/issues/2520)〜[#2522](https://github.com/devbasex/nd-factory/issues/2522) と、[足りない子](#作りの子の見直し) である。前の名前は「人の確認」で、ファイルの名前だけは、Issue からのリンクが切れないよう変えない。
 
