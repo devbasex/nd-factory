@@ -11,6 +11,13 @@
           "approval"
         ]
       },
+      "nd-feature-usage": {
+        "when": "ndf supervisor を回している間、1 日 1 回、機能の使われ方を読み、使われ方の少ない機能の名前を NDF の見張り（unused-features）が読むファイルに書く",
+        "command": "nd-feature-usage /work/nd-factory/.ndf/unused-features.json",
+        "avoid": "出た回数と人の数を、Issue・PR・コミットに写す（公開してよいのは機能の名前と、使われ方が少ないという判定だけ）",
+        "window": "screen",
+        "events": []
+      },
       "nd-doc-publish": {
         "when": "人に見せる報告・比較・図を共有文書に出し、返った URL を会話に書く（artifact は使わない）",
         "command": "nd-doc publish <ファイル>",

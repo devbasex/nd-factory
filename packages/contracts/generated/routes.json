@@ -1653,6 +1653,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/feature_usage/get",
+    "operation": "machine.feature_usage.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/organizer_wipes/create",
     "operation": "machine.organizer_wipes.create",
     "endpoint": "machine"

@@ -235,5 +235,6 @@
   "machine.acceptance_tests.create": null,
   "machine.settings_backups.get": null,
   "machine.settings_backups.update": null,
+  "machine.feature_usage.get": null,
   "machine.organizer_wipes.create": null
 }

@@ -16,6 +16,7 @@ import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
 import { createApiScope } from "../../src/entries/api-fn.ts";
 import { countFeatureUsage, JUDGED_DAYS, judgeUsage, LOW_BELOW } from "../../src/modules/saas/feature-usage.ts";
 import { createSaasHandlers, featureFlagsOf } from "../../src/modules/saas/index.ts";
+import * as machineSide from "./machine-harness.ts";
 
 // 機能の使われ方（docs/nd-factory/feature-usage.md）。集計の関数と読み取りの操作を、偽の表の上でつなぐ
 
@@ -210,5 +211,28 @@ describe("saas_feature_usage.get", () => {
     const w = world();
     w.saasOwner(A);
     expect((await w.read(human(A))).item).toMatchObject({ counted_days: [], features: [] });
+  });
+});
+
+describe("エンドポイント machine の読み取り（machine.feature_usage.get）", () => {
+  const PATH = "/v1/machine/feature_usage/get";
+  const asked = async (owner: boolean) => {
+    const e = await machineSide.newEnv();
+    if (owner) e.table.seed("saas", writeRow(saasOwnerCodec, { schema_version: 1, incarnation: INC, user_id: machineSide.OWNER, added_at: NOW }));
+    e.table.seed("saas", writeRow(usageDayCodec, { schema_version: 1, incarnation: INC, counted_at: NOW, day: DAY, operations: [{ name: "local_inputs.create", uses: 3, people: 2 }], flags: [] }));
+    const { token, nonce } = await machineSide.register(e);
+    const response = await machineSide.send(e, { path: PATH, token, nonce, body: {} });
+    return { status: response.statusCode, body: machineSide.bodyOf(response) };
+  };
+
+  it("SaaS オーナーの PC には、日ごとの回数と人の数と判定を返す", async () => {
+    const { status, body } = await asked(true);
+    expect([status, body["counted_days"]]).toEqual([200, [DAY]]);
+    expect(body["features"]).toContainEqual({ kind: "operation", name: "local_inputs.create", status: "recent", uses: 3, days: [{ day: DAY, uses: 3, people: 2 }] });
+  });
+
+  it("ほかの人の PC には、在ることも伝えない", async () => {
+    const { status, body } = await asked(false);
+    expect([status, body["reason"], body["features"]]).toEqual([404, "not_found", undefined]);
   });
 });

@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -9,6 +9,7 @@ import { isHeavyRead, meterReads } from "@nd-factory/core/read-meter";
 import { isContentRejected } from "@nd-factory/core/retry";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { CarryAnswer } from "../local/session-carries.ts";
+import { featureUsageForOwner } from "../saas/feature-usage.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
 import type { Id } from "@nd-factory/core/ids";
 import { heartbeatsCreate } from "./heartbeats.ts";
@@ -77,6 +78,7 @@ const RUN_TALK_CHUNK_OPERATION = "machine.run_talk_messages.create";
 const ACCEPTANCE_TESTS_OPERATION = "machine.acceptance_tests.create";
 const BROWSER_CONNECTIONS_OPERATION = "machine.browser_connections.create";
 const BROWSER_CONNECTION_GET_OPERATION = "machine.browser_connections.get";
+const FEATURE_USAGE_OPERATION = "machine.feature_usage.get";
 const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
 const SETTINGS_BACKUP_UPDATE_OPERATION = "machine.settings_backups.update";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
@@ -669,6 +671,15 @@ async function browserConnectionGet(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [auditOf({ targetIds: { session_id } })], async () => status);
 }
 
+// 機能の使われ方（docs/nd-factory/feature-usage.md の「セッションの中で読む」）。持ち主が SaaS オーナーでなければ、在ることも伝えずに断る
+async function featureUsageGet(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf } = exchange;
+  if (!featureUsageRequest.safeParse(json).success) return problem(400, "body_invalid");
+  const usage = await featureUsageForOwner(deps.db, auth.userId);
+  if (usage === null) return problem(404, "not_found");
+  return commitAndReply(exchange, [auditOf()], async () => usage);
+}
+
 // PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
 // ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
 async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
@@ -805,6 +816,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [ACCEPTANCE_TESTS_OPERATION, acceptanceTestsCreate],
   [BROWSER_CONNECTIONS_OPERATION, browserConnectionCreate],
   [BROWSER_CONNECTION_GET_OPERATION, browserConnectionGet],
+  [FEATURE_USAGE_OPERATION, featureUsageGet],
   [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],
   [SETTINGS_BACKUP_UPDATE_OPERATION, settingsBackupsUpdate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],

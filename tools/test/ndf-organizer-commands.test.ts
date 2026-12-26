@@ -26,6 +26,13 @@ describe("organizer.commands", () => {
     expect(byEvent("newer_version")).toEqual(["bash /opt/nd-session/session.sh update-ndf"]);
   });
 
+  it("使われ方の少ない機能を書くファイルは、NDF の見張りが読む場所と同じで、Git に入らない", () => {
+    const project = JSON.parse(readFileSync(new URL(".ndf/project.json", root), "utf8")) as { workflow: { health: { items: Record<string, { file: string }> } } };
+    const file = project.workflow.health.items["unused-features"]!.file;
+    expect(commands["nd-feature-usage"]?.["command"]).toBe(`nd-feature-usage /work/nd-factory/${file}`);
+    expect(readFileSync(new URL(".ndf/.gitignore", root), "utf8").split("\n").map((line) => `.ndf/${line}`)).toContain(file);
+  });
+
   it("NDF を上げるコマンドは、セッションのコンテナの手順にある", () => {
     const script = readFileSync(new URL("apps/nd-runtime/session/session.sh", root), "utf8");
     expect(script).toMatch(/^update-ndf\)$/m);
