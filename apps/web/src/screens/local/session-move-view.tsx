@@ -84,7 +84,7 @@ export function useSessionMove(client: RouteClient<"R2"> | RouteClient<"R17">, i
     phase,
     carry: facts.container.carry,
     nameOf,
-    readOmitted: online && editorBlockOf(facts.container, machine, true) === null ? readOmitted : null,
+    readOmitted: online && editorBlockOf(facts.container, machine) === null ? readOmitted : null,
     left: leftBehind(feed, facts.container).map((left) => <LeftDelete key={left.machine_id} {...{ client: client as RouteClient<"R17">, io, feed, returnTo }} container={left} />),
     closeArrival: () => setClosed(true),
     targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,

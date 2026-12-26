@@ -4,6 +4,7 @@ import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { NDF_SETTING_TEXT_MAX, ndfSettingValue, sessionNumber } from "../rows/local.ts";
+import { usageStatus } from "../rows/saas.ts";
 import { emailLabel } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -16,6 +17,7 @@ import { list, one, uuid } from "./samples.ts";
 const { read, human } = ownedBy("#1751");
 const { read: readForPage } = ownedBy("#1752");
 const { read: readMode, human: humanMode } = ownedBy("#2209");
+const { read: readUsage } = ownedBy("#2580");
 
 // 最後の SaaS オーナーを外す・退会する要求の拒み（docs/nd-factory/feature-toggles.md の「SaaS オーナー」）
 export const LAST_SAAS_OWNER = { code: "last_saas_owner", status: 409, when: "always" } as const;
@@ -118,6 +120,15 @@ const auditRow = z.strictObject({
   changes: z.array(change).min(1).max(100),
 });
 
+// 機能 1 つの使われ方。uses は判定に使う日の合計で、unmeasured は null。days は使われた日だけを新しい順に持つ。使った人は数だけで、誰かは返さない
+const featureUsage = z.strictObject({
+  kind: z.enum(["operation", "flag"]),
+  name: z.string().min(1).max(100),
+  status: usageStatus,
+  uses: z.int().min(0).nullable(),
+  days: z.array(z.strictObject({ day: z.iso.date(), uses: z.int().min(1), people: z.int().min(1) })),
+});
+
 export const SAAS_OPERATIONS = [
   // 利用者を ID か、確認済みのメールアドレスの完全一致で 1 人だけ指す（#1752）。当たらないか、同じアドレスを複数の利用者が持てば 404 not_found
   readForPage("saas_users.get", ["F47"], {
@@ -203,6 +214,27 @@ export const SAAS_OPERATIONS = [
           },
         ]),
       ],
+    },
+  }),
+  // counted_days は数え終えた日（UTC。新しい順）。ここに無い日は 0 回でなく、数えていない日
+  readUsage("saas_feature_usage.get", ["F47"], {
+    item: z.strictObject({}),
+    result: okItem(z.strictObject({ counted_days: z.array(z.iso.date()), judged_days: z.int().min(1), low_below: z.int().min(1), features: z.array(featureUsage) })),
+    examples: {
+      normal: [
+        one({
+          counted_days: ["2026-01-15", "2026-01-14"],
+          judged_days: 14,
+          low_below: 10,
+          features: [
+            { kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-01-14", uses: 2, people: 1 }] },
+            { kind: "flag", name: "element_pick", status: "unmeasured", uses: null, days: [] },
+            { kind: "operation", name: "local_inputs.create", status: "used", uses: 58, days: [{ day: "2026-01-15", uses: 30, people: 2 }, { day: "2026-01-14", uses: 28, people: 2 }] },
+          ],
+        }),
+      ],
+      edge: [one({ counted_days: ["2026-01-15"], judged_days: 14, low_below: 10, features: [{ kind: "operation", name: "consultations.create", status: "recent", uses: 0, days: [] }] })],
+      empty: one({ counted_days: [], judged_days: 14, low_below: 10, features: [] }),
     },
   }),
 ] as const;

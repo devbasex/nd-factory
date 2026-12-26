@@ -159,11 +159,11 @@ describe("エディターの場所", () => {
   const C = "/m/mch_1/c/dev-1/sessions/organizer-3";
 
   it("セッションのコンテナごとに 1 つ開き、別のセッションの会話かエディターを開いても、前のエディターは開いた会話のまま残る", () => {
-    const places = visit(`${A}?panel=editor`, C, `${C}?panel=editor&wide=1`);
+    const places = visit(`${A}?panel=editor`, C, `${C}?panel=editor`);
     expect(places.url).toBe("editor:dev-1");
     expect(openDocks(places).map(({ id, place }) => [id, `${place.pathname}${place.search}`])).toEqual([
       ["editor:dev-0", `${A}?panel=editor`],
-      ["editor:dev-1", `${C}?panel=editor&wide=1`],
+      ["editor:dev-1", `${C}?panel=editor`],
     ]);
   });
 

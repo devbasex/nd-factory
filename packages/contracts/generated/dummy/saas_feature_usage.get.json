@@ -1,0 +1,107 @@
+{
+  "operation": "saas_feature_usage.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "counted_days": [
+          "2026-01-15",
+          "2026-01-14"
+        ],
+        "judged_days": 14,
+        "low_below": 10,
+        "features": [
+          {
+            "kind": "flag",
+            "name": "local_browser",
+            "status": "low",
+            "uses": 2,
+            "days": [
+              {
+                "day": "2026-01-14",
+                "uses": 2,
+                "people": 1
+              }
+            ]
+          },
+          {
+            "kind": "flag",
+            "name": "element_pick",
+            "status": "unmeasured",
+            "uses": null,
+            "days": []
+          },
+          {
+            "kind": "operation",
+            "name": "local_inputs.create",
+            "status": "used",
+            "uses": 58,
+            "days": [
+              {
+                "day": "2026-01-15",
+                "uses": 30,
+                "people": 2
+              },
+              {
+                "day": "2026-01-14",
+                "uses": 28,
+                "people": 2
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "empty": {
+    "ok": true,
+    "item": {
+      "counted_days": [],
+      "judged_days": 14,
+      "low_below": 10,
+      "features": []
+    }
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "counted_days": [
+          "2026-01-15"
+        ],
+        "judged_days": 14,
+        "low_below": 10,
+        "features": [
+          {
+            "kind": "operation",
+            "name": "consultations.create",
+            "status": "recent",
+            "uses": 0,
+            "days": []
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

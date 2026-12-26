@@ -183,6 +183,7 @@
 | `saas_developer_modes.list` | `/v1/saas_developer_modes/list` | F47 | ツール | — | 読む（read） |
 | `saas_developer_modes.update` | `/v1/saas_developer_modes/update` | F47 | 依頼と材料の読み出しだけ（`saas_developer_modes.list`） | `human_only` | 書く |
 | `saas_audit_records.list` | `/v1/saas_audit_records/list` | F47 | ツール | — | 読む（read） |
+| `saas_feature_usage.get` | `/v1/saas_feature_usage/get` | F47 | ツール | — | 読む（read） |
 | `organizers.list` | `/v1/organizers/list` | F24 | ツール | — | 読む（read） |
 | `organizers.get` | `/v1/organizers/get` | F24 | ツール | — | 読む（read） |
 | `organizers.create` | `/v1/organizers/create` | F24 | 依頼と材料の読み出しだけ（`organizers.list`） | `human_only` | 書く |
@@ -344,6 +345,7 @@
 | F47 の SaaS 管理（`saas_flags.*`・`saas_owners.*`・`saas_audit_records.list`） | #1751 |
 | F47 の開発者モード（`saas_developer_modes.*`） | #2209 |
 | F47 の、SaaS 管理ページが利用者を指す読み出し（`saas_users.get`） | #1752 |
+| F47 の、機能の使われ方の読み出し（`saas_feature_usage.get`） | #2580 |
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
 | F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。フロントは #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |

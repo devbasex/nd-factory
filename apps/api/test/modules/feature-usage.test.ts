@@ -1,0 +1,196 @@
+import { FEATURE_FLAG_NAMES } from "@nd-factory/contracts/feature-flags";
+import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { auditCodec, type AuditRow } from "@nd-factory/contracts/rows/audit";
+import type { ProjectRow } from "@nd-factory/contracts/rows/projects";
+import { globalFlagCodec, saasOwnerCodec, usageDayCodec, type UsageCount, type UsageDayRow } from "@nd-factory/contracts/rows/saas";
+import { userCodec } from "@nd-factory/contracts/rows/users";
+import type { AuthSetup, Principal } from "@nd-factory/core/auth";
+import { createClock } from "@nd-factory/core/clock";
+import type { Db } from "@nd-factory/core/db";
+import { dispatch } from "@nd-factory/core/dispatch";
+import type { Id } from "@nd-factory/core/ids";
+import { createLogger } from "@nd-factory/core/log";
+import { describe, expect, it } from "vitest";
+import { fakeTable } from "../../../../packages/core/test/fakes/table.ts";
+import { createApiScope } from "../../src/entries/api-fn.ts";
+import { countFeatureUsage, JUDGED_DAYS, judgeUsage, LOW_BELOW } from "../../src/modules/saas/feature-usage.ts";
+import { createSaasHandlers, featureFlagsOf } from "../../src/modules/saas/index.ts";
+
+// 機能の使われ方（docs/nd-factory/feature-usage.md）。集計の関数と読み取りの操作を、偽の表の上でつなぐ
+
+const INC = "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b";
+const NOW = "2026-12-20T01:00:00.000Z";
+const [TODAY, DAY, BEFORE] = ["2026-12-20", "2026-12-19", "2026-12-18"];
+const id = (kind: string, n: number) => `${kind}_01890a5d-ac96-774b-bcce-${n.toString(16).padStart(12, "0")}`;
+const [A, B] = [id("usr", 1), id("usr", 2)] as [Id<"usr">, Id<"usr">];
+const PROJECT = id("prj", 1) as Id<"prj">;
+const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "jti", boundAuthTime: NOW, authTime: 1 });
+
+type Used = Partial<Pick<AuditRow, "project_id" | "item_index" | "result">> & { readonly at?: string; readonly actor?: AuditRow["actor"] };
+
+function world() {
+  const table = fakeTable();
+  const queried: string[] = [];
+  const scanned: string[] = [];
+  const db: Db = {
+    ...table.db,
+    query: async (name, key, opts) => {
+      if (name === "audit") queried.push(`${key.partition.value} ${key.sort?.op === "begins_with" ? key.sort.value : "?"}`);
+      return table.db.query(name, key, opts);
+    },
+    scan: async (name, opts) => {
+      scanned.push(name);
+      return table.db.scan(name, opts);
+    },
+  };
+  const clock = createClock(() => Date.parse(NOW));
+  const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => undefined);
+  for (const userId of [A, B]) table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: userId, login_count: 1, display_name: "acme-name", created_at: NOW }));
+  const saasOwner = (userId: Id<"usr">) => table.seed("saas", writeRow(saasOwnerCodec, { schema_version: 1, incarnation: INC, user_id: userId, added_at: NOW }));
+  let n = 0;
+  const used = (userId: Id<"usr">, operation: string, more: Used = {}) => {
+    n += 1;
+    const row = { schema_version: 1, audit_id: id("aud", n), request_id: "r", at: `${DAY}T03:00:00.000Z`, actor: { kind: operation.startsWith("machine.") ? "machine" : "human", user_id: userId }, channel: "screen", operation, target_ids: [], result: { outcome: "ok", status: 200, reasons: [] }, expire_at: 1_900_000_000, ...more } as AuditRow;
+    table.seed("audit", writeRow(auditCodec, row));
+  };
+  const count = () => countFeatureUsage({ db, clock, log });
+  const dayRow = (day: string) => table.rows("saas").find((r) => r["sk"] === `DAY#${day}`) as UsageDayRow | undefined;
+  const seedDay = (row: Pick<UsageDayRow, "day" | "operations" | "flags">) => table.seed("saas", writeRow(usageDayCodec, { schema_version: 1, incarnation: INC, counted_at: NOW, ...row }));
+  const read = async (principal: Principal) => {
+    const handlers = createSaasHandlers(featureFlagsOf(db, clock, log), async () => []);
+    const out = await dispatch({ endpoint: "user", channel: "screen", operation: "saas_feature_usage.get", token: null, principal, items: [{}], requestId: "req-1", remainingMs: () => 10_000 }, { operations: OPERATIONS, handlers, scope: createApiScope(db), auth: {} as AuthSetup, db, clock, log });
+    return (out.kind === "items" ? out.items[0] : out) as { ok: boolean; reason?: string; item?: { counted_days: string[]; features: { name: string; kind: string; status: string; uses: number | null; days: unknown[] }[] } };
+  };
+  return { table, db, queried, scanned, saasOwner, used, count, dayRow, seedDay, read };
+}
+
+const of = (counts: readonly UsageCount[] | undefined, name: string) => counts?.find((c) => c.name === name);
+const project = { schema_version: 1, version: 1, incarnation: INC, project_id: PROJECT } as unknown as ProjectRow;
+
+describe("日ごとの集計", () => {
+  it("操作ごとに、使われた回数と使った人の数を数え、使われなかった操作は 0 で残す", async () => {
+    const w = world();
+    w.used(A, "local_inputs.create");
+    w.used(A, "local_inputs.create");
+    w.used(B, "local_inputs.create");
+    await w.count();
+    expect(of(w.dayRow(DAY!)?.operations, "local_inputs.create")).toEqual({ name: "local_inputs.create", uses: 3, people: 2 });
+    expect(of(w.dayRow(DAY!)?.operations, "consultations.create")).toEqual({ name: "consultations.create", uses: 0, people: 0 });
+  });
+
+  it("プロジェクトの区切りにある記録も、同じ人として数える", async () => {
+    const w = world();
+    w.table.seed("projects", { ...project, pk: `PROJECT#${PROJECT}`, sk: "PROJECT" });
+    w.used(A, "approvals.answer");
+    w.used(A, "approvals.answer", { project_id: PROJECT });
+    await w.count();
+    expect(of(w.dayRow(DAY!)?.operations, "approvals.answer")).toMatchObject({ uses: 2, people: 1 });
+  });
+
+  it("要素の行・断った要求・サーバーがマシンの要求の中で書いた行・終わっていない日の行は数えない", async () => {
+    const w = world();
+    w.used(A, "local_inputs.create", { item_index: 0 });
+    w.used(A, "local_inputs.create", { result: { outcome: "rejected", status: 403, reasons: [] } });
+    w.used(A, "local_inputs.create", { actor: { kind: "machine", user_id: A } });
+    w.used(A, "local_inputs.create", { at: `${TODAY}T00:00:00.000Z` });
+    await w.count();
+    expect(of(w.dayRow(DAY!)?.operations, "local_inputs.create")).toMatchObject({ uses: 0, people: 0 });
+    expect(w.dayRow(TODAY!)).toBeUndefined();
+  });
+
+  it("トグルは対応する操作の合計で数え、同じ人が 2 つの操作を使っても 1 人にする。断った理由のある行は数えない。Off のトグルと数えられないトグルは行に置かない", async () => {
+    const w = world();
+    w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: false, updated_at: NOW }));
+    w.used(A, "local_browsers.create");
+    w.used(A, "machine.browser_connections.create");
+    w.used(A, "machine.browser_connections.create", { result: { outcome: "ok", status: 200, reasons: ["feature_disabled"] } });
+    await w.count();
+    const flags = w.dayRow(DAY!)?.flags;
+    expect(of(flags, "local_browser")).toEqual({ name: "local_browser", uses: 2, people: 1 });
+    expect(of(flags, "session_move")).toBeUndefined();
+    expect(of(flags, "element_pick")).toBeUndefined();
+  });
+
+  it("行に、利用者とプロジェクトの ID・呼び名を残さない", async () => {
+    const w = world();
+    w.table.seed("projects", { ...project, pk: `PROJECT#${PROJECT}`, sk: "PROJECT" });
+    w.used(A, "approvals.answer", { project_id: PROJECT });
+    await w.count();
+    const text = JSON.stringify(w.dayRow(DAY!));
+    for (const secret of [A, PROJECT, "acme-name"]) expect(text).not.toContain(secret);
+  });
+
+  it("操作の記録は走査せず、日で絞って引く。数え終えた日は読み直さず、抜けた日だけを数える", async () => {
+    const w = world();
+    w.seedDay({ day: BEFORE!, operations: [], flags: [] });
+    await w.count();
+    expect(w.scanned).not.toContain("audit");
+    expect(w.queried.sort()).toEqual([DAY, "2026-12-17"].flatMap((day) => [A, B].map((user) => `USER#${user} ${day}T`)).sort());
+    w.queried.length = 0;
+    await w.count();
+    expect(w.queried).toEqual([]);
+  });
+});
+
+describe("使われ方の少ない機能の判定", () => {
+  const days = (n: number, uses: number): UsageCount[] => Array.from({ length: n }, () => ({ name: "x", uses, people: uses === 0 ? 0 : 1 }));
+
+  it("14 日そろい、合計が境目より少なければ low、境目なら used", () => {
+    const rest = days(JUDGED_DAYS - 1, 0);
+    expect(judgeUsage([{ name: "x", uses: LOW_BELOW - 1, people: 1 }, ...rest], true)).toEqual({ status: "low", uses: LOW_BELOW - 1 });
+    expect(judgeUsage([{ name: "x", uses: LOW_BELOW, people: 1 }, ...rest], true)).toEqual({ status: "used", uses: LOW_BELOW });
+  });
+
+  it("出してから 14 日たっていなければ、使われていなくても low にしない", () => {
+    expect(judgeUsage(days(JUDGED_DAYS - 1, 0), true).status).toBe("recent");
+    expect(judgeUsage([...days(JUDGED_DAYS - 1, 0), undefined, ...days(3, 0)], true).status).toBe("recent");
+  });
+
+  it("14 日より前の使われ方は足さない", () => {
+    expect(judgeUsage([...days(JUDGED_DAYS, 0), ...days(5, 100)], true)).toEqual({ status: "low", uses: 0 });
+  });
+
+  it("めったに使わない操作は判定しない", () => {
+    expect(judgeUsage(days(JUDGED_DAYS, 0), false).status).toBe("not_judged");
+  });
+});
+
+describe("saas_feature_usage.get", () => {
+  const seeded = () => {
+    const w = world();
+    w.saasOwner(A);
+    const zero = (name: string) => ({ name, uses: 0, people: 0 });
+    for (let d = 1; d <= JUDGED_DAYS; d += 1) {
+      const day = `2026-12-${String(d).padStart(2, "0")}`;
+      w.seedDay({ day, operations: [{ name: "local_inputs.create", uses: 5, people: 2 }, zero("consultations.create"), zero("teams.delete"), zero("saas_flags.list"), zero("saas_developer_modes.update")], flags: [d === 3 ? { name: "local_browser", uses: 2, people: 1 } : zero("local_browser")] });
+    }
+    return w;
+  };
+
+  it("SaaS オーナーは、操作とトグルごとの日ごとの数と、使われ方の少ない機能を読める", async () => {
+    const { item } = await seeded().read(human(A));
+    const feature = (name: string) => item?.features.find((f) => f.name === name);
+    expect(item?.counted_days).toHaveLength(JUDGED_DAYS);
+    expect(item?.counted_days[0]).toBe("2026-12-14");
+    expect(feature("local_browser")).toEqual({ kind: "flag", name: "local_browser", status: "low", uses: 2, days: [{ day: "2026-12-03", uses: 2, people: 1 }] });
+    expect(feature("consultations.create")?.status).toBe("low");
+    expect(feature("local_inputs.create")).toMatchObject({ kind: "operation", status: "used", uses: 70 });
+    expect([feature("teams.delete")?.status, feature("saas_flags.list")?.status, feature("saas_developer_modes.update")?.status]).toEqual(["not_judged", "not_judged", "not_judged"]);
+    expect(feature("element_pick")).toEqual({ kind: "flag", name: "element_pick", status: "unmeasured", uses: null, days: [] });
+    expect(item?.features.filter((f) => f.kind === "flag").map((f) => f.name)).toEqual([...FEATURE_FLAG_NAMES]);
+  });
+
+  it("SaaS オーナーの委任も読め、SaaS オーナーでない人には 404 not_found を返す", async () => {
+    const w = seeded();
+    const delegation: Principal = { kind: "delegation", userId: A, delegationId: id("dlg", 9) as Id<"dlg">, scope: { projectIds: [PROJECT], operations: "read" }, clientName: "acme-agent" };
+    expect((await w.read(delegation)).ok).toBe(true);
+    expect(await w.read(human(B))).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+  });
+
+  it("まだ 1 日も数えていなければ、0 回とせずに空で返す", async () => {
+    const w = world();
+    w.saasOwner(A);
+    expect((await w.read(human(A))).item).toMatchObject({ counted_days: [], features: [] });
+  });
+});

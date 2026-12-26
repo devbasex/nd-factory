@@ -491,7 +491,7 @@ export function EditorPanel({ client, machine, container, working, resume, onFin
   return (
     <div className="nd-editor" data-part="editor" onKeyDown={onKeyDown}>
       <EditorNotes working={working} note={note} />
-      {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onForce={files.force} onRetry={files.retry} />}
+      {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
       {/* 中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
       <div className="nd-editor-doc" hidden={!opened || (block !== null && block !== "dropped")}>
         <EditorTabs tabs={order.flatMap((path) => tabs.current.get(path) ?? [])} current={current} onShow={(path) => show(path, null)} onPin={pin} />

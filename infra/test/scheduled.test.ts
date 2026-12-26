@@ -27,8 +27,8 @@ describe("addLocalPurgeSchedule", () => {
   const template = build();
 
   it("rate 10 分のスケジュールが、定期ジョブの関数を指す", () => {
-    // ほかの 2 つは、まとめて受け取る通知先へ送る関数（app-stack/ のテスト）と、導入の時の移行（app-stack-row-version.test.ts）のスケジュール
-    const schedules = Object.values(resources(template)).filter((r) => r.Type === "AWS::Scheduler::Schedule" && !["acme-test-notify-digest", "acme-test-saas-migrate"].includes(String(r.Properties?.["Name"])));
+    // ほかの 3 つは、まとめて受け取る通知先へ送る関数（app-stack/ のテスト）と、導入の時の移行（app-stack-row-version.test.ts）と、機能の使われ方（app-stack/feature-usage.test.ts）のスケジュール
+    const schedules = Object.values(resources(template)).filter((r) => r.Type === "AWS::Scheduler::Schedule" && !["acme-test-notify-digest", "acme-test-saas-migrate", "acme-test-feature-usage"].includes(String(r.Properties?.["Name"])));
     expect(schedules).toHaveLength(1);
     const schedule = schedules[0]!.Properties ?? {};
     expect(schedule["Name"]).toBe("acme-test-local-purge");

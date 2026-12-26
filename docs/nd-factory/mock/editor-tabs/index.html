@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>エディターのファイルのタブとメニューのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と大きさは editor/ と panels/ のモックと同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d);
+  --selected: light-dark(#ebe7db, #383733); --hover: light-dark(#efede6, #3a3936);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --focus: light-dark(#2563eb, #93c5fd);
+  --header: #2b2a27; --header-text: #f9fafb;
+  --warn-bg: light-dark(#fef9c3, #3a3210); --warn-text: light-dark(#713f12, #fde68a); --error: light-dark(#b91c1c, #fca5a5);
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace; --target: 32px;
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif }
+h1, h2, p { margin: 0 }
+button, input, select, textarea { font: inherit; color: inherit }
+button { min-height: var(--target); padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer; white-space: nowrap }
+button.pri { background: var(--pri); color: var(--onpri); border-color: var(--pri) }
+button:disabled, [aria-disabled=true] { opacity: .55; cursor: default }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 12px; background: var(--header); color: var(--header-text); border-bottom: 2px dashed var(--header-text) }
+.tools h1 { font-size: 14px }
+.tools select { min-height: 32px; color: #1f1e1c; background: #f9fafb; border: 1px solid #888; border-radius: 6px }
+.lead { padding: 8px 16px; color: var(--muted); font-size: 12px; max-width: 1100px }
+.stage { padding: 16px }
+.screen { position: relative; width: 1240px; max-width: 100%; height: 680px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); background: var(--ground) }
+[data-view=phone] .stage { padding: 0 }
+[data-view=phone] .screen { width: 390px; height: 760px; --target: 44px }
+
+.base { flex: 1; display: flex; flex-direction: column; min-height: 0 }
+.dock { flex: 1; display: flex; min-height: 0 }
+.abar { flex: none; width: 48px; display: flex; flex-direction: column; background: var(--side); border-right: 1px solid var(--border) }
+.abar button { height: 44px; padding: 0; border: 0; border-left: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px }
+.abar button[aria-pressed=true] { border-left-color: var(--pri); color: var(--text) }
+.side { flex: 0 0 240px; overflow: auto; background: var(--side); border-right: 1px solid var(--border); font-size: 13px }
+[data-view=phone] .side { flex: 1; border: 0 }
+.place { padding: 8px 12px 4px; font-weight: 600 }
+.node { display: flex; align-items: center; min-height: 28px }
+[data-view=phone] .node { min-height: 44px }
+.node:hover { background: var(--hover) }
+.node.on { background: var(--selected) }
+.node .name { flex: 1; min-height: 28px; padding: 0 4px; border: 0; background: transparent; text-align: left; overflow: hidden; text-overflow: ellipsis }
+.node .more { min-height: 28px; width: 28px; padding: 0; border: 0; background: transparent }
+[data-view=phone] .node button { min-height: 44px } [data-view=phone] .node .more { width: 44px }
+.field { display: block; width: calc(100% - 16px); min-height: var(--target); margin: 6px 8px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface) }
+
+.pane { flex: 1; display: flex; flex-direction: column; background: var(--ground) }
+.pane.sub { flex: 0 0 340px; border-left: 6px solid var(--border) }
+.tabs { display: flex; min-height: 36px; padding-top: 4px; background: var(--selected); flex: none }
+.tablist { flex: 1; display: flex; overflow-x: auto; scrollbar-width: thin }
+.tab { flex: none; display: flex; align-items: center; max-width: 260px; padding-right: 4px; border-radius: 8px 8px 0 0; color: var(--muted) }
+.tab [role=tab] { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; overflow: hidden }
+.tab .t { overflow: hidden; text-overflow: ellipsis }
+.tab .where { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis }
+.tab.on { background: var(--ground); color: var(--text); box-shadow: inset 0 1px 0 var(--border), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.pane.focus .tab.on { box-shadow: inset 0 2px 0 var(--focus), inset 1px 0 0 var(--border), inset -1px 0 0 var(--border) }
+.tab.preview .t { font-style: italic }
+.mark { color: var(--pri) }
+.x { width: 24px; min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--muted) }
+.x:hover { background: var(--hover) }
+.pmenu { width: 36px; padding: 0; border: 0; background: transparent }
+
+/* 本文の上のメニュー 1 行 */
+.bar { display: flex; align-items: center; min-height: 32px; padding: 0 6px; border-bottom: 1px solid var(--border); flex: none }
+.bar button { min-height: 28px; border: 0; background: transparent }
+.bar button:hover, .bar button[aria-expanded=true] { background: var(--hover) }
+.menu { position: absolute; z-index: 10; width: 20rem; max-width: calc(100% - 8px); overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left }
+.menu button:not([aria-disabled=true]):hover { background: var(--hover) }
+.menu button > span { flex: 1; overflow: hidden; text-overflow: ellipsis }
+.menu kbd { color: var(--muted); font: 12px var(--mono) }
+.menu h2 { margin: 6px 10px 2px; color: var(--muted); font-size: 12px }
+.menu h2:not(:first-child) { border-top: 1px solid var(--border); padding-top: 6px }
+.menu .why { padding: 0 10px 6px; color: var(--muted); font-size: 12px }
+
+.banner { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; background: var(--warn-bg); color: var(--warn-text); font-size: 13px; flex: none }
+.banner p { flex: 1 1 220px } .banner button { background: var(--surface); color: var(--text) }
+.find { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: var(--side); border-bottom: 1px solid var(--border); flex: none }
+.find input { flex: 1 1 110px; min-height: var(--target); padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface) }
+.host { flex: 1; display: flex; min-height: 0 }
+.host textarea { flex: 1; resize: none; border: 0; padding: 8px 12px; background: var(--surface); font: 13px/1.6 var(--mono); outline-offset: -2px }
+.status { display: flex; gap: 12px; align-items: center; min-height: 32px; padding: 2px 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; flex: none }
+.status .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.status button { min-height: 26px } [data-view=phone] .status button { min-height: 44px }
+.chat { flex: 1; padding: 12px; display: grid; gap: 10px; align-content: start }
+.msg { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px }
+
+.title { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 4px; border-bottom: 1px solid var(--border); flex: none }
+.title .switch { flex: 1; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; font-weight: 600; overflow: hidden }
+.title .switch span:first-child { overflow: hidden; text-overflow: ellipsis }
+.title .icon { width: 44px; padding: 0; border: 0; background: transparent }
+.bottom { display: flex; border-top: 1px solid var(--border); background: var(--surface); flex: none }
+.bottom button { flex: 1; min-height: 48px; padding: 0 4px; border: 0; background: transparent; font-size: 13px }
+
+.back { position: absolute; inset: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: #0006 }
+.dialog { width: 440px; max-width: 100%; display: grid; gap: 12px; padding: 16px; border-radius: 10px; background: var(--surface) }
+.dialog h2 { font-size: 16px; overflow-wrap: anywhere }
+.dialog .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px }
+.dialog input { width: 100%; min-height: var(--target); padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--ground) }
+.dialog .err { color: var(--error); font-size: 13px } .dialog .why { color: var(--muted); font-size: 12px }
+.toast { position: absolute; z-index: 15; left: 50%; bottom: 60px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 8px 14px; border-radius: 8px; background: var(--header); color: var(--header-text); font-size: 13px }
+</style>
+</head>
+<body>
+<div class="tools" role="group" aria-label="モックの操作">
+  <h1>エディターのファイルのタブとメニュー</h1>
+  <label>場面 <select id="scene">
+    <option value="two">ファイルを 2 つ開いた</option>
+    <option value="same">同じ名前のファイル</option>
+    <option value="many">タブがあふれた</option>
+    <option value="split">サブペインへ動かした</option>
+    <option value="close">保存していない変更のあるタブを閉じる</option>
+    <option value="file">メニュー: ファイル</option>
+    <option value="edit">メニュー: 編集</option>
+    <option value="search">メニュー: 検索</option>
+    <option value="working">AI の作業中</option>
+    <option value="conflict">AI が同じファイルを変えた</option>
+    <option value="rename">名前の変更（同じ名前がある）</option>
+    <option value="old">前の版の nd ランタイム</option>
+    <option value="tree">作業場所のツリーの行の「⋯」</option>
+  </select></label>
+  <label>幅 <select id="view"><option value="pc">PC（1240 px）</option><option value="phone">スマートフォン（390 px）</option></select></label>
+  <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+  <label>キーの表記 <select id="keys"><option value="ctrl">Ctrl</option><option value="mac">⌘</option></select></label>
+</div>
+<p class="lead">設計は <code>docs/nd-factory/editor-tabs.md</code>。いちばん上の帯とこの説明は、実際のフロントには出さない。中身は作り物で、本文の色分けと行番号は <code>editor/</code> のモックにある。</p>
+<div class="stage"><div class="screen" id="screen"><div class="base" id="base"></div><div id="over"></div></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement, screenEl = $('screen');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const base = (p) => p.slice(p.lastIndexOf('/') + 1);
+const dirOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+const TEXT = {
+  'README.md': '# sample-app\n\nサンプルのアプリ。\n',
+  'apps/web/src/login.tsx': 'import { useState } from "react";\nimport { t } from "./i18n";\n\nexport function Login() {\n  const [busy, setBusy] = useState(false);\n  return <button disabled={busy}>{t("login.google")}</button>;\n}\n',
+};
+const textFor = (p) => TEXT[p] ?? `// ${p}\nexport {};\n`;
+const WORK = 'Claude が作業中です。終わると使えます';
+let S, areas;
+
+function file(path, more = {}) { const f = { id: `f${++S.seq}`, kind: 'file', session: 'sample-app', path, saved: textFor(path), dirty: false, preview: false, conflict: false, pane: 'main', ...more }; S.tabs.push(f); return f; }
+const byId = (id) => S.tabs.find((t) => t.id === id);
+const current = () => byId(S.active[S.focus]);
+const currentFile = () => { const t = current(); return t?.kind === 'file' ? t : null; };
+const areaOf = (f) => { let a = areas.get(f.id); if (!a) { a = document.createElement('textarea'); a.spellcheck = false; a.value = f.saved; a.dataset.file = f.id; areas.set(f.id, a); } a.setAttribute('aria-label', f.path); a.readOnly = S.working; return a; };
+
+/* 同じ名前の見分け。同じセッションの中ではフォルダーの違う所まで、別のセッションとはセッションの名前を添える */
+const RUN = /^\.worktrees\/run\/(\d+)\//;
+function whereOf(f) {
+  const same = S.tabs.filter((t) => t.kind === 'file' && t !== f && base(t.path) === base(f.path));
+  const parts = [], mine = same.filter((t) => t.session === f.session);
+  const bare = (p) => p.replace(RUN, '');
+  const others = mine.filter((t) => dirOf(bare(t.path)) !== dirOf(bare(f.path))).map((t) => dirOf(bare(t.path)).split('/'));
+  if (others.length) {
+    const own = dirOf(bare(f.path)).split('/'); let n = 1;
+    while (n < own.length && others.some((o) => o.slice(-n).join('/') === own.slice(-n).join('/'))) n += 1;
+    parts.push(own.slice(-n).join('/') || './');
+  }
+  if (mine.some((t) => bare(t.path) === bare(f.path))) parts.push(RUN.test(f.path) ? `#${RUN.exec(f.path)[1]}` : 'メイン');
+  if (same.some((t) => t.session !== f.session)) parts.push(f.session);
+  return parts.join(' · ');
+}
+
+const key = (k) => S.mac ? k.replace('Ctrl Y', '⌘ ⇧ Z').replace('Ctrl', '⌘') : k;
+/* メニューの項目。why があるものは押せず、理由を下に出す */
+function groups(f) {
+  const work = S.working ? WORK : null;
+  const saveWhy = work ?? (f.conflict ? 'AI の変更とどちらを残すかを、上の知らせで先に選んでください' : f.dirty ? null : '保存していない変更はありません');
+  return {
+    file: ['ファイル', [['save', '保存', 'Ctrl S', saveWhy], ['rename', '名前の変更', 'F2', renameWhy()], ['copypath', 'パスのコピー', '', null], ['close', '閉じる', '', null]]],
+    edit: ['編集', [['undo', '元に戻す', 'Ctrl Z', work], ['redo', 'やり直す', 'Ctrl Y', work], ['cut', '切り取り', 'Ctrl X', work], ['copy', 'コピー', 'Ctrl C', null], ['paste', '貼り付け', 'Ctrl V', work], ['all', 'すべて選択', 'Ctrl A', null]]],
+    search: ['検索', [['find', 'ファイルの中の検索と置換', 'Ctrl F', null], ['ws', '作業場所の検索', 'Ctrl P', null]]],
+  };
+}
+const renameWhy = () => S.old ? 'この PC の nd ランタイムを更新すると使えます' : S.working ? WORK : null;
+/* 同じ理由は、1 つのメニューの中で最初の項目の下に 1 回だけ出す */
+function items(list, told = new Set()) {
+  return list.map(([act, label, k, why]) => {
+    const note = why && !told.has(why) ? `<p class="why" id="why-${act}">${esc(why)}</p>` : ''; told.add(why);
+    return `<button type="button" data-act="${act}" ${why ? `aria-disabled="true" title="${esc(why)}"` : ''}><span>${label}</span>${k ? `<kbd>${key(k)}</kbd>` : ''}</button>${note}`;
+  }).join('');
+}
+function menuHtml() {
+  const m = S.menu; if (!m) return '';
+  if (m.kind === 'pane') return `<p class="why">エディターは${S.homeSub ? 'サブペイン' : 'メインペイン'}に開きます</p>` + items([['move', S.focus === 'main' ? 'サブペインへ移す' : 'メインペインへ移す', '', null], ['close', 'このパネルを閉じる', '', null]]);
+  if (m.kind === 'row') return items([['rename', '名前の変更', 'F2', renameWhy()], ['copypath', 'パスのコピー', '', null]]);
+  if (m.kind === 'files') return S.tabs.filter((t) => t.kind === 'file').map((t) => `<button type="button" data-show="${t.id}"><span>${esc(base(t.path))} <small>${esc(whereOf(t))}</small></span>${t.dirty ? '<span class="mark" style="flex:none">●</span>' : ''}</button>`).join('');
+  const g = groups(currentFile());
+  if (m.kind === 'all') { const told = new Set(); return Object.values(g).map(([label, list]) => `<h2>${label}</h2>${items(list, told)}`).join(''); }
+  return items(g[m.kind][1]);
+}
+
+function tabHtml(t) {
+  const on = S.active[t.pane] === t.id;
+  if (t.kind !== 'file') return `<div class="tab ${on ? 'on' : ''}"><button type="button" role="tab" aria-selected="${on}" data-show="${t.id}"><span class="t">${t.name}</span></button><button type="button" class="x" data-close="${t.id}" aria-label="${t.name} を閉じる">×</button></div>`;
+  const where = whereOf(t), name = base(t.path);
+  return `<div class="tab ${on ? 'on' : ''} ${t.preview ? 'preview' : ''}" data-tab="${t.id}"><button type="button" role="tab" aria-selected="${on}" data-show="${t.id}" title="${esc(t.session)}: ${esc(t.path)}" aria-label="${esc(name)}${where ? `（${esc(where)}）` : ''}、${esc(t.session)}${t.dirty ? '、保存していない変更' : ''}"><span class="t">${esc(name)}</span>${where ? `<span class="where">${esc(where)}</span>` : ''}${t.dirty ? '<span class="mark" aria-hidden="true">●</span>' : ''}</button><button type="button" class="x" data-close="${t.id}" aria-label="${esc(name)} を閉じる">×</button></div>`;
+}
+function fileHtml(f, narrow) {
+  const g = groups(f), phone = S.view === 'phone';
+  const bar = phone ? '' : `<div class="bar" role="group" aria-label="ファイルの操作">${narrow ? '<button type="button" data-menu="all">⋯ メニュー</button>' : Object.entries(g).map(([k, [label]]) => `<button type="button" data-menu="${k}">${label}</button>`).join('')}</div>`;
+  const banner = S.working ? '<div class="banner" role="status"><p>Claude が作業中です。終わると編集できます</p></div>' : f.conflict ? '<div class="banner" role="alert"><p>このファイルを AI が変更しました。あなたの保存していない変更があります</p><button type="button" data-act="diff">差分を見る</button><button type="button" data-act="theirs">AI の変更を読む</button><button type="button" data-act="mine">自分の変更で上書き</button></div>' : '';
+  const find = S.find ? '<div class="find" role="search"><input id="q" aria-label="検索する文字" placeholder="検索"><button type="button" data-act="next">次へ</button><input id="r" aria-label="置き換える文字" placeholder="置換"><button type="button" data-act="replace">すべて置換</button><button type="button" data-act="endfind" aria-label="検索を閉じる">×</button></div>' : '';
+  return `${bar}${banner}${find}<div class="host" data-host="${f.id}"></div><div class="status"><span class="path">${esc(f.session)}: ${esc(f.path)}</span><span data-state="${f.id}"></span><button type="button" class="pri" data-act="save" data-save="${f.id}">保存</button></div>`;
+}
+const body = (t) => !t ? '<div class="chat"><p>パネルがありません</p></div>' : t.kind === 'file' ? fileHtml(t, t.pane === 'sub') : t.kind === 'chat' ? '<div class="chat"><p class="msg">サインインのページの文言を直しました。</p><p class="msg">作業場所のファイルを押すと、このペインのタブに開きます。</p></div>' : '<div class="chat"><p class="msg">サインインの文言: 実装</p></div>';
+function sideHtml() {
+  if (S.side === 'search') return '<input class="field" id="qname" aria-label="ファイルの名前" placeholder="ファイルの名前"><input class="field" aria-label="中身" placeholder="中身">';
+  const seen = new Set(), rows = [];
+  for (const p of [...S.disk].sort((a, b) => a.includes('/') === b.includes('/') ? (a < b ? -1 : 1) : a.includes('/') ? -1 : 1)) {
+    const d = dirOf(p); if (d && !seen.has(d)) { seen.add(d); rows.push(`<div class="node" style="padding-left:12px">▾ ${esc(d)}</div>`); }
+    rows.push(`<div class="node ${currentFile()?.path === p ? 'on' : ''}" style="padding-left:${d ? 24 : 12}px"><button type="button" class="name" data-open="${esc(p)}">${esc(base(p))}</button><button type="button" class="more" data-row="${esc(p)}" aria-label="${esc(base(p))} の操作">⋯</button></div>`);
+  }
+  return `<p class="place">作業場所: sample-app</p><div aria-label="作業場所のファイル">${rows.join('')}</div>`;
+}
+function dialogHtml() {
+  const d = S.dialog; if (!d) return '';
+  if (d.kind === 'close') {
+    const f = byId(d.id), why = S.working ? WORK : f.conflict ? 'AI の変更とどちらを残すかを、先に選んでください' : null;
+    return `<div class="back"><div class="dialog" role="dialog" aria-modal="true" aria-label="保存していない変更"><h2>「${esc(base(f.path))}」に保存していない変更があります</h2><p>保存せずに閉じると、変更は戻せません。</p>${why ? `<p class="why">保存できません: ${why}</p>` : ''}<div class="acts"><button type="button" data-act="cancel">やめる</button><button type="button" data-act="discard">保存せずに閉じる</button><button type="button" class="pri" data-act="saveclose" ${why ? 'disabled' : ''}>保存して閉じる</button></div></div></div>`;
+  }
+  return `<div class="back"><form class="dialog" role="dialog" aria-modal="true" aria-label="名前の変更"><h2>名前の変更</h2><p class="why">${esc(dirOf(d.path) || 'sample-app')} の中</p><input id="newname" aria-label="新しい名前" value="${esc(d.value)}">${d.error ? `<p class="err" role="alert">${esc(d.error)}</p>` : ''}<div class="acts"><button type="button" data-act="cancel">キャンセル</button><button class="pri">名前を変える</button></div></form></div>`;
+}
+function render() {
+  const phone = S.view === 'phone', t = current(), f = currentFile();
+  let html;
+  if (phone) {
+    const pane = S.page === 'side' ? `<div class="title"><b style="padding:0 10px">作業場所</b></div><div class="dock"><nav class="side">${sideHtml()}</nav></div>`
+      : `<div class="title"><button type="button" class="icon" data-act="back" aria-label="戻る">←</button><button type="button" class="switch" data-menu="files" aria-label="開いているファイル: ${esc(f ? base(f.path) : '')}"><span>${esc(f ? base(f.path) : t?.name ?? '')}</span>${f?.dirty ? '<span class="mark">●</span>' : ''}<span>▾</span></button>${f ? '<button type="button" class="icon" data-menu="all" aria-label="ファイルの操作">⋯</button>' : ''}</div>${body(t)}`;
+    html = `${pane}<div class="bottom"><button type="button">セッション</button><button type="button" data-act="back">作業場所</button><button type="button">＋ 新しいセッション</button></div>`;
+  } else {
+    const pane = (id) => { const list = S.tabs.filter((x) => x.pane === id); return list.length || id === 'main' ? `<section class="pane ${id} ${S.focus === id ? 'focus' : ''}" data-pane="${id}" aria-label="${id === 'main' ? 'メインペイン' : 'サブペイン'}"><div class="tabs"><div class="tablist" role="tablist">${list.map(tabHtml).join('')}</div><button type="button" class="pmenu" data-menu="pane" aria-label="パネルの操作">⋯</button></div>${body(byId(S.active[id]))}</section>` : ''; };
+    html = `<div class="dock"><nav class="abar" aria-label="アクティビティバー"><button type="button" data-side="ws" aria-pressed="${S.side === 'ws'}" aria-label="作業場所">作業</button><button type="button" data-side="search" aria-pressed="${S.side === 'search'}" aria-label="検索">検索</button></nav><nav class="side" aria-label="作業場所と検索">${sideHtml()}</nav>${pane('main')}${pane('sub')}</div>`;
+  }
+  const scrolled = [...screenEl.querySelectorAll('.tablist')].map((el) => el.scrollLeft);
+  $('base').innerHTML = html;
+  screenEl.querySelectorAll('.tablist').forEach((el, i) => { el.scrollLeft = scrolled[i] ?? 0; el.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  screenEl.querySelectorAll('[data-host]').forEach((h) => h.append(areaOf(byId(h.dataset.host))));
+  S.tabs.filter((x) => x.kind === 'file').forEach(statusOf);
+  renderOver();
+}
+/* メニュー・ダイアログ・知らせだけを描き直す。本文の要素を付け替えると、ブラウザーの「元に戻す」が切れる */
+function renderOver() {
+  $('over').innerHTML = (S.menu ? `<div class="menu" id="menu">${menuHtml()}</div>` : '') + dialogHtml() + (S.toast ? `<p class="toast" role="status">${esc(S.toast)}</p>` : '');
+  screenEl.querySelectorAll('[data-menu]').forEach((b) => b.setAttribute('aria-expanded', String(S.menu !== null && b.matches(S.menu.at))));
+  if (S.menu) placeMenu();
+  $('newname')?.focus(); if ($('newname')) { const n = $('newname'), dot = n.value.lastIndexOf('.'); n.setSelectionRange(0, dot > 0 ? dot : n.value.length); }
+}
+function statusOf(f) {
+  const s = screenEl.querySelector(`[data-state="${f.id}"]`), b = screenEl.querySelector(`[data-save="${f.id}"]`); if (!s) return;
+  s.textContent = S.working ? '読むだけ' : f.dirty ? '保存していない変更' : '保存済み'; b.disabled = S.working || !f.dirty || f.conflict;
+}
+/* 面の全体を枠の中に出す（実際のフロントでは ui/menu.tsx が決める） */
+function placeMenu() {
+  const m = $('menu'), at = screenEl.querySelector(S.menu.at) ?? screenEl, b = at.getBoundingClientRect(), s = screenEl.getBoundingClientRect();
+  m.style.maxHeight = `${s.height - 56}px`;
+  m.style.left = `${Math.max(4, Math.min(b.left - s.left, s.width - m.offsetWidth - 6))}px`;
+  m.style.top = `${Math.max(4, Math.min(b.bottom - s.top + 2, s.height - m.offsetHeight - 6))}px`;
+}
+function openMenu(kind, at) { S.menu = S.menu?.kind === kind && S.menu.at === at ? null : { kind, at }; renderOver(); $('menu')?.querySelector('button')?.focus(); }
+function toast(text) { S.toast = text; renderOver(); clearTimeout(S.timer); S.timer = setTimeout(() => { S.toast = null; renderOver(); }, 2500); }
+function showTab(id) { const t = byId(id); S.focus = t.pane; S.active[t.pane] = id; S.page = 'doc'; }
+function openFile(path) {
+  const had = S.tabs.find((t) => t.kind === 'file' && t.session === 'sample-app' && t.path === path);
+  if (had) return showTab(had.id);
+  const old = S.tabs.find((t) => t.preview); if (old) drop(old.id);
+  showTab(file(path, { preview: true, pane: S.homeSub ? 'sub' : 'main' }).id);
+}
+function drop(id) {
+  const t = byId(id), list = S.tabs.filter((x) => x.pane === t.pane), i = list.indexOf(t); S.tabs = S.tabs.filter((x) => x !== t); areas.delete(id);
+  if (S.active[t.pane] === id) S.active[t.pane] = (list[i + 1] ?? list[i - 1])?.id;
+  if (!S.tabs.some((x) => x.pane === S.focus)) S.focus = 'main';
+  if (S.view === 'phone' && !currentFile()) { const next = S.tabs.find((x) => x.kind === 'file'); if (next) showTab(next.id); else S.page = 'side'; }
+}
+function closeTab(id) { const t = byId(id); if (t.dirty) S.dialog = { kind: 'close', id }; else drop(id); }
+function save(f) { if (S.working || f.conflict || !f.dirty) return false; f.saved = areaOf(f).value; f.dirty = false; return true; }
+/* 名前だけを受ける。/ を含む名前と .git は断るので、作業場所の外へは動かせない */
+function renameTo(d, name) {
+  const to = (dirOf(d.path) ? `${dirOf(d.path)}/` : '') + name;
+  if (name === base(d.path)) { S.dialog = null; return; }
+  if (name === '' || name.includes('/') || name.startsWith('-') || ['.', '..', '.git'].includes(name)) { d.error = 'この名前は使えません。フォルダーは変えられません'; d.value = name; return; }
+  if (S.disk.includes(to)) { d.error = '同じ名前のファイルがあります。別の名前にしてください'; d.value = name; return; }
+  S.disk = S.disk.map((p) => p === d.path ? to : p);
+  S.tabs.forEach((t) => { if (t.kind === 'file' && t.session === 'sample-app' && t.path === d.path) t.path = to; });
+  S.dialog = null;
+}
+const pathOfMenu = () => S.menu?.kind === 'row' ? S.menu.path : currentFile().path;
+async function act(name) {
+  const f = currentFile(), area = f && areaOf(f), path = S.menu && S.menu.kind !== 'files' ? pathOfMenu() : f?.path;
+  S.menu = null;
+  const inArea = (cmd) => { renderOver(); area.focus(); document.execCommand(cmd); };
+  switch (name) {
+    case 'save': save(f); break;
+    case 'rename': S.dialog = { kind: 'rename', path, value: base(path) }; break;
+    case 'copypath': navigator.clipboard?.writeText(path).catch(() => {}); return toast('パスをコピーしました');
+    case 'close': closeTab(S.active[S.focus]); break;
+    case 'move': { const t = current(), from = t.pane; t.pane = from === 'main' ? 'sub' : 'main'; t.preview = false; if (t.kind === 'file') S.homeSub = t.pane === 'sub'; S.active[from] = S.tabs.find((x) => x.pane === from)?.id; showTab(t.id); break; }
+    case 'undo': case 'redo': case 'cut': case 'copy': return inArea(name);
+    case 'all': renderOver(); area.focus(); area.select(); return;
+    case 'paste': renderOver(); area.focus(); try { document.execCommand('insertText', false, await navigator.clipboard.readText()); } catch { toast(`ブラウザーが貼り付けを許可していません。${key('Ctrl V')} で貼り付けてください`); } return;
+    case 'find': S.find = true; render(); $('q').focus(); return;
+    case 'endfind': S.find = false; break;
+    case 'next': { const q = $('q').value; if (!q) return; let at = area.value.indexOf(q, area.selectionEnd); if (at < 0) at = area.value.indexOf(q); if (at < 0) return toast('見つかりません'); area.focus(); area.setSelectionRange(at, at + q.length); return; }
+    case 'replace': { const q = $('q').value; if (!q || S.working) return; const next = area.value.replaceAll(q, () => $('r').value); if (next === area.value) return; area.focus(); area.select(); document.execCommand('insertText', false, next); return; }
+    case 'ws': S.side = 'search'; S.page = 'side'; render(); $('qname').focus(); return;
+    case 'back': S.side = 'ws'; S.page = 'side'; break;
+    case 'theirs': case 'mine': f.conflict = false; if (name === 'theirs') area.value = f.saved; f.saved = area.value; f.dirty = false; break;
+    case 'diff': return toast('差分は editor/ のモックの「差分を見て選ぶ」にある');
+    case 'cancel': S.dialog = null; break;
+    case 'discard': drop(S.dialog.id); S.dialog = null; break;
+    case 'saveclose': if (save(byId(S.dialog.id))) drop(S.dialog.id); S.dialog = null; break;
+  }
+  render();
+}
+screenEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  const inPane = e.target.closest('[data-pane]'); if (inPane && !b?.dataset.show && !b?.dataset.close) S.focus = inPane.dataset.pane;
+  if (!b) { if (S.menu && !e.target.closest('.menu')) { S.menu = null; renderOver(); } return; }
+  if (b.getAttribute('aria-disabled') === 'true') return;
+  const d = b.dataset;
+  if (d.menu) return openMenu(d.menu, d.menu === 'pane' ? `[data-pane=${S.focus}] [data-menu=pane]` : S.view === 'phone' ? `[data-menu=${d.menu}]` : `[data-pane=${S.focus}] [data-menu=${d.menu}]`);
+  if (d.row) { S.menu = { kind: 'row', path: d.row, at: `[data-row="${CSS.escape(d.row)}"]` }; return render(); }
+  if (d.act) return void act(d.act);
+  if (d.show) { showTab(d.show); S.menu = null; } else if (d.close) closeTab(d.close); else if (d.open) openFile(d.open); else if (d.side) S.side = d.side; else return;
+  render();
+});
+screenEl.addEventListener('dblclick', (e) => { const t = e.target.closest('[data-tab]'); if (t && !e.target.closest('.x')) { byId(t.dataset.tab).preview = false; render(); } });
+screenEl.addEventListener('auxclick', (e) => { const t = e.target.closest('[data-tab]'); if (t && e.button === 1) { closeTab(t.dataset.tab); render(); } });
+screenEl.addEventListener('submit', (e) => { e.preventDefault(); renameTo(S.dialog, $('newname').value.trim()); render(); });
+screenEl.addEventListener('input', (e) => {
+  const f = byId(e.target.dataset?.file); if (!f) return;
+  const was = f.dirty, kept = f.preview; f.dirty = e.target.value !== f.saved; if (f.dirty) f.preview = false;
+  statusOf(f);
+  // 本文の要素を付け替えると、元に戻す単位が切れる。タブと題の印だけを描き直す
+  if (was === f.dirty && kept === f.preview) return;
+  const tab = screenEl.querySelector(`[data-tab="${f.id}"]`), sw = screenEl.querySelector('.switch');
+  if (tab) tab.outerHTML = tabHtml(f);
+  if (sw) { sw.querySelector('.mark')?.remove(); if (f.dirty) sw.firstElementChild.insertAdjacentHTML('afterend', '<span class="mark">●</span>'); }
+});
+addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey, f = currentFile();
+  if (e.key === 'Escape' && (S.menu || S.dialog)) { S.menu = null; S.dialog = null; renderOver(); return; }
+  if (S.menu && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const list = [...$('menu').querySelectorAll('button')], i = list.indexOf(document.activeElement); e.preventDefault(); list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus(); return; }
+  const tab = e.target.closest?.('[data-tab]'); if (tab && e.key === 'Delete') { closeTab(tab.dataset.tab); render(); return; }
+  if (!f || S.dialog || !screenEl.contains(e.target)) return;
+  const name = mod ? { s: 'save', f: 'find', p: 'ws' }[e.key] : e.key === 'F2' && !renameWhy() ? 'rename' : null;
+  if (name) { e.preventDefault(); void act(name); }
+});
+
+function start() {
+  const scene = $('scene').value; areas = new Map();
+  root.dataset.view = $('view').value; root.dataset.color = $('color').value;
+  S = { seq: 0, tabs: [], active: {}, focus: 'main', side: 'ws', page: 'doc', view: $('view').value, mac: $('keys').value === 'mac', working: scene === 'working', old: scene === 'old', find: false, menu: null, dialog: null, toast: null, homeSub: scene === 'split',
+    disk: ['README.md', 'apps/api/src/index.ts', 'apps/web/src/i18n.ts', 'apps/web/src/index.ts', 'apps/web/src/login.tsx'] };
+  S.tabs.push({ id: 'chat', kind: 'chat', name: 'sample-app', pane: 'main' });
+  if (S.view === 'pc') S.tabs.push({ id: 'progress', kind: 'progress', name: '進捗', pane: 'sub' });
+  S.active = { main: 'chat', sub: 'progress' };
+  const login = file('apps/web/src/login.tsx', { pane: scene === 'split' ? 'sub' : 'main' });
+  if (scene !== 'same' && scene !== 'many') file('README.md', { preview: true });
+  if (scene === 'same') { file('apps/web/src/index.ts'); file('apps/api/src/index.ts'); file('.worktrees/run/42/apps/api/src/index.ts'); file('src/index.ts', { session: 'docs-site' }); }
+  if (scene === 'many') { ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india'].forEach((n) => { S.disk.push(`apps/web/src/${n}-page.tsx`); file(`apps/web/src/${n}-page.tsx`); }); }
+  showTab(login.id);
+  if (['close', 'file', 'working', 'conflict', 'split', 'rename', 'two'].includes(scene)) { areaOf(login).value = login.saved.replace('login.google', 'login.title'); login.dirty = true; }
+  if (scene === 'conflict') login.conflict = true;
+  if (scene === 'close') S.dialog = { kind: 'close', id: login.id };
+  if (scene === 'rename') { S.dialog = { kind: 'rename', path: login.path, value: '' }; renameTo(S.dialog, 'index.ts'); }
+  const at = { file: 'file', edit: 'edit', search: 'search', working: 'file', old: 'file' }[scene];
+  if (at) S.menu = S.view === 'phone' ? { kind: 'all', at: '[data-menu=all]' } : { kind: at, at: `[data-menu=${at}]` };
+  if (scene === 'tree') { S.page = 'side'; S.menu = { kind: 'row', path: login.path, at: `[data-row="${CSS.escape(login.path)}"]` }; }
+  history.replaceState(null, '', '?' + new URLSearchParams({ scene, view: S.view, color: $('color').value, keys: $('keys').value }));
+  render();
+}
+const q = new URLSearchParams(location.search);
+for (const k of ['scene', 'view', 'color', 'keys']) { if (q.get(k) !== null) $(k).value = q.get(k); $(k).addEventListener('change', start); }
+start();
+</script>
+</body>
+</html>

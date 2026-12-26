@@ -12,9 +12,9 @@ type ContainerRow = ListRow<"session_containers.list">;
  * 開けない理由。others は自分の PC のセッションでない、outside は nd-factory の外で始めたセッション、dropped は開いた後に中継が切れて戻らない、failed はほかの理由で開けない。
  * others と outside は、サイドバーの作業場所と検索だけが出す（会話はエディターの入口を出さない）
  */
-export type EditorBlock = "others" | "outside" | "stopped" | "disconnected" | "outdated" | "memory" | "dropped" | "unavailable" | "failed";
-/** 理由に添える次の操作。resume は「再開」、machine はマシンの設定、steps は nd ランタイムの更新の手順、force は「それでも開く」、reconnect は「つなぎ直す」、retry は開き直す */
-type EditorNext = "resume" | "machine" | "steps" | "force" | "reconnect" | "retry" | null;
+export type EditorBlock = "others" | "outside" | "stopped" | "disconnected" | "outdated" | "dropped" | "unavailable" | "failed";
+/** 理由に添える次の操作。resume は「再開」、machine はマシンの設定、steps は nd ランタイムの更新の手順、reconnect は「つなぎ直す」、retry は開き直す */
+type EditorNext = "resume" | "machine" | "steps" | "reconnect" | "retry" | null;
 
 /** 理由ごとの、出す文と次の操作 */
 export const EDITOR_BLOCKS: Readonly<Record<EditorBlock, { readonly message: MessageKey; readonly next: EditorNext }>> = {
@@ -23,14 +23,10 @@ export const EDITOR_BLOCKS: Readonly<Record<EditorBlock, { readonly message: Mes
   stopped: { message: "local.editor.blocks.stopped", next: "resume" },
   disconnected: { message: "local.editor.blocks.disconnected", next: "machine" },
   outdated: { message: "local.editor.blocks.outdated", next: "steps" },
-  memory: { message: "local.editor.blocks.memory", next: "force" },
   dropped: { message: "local.editor.blocks.dropped", next: "reconnect" },
   unavailable: { message: "local.editor.blocks.unavailable", next: null },
   failed: { message: "local.editor.blocks.failed", next: "retry" },
 };
-
-/** 開く前にフロントが知らせる空きのメモリの下限（docs/nd-factory/detail/session-editor.md の「メモリ」） */
-const EDITOR_MEMORY_MIN_BYTES = 1.5 * 1024 ** 3;
 
 /** 開いた後に中継が切れてから、つながらないと出すまでの長さ */
 export const EDITOR_DROP_WAIT_MS = 30_000;
@@ -39,13 +35,12 @@ export const EDITOR_DROP_WAIT_MS = 30_000;
 export const EDITOR_EXTEND_INTERVAL_MS = 10 * 60_000;
 
 /**
- * 開く前に分かる、開けない理由。セッションのコンテナが動いていない・マシンとつながっていないか一時停止中・空きのメモリが足りない（人が「それでも開く」を押していなければ）。
+ * 開く前に分かる、開けない理由。セッションのコンテナが動いていない・マシンとつながっていないか一時停止中。
  * どれにも当たらなければ null
  */
-export function editorBlockOf(container: Pick<ContainerRow, "state">, machine: Pick<MachineRow, "state" | "paused" | "free_memory_bytes"> | null, memoryConfirmed: boolean): EditorBlock | null {
+export function editorBlockOf(container: Pick<ContainerRow, "state">, machine: Pick<MachineRow, "state" | "paused"> | null): EditorBlock | null {
   if (container.state !== "running") return "stopped";
   if (machine === null || machine.state !== "online" || machine.paused) return "disconnected";
-  if (!memoryConfirmed && machine.free_memory_bytes !== null && machine.free_memory_bytes < EDITOR_MEMORY_MIN_BYTES) return "memory";
   return null;
 }
 

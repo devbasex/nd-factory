@@ -1,0 +1,179 @@
+import { FEATURE_FLAG_NAMES, type FeatureFlagName } from "@nd-factory/contracts/feature-flags";
+import type { OperationDef } from "@nd-factory/contracts/operation";
+import { OPERATIONS, UNSERVED_OPERATIONS, type OperationName } from "@nd-factory/contracts/operations";
+import type { AuditRow } from "@nd-factory/contracts/rows/audit";
+import { FLAGS_PK, globalFlagCodec, USAGE_PK, usageDayCodec, userFlagCodec, type UsageCount, type UsageDayRow, type UsageStatus } from "@nd-factory/contracts/rows/saas";
+import type { Clock } from "@nd-factory/core/clock";
+import { putIfAbsent, rowToCreate, writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
+import type { HandlerOutput } from "@nd-factory/core/dispatch";
+import { decideFlag } from "@nd-factory/core/feature-flags";
+import type { Logger } from "@nd-factory/core/log";
+import { parsed as auditOf, userOf } from "../audit/rows.ts";
+import { loadAll, parsed } from "../projects/rows.ts";
+
+// 機能の使われ方（docs/nd-factory/feature-usage.md）。操作の記録（db-audit）から、操作とフィーチャートグルごとの使われた回数と使った人の数を日ごとに数え、
+// db-saas に 1 日 1 行で置く。読むのは SaaS オーナーとその委任だけ。利用者・チーム・プロジェクトの ID は行にも応答にもログにも出さない
+
+// トグルの機能を使ったことになる操作。空は、使っても専用の操作が呼ばれず、操作の記録から数えられないもの。
+// ひとりでに呼ばれる操作（停止のたびのコピーの作成・押さずにつなぎ直す browser_connections.open など）は、使ったことにならないので書かない
+const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]>> = {
+  "notice.web_push": [],
+  "notice.slack": [],
+  onboarding: [],
+  mission_scenarios: [],
+  local_browser: ["local_browsers.create", "machine.browser_connections.create"],
+  // 移す先の PC がコピーを受け取り終えた
+  session_move: ["machine.session_carries.settle"],
+  context_extension: ["session_context_extensions.answer"],
+  element_pick: [],
+  // このトグルが絞るのは証明の発行そのもの
+  mission_token: ["machine.mission_tokens.create"],
+  connectors: ["machine.connector_proofs.create"],
+  "connectors.notion": [],
+};
+
+// 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、
+// 後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される
+const SELDOM_VERBS: ReadonlySet<string> = new Set(["delete", "remove", "revoke", "withdraw", "cancel", "dismiss", "leave", "archive", "close"]);
+const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
+  "sessions", "users", "logins", "login_links", "allowed_domains", "local_browsers",
+  "teams", "seats", "invitations", "projects", "project_transfers", "delegations",
+  "github_installations", "repositories", "work_repositories", "shared_document_places", "cloud_federations", "settings_backups", "notification_targets",
+  "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_storage_alerts", "machine_registrations",
+  "ndf_auths", "ndf_auth_logins", "spend_caps", "saas_flags", "saas_owners", "saas_developer_modes",
+]);
+
+const ALL: readonly OperationDef[] = OPERATIONS;
+const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
+const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flat());
+// 日ごとに数える操作。利用者が呼び、受けるコードがあるもの
+const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name));
+// 判定する操作。トグルの機能の操作は、トグルで判定する
+const JUDGED: ReadonlySet<string> = new Set(COUNTED.filter((op) => op.access === "write" && !SELDOM_VERBS.has(op.verb) && !SELDOM_ENTITIES.has(op.entity) && !BY_FLAG.has(op.name)).map((op) => op.name));
+
+// 判定に使う日数。どの日の行にも居る機能だけを「出してから 14 日たった」とみなす
+export const JUDGED_DAYS = 14;
+// 判定に使う日の合計がこれより少なければ、使われ方が少ない。14 日の平日は 10 日なので、平日に 1 日 1 回に届かないもの
+export const LOW_BELOW = 10;
+// 読み出しが返す日数
+const SHOWN_DAYS = 28;
+// 数え残しを埋めに戻る日数。関数が 1〜2 日失敗しても抜けない
+const CATCH_UP_DAYS = 3;
+const SCAN_PAGE = 1_000;
+const DAY_MS = 86_400_000;
+
+// 使ったことになる記録の、使った人。1 回の要求に 1 行ある要約の行のうち、成功したものだけを数える（要素の行を足すと二重になる）。
+// 利用者の操作は、人と、その人の委任と AI の要求を数え、サーバーがマシンの要求の中で書いた行は数えない。マシンの操作は、マシンの持ち主
+function personWhoUsed(row: AuditRow): string | null {
+  // マシンの操作は、断っても outcome が ok のまま理由だけを残す
+  if (row.item_index !== undefined || row.result.outcome !== "ok" || row.result.reasons.length > 0) return null;
+  return row.operation.startsWith("machine.") ? (row.actor.user_id ?? null) : userOf(row);
+}
+
+type Tally = { uses: number; readonly people: Set<string> };
+
+/** 1 日の記録を操作ごとに数え、トグルごとの数を組む。使われなかったものは 0 で返す */
+function createUsageCounter() {
+  const tallies = new Map<string, Tally>();
+  const countOf = (name: string, operations: readonly string[]): UsageCount => {
+    const found = operations.flatMap((operation) => tallies.get(operation) ?? []);
+    // 同じ人が 2 つの操作を使っても 1 人
+    return { name, uses: found.reduce((sum, t) => sum + t.uses, 0), people: new Set(found.flatMap((t) => [...t.people])).size };
+  };
+  return {
+    add(row: AuditRow): void {
+      const person = personWhoUsed(row);
+      if (person === null) return;
+      const tally = tallies.get(row.operation) ?? { uses: 0, people: new Set<string>() };
+      tally.uses += 1;
+      tally.people.add(person);
+      tallies.set(row.operation, tally);
+    },
+    result: (flagsOn: readonly FeatureFlagName[]): Pick<UsageDayRow, "operations" | "flags"> => ({
+      operations: COUNTED.map(({ name }) => countOf(name, [name])),
+      flags: flagsOn.filter((name) => FLAG_OPERATIONS[name].length > 0).map((name) => countOf(name, FLAG_OPERATIONS[name])),
+    }),
+  };
+}
+
+/** 日ごとの数（新しい順）から、機能 1 つの使われ方を決める。1 日でも行に居なければ、出てから日数がたっていない（途中で Off にした・数えた日が足りないときも同じ） */
+export function judgeUsage(days: readonly (UsageCount | undefined)[], judged: boolean): { readonly status: Exclude<UsageStatus, "unmeasured">; readonly uses: number } {
+  const recent = days.slice(0, JUDGED_DAYS);
+  const uses = recent.reduce((sum, count) => sum + (count?.uses ?? 0), 0);
+  if (!judged) return { status: "not_judged", uses };
+  if (recent.length < JUDGED_DAYS || recent.includes(undefined)) return { status: "recent", uses };
+  return { status: uses < LOW_BELOW ? "low" : "used", uses };
+}
+
+// 今、環境の全体か、だれか 1 人にでも On のトグル
+async function flagsOnForAnyone(db: Db): Promise<readonly FeatureFlagName[]> {
+  const [globals, users] = await Promise.all([loadAll(db, globalFlagCodec, FLAGS_PK, "GLOBAL#", "saas"), loadAll(db, userFlagCodec, FLAGS_PK, "USER#", "saas")]);
+  const global = new Map(globals.map(({ row }) => [row.name, row.on]));
+  return FEATURE_FLAG_NAMES.filter((name) => decideFlag(name, { global }) || users.some(({ row }) => row.name === name && row.on));
+}
+
+// 操作の記録の区切り。人とマシンの要約の行は、利用者の区切りかプロジェクトの区切りにある（packages/contracts/src/rows/audit.ts の auditPartition）。
+// 記録の表は 1 年分を持つので走査せず、区切りの鍵の元になる利用者とプロジェクトの行を走査で集める
+async function auditPartitions(db: Db): Promise<readonly string[]> {
+  const found: string[] = [];
+  for (const [table, sk] of [["users", "USER"], ["projects", "PROJECT"]] as const) {
+    let startKey: RowKey | null = null;
+    do {
+      const page: Awaited<ReturnType<Db["scan"]>> = await db.scan(table, { limit: SCAN_PAGE, startKey, consistent: false });
+      for (const row of page.items) if (row["sk"] === sk) found.push(String(row["pk"]));
+      startKey = page.lastKey;
+    } while (startKey !== null);
+  }
+  return found;
+}
+
+async function countDay(db: Db, partitions: readonly string[], day: string): Promise<ReturnType<typeof createUsageCounter>> {
+  const counter = createUsageCounter();
+  for (const pk of partitions) {
+    let startKey: StoredRow | null = null;
+    do {
+      const page: Awaited<ReturnType<Db["query"]>> = await db.query("audit", { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: `${day}T` } }, { consistent: false, startKey });
+      for (const raw of page.items) counter.add(auditOf(raw));
+      startKey = page.lastKey;
+    } while (startKey !== null);
+  }
+  return counter;
+}
+
+/** 終わった日のうち、まだ数えていない日を数えて 1 日 1 行で置く。数えた日は読み直さない */
+export async function countFeatureUsage({ db, clock, log }: { readonly db: Db; readonly clock: Clock; readonly log: Logger }): Promise<void> {
+  const ended = Array.from({ length: CATCH_UP_DAYS }, (_, i) => new Date(clock.epochMs() - (i + 1) * DAY_MS).toISOString().slice(0, 10));
+  const counted = new Set((await readUsageDays(db, CATCH_UP_DAYS)).map((row) => row.day));
+  const missing = ended.filter((day) => !counted.has(day));
+  if (missing.length === 0) return;
+  const [partitions, flagsOn] = await Promise.all([auditPartitions(db), flagsOnForAnyone(db)]);
+  for (const day of missing) {
+    const counter = await countDay(db, partitions, day);
+    const item = rowToCreate(usageDayCodec, { day, ...counter.result(flagsOn), counted_at: clock.iso() });
+    // 並んだ回が先に書いていれば、そのままにする
+    const { ok } = await writeAtomically(db, [putIfAbsent({ table: "saas", item, onConflict: "fail" })]);
+    log.info("feature_usage_counted", { day, written: ok });
+  }
+}
+
+async function readUsageDays(db: Db, limit: number): Promise<readonly UsageDayRow[]> {
+  const page = await db.query("saas", { partition: { column: "pk", value: USAGE_PK } }, { consistent: false, descending: true, limit });
+  return page.items.map((raw) => parsed(usageDayCodec, raw).row);
+}
+
+/** saas_feature_usage.get。今あるトグルと操作を 1 件ずつ、判定と日ごとの数で返す */
+export async function readFeatureUsage(db: Db): Promise<HandlerOutput> {
+  const rows = await readUsageDays(db, SHOWN_DAYS);
+  const usageOf = (kind: "flag" | "operation", name: string, judged: boolean) => {
+    const counts = rows.map((row) => (kind === "flag" ? row.flags : row.operations).find((count) => count.name === name));
+    const days = rows.flatMap(({ day }, i) => {
+      const count = counts[i];
+      return count === undefined || count.uses === 0 ? [] : [{ day, uses: count.uses, people: count.people }];
+    });
+    return { kind, name, ...judgeUsage(counts, judged), days };
+  };
+  const flags = FEATURE_FLAG_NAMES.map((name) => (FLAG_OPERATIONS[name].length === 0 ? { kind: "flag", name, status: "unmeasured", uses: null, days: [] } : usageOf("flag", name, true)));
+  const operations = COUNTED.map(({ name }) => usageOf("operation", name, JUDGED.has(name)));
+  return { result: { ok: true, item: { counted_days: rows.map((row) => row.day), judged_days: JUDGED_DAYS, low_below: LOW_BELOW, features: rows.length === 0 ? [] : [...flags, ...operations] } }, writes: [] };
+}
