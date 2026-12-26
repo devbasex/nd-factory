@@ -8,6 +8,7 @@ const TEST = z.object({
   projectName: z.string(),
   status: z.enum(["expected", "unexpected", "flaky", "skipped"]),
   results: z.array(z.object({ duration: z.number() })),
+  annotations: z.array(z.object({ type: z.string(), description: z.string().optional() })).optional(),
 });
 const SPEC = z.object({ title: z.string(), file: z.string(), tests: z.array(TEST) });
 const REPORT = z.object({ suites: z.array(z.lazy(() => SUITE)) });
@@ -18,9 +19,15 @@ const SUITE: z.ZodType<ReportSuite> = z.object({
   suites: z.array(z.lazy(() => SUITE)).optional(),
 });
 
+/** test.skip の理由の始まり。API がまだ無い操作のテストは、どの枠でも飛ばしてよい */
+const WAITS_FOR_SERVER = "サーバーの側ができるまで出さない";
+
 export type ReportedTest = {
   key: string;
   label: string;
+  // 幅を除いたテストの名前
+  test: string;
+  waitsForServer: boolean;
   ran: boolean;
   ms: number;
   status: "expected" | "unexpected" | "flaky" | "skipped";
@@ -31,6 +38,8 @@ export type Reconciliation = {
   missing: string[];
   duplicated: string[];
   unknown: string[];
+  // どの枠でも test.skip で飛ばしたテスト
+  neverRan: string[];
   shards: { name: string; count: number; ms: number }[];
   statuses: Record<string, number>;
 };
@@ -43,6 +52,8 @@ function collectTests(suite: ReportSuite, describes: readonly string[]): Reporte
       found.push({
         key: JSON.stringify(parts),
         label: parts.join(" / "),
+        test: parts.slice(1).join(" / "),
+        waitsForServer: (test.annotations ?? []).some(({ type, description }) => type === "skip" && description?.startsWith(WAITS_FOR_SERVER) === true),
         ran: test.results.length > 0,
         ms: test.results.reduce((sum, result) => sum + result.duration, 0),
         status: test.status,
@@ -88,6 +99,13 @@ function increment(counts: Map<string, number>, key: string): void {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 }
 
+// どの枠でも飛ばしたテスト。幅の test.skip が、その幅の枠で打つ spec の一覧（playwright.config.ts の NARROW_SPECS）と食い違うと出る
+function neverRanTests(shards: readonly ShardReport[]): string[] {
+  const tests = shards.flatMap((shard) => shard.tests).filter((test) => test.ran);
+  const done = new Set(tests.filter((test) => test.status !== "skipped" || test.waitsForServer).map((test) => test.test));
+  return [...new Set(tests.map((test) => test.test))].filter((name) => !done.has(name));
+}
+
 export function reconcileExecuted(listed: readonly ReportedTest[], shards: readonly ShardReport[]): Reconciliation {
   const labels = new Map<string, string>();
   const inList = new Map<string, number>();
@@ -102,7 +120,7 @@ export function reconcileExecuted(listed: readonly ReportedTest[], shards: reado
   const duplicated = [...new Set([...inList.keys(), ...executed.keys()])]
     .filter((key) => (inList.get(key) ?? 0) > 1 || (executed.get(key) ?? 0) > 1)
     .map(label);
-  return { total: listed.length, missing, duplicated, unknown, shards: summaries, statuses };
+  return { total: listed.length, missing, duplicated, unknown, neverRan: neverRanTests(shards), shards: summaries, statuses };
 }
 
 export function problemsOf(result: Reconciliation): string[] {
@@ -114,5 +132,6 @@ export function problemsOf(result: Reconciliation): string[] {
   group("実行されなかったテスト", result.missing);
   group("重複したテスト", result.duplicated);
   group("全体の一覧に無いテスト", result.unknown);
+  group("どの枠でも飛ばしたテスト（playwright.config.ts の NARROW_SPECS に spec を足す）", result.neverRan);
   return problems;
 }

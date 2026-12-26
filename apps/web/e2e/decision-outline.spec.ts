@@ -5,7 +5,7 @@ import { smallTargets, spilledText } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 承認と問い合わせは、どの区分も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の同じ並びで出す（#1488。
-// docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」）。設計の承認・リリースの承認・質問・検証依頼の 4 種類を、3 つの幅（phone を含む）で確かめる
+// docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」）。設計の承認・リリースの承認・質問・検証依頼の 4 種類を、desktop の幅の枠で確かめる
 
 type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
@@ -149,6 +149,20 @@ test("モックの無い設計の承認の取り次ぎの資料は、読む資�
   const detail = await open(page, relayedDesign({ no_mock: "見た目を変えない設計" }));
   await expect(detail.locator('[data-outline="documents"] > ol > li').first()).toHaveText("モックはありません（見た目を変えない設計）");
 });
+
+const REQUIREMENTS = DETAILS.filter((d) => d["gate"] === "requirement");
+for (const [name, item] of [["初めて", REQUIREMENTS[0]!], ["取り直し", REQUIREMENTS[1]!]] as const) {
+  test(`要求の承認（${name}）は、受け入れ条件と、前に承認した条件との違いを、Issue を開かずに読める（#2559）`, async ({ page }) => {
+    const detail = await open(page, item);
+    const material = item["material"] as { acceptance_criteria: string[]; approved_criteria?: string[]; decisions: { decide: string; recommendation: string; reason: string }[] };
+    for (const text of material.acceptance_criteria) await expect(detail.locator('[data-requirement="criteria"]').getByText(text, { exact: true })).toBeVisible();
+    for (const { decide, recommendation, reason } of material.decisions) for (const text of [decide, recommendation, reason]) await expect(detail.locator('[data-requirement="decisions"]').getByText(text, { exact: true })).toBeVisible();
+    await expect(detail.locator("[data-change]")).toHaveText(material.approved_criteria === undefined ? [] : [/変更した条件/, /追加した条件/, /削除した条件/]);
+    await readable(page, detail, item, "この受け入れ条件で作ってよいか");
+    expect(await spilledText(page, "[data-requirement] p, [data-requirement] li")).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
 
 /** 取り次ぎの資料の読む資料だけを替えた依頼 */
 const withEvidence = (evidence: readonly Row[]): Row => ({ ...RELAYED, relay: { ...(RELAYED["relay"] as Row), evidence } });

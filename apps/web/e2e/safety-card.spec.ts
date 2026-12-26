@@ -3,7 +3,7 @@ import { listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./su
 import { signIn, stubNetwork } from "./support/network.ts";
 
 // 守りの検査の結果のカードと、別の道を選ぶ操作（docs/nd-factory/beginner-mode.md の「止めるときに出すもの」、#1711）。
-// phone・tablet・desktop の幅の枠で打つ
+// desktop の幅の枠で打つ
 
 test.beforeEach(async ({ page }) => {
   await stubNetwork(page, { loginReady: true, finishLogin: true });

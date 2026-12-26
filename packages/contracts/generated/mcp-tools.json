@@ -1048,6 +1048,26 @@
                       "type": "integer",
                       "minimum": 1,
                       "maximum": 9007199254740991
+                    },
+                    "presence": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "in_use",
+                        "not_allowed",
+                        "closed"
+                      ]
+                    },
+                    "chosen_connection_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^bcn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -1058,7 +1078,9 @@
                     "origins",
                     "created_at",
                     "last_used_at",
-                    "version"
+                    "version",
+                    "presence",
+                    "chosen_connection_id"
                   ],
                   "additionalProperties": false
                 }

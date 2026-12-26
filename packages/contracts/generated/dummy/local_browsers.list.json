@@ -14,7 +14,9 @@
           ],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": "2026-01-02T00:00:00.000Z",
-          "version": 1
+          "version": 1,
+          "presence": "ready",
+          "chosen_connection_id": null
         },
         {
           "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802",
@@ -24,7 +26,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 1
+          "version": 1,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       ],
       "next_cursor": null
@@ -47,7 +51,21 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 1
+          "version": 1,
+          "presence": "in_use",
+          "chosen_connection_id": null
+        },
+        {
+          "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802",
+          "name": "macOS の Chrome",
+          "os": "macos",
+          "public_key": "B22222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+          "origins": [],
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "last_used_at": null,
+          "version": 1,
+          "presence": "ready",
+          "chosen_connection_id": "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01"
         }
       ],
       "next_cursor": null
@@ -86,7 +104,9 @@
         "origins": [],
         "created_at": "2026-01-01T00:00:00.000Z",
         "last_used_at": null,
-        "version": 1
+        "version": 1,
+        "presence": "closed",
+        "chosen_connection_id": null
       },
       {
         "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f804",
@@ -96,7 +116,9 @@
         "origins": [],
         "created_at": "2026-01-01T00:00:00.000Z",
         "last_used_at": null,
-        "version": 1
+        "version": 1,
+        "presence": "closed",
+        "chosen_connection_id": null
       },
       {
         "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f805",
@@ -106,7 +128,9 @@
         "origins": [],
         "created_at": "2026-01-01T00:00:00.000Z",
         "last_used_at": null,
-        "version": 1
+        "version": 1,
+        "presence": "closed",
+        "chosen_connection_id": null
       },
       {
         "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f806",
@@ -116,7 +140,9 @@
         "origins": [],
         "created_at": "2026-01-01T00:00:00.000Z",
         "last_used_at": null,
-        "version": 1
+        "version": 1,
+        "presence": "closed",
+        "chosen_connection_id": null
       },
       {
         "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f807",
@@ -126,7 +152,9 @@
         "origins": [],
         "created_at": "2026-01-01T00:00:00.000Z",
         "last_used_at": null,
-        "version": 1
+        "version": 1,
+        "presence": "closed",
+        "chosen_connection_id": null
       }
     ],
     "local_browsers.update": {
@@ -141,7 +169,9 @@
           ],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": "2026-01-02T00:00:00.000Z",
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       },
       "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802": {
@@ -153,7 +183,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       },
       "lbr_01935b4e-7c2a-7d10-8f3e-00000000f803": {
@@ -165,7 +197,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       },
       "lbr_01935b4e-7c2a-7d10-8f3e-00000000f804": {
@@ -177,7 +211,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       },
       "lbr_01935b4e-7c2a-7d10-8f3e-00000000f805": {
@@ -189,7 +225,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       },
       "lbr_01935b4e-7c2a-7d10-8f3e-00000000f806": {
@@ -201,7 +239,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       },
       "lbr_01935b4e-7c2a-7d10-8f3e-00000000f807": {
@@ -213,7 +253,9 @@
           "origins": [],
           "created_at": "2026-01-01T00:00:00.000Z",
           "last_used_at": null,
-          "version": 2
+          "version": 2,
+          "presence": "closed",
+          "chosen_connection_id": null
         }
       }
     }

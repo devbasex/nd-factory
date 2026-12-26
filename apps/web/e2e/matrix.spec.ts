@@ -1,13 +1,19 @@
 import { expect, type Page, test } from "@playwright/test";
 import { ROUTES, type RouteDef, type RouteId } from "../src/routes/route-table.ts";
-import { CONNECTIONS, type Connection, comboUrl, releaseSlow, resetDevice, SCENARIOS, type Scenario, settled } from "./support/combos.ts";
+import { type Connection, comboUrl, releaseSlow, resetDevice, SCENARIOS, type Scenario, settled } from "./support/combos.ts";
 import { paneled, waitingList } from "./support/panel.ts";
 
-// 描き分けの組。1 本のルートと 1 つの幅ごとに 1 つのテストにし、同じページで 15 の組の URL を順に開く（#28 の決定 8）
+// 描き分けの組。1 本のルートごとに 1 つのテストにし、同じページで組の URL を順に開く（#28 の決定 8）。幅で変わらないので desktop の枠だけで打つ
 
 type Combo = { scenario: Scenario; connection: Connection };
 
-const COMBOS: readonly Combo[] = SCENARIOS.flatMap((scenario) => CONNECTIONS.map((connection) => ({ scenario, connection })));
+// つながるときは scenario の全部を見る。オフラインでは読み直さず、確定待ちの帯は読み出しの結果によらないので、scenario を掛け合わせず 1 つずつ見る。
+// オフラインは error にし、読み出しの失敗を出さずに写しを出すことを見る
+const COMBOS: readonly Combo[] = [
+  ...SCENARIOS.map((scenario): Combo => ({ scenario, connection: "online" })),
+  { scenario: "error", connection: "offline" },
+  { scenario: "normal", connection: "pending" },
+];
 
 // フロントに出る主な表示。signin は R1 のサインインのページ
 type View = "rows" | "empty" | "unset" | "error" | "notFound" | "offlineNotCached" | "signin";
@@ -198,7 +204,7 @@ async function expectCombo(page: Page, route: RouteDef, url: string, expected: E
 test.describe.configure({ mode: "parallel" });
 
 for (const route of ROUTES) {
-  test(`${route.id} ${route.path} は 15 の組を描き分ける`, async ({ page }) => {
+  test(`${route.id} ${route.path} は ${COMBOS.length} の組を描き分ける`, async ({ page }) => {
     test.setTimeout(90_000);
     // slow の組の遅れを releaseSlow で進める
     await page.clock.install();

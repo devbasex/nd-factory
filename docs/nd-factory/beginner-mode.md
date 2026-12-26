@@ -201,7 +201,7 @@ NDF の `ndf safety check` が標準出力の最後の 1 行に出す結果 JSON
 | 「気をつける」の別の道は並べるだけで、選ぶボタンを置かない | 工程は案内を添えて進むので、人が今答えなくても止まらない |
 | 選ぶボタンは、問いに答えられる会話（オーガナイザーの会話で、PC から入力を受けるとき）で、セッションが止まっていないときだけ出す。つながっていない間は押せない | 送れない所で押せるボタンを出さない（Value 3） |
 
-カードの見え方と選ぶ操作は、`apps/web/test/safety-card.test.tsx` と、phone・tablet・desktop の幅で打つ `apps/web/e2e/safety-card.spec.ts` が確かめる。
+カードの見え方と選ぶ操作は、`apps/web/test/safety-card.test.tsx` と、desktop の幅で打つ `apps/web/e2e/safety-card.spec.ts` が確かめる。
 
 ## 接し方
 

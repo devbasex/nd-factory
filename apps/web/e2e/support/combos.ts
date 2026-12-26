@@ -6,10 +6,9 @@ import type { RouteDef } from "../../src/routes/route-table.ts";
 const DUMMY = "http://localhost:4174";
 
 export const SCENARIOS = ["normal", "empty", "error", "slow", "notFound"] as const;
-export const CONNECTIONS = ["online", "offline", "pending"] as const;
 
 export type Scenario = (typeof SCENARIOS)[number];
-export type Connection = (typeof CONNECTIONS)[number];
+export type Connection = "online" | "offline" | "pending";
 
 // プロジェクトは、生成した見本の ID（packages/contracts/src/operations/samples.ts）にする。
 // プロジェクトで絞る読み出しのダミーは、見本に無いプロジェクトを 404 にするため

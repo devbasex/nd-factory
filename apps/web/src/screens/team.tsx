@@ -22,6 +22,7 @@ import { AuditScreen } from "./audit.tsx";
 import { headerAfterSettings, settingsAfterHeader } from "./frame/selected-team.ts";
 import { TeamSwitch } from "./frame/team-switch.tsx";
 import { teamChoices } from "./local/session-list.ts";
+import { githubSettingsPath, inAppPath } from "../app/github-flow.ts";
 import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
 import type { Transfer } from "./project-transfer-row.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
@@ -448,6 +449,14 @@ function useTeamSwitch(teamId: string, onKeep: () => void) {
 function GithubSection({ client, io, frame, teamId, solo, installations, owner, onLinked }: Pick<TeamBodyProps, "client" | "io" | "frame" | "teamId"> & { solo: boolean; installations: Installation[] | "loading" | "unread"; owner: boolean; onLinked: () => void }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  // ほかのページから来たときの戻り先。接続が終わったら戻る
+  const from = useSearchParams()[0].get("back");
+  const back = inAppPath(from) ? from : undefined;
+  const finish = () => {
+    onLinked();
+    if (back !== undefined) void navigate(back);
+  };
   return (
     <section data-section="github">
       {owner ? null : <p className="nd-note">{t("settings.team.githubMember")}</p>}
@@ -461,7 +470,7 @@ function GithubSection({ client, io, frame, teamId, solo, installations, owner, 
             </li>
           ))}
       </ListState>
-      {owner ? <GithubConnect client={client} io={io} teamId={teamId} returnTo={`${pathname}?item=github`} ready={frame.deviceOpening !== true} onLinked={onLinked} /> : null}
+      {owner ? <GithubConnect client={client} io={io} teamId={teamId} returnTo={`${pathname}?item=github`} ready={frame.deviceOpening !== true} onLinked={finish} back={githubSettingsPath(teamId, back)} /> : null}
       {solo ? (
         <p>
           <Link to={myWorkPath}>{t("settings.team.backToWork")}</Link>

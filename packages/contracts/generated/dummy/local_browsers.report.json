@@ -1,0 +1,62 @@
+{
+  "operation": "local_browsers.report",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+        "chosen": null
+      }
+    }
+  ],
+  "empty": null,
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "local_browser_id": "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
+        "chosen": {
+          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+          "session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e401",
+          "connection_id": "bcn_01935b4e-7c2a-7d10-8f3e-00000000bc01"
+        }
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "version_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "state_mismatch"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "feature_disabled"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

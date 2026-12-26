@@ -27,7 +27,7 @@ function worldOf(on: boolean): LocalWorld {
     "secrets.list": listOf([]),
     "local_browsers.list": () => listOf(rows),
     "local_browsers.create": ({ idempotency_key: _key, ...item }: Row) => {
-      const row = { ...item, local_browser_id: `lbr_01935b4e-7c2a-7d10-8f3e-00000000f80${rows.length + 1}`, origins: [], created_at: CREATED_AT, last_used_at: null, version: 1 };
+      const row = { ...item, local_browser_id: `lbr_01935b4e-7c2a-7d10-8f3e-00000000f80${rows.length + 1}`, origins: [], created_at: CREATED_AT, last_used_at: null, version: 1, presence: "closed", chosen_connection_id: null };
       rows = [...rows, row];
       return { ok: true, item: row };
     },

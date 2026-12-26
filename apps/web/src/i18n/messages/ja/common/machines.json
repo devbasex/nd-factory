@@ -8,6 +8,7 @@
       "local_browser_not_registered": "この Chrome は登録されていません。設定の「アカウント」の「PC の Chrome」で登録してから、もう一度接続してください",
       "browser_challenge_used": "接続の情報が古くなっています。ページを読み込み直してから、もう一度接続してください",
       "browser_signature_invalid": "登録した Chrome の拡張機能であることを確認できませんでした。設定の「アカウント」の「PC の Chrome」で、登録をやり直してください",
+      "local_browser_not_open": "その Chrome は、nd-factory を開いていないか、ほかの接続に使っているので選べません",
       "browser_connection_closed": "Chrome との接続は切れています。もう一度接続してください",
       "containers_unavailable": "選んだ PC に接続できないか、PC で Docker を使えません。PC の Docker（26 以降）を起動し、nd ランタイムを更新してから、接続されるのを待ってください",
       "docker_unavailable": "PC で Docker を使えません。Docker を起動してから、やり直してください",

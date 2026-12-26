@@ -4,7 +4,7 @@ import { problemsOf, readReport, reconcileExecuted, type Reconciliation, type Re
 
 // まとめのジョブの入口。全体の一覧（playwright test --list --reporter=json）と、シャードごとの報告を突き合わせる。
 // 使い方: node e2e/support/executed-tests-cli.ts --list <一覧の JSON> --report <報告の JSON>…
-// 終了コード: 0 一致、1 抜け・重複・一覧に無いテスト・全体が 0 件、2 引数の誤り・読めない・形の違い
+// 終了コード: 0 一致、1 抜け・重複・一覧に無いテスト・どの枠でも飛ばしたテスト・全体が 0 件、2 引数の誤り・読めない・形の違い
 
 const USAGE = "使い方: executed-tests-cli --list <一覧の JSON> --report <報告の JSON>…";
 

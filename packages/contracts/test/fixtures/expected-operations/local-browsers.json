@@ -3,6 +3,7 @@
     "local_browsers.list": {},
     "local_browsers.create": { "sameTarget": ["public_key"] },
     "local_browsers.update": { "sameTarget": ["local_browser_id"] },
+    "local_browsers.report": { "sameTarget": ["local_browser_id"] },
     "local_browsers.delete": { "sameTarget": ["local_browser_id"] }
   }
 }

@@ -211,7 +211,7 @@ CDK のパラメータの変更と共通の Dockerfile の編集は、それぞ�
 | --- | --- | --- |
 | 土台（できた） | フラグの定義の表、判定の関数、`db-saas` のテーブル、API の提供者と `feature_flags.get`、フロントと nd ランタイムへの受け渡し、片付けの期限の検査 | `packages/contracts/src/feature-flags.ts`・`packages/core/src/feature-flags.ts`・`apps/api/src/modules/saas/`・`infra/lib/app-stack.ts`・`apps/web/src/app/`・`apps/nd-runtime/` |
 | SaaS オーナー（できた） | 最初の SaaS オーナーの付け方・移行・足す・外す・退会の守りと、SaaS 管理の API の操作（フラグの値・SaaS オーナー・操作の記録） | `apps/api/src/modules/saas/`・`apps/api/src/modules/users/`・`apps/api/src/entries/migrate.ts`・`packages/contracts/src/operations/saas.ts` |
-| SaaS 管理ページ（できた） | R26 と 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC とスマートフォンの幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/`・`apps/api/src/modules/saas/`（`saas_users.get`）・`packages/contracts/src/tables.ts`（メールアドレスの索引） |
+| SaaS 管理ページ（できた） | R26 と 3 つの項目・メールアドレスで SaaS オーナーを指すこと・e2e（PC の幅、SaaS オーナーでない人に出ないこと） | `apps/web/src/screens/admin/`・`apps/api/src/modules/saas/`（`saas_users.get`）・`packages/contracts/src/tables.ts`（メールアドレスの索引） |
 | 通知のトグル化（できた） | 送る関数の評価・送達の状態 `disabled`・設定の「通知」の表示 | `apps/api/src/modules/notices/`・`apps/web/src/screens/me-notifications.tsx` |
 | 指針の更新 | 上の決まりを `.ndf/policy.md` と Skill に書く | `.ndf/policy.md`・`.claude/skills/nd-factory-dev-guidelines/SKILL.md` |
 

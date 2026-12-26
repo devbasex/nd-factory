@@ -31,6 +31,16 @@
       "disconnectFailed": "Could not disconnect Chrome. Try again",
       "openPage": "Open in browser",
       "copyLink": "Copy link",
+      "choices": {
+        "title": "Chrome on another PC",
+        "connect": "Connect {{name}}",
+        "none": "No other Chrome is registered. On the PC you want to use, register it under \"Chrome on your PC\" in your account settings",
+        "closed": "nd-factory is not open. Open nd-factory in Chrome on that PC to select it",
+        "inUse": "In use by another connection. Disconnect it to select this one",
+        "notAllowed": "Site access is not allowed yet. Connect once in Chrome on that PC and allow it to select it",
+        "waiting": "Connecting to {{name}}",
+        "failed": "Could not connect to the Chrome you selected. Select it again"
+      },
       "page": {
         "session": "Session: {{name}}",
         "noName": "Unnamed session",

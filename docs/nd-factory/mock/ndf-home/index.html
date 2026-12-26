@@ -59,7 +59,7 @@ label.pick input { min-height: 0 }
 </head>
 <body>
 <div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
-<a href="#setup">1 セットアップ</a><a href="#new">2 新しいセッション</a><a href="#chat">3 会話で設定</a>
+<a href="#setup">1 セットアップ</a><a href="#home">設定の ndf-home</a><a href="#new">2 新しいセッション</a><a href="#chat">3 会話で設定</a>
 <label class="pick">ndf-home の名前 <select id="home"><option value="new">まだ無い</option><option value="marked">印のある ndf-home がある</option><option value="other">印の無い ndf-home がある</option></select></label>
 <label class="pick">配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
 <main id="main"></main>
@@ -79,7 +79,7 @@ const S = {
   sessions: [{ name: 'acme-web の設計', kind: 'project' }],
   kind: 'mission', project: 'acme-web', log: [], plan: null, pc: 0,
 };
-const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : drawSetup());
+const draw = () => (location.hash === '#new' ? drawNew() : location.hash === '#chat' ? drawChat() : location.hash === '#home' ? drawHome() : drawSetup());
 window.onhashchange = draw;
 const on = (sel, fn) => main.querySelectorAll(sel).forEach((el) => (el.onclick = fn));
 
@@ -108,6 +108,23 @@ function drawSetup() {
   on('[data-act=import]', () => { S.imported = true; draw(); });
   on('[data-act=later]', () => { main.insertAdjacentHTML('beforeend', '<p class="msg sys">あとで、設定の「アカウント」の「ndf-home」か、ミッションのセッションから作れます。</p>'); });
   on('[data-act=github]', () => { main.insertAdjacentHTML('beforeend', `<p class="msg sys">GitHub の新しいリポジトリのページを開きました（名前 ${esc($('#name').value)}・private）。</p>`); });
+}
+
+// 設定の「ndf-home」で、GitHub で作成してから登録するまで（別のウィンドウの GitHub は、点線の枠の操作で表す）
+const H = { step: 0, change: q.get('change') === '1', away: '' };
+function drawHome() {
+  const done = H.change ? 'このリポジトリに変更' : '登録する';
+  const away = H.away ? `<p class="msg sys">別のウィンドウで ${H.away} を開きました。このページは開いたままです。</p><button class="mockop" data-act="back">モックの操作: ウィンドウを閉じて戻った</button>` : '';
+  main.innerHTML = H.step === 3
+    ? `<div class="card"><h2>ndf-home</h2><p class="st ok">example-user/ndf-home ${H.change ? 'に変更しました' : 'を登録しました'}</p></div>`
+    : `<div class="card"><h2>${H.change ? '別のリポジトリに変更' : 'ndf-home'}</h2>${H.step === 2 ? '' : `<label>名前 <input id="name" value="ndf-home"></label><div class="acts"><button class="${H.step ? '' : 'pri'}" data-act="create">GitHub で作成</button></div>`}
+      ${H.step === 1 ? '<div class="acts"><button class="pri" data-act="allow">作成したリポジトリを使えるようにする</button></div>' : ''}
+      <h2>今あるリポジトリを選ぶ</h2>${H.step === 2 ? `<label class="pick"><input type="radio" checked> example-user/ndf-home</label><p>GitHub でこのリポジトリを読めるのは、あなただけです</p><div class="acts"><button class="pri" data-act="done">${done}</button></div>` : '<p>登録できるリポジトリがまだありません</p>'}
+      ${H.step ? '' : '<div class="acts"><button data-act="allow">一覧に無いリポジトリを追加する</button></div>'}</div>${away}`;
+  on('[data-act=create]', () => { H.step = 1; H.away = 'GitHub の作成のページ'; draw(); });
+  on('[data-act=allow]', () => { H.away = 'GitHub App の許可のページ'; H.allowed = true; draw(); });
+  on('[data-act=back]', () => { H.away = ''; if (H.allowed) H.step = 2; draw(); });
+  on('[data-act=done]', () => { H.step = 3; draw(); });
 }
 
 function drawNew() {

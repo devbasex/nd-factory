@@ -87,7 +87,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | 所有PC の動作環境（`data-part="machine-storage"`） | 段階・空きと全体・見込み・内訳の上位（種類の名前で。セッションの ID は出さない）・測った時刻・予備タンクが無いこと・利用者にできること |
 
 - 利用者にできることは、段階と内訳の上位から 1 つ選ぶ（`storageActionOf`）。Docker が止まった → Docker を起こす、途絶え → PC の電源と通信と空きを確かめる、nd-factory の外がいちばん多い → 外を片付ける、セッションか nd-factory のものがある → 使い終わったセッションを消す、ほか → 使わない Docker のイメージとコンテナを片付ける
-- e2e（`apps/web/e2e/storage-notices.spec.ts`）が、スマートフォン・タブレット・PC の幅で、帯の文・確認・閉じられないこと・所有PC の欄と、横にはみ出さないことを確かめる
+- e2e（`apps/web/e2e/storage-notices.spec.ts`）が、PC の幅で、帯の文・確認・閉じられないこと・所有PC の欄と、横にはみ出さないことを確かめる
 
 ## 記録
 

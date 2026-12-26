@@ -3,7 +3,7 @@ import type { BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-
 import { BROWSER_EVENT_CHANNEL, BROWSER_IN_USE_MS, BROWSER_RESUME_MS, isBrowserOperation } from "@nd-factory/core/browser-relay";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useMemo, useSyncExternalStore } from "react";
-import { askPublicKey, askSignature, talkToExtension, thisOs } from "../../app/browser-extension.ts";
+import { askAllowed, askPublicKey, askSignature, talkToExtension, thisOs } from "../../app/browser-extension.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { holdLock, holdSwitch, READING_LOCK } from "../../ui/draft.ts";
 import { startEvery } from "../shared/poll.ts";
@@ -21,8 +21,10 @@ import type { RelayWorkerInput, RelayWorkerOutput } from "./browser-relay.worker
 /** 接続を持てるページのルート。会話（R17）と、接続専用のページ（R29） */
 export type ConnectionRoute = "R17" | "R29";
 type Client = RouteClient<"R17"> | RouteClient<"R29">;
-type ConnectionOp = Extract<Parameters<RouteClient<"R17">["call"]>[0], Parameters<RouteClient<"R29">["call"]>[0]>;
+type OpOf<R extends ConnectionRoute> = Parameters<RouteClient<R>["call"]>[0];
+type ConnectionOp = Extract<OpOf<"R17">, OpOf<"R29">>;
 export type BrowserConnection = ListRow<"browser_connections.list">;
+export type LocalBrowser = ListRow<"local_browsers.list">;
 type Opened = OneItem<"browser_connections.open">;
 type Disconnected = Extract<ConnectionAnswer, { type: "nd-extension:disconnected" }>["reason"];
 
@@ -191,9 +193,11 @@ export function followRequest({ connection_id, origins }: BrowserConnection): vo
 }
 
 /** 読む・書くを 1 件呼び、確定した結果を返す。断られたら ConnectError を投げる */
-async function call<T>(client: Client, name: ConnectionOp, item: object): Promise<T> {
-  // name は両方のルートにある操作に絞ってある。ルートごとの型の違うクライアントは、そのままでは呼べない
-  const reply = await (client as RouteClient<"R17">).call(name, [item as never]);
+function call<T>(client: Client, name: ConnectionOp, item: object): Promise<T>;
+function call<T>(client: RouteClient<"R29">, name: OpOf<"R29">, item: object): Promise<T>;
+async function call<T>(client: Client, name: string, item: object): Promise<T> {
+  // name は、どちらのルートか分からなければ両方にある操作に、R29 なら R29 の操作に絞ってある。ルートごとの型の違うクライアントは、そのままでは呼べない
+  const reply = await (client as RouteClient<"R17">).call(name as ConnectionOp, [item as never]);
   const verdict = reply.kind === "aborted" ? null : classifyDirect(reply, false);
   if (verdict?.kind === "confirmed") return verdict.item as T;
   // 429 は、間を空ければ通る
@@ -216,10 +220,10 @@ const answered = async (asking: Promise<string | null>): Promise<string> => {
 };
 
 /** この Chrome の公開鍵と、その登録の ID。登録が無ければ undefined */
-async function findOwn(client: Client): Promise<{ public_key: string; registered: ListRow<"local_browsers.list">["local_browser_id"] | undefined }> {
+async function findOwn(client: Client): Promise<{ public_key: string; registered: LocalBrowser["local_browser_id"] | undefined; browsers: readonly LocalBrowser[] }> {
   const public_key = await answered(askPublicKey());
-  const { items } = await call<{ items: readonly ListRow<"local_browsers.list">[] }>(client, "local_browsers.list", {});
-  return { public_key, registered: items.find((browser) => browser.public_key === public_key)?.local_browser_id };
+  const { items: browsers } = await call<{ items: readonly LocalBrowser[] }>(client, "local_browsers.list", {});
+  return { public_key, registered: browsers.find((browser) => browser.public_key === public_key)?.local_browser_id, browsers };
 }
 
 /** この Chrome の登録の ID。登録が無ければ、`nameOf` の名前で登録する */
@@ -310,8 +314,10 @@ export function connectAutomatically(client: Client, io: ScreenIo, wanted: Brows
   if ((notBefore.get(connection_id) ?? 0) > io.clock.epochMs()) return Promise.resolve(false);
   const place = { machine_id, session_id, connection_id };
   const attempt = async (): Promise<boolean> => {
-    const { registered } = await findOwn(client);
+    const { registered, browsers } = await findOwn(client);
     if (registered === undefined) throw new ConnectError(null);
+    // 本人が、ほかの Chrome でつなぐと選んでいる。そちらを待つ
+    if (browsers.some((one) => one.chosen_connection_id === connection_id && one.local_browser_id !== registered)) return true;
     // 一覧より先に読む。間に送り終えた「切断」は、一覧の理由に載っている
     const stops = keptStops();
     const row = automaticOf(await connectionsOf(client, place), lastEnd, stops);
@@ -341,6 +347,43 @@ export function connectAutomatically(client: Client, io: ScreenIo, wanted: Brows
   automatic.set(connection_id, trying);
   return trying;
 }
+
+// ---- ほかの端末からの選択 ----
+
+/** この Chrome の登録の ID。知らせるたびに一覧を読まないよう覚える */
+let reported: LocalBrowser["local_browser_id"] | null = null;
+
+/** この Chrome のどれかのページが、接続を持っているか、つなごうとしているか */
+const isLinkHeld = async (): Promise<boolean> => ((await navigator.locks.query()).held ?? []).some(({ name }) => name === LINK_LOCK);
+
+/**
+ * この Chrome でフロントを開いていることを API へ知らせ、本人がほかの端末で選んだ接続があればつなぐ。登録していない Chrome では何もしない。
+ * 失敗は投げない。選んだことは 60 秒残るので、次の知らせでもう一度試す
+ */
+export async function reportBrowser(client: RouteClient<"R29">): Promise<void> {
+  try {
+    reported ??= (await findOwn(client)).registered ?? null;
+    if (reported === null) return;
+    const local_browser_id = reported;
+    // 許しは、窓で「すべてのサイト」を許したかだけで決まる。選ばれても、許していない Chrome では窓を出さない
+    const state = (await askAllowed()) !== true ? "not_allowed" : (await isLinkHeld()) ? "in_use" : "ready";
+    const { item } = await call<{ item: OneItem<"local_browsers.report"> }>(client, "local_browsers.report", { local_browser_id, state });
+    if (state === "ready" && item.chosen !== null) await connectChosen(client, item.chosen, local_browser_id);
+  } catch (error) {
+    // 登録を消したなら、登録し直すまで知らせない
+    if (error instanceof ConnectError && error.reason === "not_found") reported = null;
+  }
+}
+
+/** 本人がほかの端末で選んだ接続に、この Chrome からつなぐ。もうつながったか終わった頼みと、ほかのページがこの Chrome を使っている間は、何もしない */
+const connectChosen = (client: Client, { machine_id, session_id, connection_id }: ConnectionPlace, local_browser_id: string): Promise<void> =>
+  inTurn(() =>
+    navigator.locks.request(LINK_LOCK, { ifAvailable: true }, async (lock) => {
+      const place = { machine_id, session_id, connection_id };
+      const row = lock === null ? undefined : (await connectionsOf(client, place)).find((one) => one.connection_id === connection_id);
+      if (row?.state === "requested") await open(client, place, local_browser_id, await sign(place, row.challenge), { isAutomatic: true });
+    }),
+  );
 
 /** 中継の 1 本のつなぎ直しとつなぎ替え */
 type Resuming = {

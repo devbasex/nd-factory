@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import { CARRY_LIMITS, type CarryManifest, carryManifest, carryRef } from "@nd-factory/contracts/session-carry";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type CarryLimits, type CarryPackOptions, carryReply, packSessionCarry, sessionCarryCommand } from "../src/session-carry.ts";
 import { gitConfigEnv } from "./support.ts";
 
@@ -68,8 +68,10 @@ async function open<M extends CarryManifest>(file: string): Promise<Part<M>> {
 const reasons = (manifest: CarryManifest): Record<string, string> => Object.fromEntries(manifest.omitted.map(({ path, reason }) => [path, reason]));
 const pathsOf = (manifest: CarryManifest): string[] => manifest.files.map(({ path }) => path);
 
-beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "nd-carry-")));
+/** 準備の済んだ置き場。git の子を何度も起こすのは 1 回だけにし、テストごとに写す */
+let template: string;
+beforeAll(async () => {
+  template = root = await realpath(await mkdtemp(join(tmpdir(), "nd-carry-template-")));
   work = join(root, "work");
   relay = join(root, "relay");
   git(root, "init", "-q", "--bare", "-b", "main", "origin.git");
@@ -87,6 +89,15 @@ beforeEach(async () => {
   git(join(work, "web"), "remote", "set-url", "origin", "https://github.com/acme/web.git");
   await put(join(relay, "projects/-work-web", `${TALK}.jsonl`), '{"talk":"now"}\n');
   await put(join(work, ".nd/conversation"), `${TALK}\n`);
+});
+afterAll(async () => {
+  await rm(template, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), "nd-carry-")));
+  await cp(template, root, { recursive: true });
+  work = join(root, "work");
+  relay = join(root, "relay");
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true });

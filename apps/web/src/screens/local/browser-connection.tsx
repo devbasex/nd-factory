@@ -17,6 +17,7 @@ import { usePollHidden, usePollWhile } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { BrowserChoices } from "./browser-choices.tsx";
 import {
   automaticOf,
   type BrowserConnection,
@@ -239,6 +240,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const outdated = useExtensionOutdated();
   const inApp = useMedia(APP_WINDOW_MEDIA);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [choicesOpen, setChoicesOpen] = useState(false);
   const elsewhere = shown?.kind === "elsewhere" ? shown.row.connection_id : null;
   const key = shown === null || elsewhere !== null ? "" : `${shown.row.connection_id}/${shown.kind}`;
   useEffect(() => onShown(key), [key, onShown]);
@@ -290,6 +292,9 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
           {t(ready ? "local.browser.update" : "local.browser.setup")}
         </button>
       )}
+      <button type="button" className="nd-link-button" aria-expanded={choicesOpen} onClick={() => setChoicesOpen(!choicesOpen)}>
+        {t("local.browser.choices.title")}
+      </button>
       <Button needsConnection={!online} disabled={connecting || action.busy} onClick={refuse}>
         {t("local.browser.refuse")}
       </Button>
@@ -297,6 +302,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   );
   return (
     <Card title="local.browser.asked" row={row} actions={actions}>
+      {choicesOpen ? <BrowserChoices client={client} io={io} machineId={machineId} sessionId={sessionId} returnTo={returnTo} connectionId={row.connection_id} /> : null}
       {guideOpen && !ready ? <BrowserInstallGuide io={io} titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
       {guideOpen ? <BrowserUpdateGuide io={io} /> : null}
       {failure === null ? null : (

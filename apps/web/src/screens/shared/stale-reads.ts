@@ -20,6 +20,7 @@ export const STALE_READS = {
   "allowed_domains.create": ["allowed_domains.list"],
   "allowed_domains.delete": ["allowed_domains.list"],
   "approvals.answer": ["approvals.get", "approvals.list", "waiting_counts.get", "notices.list"],
+  "browser_connections.choose": ["local_browsers.list"],
   "browser_connections.close": ["browser_connections.list"],
   "browser_connections.extend": [],
   // つなぐと、1 回だけの値も替わる
@@ -30,7 +31,7 @@ export const STALE_READS = {
   // ミッションのセッションを始めると、セッションが増える
   "consultations.create": ["session_containers.list", "local_sessions.list"],
   "dev_containers.update": ["dev_containers.list"],
-  "github_installations.link": ["github_installations.list"],
+  "github_installations.link": ["github_installations.list", "ndf_homes.list"],
   "github_installations.start": [],
   "github_installations.verify": ["github_installations.list"],
   "github_requests.answer": ["github_requests.list"],
@@ -45,6 +46,8 @@ export const STALE_READS = {
   "local_inputs.withdraw": ["local_inputs.list", "local_messages.list", "session_messages.list"],
   "local_browsers.create": ["local_browsers.list"],
   "local_browsers.delete": ["local_browsers.list"],
+  // 開いていることの知らせ。一覧を出しているページは、自分の間隔で読み直す
+  "local_browsers.report": [],
   "local_browsers.update": ["local_browsers.list"],
   "login_links.create": [],
   "logins.create": ["users.get"],

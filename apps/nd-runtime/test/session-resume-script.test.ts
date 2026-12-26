@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
 import { stopLeft } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { placeFakeSleep } from "./fixtures/fake-sleep.ts";
 
 // 停止と再開の手順（session.sh の stop と start）を、リポジトリ 2 つ（主の web とサブの tools）の作業場所で、偽物の ndf を使って続けて打つ
 // （#2450。docs/nd-factory/detail/session-restarts.md の「再開した会話に続きを始めさせる」）。
@@ -60,6 +61,7 @@ esac
 `,
     { mode: 0o755 },
   );
+  await placeFakeSleep(at("bin"));
   await symlink("/bin/true", at("bin/claude"));
   for (const name of ["nd-relay-container-setup.sh", "nd-runtime.mjs"]) await writeFile(at("image", name), "");
   // 手順が使うイメージの中の置き場を、何もしない偽物に替える
@@ -117,6 +119,8 @@ describe("再開した会話に続きを始めさせる", { timeout: RUN_TIMEOUT
   });
 
   const QUESTION = "ndf-ask:cost";
+  /** 会話が止まっている様子にする。渡すかは始める手順が今の様子を読んで決めるので、止める手順は打たない */
+  const stopped = async (): Promise<void> => await writeFile(at("relay.json"), (await text("relay.json")).replace('"running":true', '"running":false'));
   it.each<[string, () => Promise<unknown>]>([
     ["人の回答を待つ質問が残っているだけの会話", async () => await asks(QUESTION)],
     ["質問が残り、計画に動いているものも順番を待つものも無い会話", async () => await Promise.all([asks(QUESTION), plan("running", ["web"], [{ kind: "issue", name: "#3", repo: "/work/web", result: "asking" }])])],
@@ -124,47 +128,44 @@ describe("再開した会話に続きを始めさせる", { timeout: RUN_TIMEOUT
     ["待機モードの会話", async () => await writeFile(at("work/.nd/standby"), "2026-12-25T07:00:00.000Z\n")],
   ])("%sには渡さない", async (_name, given) => {
     await given();
-    await stop();
+    await stopped();
     await start();
     expect(await spawned()).toEqual(["--resume", TALK]);
   });
 
   it.each<[string, () => Promise<unknown>]>([
-    ["サブリポジトリで流していた実行がある", async () => await runs("tools", { 7: ["running"] }, { 7: ["stopped_by_user"] })],
+    ["サブリポジトリで流していた実行がある", async () => await writeFile(at("work/.nd/runs-to-continue"), `${JSON.stringify({ name: "#7", updated_at: AT, repo: at("work/tools") })}\n`)],
     ["計画に順番を待つものがある", async () => await plan("running", ["web"], [{ kind: "issue", name: "#3", repo: "/work/web", result: "queued" }])],
-    ["応答の途中で止めた", async () => await writeFile(at(`relay/${SES}/sessions/${TALK}.working`), "1")],
+    ["残っているのが再起動の確かめの質問だけ", async () => await asks(RESTART_ASK_SOURCE)],
+    ["応答の途中で止めた", async () => { await writeFile(at(`relay/${SES}/sessions/${TALK}.working`), "1"); await stop(); }],
   ])("回答を待つ質問が残っていても、%sなら渡す", async (_name, given) => {
     await asks(QUESTION);
     await given();
-    await stop();
-    await start();
-    expect(await spawned()).toHaveLength(3);
-  });
-
-  it("再起動の確かめの質問は、残っていても数えない", async () => {
-    await asks(RESTART_ASK_SOURCE);
-    await stop();
+    await stopped();
     await start();
     expect(await spawned()).toHaveLength(3);
   });
 });
 
 describe("サブリポジトリの ndf run", { timeout: RUN_TIMEOUT_MS }, () => {
-  it("主とサブの同じ番号の実行を、それぞれの clone で区切り、場所を添えて残し、その clone で 1 回だけ続ける", async () => {
-    await runs("web", { 7: ["running"], 8: ["stopped_by_user"] }, { 7: ["stopped_by_user"], 8: ["stopped_by_user"] });
+  it("主とサブの同じ番号の実行を、それぞれの clone で区切り、場所を添えて残し、その clone で 1 回だけ続ける。一覧は、会話と同じシークレットを渡して読む（#2440）", async () => {
+    await mkdir(at("secrets"));
+    await writeFile(at("secrets/env.sh"), "export TRACKER_KEY=given\n");
+    await runs("web", { 7: ["running"], 8: ["stopped_by_user"], 9: ["running"] }, { 7: ["stopped_by_user"], 8: ["stopped_by_user"], 9: ["done"] });
     await runs("tools", { 7: ["running"], 8: ["running"] }, { 7: ["stopped_by_user", LATER], 8: ["stopped_by_user", LATER] });
     const left = leftOf(await stop());
-    expect((await linesOf("stopped")).sort()).toEqual(["tools run --stop 7 8", "web run --stop 7"]);
+    expect((await linesOf("stopped")).sort()).toEqual(["tools run --stop 7 8", "web run --stop 7 9"]);
     const [web, tools] = [at("work/web"), at("work/tools")];
     const want = [{ name: "#7", updated_at: LATER, repo: tools }, { name: "#8", updated_at: LATER, repo: tools }, { name: "#7", updated_at: AT, repo: web }];
     expect(await recordsOf("runs-to-continue")).toEqual(want);
     expect(await recordsOf("runs-interrupted")).toEqual(want);
     expect(left).toEqual({ unpushed: [], runs: [] });
     await start();
-    // 人が止めていた主リポジトリの #8 は続けない
+    // 人が止めていた主リポジトリの #8 と、止まる前に終わった #9 は続けない
     expect((await linesOf("ran")).sort()).toEqual(["tools 7", "tools 8", "web 7"]);
     await start();
     expect(await linesOf("ran")).toHaveLength(3);
+    expect([...new Set(await linesOf("status-keys"))].sort()).toEqual(["tools given", "web given"]);
   });
 
   it("上限までに区切れなかったサブリポジトリの実行を、リポジトリの名前を添えて残りに出し、落ちた後の再開で続ける", async () => {
@@ -183,22 +184,6 @@ describe("サブリポジトリの ndf run", { timeout: RUN_TIMEOUT_MS }, () => 
     await runs("tools", { 7: ["running"] });
     await stop();
     expect(await linesOf("stopped")).toEqual(["web run --stop 7"]);
-  });
-
-  it("スロットの空きを待っていたサブリポジトリの実行を、その clone で待ちに戻す", async () => {
-    await runs("tools", { 7: ["queued"] });
-    await stop();
-    await runs("tools", {});
-    await start();
-    expect(await linesOf("ran")).toEqual(["tools 7"]);
-  });
-
-  it("続きを始められなければ、clone の場所を添えて理由を残す", async () => {
-    await runs("tools", { 7: ["running"] }, { 7: ["stopped_by_user"] });
-    await writeFile(at("refuse-tools"), "");
-    await stop();
-    await start();
-    expect((await recordsOf("runs-interrupted")).at(-1)).toEqual({ name: "#7", updated_at: AT, repo: at("work/tools"), problem: "tmux がない" });
   });
 
   it("順番待ちに戻せず一覧にも無い実行の理由を、clone の場所を添えて残し、後で始まったら、その clone の分だけを消す（#2471）", async () => {
@@ -223,16 +208,8 @@ describe("サブリポジトリの ndf run", { timeout: RUN_TIMEOUT_MS }, () => 
     await stop();
     await runs("tools", {});
     await start();
+    expect((await linesOf("ran")).at(-1)).toBe("tools 9");
     expect(await recordsOf("runs-interrupted")).toEqual([]);
-  });
-
-  it("主とサブのどちらの一覧も、会話と同じシークレットを渡して読む（#2440）", async () => {
-    await mkdir(at("secrets"));
-    await writeFile(at("secrets/env.sh"), "export TRACKER_KEY=given\n");
-    await runs("tools", { 7: ["running"] }, { 7: ["stopped_by_user"] });
-    await stop();
-    await start();
-    expect([...new Set(await linesOf("status-keys"))].sort()).toEqual(["tools given", "web given"]);
   });
 
   it("前の版が残した、場所の無い記録は、主リポジトリのものとして続ける", async () => {

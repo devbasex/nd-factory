@@ -1,6 +1,7 @@
 [
   "browser_connections.list",
   "browser_connections.open",
+  "browser_connections.choose",
   "browser_connections.extend",
   "browser_connections.close",
   "local_browsers.list",

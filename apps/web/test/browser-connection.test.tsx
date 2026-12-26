@@ -6,6 +6,7 @@ import { createI18n } from "../src/i18n/context.ts";
 import { BrowserBar, BrowserCard } from "../src/screens/local/browser-connection.tsx";
 import { BrowserPageScreen } from "../src/screens/local/browser-page.tsx";
 import { disconnectBrowser } from "../src/screens/local/browser-link.ts";
+import { BrowserPresence } from "../src/screens/local/browser-presence.tsx";
 import type { RelayWorkerInput, RelayWorkerOutput } from "../src/screens/local/browser-relay.worker.ts";
 import { announceWritten } from "../src/screens/shared/stale-reads.ts";
 import { createSystemMessages, SystemMessagesContext } from "../src/ui/system-messages.ts";
@@ -112,11 +113,13 @@ const until = (check: () => void) =>
     check();
   });
 
-function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true, past = [] as Row[] }: { past?: Row[]; locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
+function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true, past = [] as Row[], presence = false }: { presence?: boolean; past?: Row[]; locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
   const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, ...over };
-  const browsers: Row[] = registered ? [{ local_browser_id: BROWSER, public_key: KEY }] : [];
+  const browsers: Row[] = registered ? [{ local_browser_id: BROWSER, public_key: KEY, name: "macOS の Chrome", presence: "ready", chosen_connection_id: null }] : [];
   const calls: { name: string; item: Row }[] = [];
   const time = { now: NOW };
+  /** ほかの端末で選ばれ、この Chrome の次の知らせに載る接続 */
+  const choice: { chosen: Row | null } = { chosen: null };
   /** AI の頼みが、もう一覧にあるか */
   const request = { asked: asks };
   /** 通信の失敗で通らない操作 */
@@ -134,6 +137,11 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
       case "local_browsers.create":
         browsers.push({ ...item, local_browser_id: BROWSER });
         return { ok: true, item: browsers[0] };
+      case "local_browsers.report":
+        return { ok: true, item: { local_browser_id: item["local_browser_id"], chosen: choice.chosen } };
+      case "browser_connections.choose":
+        Object.assign(browsers.find((one) => one["local_browser_id"] === item["local_browser_id"])!, { chosen_connection_id: item["connection_id"] });
+        return { ok: true, item: { connection_id: item["connection_id"], local_browser_id: item["local_browser_id"] } };
       case "browser_connections.open":
         opened += 1;
         Object.assign(row, { state: "open", challenge: String(opened).padStart(43, "d"), end_reason: null, local_browser_id: item["local_browser_id"] });
@@ -177,6 +185,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
       <SystemMessagesContext value={store}>
         <BrowserBar {...place} elsewhere={elsewhere as never} />
         <BrowserBar {...place} sessionId="ses_01935b4e-7c2a-7d10-8f3e-00000000e266" elsewhere={null} />
+        {presence ? <BrowserPresence client={client as unknown as RouteClient<"R29">} io={io} /> : null}
         <BrowserCard {...place} onShown={() => {}} onElsewhere={setElsewhere} />
         <ToastStack />
       </SystemMessagesContext>
@@ -219,7 +228,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
     past.unshift({ ...row });
     Object.assign(row, { connection_id: OTHER_CONNECTION, state: "requested", challenge: CHALLENGE, end_reason: null, local_browser_id: null });
   };
-  return { host, row, askAgain, request, broken, calls, time, refuse, sent, status, card, bars, toasts, reread, press, connect };
+  return { host, row, browsers, choice, askAgain, request, broken, calls, time, refuse, sent, status, card, bars, toasts, reread, press, connect };
 }
 
 describe("カードから接続する", () => {
@@ -837,17 +846,16 @@ describe("「すべてのサイト」を許し済みの Chrome", () => {
 
   it("ページが裏にあっても、AI の頼みを読み、何も押さずにつなぐ", async () => {
     const at = open({}, { page: true, asks: false });
-    await until(() => expect(FakeWorker.clocks).toHaveLength(1));
-    const clock = FakeWorker.clocks[0]!;
-    expect(clock.got).toEqual([15_000]);
+    // 頼みを読む時計と、フロントを開いていることを知らせる時計
+    await until(() => expect(FakeWorker.clocks.map((clock) => clock.got)).toEqual([[15_000], [15_000]]));
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     at.request.asked = true;
-    clock.say(null as never);
+    for (const clock of FakeWorker.clocks) clock.say(null as never);
     await until(() => expect(got("connect")).toHaveLength(1));
     expect(at.status()).toBe("Chrome に接続しています");
     scoped();
     expect(at.status()).toBe("AI が Chrome を操作できます");
-    await until(() => expect(clock.terminated).toBe(true));
+    await until(() => expect(FakeWorker.clocks.filter((clock) => clock.terminated)).toHaveLength(1));
   });
 });
 
@@ -1104,7 +1112,7 @@ describe("アプリの窓（display-mode: standalone）の会話", () => {
     vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
     const { host, card } = open();
     await until(() => expect(card()).not.toBeNull());
-    expect([...card()!.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["ブラウザーで開く", "リンクをコピー", "接続しない"]);
+    expect([...card()!.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["ブラウザーで開く", "リンクをコピー", "別の PC の Chrome", "接続しない"]);
     click(buttonNamed(host, "リンクをコピー"));
     // マシンとセッションの ID のほかは載せない
     expect(writeText).toHaveBeenCalledWith(PAGE);
@@ -1221,5 +1229,150 @@ describe("接続専用のページ", () => {
     const { host, status } = open({}, { page: true, asks: false, locale: "en" });
     await until(() => expect(status()).toBe("Waiting for the AI to ask to control Chrome"));
     expect(host.textContent).toContain("Keep this tab open so the AI can keep working");
+  });
+});
+
+describe("別の PC の Chrome を選ぶ", () => {
+  const FAR = "lbr_01935b4e-7c2a-7d10-8f3e-00000000f802";
+  const far = (over: Row = {}): Row => ({ local_browser_id: FAR, public_key: `B${"2".repeat(86)}`, name: "Windows の Chrome", presence: "ready", chosen_connection_id: null, ...over });
+  /** 拡張機能と話せない端末（スマートフォンなど）で会話を開き、一覧を開く */
+  async function phone(browsers: Row[], options: Parameters<typeof open>[1] = {}) {
+    document.documentElement.removeAttribute(MARK);
+    const at = open({}, { registered: false, ...options });
+    at.browsers.push(...browsers);
+    await at.press(options.locale === "en" ? "Chrome on another PC" : "別の PC の Chrome");
+    const list = () => at.host.querySelector('[data-part="browser-choices"]');
+    await until(() => expect(list()?.querySelector("li, p")).toBeTruthy());
+    return { ...at, list };
+  }
+  const readChoices = async (at: { sent(name: string): Row[] }) => {
+    const before = at.sent("local_browsers.list").length;
+    act(() => announceWritten("local_browsers.update"));
+    await until(() => expect(at.sent("local_browsers.list").length).toBeGreaterThan(before));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  };
+
+  it("選ぶと、その Chrome を API に渡し、つながるのを待っていると出し、つながるとカードが消える", async () => {
+    const at = await phone([far()]);
+    expect(at.calls.every(({ name }) => ["browser_connections.list", "local_browsers.list"].includes(name))).toBe(true);
+    click(buttonNamed(at.host, "「Windows の Chrome」で接続"));
+    await until(() => expect(at.list()!.querySelector('[role="status"]')?.textContent).toBe("「Windows の Chrome」に接続しています"));
+    expect(at.sent("browser_connections.choose")).toEqual([{ ...PLACE, local_browser_id: FAR }]);
+    expect(at.sent("browser_connections.open")).toEqual([]);
+    expect(buttonNamed(at.host, "「Windows の Chrome」で接続")!.disabled).toBe(true);
+    Object.assign(at.row, { state: "open", local_browser_id: FAR });
+    await at.reread();
+    expect(at.card()).toBeNull();
+    expect(at.bars()[0]!.textContent).toContain("別のページで Chrome に接続しています");
+  });
+
+  it("選んだ Chrome がつながらないまま時間が過ぎたら、そう出して、選び直せる", async () => {
+    const at = await phone([far()]);
+    click(buttonNamed(at.host, "「Windows の Chrome」で接続"));
+    await until(() => expect(at.list()!.querySelector('[role="status"]')).not.toBeNull());
+    expect(at.list()!.querySelector('[role="alert"]')).toBeNull();
+    Object.assign(at.browsers[0]!, { chosen_connection_id: null });
+    await readChoices(at);
+    expect(at.list()!.querySelector('[role="alert"]')!.textContent).toContain("接続できませんでした");
+    expect(buttonNamed(at.host, "「Windows の Chrome」で接続")!.disabled).toBe(false);
+  });
+
+  it.each([
+    ["closed", "nd-factory を開いていません"],
+    ["in_use", "ほかの接続に使っています"],
+    ["not_allowed", "まだ許可していません"],
+  ])("選べない Chrome（%s）は、理由を添えて、押せない形で出す", async (presence, text) => {
+    const at = await phone([far({ presence })]);
+    expect(at.list()!.textContent).toContain(text);
+    expect(buttonNamed(at.host, "「Windows の Chrome」で接続")!.disabled).toBe(true);
+  });
+
+  it("英語でも、一覧と、ほかに登録が無いことを出す", async () => {
+    expect((await phone([far({ presence: "closed" })], { locale: "en" })).list()!.textContent).toContain("Connect Windows の Chrome");
+    unmountAll();
+    expect((await phone([], { locale: "en" })).list()!.textContent).toContain("No other Chrome is registered");
+  });
+
+  it("この Chrome は一覧に出さない", async () => {
+    const at = open();
+    at.browsers.push(far());
+    await at.press("別の PC の Chrome");
+    await until(() => expect([...at.host.querySelectorAll("[data-browser]")].map((one) => one.getAttribute("data-browser"))).toEqual([FAR]));
+  });
+
+  describe("選ばれる側の Chrome", () => {
+    const states = (at: ReturnType<typeof open>) => at.sent("local_browsers.report").map((one) => one["state"]);
+
+    it("フロントを開いていることを知らせ、選ばれた接続に、何も押さずにつなぐ", async () => {
+      allowed = true;
+      // 前の接続を本人が切ったので、選ばれない限り自動ではつながない
+      const at = open({}, { presence: true, past: [{ ...PLACE, connection_id: OTHER_CONNECTION, state: "closed", end_reason: "page" }] });
+      at.choice.chosen = PLACE;
+      await until(() => expect(got("connect")).toHaveLength(1));
+      expect(at.sent("local_browsers.report")).toEqual([{ local_browser_id: BROWSER, state: "ready" }]);
+      expect(at.sent("browser_connections.open")).toEqual([{ ...PLACE, local_browser_id: BROWSER, challenge: CHALLENGE, signature: SIGNATURE }]);
+    });
+
+    it.each([false, null])("「すべてのサイト」を許していなければ（%s）、選ばれても、つながず、窓も出させない", async (answer) => {
+      allowed = answer;
+      if (answer === null) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const at = open({}, { presence: true });
+      at.choice.chosen = PLACE;
+      if (answer === null) await act(() => vi.advanceTimersByTimeAsync(10_000));
+      vi.useRealTimers();
+      await until(() => expect(states(at)).toEqual(["not_allowed"]));
+      expect([at.sent("browser_connections.open"), got("connect")]).toEqual([[], []]);
+    });
+
+    it("登録していない Chrome では、知らせも登録もしない", async () => {
+      allowed = true;
+      const at = open({}, { presence: true, registered: false, refuse: { "local_browsers.report": "not_found" } });
+      await until(() => expect(at.sent("local_browsers.list").length).toBeGreaterThan(0));
+      expect([at.sent("local_browsers.create"), at.sent("browser_connections.open")]).toEqual([[], []]);
+    });
+
+    it.each(["open", "closed"])("選ばれた後に、もうつながったか終わった頼み（%s）には、つながない", async (state) => {
+      allowed = true;
+      const at = open({ state, end_reason: state === "closed" ? "refused" : null }, { presence: true });
+      at.choice.chosen = PLACE;
+      await until(() => expect(states(at)).toEqual(["ready"]));
+      await at.reread();
+      expect(at.sent("browser_connections.open")).toEqual([]);
+    });
+
+    it("別のページが接続を持っている間は、使っていると知らせ、つながない", async () => {
+      allowed = true;
+      let release = () => {};
+      void navigator.locks.request("nd-browser-link", () => new Promise<void>((resolve) => (release = resolve)));
+      const at = open({}, { presence: true });
+      at.choice.chosen = PLACE;
+      await until(() => expect(states(at)).toEqual(["in_use"]));
+      expect(at.sent("browser_connections.open")).toEqual([]);
+      release();
+    });
+
+    it("本人がほかの Chrome を選んでいる間は、この Chrome は自動でつながない", async () => {
+      allowed = true;
+      const at = open();
+      at.browsers.push(far({ chosen_connection_id: CONNECTION }));
+      await until(() => expect(at.sent("local_browsers.list").length).toBeGreaterThan(0));
+      await at.reread();
+      expect(at.sent("browser_connections.open")).toEqual([]);
+      expect(at.card()).toBeNull();
+    });
+
+    it("ページが裏にあっても知らせ続け、アプリの窓では知らせない", async () => {
+      allowed = true;
+      const at = open({}, { presence: true, asks: false });
+      await until(() => expect(states(at)).toHaveLength(1));
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      for (const clock of FakeWorker.clocks) clock.say(null as never);
+      await until(() => expect(states(at).length).toBeGreaterThan(1));
+      unmountAll();
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(display-mode: standalone)", addEventListener: () => {}, removeEventListener: () => {} }));
+      const app = open({}, { presence: true });
+      await app.reread();
+      expect(states(app)).toEqual([]);
+    });
   });
 });
