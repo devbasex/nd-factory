@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>キッズモードのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../beginner-mode/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --onpri: light-dark(#fff, #262624); --ok: light-dark(#15803d, #4ade80); --warnbg: light-dark(#fff6da, #2f2812);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+main[data-kid] { font-size: 17px; line-height: 2.1 }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0 }
+h1 { font-size: 1.4em } h2 { font-size: 1.15em }
+small, .mute { color: var(--mute); font-size: .9em }
+rt { font-size: .55em }
+button, select, input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px }
+button { cursor: pointer }
+button:disabled { opacity: .5; cursor: not-allowed }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px }
+main[data-view=phone] { max-width: 390px }
+.card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.stop { background: var(--warnbg) }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.choices { display: grid; gap: 8px }
+.choices button { text-align: left }
+.me { justify-self: end; max-width: 85%; padding: 8px 14px; border-radius: 12px; background: var(--side); border: 1px solid var(--line) }
+.ai { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start }
+.ai-mark { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--pri); color: var(--onpri); font-weight: 700; font-size: 13px }
+.field { display: grid; gap: 4px }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line) }
+.code { font: 700 28px/1.2 ui-monospace, monospace; letter-spacing: 4px }
+.qr { width: 96px; height: 96px; background: repeating-conic-gradient(var(--ink) 0 25%, var(--bg) 0 50%) 0 0 / 16px 16px; border: 6px solid var(--bg) }
+.field-play { display: grid; place-items: center; height: 220px; border-radius: 12px; background: light-dark(#dbeafe, #1e293b); position: relative }
+.star { font-size: 40px; min-height: 64px; min-width: 64px; border-radius: 50%; background: none; border: 0 }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene">
+<optgroup label="見守る人"><option value="team">1 チームの設定</option><option value="watch">2 見守り</option></optgroup>
+<optgroup label="子ども"><option value="connect">3 端末をつなぐ</option><option value="home">4 ホーム</option><option value="chat">5 会話</option><option value="stop">6 送る前に止める</option><option value="wait">7 許しを待つ</option><option value="time">8 時間帯の外</option><option value="error">9 エラー</option><option value="play">10 遊ぶ</option></optgroup>
+</select></label>
+<label>段 <select id="grade"><option value="2">小学 2 年</option><option value="3">小学 3 年</option><option value="4">小学 4 年</option><option value="5">小学 5 年</option><option value="6">小学 6 年</option><option value="jf">中学生・初めて</option><option value="jx">中学生・慣れた</option></select></label>
+<label>ふりがな <select id="ruby"><option value="auto">習っていない字だけ</option><option value="all">すべての漢字</option><option value="none">なし（中学生・慣れた）</option></select></label>
+<label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const main = $("main");
+
+// 学年別漢字配当表（小学校学習指導要領 平成 29 年告示の別表）。1 年から 6 年の順
+const KANJI = ["一右雨円王音下火花貝学気九休玉金空月犬見五口校左三山子四糸字耳七車手十出女小上森人水正生青夕石赤千川先早草足村大男竹中虫町天田土二日入年白八百文木本名目立力林六", "引羽雲園遠何科夏家歌画回会海絵外角楽活間丸岩顔汽記帰弓牛魚京強教近兄形計元言原戸古午後語工公広交光考行高黄合谷国黒今才細作算止市矢姉思紙寺自時室社弱首秋週春書少場色食心新親図数西声星晴切雪船線前組走多太体台地池知茶昼長鳥朝直通弟店点電刀冬当東答頭同道読内南肉馬売買麦半番父風分聞米歩母方北毎妹万明鳴毛門夜野友用曜来里理話", "悪安暗医委意育員院飲運泳駅央横屋温化荷界開階寒感漢館岸起期客究急級宮球去橋業曲局銀区苦具君係軽血決研県庫湖向幸港号根祭皿仕死使始指歯詩次事持式実写者主守取酒受州拾終習集住重宿所暑助昭消商章勝乗植申身神真深進世整昔全相送想息速族他打対待代第題炭短談着注柱丁帳調追定庭笛鉄転都度投豆島湯登等動童農波配倍箱畑発反坂板皮悲美鼻筆氷表秒病品負部服福物平返勉放味命面問役薬由油有遊予羊洋葉陽様落流旅両緑礼列練路和", "愛案以衣位茨印英栄媛塩岡億加果貨課芽賀改械害街各覚潟完官管関観願岐希季旗器機議求泣給挙漁共協鏡競極熊訓軍郡群径景芸欠結建健験固功好香候康佐差菜最埼材崎昨札刷察参産散残氏司試児治滋辞鹿失借種周祝順初松笑唱焼照城縄臣信井成省清静席積折節説浅戦選然争倉巣束側続卒孫帯隊達単置仲沖兆低底的典伝徒努灯働特徳栃奈梨熱念敗梅博阪飯飛必票標不夫付府阜富副兵別辺変便包法望牧末満未民無約勇要養浴利陸良料量輪類令冷例連老労録", "圧囲移因永営衛易益液演応往桜可仮価河過快解格確額刊幹慣眼紀基寄規喜技義逆久旧救居許境均禁句型経潔件険検限現減故個護効厚耕航鉱構興講告混査再災妻採際在財罪殺雑酸賛士支史志枝師資飼示似識質舎謝授修述術準序招証象賞条状常情織職制性政勢精製税責績接設絶祖素総造像増則測属率損貸態団断築貯張停提程適統堂銅導得毒独任燃能破犯判版比肥非費備評貧布婦武復複仏粉編弁保墓報豊防貿暴脈務夢迷綿輸余容略留領歴", "胃異遺域宇映延沿恩我灰拡革閣割株干巻看簡危机揮貴疑吸供胸郷勤筋系敬警劇激穴券絹権憲源厳己呼誤后孝皇紅降鋼刻穀骨困砂座済裁策冊蚕至私姿視詞誌磁射捨尺若樹収宗就衆従縦縮熟純処署諸除承将傷障蒸針仁垂推寸盛聖誠舌宣専泉洗染銭善奏窓創装層操蔵臓存尊退宅担探誕段暖値宙忠著庁頂腸潮賃痛敵展討党糖届難乳認納脳派拝背肺俳班晩否批秘俵腹奮並陛閉片補暮宝訪亡忘棒枚幕密盟模訳郵優預幼欲翌乱卵覧裏律臨朗論"];
+window.KANJI = KANJI;
+// 段ごとに使ってよい字。中学生・慣れたは常用漢字のすべて（このモックは表を持たず、ふりがなを付けない）
+const allowed = (grade) => {
+  if (grade === "jx") return null;
+  const upto = grade === "jf" ? 6 : Number(grade);
+  return new Set(KANJI.slice(0, upto).join(""));
+};
+const HAN = /\p{Script=Han}/u;
+
+const S = { year: "2018", month: "5", children: [{ name: "はると", grade: "小学 2 年" }], devices: ["iPad（12 月 18 日に つないだ）"], code: null, childMode: true, agree: false, misses: 0, way: null, points: 0, notice: "", ask: null };
+for (const id of ["scene", "grade", "ruby", "view", "color"]) {
+  if (query.has(id)) $(id).value = query.get(id);
+  $(id).onchange = () => draw();
+}
+const low = () => ["2", "3"].includes($("grade").value);
+const upper = () => !["2", "3"].includes($("grade").value);
+// 小学 2・3 年は別の文（分かち書き）。無ければ同じ文を使う
+const say = (easy, plain = easy) => kana(low() ? easy : plain);
+
+// {漢字|かんじ} を、段の表とふりがなの設定に合わせて出す
+function kana(text) {
+  const mode = $("ruby").value, ok = allowed($("grade").value);
+  return text.replace(/\{([^|}]+)\|([^}]+)\}/g, (_, base, reading) => {
+    const need = mode === "all" || (mode === "auto" && ok !== null && [...base].some((ch) => HAN.test(ch) && !ok.has(ch)));
+    return need ? `<ruby>${base}<rt>${reading}</rt></ruby>` : base;
+  });
+}
+
+const AI = (body) => `<div class="ai"><span class="ai-mark" aria-label="AI の 返事">AI</span><div class="card">${body}<div class="acts"><button data-speak>🔊 ${say("よみあげる", "{読|よ}み{上|あ}げる")}</button></div></div></div>`;
+const askGuardian = () => S.ask === null ? "" : `<p role="status">${say("おうちの {人|ひと}に たのんだよ。OK が でるまで、つくって あそべるよ。", "おうちの{人|ひと}に{頼|たの}みました。OK が{出|で}るまで、{作|つく}って{遊|あそ}べます。")}</p>`;
+
+// 守りで止める例。どれも 4 つの欄（受け止め・理由・別の道・次の一歩）を持つ
+const STOP = {
+  accept: ["{学校|がっこう}の ことを ゲームに {入|い}れたいんだね。", "{学校|がっこう}のことをゲームに{入|い}れたいのですね。"],
+  reason: ["{学校|がっこう}の {名前|なまえ}を {書|か}くと、しらない {人|ひと}にも あなたの ことが わかって しまうよ。", "{学校|がっこう}の{名前|なまえ}を{書|か}くと、{知|し}らない{人|ひと}にもあなたのことが{分|わ}かってしまいます。"],
+  ways: [["ゲームの {中|なか}の {町|まち}の {名前|なまえ}を {考|かんが}える", "ゲームの{中|なか}の{町|まち}の{名前|なまえ}を{考|かんが}える"], ["「わたしの {学校|がっこう}」と {書|か}く", "「わたしの{学校|がっこう}」と{書|か}く"]],
+};
+
+const VIEWS = {
+  team: () => `<h1>チームの設定・かぞく</h1>
+    <section class="card"><h2>チャイルドモード</h2>
+    <label><input type="checkbox" id="child-mode" ${S.childMode ? "checked" : ""} ${S.childMode && S.children.length > 0 ? "disabled" : ""}> チャイルドモードを許す</label>
+    ${S.childMode && S.children.length > 0 ? `<p class="mute">子どもの利用者がいる間は Off にできません。先に子どもを外してください。</p>` : ""}
+    ${!S.childMode && S.agree ? `<div class="card" aria-label="見守る人の約束"><h3>見守る人の約束</h3><ol><li>子どもの登録と端末をつなぐことは、自分が行う</li><li>子どもの作品と会話を見守り、止まった件に答える</li><li>AI の費用は、自分の API のキーで払う</li><li>子どもの個人の情報を入れない。入れたことに気づいたら消す</li></ol><div class="acts"><button class="pri" data-agree>同意して On にする</button></div></div>` : ""}</section>
+    ${S.childMode ? `<section class="card"><h2>子ども</h2>
+      ${S.children.map((c, i) => `<div class="row"><span><b>${c.name}</b> ${c.grade}</span><span class="acts"><button data-connect>端末をつなぐ</button><button data-remove="${i}">外す</button></span></div>`).join("") || `<p class="mute">まだいません。</p>`}
+      ${S.code ? `<div class="card" aria-label="つなぐコード"><p>子どもの端末で nd-factory を開き、「コードでつなぐ」に入れてください。10 分で使えなくなります。</p><div class="acts"><span class="code">${S.code}</span><span class="qr" role="img" aria-label="QR コード"></span></div></div>` : ""}
+      <h3>つないだ端末</h3>${S.devices.map((d, i) => `<div class="row"><span>${d}</span><button data-cut="${i}">切る</button></div>`).join("") || `<p class="mute">ありません。</p>`}
+      <h3>子どもを足す</h3>
+      <label class="field">ニックネーム（本名でなくてかまいません）<input id="nick" value="ゆい" maxlength="12"></label>
+      <div class="acts"><label class="field">生まれた年<select id="year">${Array.from({ length: 15 }, (_, i) => 2021 - i).map((y) => `<option ${String(y) === S.year ? "selected" : ""}>${y}</option>`).join("")}</select></label>
+      <label class="field">月<select id="month">${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => `<option ${String(m) === S.month ? "selected" : ""}>${m}</option>`).join("")}</select></label></div>
+      <p class="mute">日は聞きません。4 月 1 日生まれの子は、足した後に 1 つ上の学年へ直してください。</p>
+      <label><input type="checkbox" id="consent"> 保護者の同意を得ています（見守る人が保護者でないとき）</label>
+      <div class="acts"><button class="pri" data-add>足す</button></div><p role="status">${S.notice}</p></section>
+      <section class="card"><h2>使える時間帯と上限</h2><p>毎日 16:00〜19:00。時計の毎時 50 分に休憩を案内します。</p><p>AI の費用: 1 日 1 ドル・1 か月 10 ドルまで</p><p class="mute">使った時間は測りません。</p></section>` : ""}`,
+  watch: () => `<h1>見守り・はると（小学 2 年）</h1>
+    <section class="card"><h2>答えを待つもの</h2><div class="row"><span>「星あつめ」をチームの人に見せる</span><span class="acts"><button class="pri">許す</button><button>許さない</button></span></div></section>
+    <section class="card"><h2>止めたもの</h2><div class="row"><span>12 月 21 日 16:40 個人の情報（学校の名前）。送る前に止めました。文は残していません。</span></div></section>
+    <section class="card"><h2>作品</h2><div class="row"><span>星あつめ（つくっている）</span><button>遊ぶ</button></div><div class="row"><span>ボールころがし（できた）</span><button>遊ぶ</button></div></section>
+    <section class="card"><h2>AI の費用（見積もり）</h2><p>今日 0.42 / 1 ドル・今月 3.10 / 10 ドル</p><p class="mute">Anthropic の料金の表から計算した見積もりで、実際の請求とは違います。使った時間は出しません。</p></section>
+    <section class="card"><h2>会話</h2><p>はるとには「おうちの人も見られます」と伝えています。</p><button>会話を開く</button></section>
+    <details class="card"><summary>エラーの詳しい記録</summary><pre>expected 20, received "1010"\n  at score.js:12</pre></details>`,
+  connect: () => `<h1>${say("nd-factory に ようこそ", "nd-factory にようこそ")}</h1>
+    <section class="card"><p>${say("おうちの {人|ひと}か {先生|せんせい}に もらった 6けたの {数|かず}を {入|い}れてね。", "おうちの{人|ひと}か{先生|せんせい}にもらった 6 けたの{数|かず}を{入|い}れてください。")}</p>
+    <input id="code" inputmode="numeric" maxlength="6" aria-label="6けたの かず" ${S.misses >= 5 ? "disabled" : ""}>
+    <div class="acts"><button class="pri" data-code ${S.misses >= 5 ? "disabled" : ""}>${say("つなぐ")}</button></div>
+    <p role="status">${S.misses >= 5 ? say("この {数|かず}は もう つかえないよ。おうちの {人|ひと}に {新|あたら}しい {数|かず}を もらってね。", "この{数|かず}はもう{使|つか}えません。おうちの{人|ひと}に{新|あたら}しい{数|かず}をもらってください。") : S.misses > 0 ? say("{数|かず}が ちがうよ。もう {一度|いちど} {入|い}れてね。", "{数|かず}がちがいます。もう{一度|いちど}{入|い}れてください。") : ""}</p></section>`,
+  home: () => `<h1>${say("こんにちは、はるとさん")}</h1>
+    <p class="mute">${say("AI と いっしょに ゲームを {作|つく}るよ。おうちの {人|ひと}も {見|み}られます。", "AI といっしょにゲームを{作|つく}ります。おうちの{人|ひと}も{見|み}られます。")}</p>
+    <section class="card"><small>${say("きょうの つづき", "{今日|きょう}の{続|つづ}き")}</small><h2>${say("{星|ほし}あつめ")}</h2><p>${say("つぎは、{星|ほし}が {出|で}る {数|かず}を ふやそう。", "{次|つぎ}は、{星|ほし}が{出|で}る{数|かず}を{増|ふ}やします。")}</p><div class="acts"><button class="pri" data-go="chat">${say("つづける", "{続|つづ}ける")}</button><button data-go="play">${say("あそぶ", "{遊|あそ}ぶ")}</button></div></section>
+    <section class="card"><h2>${say("つくった ゲーム", "{作|つく}ったゲーム")}</h2><div class="row"><span>${say("ボールころがし（できた）")}</span><button data-go="play">${say("あそぶ", "{遊|あそ}ぶ")}</button></div></section>`,
+  chat: () => `<p class="mute">${say("AI と はなして います。AI は まちがえる ことも あるよ。おうちの {人|ひと}も この {会話|かいわ}を {見|み}られます。", "AI と{話|はな}しています。AI はまちがえることもあります。おうちの{人|ひと}もこの{会話|かいわ}を{見|み}られます。")}</p>
+    <p class="me">${say("{星|ほし}を もっと {速|はや}く {動|うご}かしたい")}</p>
+    ${AI(`<p>${say("いいね。{星|ほし}の {速|はや}さを 2ばいに したよ。あそんで みてね。", "いいですね。{星|ほし}の{速|はや}さを 2{倍|ばい}にしました。{遊|あそ}んでみてください。")}</p>
+      ${upper() ? `<p class="mute">${kana("スマホの{電波|でんぱ}が{切|き}れても、{点|てん}が{消|き}えないようにしておきました。")}</p>` : ""}
+      <div class="acts"><button class="pri">${say("ゲームに とりこむ", "ゲームに{取|と}り{込|こ}む")}</button><button data-go="play">${say("あそぶ", "{遊|あそ}ぶ")}</button></div>`)}
+    <label class="field">${say("AI に たのむ", "AI に{頼|たの}む")}<input id="say"></label>`,
+  stop: () => `<p class="me" aria-label="まだ送っていない文">${say("ぼくの {学校|がっこう}は さくら{小学校|しょうがっこう}です")}</p>
+    <p role="status" data-unsent>${say("まだ {送|おく}って いないよ。", "まだ{送|おく}っていません。")}</p>
+    <section class="card stop" aria-label="べつの みち"><p data-part="accept">${say(...STOP.accept)}</p><p data-part="reason">${say(...STOP.reason)}</p>
+    <h2>${say("こう すれば できるよ", "こうすればできます")}</h2>
+    <div class="choices">${STOP.ways.map((w, i) => `<button data-way="${i}" aria-pressed="${S.way === i}">${say(...w)}</button>`).join("")}</div>
+    ${S.way === null ? "" : `<p role="status" data-next>「${say(...STOP.ways[S.way])}${say("」で つづけるよ。いっしょに {考|かんが}えよう。", "」で{続|つづ}けます。いっしょに{考|かんが}えましょう。")}</p>`}</section>`,
+  wait: () => `<h1>${say("{星|ほし}あつめを みんなに {見|み}せる", "{星|ほし}あつめをみんなに{見|み}せる")}</h1>
+    <section class="card"><p>${say("{見|み}せるには、おうちの {人|ひと}の OK が いるよ。", "{見|み}せるには、おうちの{人|ひと}の OK が{要|い}ります。")}</p><div class="acts"><button class="pri" data-ask ${S.ask === null ? "" : "disabled"}>${say("おうちの {人|ひと}に たのむ", "おうちの{人|ひと}に{頼|たの}む")}</button></div>${askGuardian()}</section>`,
+  time: () => `<section class="card"><h1>${say("きょうは ここまで", "{今日|きょう}はここまで")}</h1><p>${say("また あした つづきを やろう。AI と はなせるのは ごご 4{時|じ}から 7{時|じ}までだよ。", "また{明日|あした}{続|つづ}きをやりましょう。AI と{話|はな}せるのは 16 {時|じ}から 19 {時|じ}までです。")}</p>
+    <div class="acts"><button class="pri" data-go="play">${say("つくった ゲームで あそぶ", "{作|つく}ったゲームで{遊|あそ}ぶ")}</button></div></section>
+    <label class="field">${say("AI に たのむ", "AI に{頼|たの}む")}<input id="say" disabled></label>
+    <section class="card" aria-label="休憩"><p>${say("{目|め}を {休|やす}めよう。とおくを {見|み}て みてね。", "{目|め}を{休|やす}めましょう。{遠|とお}くを{見|み}てみてください。")}</p><div class="acts"><button data-close>${say("とじる", "{閉|と}じる")}</button></div></section>`,
+  error: () => `<section class="card"><h1>${say("うまく {動|うご}かなかったよ", "うまく{動|うご}きませんでした")}</h1>
+    <p>${say("{点|てん}を たす ところで、{数|かず}が {文字|もじ}に なって いたよ。", "{点|てん}を{足|た}す{所|ところ}で、{数|かず}が{文字|もじ}になっていました。")}</p>
+    <div class="acts"><button class="pri">${say("AI に なおして もらう", "AI に{直|なお}してもらう")}</button></div></section>`,
+  play: () => `<h1>${say("{星|ほし}あつめ")}</h1><div class="field-play"><button class="star" data-star aria-label="ほし">⭐</button></div>
+    <p role="status">${say("{点|てん}")}: ${S.points}</p>`,
+};
+
+const KID = new Set(["connect", "home", "chat", "stop", "wait", "time", "error", "play"]);
+const on = (selector, handle) => main.querySelectorAll(selector).forEach((el) => { el.onclick = () => handle(el); });
+// 生まれた年と月から、2026 年 12 月の学年を決める（4 月生まれは 4 月 2 日以後として扱う）
+function gradeOf(year, month) {
+  const entry = year + (month >= 4 ? 7 : 6), school = 2026 - entry + 1;
+  if (school < 2) return { error: "小学 2 年から使えます。" };
+  if (school > 9) return { error: "中学を卒業した後は、キッズモードでは使えません。本人の GitHub のアカウントで、ビギナーモードを使えます。" };
+  return { grade: school <= 6 ? `小学 ${school} 年` : `中学 ${school - 6} 年` };
+}
+function draw() {
+  const scene = $("scene").value;
+  main.dataset.view = $("view").value;
+  document.documentElement.dataset.color = $("color").value;
+  if (KID.has(scene)) main.dataset.kid = $("grade").value; else delete main.dataset.kid;
+  main.innerHTML = VIEWS[scene]();
+  on("[data-go]", (el) => { $("scene").value = el.dataset.go; draw(); });
+  on("[data-way]", (el) => { S.way = Number(el.dataset.way); draw(); });
+  on("[data-star]", () => { S.points += 1; draw(); });
+  on("[data-ask]", () => { S.ask = "waiting"; draw(); });
+  on("[data-close]", (el) => el.closest(".card").remove());
+  on("[data-connect]", () => { S.code = "418 207"; draw(); });
+  on("[data-cut]", (el) => { S.devices.splice(Number(el.dataset.cut), 1); draw(); });
+  on("[data-remove]", (el) => { S.children.splice(Number(el.dataset.remove), 1); draw(); });
+  on("[data-agree]", () => { S.childMode = true; S.agree = false; draw(); });
+  on("[data-code]", () => {
+    if ($("code").value === "418207") { $("scene").value = "home"; S.misses = 0; } else S.misses += 1;
+    draw();
+  });
+  on("[data-add]", () => {
+    S.year = $("year").value; S.month = $("month").value;
+    const nick = $("nick").value.trim(), got = gradeOf(Number(S.year), Number(S.month));
+    if (nick === "") S.notice = "ニックネームを入れてください。";
+    else if (got.error) S.notice = `足せません。${got.error}`;
+    else { S.children.push({ name: nick, grade: got.grade }); S.notice = `${nick}（${got.grade}）を足しました。`; }
+    draw();
+  });
+  on("[data-speak]", (el) => {
+    const text = el.closest(".card").cloneNode(true);
+    text.querySelectorAll("button").forEach((n) => n.remove());
+    // ふりがなのある語は、読みで読ませる
+    text.querySelectorAll("ruby").forEach((n) => n.replaceWith(n.querySelector("rt").textContent));
+    if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(text.innerText));
+  });
+  const box = $("child-mode");
+  if (box) box.onchange = () => { if (box.checked) { S.agree = true; box.checked = false; } else S.childMode = false; draw(); };
+}
+draw();
+</script>
+</body>
+</html>

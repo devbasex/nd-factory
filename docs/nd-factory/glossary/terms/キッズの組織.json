@@ -1,0 +1,6 @@
+{
+  "term": "キッズの組織",
+  "context": "project",
+  "meaning": "nd-factory を運用する人が持ち、子どもの作品の非公開のリポジトリを置く GitHub の組織。名前は設置の設定のファイルに書き、操作はこの組織だけに入れる専用の GitHub App が行う（設計の承認を待つ。#1695）",
+  "source": "docs/nd-factory/kids-mode.md"
+}
