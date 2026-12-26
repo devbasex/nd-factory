@@ -510,6 +510,11 @@ export function queueView(queue: SessionQueue, halted = false, triage: FailureTr
   return { groups, slots: { running, limit, over: limit !== null && running > limit }, paused };
 }
 
+/** マージ後の確認待ちの行のうち、isBuilt のものを作りが済んだものとして扱う。実行の記録が届かない古い Issue でも、受け入れテストがあれば作りは済んでいる（#2522） */
+export function withBuilt(view: QueueView, isBuilt: (entry: QueueEntry) => boolean): QueueView {
+  return { ...view, groups: { ...view.groups, human_work: view.groups.human_work.map((entry) => ({ ...entry, built: entry.built || isBuilt(entry) })) } };
+}
+
 /**
  * 会話の見出しの下の帯の件数。キューの無いセッションでは null。running はスロットを使っている実行の数で、進捗のパネルの「実行中 n / 上限」の n と同じ（#1674）。
  * ciMerge はスロットを返して CI とマージを待つ実行とリリースの数で、動いているかを見るときは running に足す。
