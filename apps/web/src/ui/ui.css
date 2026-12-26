@@ -2032,10 +2032,8 @@ div.nd-settings-head::after {
   }
   .nd-frame {
     display: grid;
-    /* サイドバーの幅。覚えた幅が広くても、狭い画面では本文を残す。会話の横のパネルが横にある間は、会話とパネルの下限も残す */
-    --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw), var(--nd-side-room, 100vw));
-    /* 本文の左端。アクティビティバーとサイドバーの分 */
-    --nd-left: calc(var(--size-activity) + var(--nd-side));
+    /* サイドバーの幅。覚えた幅が広くても、狭い画面では本文を残す */
+    --nd-side: min(var(--nd-side-width), max(var(--size-side), 40vw));
     grid-template-columns: var(--size-activity) var(--nd-side) minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
   }
@@ -3851,7 +3849,7 @@ input.nd-head-name {
   min-inline-size: var(--size-target-min);
   text-align: center;
 }
-/* 会話の横のパネルを開閉するボタン。開いている間は、右の欄を塗る */
+/* 補助パネルか進捗のパネルを開くボタン */
 .nd-panel-toggle {
   display: inline-flex;
   align-items: center;
@@ -3864,10 +3862,7 @@ input.nd-head-name {
 .nd-panel-toggle:hover {
   background: var(--color-hover);
 }
-.nd-panel-toggle[aria-expanded="true"] path {
-  fill: currentColor;
-}
-/* 会話の横のパネル。パネルの配置で描かない幅（640 px 未満）では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
+/* 会話から開くパネル。パネルの配置で描かない幅（640 px 未満）では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
 .nd-panel {
   position: fixed;
   inset-block: var(--nd-top-space) var(--nd-bar-height);
@@ -3891,15 +3886,10 @@ input.nd-head-name {
 .nd-panel-body {
   padding: var(--space-3) var(--space-4);
 }
-@media (max-width: 1023px) {
-  .nd-local-session[data-paneled="true"] > .nd-local-main {
-    visibility: hidden;
-  }
+.nd-local-session[data-paneled="true"] > .nd-local-main {
+  visibility: hidden;
 }
 @media (min-width: 640px) {
-  .nd-panel {
-    inset-inline-start: var(--nd-left);
-  }
   /* 入力欄の無い会話の下端の固定の領域（動いていることの 1 行・ステータス行） */
   :root:has(.nd-chat-dock) {
     scroll-padding-block-end: calc(var(--nd-bar-height) + 10rem);
@@ -4077,55 +4067,14 @@ input.nd-head-name {
   }
 }
 @media (min-width: 1024px) {
-  /* 会話の横のパネルの場所の幅。閉じている間は、開閉のボタンだけの列を残す。会話を送っても、ボタンが本文に重ならない */
-  .nd-frame {
-    --nd-panel-space: calc(var(--size-target-min) + var(--space-2) + var(--space-4));
-  }
-  .nd-frame:has(.nd-panel) {
-    /* 会話の欄の下限と、左右の余白と、スクロールバーの分。残りをサイドバーとパネルで分け、足りなければサイドバーを先に縮める */
-    --nd-chat-room: calc(var(--size-chat-min) + var(--space-8) + 2 * var(--space-4));
-    --nd-side-room: calc(100vw - var(--size-activity) - var(--nd-chat-room) - var(--size-panel-min));
-    --nd-panel-max: calc(100vw - var(--nd-chat-room) - var(--nd-left));
-    --nd-panel-default: var(--size-panel);
-    --nd-panel-space: clamp(var(--size-panel-min), var(--nd-panel-default), var(--nd-panel-max));
-  }
-  /* 資料とエディターは広く使うので、初めは会話 2・資料 3 の幅にする */
-  .nd-frame:has(.nd-panel:is([data-panel="approval"], [data-panel="question"], [data-panel="editor"])) {
-    --nd-panel-default: calc((100vw - var(--nd-left)) * 0.6);
-  }
+  /* 会話は読みやすい幅を会話の欄が決めるので、ページの幅の上限を外す */
   .nd-body > main:has(.nd-panel-toggle) {
     max-inline-size: none;
-    padding-inline-end: var(--nd-panel-space);
+    padding-inline-end: var(--space-6);
   }
-  .nd-body > main:has(> .nd-local-session[data-paneled="true"]) {
-    padding-inline-end: calc(var(--nd-panel-space) + var(--space-4));
-  }
-  .nd-panel {
-    inset-inline-start: auto;
-    inline-size: var(--nd-panel-space);
-    min-inline-size: var(--size-panel-min);
-    max-inline-size: var(--nd-panel-max);
-    /* 見出しの中の開閉のボタンを、パネルの上に出す */
-    z-index: 0;
-    border-inline-start: 1px solid var(--color-border);
-  }
-  /* 開閉のボタンは、見出しの右端に当たる画面の右上に留め、開いている間はパネルの見出しの行に重ねる。右の余白で、パネルのスクロールバーを避ける */
-  .nd-panel-toggle {
-    position: fixed;
-    inset-block-start: calc(var(--nd-top-space) + var(--space-2));
-    inset-inline-end: var(--space-4);
-    z-index: 1;
-  }
-  .nd-panel-head {
-    min-block-size: calc(var(--size-target-min) + 2 * var(--space-2));
-    padding-inline-end: calc(var(--size-target-min) + var(--space-2) + var(--space-4));
-  }
-  .nd-panel-head > .nd-button-box {
-    display: none;
-  }
-  /* 本文の上の知らせを、会話の横のパネルと開閉のボタンの下に隠さない */
+  /* 本文の上の知らせの右端を、会話の右端にそろえる */
   .nd-body:has(.nd-panel-toggle) > :not(main) {
-    margin-inline-end: var(--nd-panel-space);
+    margin-inline-end: var(--space-6);
   }
 }
 /* セッションのエディターのパネル。本文を、見出しの下の高さいっぱいに広げる */
@@ -5078,8 +5027,6 @@ li[data-step-state="done"] .nd-setup-no {
     --nd-bar-height: 0px;
     /* 会話の入力欄などが使う、見えている高さ。パネルの中では、本文の欄の高さ（.nd-body の大きさの入れ物の単位） */
     --nd-visible-height: 100cqb;
-    /* 進捗・実行の詳細・承認待ちの詳細・エディターは配置の別のパネルに描くので、会話の右に場所を空けない。開閉のボタンは見出しの操作の行に並べる */
-    --nd-panel-space: var(--space-6);
   }
   .nd-panels .nd-slot,
   .nd-panels .dv-content-container > .nd-slot {
@@ -5108,24 +5055,14 @@ li[data-step-state="done"] .nd-setup-no {
   }
   .nd-panels .nd-panel {
     position: static;
-    inline-size: 100%;
-    max-inline-size: none;
-    min-inline-size: 0;
     block-size: 100%;
     overflow-y: auto;
-    border-inline-start: 0;
   }
   /* 実行の詳細は、会話から離して本文の欄の中に描く。スクロールは本文の欄が受け持ち、読んでいた位置を保つ（panel-layout.tsx の DetailSlot） */
   .nd-panels .nd-body .nd-panel {
     block-size: auto;
     min-block-size: 100%;
     overflow-y: visible;
-  }
-  .nd-panels .nd-panel-toggle {
-    position: static;
-  }
-  .nd-panels .nd-panel-head {
-    padding-inline-end: var(--space-2);
   }
   /* タブの形（panel-layout.md の「動かし方」）。押せる所（.dv-tab）は列の高さいっぱいに保ち、上に間を空けて、中の .dv-default-tab にタブの形を描く。
      選ばれているタブは上の左右の角を丸め、上と左右に細い枠を付け、下は中身とつなげて中身の背景の色にする。選ばれていないタブは列の色のまま */

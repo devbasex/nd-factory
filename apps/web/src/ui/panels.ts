@@ -39,9 +39,9 @@ type PanelKind = {
 
 const ALL_WIDTHS: readonly DeviceWidth[] = ["phone", "tablet", "desktop"];
 
-/** 会話のパネルの最も狭い幅（px）。tokens.json の size.chat.min と同じ値（単体テストが照合する） @internal */
-export const CHAT_MIN_WIDTH = 400;
-/** 会話の欄の下限に足す、左右の余白とスクロールバーの分（px）。ui.css の --nd-chat-room（space.8 と space.4 の 2 つ分）と同じ */
+/** 会話のパネルの最も狭い幅（px） */
+const CHAT_MIN_WIDTH = 400;
+/** 会話の欄の下限に足す、左右の余白とスクロールバーの分（px） */
 const CHAT_ROOM = 64;
 
 /**

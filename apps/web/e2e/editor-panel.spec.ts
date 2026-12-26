@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type FakeWorkspace, serveEditorRelay, sha256 } from "./support/editor-relay.ts";
 import { type LocalWorld, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { layoutTab, materialPanel, showChat } from "./support/panel.ts";
+import { closePanel, layoutTab, materialPanel, showChat } from "./support/panel.ts";
 
 // セッションのエディターのパネル（#682・#1738。docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // メインペインに開くこと・会話と判断資料の根拠と承認資料の差分のファイルの名前からその行を開くこと・
@@ -434,6 +434,16 @@ test.describe("スマートフォンの幅", () => {
     await expect(panel(page).getByRole("button", { name: "保存", exact: true })).toBeVisible();
     await expect(panel(page).locator(".nd-editor-cursor")).toBeHidden();
     expect(opens(world)).toBe(1);
+  });
+
+  test("390 px で、会話の中のファイルの名前から開いて閉じると、フォーカスがその名前へ戻る（#2656）", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await openList(page);
+    await expect(page.locator("main .nd-chat-flow")).toBeHidden();
+    await closePanel(page);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page.locator("main .nd-chat-flow [data-editor-open]:focus")).toHaveCount(1);
   });
 });
 

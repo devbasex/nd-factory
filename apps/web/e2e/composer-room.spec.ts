@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
-import { closePanel } from "./support/panel.ts";
+import { closePanel, panelToggle } from "./support/panel.ts";
 
 // 会話の入力欄のまわりの情報と、本文を読める高さ（#883）。裏で ndf run を 3 件流している会話で測る。
 // どの行を出すかの決め方と文言は、単体テスト（local-session・context-limit・session-status）が見る
@@ -142,6 +142,44 @@ test.describe("スマートフォンの幅", () => {
     await expect(field(page)).toBeFocused();
     await page.getByRole("button", { name: "消す", exact: true }).click();
     await expect.poll(() => called("local_inputs.withdraw")).toBe(1);
+  });
+});
+
+test.describe("1280 px と 390 px を行き来する", () => {
+  test.skip(({ viewport }) => viewport!.width !== 1280, "幅はテストの中で変えるので、1 つの枠だけで見る");
+  const PHONE = { width: 390, height: 844 };
+  const panel = (page: Page) => page.locator('.nd-panel[data-panel="queue"]');
+
+  test("390 px では、見出しのボタン・進捗の帯・会話の中のリンクのどれから進捗を開いても、閉じるとフォーカスが開いた所へ戻る（#2656）", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await open(page);
+    for (const opener of [panelToggle(page), page.locator(".nd-queue-band a"), page.locator('.nd-activity[data-activity="background"] a')]) {
+      await opener.press("Enter");
+      await expect(panel(page)).toBeFocused();
+      // 会話は見えなくなり、開いた所はフォーカスを保てない
+      await expect(opener).toBeHidden();
+      await closePanel(page);
+      await expect(panel(page)).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    }
+  });
+
+  test("390 px で進捗を閉じても覚えず、1280 px で開くと初めから開く。1280 px で閉じると覚え、読み込み直しても閉じたままにする（#2656）", async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await open(page);
+    await expect(panel(page)).toHaveCount(0);
+    await panelToggle(page).click();
+    await expect(panel(page)).toBeVisible();
+    await closePanel(page);
+    await expect(panel(page)).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.reload();
+    await expect(panel(page)).toBeVisible();
+    await closePanel(page);
+    await expect(panel(page)).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator(".nd-queue-band")).toContainText("実行中 3");
+    await expect(panel(page)).toHaveCount(0);
   });
 });
 
