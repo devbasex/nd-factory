@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { env } from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
 import { type CloudTokens, sessionReport, type SessionInstruction, type SessionReport, type SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import type { ConversationLanguage } from "@nd-factory/contracts/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -3110,7 +3111,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     it("トグルが On のミッションのセッションには、手順書を Claude Code の起動の前に root で置く", async () => {
       const docker = fakeDocker();
       expect((await process(manager(docker, { usesMissionScenarios: () => true }), mission))[0]?.kind).toBe("running");
-      expect(Object.keys(placedIn(docker)[0] ?? {})).toEqual([".claude-plugin/plugin.json", "skills/setup/SKILL.md"]);
+      expect(placedIn(docker)).toEqual([missionScenarioFiles]);
       const at = docker.calls.findIndex((c) => c.at(-1) === "mission-scenarios");
       expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
       expect(at).toBeLessThan(docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
@@ -3140,7 +3141,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     });
 
     it.each([
-      ["On", [{ name: "mission_scenarios", on: true }], 2],
+      ["On", [{ name: "mission_scenarios", on: true }], Object.keys(missionScenarioFiles).length],
       ["Off", [{ name: "mission_scenarios", on: false }], 0],
       ["応答に無い", [], 0],
     ])("runCommand: ハートビートで受けたトグルで、置くかを決める: %s", async (_name, flags, count) => {

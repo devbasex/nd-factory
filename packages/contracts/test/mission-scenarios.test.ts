@@ -1,9 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
+import generatedFiles from "../generated/mission-scenario-files.json" with { type: "json" };
 import { GenerateError } from "../scripts/generate-error.ts";
-import { missionScenarioList, readPluginFiles } from "../scripts/mission-scenarios.ts";
+import { missionScenarioList, readPluginFiles, secretToolsGuide, secretToolsGuidePath } from "../scripts/mission-scenarios.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
+import { secretCheckResult } from "../src/rows/local/secret-checks.ts";
 import { sessionSettingChange, settingChange } from "../src/rows/local/setting-proposals.ts";
+import { SECRET_TOOLS } from "../src/secret-tools.ts";
 
 // ミッションシナリオの正本と、一覧の作り方（docs/nd-factory/mission-scenarios.md の「配り方」）
 
@@ -46,6 +49,56 @@ describe("ミッションシナリオの正本", () => {
     const called = Object.values(files).flatMap((body) => [...body.matchAll(/`([a-z_]+)\/([a-z_]+)`/g)].map(([, entity, verb]) => `${entity}.${verb}`));
     expect(called).toContain("secrets.create");
     for (const name of called) expect(OPERATIONS.find((op) => op.name === name), name).toMatchObject({ missionClosed: null });
+  });
+});
+
+describe("「シークレットの登録とテスト」の手順書", () => {
+  let body: string;
+  beforeAll(async () => {
+    body = (await readPluginFiles(DIR))["skills/register-secret/SKILL.md"] ?? "";
+  });
+
+  it("「初期設定」の次に一覧へ出て、「初期設定」のシークレットの案内から呼ばれる", async () => {
+    const files = await readPluginFiles(DIR);
+    expect(missionScenarioList(files).map(({ id }) => id)).toEqual(["setup", "register-secret"]);
+    expect(files["skills/setup/SKILL.md"]).toContain("nd-factory:register-secret");
+  });
+
+  // `nd-settings --help` に書き方の無い操作なので、手順書に書いた要素が API の受ける形と食い違えば、AI の要求が断られる
+  it.each([["session_secrets/give", "session_secrets.give"], ["secret_checks/create", "secret_checks.create"]])("%s に渡すと書く要素の項目が、API の受ける項目と同じ", (path, name) => {
+    const written = body.split("\n").find((line) => line.includes(`\`${path}\` に`));
+    const sample = /`(\{.*\})`/.exec(written?.replaceAll(/<[^>]+>/g, '"x"') ?? "")?.[1] ?? "{}";
+    const { item } = OPERATIONS.find((op) => op.name === name) as unknown as { item: { shape: Record<string, unknown> } };
+    expect(Object.keys(JSON.parse(sample) as object).sort()).toEqual(Object.keys(item.shape).sort());
+  });
+
+  it("接続の確認の結果の種類ごとに、次にすることが 1 行ずつある", () => {
+    const rows = [...body.matchAll(/^\| [^|]*（`([a-z_]+)`） \| [^|]+ \| [^|]+ \|$/gm)].map(([, result]) => result);
+    expect(rows.sort()).toEqual([...secretCheckResult.options].sort());
+  });
+});
+
+describe("手順書に渡すツールの一覧", () => {
+  const text = { how: "手順", scope: "権限", reason: "理由" };
+  const messages = (items: Record<string, object>) => ({ screens: { secrets: { tools: { items } } } });
+  const all = messages(Object.fromEntries(SECRET_TOOLS.map(({ id }) => [id, text])));
+
+  it.each(["ja", "en"] as const)("すべてのツールを、生成物の %s の一覧に載せる。登録するツールには名前と案内が、断るツールには理由がある", (locale) => {
+    const files: Readonly<Record<string, string>> = generatedFiles;
+    const guide = JSON.parse(files[secretToolsGuidePath(locale)] ?? "[]") as Array<Record<string, unknown>>;
+    expect(guide.map(({ id }) => id)).toEqual(SECRET_TOOLS.map(({ id }) => id));
+    const filled = expect.stringMatching(/./);
+    expect(guide.find(({ id }) => id === "slack")).toMatchObject({ names: ["SLACK_BOT_TOKEN", "SLACK_CHANNEL_ID", "SLACK_TEAM_ID"], kind: "env", checkable: true, how: filled, scope: filled });
+    expect(guide.find(({ id }) => id === "aws_access_key")).toMatchObject({ group: "refused", reason: filled, how: filled });
+  });
+
+  it("確認の操作が無いツールだけを、確認できないものにする", () => {
+    const unchecked = secretToolsGuide(SECRET_TOOLS, "ja", all).filter(({ checkable }) => checkable === false);
+    expect(unchecked.map(({ id }) => id)).toEqual(["pypi", "packagist"]);
+  });
+
+  it("その言語に案内の文が無ければ、生成を止める", () => {
+    expect(() => secretToolsGuide(SECRET_TOOLS, "en", messages({}))).toThrow(GenerateError);
   });
 });
 
