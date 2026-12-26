@@ -26,7 +26,7 @@ export function EditorFileView({ client, io, id, name }: { client: RouteClient<"
       container={container}
       id={id}
       name={name}
-      onFind={fileSearch === null ? null : fileSearch.open}
+      onFind={() => fileSearch?.open()}
       resume={machine === null ? null : <SideResume client={client} io={io} machine={machine} container={container} talk={talk} />}
     />
   );

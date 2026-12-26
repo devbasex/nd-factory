@@ -2,6 +2,7 @@ import { asyncDataLoaderFeature, hotkeysCoreFeature } from "@headless-tree/core"
 import { useTree } from "@headless-tree/react";
 import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileMatch, editorPathOf, type EditorRepository, splitEditorPath } from "@nd-factory/core/editor-files";
 import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -293,10 +294,12 @@ function FileSearch({ files, linked, main, name, onOpen }: { files: SessionFiles
   };
   const input = useRef<HTMLInputElement>(null);
   const fileSearch = useContext(FileSearchContext);
+  // スマートフォンの幅で、エディターのメニューから開いたか
+  const isNameAsked = (useLocation().state as { focusName?: unknown } | null)?.focusName === true;
   // エディターの Ctrl P と検索・コマンドから開かれたら、名前の欄へフォーカスを移す
   useEffect(() => {
-    if (fileSearch?.take() === true) input.current?.focus();
-  }, [fileSearch]);
+    if (fileSearch?.take() === true || isNameAsked) input.current?.focus();
+  }, [fileSearch, isNameAsked]);
   return (
     <div className="nd-files">
       <div className="nd-files-fields">

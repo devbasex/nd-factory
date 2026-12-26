@@ -1,7 +1,8 @@
 import { MergeView } from "@codemirror/merge";
 import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -9,12 +10,13 @@ import { Button } from "../../ui/button.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import type { EditorPanelId } from "../../ui/panels.ts";
 import { isShortcut } from "../frame/shortcut.ts";
-import { goToLine, languagePart, mergeSideExtensions, readOnlyOf, readOnlyPart } from "./editor-code.ts";
+import { goToLine, languagePart, mergeSideExtensions, setReadOnly } from "./editor-code.ts";
 import { EditorBlockNotice } from "./editor-block.tsx";
 import { useSessionFiles } from "./editor-connection.ts";
 import { useSessionWorking } from "./editor-files.tsx";
+import { EditorMenu, type EditorNotice } from "./editor-menu.tsx";
 import { type FileTab, isRead, openFileAt, type OpenFiles, openFilesOf } from "./editor-open-files.ts";
-import { editorPathLabel } from "./editor-state.ts";
+import { editorPathLabel, menuBlocksOf } from "./editor-state.ts";
 
 // ファイルのタブ 1 つの中身（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、フロントのオリジンから中継へ直につなぎ、ファイルの操作（読む・書く・見張る）で CodeMirror 6 の本文を描く。
@@ -36,12 +38,14 @@ type EditorPanelProps = {
   name: string | null;
   // セッションの「再開」のボタン。止まっているときに出す
   resume: ReactNode;
-  // サイドバーの検索の、名前の欄へ移る。サイドバーを出さない幅では null
-  onFind: (() => void) | null;
+  // 作業場所の検索の、名前の欄へ移る
+  onFind: () => void;
+  // スマートフォンの幅で、メニューを出す題の行の中の場所。まだ描かれていなければ null。渡さなければ、本文の上に 1 行で出す
+  menuHost?: HTMLElement | null;
 };
 
-/** パネルの上の知らせ。会話が作業中で読むだけのことと、開く・保存するの結果 */
-function EditorNotes({ working, note }: { working: boolean; note: MessageKey | null }) {
+/** パネルの上の知らせ。会話が作業中で読むだけのこと・開く・保存するの結果・メニューの切り取りと貼り付けができなかったこと */
+function EditorNotes({ working, note, notice }: { working: boolean; note: MessageKey | null; notice: EditorNotice | null }) {
   const { t } = useI18n();
   return (
     <>
@@ -53,6 +57,11 @@ function EditorNotes({ working, note }: { working: boolean; note: MessageKey | n
       {note === null ? null : (
         <p className="nd-note" role="status" data-part="editor-note">
           {t(note)}
+        </p>
+      )}
+      {notice === null ? null : (
+        <p className="nd-note" role="status" data-part="editor-clipboard">
+          {t(notice.message, notice.values)}
         </p>
       )}
     </>
@@ -124,7 +133,7 @@ function EditorBanner({ tab, working, onShowDiff, onTakeTheirs, onOverwrite, onS
 }
 
 /** 下の帯。セッションの名前・ファイルの場所・カーソルの位置・保存の状態と「保存」 */
-function EditorStatus({ name, main, tab, working, onSave }: { name: string | null; main: string | null; tab: FileTab; working: boolean; onSave: () => void }) {
+function EditorStatus({ name, main, tab, working, canSave, onSave }: { name: string | null; main: string | null; tab: FileTab; working: boolean; canSave: boolean; onSave: () => void }) {
   const { t } = useI18n();
   const cursor = cursorOf(tab.state);
   const status = working ? "local.editor.readOnlyState" : tab.dirty ? "local.editor.unsaved" : "local.editor.saved";
@@ -137,7 +146,7 @@ function EditorStatus({ name, main, tab, working, onSave }: { name: string | nul
       </span>
       <span data-part="editor-state">{t(status)}</span>
       <span className="nd-editor-save">
-        <Button variant="primary" onClick={onSave} disabled={working || !tab.dirty || tab.conflict !== null}>
+        <Button variant="primary" onClick={onSave} disabled={!canSave}>
           {t("local.editor.save")}
         </Button>
       </span>
@@ -151,14 +160,13 @@ function cursorOf({ doc, selection }: EditorState): { line: number; column: numb
   return { line: line.number, column: selection.main.head - line.from + 1 };
 }
 
-type EditorDocProps = { tab: FileTab; open: OpenFiles; name: string | null; main: string | null; working: boolean };
+type EditorDocProps = { tab: FileTab; open: OpenFiles; name: string | null; main: string | null; working: boolean; canSave: boolean; view: RefObject<EditorView | null> };
 
 /** 読めたファイルの本文と、知らせ・差分・下の帯。見えている間だけ描き、隠れて戻ったときは、読んでいた位置とカーソルを戻す */
-function EditorDoc({ tab, open, name, main, working }: EditorDocProps) {
+function EditorDoc({ tab, open, name, main, working, canSave, view }: EditorDocProps) {
   const { t } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const diffHost = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
 
   // 本文の欄を片付ける。開いているファイルは置き場に残る
   useEffect(
@@ -168,7 +176,7 @@ function EditorDoc({ tab, open, name, main, working }: EditorDocProps) {
       view.current.destroy();
       view.current = null;
     },
-    [tab],
+    [tab, view],
   );
 
   // 置き場の状態が替わったとき（AI の変更を読んだ）だけ、本文の欄の状態を差し替える
@@ -176,7 +184,7 @@ function EditorDoc({ tab, open, name, main, working }: EditorDocProps) {
     const parent = host.current!;
     const shown = (view.current ??= new EditorView({ state: tab.state, parent, ...(tab.scroll === null ? {} : { scrollTo: tab.scroll as ReturnType<EditorView["scrollSnapshot"]> }) }));
     if (shown.state !== tab.state) shown.setState(tab.state);
-    if (shown.state.readOnly !== working) shown.dispatch({ effects: readOnlyPart.reconfigure(readOnlyOf(working)) });
+    if (shown.state.readOnly !== working) setReadOnly(shown, working);
     if (languagePart.get(shown.state) !== tab.language) shown.dispatch({ effects: languagePart.reconfigure(tab.language) });
     tab.state = shown.state;
     if (tab.line === null) return;
@@ -212,29 +220,36 @@ function EditorDoc({ tab, open, name, main, working }: EditorDocProps) {
         onSaveMine={(mine) => void open.saveMine(tab, mine)}
       />
       <EditorCode diffing={diff !== null} host={host} diffHost={diffHost} />
-      <EditorStatus name={name} main={main} tab={tab} working={working} onSave={() => void open.save(tab.path)} />
+      <EditorStatus name={name} main={main} tab={tab} working={working} canSave={canSave} onSave={() => void open.save(tab.path)} />
     </>
   );
 }
 
-export function EditorPanel({ client, machine, container, id, name, resume, onFind }: EditorPanelProps) {
+export function EditorPanel({ client, machine, container, id, name, resume, onFind, menuHost }: EditorPanelProps) {
   const { t } = useI18n();
   // 接続は、サイドバーの作業場所と検索と、ほかのファイルのタブと分け合う
   const { files, state: connection, block } = useSessionFiles(client, machine, container);
   const open = openFilesOf(files);
   useSyncExternalStore(open.subscribe, open.getVersion);
   const working = useSessionWorking(container);
+  const view = useRef<EditorView | null>(null);
+  const [notice, setNotice] = useState<EditorNotice | null>(null);
   const file = openFileAt(id)?.file;
   if (file === undefined) return null;
   const onKeyDown = (event: KeyboardEvent) => {
-    if (onFind === null || !isShortcut(event.nativeEvent, "p")) return;
+    if (!isShortcut(event.nativeEvent, "p")) return;
     event.preventDefault();
     onFind();
   };
+  const read = isRead(file) ? file : null;
+  const blocks = menuBlocksOf({ isRead: read !== null, working, linked: connection.linked, conflicted: read !== null && read.conflict !== null, dirty: read?.dirty === true, diffing: read !== null && read.diff !== null });
+  const menu = <EditorMenu file={file} open={open} blocks={blocks} view={view} isPhone={menuHost !== undefined} onFind={onFind} onNotice={setNotice} />;
   const isWaiting = !isRead(file) && file.note === null && (block === null || block === "dropped");
   return (
     <div className="nd-editor" data-part="editor" onKeyDown={onKeyDown}>
-      <EditorNotes working={working} note={file.note} />
+      {menuHost === undefined ? menu : menuHost === null ? null : createPortal(menu, menuHost)}
+      {/* 切り取りと貼り付けの知らせは、本文が変わったら（Ctrl V で貼り付けたら）消す */}
+      <EditorNotes working={working} note={file.note} notice={notice !== null && notice.doc === read?.state.doc ? notice : null} />
       {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
       {isWaiting && !connection.linked ? (
         <p className="nd-editor-empty" data-part="editor-connecting">
@@ -243,9 +258,9 @@ export function EditorPanel({ client, machine, container, id, name, resume, onFi
       ) : null}
       {isWaiting && connection.linked ? <Loading /> : null}
       {/* セッションが止まっている間も、中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
-      {isRead(file) ? (
+      {read !== null ? (
         <div className="nd-editor-doc">
-          <EditorDoc key={file.path} tab={file} open={open} name={name} main={connection.others.length === 0 ? null : container.repository} working={working} />
+          <EditorDoc key={read.path} tab={read} open={open} name={name} main={connection.others.length === 0 ? null : container.repository} working={working} canSave={blocks.save === null} view={view} />
         </div>
       ) : null}
     </div>

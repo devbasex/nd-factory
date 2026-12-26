@@ -479,7 +479,7 @@ test.describe("390 px", () => {
     await expect(tree(page)).toBeVisible();
   });
 
-  test("題の行の「ファイルの名前 ▾」から、開いているファイルを替え、「×」で閉じる。最後の 1 つを閉じると作業場所へ戻る", async ({ page }) => {
+  test("題の行の「ファイルの名前 ▾」から、開いているファイルを替え、「⋯」の「閉じる」で閉じる。最後の 1 つを閉じると作業場所へ戻る", async ({ page }) => {
     await open(page, pathOf(ALPHA));
     await expect(page.locator(".nd-chat-flow > li").first()).toBeVisible();
     await workspace(page).click();
@@ -495,11 +495,13 @@ test.describe("390 px", () => {
     await expectClean(page, "開いているファイルの一覧");
     await title.locator(".nd-menu-item").filter({ hasText: "README.md" }).click();
     await expect(code(page)).toContainText("# alpha");
-    await expect(title.locator(".nd-menu-button")).toContainText("README.md");
+    await expect(title.locator(".nd-menu-button").first()).toContainText("README.md");
     for (const button of await title.locator("button:visible").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await title.getByRole("button", { name: "README.md を閉じる" }).click();
+    await title.getByRole("button", { name: "メニュー", exact: true }).click();
+    await title.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(code(page)).toContainText("// env 1");
-    await title.getByRole("button", { name: "env.ts を閉じる" }).click();
+    await title.getByRole("button", { name: "メニュー", exact: true }).click();
+    await title.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(tree(page)).toBeVisible();
   });
 

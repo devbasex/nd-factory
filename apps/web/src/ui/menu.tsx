@@ -142,6 +142,13 @@ const ICONS = {
   maximize: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
   restore: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
   close: "M6 6l12 12M18 6 6 18",
+  save: "M5 4h11l4 4v12H5zM8 4v5h7V4M8 20v-6h8v6",
+  undo: "M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9",
+  redo: "M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h5",
+  cut: "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6M8.5 8 20 19M8.5 16 20 5",
+  paste: "M8 5H5v16h14V5h-3M9 3h6v4H9z",
+  selectAll: "M4 4h16v16H4zM8 9h8M8 12h8M8 15h8",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M16 16l4 4",
 } as const;
 
 export type MenuIcon = keyof typeof ICONS;
@@ -173,6 +180,9 @@ export function MenuGroup({ labelKey, children }: { labelKey?: MessageKey; child
   );
 }
 
+/** 項目と同じ動きをするキー。shown は項目の右端に出す表記、aria は aria-keyshortcuts の値 */
+export type MenuKeys = { readonly shown: string; readonly aria: string };
+
 export type MenuItemProps = {
   icon: MenuIcon;
   children: ReactNode;
@@ -181,6 +191,12 @@ export type MenuItemProps = {
   danger?: boolean;
   // 押せない理由。項目のすぐ下に出し、読み上げでも項目に結び付ける。null は押せる
   reason?: string | null;
+  // 理由と説明を出す要素の id。同じ理由で押せない後ろの項目が指すときだけ渡す
+  noteId?: string;
+  // 前の項目が出している、同じ押せない理由の要素の id。文は重ねて出さず、読み上げで結び付けて押せなくする
+  sharedReasonId?: string | undefined;
+  // 同じ動きをするキー
+  keys?: MenuKeys | undefined;
   // 項目に添える説明。押せるかどうかは変えず、押せない理由と同じ所に 1 つ 1 段落で出す
   notes?: readonly string[];
   // 理由を出さずに押せなくする（操作の途中など）
@@ -188,9 +204,10 @@ export type MenuItemProps = {
 } & Pick<ComponentProps<"button">, "aria-label" | "aria-current"> & { "data-control"?: string };
 
 /** 「⋯」の中の、押すと始まる項目。押せない間も矢印キーで来られるようにし、理由を読み上げで聞けるようにする */
-export function MenuItem({ icon, children, onSelect, danger = false, reason = null, notes = [], disabled = false, ...rest }: MenuItemProps) {
-  const note = useId();
-  const blocked = disabled || reason !== null;
+export function MenuItem({ icon, children, onSelect, danger = false, reason = null, noteId, sharedReasonId, keys, notes = [], disabled = false, ...rest }: MenuItemProps) {
+  const ownId = useId();
+  const note = noteId ?? ownId;
+  const blocked = disabled || reason !== null || sharedReasonId !== undefined;
   const isNoted = reason !== null || notes.length > 0;
   return (
     <>
@@ -201,10 +218,16 @@ export function MenuItem({ icon, children, onSelect, danger = false, reason = nu
         data-menu-item
         data-danger={danger}
         aria-disabled={blocked}
-        aria-describedby={isNoted ? note : undefined}
+        aria-describedby={isNoted ? note : sharedReasonId}
+        aria-keyshortcuts={keys?.aria}
         onClick={blocked ? undefined : onSelect}
       >
         <Face icon={icon}>{children}</Face>
+        {keys === undefined ? null : (
+          <kbd className="nd-menu-keys" aria-hidden="true">
+            {keys.shown}
+          </kbd>
+        )}
       </button>
       {isNoted ? (
         <div id={note}>
