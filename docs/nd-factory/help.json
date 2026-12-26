@@ -100,6 +100,17 @@
       ]
     },
     {
+      "title": "シークレットを登録して、接続を確認するマニュアル",
+      "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/secret-entry.md",
+      "covers": [
+        "apps/web/src/screens/local/secret-entry.tsx",
+        "apps/web/src/screens/local/secret-check.tsx",
+        "apps/nd-runtime/src/secret-check.ts"
+      ]
+    },
+    {
       "title": "ヘルプの使い方",
       "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
       "section": "使い方",
