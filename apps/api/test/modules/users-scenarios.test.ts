@@ -179,7 +179,7 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
       return read;
     },
     delegation: async () => null,
-    machine: async () => null, mission: async () => null,
+    machine: async () => null, mission: async () => null, connectedSession: async () => null,
   };
   const auth: AuthSetup = {
     cognito,

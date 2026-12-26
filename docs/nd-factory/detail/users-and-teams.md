@@ -15,7 +15,6 @@ covers:
   - "apps/web/src/screens/me-allowed-domains.tsx"
   - "apps/web/src/screens/me-local-browsers.tsx"
   - "apps/web/src/screens/shared/browser-install-guide.tsx"
-  - "packages/contracts/src/app-mark.ts"
   - "packages/contracts/src/browser-extension.ts"
   - "packages/contracts/src/operations/allowed-domains.ts"
   - "packages/contracts/src/operations/local-browsers.ts"

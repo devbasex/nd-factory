@@ -40,6 +40,10 @@
         "!test/**!"
       ]
     },
+    "apps/browser-extension": {
+      // e2e が API の代わりのサーバーの証明書を作る、OS の実行ファイル（e2e/mark.spec.ts）
+      "ignoreBinaries": ["openssl"]
+    },
     // 合成の起点（cdk.json の app）と設置のコマンド（ルートのスクリプト nd-setup）は knip が拾う
     "infra": {},
     // 参照の検査の CLI（ルートのスクリプト ref-check）は knip が拾う

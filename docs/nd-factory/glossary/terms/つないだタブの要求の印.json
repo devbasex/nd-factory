@@ -1,0 +1,6 @@
+{
+  "term": "つないだタブの要求の印",
+  "context": "local",
+  "meaning": "手元の Chrome の拡張機能が、つないで操作しているタブの要求に付けるヘッダー（nd-agent-connection）。値は接続の ID。API は、この印のある本人の要求をミッションの証明と同じに扱い、承認の答えなどを断る",
+  "source": "docs/nd-factory/detail/browser-extension.md"
+}

@@ -67,8 +67,8 @@
         "migration": "Automatic first setup",
         "system": "System",
         "delegation": "{{name}} (Personal Access Token)",
-        "mission": "{{name}} (AI in mission session {{session}})",
-        "missionUnnumbered": "{{name}} (AI in a mission session)"
+        "mission": "{{name}} (AI in session {{session}})",
+        "missionUnnumbered": "{{name}} (AI in a session)"
       }
     }
   }

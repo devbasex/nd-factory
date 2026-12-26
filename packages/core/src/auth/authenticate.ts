@@ -23,7 +23,8 @@ import {
 
 export { createCognitoCheck, type CognitoCheck, type CognitoCheckOptions, type CognitoClaims, type CognitoConfig } from "./tokens.ts";
 
-// 要求の主体を 1 つに決める（docs/nd-factory/detail/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで変えない。
+// 要求の主体を 1 つに決める（docs/nd-factory/detail/api.md の「認証と主体」）。受け口の種類と token の種類だけで決め、外から届く頭書きで権限を広げない
+// （手元の Chrome のつないだタブの印だけを読み、本人の要求をミッションの証明と同じ主体へ狭める）。
 // 認可の判定（authorize）と操作の記録（audit）が主体を読む
 
 // 検証した Cognito の主体と、それに当たる IdP の主体。IdP の主体は要求の本文から採らず、検証した token の username で
@@ -84,7 +85,8 @@ export type Principal =
     }
   // Cognito の token は正しいが、まだ利用者へ結んでいない主体（初めてのサインインとログインの付け替え）。sessions.create だけに渡し、そのハンドラーが
   // login の値（検証した主体とサーバーの側で得た IdP の主体）で利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行を作る
-  | { readonly kind: "newcomer"; readonly login: CognitoLogin }
+  // isAgent は、手元の Chrome のつないだタブから来た印。AI の持つログインを本人に結ばせないよう、認可が断る
+  | { readonly kind: "newcomer"; readonly login: CognitoLogin; readonly isAgent?: true }
   | {
       readonly kind: "delegation";
       readonly userId: Id<"usr">;
@@ -92,8 +94,9 @@ export type Principal =
       readonly scope: DelegationScope;
       readonly clientName: string;
     }
-  // ミッションのセッションの AI。sessionId はそのセッション（ses_…）で、人の sessionId（サインインのセッション）とは別のもの
-  | { readonly kind: "mission"; readonly userId: Id<"usr">; readonly sessionId: Id<"ses"> }
+  // ミッションのセッションの AI と、手元の Chrome のつないだタブを操作する AI。sessionId はそのセッション（ses_…）で、人の sessionId（サインインのセッション）とは別のもの。
+  // つないだタブの印から接続を引けなければ null
+  | { readonly kind: "mission"; readonly userId: Id<"usr">; readonly sessionId: Id<"ses"> | null }
   | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
@@ -131,6 +134,8 @@ export type InboundRequest = {
   readonly operation: string;
   // Authorization の Bearer の値。無ければ null
   readonly token: string | null;
+  // 手元の Chrome のつないだタブの印の値（接続の ID）。無ければ null
+  readonly agentConnection?: string | null;
   // GitHub の Webhook だけ: 受けたままの本文のバイト列と X-Hub-Signature-256 の値。
   // 受け口は本文を文字列に直さずに渡す（API Gateway の isBase64Encoded なら base64 から、そうでなければ UTF-8 でバイト列に戻す）
   readonly rawBody?: Uint8Array;
@@ -195,6 +200,8 @@ export type AuthReaders = {
   touchDelegation?(userId: Id<"usr">, delegationId: Id<"dlg">, at: string, ifBefore: string): Promise<void>;
   machine(userId: Id<"usr">, machineId: Id<"mch">): Promise<MachineRecord | null>;
   mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<readonly MissionRecord[] | null>;
+  // 手元の Chrome のつないだタブの印の値（接続の ID のはずの、要求から届いた文字列）から、つないだ本人のセッションを引く。引けなければ null
+  connectedSession(userId: Id<"usr">, connectionId: string): Promise<Id<"ses"> | null>;
 };
 
 export type AuthDeps = {
@@ -331,7 +338,7 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
       return principal.userId;
     case "mission":
       // 本人の要求の保存した結果を、同じ鍵を送った AI へ返さない
-      return `MISSION#${principal.userId}#${principal.sessionId}`;
+      return `MISSION#${principal.userId}#${principal.sessionId ?? ""}`;
     case "machine":
       return `MACHINE#${principal.userId}#${principal.machineId}`;
     case "db_prep":
@@ -441,6 +448,14 @@ function github(req: InboundRequest, deps: AuthDeps): Outcome {
   return webhookSignatureMatches(req.rawBody, deps.webhookSecret, req.signature ?? null) ? ok({ kind: "github" }) : unauthorized("signature");
 }
 
+// つないだタブから来た本人の要求を、ミッションの証明と同じ主体にする。印があれば、値から接続を引けなくても本人として通さない
+async function throughTab(principal: Principal, { agentConnection = null }: InboundRequest, { readers }: AuthDeps): Promise<Principal> {
+  if (agentConnection === null) return principal;
+  if (principal.kind === "newcomer") return { ...principal, isAgent: true };
+  if (principal.kind !== "human") return principal;
+  return { kind: "mission", userId: principal.userId, sessionId: await readers.connectedSession(principal.userId, agentConnection) };
+}
+
 async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {
   // GitHub は Authorization を読まない
   if (req.endpoint === "github") return github(req, deps);
@@ -464,6 +479,7 @@ export async function authenticate(req: InboundRequest, deps: AuthDeps): Promise
   let outcome: Outcome;
   try {
     outcome = await decide(req, deps);
+    if (outcome.ok) outcome = ok(await throughTab(outcome.value.principal, req, deps), outcome.value.sessionRevokedAt);
   } catch (error) {
     // 読み手が表に届かない
     outcome = { ok: false, reason: "unavailable", cause: errorNameOf(error) };

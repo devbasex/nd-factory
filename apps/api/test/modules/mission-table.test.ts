@@ -12,7 +12,7 @@ import { browserConnectionsCreate } from "../../src/modules/local/browser-connec
 import { authReportsCreate } from "../../src/modules/local/ndf-auths.ts";
 import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, WAIT, WORK, WORKING } from "./mission-world.ts";
+import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, signedIn, WAIT, WORK, WORKING } from "./mission-world.ts";
 import { COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
 import { human, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
 
@@ -287,23 +287,23 @@ describe("発行した証明で、操作の表のとおりに通るか断られ�
   });
 });
 
-describe("発行した証明で、承認に答える", () => {
-  const DIGEST = "a".repeat(64);
-  const waiting = async (step: string, gate: string) => {
-    const w = await sessions();
-    const material = { summary: "", design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] };
-    expect(await w.requestApproval({ container_id: DEV, repository: "acme/web", issue: 12, pr: 80, step, what: "確かめ", digest: DIGEST, material })).toBe("recorded");
-    const list = async () => (await w.read(ME, "approvals.list", { state: "waiting" })).items;
-    const [row] = await list();
-    expect(row).toMatchObject({ gate });
-    return { w, list, answer: { approval_id: String(row?.["approval_id"]), version: row?.["version"], material_digest: DIGEST, answer: "approved" } };
-  };
-  const KINDS = [
-    ["リリース", "release", "release"],
-    ["要求", "approve_requirement", "requirement"],
-    ["取り返しのつかない操作", "approve_rollout", "other"],
-  ] as const;
+const DIGEST = "a".repeat(64);
+const waiting = async (step: string, gate: string) => {
+  const w = await sessions();
+  const material = { summary: "", design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] };
+  expect(await w.requestApproval({ container_id: DEV, repository: "acme/web", issue: 12, pr: 80, step, what: "確かめ", digest: DIGEST, material })).toBe("recorded");
+  const list = async () => (await w.read(ME, "approvals.list", { state: "waiting" })).items;
+  const [row] = await list();
+  expect(row).toMatchObject({ gate });
+  return { w, list, answer: { approval_id: String(row?.["approval_id"]), version: row?.["version"], material_digest: DIGEST, answer: "approved" } };
+};
+const KINDS = [
+  ["リリース", "release", "release"],
+  ["要求", "approve_requirement", "requirement"],
+  ["取り返しのつかない操作", "approve_rollout", "other"],
+] as const;
 
+describe("発行した証明で、承認に答える", () => {
   it.each(KINDS)("%s の承認は 403 で、その承認を開く URL が付き、待ちのまま残る", async (_what, step, gate) => {
     const { w, list, answer } = await waiting(step, gate);
     expect(await (await issued(w))("approvals.answer", answer)).toEqual({ status: 403, reason: "human_only", url: `${ORIGIN}/approvals?item=approval:${answer.approval_id}` });
@@ -314,6 +314,50 @@ describe("発行した証明で、承認に答える", () => {
     const { w, list, answer } = await waiting(step, gate);
     expect(await (await issued(w, { unmarked: "approvals.answer" }))("approvals.answer", answer)).toMatchObject({ status: 200, item: { state: "answered" } });
     expect(await list()).toEqual([]);
+  });
+});
+
+describe("手元の Chrome のつないだタブの印を付けて、本人のログインで呼ぶ", () => {
+  const connectionId = async (w: Sessions) => String(((await connected(w)) as Record<string, unknown>)["connection_id"]);
+
+  it.each(KINDS)("%s の承認は、印があると 403 で待ちのまま残り、印の無い要求では、つないでいる間も通る", async (_what, step, gate) => {
+    const { w, list, answer } = await waiting(step, gate);
+    const mark = await connectionId(w);
+    expect(await signedIn(w, ME, mark)("approvals.answer", answer)).toEqual({ status: 403, reason: "human_only", url: `${ORIGIN}/approvals?item=approval:${answer.approval_id}` });
+    expect(await list()).toHaveLength(1);
+    expect(await signedIn(w, ME)("approvals.answer", answer)).toMatchObject({ status: 200, item: { state: "answered" } });
+  });
+
+  it.each(CLOSED_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {
+    const w = await sessions();
+    const mark = await connectionId(w);
+    const body = await itemOf(item, w);
+    const before = state(w);
+    expect(await signedIn(w, ME, mark)(operation, body)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(state(w)).toBe(before);
+  });
+
+  it("閉じない操作は通り、記録の主体は、つないだセッションの AI になる", async () => {
+    const w = await sessions();
+    expect(await signedIn(w, ME, await connectionId(w))("teams.create", { name: "acme-new" })).toMatchObject({ status: 200 });
+    expect(w.table.rows("audit").at(-1)?.["actor"]).toEqual({ kind: "mission", user_id: OWNER, session_id: SES });
+  });
+
+  it("別のセッションへ送る文には、つないだセッションの AI からの文の印が付く", async () => {
+    const w = await sessions();
+    expect(await signedIn(w, ME, await connectionId(w))("local_inputs.create", talk)).toMatchObject({ status: 200 });
+    expect((await w.inputs()).at(-1)).toMatchObject({ origin: "session_message", from_session: { session_id: SES } });
+  });
+
+  it.each(["", "acme", `bcn_${uuid(0x77)}`])("接続を引けない印（%s）でも本人として扱わず、セッションの分からない AI として記録する", async (mark) => {
+    const w = await sessions();
+    const call = signedIn(w, ME, mark);
+    expect(await call("setting_plans.apply", { plan_id: PLAN, index: 0, change: { kind: "team_delete", team_id: TEAM } })).toMatchObject({ status: 403, reason: "human_only" });
+    expect(w.table.rows("audit").at(-1)?.["actor"]).toEqual({ kind: "mission", user_id: OWNER });
+    // 送り元の分からない文は、印の無い文として残さずに断る
+    const before = state(w);
+    expect(await call("local_inputs.create", talk)).toMatchObject({ reason: expect.any(String) });
+    expect(state(w)).toBe(before);
   });
 });
 

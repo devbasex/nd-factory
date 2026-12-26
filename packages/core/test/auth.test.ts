@@ -180,6 +180,10 @@ function readers(world: World): AuthReaders {
       guard();
       return world.machine ?? null;
     },
+    async connectedSession(userId, connectionId) {
+      guard();
+      return userId === USER && connectionId === CONNECTION ? SESSION : null;
+    },
   };
 }
 
@@ -201,6 +205,8 @@ function setup(world: World = {}, opts: { fetcher?: Fetcher; webhookSecret?: str
   return { deps, lines, table };
 }
 
+/** 手元の Chrome のつないだタブの印の値 */
+const CONNECTION = `bcn_${"0".repeat(8)}-0000-7000-8000-${"0".repeat(12)}`;
 const req = (endpoint: InboundRequest["endpoint"], token: string | null, operation = "projects.get"): InboundRequest => ({ endpoint, operation, token });
 
 // 委任の token と行
@@ -748,6 +754,25 @@ describe("authenticate: ミッションの証明", () => {
     await expect(authenticate(req("user", earlier.token), setup({ mission }).deps)).resolves.toEqual(UNAUTHORIZED);
     const kept = { ...earlier.record, expiresAt: iso(NOW + 1) };
     expect((await authenticate(req("user", earlier.token), setup({ mission: [now.record, kept] }).deps)).ok).toBe(true);
+  });
+});
+
+describe("authenticate: 手元の Chrome のつないだタブの印", () => {
+  const marked = (agentConnection: string, token = cognitoToken(), operation?: string): InboundRequest => ({ ...req("user", token, operation), agentConnection });
+
+  it("本人の要求は、つないだセッションのミッションの証明と同じ主体になる。引けない値でも、空でも、本人には決まらない", async () => {
+    const { deps } = setup();
+    const mission = (sessionId: string | null) => ({ ok: true, principal: { kind: "mission", userId: USER, sessionId }, sessionRevokedAt: null });
+    await expect(authenticate(marked(CONNECTION), deps)).resolves.toEqual(mission(SESSION));
+    for (const value of ["bcn_unknown", ""]) await expect(authenticate(marked(value), deps)).resolves.toEqual(mission(null));
+  });
+
+  it("まだ結んでいない人の要求は、AI の操作の印を持つ", async () => {
+    await expect(authenticate(marked(CONNECTION, cognitoToken({ sub: "cognito-sub-new" }), "sessions.create"), setup().deps)).resolves.toMatchObject({ ok: true, principal: { kind: "newcomer", isAgent: true } });
+  });
+
+  it("token が正しくなければ、印があっても unauthorized", async () => {
+    await expect(authenticate(marked(CONNECTION, cognitoToken({ exp: NOW_SEC - 1 })), setup().deps)).resolves.toEqual(UNAUTHORIZED);
   });
 });
 

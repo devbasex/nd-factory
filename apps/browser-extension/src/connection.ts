@@ -87,12 +87,12 @@ const cdp = async (tabId: number, session: Session, method: string, params: Para
   ((await chrome.debugger.sendCommand(session === null ? { tabId } : { tabId, sessionId: session }, method, params)) ?? {}) as Params;
 const ignore = () => undefined;
 
-/** 通信を止める規則を、今の接続とそろえる */
+/** 印を付ける規則と通信を止める規則を、今の接続とそろえる */
 const applyRules = serial(async () => {
   const before = await chrome.declarativeNetRequest.getSessionRules();
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: before.map(({ id }) => id),
-    addRules: current ? rulesOf([...current.factories], [...current.tabs.keys()]) : [],
+    addRules: current ? rulesOf(current.id, [...current.factories], [...current.tabs.keys()]) : [],
   });
 });
 

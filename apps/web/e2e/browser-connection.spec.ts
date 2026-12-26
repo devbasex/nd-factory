@@ -739,6 +739,53 @@ test.describe("拡張機能を入れた Chromium", () => {
     await staysQuiet(page);
   });
 
+  test("Chrome をつないでいる間も切った後も、本人は、つないでいないタブとほかのブラウザーで、「承認」を 1 回押すだけで承認できる", async ({ page: plain, baseURL }) => {
+    // 3 つのページを開き、拡張機能も束ね直すので、負荷のある機械では既定の 30 秒に近づく
+    test.slow();
+    const page = context.pages()[0]!;
+    const api = apiOf(true, [sites[0]!.origin], relay, baseURL!);
+    const sampleOf = (name: string) => (JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/approvals.${name}.json`, import.meta.url), "utf8")) as { normal: { item: Row; items: Row[] }[] }).normal;
+    // マージとリリースの承認。切った後は、まだ答えていない方に答える
+    const approvals = sampleOf("get").map(({ item }) => item).slice(2, 4);
+    const [merge, release] = approvals.map((row) => String(row["approval_id"])) as [string, string];
+    Object.assign(api.world.replies, {
+      "approvals.list": listOf(sampleOf("list")[0]!.items.filter((row) => [merge, release].includes(String(row["approval_id"])))),
+      "approvals.get": ({ approval_id }: Row) => ({ ok: true, item: approvals.find((row) => row["approval_id"] === approval_id) }),
+      "approvals.answer": ({ approval_id }: Row) => ({ ok: true, item: { approval_id } }),
+    });
+    const urlOf = (id: string) => `/approvals?item=approval%3A${id}`;
+    const approve = (tab: Page) => tab.locator("main").getByRole("button", { name: "承認", exact: true });
+    const answered = () => sent(api, "approvals.answer").length;
+
+    await openSession(page, api);
+    const mine = await context.newPage();
+    await openSession(mine, api, openSignedIn);
+    await openSession(plain, api);
+    await page.bringToFront();
+    await connect(page);
+    await operate(api, sites[0]!.origin);
+    for (const [index, tab] of [mine, plain].entries()) {
+      await tab.bringToFront();
+      await tab.goto(urlOf(merge));
+      const windows = context.pages().length;
+      await approve(tab).click();
+      await expect.poll(answered).toBe(index + 1);
+      // 確かめの窓も、登録も、注意の文も挟まない
+      await expect(tab.getByRole("dialog")).toHaveCount(0);
+      await expect(tab.getByRole("alertdialog")).toHaveCount(0);
+      expect(context.pages()).toHaveLength(windows);
+    }
+
+    await page.bringToFront();
+    await bar(page).getByRole("button", { name: "切断" }).click();
+    await expect.poll(() => api.connection["state"]).toBe("closed");
+    await mine.bringToFront();
+    await mine.goto(urlOf(release));
+    await approve(mine).click();
+    await expect.poll(answered).toBe(3);
+    expect(sent(api, "approvals.answer").map(({ approval_id, answer }) => [approval_id, answer])).toEqual([merge, merge, release].map((id) => [id, "approved"]));
+  });
+
   test("拡張機能と話せないページは、つながっている間はインストールの手順を出さず、つないだページを閉じると「再接続」の無いトーストを出す", async ({ page: plain, baseURL }) => {
     // 5 秒ごとの読み直しを何度も待つ
     test.slow();

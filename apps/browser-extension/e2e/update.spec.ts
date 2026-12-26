@@ -64,6 +64,29 @@ test("フォルダーが新しくなっていれば読み込み直し、開い�
   expect(await ask("public-key")).toEqual(key);
 });
 
+test("API のホストの権限が無い前の版から更新しても、止まらず、許可の窓も出ずに、権限が付く", async () => {
+  const manifest = join(folder, "manifest.json");
+  const now = JSON.parse(readFileSync(manifest, "utf8")) as { host_permissions: string[] };
+  const { host_permissions, ...before } = now;
+  const granted = async () => {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    return worker.evaluate((origins) => chrome.permissions.contains({ origins }), host_permissions);
+  };
+  await context.close();
+  writeFileSync(manifest, JSON.stringify(before));
+  let id: string;
+  ({ context, id } = await openChrome([`${front.origin}/*`], { extension: folder }));
+  page = await context.newPage();
+  await page.goto(front.origin);
+  await addOrigin(context, id, page);
+  expect(await granted()).toBe(false);
+
+  writeFileSync(manifest, JSON.stringify({ ...now, version: NEW }));
+  await page.evaluate(() => window.postMessage({ type: "nd-extension:reload-request" }, location.origin));
+  await expect.poll(mark).toBe(NEW);
+  await expect.poll(() => granted().catch(() => false)).toBe(true);
+});
+
 test("つないでいる間は読み込み直さずに操作を続け、切れてから読み込み直す", async () => {
   const nd = await new Front(page).listen();
   await nd.allow(context, staging.origin);

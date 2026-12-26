@@ -145,7 +145,8 @@ function requestReject(principal: Principal, op: OperationDef, stage: Confirmati
       return "scope_insufficient";
     case "newcomer":
       // まだ利用者へ結んでいない人は、利用者を作る sessions.create だけ
-      return op.name === SESSIONS_CREATE ? null : "scope_insufficient";
+      if (op.name !== SESSIONS_CREATE) return "scope_insufficient";
+      return principal.isAgent === true ? "human_only" : null;
     case "github":
     case "patrol":
       // 利用者向けの操作と、ほかの主体向けの経路を呼べない

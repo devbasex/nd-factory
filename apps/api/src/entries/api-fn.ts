@@ -28,6 +28,7 @@ import { createImageStore } from "../modules/local/input-images.ts";
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
+import { createConnectedSessionReader } from "../modules/local/browser-connections.ts";
 import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
@@ -122,6 +123,7 @@ const closedReaders: AuthReaders = {
   touchDelegation: async () => {},
   machine: async () => null,
   mission: async () => null,
+  connectedSession: async () => null,
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -445,6 +447,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
             ...closedReaders,
             ...createAuthReaders(db, cognitoAdmin, settings.config.idpNames),
             mission: createMissionReader(db),
+            connectedSession: createConnectedSessionReader(db),
           },
     clock,
   };

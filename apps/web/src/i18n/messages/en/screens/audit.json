@@ -33,8 +33,8 @@
         "system": "Service",
         "noName": "No display name",
         "delegation": "{{name}}'s personal access token ({{client}})",
-        "mission": "AI in {{name}}'s mission session {{session}}",
-        "missionUnnumbered": "AI in a mission session of {{name}}"
+        "mission": "AI in {{name}}'s session {{session}}",
+        "missionUnnumbered": "AI in a session of {{name}}"
       },
       "actions": {
         "older": "Read older records"

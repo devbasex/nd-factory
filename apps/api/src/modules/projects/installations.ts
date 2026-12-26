@@ -29,7 +29,7 @@ type FlowItem = { readonly team_id: Id<"team">; readonly state: string };
 // 流れを始めたセッションの列。ミッションの証明はサインインを持たないので、ミッションのセッションに結ぶ（Cognito の sub は UUID で、"mission" と重ならない）
 function flowSessionOf(principal: Principal): Pick<GithubFlowRow, "user_id" | "session_sub" | "session_id"> {
   const self = selfOf(principal);
-  return { user_id: self.userId, session_sub: self.kind === "human" ? self.cognitoSub : "mission", session_id: self.sessionId };
+  return { user_id: self.userId, session_sub: self.kind === "human" ? self.cognitoSub : "mission", session_id: self.sessionId ?? "unknown" };
 }
 
 // 始めた人の、始めたセッションの、そのチームの、期限の内の取引だけを返す

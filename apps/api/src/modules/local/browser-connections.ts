@@ -5,7 +5,7 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
 import { browserPresenceCodec, LOCAL_BROWSER_ORIGINS_MAX, localBrowserCodec } from "@nd-factory/contracts/rows/users";
-import { isSelf } from "@nd-factory/core/auth";
+import { type AuthReaders, isSelf } from "@nd-factory/core/auth";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -16,6 +16,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { newEditorTicket } from "../editors/tickets.ts";
 import { findOwnBrowser, pendingChoice, presencesOf, presenceState } from "../local-browsers/rows.ts";
 import { machineAuditItem } from "../machines/machine-auth.ts";
+import { readEveryMachine } from "../machines/rows.ts";
 import { type Loaded, load, loadAll } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
 import { readContainers } from "./consultations.ts";
@@ -80,6 +81,17 @@ function endedReason({ link }: OpenRow, editor: EditorLink | null, nowMs: number
 /** 開いている行だけ、終わった理由を引く。開いていない行と、まだ続いている行は null */
 const endOf = async (access: EditorAccess | undefined, row: BrowserConnectionRow, nowMs: number): Promise<BrowserEndReason | null> =>
   access === undefined || !isOpen(row) ? null : endedReason(row, await access.store.editor(editorIdOf(row.link)), nowMs);
+
+/** つないだタブの印（接続の ID）から、つないだセッションを引く認証の読み手。切れた直後の要求も引けるよう、接続の状態は見ない。本人の接続でなければ null */
+export function createConnectedSessionReader(db: Db): AuthReaders["connectedSession"] {
+  return async (userId, value) => {
+    const connectionId = parseId("bcn", value);
+    if (connectionId === null) return null;
+    const machines = await readEveryMachine(db, userId);
+    const reads = await Promise.all(machines.map(({ machine_id }) => load<BrowserConnectionRow>(db, browserConnectionCodec, browserConnectionKey({ machine_id, connection_id: connectionId }), "local")));
+    return (reads.find((read) => read !== null)?.row.session_id as Id<"ses"> | undefined) ?? null;
+  };
+}
 
 // ---- 持ち主本人の操作 ----
 

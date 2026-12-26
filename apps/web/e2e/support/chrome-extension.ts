@@ -26,7 +26,8 @@ export async function openExtensionChrome({ baseURL, viewport, locale, args = []
   const extension = buildExtension();
   // アイコンの窓でこのオリジンを足した後と同じにする。窓から足す所は apps/browser-extension/e2e/origin.spec.ts が見る
   const manifest = join(extension, "manifest.json");
-  writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), host_permissions: [`${baseURL!}/*`] }));
+  const bundled = JSON.parse(readFileSync(manifest, "utf8")) as { host_permissions: string[] };
+  writeFileSync(manifest, JSON.stringify({ ...bundled, host_permissions: [...bundled.host_permissions, `${baseURL!}/*`] }));
   const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "nd-profile-")), {
     // 拡張機能は、headless 専用の Chromium（既定）では動かない
     channel: "chromium",
