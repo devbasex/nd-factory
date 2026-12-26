@@ -3178,8 +3178,10 @@ input:is([type="checkbox"], [type="radio"]):disabled::before {
   opacity: 0.5;
 }
 /* 文書のチェックの付いた一覧は文字の行に置く。書体の寸法に頼らず中央をそろえるため、余白を含む高さを 1 行分にする。
+   文字の大きさも文に合わせる（1lh は印の文字の大きさで決まり、スマートフォンの幅では入力欄だけが 16px になる）。
    行からはみ出す分が、前後の行のリンクを覆って押せなくしないようにする（この印は押せない） */
 .task-list-item input {
+  font-size: inherit;
   vertical-align: top;
   margin-block: calc((1lh - var(--size-target-min)) / 2);
   pointer-events: none;

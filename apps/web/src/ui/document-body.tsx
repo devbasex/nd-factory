@@ -1,9 +1,10 @@
-import type { Nodes, Root, Table } from "mdast";
+import type { ListItem, Nodes, Root, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { createElement, Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
+import { useI18n } from "../i18n/context.ts";
 import { isMapPath } from "../routes/route-table.ts";
 import { CopyButton } from "./copy-button.tsx";
 import { useExternalLink } from "./external-link.ts";
@@ -96,6 +97,26 @@ function table(node: Table, key: number, render: Render): ReactNode {
   );
 }
 
+// チェックリストの項目の印。見た目は文書ビューアの印と同じで（ui.css の .task-list-item）、押しても変わらない
+function TaskMark({ checked }: { checked: boolean }) {
+  const { t } = useI18n();
+  return <input type="checkbox" checked={checked} disabled aria-label={t(checked ? "task.done" : "task.open")} />;
+}
+
+// リストの項目。チェックリストの項目には、文と同じ行に並ぶように、最初の段落（構文の決まりで必ずある）の頭に印を置く
+function listItem(node: ListItem, key: number, render: Render): ReactNode {
+  const [head, ...rest] = node.children;
+  if (typeof node.checked !== "boolean" || head?.type !== "paragraph") return <li key={key}>{node.children.map(render)}</li>;
+  return (
+    <li key={key} className="task-list-item">
+      <p>
+        <TaskMark checked={node.checked} /> {head.children.map(render)}
+      </p>
+      {rest.map(render)}
+    </li>
+  );
+}
+
 // 文の節を、autolink の分けたとおりに文字とリンクにする
 function linkedText(value: string, key: number, autolink: AutoLink, resolve: (href: string) => ResolvedLink | null, onFollow: (href: string) => void): ReactNode {
   const parts = autolink(value);
@@ -131,9 +152,15 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
         // ページの題が h1 なので 1 つ下げる
         return element(`h${Math.min(node.depth + 1, 6)}`);
       case "list":
-        return element(node.ordered ? "ol" : "ul");
+        return node.ordered ? (
+          <ol key={key} start={node.start ?? undefined}>
+            {children()}
+          </ol>
+        ) : (
+          element("ul")
+        );
       case "listItem":
-        return element("li");
+        return listItem(node, key, render);
       case "blockquote":
         return element("blockquote");
       case "emphasis":
