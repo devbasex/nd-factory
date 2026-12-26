@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 
 const { chromium } = createRequire(new URL("../../../../apps/web/package.json", import.meta.url))("@playwright/test");
 const [, , base, shots] = process.argv;
-const SCENES = ["start", "all", "detail", "manual", "noguide", "mismatch", "sending", "failed", "stopped", "other", "running", "turn", "front", "middle", "different", "done", "many", "empty"];
+const SCENES = ["start", "all", "checking", "detail", "manual", "noguide", "mismatch", "sending", "failed", "stopped", "other", "running", "turn", "front", "middle", "different", "done", "many", "empty"];
 
 const browser = await chromium.launch();
 const errors = [];
@@ -65,6 +65,14 @@ for (const [width, height] of [[390, 800], [1280, 800]]) {
   ok("全部を読める", (await rows.count()) === 8);
   await page.locator("#place").selectOption("スマートフォン");
   ok("行える場所で絞れる", (await rows.count()) === 2 && (await rows.allInnerTexts()).every((t) => t.includes("スマートフォン")));
+
+  // 受け入れテストは「マージ後の確認」の上。AI の確認が残る Issue のテストは、済むまで出さない
+  await open("checking");
+  const names = await side.locator(".group > summary > span:first-child").allInnerTexts();
+  ok("カードの順", names.join() === "リリース,受け入れテスト,マージ後の確認,開発,着手前", names.join());
+  ok("AI の確認が残る間は、マージ後の確認だけに出す", !(await card.innerText()).includes("#2058") && (await card.locator(".count").innerText()) === "8" && (await side.locator("[data-waiting]").innerText()).includes("このあと受け入れテスト"));
+  await press(/AI の確認が済む/);
+  ok("AI の確認が済むと、受け入れテストだけに出る", (await card.innerText()).includes("#2058") && (await card.locator(".count").innerText()) === "9" && (await side.locator("[data-waiting]").count()) === 0);
 
   // 4. 合わない環境では、失敗にせずに聞く。代えて始め、OK で完了まで進み、代えたことが残る
   await rows.first().click();
