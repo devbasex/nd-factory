@@ -45,10 +45,10 @@ import { AccountMenu } from "../screens/frame/account-menu.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { useMedia } from "../screens/documents/media.ts";
 import { showTheme } from "../ui/color-theme.ts";
-import { urlTextOf } from "../screens/documents/document-url.ts";
-import type { DocumentListProps } from "../ui/frame/frame-documents.tsx";
+import { documentUrlOf, urlTextOf } from "../screens/documents/document-url.ts";
+import type { ListPageProps, SideDocumentsProps } from "../screens/documents/side-documents.tsx";
+import { useDocumentChoice } from "../screens/frame/document-choice.ts";
 import { byNameOrder } from "../screens/local/group-sessions.ts";
-import { DocumentSideContext } from "../screens/documents/side-slot.ts";
 import { HomeScreen } from "../screens/frame/home.tsx";
 import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
 import { HelpLink } from "../screens/frame/help-link.tsx";
@@ -75,7 +75,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, type EditorPanelId, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, routedKindOf, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, type EditorPanelId, DOCUMENTS_PAGE_STATE, isBandDocuments, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, routedKindOf, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { drawsInTab, type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -128,6 +128,7 @@ const ProjectScreen = lazy(async () => ({ default: (await import("../screens/pro
 const DocumentsPage = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsPage }));
 const DocumentsScreen = lazy(async () => ({ default: (await import("../screens/documents/documents.tsx")).DocumentsScreen }));
 const SideDocuments = lazy(async () => ({ default: (await import("../screens/documents/side-documents.tsx")).SideDocuments }));
+const DocumentListPage = lazy(async () => ({ default: (await import("../screens/documents/side-documents.tsx")).DocumentListPage }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
 const EditorFileView = lazy(async () => ({ default: (await import("../screens/local/editor-file-view.tsx")).EditorFileView }));
@@ -736,8 +737,10 @@ function DocumentTabScreen({ deps, state, io, projectId }: { deps: AppDeps; stat
   );
 }
 
-/** サイドバーの文書の一覧（docs/nd-factory/panel-layout-documents.md の「一覧の中身」） */
-function SideDocumentsScreen({ deps, state, io, talk, ...list }: Pick<ScreenProps, "deps" | "state" | "io"> & DocumentListProps) {
+type DocumentListRead = Pick<SideDocumentsProps, "client" | "io" | "projects" | "retry" | "followed">;
+
+/** 文書の一覧（docs/nd-factory/panel-layout-documents.md の「一覧の中身」）が読む値を用意し、children に渡す。サイドバーと、スマートフォンの幅のページが使う */
+function SideDocumentsScreen({ deps, state, io, talk, children }: Pick<ScreenProps, "deps" | "state" | "io"> & { talk: SessionIds | null; children: (read: DocumentListRead) => ReactNode }) {
   const [client] = useState(() => routeClientOf("R22", deps.sender(state.api)));
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
@@ -755,7 +758,7 @@ function SideDocumentsScreen({ deps, state, io, talk, ...list }: Pick<ScreenProp
     <GuardedScreen route={DOCUMENTS_ROUTE} io={io} reload={deps.reload}>
       {(used) => (
         <Suspense fallback={<Loading />}>
-          <SideDocuments {...list} client={client} io={used} projects={projects} retry={source.failed === true ? (source.reload ?? null) : null} followed={followed} />
+          {children({ client, io: used, projects, retry: source.failed === true ? (source.reload ?? null) : null, followed })}
         </Suspense>
       )}
     </GuardedScreen>
@@ -842,7 +845,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const answered = useState<ReadonlyMap<string, string>>(new Map());
   const talkRequest = useState<TalkRequest | null>(null);
   const [picked, setPicked] = useState<HeaderTeam["picked"]>(null);
-  const [documentSide, setDocumentSide] = useState<HTMLElement | null>(null);
+  const documentChoice = useDocumentChoice();
   // パネルの配置で描く幅では、設定を設定のパネルに開き、会話を描き続ける（docs/nd-factory/panel-layout.md の「設定のパネル」）
   const paneled = useMedia(PANELS_MEDIA);
   const panels = usePanelRoutes(route, params, paneled);
@@ -861,9 +864,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         <GuardedScreen key={shown.route.id} route={shown.route} io={io} reload={deps.reload}>
           {(used) => (
             <Suspense fallback={<Loading />}>
-              <DocumentSideContext value={documentSide}>
-                <Body route={shown.route} deps={deps} state={state} frame={shownFrame} online={online} io={used} params={shown.params} />
-              </DocumentSideContext>
+              <Body route={shown.route} deps={deps} state={state} frame={shownFrame} online={online} io={used} params={shown.params} />
             </Suspense>
           )}
         </GuardedScreen>
@@ -888,6 +889,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const helpBody = help === null ? null : <HelpCloseContext value={paneled ? null : panels.leaveHelp}>{screenOf(help, panels.focus !== "help")}</HelpCloseContext>;
   // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
   const workspace = !paned && route.id === "R2" && bandKindOf(visit) === "workspace";
+  // 同じく、文書の一覧も 1 つのページで開く。作業場所の上の「文書」から来て、まだプロジェクトの決まっていない間は、url が null
+  const hereDocuments = paned ? null : documentUrlOf(urlTextOf(here));
+  const documentsPage = (workspace && isBandDocuments(visit)) || hereDocuments?.names === false ? { url: hereDocuments } : null;
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -917,8 +921,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AnsweredContext value={answered}>
     <TalkRequestContext value={paneled ? talkRequest : null}>
     <AppFrame
-      // スマートフォンの文書ビューアは、開く文書を選ぶまで一覧を出す
-      view={((route.id === "R2" && !workspace) || (route.id === "R22" && !["path", "doc"].some((name) => new URLSearchParams(search).has(name)))) ? "list" : "main"}
+      view={route.id === "R2" && !workspace ? "list" : "main"}
       sidePane={choice.side}
       activity={paned ? <ActivityBar side={choice.side} account={account} feed={feed} teamId={teamId} owned={owned} /> : null}
       teams={
@@ -944,8 +947,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       // 同じメニューの入口は 1 か所だけに出す。アクティビティバーを出さない幅では、ヘッダーに置く
       account={paned ? null : account()}
       side={
-        // パネルの配置では、文書の一覧はサイドバーの別の中身に出すので、左の列はセッションの一覧のまま
-        route.id === "R22" && !paneled ? <div className="nd-docs-side" ref={setDocumentSide} /> : <SessionNav
+        <SessionNav
           feed={feed}
           teamId={teamId}
           onAllTeams={() => choice.setTeam(null)}
@@ -982,7 +984,12 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       documents={{
         current: documentTo,
         render: (projectId) => <DocumentTabScreen deps={deps} state={state} io={io} projectId={projectId} />,
-        list: (list) => <SideDocumentsScreen {...list} deps={deps} state={state} io={io} />,
+        choice: documentChoice,
+        list: ({ talk: seen, ...list }) => (
+          <SideDocumentsScreen deps={deps} state={state} io={io} talk={seen}>
+            {(read) => <SideDocuments {...read} {...list} choice={documentChoice} />}
+          </SideDocumentsScreen>
+        ),
       }}
       banner={
         <>
@@ -994,7 +1001,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       routed={{ bodies: { settings: settingsBody, help: helpBody }, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onClose }}
     >
-      {workspace ? <PhoneWorkspace deps={deps} state={state} io={io} searching={isBandSearch(visit)} /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
+      {documentsPage !== null ? (
+        <PhoneDocuments deps={deps} state={state} io={io} url={documentsPage.url} choice={documentChoice} />
+      ) : workspace ? <PhoneWorkspace deps={deps} state={state} io={io} searching={isBandSearch(visit)} /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
     <OpenFilesKeeper client={filesClient} />
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
@@ -1041,11 +1050,18 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
   return (
     <>
       <TopBar title={name === null || searching ? t(PANEL_KINDS[kind].title) : t("frame.panels.workspaceOf", { name })} />
-      {searching || talk === null ? null : (
+      {searching ? null : (
         // URL は同じままなので、「戻る」で作業場所へ戻れるよう、履歴に積む
-        <Link className="nd-link-block" to={routePath("R2")} replace={false} state={{ showList: true, side: "workspace", search: true }}>
-          {t(PANEL_KINDS.search.title)}
-        </Link>
+        <div className="nd-files-links">
+          {talk === null ? null : (
+            <Link className="nd-link-block" to={routePath("R2")} replace={false} state={{ showList: true, side: "workspace", search: true }}>
+              {t(PANEL_KINDS.search.title)}
+            </Link>
+          )}
+          <Link className="nd-link-block" to={routePath("R2")} replace={false} state={DOCUMENTS_PAGE_STATE}>
+            {t(PANEL_KINDS.documents.title)}
+          </Link>
+        </div>
       )}
       {last === undefined ? (
         <Loading />
@@ -1059,6 +1075,24 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
           onChoose={() => void navigate(routePath("R2"), { state: { showList: true } })}
           onOpenEditor={openEditor}
         />
+      )}
+    </>
+  );
+}
+
+/** スマートフォンの幅の文書の一覧。会話のページの外なので、作業場所と同じく、最後に開いた会話のプロジェクトに合わせる */
+function PhoneDocuments({ url, choice, ...screen }: Pick<ScreenProps, "deps" | "state" | "io"> & Pick<ListPageProps, "url" | "choice">) {
+  const { t } = useI18n();
+  const last = useLastOpened(screen.io.device, useContext(DeviceOpeningContext));
+  return (
+    <>
+      <TopBar title={t("routes.documents.title")} />
+      {last === undefined ? (
+        <Loading />
+      ) : (
+        <SideDocumentsScreen {...screen} talk={last}>
+          {(read) => <DocumentListPage {...read} url={url} choice={choice} />}
+        </SideDocumentsScreen>
       )}
     </>
   );

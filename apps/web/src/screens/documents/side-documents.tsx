@@ -1,19 +1,22 @@
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
+import { Navigate, useNavigate } from "react-router";
 import type { RouteScreenProps } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { documentsPath } from "../../routes/route-table.ts";
+import { documentsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { DOCUMENTS_PAGE_STATE } from "../../ui/panels.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { type DocumentChoice, listOf } from "../frame/document-choice.ts";
 import { DocumentSections, RepositoryList, RepositoryPicker } from "./document-list.tsx";
-import type { OpenDocumentUrl } from "./document-url.ts";
+import type { DocumentUrl, OpenDocumentUrl } from "./document-url.ts";
 import { choiceOf, NoDocuments, ReadDocuments, type Reading, ReadRepositories, type RepositoryChoice, UnreadDocuments } from "./documents.tsx";
 import { SharedSection } from "./shared-documents.tsx";
 
 // サイドバーの文書の一覧（docs/nd-factory/panel-layout-documents.md の「一覧の中身」）。640 px 以上で、サイドバーに出している間だけ描いて読む。
-// 行を押すと文書のタブで開き、プロジェクト・リポジトリ・版を替えても URL は変えない
+// 行を押すと文書のタブで開き、プロジェクト・リポジトリ・版を替えても URL は変えない。640 px 未満では、同じ一覧を 1 つのページに描く（DocumentListPage）
 
 /** 欄の「今見ている会話に合わせる」の値。プロジェクトの ID と重ならない */
 const FOLLOW = "";
@@ -32,7 +35,8 @@ export type SideDocumentsProps = Pick<RouteScreenProps<"R22">, "client" | "io"> 
   onVersion: (to: string) => void;
 };
 
-export function SideDocuments({ client, io, projects, retry, followed, choice, seen, onVersion }: SideDocumentsProps) {
+/** 文書の一覧。onProject を渡すと、プロジェクトが決まったときに、一覧の代わりにその答えを描く */
+export function SideDocuments({ client, io, projects, retry, followed, choice, seen, onVersion, onProject }: SideDocumentsProps & { onProject?: (projectId: string) => ReactNode }) {
   const { t } = useI18n();
   const isHidden = (id: string) => projects !== null && !projects.some(({ project_id }) => project_id === id);
   // 選んだプロジェクトが見られなくなったら、黙って会話に合わせる
@@ -59,9 +63,47 @@ export function SideDocuments({ client, io, projects, retry, followed, choice, s
           onChange={(value) => choice.pickProject(value === FOLLOW ? null : value)}
         />
       )}
-      {projectId == null ? unchosen : <ProjectDocuments key={projectId} client={client} io={io} projectId={projectId} choice={choice} seen={seen} onVersion={onVersion} />}
+      {projectId == null || (onProject !== undefined && projects === null) ? unchosen : onProject !== undefined ? onProject(projectId) : <ProjectDocuments key={projectId} client={client} io={io} projectId={projectId} choice={choice} seen={seen} onVersion={onVersion} />}
     </nav>
   );
+}
+
+export type ListPageProps = Omit<SideDocumentsProps, "seen" | "onVersion"> & {
+  // 開いている一覧の URL。プロジェクトの決まっていない入口（作業場所の上の「文書」）では null
+  url: DocumentUrl | null;
+};
+
+/**
+ * 640 px 未満の文書の一覧のページ（docs/nd-factory/panel-layout-documents.md の「狭い幅の文書」）。
+ * 入口ではプロジェクトが決まるまで URL を変えず、決まったらその一覧の URL へ置き換える。その後は、欄で選んだものを URL に置き換える
+ */
+export function DocumentListPage({ url, choice, ...rest }: ListPageProps) {
+  const navigate = useNavigate();
+  const { projects, followed } = rest;
+  const list = url?.list ?? null;
+  // 共有文書から戻ったときも、リポジトリの節は最後に選んだリポジトリと版のままにする
+  useEffect(() => {
+    if (list !== null) choice.pickList(list);
+  }, [list]);
+  const props = { ...rest, seen: null, onVersion: () => {} };
+  if (url === null) {
+    return <SideDocuments {...props} choice={choice} onProject={(projectId) => <Navigate to={listOf(choice, projectId) || documentsPath(projectId, {})} replace />} />;
+  }
+  const { projectId } = url;
+  if (projects?.every(({ project_id }) => project_id !== projectId) === true) return <EmptyState kind="notFound" nextTo={routePath("R2")} />;
+  const shown: DocumentChoice = {
+    ...choice,
+    projectId: choice.projectId === null && followed === projectId ? null : projectId,
+    list: list ?? choice.list,
+    pickProject(next) {
+      choice.pickProject(next);
+      // 会話に合わせるプロジェクトは、入口と同じ所で決める
+      if (next === null) void navigate(routePath("R2"), { replace: true, state: DOCUMENTS_PAGE_STATE });
+      else void navigate(documentsPath(next, {}), { replace: true });
+    },
+    pickList: (next) => void navigate(next, { replace: true }),
+  };
+  return <SideDocuments {...props} choice={shown} />;
 }
 
 function ProjectDocuments({ choice, seen, onVersion, ...reading }: Reading & Pick<SideDocumentsProps, "choice" | "seen" | "onVersion">) {

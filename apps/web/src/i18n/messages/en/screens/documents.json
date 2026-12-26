@@ -30,7 +30,8 @@
       },
       "list": {
         "title": "Documents",
-        "back": "Back to sessions",
+        "back": "Back to the list",
+        "backShort": "← List",
         "repository": "Repository",
         "missing": "{{title}} (not in this version)",
         "unlisted": "Not in the table of contents",
@@ -104,7 +105,6 @@
         "repository": "Repository documents"
       },
       "shared": {
-        "choose": "Select a document from the list",
         "empty": "There are no shared documents yet. Shared documents are stored in the repository set for this project",
         "search": "Search shared documents",
         "old_one": "{{count}} old document (not updated for 90 days or more)",
