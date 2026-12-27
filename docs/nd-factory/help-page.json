@@ -157,6 +157,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/add-project.md",
+      "id": "add-project",
+      "audience": "user",
+      "en": {
+        "title": "Add a project and start its first session",
+        "summary": "Answer questions to choose a team and repositories, create the project from a card, then start its first session"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/delivery-flow.md",
       "id": "delivery-flow",
       "audience": "user",

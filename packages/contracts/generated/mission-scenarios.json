@@ -11,6 +11,17 @@
     }
   },
   {
+    "id": "add-project",
+    "name": {
+      "ja": "プロジェクトの追加",
+      "en": "Add a project"
+    },
+    "summary": {
+      "ja": "チームとリポジトリを選び、最初のセッションまで進めます",
+      "en": "Choose a team and repositories, and go all the way to the first session"
+    }
+  },
+  {
     "id": "register-secret",
     "name": {
       "ja": "シークレットの登録とテスト",

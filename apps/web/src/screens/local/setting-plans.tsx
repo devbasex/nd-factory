@@ -135,6 +135,12 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
   // 導入を読み終えて接続の欄が増えたときも、末尾へ送る
   const shownKey = [...shown.map((plan) => plan.plan_id), ...secretPlans.map((plan) => `secret:${plan.plan_id}`), ...linked.keys()].join(" ");
   useEffect(() => onShown(shownKey), [shownKey, onShown]);
+  // 会話の AI がこのページを開いた後に作ったチームは、枠の一覧に無い。プロジェクトを作る案が出たら読み直し、選べるようにする
+  const creating = shown.filter((plan) => entriesOf(plan).some(({ change }) => change.kind === "project_create")).map((plan) => plan.plan_id).join(" ");
+  const reloadFrame = frame.reload;
+  useEffect(() => {
+    if (creating !== "") reloadFrame?.();
+  }, [creating, reloadFrame]);
   if (shown.length + secretPlans.length === 0 && action.note === null) return null;
 
   // 入力のカードは、ほかの案の有無によらず同じ所に置く。置く所が変わると、書きかけの値が消える

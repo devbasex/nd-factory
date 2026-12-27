@@ -166,6 +166,17 @@
       ]
     },
     {
+      "title": "会話からプロジェクトを追加し、最初のセッションを始めるマニュアル",
+      "summary": "質問に答えてチームとリポジトリを決め、カードでプロジェクトを作り、最初のセッションを始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/add-project.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md"
+      ]
+    },
+    {
       "title": "「進捗」の「開発の流れ」のカードのマニュアル",
       "summary": "PR を出してからマージまでの時間と取り消した PR の数を、前の週と比べて読む",
       "section": "使い方",
