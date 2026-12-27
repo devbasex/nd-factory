@@ -2,8 +2,10 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { type SessionProject, sessionProject } from "@nd-factory/contracts/machine-endpoint";
+import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
-import { readSubPatrols, type SubPatrols, subPatrolsText, subPlanText } from "./sub-patrols.ts";
+import { readSubPatrols, type SubPatrols, subPatrols, subPatrolsText, subPlanText } from "./sub-patrols.ts";
+import { sha256Hex } from "./tail.ts";
 
 // セッションのコンテナの中の AI とスクリプトに、nd-factory のフロントで設定したプロジェクトの設定を伝える（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
 // 写しは API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-manager/placed-projects.ts）。session.sh はそれを読んでサブリポジトリを取得し、
@@ -64,7 +66,7 @@ export async function readProjectPatrols(project: SessionProject, ndf: CommandRu
 }
 
 /** 写しの要約。会話の始まりと、圧縮の後に渡す。`patrols` は readProjectPatrols で読んだもの。ミッションのセッションでは、値を書かない案内を添えない（docs/nd-factory/mission-freedom-removals.md の 26） */
-export function projectContext(project: SessionProject, patrols: SubPatrols | null, mission: boolean): string {
+function projectContext(project: SessionProject, patrols: SubPatrols | null, mission: boolean): string {
   const plan = planText(project, patrols ?? { state: "unread" });
   return [
     `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory のフロントで設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,
@@ -77,4 +79,31 @@ export function projectContext(project: SessionProject, patrols: SubPatrols | nu
 }
 
 /** 要約 `summary` が変わったときの知らせ。フロントでの変更か、マージされた巡回の設定が、動いている会話に届いたことを伝える */
-export const changedProjectContext = (summary: string): string => `nd-factory: プロジェクトの設定が変わった。今の設定は次のとおり。\n${summary}`;
+const changedProjectContext = (summary: string): string => `nd-factory: プロジェクトの設定が変わった。今の設定は次のとおり。\n${summary}`;
+
+/** 会話へ最後に伝えたものの控え（sessions.ts の projectToldPath）。`summary` は要約の SHA-256、`patrols` は要約に入れた巡回の設定 */
+const toldProject = z.object({ summary: z.string(), patrols: subPatrols.nullable() });
+type ToldProject = z.infer<typeof toldProject>;
+
+/** 控えを読む。無いか形が違えば（前の版が書いた控え）null で、まだ伝えていないとみなす */
+export function parseToldProject(text: string | null): ToldProject | null {
+  try {
+    return toldProject.safeParse(JSON.parse(text ?? "null")).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 前に伝えたもの `before`（会話の始まりと、まだ伝えていなければ null）と比べ、会話へ伝える文と、残す控えを返す。伝えることが無ければ null。
+ * 巡回の設定を今回読めなければ、前に伝えた値のままとみなす。読めないことは、設定が変わったことではない
+ */
+export function projectNewsSince(before: ToldProject | null, project: SessionProject, read: SubPatrols | null, mission: boolean): { readonly text: string; readonly told: ToldProject } | null {
+  const patrols = read?.state === "unread" ? (before?.patrols ?? read) : read;
+  const summary = projectContext(project, patrols, mission);
+  const told = { summary: sha256Hex(summary), patrols };
+  if (before?.summary === told.summary) return null;
+  // 「読めなかった」と伝えた後に初めて読めた値は、変わったとは限らない
+  const firstRead = before?.patrols?.state === "unread" && patrols?.state !== "unread";
+  return { text: before === null || firstRead ? summary : changedProjectContext(summary), told };
+}

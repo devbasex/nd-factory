@@ -86,7 +86,7 @@ export const thresholdsPath = (relayDir: string, sessionId: string): string => j
 /** 中継が起動し直した会話で、短いセッション ID をまだ伝えていない印（hook.ts）。`SessionStart` の hook が置き、次の `UserPromptSubmit` の hook が伝えて消す */
 export const numbersOwedPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.numbers`);
 
-/** 会話へ最後に伝えた、プロジェクトの設定の写しの要約の SHA-256（hook.ts）。次の発言の hook が、写しが変わったかを見分けるのに使う */
+/** 会話へ最後に伝えた、プロジェクトの設定の写しの要約の SHA-256 と、要約に入れた巡回の設定（session-project.ts の toldProject）。次の発言の hook が、写しが変わったかを見分けるのに使う */
 export const projectToldPath = (relayDir: string, sessionId: string): string => join(relayDir, "sessions", `${sessionId}.project`);
 
 const backgroundSchema = z.record(z.string(), epochMs);

@@ -4,10 +4,10 @@ import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 
 // サブリポジトリごとの巡回の設定（主リポジトリの NDF の設定 `queue.sub_patrols`）を読み、会話の AI に渡す説明にする
-// （docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。値の正本は NDF にあり、写しは残さない
+// （docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。値の正本は NDF にある。会話へ伝えた値だけを、次に伝えるかを見分けるために hook が会話ごとに控える（session-project.ts の toldProject）
 
-/** `ndf settings` の答えを待つ長さ。hook の期限（10 秒）に収める */
-const READ_MS = 3000;
+/** `ndf settings` の答えを待つ長さ。混んだマシンで 3.6 秒かかった。hook の期限（10 秒）に、起動とほかの読み書きの分を残して収める */
+const READ_MS = 6000;
 
 /** 巡回の種類（NDF の設定に書く語）の、人が読む名前。知らない語は、そのまま出す */
 const KIND_LABELS: ReadonlyMap<string, string> = new Map([
@@ -22,7 +22,12 @@ const settingAnswer = z.object({ items: z.tuple([z.object({ value: z.record(z.st
 const schemaAnswer = z.object({ items: z.array(z.object({ key: z.string() })) });
 
 /** 読んだ結果。`old` は、この設定を受けない版の NDF。`values` は、主リポジトリに設定が無ければ null */
-export type SubPatrols = { readonly state: "old" } | { readonly state: "unread" } | { readonly state: "read"; readonly values: Readonly<Record<string, unknown>> | null };
+export const subPatrols = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("old") }).readonly(),
+  z.object({ state: z.literal("unread") }).readonly(),
+  z.object({ state: z.literal("read"), values: z.record(z.string(), z.unknown()).readonly().nullable() }).readonly(),
+]);
+export type SubPatrols = z.infer<typeof subPatrols>;
 
 /** `ndf settings schema` の答え（断られたら null）から、この設定で動く版か */
 const takesPatrols = (schema: unknown): boolean => schema !== null && takesSubPatrols(new Set(schemaAnswer.parse(schema).items.map(({ key }) => key)));

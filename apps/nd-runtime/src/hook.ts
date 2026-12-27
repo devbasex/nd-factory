@@ -16,7 +16,7 @@ import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
-import { changedProjectContext, inMissionSession, projectContext, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
 import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
@@ -241,19 +241,18 @@ async function languageNews(files: ContextFiles): Promise<string | null> {
 
 /**
  * 会話へ伝える、設定の写しの要約。`start` なら会話の始まり（圧縮の後を含む）で、いつも伝える。そうでなければ、前に伝えたものから変わったときだけ伝える
- * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。サブリポジトリの巡回の設定がマージされて変わったときも、要約が変わるので伝わる。伝えたものの SHA-256 を会話ごとに残す。写しが無ければ null
+ * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。サブリポジトリの巡回の設定がマージされて変わったときも、要約が変わるので伝わる。伝えたものの控えを会話ごとに残す。写しが無ければ null
  */
 async function projectNews(place: HookPlace, sessionId: string, files: ContextFiles, start: boolean): Promise<string | null> {
   const project = await readSessionProject(files.project);
   if (project === null) return null;
   const [patrols, mission] = await Promise.all([readProjectPatrols(project, files.ndf), inMissionSession(files.work)]);
-  const summary = projectContext(project, patrols, mission);
-  const told = projectToldPath(place.dir, sessionId);
-  const before = await readTextOrNull(told);
-  if (!start && before === sha256Hex(summary)) return null;
+  const toldPath = projectToldPath(place.dir, sessionId);
+  const news = projectNewsSince(start ? null : parseToldProject(await readTextOrNull(toldPath)), project, patrols, mission);
+  if (news === null) return null;
   await mkdir(join(place.dir, "sessions"), { recursive: true, mode: 0o700 });
-  await writeFileAtomic(told, sha256Hex(summary), 0o600);
-  return start || before === null ? summary : changedProjectContext(summary);
+  await writeFileAtomic(toldPath, JSON.stringify(news.told), 0o600);
+  return news.text;
 }
 
 /**

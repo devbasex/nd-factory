@@ -649,8 +649,8 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     schemaKeys = ["queue.sub_patrols"];
     asked = [];
   });
-  /** 主リポジトリの設定 queue.sub_patrols の値（null なら書いていない）。"refused" なら、読むのを断る */
-  let patrols: Readonly<Record<string, unknown>> | "refused" | null;
+  /** 主リポジトリの設定 queue.sub_patrols の値（null なら書いていない）。"refused" なら読むのを断り、"timeout" なら時間切れで投げる */
+  let patrols: Readonly<Record<string, unknown>> | "refused" | "timeout" | null;
   /** NDF が知っている設定のキー */
   let schemaKeys: readonly string[];
   /** 打った場所と引数 */
@@ -658,6 +658,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
   const ndf: CommandRunner = async (args, opts) => {
     asked.push(`${opts?.cwd} ${args.join(" ")}`);
     if (args[1] === "schema") return { code: 0, stdout: JSON.stringify({ items: schemaKeys.map((key) => ({ key })) }), stderr: "" };
+    if (patrols === "timeout") throw Object.assign(new Error("時間切れ"), { code: "ETIMEDOUT" });
     if (patrols === "refused") return { code: 2, stdout: JSON.stringify({ items: [] }), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ items: [{ value: patrols }] }), stderr: "" };
   };
@@ -731,6 +732,49 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     expect(changed).toContain("- acme/plugins: メインと同じ");
     expect(await contextOf(prompt("続けて"))).toBeNull();
     expect((await contextOf(input({ source: "resume" })))?.text).toContain("- acme/plugins: メインと同じ");
+  });
+
+  describe.each([["時間切れ", "timeout" as const], ["失敗", "refused" as const]])("巡回の設定の読み取りが%sになったとき（#2896）", (_name, failure) => {
+    it("前に読めた値があれば何も知らせず、その後に同じ値を読めても知らせない", async () => {
+      await contextOf(input());
+      patrols = failure;
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+      patrols = { "acme/plugins": {} };
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+    });
+
+    it("その後に読めた値が変わっていれば、変わったと知らせる", async () => {
+      await contextOf(input());
+      patrols = failure;
+      await contextOf(prompt("続けて"));
+      patrols = { "acme/plugins": "same_as_main" };
+      const changed = (await contextOf(prompt("続けて")))?.text ?? "";
+      expect(changed).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
+      expect(changed).toContain("- acme/plugins: メインと同じ");
+    });
+
+    it("読めない間にフロントの設定が変われば、巡回は前に読めた値のまま知らせる", async () => {
+      await contextOf(input());
+      patrols = failure;
+      await writeFile(projectFile, JSON.stringify({ ...PROJECT, clouds: ["gcp"] }));
+      const changed = (await contextOf(prompt("続けて")))?.text ?? "";
+      expect(changed).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
+      expect(changed).toContain("クラウドの連携: Google Cloud");
+      expect(changed).toContain("- acme/plugins: 巡回しない");
+    });
+
+    it.each(["startup", "compact"])("会話の始まりと圧縮の後（%s）は、前に読めていても読めなかったことと確かめ方を伝え、次に読めたら、変わったとは言わずに 1 回だけ値を渡す", async (source) => {
+      await contextOf(input());
+      patrols = failure;
+      const start = (await contextOf(input({ source })))?.text ?? "";
+      expect(start).toContain("サブリポジトリの巡回の設定を読めなかった。主リポジトリの clone で ndf settings get queue.sub_patrols を打って確かめる");
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+      patrols = { "acme/plugins": {} };
+      const read = (await contextOf(prompt("続けて")))?.text ?? "";
+      expect(read).toMatch(/^nd-factory: このセッションのプロジェクト「acme-web」の設定/);
+      expect(read).toContain("- acme/plugins: 巡回しない");
+      expect(await contextOf(prompt("続けて"))).toBeNull();
+    });
   });
 
   it.each([
