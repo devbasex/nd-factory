@@ -3,7 +3,7 @@ import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts } from "@nd-f
 import { githubLogin } from "@nd-factory/contracts/values";
 import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
 import { isThemeTalk, LONG_MS, missionBranchOf, SessionFailure, sessionNames } from "../session-containers.ts";
-import { type ManagerDeps, script, type SessionHost } from "./host.ts";
+import { type ManagerDeps, type Names, script, type SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
 import type { ProjectChoice, ProjectImages } from "./project-images.ts";
@@ -53,22 +53,77 @@ export type StartParts = {
   readonly hooks: Hooks;
 };
 
+/** 始める手順のうち、分岐の多い段階 */
+function createStartStages(deps: ManagerDeps, parts: StartParts) {
+  const { signal } = deps;
+  const { writeRootFile } = parts.files;
+
+  /** Docker とストレージを確かめ、移ってくるセッションなら受け取りを始めて、共通のイメージを用意する */
+  const prepareImage = async (i: SessionInstruction): Promise<string> => {
+    const usable = await parts.host.version();
+    if (usable !== "ready") throw new SessionFailure(usable, "");
+    // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
+    if (deps.containersAllowed?.() === false) throw new SessionFailure("storage_reserving", "");
+    if (i.carry === true) {
+      if (deps.carryIn === undefined) throw new SessionFailure("carry_failed", "");
+      // 前に移ってきたときの残りを捨て、イメージとコンテナの用意と並べて受け取る
+      await deps.carryIn.forget(i.session_id);
+      deps.carryIn.receive(i);
+    }
+    return await parts.images.ensureImage();
+  };
+
+  /** 使うイメージ。テーマの相談は、開発の作業をしないので共通のイメージで始める */
+  const chooseImage = async (i: SessionInstruction, names: Names, tag: string, step: Step): Promise<ProjectChoice> => {
+    if (isThemeTalk(i)) return { image: tag, dockerfile: PROJECT_DOCKERFILE_NONE };
+    step("project_image");
+    return await parts.projectImages.projectImageOf(i.repository, names.auth, tag);
+  };
+
+  /** Docker を使うリポジトリに、サイドカーを付ける。`cloned` は clone の出力。テーマの相談には付けない */
+  const attachSidecar = async (i: SessionInstruction, names: Names, tag: string, cloned: string, step: Step): Promise<void> => {
+    // ミッションのセッションは ndf-home のほかのリポジトリも clone して開発するので、ndf-home が Docker を使わなくても付ける
+    if (missionBranchOf(i) !== null || (!isThemeTalk(i) && cloned.includes("docker: yes"))) {
+      step("sidecar");
+      await parts.sidecars.shareWork(tag, names.work);
+      await parts.sidecars.ensureSidecar(names, i.session_id);
+    }
+  };
+
+  /** 会話を起こす前に、コンテナの中のものを今の版にし、会話が読むものを置く。`unread` は読めなかった材料 */
+  const furnish = async (i: SessionInstruction, names: Names, chosen: ProjectChoice, unread: readonly string[]): Promise<void> => {
+    await parts.preparation.refreshContainer(i, names.container);
+    if (i.consultation !== undefined) {
+      await parts.materials.noteMaterials(i, names.container, unread);
+      // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
+      if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
+    }
+    if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, names.container);
+    // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
+    if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
+  };
+
+  /** 始まった知らせ */
+  const startedReport = async (i: SessionInstruction, names: Names, chosen: ProjectChoice, cloned: string): Promise<SessionReport> => {
+    const facts = isThemeTalk(i) ? undefined : repositoryFactsOf(cloned);
+    // シークレットの置き場を付けない相談には、後からも渡せない
+    const live = (i.consultation === undefined || i.secrets === true) && (await parts.secrets.readsLiveSecrets(names.container));
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }) };
+  };
+
+  return { prepareImage, chooseImage, attachSidecar, furnish, startedReport };
+}
+
 /** 始める手順 */
 export function createStart(deps: ManagerDeps, parts: StartParts) {
-  const { machineId, signal } = deps;
-  const { version } = parts.host;
+  const { machineId } = deps;
+  const stages = createStartStages(deps, parts);
   const { mustBeEnabled } = parts.queue;
-  const { ensureImage } = parts.images;
-  const { projectImageOf } = parts.projectImages;
-  const { writeRootFile } = parts.files;
-  const { prepareAccess, freshenWork, restoreCarry, mustBeGranted, refreshContainer, placeHandoff, execIn, startClaude } = parts.preparation;
+  const { prepareAccess, freshenWork, restoreCarry, mustBeGranted, placeHandoff, execIn, startClaude } = parts.preparation;
   const { bringUpContainer } = parts.containers;
   const { placeReceivedProject } = parts.placedProjects;
-  const { withExchange, copyMaterials, noteMaterials } = parts.materials;
-  const { shareWork, ensureSidecar } = parts.sidecars;
-  const { readsLiveSecrets } = parts.secrets;
+  const { withExchange, copyMaterials } = parts.materials;
   const { placeValues } = parts.tokens;
-  const { placeMission } = parts.missions;
   const { refreshHook } = parts.hooks;
 
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
@@ -81,28 +136,12 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
     await deps.holdMissionToken?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
-    const usable = await version();
-    if (usable !== "ready") throw new SessionFailure(usable, "");
-    // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
-    if (deps.containersAllowed?.() === false) throw new SessionFailure("storage_reserving", "");
-    if (i.carry === true) {
-      if (deps.carryIn === undefined) throw new SessionFailure("carry_failed", "");
-      // 前に移ってきたときの残りを捨て、イメージとコンテナの用意と並べて受け取る
-      await deps.carryIn.forget(i.session_id);
-      deps.carryIn.receive(i);
-    }
-    const tag = await ensureImage();
+    const tag = await stages.prepareImage(i);
 
     step("access");
     await prepareAccess(i, names, tag);
 
-    // テーマの相談は、開発の作業をしないので共通のイメージで始め、サイドカーも付けない
-    const themeTalk = isThemeTalk(i);
-    let chosen: ProjectChoice = { image: tag, dockerfile: PROJECT_DOCKERFILE_NONE };
-    if (!themeTalk) {
-      step("project_image");
-      chosen = await projectImageOf(i.repository, names.auth, tag);
-    }
+    const chosen = await stages.chooseImage(i, names, tag, step);
 
     step("container");
     if (i.carry === true) await freshenWork(i, names, tag);
@@ -113,34 +152,18 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
     const cloned = await script(await execIn(names, ["clone", i.repository, ...branchArgs(i)], LONG_MS), "clone_failed");
     const unread = i.consultation === undefined ? [] : await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
     await restoreCarry(i, names.container, step);
-    // ミッションのセッションは ndf-home のほかのリポジトリも clone して開発するので、ndf-home が Docker を使わなくても付ける
-    if (missionBranchOf(i) !== null || (!themeTalk && cloned.includes("docker: yes"))) {
-      step("sidecar");
-      await shareWork(tag, names.work);
-      await ensureSidecar(names, i.session_id);
-    }
+    await stages.attachSidecar(i, names, tag, cloned, step);
 
     await placeHandoff(i, names.container, step);
     await placeValues(i, names.container, running, keepsValues, step);
 
     step("claude");
-    await refreshContainer(i, names.container);
-    if (i.consultation !== undefined) {
-      await noteMaterials(i, names.container, unread);
-      // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
-      if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
-    }
-    if (missionBranchOf(i) !== null) await placeMission(i, names.container);
-    // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
-    if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
+    await stages.furnish(i, names, chosen, unread);
     await mustBeGranted(i);
     await startClaude(i, names, consultationArgs(i));
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
-    const facts = themeTalk ? undefined : repositoryFactsOf(cloned);
-    // シークレットの置き場を付けない相談には、後からも渡せない
-    const live = (i.consultation === undefined || i.secrets === true) && (await readsLiveSecrets(names.container));
-    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }) };
+    return await stages.startedReport(i, names, chosen, cloned);
   };
 
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {

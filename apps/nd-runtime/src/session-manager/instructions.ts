@@ -20,6 +20,9 @@ export type InstructionActions = {
   readonly consultations: Consultations;
 };
 
+/** 種類の分からない失敗で知らせる、指示の種類ごとの失敗の種類 */
+const UNEXPECTED: Readonly<Record<SessionInstruction["kind"], SessionProblemCode>> = { start: "container_failed", stop: "stop_failed", push: "push_failed", hand: "hand_failed", run: "run_not_started", delete: "delete_failed" };
+
 /** 指示の処理 */
 export function createInstructions(deps: ManagerDeps, { run, inspectContainer }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked }: SecretPlacer, actions: InstructionActions) {
   const { machineId, signal } = deps;
@@ -40,31 +43,39 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
   };
 
+  const procedures: Readonly<Record<SessionInstruction["kind"], (i: SessionInstruction, step: Step) => Promise<SessionReport>>> = { start, stop, push: refusePush, hand, run: continueRun, delete: remove };
+
+  /** 指示の種類ごとの手順の前に、作業場所を空け、休ませている PC では始める指示を断る */
+  const clearTheWay = async ({ kind, session_id }: SessionInstruction): Promise<void> => {
+    await deps.releaseCarry?.(session_id);
+    // コンテナを止めるか作り直す指示の間は、後の分を戻さない
+    if (kind === "start" || kind === "stop" || kind === "delete") await deps.carryIn?.release(session_id);
+    // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
+    if ((kind === "start" || kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
+  };
+
+  /** 段階 `at` での失敗を知らせる。手順が落ちたときの出力には、渡した値が出ることがあるので、伏せてから載せる */
+  const reportFailure = (i: SessionInstruction, at: SessionStep, error: unknown): void => {
+    if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
+    const problem = error instanceof SessionFailure ? { code: error.code, text: masked(i.session_id, error.text) } : { code: UNEXPECTED[i.kind], text: "" };
+    if (i.kind === "start") deps.onStartTrouble?.(i.session_id, { step: at, problem: problem.code, text: problem.text, relaunched: false });
+    report({ session_id: i.session_id, generation: i.generation, kind: "failed", step: at, problem });
+  };
+
   const handle = async (i: SessionInstruction): Promise<void> => {
-    const ident = { session_id: i.session_id, generation: i.generation };
     let at: SessionStep = i.kind === "start" ? "image" : i.kind;
     const step: Step = (next) => {
       if (signal?.aborted === true || queue.overtaken(i)) throw new Superseded();
       at = next;
-      report({ ...ident, kind: "step", step: next });
+      report({ session_id: i.session_id, generation: i.generation, kind: "step", step: next });
     };
-    // 手順が落ちたときの出力には、渡した値が出ることがある
-    const mask = (text: string): string => masked(i.session_id, text);
     try {
-      await deps.releaseCarry?.(i.session_id);
-      // コンテナを止めるか作り直す指示の間は、後の分を戻さない
-      if (i.kind === "start" || i.kind === "stop" || i.kind === "delete") await deps.carryIn?.release(i.session_id);
-      // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
-      if ((i.kind === "start" || i.kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
-      report(await (i.kind === "start" ? start(i, step) : i.kind === "stop" ? stop(i, step) : i.kind === "push" ? refusePush(i, step) : i.kind === "hand" ? hand(i, step) : i.kind === "run" ? continueRun(i, step) : remove(i, step)));
+      await clearTheWay(i);
+      report(await procedures[i.kind](i, step));
     } catch (error) {
       if (i.carry === true) await deps.carryIn?.release(i.session_id);
       if (error instanceof Superseded || signal?.aborted === true) return;
-      const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : i.kind === "push" ? "push_failed" : i.kind === "hand" ? "hand_failed" : i.kind === "run" ? "run_not_started" : "delete_failed";
-      if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
-      const problem = error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" };
-      if (i.kind === "start") deps.onStartTrouble?.(i.session_id, { step: at, problem: problem.code, text: problem.text, relaunched: false });
-      report({ ...ident, kind: "failed", step: at, problem });
+      reportFailure(i, at, error);
     }
   };
 
