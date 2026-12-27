@@ -3031,6 +3031,10 @@ div.nd-settings-head::after {
     /* 幅を広げられないので、文字を 1 px 小さくして、隣の名前とくっついて 1 つに見えないようにする */
     font-size: calc(var(--font-size-note) - 0.0625rem);
   }
+  /* 余りは名前の間に先に取る。幅の広い書体でも、隣の名前とくっつかない */
+  :root:has(.nd-chat-dock) .nd-band > .nd-header-item + .nd-header-item:not(.nd-to-new) {
+    margin-inline-start: var(--space-1);
+  }
   :root:has(.nd-chat-dock) .nd-band > .nd-to-new {
     flex: none;
     inline-size: var(--size-target-min);
