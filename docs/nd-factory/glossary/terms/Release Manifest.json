@@ -1,0 +1,6 @@
+{
+  "term": "Release Manifest",
+  "context": "platform",
+  "meaning": "一緒に動かしてよいと確認した部品（フロントと API・nd ランタイム・セッションのイメージ・NDF・拡張機能）の組を、リリース 1 つにつき 1 つにまとめた署名つきの一覧。作った後は書き換えない。nd ランタイムだけの署名である配布のマニフェストに代わる（#2695 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/release-channels.md"
+}
