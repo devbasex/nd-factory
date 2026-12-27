@@ -2,7 +2,7 @@ import { type AreaOperation, type ChannelArea, RPC_ERROR } from "@nd-factory/con
 import type { CommandOutcome } from "@nd-factory/contracts/runtime-channel/command";
 import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import type { CommandResult, CommandRunner } from "../command.ts";
-import type { DevContainerScan } from "../dev-containers.ts";
+import type { ChosenScan } from "../dev-container-relay.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { LABEL, type SessionManager } from "../session-containers.ts";
 import type { SessionFiles } from "../session-image.ts";
@@ -39,7 +39,7 @@ export type DockerOperationDeps = {
   /** ログインの待ちのコンテナのひな形と、残っているものの名前 */
   loginContainers: Pick<SessionManager, "authHoldArgs" | "authExecArgs" | "authHolds">;
   /** 開発コンテナの調べと、決まったコマンドの実行。null は、調べられないか、相手が許したものでない */
-  devContainers: { scan: () => Promise<DevContainerScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
+  devContainers: { scan: () => Promise<ChosenScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
   sessionParts: SessionOperationParts;
   /** 本体の中で直に行うときに、コマンドの出力を出るたびに受ける */
   onOutput?: (text: string) => void;

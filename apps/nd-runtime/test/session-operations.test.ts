@@ -344,9 +344,9 @@ describe("イメージ", () => {
   });
 });
 
-it("取り決めの版は 5 で、版 4 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(5);
-  expect([3, 4, 5, 6].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 6 で、版 5 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(6);
+  expect([4, 5, 6, 7].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 describe("セッションの管理が操作を直に行う入口", () => {
