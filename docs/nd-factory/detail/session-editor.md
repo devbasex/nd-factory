@@ -2,12 +2,16 @@
 covers:
   - "apps/nd-runtime/src/editor.ts"
   - "apps/nd-runtime/src/relay-link.ts"
+  - "apps/nd-runtime/src/docker-engine.ts"
+  - "apps/nd-runtime/src/session-terminals.ts"
+  - "apps/nd-runtime/src/terminal-shell.ts"
   - "apps/api/src/modules/editors/**"
   - "apps/api/src/modules/local/editors.ts"
   - "apps/api/src/entries/editor-relay-fn.ts"
   - "packages/core/src/browser-relay.ts"
   - "packages/core/src/editor-relay.ts"
   - "packages/core/src/editor-tickets.ts"
+  - "packages/core/src/terminal-relay.ts"
 ---
 # セッションのエディター
 
@@ -67,7 +71,7 @@ A を推す理由は 3 つある。使わない月の費用が 0 で、今の起
 | 通に番号を付け、受け手が並べ直す。受け取った番号を相手へ返し、返っていない通は 32 通までしか送らない。1.5 秒返らない通は送り直す | Lambda は通ごとに別に動くので、届く順が入れ替わる。同時に動く Lambda の数も抑えられる |
 | 1 つの包みは、開いた後で 64 MB までにする | 縮めた小さな通で、受け手に大きなメモリを取らせない |
 | 運び方の決まりに合わない通（API Gateway の誤りの知らせなど）と、知らない種類の項目は捨てる。鍵の食い違いと改ざんは、接続の誤りにする | 中継が混ぜる通や前の版の相手で止まらず、すり替えには気づく |
-| 項目の種類の番号は、エディターでは `files`（8）だけを使い、1〜7 は使い回さない。`browser`（10）は [手元の Chrome](../local-browser.md#中継に載せる形) が、`carry`（11）は [別の PC で再開したときに引き継がなかったものの一覧](../session-move.md#引き継がなかったものの知らせ) が、`browserStream`（12）は [手元の Chrome の途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) が使う | 1〜7 は code-server の通信に使っていた。前の版の相手が、別の種類と取り違えない |
+| 項目の種類の番号は、エディターでは `files`（8）だけを使い、1〜7 は使い回さない。`terminal`（9）は [ターミナルパネル](../terminal-panel.md#運ぶ道) が、`browser`（10）は [手元の Chrome](../local-browser.md#中継に載せる形) が、`carry`（11）は [別の PC で再開したときに引き継がなかったものの一覧](../session-move.md#引き継がなかったものの知らせ) が、`browserStream`（12）は [手元の Chrome の途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) が使う | 1〜7 は code-server の通信に使っていた。前の版の相手が、別の種類と取り違えない |
 | nd ランタイムは、`carry` の要求に、接続を開いたセッションの一覧だけを同じ番号で返す。要求にはセッションを書かせず、余分な項目のある要求は `failed` で断る。答えは [PC に置いた一覧](machines.md#モジュールの構成) から作り、`docker exec` のプログラムには渡さない | ほかのセッションの一覧を求める手段を作らない。一覧はコンテナの外にあるので、コンテナの中のプログラムは要らない |
 | 中継の Lambda は、通の中身を開かずに相手の接続へ渡す。バイナリーのフレームは運ばない | 中身を読まないので、ログに出しようがない。両端は base64 の文字だけを送る |
 | 相手がまだつないでいない間の通は捨てる。両端は、相手の最初の通（公開鍵）を受けてから送る。相手の公開鍵の通より先に届いた中身の通は、捨てずに鍵を交わすまで待たせる | 中継に通を溜める場所を持たない。公開鍵の返しと続く中身の通も、届く順が入れ替わる |
@@ -112,7 +116,7 @@ sequenceDiagram
 
 [別の PC で再開した](../session-move.md) 後の、元の PC の移動済みのセッションは、コンテナが止まっていても `session_editors.open` で開ける。元の PC が手元に残した [引き継がなかったものの一覧](machines.md#モジュールの構成) を受け取るためである。フロントは、[元の PC の分を削除する](../session-move.md#元の-pc-に残る分) 前に開く。
 
-- 指示に印 `carry_only` を付ける。nd ランタイムは、この接続では `carry` の要求だけに答え、ファイルの操作は捨てて `docker exec` を打たない。止まったコンテナでは、ファイルの操作のプログラムを動かせない
+- 指示に印 `carry_only` を付ける。nd ランタイムは、この接続では `carry` の要求だけに答え、ファイルの操作とターミナルの入出力は捨てて `docker exec` を打たない。止まったコンテナでは、ファイルの操作のプログラムを動かせない
 - 答えには、その PC に残る分の大きさ `left_bytes` を足す。セッションの作業場所・サイドカーのデータ・コンテナの書き込みの層の和で、最後に測った [内訳](storage-measurement.md) の値を使う。まだ測っていなければ付けない
 - 開けるのは、フィーチャートグル `session_move` が On で、nd ランタイムが [使える機能](runtime-update.md#使える機能の知らせ) に `carry_list` を知らせるときだけである。Off なら `state_mismatch`、知らせなければ `runtime_outdated` で断る。開いた後に前の版へ戻っていれば、指示を渡さずに閉じる。前の版は `carry_only` を知らず、渡すと指示の応答の全体を読めないためである。ほかの確かめは動いているセッションと同じである
 - 期限は延ばせず、15 分で終わる。席を外れたときにハートビートで切るのは、動いているセッションの接続だけなので、期限で必ず終わらせる
@@ -151,7 +155,7 @@ sequenceDiagram
 
 ### 切るとき
 
-次のときに、API がエディターの行を閉じ、中継の両方の接続を切る（`DeleteConnection`）。セッションの停止と削除は、操作の確定の後と、nd ランタイムが止まった・消えた・失敗したと知らせたときの両方で切る（プロジェクトを移すときの停止など、ほかの経路の停止も拾う）。登録の解除は、操作と、利用者を消した後の定期ジョブの片付けで切る。サインアウトとログインの連携の解除は、操作の確定の後に切る。使用するチームから外したときも、確定の後に切る。席を外れたときは、次のハートビートで切る。そのために、エディターの行に開いた人のサインイン（Cognito の主体とサインインのセッション）を残す。ミッションの証明で開いたものはサインインを持たないので、サインアウトとログインの連携の解除では切らず、ほかの条件で切る。nd ランタイムは、自分の接続が切れたら、そのエディターの `docker exec` を止める。
+次のときに、API がエディターの行を閉じ、中継の両方の接続を切る（`DeleteConnection`）。セッションの停止と削除は、操作の確定の後と、nd ランタイムが止まった・消えた・失敗したと知らせたときの両方で切る（プロジェクトを移すときの停止など、ほかの経路の停止も拾う）。登録の解除は、操作と、利用者を消した後の定期ジョブの片付けで切る。サインアウトとログインの連携の解除は、操作の確定の後に切る。使用するチームから外したときも、確定の後に切る。席を外れたときは、次のハートビートで切る。そのために、エディターの行に開いた人のサインイン（Cognito の主体とサインインのセッション）を残す。ミッションの証明で開いたものはサインインを持たないので、サインアウトとログインの連携の解除では切らず、ほかの条件で切る。nd ランタイムは、自分の接続が切れたら、そのエディターの `docker exec` を止める。同じ接続に載るターミナルのシェルは止めず、[つなぎ直しを待つ](../terminal-panel.md#切れたとき閉じたとき)。
 
 | 起きたこと | 切る範囲 |
 | --- | --- |
@@ -167,7 +171,7 @@ sequenceDiagram
 ### コンテナの中
 
 - **ポートもソケットも開かない**。nd ランタイムは、エディターの接続ごとに `docker exec -i` を 1 本だけ打ち、`session.sh editor-files` が起こすプログラムと標準入出力でやり取りする。`docker run` の引数は変えず、ポートの公開なし・`--cap-drop ALL`・`no-new-privileges` の決まり（[I29](machine-security.md)）はそのまま守る。環境変数も渡さない
-- 自分の中継の接続が切れたら、その `docker exec` を止める
+- ターミナルのシェルだけは、`docker exec -i` でなく Docker の Engine API で起こす。端末の口（PTY）が要るためである（[コンテナの側](../terminal-panel.md#コンテナの側)）
 - プログラムの動きと届く範囲は [エディターのファイルの操作](session-editor-files.md) にある
 
 ### メモリ
@@ -264,4 +268,5 @@ sequenceDiagram
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
+| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントと API はまだ無い |
 | 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。中継が途切れても続きから運ぶ [流れ](nd-browser.md#途切れをまたぐ流れ) と、操作が続いているとみなす条件も持つ。条件は、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が共に使う |

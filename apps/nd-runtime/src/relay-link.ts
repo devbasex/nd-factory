@@ -1,4 +1,4 @@
-import { createRelayEndpoint, EDITOR_TICKET_HEADER, RelayProtocolError, type RelayEndpointOptions, type RelayItem } from "@nd-factory/core/editor-relay";
+import { createRelayEndpoint, EDITOR_TICKET_HEADER, RELAY_LIMITS, RelayProtocolError, type RelayEndpointOptions, type RelayItem } from "@nd-factory/core/editor-relay";
 import WebSocket from "ws";
 
 // 中継（docs/nd-factory/detail/session-editor.md の「中継の運び方」）へ、nd ランタイムの側から 1 本つなぐ。セッションのエディターと、手元の Chrome が使う。
@@ -15,6 +15,8 @@ export type RelayLinkDeps = {
 export type RelayLink = {
   /** 項目を送る。切れた後は捨てる */
   send(item: RelayItem): void;
+  /** 相手の受け取りが上限まで返っておらず、送る項目が溜まる一方か */
+  busy(): boolean;
   close(): void;
 };
 
@@ -66,6 +68,7 @@ export async function openRelayLink(target: { readonly relay_url: string; readon
     send: (item) => {
       if (!closed) endpoint.send(item);
     },
+    busy: () => endpoint.inFlight() >= RELAY_LIMITS.windowFrames,
     close,
   };
 }

@@ -13,6 +13,7 @@ import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { createEditorLinks, type EditorExec, type EditorLinks } from "../src/editor.ts";
+import { createSessionTerminals } from "../src/session-terminals.ts";
 
 // エディターのファイルの操作の通し（session-editor-files.md。#1737）。
 // 本物のコンテナ（ポートの公開なし・--cap-drop ALL・no-new-privileges）に、手元の session.sh と束ねた nd ランタイムを置き、
@@ -98,6 +99,7 @@ describe("エディターのファイルの操作の通し", () => {
       exec: execInContainer,
       container: () => CONTAINER,
       omitted: async () => ({ ok: false, error: "not_found" }),
+      terminals: createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined }),
       log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })),
     });
     links.accept([{ session_id: SESSION, editor_id: "edt_00000000-0000-7000-8000-000000000002", repository: "acme/demo", relay_url: relayUrl, ticket: "T".repeat(43) } as SessionEditorInstruction]);

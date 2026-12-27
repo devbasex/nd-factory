@@ -16,6 +16,8 @@
   "dependencies": {
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
     "age-encryption": "0.4.0",
     "file-type": "22.3.0",
     "jose": "6.3.1",

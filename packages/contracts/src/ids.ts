@@ -15,7 +15,8 @@ import { z } from "zod";
 // lbr は、アカウントに登録した手元の Chrome 1 つの ID（docs/nd-factory/local-browser.md の「接続の保存」）
 // bcn は、手元の Chrome への接続 1 つの ID。nd ランタイムが接続を頼んだときに作る（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」）
 // cnn はコネクタの接続、cap はチームが登録したコネクタのアプリ、cnf はコネクタの書き込みの確認の ID（docs/nd-factory/connectors.md の「保管と更新」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf"] as const;
+// trm は、ターミナルパネルのターミナル 1 つの ID（docs/nd-factory/terminal-panel.md の「API の操作」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 
