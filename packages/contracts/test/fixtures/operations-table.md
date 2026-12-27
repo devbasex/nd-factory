@@ -136,6 +136,11 @@
 | `session_terminals.close` | `/v1/session_terminals/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `acceptance_tests.list` | `/v1/acceptance_tests/list` | F31 | ツール | — | 読む（read） |
 | `acceptance_tests.start` | `/v1/acceptance_tests/start` | F31 | 依頼と材料の読み出しだけ（`acceptance_tests.list`） | `human_only` | 書く |
+| `local_envs.list` | `/v1/local_envs/list` | F49 | ツール | — | 読む（read） |
+| `local_envs.open` | `/v1/local_envs/open` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
+| `local_envs.start` | `/v1/local_envs/start` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
+| `local_envs.stop` | `/v1/local_envs/stop` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
+| `local_envs.remove` | `/v1/local_envs/remove` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
 | `browser_connections.get_session` | `/v1/browser_connections/get_session` | F30 | ツール | — | 読む（read） |
 | `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
@@ -237,6 +242,8 @@
 | `saas_developer_modes.update` | 閉じる | `/admin?item=developer` |
 | `browser_connections.choose` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `acceptance_tests.start` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
+| `local_envs.open` | 閉じる | `/me/machines?machine={machine_id}` |
+| `local_envs.remove` | 閉じる | `/me/machines?machine={machine_id}` |
 | `consultations.push` | 閉じる | `/` |
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |
@@ -340,6 +347,7 @@
 | F31 の順番待ちの並び順（`session_queue_order.*`） | #1580 |
 | F31 の計画に無い自分の Issue / チケット（`session_own_issues.*`・`session_queue_issues.*`） | #2275 |
 | F31 の受け入れテスト（`acceptance_tests.*`）と、一覧を受けるルート `/v1/machine/acceptance_tests/create` | #2520 |
+| F49 のローカル検証環境（`local_envs.*`） | #2792 |
 | F30 の会話の量の上限の延長（`session_context_extensions.*`） | #2333 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |

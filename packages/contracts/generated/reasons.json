@@ -4042,6 +4042,169 @@
       }
     ],
 
+    "local_envs.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
+    "local_envs.open": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "machine_offline",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "local_env_not_running",
+        "status": 409
+      }
+    ],
+
+    "local_envs.start": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "machine_offline",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "local_env_removing",
+        "status": 409
+      }
+    ],
+
+    "local_envs.stop": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "machine_offline",
+        "status": 409
+      },
+      {
+        "code": "local_env_removing",
+        "status": 409
+      }
+    ],
+
+    "local_envs.remove": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "machine_offline",
+        "status": 409
+      }
+    ],
+
     "browser_connections.list": [
       {
         "code": "item_invalid",

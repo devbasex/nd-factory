@@ -1,0 +1,7 @@
+{
+  "term": "合言葉",
+  "identifier": "gate_key",
+  "context": "local",
+  "meaning": "ローカル検証環境の受付が、本人からの要求かを確かめる乱数。検証環境を起こすたびに替わり、本人が開いたときだけ API が返す。ブラウザーでは Cookie に替えて持ち、アプリには渡さない",
+  "source": "docs/nd-factory/local-environment.md"
+}
