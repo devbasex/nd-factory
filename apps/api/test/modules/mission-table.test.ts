@@ -82,6 +82,15 @@ const ACCOUNT_ROWS: readonly Row<Account>[] = [
   ["machine_runtime.update", { machine_id: MCH }],
   ["machine_auto_update.update", { machine_id: MCH, enabled: false }],
   ["machine_session_carry.update", { machine_id: MCH, enabled: true }],
+  ["machine_stops.create", { machine_id: MCH, force: false }],
+  [
+    "machine_starts.create",
+    (w) => {
+      const mark = { kind: "rest", generation: 7, stopped_at: AT, from: "front", sessions: [SES], phase: "stopped", left: [] } as const;
+      w.table.seed("local", { ...w.machine()!, stop: { mark, progress: null, received_at: AT } });
+      return { machine_id: MCH, generation: 7 };
+    },
+  ],
   ["machine_registrations.create", {}],
   [
     "machine_registrations.confirm_code",
