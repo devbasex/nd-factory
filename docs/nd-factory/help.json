@@ -147,6 +147,17 @@
       ]
     },
     {
+      "title": "会話からプロジェクトを追加し、最初のセッションを始めるマニュアル",
+      "summary": "質問に答えてチームとリポジトリを決め、カードでプロジェクトを作り、最初のセッションを始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/add-project.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md"
+      ]
+    },
+    {
       "title": "「自分のIssue / Ticket」のマニュアル",
       "summary": "計画に入っていない自分の Issue とチケットを見つけ、計画に入れる",
       "section": "使い方",
