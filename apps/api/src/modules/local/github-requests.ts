@@ -4,7 +4,7 @@ import { GITHUB_REQUEST_TTL_SECONDS, type GithubPublication, githubRequestCodec,
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { handoverFindings } from "@nd-factory/core/handover-check";
 import type { Id } from "@nd-factory/core/ids";
 import { supportsFeature } from "../machines/features.ts";
@@ -112,21 +112,27 @@ function answeredState(row: GithubRequestRow, decision: Answer["decision"], nowM
 /** 答えを操作の記録に残す結果 */
 const ANSWER_OUTCOMES = { allow: "allowed", deny: "denied", posted: "done", not_posted: "failed" } as const;
 
+/** 答えと閉じる操作が当たる依頼。操作の表の human_only に加えて、ここでも委任を断つ（I39）。無ければ null */
+async function ownRequest(ctx: HandlerContext, item: Pick<Answer, "machine_id" | "session_id" | "request_id">) {
+  const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
+  if (own === null) return null;
+  const nowMs = ctx.clock.epochMs();
+  const row = await readRequest(ctx.db, own.machine.machine_id, own.sessionId, item.request_id, nowMs);
+  return row === null ? null : { machine: own.machine, row, nowMs };
+}
+
 const answerHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Answer;
-    // 操作の表の human_only に加えて、ここでも委任を断つ（I39）
-    const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
+    const own = await ownRequest(ctx, item);
     if (own === null) return NOT_FOUND;
-    const nowMs = ctx.clock.epochMs();
-    const row = await readRequest(ctx.db, own.machine.machine_id, own.sessionId, item.request_id, nowMs);
-    if (row === null) return NOT_FOUND;
+    const { machine, row, nowMs } = own;
     const state = answeredState(row, item.decision, nowMs);
     if (state === null) return refuse("state_mismatch");
     if (row.publication === null && item.read !== null) return refuse("read_changed");
     if (row.publication !== null && state === "allowed") {
-      const reason = await publicationRefusal(ctx.db, own.machine.user_id, row, item.read);
+      const reason = await publicationRefusal(ctx.db, machine.user_id, row, item.read);
       if (reason !== null) return refuse(reason);
     }
     // 許可の行と出した文は、同じ答えなら何も変えない。ほかの公開の文は、直した文を受けるために書き直す
@@ -138,17 +144,14 @@ const answerHandler =
       result: { ok: true, item: viewOf(next, nowMs) },
       writes: [write],
       auditGithub: { repository_id: row.repository_id, kind: row.publication === null ? "grant" : "publication", outcome: ANSWER_OUTCOMES[item.decision] },
-      afterCommit: async () => void (await wakeMachines(deps, ctx.db, own.machine.user_id as Id<"usr">, { type: "wake", machineId: own.machine.machine_id })),
+      afterCommit: async () => void (await wakeMachines(deps, ctx.db, machine.user_id as Id<"usr">, { type: "wake", machineId: machine.machine_id })),
     };
   };
 
 const dismissHandler: Handler = async (raw, ctx) => {
-  const item = raw as Pick<Answer, "machine_id" | "session_id" | "request_id">;
-  const own = ctx.principal.kind === "human" ? await ownSession(ctx, item) : null;
+  const own = await ownRequest(ctx, raw as Pick<Answer, "machine_id" | "session_id" | "request_id">);
   if (own === null) return NOT_FOUND;
-  const nowMs = ctx.clock.epochMs();
-  const row = await readRequest(ctx.db, own.machine.machine_id, own.sessionId, item.request_id, nowMs);
-  if (row === null) return NOT_FOUND;
+  const { row, nowMs } = own;
   if (shownState(row, nowMs).state !== "failed") return refuse("state_mismatch");
   if (row.dismissed === true) return { result: { ok: true, item: viewOf(row, nowMs) }, writes: [] };
   // updated_at は変えない。残す長さが延び、結果の届かない文が送信中に戻って見えるため

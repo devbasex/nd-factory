@@ -564,6 +564,14 @@ export async function uninstallCommand(opts: { yes: boolean; purge: boolean }, i
   return 0;
 }
 
+/** `detach`: PC の hook と常駐サービスと設定のファイルを消す。セッションは止めた後なので、止める合図の印は置かない。失敗したら理由を出して false */
+export async function removeService(io: Io, dir: string): Promise<boolean> {
+  return (await runSteps(await uninstallPlan(io, dir, false), io)).ok;
+}
+
+/** 状態ディレクトリか。消す前に、取り違えていないかを名前で確かめる */
+export const isStateDir = (dir: string): boolean => basename(dir) === "nd-runtime";
+
 async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<InstallStep[]> {
   const runtimeCopy = join(dir, RUNTIME_FILE);
   const steps = unhookSteps(await settingsWithHook(io, runtimeCopy, (await readState(dir))?.extra_config_dirs ?? []), runtimeCopy);
@@ -588,7 +596,7 @@ async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<Insta
     }
   }
   // 消す先は、このコマンドが求めた状態ディレクトリだけにする（名前の確認は取り違えの防止）
-  if (purge && basename(dir) === "nd-runtime" && (await pathExists(dir))) {
+  if (purge && isStateDir(dir) && (await pathExists(dir))) {
     steps.push({ id: "purge-state", kind: "remove", description: `状態ディレクトリ（端末キーのファイル・状態・ログ）を消す: ${dir}`, path: dir, recursive: true });
   }
   return steps;

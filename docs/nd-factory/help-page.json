@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "22ab0373f5d9ffaa4d76722f0c4ee071bdf20835",
-    "tag": "ndf--v12.20.1"
+    "commit": "56ce8b03ed2e09ff25b46230828335951c8c8b07",
+    "tag": "ndf--v12.20.2"
   },
   "sections": [
     {
@@ -99,6 +99,16 @@
       "en": {
         "title": "Choose whether to see a design or mockup first",
         "summary": "Write one line in the issue to see a design before work starts, or to skip it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-setting.md",
+      "id": "ndf-design-first-setting",
+      "audience": "user",
+      "en": {
+        "title": "Change the design-first setting",
+        "summary": "Turn design approval before work starts off or back on for the whole project"
       }
     },
     {
@@ -204,6 +214,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "id": "redmine-target",
+      "audience": "user",
+      "en": {
+        "title": "Choose which Redmine tickets to work on",
+        "summary": "Check the filter and ticket count that AI chose from Redmine, and ask in the conversation to choose again when it no longer fits"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/secret-entry.md",
       "id": "secret-entry",
       "audience": "user",
@@ -228,6 +247,15 @@
       "en": {
         "title": "Instructions sent to other sessions",
         "summary": "Check delivery, withdraw before delivery, and close failed ones"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "id": "pc-stop",
+      "audience": "user",
+      "en": {
+        "title": "Rest your PC and bring it back",
+        "summary": "Stop all work on your PC, then continue from where you left off"
       }
     },
     {
@@ -256,6 +284,16 @@
       "en": {
         "title": "Request work and follow it to completion",
         "summary": "How work moves forward, how to answer approvals, and what to do when it stops"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version.md",
+      "id": "ndf-new-version",
+      "audience": "user",
+      "en": {
+        "title": "Release a new version",
+        "summary": "Ask for a release of merged changes, or have some of them fixed first"
       }
     },
     {
@@ -337,6 +375,24 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "id": "docker-sidecar",
+      "audience": "user",
+      "en": {
+        "title": "When Docker is unavailable in a session",
+        "summary": "Find the cause from the output and fix the PC settings so that Docker works in the session"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "id": "detach-pc",
+      "audience": "user",
+      "en": {
+        "title": "Remove nd-factory from a PC",
+        "summary": "Choose how to keep unsaved changes, then delete everything nd-factory put on the PC"
+      }
+    },
+    {
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/stopped-work.md",
       "id": "ndf-stopped-work",
@@ -344,6 +400,16 @@
       "en": {
         "title": "Resume stopped work, or stop it yourself",
         "summary": "Find out why work stopped and continue it, or pause work and resume later"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/account-relogin.md",
+      "id": "ndf-account-relogin",
+      "audience": "user",
+      "en": {
+        "title": "Sign in again to a Claude account",
+        "summary": "Renew an expired or expiring sign-in for an account registered with NDF"
       }
     },
     {

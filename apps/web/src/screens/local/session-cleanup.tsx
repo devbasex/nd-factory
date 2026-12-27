@@ -7,7 +7,7 @@ import { useNoticeHeight } from "../../ui/notice-height.ts";
 import { useWriter } from "../shared/use-writer.ts";
 import { isAsked, unitsOf } from "./chunks.ts";
 import { stateKindOf, timeOf } from "./group-sessions.ts";
-import { machineBlock } from "./new-session.ts";
+import { startBlock } from "./new-session.ts";
 import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
 import { containerKey } from "./session-list.ts";
 import { useSessionName } from "./session-nav.tsx";
@@ -74,8 +74,8 @@ async function judge(client: Client, feed: SessionFeed, { empty, target }: Job):
   if (row.unsaved !== null) return { kind: "keep", why: unsavedWhy(row) };
   const machine = feed.machines.find((m) => m.machine_id === row.machine_id);
   const talks = feed.rows.flatMap((listed) => [...listed.earlier, listed.row]).filter((talk) => talk.agent_id === null && isAt(empty)({ machine_id: talk.machine_id, session_id: talk.container_id as Place["session_id"] }));
-  // マシンとつながっていなければ、届いた会話が最後までか分からない
-  if (machine === undefined || machineBlock(machine, null, "unknown") !== null || talks.length === 0) return { kind: "keep", why: "unchecked" };
+  // マシンとつながっていないか、休ませていれば（会話の収集も止まる）、届いた会話が最後までか分からない
+  if (machine === undefined || startBlock(machine, null, "unknown") !== null || talks.length === 0) return { kind: "keep", why: "unchecked" };
   for (const talk of talks) {
     const why = await askedIn(client, talk);
     if (why !== null) return { kind: "keep", why };

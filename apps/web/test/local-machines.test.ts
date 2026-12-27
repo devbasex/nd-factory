@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
-import { createTranslator } from "../src/i18n/translate.ts";
+import { createTranslator, reasonKey } from "../src/i18n/translate.ts";
 import { collectedPlaces, placementLabel, stateAsOf, stateKindOf } from "../src/screens/local/group-sessions.ts";
 import { machineNotices } from "../src/screens/local/machine-notices.ts";
+import { STOPPED_AT, stopOf } from "./support/machine-stop.ts";
 
 // 集めている置き場のまとめ方と、会話の状態の時刻と、マシンの状態の文言（#399 の受け入れ条件 1・10・13）
 
@@ -51,6 +52,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   storage_unmeasured: false,
   node_switch_problem: null,
   own_service: null,
+  stop: { supported: true, reported: null, wanted: null },
   places: [],
   ...over,
 });
@@ -195,6 +197,28 @@ describe("machineNotices", () => {
       "quota",
       "collector",
     ]);
+  });
+
+  it("休ませた・終了した PC では、オフラインと Docker・収集コンテナの停止を出さず、止めた時刻と戻し方を出す。ストレージの知らせは残す（#1924）", () => {
+    for (const collector_state of ["not_running", "docker_unavailable"] as const) {
+      const away = { state: "offline", collector_state, storage_unmeasured: true } as const;
+      expect(keys(away).map(([kind]) => kind)).toEqual(["offline", "collector", "storage"]);
+      for (const kind of ["rest", "quit"] as const) {
+        const notices = machineNotices(machine({ ...away, stop: stopOf({ mark: { kind } }) }));
+        expect(notices.map((n) => n.kind)).toEqual(["rest", "storage"]);
+        expect(notices[0]).toMatchObject({ key: `local.notices.rest.${kind === "rest" ? "rested" : "quit"}`, tone: "note", values: { at: STOPPED_AT } });
+      }
+      // 戻している途中に止まったものは、異常として出す
+      expect(keys({ ...away, stop: stopOf({ mark: { phase: "starting" } }) }).map(([kind]) => kind)).toEqual(["rest", "offline", "collector", "storage"]);
+    }
+  });
+
+  it("休ませた PC で始める操作が断られた案内に、「戻す」と PC で打つコマンドの両方を、日本語と英語で出す（#1924）", () => {
+    for (const [locale, button] of [["ja", "所有PC」で「戻す」"], ["en", '"Bring back" under "Your machines"']] as const) {
+      const text = createTranslator(locale)(reasonKey("machine_stopped"));
+      expect(text).toContain(button);
+      expect(text).toContain("node nd-runtime.mjs start");
+    }
   });
 
   it("知らない値では何も足さない", () => {

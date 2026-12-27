@@ -31,7 +31,7 @@ const isEditing = ({ target }: FormEvent): boolean =>
   target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && (target.type === "text" || target.closest(".nd-verify-mark") !== null));
 
 /** 詳細のタブが中身に渡す口（DetailTab）。開いた中身が無いと知らされたら、URL がほかへ移ってからタブを外し、出さないと知らされたら、すぐ外す */
-export function useDetailTab({ pointed, onTitle, onGone }: Pick<FrameWaitingProps, "pointed" | "onTitle" | "onGone">): DetailTab {
+function useDetailTab({ pointed, onTitle, onGone }: Pick<FrameWaitingProps, "pointed" | "onTitle" | "onGone">): DetailTab {
   const [gone, setGone] = useState<"later" | "now" | null>(null);
   // 中身が無いときは、URL が指す間は、理由を読めるように残す
   useEffect(() => {
@@ -42,23 +42,32 @@ export function useDetailTab({ pointed, onTitle, onGone }: Pick<FrameWaitingProp
   return useMemo(() => ({ named: onTitle, gone: () => setGone("later"), close: () => setGone("now") }), []);
 }
 
-// 承認待ちの詳細のタブ 1 つの中身。会話の資料（R17 の ?panel=approval など）も、会話のタブから離してここに描く
-export function FrameWaiting({ place, owner, pointed, titleFree, shown, banner, onTitle, onEdit, onGone, children }: FrameWaitingProps) {
+type DetailTabFrameProps = Pick<FrameWaitingProps, "place" | "pointed" | "shown" | "onTitle" | "onGone" | "children"> & { isPageTitle: boolean };
+
+/** 詳細のタブ 1 つの中身に、場所・読み直してよいか・タブの口・題をページの題（h1）にするかを渡す */
+export function DetailTabFrame({ place, pointed, shown, onTitle, onGone, isPageTitle, children }: DetailTabFrameProps) {
   const tab = useDetailTab({ pointed, onTitle, onGone });
   return (
     <PlaceContext value={place}>
       <PollingShownContext value={shown}>
         <DetailTabContext value={tab}>
-          {/* 題は、URL がこの詳細を指すか、ほかに題を持つ会話もページも無い間（詳細だけを開いて /approvals へ移ったとき）にページの題（h1）にする */}
-          <PageTitleContext value={pointed || (owner && titleFree)}>
-            <div className="nd-slot" onInput={(event) => isEditing(event) && onEdit()}>
-              <FrameBody owner={owner} banner={banner}>
-                {children}
-              </FrameBody>
-            </div>
-          </PageTitleContext>
+          <PageTitleContext value={isPageTitle}>{children}</PageTitleContext>
         </DetailTabContext>
       </PollingShownContext>
     </PlaceContext>
+  );
+}
+
+// 承認待ちの詳細のタブ 1 つの中身。会話の資料（R17 の ?panel=approval など）も、会話のタブから離してここに描く。
+// 題は、URL がこの詳細を指すか、ほかに題を持つ会話もページも無い間（詳細だけを開いて /approvals へ移ったとき）にページの題（h1）にする
+export function FrameWaiting({ owner, titleFree, banner, onEdit, children, ...tab }: FrameWaitingProps) {
+  return (
+    <DetailTabFrame {...tab} isPageTitle={tab.pointed || (owner && titleFree)}>
+      <div className="nd-slot" onInput={(event) => isEditing(event) && onEdit()}>
+        <FrameBody owner={owner} banner={banner}>
+          {children}
+        </FrameBody>
+      </div>
+    </DetailTabFrame>
   );
 }

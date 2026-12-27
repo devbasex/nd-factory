@@ -1,6 +1,7 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import { STATE_FRESH_MS } from "./group-sessions.ts";
+import { isResting } from "./machine-rest.ts";
 import { isInputRefused } from "../shared/dev-container-input.tsx";
 import { movingEntries, queueView, type SessionQueue } from "./queue-view.ts";
 
@@ -97,12 +98,12 @@ const lastSeenAt = (ended: boolean, machine: MachineRow | null, state: SessionSt
 /** 作業も問いもしていない会話。待っている承認があっても、ほかの実行が動いていれば、動いていることを出す */
 const idleOf = (background: Background | null, approvalsWaiting: boolean): Activity | null => background ?? (approvalsWaiting ? { kind: "asking", background: null } : null);
 
-/** 動きを出す会話の状態。コンテナが止まっているか、マシンが一時停止しているか、状態が届いていなければ null */
-const shownStateOf = (stopped: boolean, machine: MachineRow | null, session: SessionRow): SessionState | null => (stopped || machine?.paused === true ? null : (session.state ?? null));
+/** 動きを出す会話の状態。コンテナが止まっているか、マシンが一時停止しているか休ませているか、状態が届いていなければ null */
+const shownStateOf = (stopped: boolean, machine: MachineRow | null, session: SessionRow): SessionState | null => (stopped || machine?.paused === true || (machine !== null && isResting(machine)) ? null : (session.state ?? null));
 
 /** 会話の末尾に出すもの。次の指示を待っているだけなら null */
 export function activityOf({ online, machine, session, stopped, queue, approvalsWaiting, units }: ActivitySource, now: number): Activity | null {
-  // 状態を送らない版の会話は、動いているとも切れているとも言えない。一時停止は、マシンの知らせが出す
+  // 状態を送らない版の会話は、動いているとも切れているとも言えない。一時停止と休止中は、マシンの知らせが出す
   const state = shownStateOf(stopped, machine, session);
   if (state === null) return null;
   const ended = state.kind === "ended";

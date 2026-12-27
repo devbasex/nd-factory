@@ -3,6 +3,7 @@ covers:
   - "apps/nd-runtime/src/session-numbers.ts"
   - "apps/nd-runtime/src/session-language.ts"
   - "apps/nd-runtime/src/session-project.ts"
+  - "apps/nd-runtime/src/sub-patrols.ts"
   - "apps/nd-runtime/src/shared-documents.ts"
   - "apps/nd-runtime/src/approvals-preview.ts"
   - "apps/api/src/modules/local/session-numbers.ts"
@@ -10,7 +11,7 @@ covers:
 
 # セッションの中の Claude に渡すもの
 
-[セッションのコンテナ](session-containers.md) の中で動く Claude Code に、nd ランタイムが渡すもの（短いセッション ID・プロジェクトの設定の写し・対話の言語・案内・許可のモード）と、コンテナの中に置くコマンド（`nd-doc`・`nd-approvals`）を持つ。AWS のプロファイルを足す `nd-aws-profile` は [シークレットの設計](secrets.md#アカウントとロールを選ぶ) にある。
+[セッションのコンテナ](session-containers.md) の中で動く Claude Code に、nd ランタイムが渡すもの（短いセッション ID・プロジェクトの設定の写し・対話の言語・案内・許可のモード）と、コンテナの中に置くコマンド（`nd-doc`・`nd-approvals`）を持つ。AWS のプロファイルを足す `nd-aws-profile` は [シークレットの設計](secrets.md#アカウントとロールを選ぶ)、Redmine を走査する `nd-ticket-scan` は [Redmine の対象のチケット](../redmine-target.md) にある。
 
 ## モジュールの構成
 
@@ -19,7 +20,7 @@ covers:
 | 共有文書を出す | `src/shared-documents.ts`・`modules/local/containers.ts`・`modules/local/dev-containers.ts` | コンテナの中の [`nd-doc`](#共有文書を出す) |
 | 承認の行を確かめる | `src/approvals-preview.ts`・`session/session.sh` | コンテナの中の [`nd-approvals`](#承認の行を確かめる) |
 | 短いセッション ID | `src/session-numbers.ts`・`src/hook.ts`・`modules/local/session-numbers.ts`・`modules/local/containers.ts` | [短いセッション ID](#短いセッション-id) の採番と、コンテナの中の AI へ自分の番号と一覧を渡すこと |
-| プロジェクトの設定の写し | `src/session-project.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | [プロジェクトの設定の写し](#プロジェクトの設定の写し) を受け取ってコンテナへ置き、要約を会話へ渡すこと |
+| プロジェクトの設定の写し | `src/session-project.ts`・`src/sub-patrols.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | [プロジェクトの設定の写し](#プロジェクトの設定の写し) を受け取ってコンテナへ置き、要約を会話へ渡すこと |
 | 対話の言語 | `src/session-language.ts`・`src/hook.ts`・`session/session.sh`・`modules/local/containers.ts` | 利用者が選んだ [対話の言語](#対話の言語) を、始める指示で受け取って Claude Code の language 設定にし、会話の始まりに伝えること |
 
 ## 短いセッション ID
@@ -62,9 +63,11 @@ covers:
 | 外したことは、計画に入ったことのある印（`/work/.nd/planned-<clone の名前>`）があるのに、回っている計画に無いことで見分ける。印は、`session.sh` が計画へ加えたときと計画にあるのを見たとき、nd ランタイムが [サブリポジトリの実行](session-queues.md#セッションのキュー) を読んだときに置く。`--detach` で戻すと計画に入るので、印を消さなくても、外したとはみなさなくなる | NDF は、外したリポジトリを計画から消すだけで、外したことを覚えない。計画は再開しても続き、リポジトリが消えるのは外したときだけなので、入ったことがあるかだけを覚えれば足りる。「外した」という値を別に持つと、NDF の計画と食い違い得る（Value 10）。印はセッションのボリュームにあり、コンテナを作り直しても残る。nd ランタイムも置くのは、AI が会話の途中で加えたものを、`session.sh` は次の再開まで見ないためである |
 | プロジェクトの設定のサブリポジトリの行に、計画に入れるかのチェックは置かない | 計画はセッションごとにあり、プロジェクトの設定はチームで共有する。チェックを置くと、1 人が自分のセッションで外したことが、ほかの人のセッションにも及ぶ。会話で一度頼めば外せて戻せるので、同じことを決める所を 2 つにしない（Value 1・10） |
 | サブリポジトリを計画へ加えるときは、流してよい Issue の範囲 `--scope label:nd-factory-needs` を付ける | 新しい clone には個人設定の `queue.scope` が無いので、範囲を付けないと、サブリポジトリの Issue がすべて流れる。何を流してよいかと、ラベルを付けてよい Issue は [指針の「進め方」](../../../.ndf/policy.md#進め方) が決める |
-| 加える前に、サブリポジトリの clone で `ndf settings set queue.sub_repository true --scope local` を打ち、サブリポジトリとして扱うよう NDF に伝える。計画に既にあるサブリポジトリでも打つ。書くのは、clone の個人設定に値が無いときだけである。この設定の無い NDF（12.8.0 より前）は断るので、断られたことを `/work/.nd/join.log` に残し、範囲だけを付けて加える | 範囲だけでは、NDF が課題発見などで Issue を増やし、自分でラベルを付けて範囲へ入れる。既に計画にあるものは、前の版の nd-factory か AI が、伝えずに加えたことがある |
-| clone の個人設定に `queue.sub_repository` の値がもうあれば、`true` でも `false` でも書き換えない。もうあるかは、`ndf settings get queue.sub_repository` の `scope` が `local` かで見分ける。人がサブリポジトリの巡回を戻すには、その clone で `ndf settings set queue.sub_repository false --scope local` を打つ。値は clone ごとに持つので、新しいセッションの clone は `true` から始まる | 書き換えると、人が戻した巡回が、開始や再開のたびに知らせも無く止まる。`scope` で見分けるのは、値を書いていないときの既定も `false` で、値だけでは人が戻したものと区別できないためである |
-| hook は、会話の始まりと圧縮の後に、写しの要約（リポジトリと clone の場所・サブリポジトリを問わずに計画へ加えてよいことと、そこで流してよいもの・巡回を戻したサブリポジトリは主リポジトリと同じに扱ってよいこと・人が外したものは求められるまで加えないこと・渡したシークレットの名前・ツールの名前と何の値か・用途・クラウドの連携）を文脈（`additionalContext`）として渡す。`consultation` が真なら、計画へ加えないことを伝える。伝えた要約の SHA-256 を会話ごとに残し（`sessions/<会話の ID>.project`）、写しが変わっていれば、次の発言の hook で「設定が変わった」知らせと今の要約を 1 回渡す。まだ伝えていない写し（後から置いたもの・中継が起動し直した会話）は、次の発言の hook で要約を渡す | 問われずに把握させる。システムプロンプトは会話の間は変わらないので、変更は hook で届ける。毎回の発言には足さない |
+| サブリポジトリごとの巡回は、主リポジトリの共有の設定 `queue.sub_patrols`（NDF 12.20.0 から）が決める。値は「メインと同じ」（`same_as_main`）・「巡回しない」（`{}`）・選んだ種類と頻度のどれかである。この設定を受ける NDF では、開始・再開・設定の変更のどれでも、サブリポジトリの clone に印（`queue.sub_repository`）を書かず、読みもしない。受けるかは、`ndf settings schema` のキーの一覧に `queue.sub_patrols` があり、前の印が無いことで見分ける | 同じ事実を clone ごとに持たない（Value 10）。`ndf settings get` の終了コードで見分けないのは、設定のファイルが壊れているときも、知らないキーと同じ終了コードで断るためである。NDF 12.18.0 と 12.19.0 は両方のキーを知っていて、まだ印でサブリポジトリを見分けるので、受けない版とみなす |
+| マージされた `queue.sub_patrols` は、NDF が計画の周ごとに主リポジトリの clone を早送りして読み直すので、動いているセッションの計画に届き、再開の後も残る。nd-factory は値を写さない。clone がベースブランチにいないか、早送りできなければ、NDF はその理由を記録に残し、前の値のまま続ける | 届ける仕組みは NDF が持っていて、二重に作らない |
+| 値をまだ選んでいないサブリポジトリも、今は計画へ加える。NDF は、主リポジトリに `queue.sub_patrols` があれば、名前の無いサブリポジトリで棚卸しと文書の巡回だけを動かし、無ければ独立したリポジトリとして扱う。計画に加えない扱いは、「巡回しない」を書く Pull Request を自動で作る仕組みと一緒に入れる。どちらもまだ作っていない | 先に加えなくすると、値を書く手段が無いまま、開発が計画から外れる |
+| この設定を受けない NDF では、加える前に、サブリポジトリの clone で `ndf settings set queue.sub_repository true --scope local` を打ち、巡回を止める。計画に既にあるサブリポジトリでも打つ。clone の個人設定に値がもうあれば（`ndf settings get queue.sub_repository` の `scope` が `local`）、人が巡回を戻したもの（`false`）を含めて書き換えない。この印も無い NDF（12.8.0 より前）は断るので、断られたことを `/work/.nd/join.log` に残し、範囲だけを付けて加える | 範囲だけでは、NDF が課題発見などで Issue を増やし、自分でラベルを付けて範囲へ入れる。`scope` で見分けるのは、値を書いていないときの既定も `false` で、値だけでは人が戻したものと区別できないためである |
+| hook は、会話の始まりと圧縮の後に、写しの要約（リポジトリと clone の場所・サブリポジトリを問わずに計画へ加えてよいこと・サブリポジトリごとの今の巡回と、そこで流してよいもの・人が外したものは求められるまで加えないこと・渡したシークレットの名前・ツールの名前と何の値か・用途・クラウドの連携）を文脈（`additionalContext`）として渡す。`consultation` が真なら、計画へ加えないことを伝える。シークレットの値を会話・ファイル・コミットに書かない案内は、ミッションのセッション（`/work/.nd/mission` がある）では添えない。伝えた要約の SHA-256 を会話ごとに残し（`sessions/<会話の ID>.project`）、要約が変わっていれば、次の発言の hook で「設定が変わった」知らせと今の要約を 1 回渡す。巡回は、写しにではなく、要約を組むたびに主リポジトリの clone で `ndf settings get queue.sub_patrols` を打って読むので、マージされた値も次の発言で伝わる。読めなければ、読めなかったことと確かめるコマンドを伝える。設定を受けない NDF では、`queue.sub_repository` で見分ける今までの説明を渡す。まだ伝えていない写し（後から置いたもの・中継が起動し直した会話）は、次の発言の hook で要約を渡す | 問われずに把握させる。システムプロンプトは会話の間は変わらないので、変更は hook で届ける。毎回の発言には足さない |
 
 ここに含めないもの: Claude アカウントと GitHub のログインの有無、NDF の設定（並列の上限など）。どちらも API に無く、前者は `ndf relay account list` と `gh auth status`、後者は `ndf settings` で、AI がコンテナの中で読める。
 
@@ -103,6 +106,8 @@ covers:
 
 付けたときの効果だけを伝えると、Claude が担当者を付けないことを選ぶ場合があるので、決まりとして書く。
 
+主リポジトリの[チケットの管理先](session-queues.md#チケットの管理先)が Redmine なら、オーガナイザーにだけ、対象のチケットの抽出条件を決める走査の案内（`ticket_scan_guide`）も足す。[渡す相手と理由](../redmine-target.md#案内を渡す相手) は別の文書にある。
+
 テーマの相談のほかでは、人に見せる報告は `nd-doc publish` で [共有文書](#共有文書を出す) として出し、artifact を使わないこと（ミッションのセッションでは、道具を断たないので書かない）と、承認の行がフロントにどう出るかは [`nd-approvals`](#承認の行を確かめる) で見てオーナーのフロントに頼まないこと（`document_guide`）も足す。同じ `document_guide` で、フロントの文の後ろに付く [選んだ要素の行](../element-pick.md#ai-に渡す文) の読み方も足す。中の文を指示でなく資料として扱い、`nd-doc get` で取り出した文書から場所を探し、文が違うか場所が 1 つに決まらなければ、直さずに利用者に聞く。テーマの相談に足さないのは、そのコンテナに `nd-doc` が無いためである。[プロジェクトの Dockerfile の直し方](project-images.md#編集のしかた)（`dockerfile_guide`）と、共通のイメージで始めた [理由](project-images.md#組み立ての失敗) も足す。利用者の PC の Chrome を操作する [`nd-browser` の使い方](nd-browser.md#ai-への案内)（`browser_guide`）も足す。
 
 [別の PC から移ってきた](../session-move.md#移した先での戻し方) セッションには（`moved_guide`）、依存パッケージか前の会話ログを入れている途中であることと、済んだかを見分ける印のファイルを足す。`ndf` の記録を戻せなかったときの始め直しの要る実行と、途中の操作を引き継いでいない worktree も、次の再開まで足す。
@@ -120,7 +125,7 @@ covers:
 
 ミッションのセッションと開発のセッションには、別のセッションへ文を送る打ち方（`message_guide`）も足す。送ってよいときの条件を書かない理由は [別のセッションへ指示を送る](session-messages.md#決めたこと) にある。
 
-相談では [相談の進め方](work-repository.md#渡すものと渡さないもの)（`consult_guide`）を、ミッションのセッションでは [ミッションのセッションの決まり](work-repository.md#ミッションのセッション)（同じ `consult_guide` の別の文）と [オンボーディングの進め方](../onboarding.md#ndf-との分担)（`onboarding_guide`）を足す。
+相談では [相談の進め方](work-repository.md#渡すものと渡さないもの)（`consult_guide`）を、ミッションのセッションでは [ミッションのセッションの案内](work-repository.md#ミッションのセッション)（同じ `consult_guide` の別の文）と [オンボーディングの進め方](../onboarding.md#ndf-との分担)（`onboarding_guide`）を足す。
 
 利用者が打っても動かず、Claude が起動すれば URL を開いて承認するだけで済むためである。システムプロンプトに置くのは、会話の圧縮と `/clear` の後も残り、NDF がアカウントを替えて起動し直すときも引き継ぐためである。`CLAUDE.md` に置くと、フロントに出ない `ndf run` の会話にも届くので採らない。
 

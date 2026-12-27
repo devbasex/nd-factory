@@ -24,7 +24,14 @@
         "start_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The bundled Node.js did not run on this machine. The switch is retried automatically with the next version. If this continues, tell the operator of the service",
         "rolled_back": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. It could not start or connect after the switch, so the previous setup was restored. The switch is retried automatically with the next version. If this continues, tell the operator of the service"
       },
-      "updateSteps": "How to update"
+      "updateSteps": "How to update",
+      "rest": {
+        "asked": "Asked the PC to rest. It starts stopping when it receives the request",
+        "stopping": "Stopping to rest or quit",
+        "rested": "Resting (since {{at}})",
+        "quit": "nd-factory was quit ({{at}}). Run `node nd-runtime.mjs start` on the PC to bring it back",
+        "returning": "Bringing back"
+      }
     },
     "runtimeUpdate": {
       "action": "Update",
@@ -66,7 +73,9 @@
         "offline": "Not connected",
         "paused": "Paused",
         "pending": "Waiting for registration",
-        "suspended": "Suspended"
+        "suspended": "Suspended",
+        "rested": "Resting",
+        "quit": "Quit"
       },
       "noHeartbeat": "No connection from the machine yet",
       "containerNote": "Containers are shown only to tell them apart. Only the person who registered this machine can read its conversations",
@@ -76,6 +85,55 @@
       "label": "Run on:",
       "withOs": "{{machine}} ({{os}})",
       "offline": "This machine is offline now. Check its power and network before you run the command"
+    },
+    "rest": {
+      "state": {
+        "running": "Running",
+        "asked": "Asked the PC to rest",
+        "stopping": "Stopping",
+        "quitting": "Stopping to quit",
+        "rested": "Resting (since {{at}})",
+        "quit": "nd-factory was quit ({{at}})",
+        "returning": "Bringing back"
+      },
+      "waitsConnection": "This starts when the PC connects",
+      "rest": "Rest this PC",
+      "now": "Stop now",
+      "back": "Bring back",
+      "again": "Rest again",
+      "sent": "Request sent",
+      "restHelp": "Stops every session so it can continue later, then stops the containers. \"Bring back\" resumes only the sessions running now",
+      "unsupported": "Update the nd runtime on the PC to rest it from here",
+      "steps": {
+        "refuse": "Refuse new work",
+        "settle": "Pause the running steps",
+        "handoff": "Save handoffs of conversations and plans",
+        "push": "Check that changes are kept",
+        "stop": "Stop the containers and check"
+      },
+      "session": "{{name}} ({{repository}})",
+      "waiting": "Waiting for: {{git}} in {{session}} (nothing stops until the Git write finishes)",
+      "remaining": "Up to {{minutes}} min left (estimate). You can keep using the PC while you wait",
+      "noProgress": "The PC has not reported its progress yet",
+      "hurried": "Asked the PC to stop now",
+      "losses": {
+        "title": "If you cannot wait",
+        "lead": "Stopping now may lose the following",
+        "unsettled": "Steps not paused yet: {{names}}",
+        "git": "{{git}} in {{session}}",
+        "handoffs": "Handoffs not updated yet: {{names}}",
+        "commits": "Commits not pushed: {{count}}",
+        "uncounted": "Sessions whose unpushed commits are not counted: {{names}}",
+        "none": "Nothing was found that stopping now would lose",
+        "unknown": "Steps not paused, handoffs not updated, and commits not pushed may be lost"
+      },
+      "failed": "The last operation could not finish. Check that Docker is running on the PC, then try again",
+      "left": "Some containers did not stop: {{names}}",
+      "backSessions": "\"Bring back\" resumes only the sessions that were running: {{names}}",
+      "backNone": "No sessions were running. \"Bring back\" lets you start new sessions",
+      "backCommand": "You can also run `node nd-runtime.mjs start` on the PC",
+      "quitHelp": "The background service is also stopped, so you cannot bring it back from here. Run this command in a terminal on the PC",
+      "quitNote": "Restarting the PC does not start it automatically"
     }
   }
 }

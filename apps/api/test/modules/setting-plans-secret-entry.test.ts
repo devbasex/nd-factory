@@ -77,10 +77,17 @@ describe("案の受け取り", () => {
       [{ ...NPM, name: "AWS_SECRET_ACCESS_KEY" }, "cloud_key_not_allowed"],
       [{ kind: "secret_entry", place: NPM.place, name: "ACME_API_KEY", secret_kind: "env", delivery: "ask" }, "description_required"],
       [{ ...NPM, tool: "github" }, "item_invalid"],
-      [{ ...NPM, description: `ghp_${"Z".repeat(36)}` }, "secret_like"],
+      [{ ...NPM, description: `ghp_${"Z".repeat(36)}` }, "description_looks_secret"],
     ];
     for (const [change, reason] of cases) expect(await w.plan(change), JSON.stringify(change)).toEqual({ result: "refused", reason, index: 0 });
     expect(w.table.rows("local").filter((row) => String((row as Record<string, unknown>)["sk"]).startsWith("SETTING_PLAN#"))).toEqual([]);
+  });
+
+  it("名前に秘密の形の文字があっても案を受け、操作の記録とログには残さない（#2823）", async () => {
+    const w = setup();
+    const name = `ASIA${"Z".repeat(16)}`;
+    await w.planned({ ...NPM, name });
+    expect(JSON.stringify([w.table.rows("audit"), w.logs])).not.toContain(name);
   });
 
   it("値が 2 つ以上のツールは 1 つの案に並べられ、登録先・ツール・渡すときの違うものは混ぜられない", async () => {

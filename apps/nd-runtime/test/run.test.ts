@@ -772,6 +772,44 @@ describe("runCommand: WebSocket と wake", () => {
     expect(h.clock.now() - at).toBeLessThan(5_000);
   });
 
+  it("指示の合図を送っている途中に受けても、並べて送らず、答えを受けたら 2 秒を空けずに次の 1 本で受け取る", async () => {
+    ws = await startSocketServer();
+    h = await createHarness({ server: { interval: 60, socketUrl: ws.url } });
+    await addSession(h, "w-org", { content: jsonlLine(1) });
+    let inFlight = 0;
+    let most = 0;
+    let signal: (() => Promise<void>) | null = null;
+    const sent: { path: string; at: number }[] = [];
+    h.start({
+      fetch: async (url, init) => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        sent.push({ path: String(url), at: h!.clock.now() });
+        // 会話のチャンクの答えを待つ間に、合図を届ける
+        if (signal !== null && String(url).endsWith("/local_messages/create")) {
+          const send = signal;
+          signal = null;
+          await send();
+        }
+        try {
+          return await fetch(url, init);
+        } finally {
+          inFlight -= 1;
+        }
+      },
+    });
+    await h.runUntil(() => chunkCount(h!) >= 1 && ws!.open() === 1);
+    await h.runFor(3_000);
+    const chunks = chunkCount(h);
+    signal = async () => await ws!.sendAndWait({ type: "session" });
+    await addSession(h, "w-next", { content: jsonlLine(2) });
+    await h.runUntil(() => chunkCount(h!) > chunks && sent.some(({ path }) => path.endsWith("/session_instructions/list")));
+    const at = sent.findIndex(({ path }) => path.endsWith("/session_instructions/list"));
+    expect(sent[at - 1]!.path).toMatch(/\/local_messages\/create$/);
+    expect(sent[at]!.at - sent[at - 1]!.at).toBeLessThan(2_000);
+    expect(most).toBe(1);
+  });
+
   it.each([
     { arrival: "すぐ届く", delayMs: 0 },
     { arrival: "遅れて届く", delayMs: 100 },

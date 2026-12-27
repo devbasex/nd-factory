@@ -133,6 +133,18 @@ describe("始める・停止・再開・削除", () => {
     expect((await at.list())[0]).not.toHaveProperty("project_image");
   });
 
+  it("サイドカーを起こせず Docker の無いまま始めた理由を一覧に返し、次に起こせて始めたら消す（#2837）", async () => {
+    const at = setup();
+    const session = await at.created();
+    await at.report(session, { kind: "running", docker_problem: "newuidmap: Operation not permitted" });
+    expect(await at.list()).toMatchObject([{ state: "running", docker_problem: "newuidmap: Operation not permitted" }]);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    await at.change("resume", session);
+    await at.report(session, { kind: "running" });
+    expect((await at.list())[0]).not.toHaveProperty("docker_problem");
+  });
+
   it("止めて、再開する。同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     const session = await at.running();

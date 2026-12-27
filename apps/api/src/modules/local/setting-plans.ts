@@ -15,7 +15,6 @@ import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactIt
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
-import { secretShapeIn } from "@nd-factory/core/redact";
 import { readMachine, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { destinationsOf, receivingOf } from "../notices/deliver.ts";
 import { type Operate, planningContextOf } from "../operate.ts";
@@ -478,8 +477,6 @@ async function currentSettingsOf(db: Db, container: SessionContainerRow, userId:
   return detailed ? await withDetails(db, userId, profile.row.work_project_id, settings) : settings;
 }
 
-const hasSecretShape = (change: SettingChange): boolean => Object.values(change).flat().some((value) => typeof value === "string" && secretShapeIn(value) !== null);
-
 /** 作るプロジェクトのチームがまだ決まらないときに、チームによらず断る理由。無ければ null */
 export async function newProjectRefusal(db: Db, userId: Id<"usr">, { primary_repository, sub_repositories }: Pick<ChangeOf<"project_create">, "primary_repository" | "sub_repositories">): Promise<string | null> {
   const names = distinctNamesOf(primary_repository, sub_repositories);
@@ -513,7 +510,6 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   const ctx = planningContextOf(db, clock, userId);
   const changes: SettingPlanChange[] = [];
   for (const [index, change] of request.changes.entries()) {
-    if (hasSecretShape(change)) return refused("secret_like", index);
     if (change.kind === "secret_entry") {
       // カード 1 枚に出すので、1 つの案の値は、ツール・登録先・渡すときが同じものに限る
       const first = request.changes.find((one) => one.kind === "secret_entry") ?? change;

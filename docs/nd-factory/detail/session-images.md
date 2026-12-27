@@ -52,7 +52,7 @@ covers:
 
 ### AI の CLI を最新にする
 
-**nd ランタイムは、セッションを始めるときと再開するときに、Claude Code の起動の前に、Claude Code・Codex を配布元の最新にする**（`src/session-containers.ts` の `updateClis`）。手順は `session/clis.sh` にあり、イメージの組み立てと同じものを使う。Kiro はここでは取らず、[Kiro の入口](#kiro-は初めて使うときに入れる) が使うときに最新にする。前のイメージ（Kiro の本体を `/usr/local/bin` に入れていたもの）から作ったコンテナの Kiro は、そのコンテナを作り直すまで前の版のまま残る。
+**nd ランタイムは、セッションを始めるときと再開するときに、Claude Code の起動の前に、Claude Code・Codex を配布元の最新にする**（`src/session-manager/container-tools.ts` の `updateClis`）。手順は `session/clis.sh` にあり、イメージの組み立てと同じものを使う。Kiro はここでは取らず、[Kiro の入口](#kiro-は初めて使うときに入れる) が使うときに最新にする。前のイメージ（Kiro の本体を `/usr/local/bin` に入れていたもの）から作ったコンテナの Kiro は、そのコンテナを作り直すまで前の版のまま残る。
 
 1. 今の版の `clis.sh` を、コンテナの `/opt/nd-session/clis.sh` に root で置く。前のイメージから作ったコンテナにも、今の手順が届く
 2. root で `clis.sh` を打つ。CLI ごとに、配布元の最新の版を読み、入っている版と同じなら何もしない。違えば、取って照合し、新しいファイルが起動する（`--version`）ことを確かめてから入れ替える。要る [クラウドの CLI](#クラウドの-cli) があれば、その名前も渡して同じ打ち方で入れる
@@ -95,7 +95,7 @@ covers:
 
 ### クラウドの CLI
 
-`aws` と `gcloud` は、[要るセッション](secrets.md#aws-と-google-cloud) のコンテナにだけ入れる。イメージには入れず、重ねる層も作らない。nd ランタイムが `docker exec --user 0` で `session/clis.sh` に CLI の名前を渡して打ち、無ければ `/opt`（`aws-cli`・`google-cloud-sdk`）に置いて `/usr/local/bin` に入口を作る（`src/session-containers.ts` の `updateClis`・`ensureCloudClis`）。打つのは、始める・再開するときの [AI の CLI を最新にする](#ai-の-cli-を最新にする) 段と、[動いているセッションへ後から渡す](secrets.md#クラウドの-cli) ときである。
+`aws` と `gcloud` は、[要るセッション](secrets.md#aws-と-google-cloud) のコンテナにだけ入れる。イメージには入れず、重ねる層も作らない。nd ランタイムが `docker exec --user 0` で `session/clis.sh` に CLI の名前を渡して打ち、無ければ `/opt`（`aws-cli`・`google-cloud-sdk`）に置いて `/usr/local/bin` に入口を作る（`src/session-manager/container-tools.ts` の `updateClis`・`ensureCloudClis`）。打つのは、始める・再開するときの [AI の CLI を最新にする](#ai-の-cli-を最新にする) 段と、[動いているセッションへ後から渡す](secrets.md#クラウドの-cli) ときである。
 
 | 入れるもの | 展開して増える大きさ | 取得する大きさ |
 | --- | --- | --- |
@@ -120,7 +120,7 @@ Claude Code の全画面の表示は、環境変数（`CLAUDE_CODE_NO_FLICKER=0`
 
 **イメージは、登録が済んで Docker を使えると分かった時点で、nd ランタイムが裏で用意する**（初回の準備）。セッションの開始とフロントからの認証を押すころには済んでいるようにするためである。済んでいれば何もせず、組み立て中なら同じ組み立てを分け合う。失敗したら 30 分は試し直さず、その間は次のセッションか認証が組み立てを始める。組み立ての出力の段の番号（BuildKit の `[3/6]` と、前の組み立て器の `Step 3/6`）を拾い、2 つの Dockerfile の段の数を足した全体の中の進み具合を、待っている認証のログインへ渡す。進み具合は戻る向きには知らせず、途中から待ち始めたログインにも今の値をすぐ渡す。
 
-**裏での用意が済んだら、nd ランタイムは、前の版のイメージを片付ける**。タグに中身の要約値を入れるので、[nd ランタイムの更新](runtime-update.md) で層の中身が替わるたびに新しい `nd-session` ができ、前のものが残る。消すのは、名前が `nd-session` か `nd-session-base` のタグのうち、次のどれにも当たらないものだけである（`src/session-containers.ts`）。
+**裏での用意が済んだら、nd ランタイムは、前の版のイメージを片付ける**。タグに中身の要約値を入れるので、[nd ランタイムの更新](runtime-update.md) で層の中身が替わるたびに新しい `nd-session` ができ、前のものが残る。消すのは、名前が `nd-session` か `nd-session-base` のタグのうち、次のどれにも当たらないものだけである（`src/session-manager/image-upkeep.ts`）。
 
 - 今の版の土台と層のタグ。[クラウドの CLI](#クラウドの-cli) を重ねた名前のタグ（`nd-session:<要約値>-aws-…`）は今の版に無いので、使うコンテナが無ければ消す
 - 停止中を含む、どれかのコンテナが使っているイメージのタグ。停止したセッションは、元のイメージのコンテナのまま再開できる
@@ -161,7 +161,7 @@ Claude Code の全画面の表示は、環境変数（`CLAUDE_CODE_NO_FLICKER=0`
 **版ごとのセッションのイメージ（層。arm64 と x86_64）を、[反映のパイプライン](pipeline.md#セッションのイメージ) が組み立てて ECR Public に置き、PC は nd ランタイムの版に書いた名前で取るだけにする**。PC で組み立てると、層の中身が替わるたびに、どの PC も最初のセッションの前に組み立て直し、回線と PC の速さによって 10 分を超えるためである（2026-12-18 に測った）。この置き場を、セッションのイメージの置き場と呼ぶ。置き場は設定のファイルの `pipeline.session_image.repository` から受け、リポジトリに書かない。
 
 1. パイプラインが、PC と同じファイルと同じ要約値で層のタグを数え、`<置き場>:<タグ>` にまとめて置き、ダイジェストで固定した名前（`<置き場>:<タグ>@sha256:<64 桁>`）を、束ねる nd ランタイムに書く（`scripts/bundle.ts` の `ND_SESSION_IMAGE`）。タグが束ねるファイルの要約値と違えば、束ねずに止める
-2. PC は、層のタグのイメージが無ければ、書いた名前のタグが今の層の要約値と同じときだけ、ダイジェストで `docker pull` する（`src/session-containers.ts`）
+2. PC は、層のタグのイメージが無ければ、書いた名前のタグが今の層の要約値と同じときだけ、ダイジェストで `docker pull` する（`src/session-manager/images.ts`）
 3. 取ったイメージのダイジェスト（`RepoDigests`）が書いたものと一致すれば、層のタグ（`nd-session:<要約値>`）を付け、ダイジェストの名前だけを外す。以後は、組み立てたイメージと同じに扱う（片付けも同じ）
 4. 取れないとき（置き場を持たない設置・置き場に無い版・通信の失敗）と、ダイジェストが違うときは、今までどおり組み立てる。理由は nd ランタイムのログに `session_container_problem`（`reason` は `session_image_not_published`・`session_image_pull_failed`・`session_image_digest_mismatch`）で残す。取る間の進み具合は段の数が分からない（`step` と `total` が null）。組み立てに戻ると、今までどおり段の数を渡す
 

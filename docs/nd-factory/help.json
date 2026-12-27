@@ -101,6 +101,18 @@
       ]
     },
     {
+      "title": "設計を先に見て決める設定を変える",
+      "summary": "作り始める前に設計や見本を見て決める形を、プロジェクト全体でやめる・元に戻す",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-setting.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_gate.py",
+        "plugins/ndf/src/ndf/domains/run/design_move.py",
+        "plugins/ndf/src/ndf/domains/queue/design_moves.py"
+      ]
+    },
+    {
       "title": "承認した Issue を分けて作る",
       "summary": "分けた Issue の番号を元の Issue に書き、同じ質問に答え直さずに作り始めてもらう",
       "section": "使い方",
@@ -223,6 +235,16 @@
       ]
     },
     {
+      "title": "Redmine のどのチケットを扱うかを決めるマニュアル",
+      "summary": "AI が Redmine を調べて決めた条件と件数を確かめ、合わなくなったら会話で決め直す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "covers": [
+        "apps/nd-runtime/session/session.sh",
+        "packages/contracts/data/mission-scenarios/skills/setup/SKILL.md"
+      ]
+    },
+    {
       "title": "シークレットを登録して、接続を確認するマニュアル",
       "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
       "section": "使い方",
@@ -250,6 +272,16 @@
       "covers": [
         "apps/web/src/screens/local/session-messages.tsx",
         "apps/api/src/modules/local/session-messages.ts"
+      ]
+    },
+    {
+      "title": "PC を休ませる・戻す",
+      "summary": "自分の PC の仕事をまとめて止め、後で続きから再開する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "covers": [
+        "apps/web/src/screens/shared/machine-stop.tsx",
+        "apps/web/src/screens/local/machine-rest.ts"
       ]
     },
     {
@@ -287,6 +319,18 @@
         "plugins/ndf/src/ndf/domains/run/gate.py",
         "plugins/ndf/src/ndf/domains/run/stops.py",
         "plugins/ndf/skills/development-workflow/**"
+      ]
+    },
+    {
+      "title": "新しいバージョンを出す・一部だけ直してから出す",
+      "summary": "取り込みが済んだ変更を利用者に届けるように頼み、出す前に一部だけ直してもらう",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version.md",
+      "covers": [
+        "plugins/ndf/skills/release/**",
+        "plugins/ndf/src/ndf/domains/queue/release_*.py",
+        "plugins/ndf/src/ndf/domains/run/release*.py"
       ]
     },
     {
@@ -386,6 +430,25 @@
       ]
     },
     {
+      "title": "セッションで Docker を使えないとき",
+      "summary": "出力の言葉から理由を見分け、PC の設定を直して、セッションの中で Docker を使えるようにする",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "covers": [
+        "apps/nd-runtime/src/sidecar-ids.ts",
+        "apps/web/src/screens/local/docker-help.tsx"
+      ]
+    },
+    {
+      "title": "PC から nd-factory を取り除くマニュアル",
+      "summary": "残っている変更の残し方を選び、PC から nd-factory のものをすべて削除する",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "covers": [
+        "apps/nd-runtime/src/detach*.ts"
+      ]
+    },
+    {
       "title": "止まった仕事を続ける・自分で止める",
       "summary": "止まった理由を調べて続きを進め、進んでいる仕事を自分で止めて後で再開する",
       "section": "うまくいかないとき",
@@ -395,6 +458,19 @@
         "plugins/ndf/src/ndf/domains/run/stops.py",
         "plugins/ndf/src/ndf/domains/run/stop.py",
         "plugins/ndf/src/ndf/domains/queue/pause.py"
+      ]
+    },
+    {
+      "title": "切れたログイン・切れそうなログインをやり直す",
+      "summary": "AI の案内に沿って、NDF に登録した Claude のアカウントのログインをやり直す",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/account-relogin.md",
+      "covers": [
+        "plugins/ndf/skills/account-relogin/**",
+        "plugins/ndf/src/ndf/domains/hooks/guards/login.py",
+        "plugins/ndf/src/ndf/domains/relay/account_relogin.py",
+        "plugins/ndf/src/ndf/domains/relay/login_notice.py"
       ]
     },
     {
@@ -511,7 +587,7 @@
     },
     {
       "title": "「開発者モード」を切り替えるマニュアル",
-      "summary": "プロジェクトごとに入れる・切る操作と、切り替えた記録の確かめ方",
+      "summary": "プロジェクトごとに入れる・切る操作と、切り替えた記録・AI が行った操作の確かめ方",
       "section": "nd-factory と NDF を直す",
       "path": "docs/nd-factory/manual/saas-admin.md",
       "covers": [

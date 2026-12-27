@@ -100,6 +100,17 @@ span.toggle::after { content: none }
 .repo { display: grid; grid-template-columns: 5.5rem 1fr auto 44px; gap: 0 10px; align-items: center; padding: 4px 8px; border-top: 1px solid var(--line) }
 .repo:first-child { border-top: 0 }
 .repo > .more { grid-column: 1 / -1; padding: 8px 0; display: grid; gap: 8px }
+/* サブの巡回。名前の列にそろえ、狭いときは行の幅いっぱいに広げる */
+.patrol { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; justify-content: space-between; padding-bottom: 4px }
+.patrol > span { flex: 1 1 10rem }
+.panel { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); display: grid; gap: 12px }
+.times { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; font-size: 13px } .times dd { margin: 0 }
+fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 2px } legend { padding: 0; font-weight: 600 }
+.pickone { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer }
+.pickone input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--pri) }
+.often { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0 0 8px 30px }
+.often label { display: flex; gap: 6px; align-items: center; font-size: 13px } .often input { width: 6rem }
+.app[data-view="390"] .patrol { grid-column: 1 / -1 }
 .kind { justify-self: start; padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; font-size: 12px; white-space: nowrap }
 .kind.main { background: var(--soft); border-color: var(--pri); font-weight: 600 }
 .dots { padding: 0; width: 44px }
@@ -123,6 +134,9 @@ dialog::backdrop { background: #0008 }
 <option value="missing">1 足りない</option><option value="done">2 全部済み</option><option value="member">3 権限が無い（メンバー）</option>
 <option value="empty">4 プロジェクトが 0 件</option><option value="many">5 多い（20 件）</option><option value="single">6 1 件だけ</option>
 <option value="incoming">7 移管の受け入れ待ち</option><option value="failed">8 保存の失敗</option><option value="conflict">9 ほかで先に変わった</option><option value="offline">10 オフライン</option></select></label>
+<label>巡回 <select id="patrol">
+<option value="set">1 決まっている</option><option value="pick">2 種類を選んである</option><option value="waiting">3 変更中</option><option value="unset">4 まだ選んでいない</option><option value="idle">5 計画が止まっている</option>
+<option value="stopped">6 セッションが無い</option><option value="old">7 前の NDF</option><option value="loading">8 読み込み中</option><option value="unread">9 読めない</option></select></label>
 <label>幅 <select id="view"><option value="1280">1280</option><option value="800">800</option><option value="390">390</option></select></label>
 <label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
 <label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label>
@@ -163,6 +177,19 @@ window.WORDS = {
   moveTo: ["移管先", "Move to"], move: ["移管", "Move"], moveNote: ["相手のオーナーが受け入れると、見られる人が変わります。受け入れの前なら取り消せます。", "Who can see the project changes once the other owner accepts. You can cancel before that."], moving: ["{0} の受け入れ待ち", "Waiting for {0}"], moveTitle: ["{0} へ移管しますか", "Move to {0}?"], withdraw: ["移管を取り消す", "Cancel the move"], moveStarted: ["移管を始めました", "Move started"], withdrawn: ["移管を取り消しました", "Move canceled"],
   dangerNote: ["元に戻せない操作", "Cannot be undone"], archive: ["永久にアーカイブ", "Archive permanently"], archiveNote: ["どのチームからもプロジェクトが見えなくなります。元に戻せません。", "No team will be able to see the project. You cannot undo this."], archiveName: ["確認のため、「{0}」を入力してください", "Enter \"{0}\" to confirm"],
   added: ["{0} を追加しました", "Added {0}"], dropped: ["{0} をプロジェクトから削除しました。GitHub には残っています", "Removed {0} from the project. It is still on GitHub"], renamed: ["名前を変更しました", "Renamed"], docsSaved: ["文書の場所を変更しました", "Document location changed"], placeSaved: ["共有文書の置き場を {0} にしました", "Shared documents now go to {0}"], placeRemoved: ["共有文書の置き場の設定を削除しました", "Removed the shared document location"], registered: ["{0} を登録しました", "Registered {0}"], cloudSaved: ["クラウドの連携を保存しました", "Cloud access saved"],
+  patrol: ["巡回", "Patrols"], pNone: ["巡回しない", "No patrols"], pSame: ["メインと同じ", "Same as primary"], pPick: ["選ぶ", "Choose"], pKinds: ["種類と頻度", "Kinds and frequency"],
+  pNoneNote: ["依頼した開発だけを進めます", "Only work you request is carried out"], pSameNote: ["種類も頻度もメインに合わせます", "Same kinds and frequency as the primary"], pPickNote: ["種類と頻度を決めます", "Decide the kinds and frequency"],
+  pChange: ["巡回を変更", "Change patrols"], pMore: ["巡回の時期", "Patrol times"], pOf: ["{0} の{1}", "{1} for {0}"], pNext: ["次: {0} {1}", "Next: {0}, {1}"], pTimes: ["次の時期", "Next times"],
+  discover: ["課題発見", "Issue discovery"], debt: ["負債の測定とリファクタリング", "Debt checks and refactoring"], health: ["健全さの見張り", "Health checks"], stocktake: ["棚卸し", "Backlog review"], docs2: ["文書の巡回", "Document patrol"],
+  nDiscover: ["1/2 9:00", "Jan 2, 9:00"], nDebt: ["あと 4 本のマージ、または 12/30 9:00", "after 4 more merges, or Dec 30, 9:00"], nHealth: ["12/28 15:00", "Dec 28, 15:00"], nStocktake: ["次のリリースの後", "after the next release"], nDocs2: ["あと 1,200 行の変更", "after 1,200 more changed lines"],
+  every: ["間隔", "Every"], merges: ["マージの数", "Merges"], whole: ["全体の測定", "Full check every"], lines: ["コードの変更", "Changed code"], uDay: ["日", "days"], uHour: ["時間", "hours"], uPull: ["本", "pull requests"], uLine: ["行", "lines"], usual: ["既定", "Default"],
+  pBlank: ["空の欄は NDF の既定の頻度になります。", "Empty fields use the NDF default."], pZero: ["0 にすると、その条件では測りません。", "0 turns that condition off."], pLeast: ["種類を 1 つ以上選んでください。", "Choose at least one kind."],
+  pApply: ["マージすると、チームの全員に効きます。", "It applies to everyone in the team after it is merged."], pSaved: ["{0} の巡回を変える Pull Request #128 を作成しました", "Created pull request #128 to change patrols for {0}"],
+  pWaiting: ["変更中: {0}（Pull Request #128 をマージすると効きます）", "Changing to: {0} (applies after pull request #128 is merged)"], pUnset: ["この値を書く Pull Request #128 をマージするまで、開発の計画に加えません", "Not added to the development plan until pull request #128, which saves this value, is merged"],
+  pIdle: ["開発の計画が動くと、次の時期を表示します", "Next times appear while the development plan is running"],
+  pStopped: ["acme/web の動いているセッションが無いため、最後に届いた巡回の値を表示しています。セッションを始めると変更できます。", "No session is running for acme/web, so these are the last patrol values received. Start a session to change them."],
+  pOld: ["セッションの NDF が古いため、巡回を選べません。セッションを再起動すると選べます。それまでは今までどおり、会話で巡回を戻したサブだけを巡回します。", "The NDF in the session is too old to choose patrols. Restart the session to choose. Until then, only sub repositories whose patrols you turned back on in a conversation are patrolled."],
+  pAsBefore: ["今までどおり", "As before"], pLoading: ["読み込み中…", "Loading…"], pUnread: ["巡回の設定を読めませんでした。", "Could not read the patrol settings."], pUnknown: ["不明", "Unknown"],
   undone: ["元に戻しました", "Undone"], failed: ["保存できませんでした。前のままです", "Could not save. Nothing changed"], conflict: ["ほかの端末か人が先に変えました。今の状態を表示しています", "Someone else or another device changed this first. Showing the current state"],
   dropTitle: ["{0} をプロジェクトから削除しますか", "Remove {0} from the project?"], dropBody: ["あなたの GitHub との接続に無いリポジトリです。戻すには、追加したオーナーの操作が要ります。", "This repository is not in your GitHub connection. Only the owner who added it can add it back."],
   teamProjects: ["プロジェクト", "Projects"], openList: ["プロジェクトの一覧を開く", "Open the project list"], teamName: ["チームの名前", "Team name"], teamMembers: ["メンバーと招待", "Members and invitations"], teamGithub: ["GitHub との接続", "GitHub connection"], teamAudit: ["監査ログ", "Audit log"],
@@ -183,22 +210,43 @@ const PUBLIC = ["acme/docs-site"];
 const ITEMS = ["repositories", "secrets", "shared-documents", "session-image", "cloud-federation", "name", "assignment", "danger"];
 const TITLES = { "shared-documents": "place", "session-image": "image", "cloud-federation": "cloud" };
 const titleOf = (item) => t(TITLES[item] ?? item);
-const repo = (name, main = false) => ({ name, main, branch: "", paths: "docs" });
+// patrol は、今効いている値 now と、Pull Request で変更中の値 to（無ければ undefined）。値の形は NDF の queue.sub_patrols と同じで、now が null なら書いていない
+const repo = (name, main = false, patrol = { now: null, to: {} }) => ({ name, main, branch: "", paths: "docs", patrol });
 const project = (id, team, repos, over = {}) => ({ id, name: id, team, repos, secrets: [], place: null, image: "", arn: "", moving: null, ...over });
 const FULL = { secrets: [{ name: "SLACK_BOT_TOKEN", filled: true }, { name: "NPM_TOKEN", filled: true }], place: "acme/reports", image: "FROM ${ND_SESSION_IMAGE}", arn: "arn:aws:iam::123456789012:role/acme-deploy" };
+// 巡回の種類と、頻度の欄 [設定の項目, 見出し, 単位, 単位あたりの秒（秒で持つものだけ）]
+const DAY = 86400;
+const KINDS = {
+  discover: [["interval_seconds", "every", "uDay", DAY]],
+  debt: [["merged_pulls", "merges", "uPull", 1], ["days", "every", "uDay", 1], ["audit_days", "whole", "uDay", 1]],
+  health: [["interval_seconds", "every", "uHour", 3600]],
+  stocktake: [["interval_seconds", "every", "uDay", DAY]],
+  docs: [["changed_lines", "lines", "uLine", 1]],
+};
+const kindName = (kind) => t(kind === "docs" ? "docs2" : kind);
+const NEXT = { discover: "nDiscover", debt: "nDebt", health: "nHealth", stocktake: "nStocktake", docs: "nDocs2" };
+// 早く来る順。行には先頭の 1 つを出す
+const SOONEST = ["health", "debt", "discover", "stocktake", "docs"];
+const PATROLS = {
+  set: [{ now: "same_as_main" }, { now: {} }],
+  pick: [{ now: { discover: { interval_seconds: 14 * DAY }, docs: {} } }, { now: {} }],
+  waiting: [{ now: {}, to: "same_as_main" }, { now: {} }],
+  unset: [{ now: null, to: {} }, { now: null, to: {} }],
+};
 const LONG = "acme-inventory-and-order-management-with-a-very-long-name";
 
 let S;
 function reset() {
   const scene = $("scene").value;
-  const web = [repo("acme/web", true), repo("acme/api"), repo("acme/legacy")];
+  const patrols = PATROLS[$("patrol").value] ?? PATROLS.set;
+  const web = [repo("acme/web", true), repo("acme/api", false, { ...patrols[0] }), repo("acme/legacy", false, { ...patrols[1] })];
   const first = scene === "done" ? project("acme-web", "acme", web, FULL) : project("acme-web", "acme", web, { secrets: [{ name: "SLACK_BOT_TOKEN", filled: false }] });
   const rest = [project("acme-batch", "acme", [repo("acme/batch", true)]), project("labs-mobile", "labs", [repo("acme/mobile", true), repo("acme/web")])];
   const many = Array.from({ length: 17 }, (_, i) => project(i === 0 ? LONG : `acme-service-${String(i).padStart(2, "0")}`, i % 3 === 0 ? "labs" : "acme", [repo(`acme/service-${i}`, true), repo("acme/web")]));
   S = {
     projects: scene === "empty" ? [] : scene === "single" ? [first] : scene === "many" ? [first, ...rest, ...many] : [first, ...rest],
     incoming: scene === "incoming" ? [{ id: "partner-app", from: "Partner", to: "acme" }] : [],
-    page: "chat", project: null, item: null, menu: null, pick: null, dots: null, edit: null, tool: null, chosen: null, filter: "", note: null, busy: null,
+    page: "chat", project: null, item: null, menu: null, pick: null, dots: null, patrol: null, edit: null, tool: null, chosen: null, filter: "", note: null, busy: null,
     trouble: ["failed", "conflict"].includes(scene) ? scene : null, form: {}, create: null, count: 0, focus: undefined,
   };
   go(query.get("url") ?? "/m/dev/c/ses/sessions/1");
@@ -226,7 +274,7 @@ function go(from) {
   const url = movedUrl(from);
   const { pathname, searchParams: q } = new URL(url, "http://mock");
   const settings = /^\/p\/([^/]+)\/settings$/.exec(pathname);
-  Object.assign(S, { url, menu: null, pick: null, dots: null, edit: null, tool: null, chosen: null, note: null, item: null, create: null, filter: "" });
+  Object.assign(S, { url, menu: null, pick: null, dots: null, patrol: null, edit: null, tool: null, chosen: null, note: null, item: null, create: null, filter: "" });
   if (settings !== null) {
     // 見えないプロジェクトは、無いものと同じに出す
     Object.assign(S, { page: S.projects.some((one) => one.id === settings[1]) ? "project" : "unseen", project: settings[1], item: q.get("item") });
@@ -328,9 +376,45 @@ function candidates(item, one) {
   return `<div data-part="candidates">${forPlace ? "" : `<p class="mute">${t("addNote")}</p>`}<ul class="choices">${rows}<li>${act("go", t("notListed"), { arg: "/t/acme", cls: "link" })}</li></ul></div>`;
 }
 const docsOf = (r) => `${r.branch === "" ? "" : `${r.branch}: `}${r.paths}`;
+
+// ---- サブの巡回 ----
+const modeOf = (value) => (value === "same_as_main" ? "same" : value === null || Object.keys(value).length === 0 ? "none" : "pick");
+const kindsOf = (value) => (value === "same_as_main" ? Object.keys(KINDS) : Object.keys(value ?? {}));
+const patrolText = (value) => ({ none: () => t("pNone"), same: () => t("pSame"), pick: () => kindsOf(value).map(kindName).join($("lang").value === "en" ? ", " : "・") })[modeOf(value)]();
+const patrolState = () => $("patrol").value;
+// どのサブにも同じ理由なので、一覧の上に 1 回だけ出す
+function patrolNote(one) {
+  const key = { stopped: "pStopped", old: "pOld", unread: "pUnread" }[patrolState()];
+  return key === undefined || one.repos.length < 2 ? "" : `<div class="result" data-part="patrol-note"><span class="${key === "pUnread" ? "err" : "mute"}" role="${key === "pUnread" ? "alert" : "status"}">${t(key)}</span>${key === "pUnread" ? act("readPatrols", t("again")) : ""}</div>`;
+}
+function patrolPanel(r) {
+  const kinds = SOONEST.filter((kind) => kindsOf(r.patrol.now).includes(kind));
+  const times = kinds.length === 0 || patrolState() === "idle" ? "" : `<div><strong>${t("pTimes")}</strong><dl class="times">${kinds.map((kind) => `<dt>${kindName(kind)}</dt><dd>${t(NEXT[kind])}</dd>`).join("")}</dl></div>`;
+  if (!owner()) return `<div class="more"><div class="panel">${times}</div></div>`;
+  const { mode, kinds: chosen } = S.form.patrol;
+  const one = (value, label, note) => `<label class="pickone"><input type="radio" name="patrol" data-act="patrolMode" data-arg="${value}" data-k="mode:${value}" ${mode === value ? "checked" : ""} ${off()}><span>${t(label)}<br><span class="mute">${t(note)}</span></span></label>`;
+  const row = (kind) => `<div data-kind="${kind}"><label class="pickone"><input type="checkbox" data-act="patrolKind" data-arg="${kind}" data-k="kind:${kind}" ${chosen.includes(kind) ? "checked" : ""} ${off()}><span>${kindName(kind)}</span></label>
+    ${chosen.includes(kind) ? `<div class="often">${KINDS[kind].map(([field, label, unit]) => `<label>${t(label)} <input type="number" min="0" id="f-${kind}-${field}" data-form="${kind}.${field}" data-k="${kind}.${field}" placeholder="${t("usual")}" value="${esc(S.form[`${kind}.${field}`] ?? "")}"> ${t(unit)}</label>`).join("")}</div>` : ""}</div>`;
+  return `<div class="more"><div class="panel" data-part="patrol-panel">${times}<fieldset><legend>${t("patrol")}</legend>${one("none", "pNone", "pNoneNote")}${one("same", "pSame", "pSameNote")}${one("pick", "pPick", "pPickNote")}</fieldset>
+    ${mode === "pick" ? `<fieldset data-part="kinds"><legend>${t("pKinds")}</legend>${Object.keys(KINDS).map(row).join("")}</fieldset><p class="mute">${t("pBlank")}${chosen.includes("debt") ? ` ${t("pZero")}` : ""}</p>` : ""}
+    ${S.form.least ? `<p class="err" role="alert">${t("pLeast")}</p>` : ""}<div class="acts">${act("savePatrol", t("pull"), { arg: r.name, cls: "pri" })}${act("stop", t("cancel"))}</div><p class="mute">${t("pApply")}</p></div></div>`;
+}
+function patrolRow(r) {
+  if (r.main) return "";
+  const state = patrolState();
+  const { now: value, to } = r.patrol;
+  const plain = { old: "pAsBefore", loading: "pLoading", unread: "pUnknown" }[state];
+  const soonest = SOONEST.find((kind) => kindsOf(value).includes(kind));
+  const next = soonest === undefined || state === "stopped" ? "" : state === "idle" ? t("pIdle") : t("pNext", kindName(soonest), t(NEXT[soonest]));
+  const waiting = to === undefined ? "" : value === null && modeOf(to) === "none" ? t("pUnset") : t("pWaiting", patrolText(to));
+  const line = plain === undefined ? `<strong>${patrolText(value)}</strong>${[next, waiting].filter(Boolean).map((text) => `<br><span class="mute">${text}</span>`).join("")}` : `<span class="mute">${t(plain)}</span>`;
+  const label = t(owner() ? "pChange" : "pMore");
+  const button = plain !== undefined || state === "stopped" || (!owner() && (next === "" || state === "idle")) ? "" : act("patrol", label, { arg: r.name, more: `aria-label="${t("pOf", r.name, label)}" aria-expanded="${S.patrol === r.name}"` });
+  return `<div class="patrol" data-patrol="${r.name}"><span>${t("patrol")}: ${line}</span>${button}</div>${S.patrol === r.name ? patrolPanel(r) : ""}`;
+}
 const BODIES = {
-  repositories: (one) => `<ul class="repos">${one.repos.map((r) => `<li class="repo" data-repo="${r.name}"><span class="kind ${r.main ? "main" : ""}">${t(r.main ? "main" : "sub")}</span><span><strong>${r.name}</strong><br><span class="mute">${t("docsAt", docsOf(r))}</span></span>
-    <button type="button" class="link read" aria-label="${t("readOf", r.name)}">${t("read")}</button>${owner() ? act("dots", "⋯", { arg: r.name, cls: "dots", more: `aria-label="${t("more", r.name)}" aria-expanded="${S.dots === r.name}"` }) : ""}
+  repositories: (one) => `${patrolNote(one)}<ul class="repos">${one.repos.map((r) => `<li class="repo" data-repo="${r.name}"><span class="kind ${r.main ? "main" : ""}">${t(r.main ? "main" : "sub")}</span><span><strong>${r.name}</strong><br><span class="mute">${t("docsAt", docsOf(r))}</span></span>
+    <button type="button" class="link read" aria-label="${t("readOf", r.name)}">${t("read")}</button>${owner() ? act("dots", "⋯", { arg: r.name, cls: "dots", more: `aria-label="${t("more", r.name)}" aria-expanded="${S.dots === r.name}"` }) : ""}${patrolRow(r)}
     ${S.dots === r.name ? `<div class="more"><div class="acts">${act("editDocs", t("docs"), { arg: r.name })}${r.main ? "" : act("drop", t("drop"), { arg: r.name })}</div></div>` : ""}
     ${S.edit === r.name ? `<div class="more">${input("branch", t("branch"))}${input("paths", t("paths"))}<div class="acts">${act("saveDocs", t("save"), { arg: r.name, cls: "pri" })}${act("stop", t("cancel"))}</div></div>` : ""}</li>`).join("")}</ul>${owner() ? `<p class="mute">${t("keep")}</p>` : ""}`,
   secrets: (one) => `${one.secrets.length === 0 ? `<p>${t("secretsNone")}</p>` : `<ul>${one.secrets.map((s) => `<li class="spread"><code>${s.name}</code>${s.filled ? "" : owner() ? act("fill", t("enterValue"), { arg: s.name, cls: "pri" }) : `<span class="err">${t("valueNone")}</span>`}</li>`).join("")}</ul>`}
@@ -371,12 +455,12 @@ function projectPage() {
 
 // ---- 保存 ----
 const open = (item) => { S.item = item; S.url = settingsUrl(S.project, item); };
-const clear = () => Object.assign(S, { pick: null, dots: null, edit: null, tool: null, chosen: null, note: null, menu: null });
+const clear = () => Object.assign(S, { pick: null, dots: null, patrol: null, edit: null, tool: null, chosen: null, note: null, menu: null });
 // 1 か所だけを保存する。change は変える処理で、「元に戻す」は前の形へ 1 回で戻す
 function save(at, text, change, { undo = true } = {}) {
   const index = S.projects.indexOf(now());
   const before = structuredClone(now());
-  const form = { edit: S.edit, dots: S.dots, chosen: S.chosen, tool: S.tool };
+  const form = { edit: S.edit, dots: S.dots, patrol: S.patrol, chosen: S.chosen, tool: S.tool };
   Object.assign(S, { note: null, busy: at, pick: null });
   setTimeout(() => {
     S.busy = null;
@@ -387,7 +471,7 @@ function save(at, text, change, { undo = true } = {}) {
     else if (trouble === "conflict") { S.projects[index].name = "acme-web-2"; S.note = { at, text: t("conflict"), error: true }; }
     else {
       change(S.projects[index]);
-      Object.assign(S, { edit: null, dots: null, chosen: null, tool: null, note: { at, text, undo: undo ? () => { S.projects[index] = before; S.note = { at, text: t("undone") }; } : null } });
+      Object.assign(S, { edit: null, dots: null, patrol: null, chosen: null, tool: null, note: { at, text, undo: undo ? () => { S.projects[index] = before; S.note = { at, text: t("undone") }; } : null } });
     }
     draw();
   }, 60);
@@ -419,6 +503,26 @@ const ACTIONS = {
   choosePlace: (name) => { clear(); open("shared-documents"); S.chosen = name; },
   savePlace: (name) => save("shared-documents", name === "" ? t("placeRemoved") : t("placeSaved", name), (one) => { one.place = name || null; }),
   dots: (name) => { const same = S.dots === name; clear(); S.dots = same ? null : name; },
+  patrol: (name) => {
+    const same = S.patrol === name;
+    clear();
+    if (same) return;
+    const { now: value, to } = now().repos.find((one) => one.name === name).patrol;
+    const chosen = to === undefined ? value : to;
+    S.patrol = name;
+    S.form = { patrol: { mode: modeOf(chosen), kinds: modeOf(chosen) === "pick" ? kindsOf(chosen) : [] } };
+    if (modeOf(chosen) === "pick") for (const kind of kindsOf(chosen)) for (const [field, , , per] of KINDS[kind]) if (chosen[kind][field] !== undefined) S.form[`${kind}.${field}`] = String(chosen[kind][field] / per);
+  },
+  patrolMode: (mode) => { S.form.patrol.mode = mode; S.form.least = false; },
+  patrolKind: (kind) => { const { kinds } = S.form.patrol; S.form.patrol.kinds = kinds.includes(kind) ? kinds.filter((one) => one !== kind) : [...kinds, kind]; S.form.least = false; },
+  savePatrol: (name) => {
+    const { mode, kinds } = S.form.patrol;
+    if (mode === "pick" && kinds.length === 0) { S.form.least = true; return; }
+    const often = (kind) => Object.fromEntries(KINDS[kind].filter(([field]) => (S.form[`${kind}.${field}`] ?? "") !== "").map(([field, , , per]) => [field, Number(S.form[`${kind}.${field}`]) * per]));
+    const value = { none: () => ({}), same: () => "same_as_main", pick: () => Object.fromEntries(kinds.map((kind) => [kind, often(kind)])) }[mode]();
+    save("repositories", t("pSaved", name), (one) => { one.repos.find((r) => r.name === name).patrol.to = value; });
+  },
+  readPatrols: () => { $("patrol").value = "set"; },
   editDocs: (name) => { const r = now().repos.find((one) => one.name === name); clear(); S.edit = name; Object.assign(S.form, { branch: r.branch, paths: r.paths }); S.focus = "branch"; },
   saveDocs: (name) => { const { branch, paths } = S.form; save("repositories", t("docsSaved"), (one) => Object.assign(one.repos.find((r) => r.name === name), { branch, paths })); },
   // 本人が 1 人で戻せないときだけ確認を出す
@@ -463,9 +567,9 @@ function draw() {
   S.focus = undefined;
   if (target) app.querySelector(`[data-k="${window.CSS.escape(target)}"]`)?.focus();
 }
-for (const id of ["scene", "view", "color", "lang"]) {
+for (const id of ["scene", "patrol", "view", "color", "lang"]) {
   if (query.has(id)) $(id).value = query.get(id);
-  $(id).onchange = () => { if (id === "scene") reset(); draw(); };
+  $(id).onchange = () => { if (["scene", "patrol"].includes(id)) reset(); draw(); };
 }
 reset();
 draw();

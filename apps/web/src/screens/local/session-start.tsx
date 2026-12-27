@@ -13,6 +13,7 @@ import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { fillOf } from "../work/mission-start.tsx";
+import { DockerHelp } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { type IssueCounts, OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
@@ -138,6 +139,7 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
                 <pre className="nd-plain">{row.problem.text}</pre>
               </details>
             )}
+            {row.step === "sidecar" && row.problem.code === "container_failed" ? <DockerHelp /> : null}
           </div>
         ) : null}
         {failed || row.state === "stopped" ? (

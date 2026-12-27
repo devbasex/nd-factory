@@ -12,6 +12,10 @@
         },
         "next": "Fix .ndf/session.Dockerfile in the main repository. The change applies to new sessions and the next resume"
       },
+      "dockerProblem": {
+        "title": "Docker is unavailable in this session because the Docker sidecar could not start on the PC. You can continue the conversation",
+        "help": "Read how to fix the PC settings"
+      },
       "menuOf": "Actions for {{name}}",
       "group": {
         "view": "View",

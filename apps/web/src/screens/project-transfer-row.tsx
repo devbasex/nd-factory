@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { ListRow, ScreenIo } from "../app/operations.ts";
+import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
@@ -7,11 +7,22 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { PendingBadge } from "../ui/pending-badge.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
+import type { ReadSpec } from "./shared/read.ts";
 import type { SettingsAction } from "./shared/settings-action.ts";
 
-// 受け入れ待ちの移管の 1 行。プロジェクトの一覧（R27）が使う
+// 受け入れ待ちの移管の読み取りと 1 行。1 行はプロジェクトの一覧（R27）が使う
 
-export type Transfer = ListRow<"project_transfers.list">;
+type Transfer = ListRow<"project_transfers.list">;
+
+/** チームへの、受け入れ待ちの移管を読む（プロジェクトの一覧とチームのページ） */
+export const incomingTransfersSpec = <R extends "R9" | "R27">(teamId: string, returnTo: string): ReadSpec<R, Transfer[]> => ({
+  // どちらのルートもこの操作を持つが、型の引数のままでは絞れない
+  reads: [{ op: "project_transfers.list" as Parameters<RouteClient<R>["call"]>[0], item: { team_id: teamId }, pages: "all" }],
+  offline: "unreadable",
+  returnTo,
+  // ダミーは行を絞らないので、このチームへの移管だけを出す
+  select: (parts) => ((parts["project_transfers.list"] ?? []) as Transfer[]).filter((r) => r.to_team_id === teamId),
+});
 
 const TRANSFER_STATES: Record<Transfer["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   stopping: { tone: "running", key: "screens.team.transferStates.stopping" },

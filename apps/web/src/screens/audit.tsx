@@ -12,6 +12,7 @@ import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { DeveloperMark } from "./shared/developer-mark.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 
 // 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか、だれのどのミッションのセッションの AI か）・入口・操作・対象・結果を新しい順に出し、
@@ -73,6 +74,7 @@ function RecordRow({ record }: { record: AuditRecord }) {
     <li className="nd-queue-row" data-record={record.record_id}>
       <TimeText iso={record.occurred_at} mode="absolute" />
       <ActorText actor={record.actor} />
+      <DeveloperMark mark={record.developer_mode} />
       <span className="nd-note">{t(ENTRY_KEYS[record.entry])}</span>
       <span>{record.operation}</span>
       {record.target === null ? null : <span className="nd-note">{record.target}</span>}

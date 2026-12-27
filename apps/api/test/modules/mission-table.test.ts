@@ -82,6 +82,15 @@ const ACCOUNT_ROWS: readonly Row<Account>[] = [
   ["machine_runtime.update", { machine_id: MCH }],
   ["machine_auto_update.update", { machine_id: MCH, enabled: false }],
   ["machine_session_carry.update", { machine_id: MCH, enabled: true }],
+  ["machine_stops.create", { machine_id: MCH, force: false }],
+  [
+    "machine_starts.create",
+    (w) => {
+      const mark = { kind: "rest", generation: 7, stopped_at: AT, from: "front", sessions: [SES], phase: "stopped", left: [] } as const;
+      w.table.seed("local", { ...w.machine()!, stop: { mark, progress: null, received_at: AT } });
+      return { machine_id: MCH, generation: 7 };
+    },
+  ],
   ["machine_registrations.create", {}],
   [
     "machine_registrations.confirm_code",
@@ -468,7 +477,10 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     expect((await w.read(ME, "approvals.get", { approval_id: answer.approval_id })).item["answer"]).toMatchObject({ developer_mode: "connected" });
     expect((await w.read(ME, "audit_records.list", { team_id: TEAM })).items.find((row) => row["operation"] === "approvals.answer")).toMatchObject({ actor: { kind: "human" }, developer_mode: "connected" });
     expect(await signedIn(w, ME)("saas_owners.add", { user_id: OUTSIDER })).toMatchObject({ status: 200 });
-    expect((await w.read(human(MEMBER), "saas_audit_records.list", {})).items[0]).toMatchObject({ operation: "saas_owners.add", developer_mode: "connected" });
+    // SaaS 管理の監査ログでも、操作した本人にだけ印を返す
+    for (const [who, developer_mode] of [[ME, "connected"], [human(MEMBER), null]] as const) {
+      expect((await w.read(who, "saas_audit_records.list", {})).items[0]).toMatchObject({ operation: "saas_owners.add", developer_mode });
+    }
 
     await w.read(ME, "browser_connections.close", { ...target, reason: "page" });
     await signedIn(w, ME)("approvals.list", {});

@@ -11,6 +11,7 @@ import {
   installCommand,
   installPlan,
   restartServiceCommand,
+  removeService,
   uninstallCommand,
   type InstallPaths,
   type InstallStep,
@@ -836,6 +837,19 @@ describe("uninstallCommand", () => {
       "systemctl --user daemon-reload",
     ]);
     await expect(stat(join(home, ".config/systemd/user/nd-runtime.service"))).rejects.toThrow();
+    expect((await readState(stateDirOf()))?.machine_id).toBe("m1");
+  });
+
+  it("切り離すときも同じに消し、状態ディレクトリは残す。止められなければ、設定を消さずに失敗で返す", async () => {
+    await installed();
+    const f = fakeIo();
+    f.enabled.value = true;
+    const service = join(home, ".config/systemd/user/nd-runtime.service");
+    const refusing: Io = { ...f.io, exec: async (command, args) => (args.includes("disable") ? { code: 1, output: "refused" } : await f.io.exec(command, args)) };
+    expect(await removeService(refusing, stateDirOf())).toBe(false);
+    expect((await stat(service)).isFile()).toBe(true);
+    expect(await removeService(f.io, stateDirOf())).toBe(true);
+    await expect(stat(service)).rejects.toThrow();
     expect((await readState(stateDirOf()))?.machine_id).toBe("m1");
   });
 

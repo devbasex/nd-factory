@@ -6,3 +6,12 @@ ndf-home のリポジトリが `private` でなくなったときの見出しは
 
 - [PC の幅](issue-2424-pc.png)
 - [スマートフォンの幅（390 px）](issue-2424-phone.png)
+
+## Docker のサイドカーを起こせないとき
+
+ダミーのデータでフロントを動かして撮った。決まりは [サイドカーを起こせないとき](../../detail/session-containers.md#サイドカーを起こせないとき) にある。
+
+| 画像 | ページと状態 |
+| --- | --- |
+| [PC の幅](issue-2837-docker-problem.png)・[スマートフォンの幅](issue-2837-docker-problem-phone.png) | 会話の見出し。Docker の無いまま始めたミッションのセッション |
+| [準備のページ](issue-2837-sidecar-failed.png) | 「Docker のサイドカーを起動」で失敗した開発のセッション |

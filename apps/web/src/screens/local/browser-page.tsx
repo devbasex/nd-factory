@@ -9,7 +9,7 @@ import { Button } from "../../ui/button.tsx";
 import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { Unread } from "../work/work-notes.tsx";
-import { type ConnectionTarget, ElsewhereBar, useSessionConnection } from "./browser-connection.tsx";
+import { type ConnectionTarget, DEVELOPER_ENDED, DeveloperTag, ElsewhereBar, useSessionConnection } from "./browser-connection.tsx";
 import { disconnectBrowser } from "./browser-link.ts";
 import { BrowserPresence } from "./browser-presence.tsx";
 
@@ -76,7 +76,7 @@ function Connection(target: ConnectionTarget<"R29">) {
   if (link !== null && link.session_id === sessionId) {
     return (
       <>
-        <Status text={link.scope !== null ? "local.browser.on" : link.isAutomatic ? "local.browser.connecting" : "local.browser.waiting"} />
+        <Status text={link.scope !== null ? "local.browser.on" : link.isAutomatic ? "local.browser.connecting" : "local.browser.waiting"} isDeveloper={link.isDeveloper} />
         <div className="nd-browser-page-actions">
           <Button variant="primary" onClick={() => disconnectBrowser("page")}>
             {t("local.browser.disconnect")}
@@ -86,17 +86,21 @@ function Connection(target: ConnectionTarget<"R29">) {
     );
   }
   if (valueOf(read) === null) return <Unread read={read} />;
-  if (shown?.kind === "elsewhere") return <ElsewhereBar {...target} connectionId={shown.row.connection_id} />;
+  if (shown?.kind === "elsewhere") return <ElsewhereBar {...target} connection={shown.row} />;
   if ((automatic.connecting && !connecting) || automatic.reconnecting === "trying") return <Status text="local.browser.connecting" />;
 
   const ended = latest !== undefined && shown === null;
   // このページで切れた理由は、API の一覧に載る前から分かる。中継が切れただけなら、ほかのページから切ったかもしれないので、一覧の理由を先に見る
-  const own = isOwn && end?.connection_id === latest?.connection_id ? end?.reason : undefined;
+  const ownEnd = isOwn && end?.connection_id === latest?.connection_id ? end : null;
+  const own = ownEnd?.reason;
   const reason = own === undefined || own === "lost" ? (latest?.end_reason ?? own) : own;
   const status: MessageKey = latest === undefined ? "local.browser.page.noRequest" : ended ? ((reason && ENDED_KEYS[reason]) ?? "local.browser.ended.lost") : "local.browser.asked";
+  // 断った接続は、一度も操作できていない
+  const wasDeveloper = ended && reason !== "refused" && (ownEnd?.wasDeveloper ?? latest.developer_mode);
   return (
     <>
-      <Status text={status} />
+      <Status text={status} isDeveloper={!ended && latest?.developer_mode === true} />
+      {wasDeveloper ? <p data-part="developer-ended">{t(DEVELOPER_ENDED)}</p> : null}
       {ready ? (
         <div className="nd-browser-page-actions">
           <Button variant="primary" needsConnection={!io.online()} disabled={latest === undefined || connecting} onClick={() => void (latest && connect(latest))}>
@@ -116,11 +120,12 @@ function Connection(target: ConnectionTarget<"R29">) {
   );
 }
 
-function Status({ text }: { text: MessageKey }) {
+function Status({ text, isDeveloper = false }: { text: MessageKey; isDeveloper?: boolean }) {
   const { t } = useI18n();
   return (
     <p role="status" data-part="browser-status">
       <strong>{t(text)}</strong>
+      <DeveloperTag on={isDeveloper} />
     </p>
   );
 }

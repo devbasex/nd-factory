@@ -19,7 +19,8 @@ import { makeInstallation } from "../../../packages/core/test/fakes/response-key
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
-import { buildStepIn, buildSteps, createSessionManager, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
+import { buildStepIn, buildSteps, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
+import { createSessionManager } from "../src/session-manager.ts";
 import { IN_SUB_REPO } from "../src/session-queues.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
@@ -70,6 +71,10 @@ function fakeDocker() {
     version: "29.4.3",
     /** `docker info` の MemTotal。空なら読めない */
     memTotal: "",
+    /** コンテナの中の `/proc/self/uid_map`。空なら読めない */
+    uidMap: "",
+    /** サイドカーが起動してすぐ終わるときの、サイドカーの出力 */
+    sidecarError: null as string | null,
     /** サイドカーの cgroup の `oom_kill` */
     memoryKills: 0,
     containers: new Map<string, Made>(),
@@ -107,6 +112,10 @@ function fakeDocker() {
       if (first === "exec" && args.includes("sh") && String(args.at(-2)).startsWith("/work/") && fake.workDenied.has(option("--user")[0] ?? "node")) return bad(2, `sh: 1: cannot create ${String(args.at(-2))}.1: Permission denied`);
       if (first === "version") return ok(`${fake.version}\n`);
       if (first === "info") return ok(`${fake.memTotal}\n`);
+      if (first === "run" && args.at(-1) === "/proc/self/uid_map") return ok(fake.uidMap);
+      if (first === "logs") return bad(0, fake.sidecarError ?? "");
+      if (first === "exec" && third === "docker" && args[3] === "version" && fake.sidecarError !== null) return bad(1, "Cannot connect to the Docker daemon");
+      if (first === "start" && second === NAMES.sidecar && fake.sidecarError !== null) return ok();
       if (first === "exec" && args[2] === "sh" && args[3] === "-c" && String(args[4]).includes("find /tmp")) return fake.clearTmp(String(args[4]));
       if (first === "exec" && args.at(-1) === "/opt/nd-session/secrets-env.sh") return fake.loader ? ok() : bad(1, "");
       if (first === "exec" && args.at(-1) === "/sys/fs/cgroup/memory.events") return ok(`max 9\noom 1\noom_kill ${fake.memoryKills}\noom_group_kill 0\n`);
@@ -895,6 +904,60 @@ describe("始める・停止・再開・削除", () => {
     expect(running).toBe(true);
     expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", String(4 * GIB), "--memory-swap", String(8 * GIB)]));
     expect(args).not.toContain("--privileged");
+  });
+
+  // rootless の Docker の中で、本物のサイドカーが出したもの（2026-12-27）
+  const REFUSED = "[rootlesskit:parent] error: failed to setup UID/GID map: newuidmap 71 [0 1000 1 1 100000 65536] failed: newuidmap: write to uid_map failed: Operation not permitted";
+  const missionStart = (over: Partial<SessionInstruction> = {}) => instruction({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", mission: true } as never, ...over });
+  const noted = (docker: FakeDocker) => docker.calls.filter((c) => c.includes("/opt/nd-session/docker-problem.json"));
+
+  it("サイドカーを起こせない PC でも、ミッションのセッションは始め、理由を知らせと会話の案内へ渡す。起こせるようになって再開したら消す（#2837）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let waits = 0;
+    const m = manager(docker, { onProblem: (reason: string) => problems.push(reason), wait: async () => void (waits += 1) });
+    docker.sidecarError = REFUSED;
+    const [report] = await process(m, missionStart());
+    expect(report).toMatchObject({ kind: "running", docker_problem: REFUSED });
+    expect(problems).toContain("session_sidecar_not_started");
+    // 終わったサイドカーを待ち続けない
+    expect(waits).toBe(0);
+    expect(docker.containers.has(NAMES.sidecar)).toBe(false);
+    expect(docker.inputs.find((i) => i.args.includes("/opt/nd-session/docker-problem.json"))?.input).toBe(JSON.stringify({ text: REFUSED }));
+    docker.sidecarError = null;
+    await process(m, missionStart({ kind: "stop", generation: 2 }));
+    const [resumed] = await process(m, missionStart({ generation: 3 }));
+    expect(resumed).toMatchObject({ kind: "running" });
+    expect(resumed).not.toHaveProperty("docker_problem");
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+    expect(noted(docker).at(-1)).toEqual(expect.arrayContaining(["rm", "-f"]));
+  });
+
+  it("docker を使うリポジトリの開発のセッションは、サイドカーを起こせなければ、出力を添えて失敗にする（#2837）", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    docker.sidecarError = REFUSED;
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "failed", step: "sidecar", problem: { code: "container_failed", text: REFUSED } }]);
+    expect(noted(docker)).toEqual([]);
+  });
+
+  it.each([
+    ["rootless の Docker", "         0       1000          1\n         1     100000      65536\n", true],
+    ["userns-remap の Docker", "         0     165536      65536\n", true],
+    ["番号を置き換えない Docker", "         0          0 4294967295\n", false],
+    ["既定の範囲も入る、広い範囲の rootless の Docker", "         0       1000          1\n         1     100000     200000\n", false],
+    ["範囲を読めない Docker", "", false],
+  ])("%sでは、サイドカーの番号の範囲と作業場所の権限を、PC の Docker に合わせる（#2837）", async (_name, uidMap, narrow) => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    docker.uidMap = uidMap;
+    expect(await process(manager(docker), instruction())).toMatchObject([{ kind: "running" }]);
+    const placed = docker.calls.flatMap((c, at) => (c[0] === "cp" && String(c.at(-1)).startsWith(`${NAMES.sidecar}:`) ? [{ to: c.at(-1), at }] : []));
+    expect(placed.map((p) => p.to)).toEqual(narrow ? [`${NAMES.sidecar}:/etc/subuid`, `${NAMES.sidecar}:/etc/subgid`] : []);
+    const started = docker.calls.findIndex((c) => c[0] === "start" && c[1] === NAMES.sidecar);
+    for (const { at } of placed) expect(at).toBeLessThan(started);
+    const share = docker.calls.find((c) => c.includes("share")) ?? [];
+    expect(share.slice(share.indexOf("share"))).toEqual(narrow ? ["share", "1001"] : ["share"]);
   });
 
   const shares = (docker: FakeDocker) => docker.calls.filter((c) => c.at(-1) === "share");
@@ -3683,13 +3746,13 @@ describe("session.sh", { timeout: 30_000 }, () => {
       expect(await readdir(root)).not.toContain("plugins");
     });
 
-    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る。`local` は、clone の個人設定に書いてある queue.sub_repository の値 */
-    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean; local?: Record<string, boolean> } = {}): Promise<string[]> => {
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る。`local` は、clone の個人設定に書いてある queue.sub_repository の値。`patrols` なら、サブリポジトリごとの巡回の設定を受け、前の印を読むのも書くのも joined に残して断る版。`both` なら、その設定も前の印も知っている版 */
+    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean; patrols?: boolean; both?: boolean; local?: Record<string, boolean> } = {}): Promise<string[]> => {
       await written(["acme/plugins", "acme/docs"], more.consultation);
       for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
       for (const [name, value] of Object.entries(more.local ?? {})) await writeFile(join(root, name, "local"), String(value));
       for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
-      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings get queue.sub_repository") ${more.old === true ? "exit 2" : `if [ -e local ]; then echo '{"items":[{"scope":"local","value":'"$(cat local)"'}]}'; else echo '{"items":[{"scope":"default","value":false}]}'; fi`} ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n${more.patrols === true ? `"settings schema") echo '{"items":[{"key":"queue.scope"},{"key":"queue.sub_patrols"}]}' ;;\n*queue.sub_repository*) echo "$PWD $*" >> "${root}/joined"; exit 2 ;;\n` : ""}${more.both === true ? `"settings schema") echo '{"items":[{"key":"queue.sub_patrols"},{"key":"queue.sub_repository"}]}' ;;\n` : ""}"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings get queue.sub_repository") ${more.old === true ? "exit 2" : `if [ -e local ]; then echo '{"items":[{"scope":"local","value":'"$(cat local)"'}]}'; else echo '{"items":[{"scope":"default","value":false}]}'; fi`} ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
       // 立ち上がりを見る回数だけ子を起こさず、1 回見て諦めた後の判断を確かめる
       await writeFile(join(root, "bin", "seq"), "#!/bin/sh\necho 1\n", { mode: 0o755 });
       expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
@@ -3705,10 +3768,11 @@ describe("session.sh", { timeout: 30_000 }, () => {
     const marked = (name: string) => `${join(root, name)} settings set queue.sub_repository true --scope local --by nd-factory`;
     const added = (name: string) => `${join(root, name)} supervisor --detach --scope label:nd-factory-needs`;
     it.each([
-      ["NDF にサブリポジトリとして扱うよう伝えてから計画へ加える", false],
-      ["サブリポジトリの設定を知らない版の NDF でも、範囲を付けて計画へ加える", true],
-    ])("project: %s（#2194）", async (_name, old) => {
-      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, { old })).toEqual([marked("plugins"), added("plugins"), marked("docs"), added("docs")]);
+      ["NDF にサブリポジトリとして扱うよう伝えてから計画へ加える", {}],
+      ["サブリポジトリの設定を知らない版の NDF でも、範囲を付けて計画へ加える", { old: true }],
+      ["巡回の設定も前の印も知っている版の NDF には、前の印で伝える", { both: true }],
+    ])("project: %s（#2194）", async (_name, version) => {
+      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, version)).toEqual([marked("plugins"), added("plugins"), marked("docs"), added("docs")]);
     });
 
     it("project: 計画に既にあるサブリポジトリにも、サブリポジトリとして扱うよう伝える。主リポジトリには伝えない（#2194）", async () => {
@@ -3722,6 +3786,13 @@ describe("session.sh", { timeout: 30_000 }, () => {
 
     it("project: 計画に既にあるサブリポジトリも、個人設定に書いてある値は書き換えない（#2682）", async () => {
       expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } }, { local: { plugins: false } })).toEqual([marked("docs")]);
+    });
+
+    it.each([
+      ["計画に無いサブリポジトリは、範囲を付けて加えるだけ", WEB, () => [added("plugins"), added("docs")]],
+      ["計画に既にあるサブリポジトリには、何も打たない", [...WEB, planned("plugins"), planned("docs")], () => []],
+    ])("project: サブリポジトリごとの巡回の設定を受ける NDF では、前の印を書かず、読みもしない。%s（#2684）", async (_name, repos, expected) => {
+      expect(await calls({ metrics: { ...RUNNING, repos } }, { patrols: true, local: { plugins: false } })).toEqual(expected());
     });
 
     describe("人が計画から外したサブリポジトリ（#2191）", () => {
@@ -4177,7 +4248,7 @@ esac
 
     it("start: 資料は theme.md と同じフォルダの Markdown に作り、theme.md からリンクし、どちらも ndf-home に push すると案内する", async () => {
       const line = guideOf((await spawned({ more: MISSION })).args).split("\n").find((text) => text.startsWith("- テーマの資料"));
-      for (const part of [/theme\.md と同じフォルダに Markdown のファイルで作る/, /theme\.md の本文に.*リンクを書/, /資料と theme\.md の両方を.*ndf-home に push する/]) expect(line).toMatch(part);
+      for (const part of [/theme\.md と同じフォルダの Markdown のファイル/, /theme\.md の本文から.*リンクし/, /資料と theme\.md の両方を.*ndf-home に push する/]) expect(line).toMatch(part);
     });
 
     it("start: MCP・コネクタ・claude.ai の道具を断つ環境変数を渡さず、使うことを禁じる文を案内に置かない", async () => {
@@ -4190,6 +4261,20 @@ esac
       expect(about).not.toEqual([]);
       expect(about.filter((text) => /ない|ません|禁|避け|やめ|断/.test(text))).toEqual([]);
     });
+  });
+
+  it("start: Docker を使えない理由があるときだけ、ミッションのセッションの案内に 1 回載せる（#2837）", async () => {
+    const more = ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`];
+    const vars = { ND_DOCKER_PROBLEM: join(root, "docker-problem.json") };
+    const guide = async () => {
+      const { args } = await spawned({ more, vars });
+      return args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+    expect(await guide()).not.toContain("このセッションでは Docker を使えない");
+    await writeFile(vars.ND_DOCKER_PROBLEM, JSON.stringify({ text: "newuidmap: Operation not permitted" }));
+    const given = await guide();
+    expect(given.split("このセッションでは Docker を使えない")).toHaveLength(2);
+    expect(given).toContain("newuidmap: Operation not permitted");
   });
 
   it("start: ミッションのセッションに、共有文書・手元の Chrome・Dockerfile・再起動・担当者・Docker と ndf run の説明を渡し、案内を作り直しても残す（#2422）", async () => {
@@ -4205,7 +4290,7 @@ esac
       execFile("bash", [script, "claude", "claude", "--append-system-prompt", given], { env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: real, ND_LANGUAGE: join(root, "none"), ...vars } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
     );
     for (const guide of [given, rebuilt]) {
-      for (const part of [/nd-doc publish/, /nd-browser connect/, /\.ndf\/session\.Dockerfile/, /共通のイメージで始まった（理由: build_failed）/, /ndf-ask:session-restart/, /Issue を作るときは、本人を担当者に付ける.*--assignee @me.*利用者がほかの担当者を挙げたら、それに従う/, /nd-session-message/, /Docker・ndf run・ndf supervisor を、開発のセッションと同じに使える/, new RegExp(`始まりのブランチは mission/${SES} で`), /ID thm_01890a5d-ac96-774b-bcce-0000000000c2 の theme\.md/]) expect(guide).toMatch(part);
+      for (const part of [/nd-doc publish/, /nd-browser connect/, /\.ndf\/session\.Dockerfile/, /共通のイメージで始まった（理由: build_failed）/, /ndf-ask:session-restart/, /Issue を作るときは、本人を担当者に付ける.*--assignee @me.*利用者がほかの担当者を挙げたら、それに従う/, /nd-session-message/, /Docker・ndf run・ndf supervisor を、開発のセッションと同じに使える/, new RegExp(`始まりのブランチは mission/${SES}。`), /theme\.md で、このセッションのテーマの ID は thm_01890a5d-ac96-774b-bcce-0000000000c2 である/]) expect(guide).toMatch(part);
       expect(guide).not.toMatch(/ndf supervisor は使わない/);
       expect(guide.split("\n").filter((line) => line.startsWith("- Issue を作るときは"))).toHaveLength(1);
     }
@@ -4659,6 +4744,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-feature-usage"), "usage.json"], join(root, "elsewhere"))).toBe("copy nd-feature-usage usage.json\n");
     // AWS のプロファイルを足す nd-aws-profile は、nd ランタイムでなく session.sh の手順を打つ（#2452）
     expect(await sh([join(root, "nd-aws-profile"), "--help"], join(root, "elsewhere"))).toContain("usage: nd-aws-profile");
+    // Redmine を走査する nd-ticket-scan も、session.sh の手順を打つ。管理先が Redmine でなければ何も出さない（#2494）
+    expect(await sh([join(root, "nd-ticket-scan"), "--once"], join(root, "elsewhere"))).toBe("");
   });
 
   describe("入口のコマンドの切り替え（#2104）", () => {

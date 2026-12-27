@@ -248,6 +248,18 @@ describe("止めた後と始めた後に残す知らせ", () => {
   });
 });
 
+describe("Docker の無いまま始めたセッション（#2837）", () => {
+  it("使えないことと理由を 1 回だけ出し、直し方のヘルプへつなぐ。起こせて始め直したら消す", () => {
+    const head = show({ docker_problem: "newuidmap: Operation not permitted" });
+    expect(document.querySelectorAll('[data-part="control-docker-problem"]')).toHaveLength(1);
+    expect(head.textOf("control-docker-problem")).toContain("このセッションでは Docker を使えません");
+    expect(head.textOf("control-docker-problem-text")).toBe("newuidmap: Operation not permitted");
+    expect(head.part("docker-help")!.getAttribute("href")).toBe("/help/docker-sidecar");
+    head.become({});
+    expect(head.part("control-docker-problem")).toBeNull();
+  });
+});
+
 describe("動いているセッションへシークレットを渡す（#1440）", () => {
   const openGive = async (head: Shown) => {
     await head.choose("シークレットを渡す");

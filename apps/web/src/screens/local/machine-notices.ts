@@ -1,6 +1,7 @@
 import { displayVersion } from "@nd-factory/contracts/version";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { isResting, restOf } from "./machine-rest.ts";
 
 // マシンの状態の文言。R2・R14・R17 が同じ文を出す（local-conversation.md の「ページの置き方」）。
 // 知らない値では何も足さない
@@ -8,7 +9,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 type MachineRow = ListRow<"machines.list">;
 
 export type MachineNotice = {
-  kind: "outdated" | "unverified" | "offline" | "paused" | "quota" | "collector" | "storage" | "node";
+  kind: "rest" | "outdated" | "unverified" | "offline" | "paused" | "quota" | "collector" | "storage" | "node";
   key: MessageKey;
   tone: "note" | "warn";
   // 文言に差し込む値。at は時刻（ISO 8601）で、描く側が利用者の言語と時刻帯の形にする
@@ -46,9 +47,19 @@ function nodeNotice({ node_switch_problem: problem, own_service: own }: MachineR
   return OWN_SERVICE_NOTICES[problem] ?? null;
 }
 
-/** 出す順（版の食い違い・検証できない応答・つながっていない・一時停止・量の上限・収集コンテナ・ストレージの空き・同梱の Node.js）に返す */
+// 休ませた・終了した PC の知らせ（docs/nd-factory/pc-stop.md の「知らせ」）。異常の知らせの代わりに、止めた時刻と戻し方を出す
+function restNotice(machine: MachineRow): MachineNotice | null {
+  const rest = restOf(machine);
+  if (rest === null) return null;
+  const base = { kind: "rest", tone: "note", key: `local.notices.rest.${rest.kind}` } as const;
+  return rest.kind === "rested" || rest.kind === "quit" ? { ...base, values: { at: rest.mark.stopped_at } } : base;
+}
+
+/** 出す順（休止中・版の食い違い・検証できない応答・つながっていない・一時停止・量の上限・収集コンテナ・ストレージの空き・同梱の Node.js）に返す。利用者が休ませた・終了した PC では、つながっていないことと収集コンテナ（Docker の停止を含む）を異常として出さない */
 export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
-  const notices: MachineNotice[] = [];
+  const rest = restNotice(machine);
+  const notices: MachineNotice[] = rest === null ? [] : [rest];
+  const resting = isResting(machine);
   if (machine.runtime_outdated) {
     notices.push({ kind: "outdated", key: "local.notices.outdated", tone: "warn", values: { version: displayVersion(machine.min_runtime_version) }, steps: true });
   }
@@ -56,7 +67,7 @@ export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   if (machine.response_unverified_at != null) {
     notices.push({ kind: "unverified", key: "local.notices.responseUnverified", tone: "warn", values: { at: machine.response_unverified_at } });
   }
-  if (machine.state === "offline") {
+  if (machine.state === "offline" && !resting) {
     notices.push(
       machine.last_heartbeat_at === null
         ? { kind: "offline", key: "local.notices.offlineNever", tone: "note" }
@@ -67,8 +78,8 @@ export function machineNotices(machine: MachineRow): readonly MachineNotice[] {
   if (machine.quota_state === "storage_full" || machine.quota_state === "requests_limited") {
     notices.push({ kind: "quota", key: "local.notices.quota", tone: "warn" });
   }
-  if (machine.collector_state === "not_running") notices.push({ kind: "collector", key: "local.notices.collectorNotRunning", tone: "warn" });
-  if (machine.collector_state === "docker_unavailable") notices.push({ kind: "collector", key: "local.notices.dockerUnavailable", tone: "warn" });
+  if (machine.collector_state === "not_running" && !resting) notices.push({ kind: "collector", key: "local.notices.collectorNotRunning", tone: "warn" });
+  if (machine.collector_state === "docker_unavailable" && !resting) notices.push({ kind: "collector", key: "local.notices.dockerUnavailable", tone: "warn" });
   // storage_unmeasured は、この項目ができる前に端末へ置いた写しには無い
   if (machine.storage_unmeasured === true) notices.push({ kind: "storage", key: "local.notices.storageUnmeasured", tone: "warn" });
   // 同じく、前の写しには無い。知らない理由（新しい版の API）では何も足さない

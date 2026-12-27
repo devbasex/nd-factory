@@ -2,6 +2,7 @@ import type { Logger } from "@nd-factory/core/log";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { BUILD_CACHE_MAX, SIDECAR_IMAGE } from "./session-image.ts";
+import { needsNarrowIds, placeNarrowIds } from "./sidecar-ids.ts";
 import type { StorageStage } from "@nd-factory/contracts/rows/local";
 
 // 判断の要らない片付けと、段階に応じた抑制と停止（#1761。設計は docs/nd-factory/disk-space.md の「溜まる元を絞る」「消し方」「段階と動き」）。
@@ -18,7 +19,7 @@ const BUILD_CACHE_TIGHT = "2GB";
 /** NDF がテスト用コンテナに付けるラベル（ai-plugins#6751 の docker_shim）。Issue の番号と、記録の保存先（Issue のリポジトリの作業場所の中） */
 const ISSUE_LABEL = "ndf.issue";
 const RECORDS_LABEL = "ndf.records";
-/** サイドカーの Docker の口。動いているサイドカーは作業場所の中に置く（session-containers.ts の ensureSidecar） */
+/** サイドカーの Docker の口。動いているサイドカーは作業場所の中に置く（session-manager/sidecar.ts の ensureSidecar） */
 const SIDECAR_SOCKET = "unix:///work/.nd/run/docker.sock";
 /** 一時のサイドカーの Docker の口。作業場所をマウントしないので、コンテナの中に置く */
 const CLEANUP_SOCKET = "unix:///tmp/nd-cleanup.sock";
@@ -30,7 +31,7 @@ const GH_CONFIG = `${WORK}/.nd/home/.config/gh`;
 const CLEANUP_TRIES = 60;
 const SHORT_MS = 60_000;
 const PRUNE_MS = 10 * 60_000;
-/** release が戻ってから本物のサイドカーが起き終わるまでの上限（session-containers.ts の ensureSidecar の `docker start` の待ちの上限と同じ長さ） */
+/** release が戻ってから本物のサイドカーが起き終わるまでの上限（session-manager/sidecar.ts の ensureSidecar の `docker start` の待ちの上限と同じ長さ） */
 const RESUMING_MS = 60_000;
 /** Issue の状態を読む。閉じていれば CLOSED を出す。読めなければ 0 でない終了コード */
 const ISSUE_STATE = 'cd "$1" && exec gh issue view "$2" --json state --jq .state';
@@ -185,11 +186,12 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
     const start = async (): Promise<CommandResult | null> => {
       // 前の回に消し損ねたものがあれば消してから作る
       await run(["rm", "--force", name]);
+      const narrow = await needsNarrowIds(run, SIDECAR_IMAGE);
       if (mark.released) return null;
-      return await run(
+      const started = await run(
         [
-          "run",
-          "--detach",
+          // 番号の範囲は、起こす前に置く
+          ...(narrow ? ["create"] : ["run", "--detach"]),
           "--rm",
           "--name",
           name,
@@ -212,6 +214,9 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
         ],
         PRUNE_MS,
       );
+      if (!narrow || started?.code !== 0) return started;
+      const placed = await placeNarrowIds(run, name);
+      return placed?.code === 0 ? await run(["start", name]) : placed;
     };
     try {
       const starting = start();

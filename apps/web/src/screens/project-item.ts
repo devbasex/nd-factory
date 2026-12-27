@@ -25,3 +25,9 @@ export type ProjectItemProps = {
 
 /** メインのリポジトリの名前とサブの数。プロジェクトの一覧と、項目「リポジトリ」の行に出す */
 export const repositoriesLine = (t: I18n["t"], primary: string, subs: number): string => [primary, ...(subs === 0 ? [] : [t("screens.projects.subs", { count: subs })])].join(" ・ ");
+
+/** 結果の「元に戻す」の後にフォーカスを返す所。押したボタン・候補・削除した行は保存すると消えるので、消えない項目の行のボタンにする */
+export const quickOf = (at: Element | null): { origin?: HTMLElement } => {
+  const origin = at?.closest("[data-item]")?.querySelector<HTMLElement>('[data-part="quick"] button');
+  return origin == null ? {} : { origin };
+};
