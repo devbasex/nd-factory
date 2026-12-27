@@ -2,6 +2,13 @@
 covers:
   - "apps/nd-runtime/src/editor.ts"
   - "apps/nd-runtime/src/relay-link.ts"
+  - "apps/nd-runtime/src/session-links.ts"
+  - "apps/nd-runtime/src/session-jobs/editor.ts"
+  - "apps/nd-runtime/src/session-jobs/line-links.ts"
+  - "apps/nd-runtime/src/session-jobs/link-streams.ts"
+  - "apps/nd-runtime/src/session-jobs/terminal-link.ts"
+  - "apps/nd-runtime/src/docker-operations/editor.ts"
+  - "apps/nd-runtime/src/docker-operations/streams.ts"
   - "apps/nd-runtime/src/docker-engine.ts"
   - "apps/nd-runtime/src/session-terminals.ts"
   - "apps/nd-runtime/src/terminal-shell.ts"
@@ -21,14 +28,15 @@ covers:
 
 フロントのパネルは、フロントのオリジンから中継へ直につなぎ、[エディターのファイルの操作](session-editor-files.md) で読み・書き・見張る。中継は案 A（[比べた結果](#中継の案を比べた結果)）で作り、[要る権限](#要る権限と月額)（常時の費用は無いが、ロールを 1 つ足す）は持ち主が認めた。
 
-この文書は、中継・接続チケット・nd ランタイムの中継へのつなぎと、エディターの作り方を決めた理由を受け持つ。AWS の資源の形は [AWS のスタック](app-stack.md#資源ごとの形)、フロントでの見せ方と開けない理由は [エディターのパネル](web-panels.md#エディターのパネル) にある。
+この文書は、中継・接続チケット・nd ランタイムの中継へのつなぎ・[本体とコンテナの分け方](#本体とコンテナの分け方)と、エディターの作り方を決めた理由を受け持つ。AWS の資源の形は [AWS のスタック](app-stack.md#資源ごとの形)、フロントでの見せ方と開けない理由は [エディターのパネル](web-panels.md#エディターのパネル) にある。
 
 ```mermaid
 flowchart LR
   W["フロントのエディターのパネル<br/>フロントのオリジン"] --> API["API<br/>チケットの発行"]
   W <-->|"WebSocket<br/>暗号文だけ"| R["API Gateway の WebSocket<br/>と中継の Lambda"]
   subgraph PC["利用者のマシン"]
-    N["nd ランタイム"] -->|"docker exec の標準入出力"| C["セッションのコンテナ<br/>ファイルの操作のプログラム"]
+    N["nd ランタイムの本体"] -->|"docker exec の標準入出力"| C["セッションのコンテナ<br/>ファイルの操作のプログラム"]
+    N <-->|"中身の読み書きを任せる"| P["nd ランタイムのコンテナ<br/>ネットワークなし"]
   end
   N <-->|"WebSocket<br/>暗号文だけ"| R
   API -->|WebSocket で起こす| N
@@ -176,6 +184,23 @@ sequenceDiagram
 - ターミナルのシェルだけは、`docker exec -i` でなく Docker の Engine API で起こす。端末の口（PTY）が要るためである（[コンテナの側](../terminal-panel.md#コンテナの側)）
 - プログラムの動きと届く範囲は [エディターのファイルの操作](session-editor-files.md) にある
 
+### 本体とコンテナの分け方
+
+中継へのつなぎと暗号化は nd ランタイムの本体が、セッションの中身の扱いは [nd ランタイムのコンテナ](../runtime-split.md#機能ごとの置き場) の部分が行う。エディターのファイルの操作・[手元の Chrome の口](nd-browser.md#コンテナの中の口)・[ターミナルのシェル](../terminal-panel.md#コンテナの側) の 3 つを、同じ **セッションのつなぎ** で運ぶ。
+
+| 部分 | 受け持つもの |
+| --- | --- |
+| 本体 | 中継の WebSocket・接続チケット・中継の暗号化、開いてよいターミナルの ID と映す相手、切れたシェルをいつ終えるか、待っている要求の番号、ログ、引き継がなかったものの一覧の答え、Docker の操作 |
+| コンテナの部分 | ファイルの操作の要求と答えの読み書き、Chrome の口の頼みと答えの読み書き、シェルの出力を流す見えない端末と、表示の送り直し |
+
+- **つなぎは、`session_link_open`・`session_link_send`・`session_link_receive`・`session_link_close` の 4 つの仕事で開き、運び、閉じる**。通り道は要求と応答だけなので、来る項目は、本体が続きを頼むたびに受ける。本体は、答えの JSON とシェルの出力を開かずに中継へ渡す
+- **コンテナの部分が動かないか、名乗りにこの仕事が無ければ、本体が同じ実装で開く**。中身の状態は開いた側だけが持つので、終わるまで同じ側に頼む（`session-links.ts`）
+- **Docker を操作するのは本体だけである**。コンテナの部分は、番号の付いた出し入れの操作（`session_stream_*`）と、端末の口のあるシェルを起こす `session_terminal_open`・大きさを変える `session_terminal_resize` を頼む。シェルのコマンドと利用者は選べず、本体が、ラベルで確かめたセッションのコンテナにセッションの利用者 `node` で起こす。Docker のソケットも端末キーも渡さない。操作を足したので、[取り決めの版](../runtime-split.md#片方だけが古いとき) は 5 である
+- **コンテナの部分が途中で切れたら、本体が、開いていたプログラムとシェルをすべて止める**。シェルは子のプロセスごと終え、パネルには nd ランタイムが止まったときと同じ理由を出す。エディターの中継も切り、フロントが新しいチケットでつなぎ直す。見張っていたファイルを、気づかずに失わないためである。セッションのコンテナと会話は止めない
+- **ターミナルを開いているか、手元の Chrome の操作が続いている間は、動いているコンテナの部分を新しいものに替えない**。コンテナの部分は、利用者が頼まなくても入れ替わるためである。使い終わるか、本体が起き直したときに替える
+- 相手の受け取りが返らない間は、本体が続きを頼まない。コンテナの部分に 1 MB 溜まったら、シェルの出力を読むのも止める
+- 出し入れを続ける実行は、同時に 1,024 本まで開ける。1 台で開けるターミナルの上限（512）より多くし、分ける前と同じ数を開けるようにする
+
 ### メモリ
 
 コンテナの中のプログラムが取るのは 50〜70 MB である（[候補を測った値](#候補を測った値)）。PC の動きを妨げる量ではないので、フロントは空きのメモリを見ず、エディター・リポジトリ・検索を、知らせも確認も無く開く。
@@ -270,6 +295,7 @@ sequenceDiagram
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
-| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントは [接続と状態](../terminal-panel.md#フロントの接続と状態) だけがあり、パネルはまだ無い |
+| セッションのつなぎ | `apps/nd-runtime/src/session-links.ts`・`session-jobs/editor.ts`・`session-jobs/line-links.ts`・`session-jobs/terminal-link.ts`・`session-jobs/link-streams.ts`・`docker-operations/editor.ts`・`docker-operations/streams.ts` | コンテナの部分か本体のどちらで開くかの振り分けと、ファイルの操作・手元の Chrome の口・シェルの中身の読み書き、その下で使う Docker の決めた操作（[本体とコンテナの分け方](#本体とコンテナの分け方)） |
+| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントは [接続と状態](../terminal-panel.md#フロントの接続と状態) だけがあり、パネルはまだ無い |
 | ターミナルを開く・閉じる操作 | `modules/local/terminals.ts`・`modules/local/terminal-rows.ts` | 持ち主本人のログインかを確かめて ID を渡すこと、切る条件でシェルを終えさせる指示、終わったターミナルの行の片付け（[API の操作](../terminal-panel.md#api-の操作)） |
 | 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。中継が途切れても続きから運ぶ [流れ](nd-browser.md#途切れをまたぐ流れ) と、操作が続いているとみなす条件も持つ。条件は、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が共に使う |

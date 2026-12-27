@@ -9,13 +9,15 @@ import { EDITOR_TICKET_HEADER, RELAY_LIMITS } from "@nd-factory/core/editor-rela
 import { chromium, type Browser } from "playwright-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
-import { browserPortArgs } from "../src/browser-links.ts";
 import type { BrowserState } from "../src/browser-port.ts";
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
+import { sessionNames } from "../src/session-containers.ts";
 import { type BrowserConnectionOutcome, ndBrowserCommand } from "../src/nd-browser.ts";
 import { type BrowserWorld, connectionId, createBrowserWorld, type Peer, SESSION, TICKET } from "./fixtures/browser-peer.ts";
 import { createHarness, type Harness, readRunState } from "./fixtures/run-harness.ts";
+import { LINK_SIDES } from "./fixtures/session-links.ts";
+import { MACHINE_ID } from "./support.ts";
 
 // 手元の Chrome へつなぐ `nd-browser` と CDP の口（docs/nd-factory/detail/nd-browser.md）。
 // Playwright の connectOverCDP から、口・nd ランタイム・偽の中継を通って、偽の相手（フロントと拡張機能の代わり）まで届くことを見る。
@@ -251,7 +253,7 @@ describe("コンテナの中の CDP の口", () => {
   });
 });
 
-describe("中継が途切れたとき", () => {
+describe.each(LINK_SIDES)("中継が途切れたとき（口とやり取りするのが%s）", (side) => {
   let world: BrowserWorld;
   let browser: Browser | undefined;
   /** 答えを止めている頼み。放すと、拡張機能が答えたことになる */
@@ -270,7 +272,7 @@ describe("中継が途切れたとき", () => {
         }
         return await fake(request, send);
       },
-      { resumable: true },
+      { resumable: true, side },
     );
   });
   afterEach(async () => {
@@ -531,6 +533,7 @@ describe("runCommand: nd-browser の頼みと接続の指示", () => {
     world = undefined;
   });
 
+  const CONTAINER = sessionNames(SESSION, MACHINE_ID).container;
   const relayRoot = (): string => join(h!.root, "browser-relay");
   const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
   /** セッションが 1 つ動いている docker。共有の場所のパスを渡された sh だけを、一時のディレクトリで本物に打つ（session-messages.test.ts と同じ） */
@@ -538,6 +541,7 @@ describe("runCommand: nd-browser の頼みと接続の指示", () => {
     const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
     if (args[0] === "version") return ok("29.0.0");
     if (args[0] === "ps") return ok(args.some((arg) => arg.includes("consult-branch")) ? "" : `${SESSION} running`);
+    if (args[0] === "container" && args.at(-1) === CONTAINER) return ok(`id-${CONTAINER} ${MACHINE_ID} session`);
     const at = args.indexOf("sh");
     if (args[0] === "exec" && at > 0 && args.some((arg) => arg.startsWith("/nd-relay/"))) return await createCommandRunner("sh", process.env)(args.slice(at + 1).map((arg) => arg.replace(/^\/nd-relay(?=\/)/, relayRoot())), opts);
     return { code: 1, stdout: "", stderr: "" };
@@ -629,7 +633,7 @@ describe("runCommand: nd-browser の頼みと接続の指示", () => {
     const ports = (): (readonly string[])[] => execs.filter((args) => args.includes("browser-port"));
     await h.runUntil(() => ports().length > 0);
     expect(linked[0]).toEqual([browser.relay_url, TICKET]);
-    expect(ports()[0]).toEqual(browserPortArgs(expect.stringContaining(SESSION.slice(4)) as unknown as string, connectionId(1)));
+    expect(ports()[0]).toEqual(["exec", "--interactive", "--user", "node", `id-${CONTAINER}`, "bash", "/opt/nd-session/session.sh", "browser-port", connectionId(1)]);
     const asked = h.server.http.requests.find(({ path }) => path.endsWith("/session_instructions/list"));
     expect(sessionInstructionsRequest.parse(JSON.parse(asked!.body.toString("utf8"))).browsers).toBe(true);
     expect((await readRunState(h.dir)).session_generations).toEqual([{ session_id: SESSION, generation: 4 }]);

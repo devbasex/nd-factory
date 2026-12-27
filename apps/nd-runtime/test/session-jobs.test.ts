@@ -71,6 +71,7 @@ beforeEach(async () => {
     maskOf: async () => null,
     ...noOperationTargets,
     startable: async () => true,
+    inUse: () => false,
     removeCollector: async () => undefined,
     restoreCollector: async () => void logs.push("collector_restored"),
     now: () => NOW,

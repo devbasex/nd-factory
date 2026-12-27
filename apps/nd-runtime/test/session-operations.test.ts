@@ -340,9 +340,9 @@ describe("イメージ", () => {
   });
 });
 
-it("取り決めの版は 4 で、版 3 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(4);
-  expect([2, 3, 4, 5].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 5 で、版 4 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(5);
+  expect([3, 4, 5, 6].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 it("セッションの管理は、渡された手段で操作を直に行う", async () => {
