@@ -76,19 +76,22 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 
 - 最初のジョブ `schedule-scope` は定期の回だけで動き、先頭のコミットで定期か手動の全体の回が既に成功していれば `full=false` を出す（`tools/checks/src/ci-schedule.ts scope`）。ほかのジョブは `schedule-scope` を待ち、`full=false` のときだけ飛ぶので、マージの無かった間の定期の回は最初のジョブだけで終わる。Pull Request・push・手動では `schedule-scope` が飛ばされて出力が空になり、ほかのジョブは動く。`schedule-scope` が落ちたときも出力が空になり、流す側に倒れる
 - `schedule-scope` を先祖に持つジョブ（`e2e-shard` のように間に別のジョブを挟むものも）の `if` には `!cancelled()` か `always()` を付ける。状態の関数が無いと GitHub が暗黙の `success()` を掛けて先祖まで見るので、`schedule-scope` が飛ばされた回でいつも飛ぶ。外れると CI の定義のテストが落ちる
-- 定期の回でジョブが 1 つでも落ちたら、`schedule-notify` が Issue で知らせる（`tools/checks/src/ci-schedule.ts notify`）。落ちたジョブ・実行の URL・前に成功した全体の回からのコミットの範囲を書く。同じ題の開いた Issue があれば、コメントを足す。`issues: write` はこのジョブにだけ与える
+- 定期の回でジョブが 1 つでも落ちたら、`schedule-notify` が Issue で知らせる（`tools/checks/src/ci-schedule.ts notify`）。落ちたジョブの名前と結論・実行の URL・前に成功した全体の回からのコミットの範囲を書く。時間切れで打ち切られたジョブ（結論は `cancelled` か `timed_out`）と取り消されたジョブも、落ちたジョブに数える。同じ題の開いた Issue があれば、コメントを足す。`issues: write` はこのジョブにだけ与える
+- 人が定期の回を実行ごと取り消したときも、`schedule-notify` が知らせる。時間切れも取り消しも、待つジョブの結果は同じ `cancelled` になる。どちらでも `main` の全体は確かめ終えていないので、見分けて黙るより知らせる方に倒す。わざと取り消した回の知らせは、届いた先で扱いを分ける
+  - その取り消しで新しく起きた Issue で、本文にもコメントにもほかの失敗が書かれていなければ、閉じる
+  - 前からある Issue へのコメントとして届いたか、ほかの失敗も書かれていれば、閉じずに残す。同じ題の Issue を使い回すので、まだ直っていない失敗を追っていることがある
 - 題は、NDF の `ndf supervisor` が既定のブランチの定期実行で落ちたチェックに使う題（`デフォルトブランチ main の必須でないチェックが落ちている`）と同じにする。`ndf supervisor` は同じ題の Issue を使い回し、`## 落ちたチェック` の章を今の失敗に置き換えるので、同じ失敗で Issue が 2 件にならない。使い回すのは、持ち主・メンバー・共同作業者か GitHub Actions が作った Issue だけにする（外の人が同じ題で作った Issue に書かない）
 - 定期の回の失敗は、NDF がマージを止めない失敗として扱う（定期実行で動いたチェックは、マージを止める落ちたチェックに数えない）
 
 ### main の定期の実行の並び
 
-`main` の定期・手動の `ci` は、枝ごとに 1 つの `concurrency` のグループ（`ci-<ref>`）に入れ、`cancel-in-progress` は Pull Request でだけ真にする。動いている実行は取り消さず、まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（GitHub の `concurrency` の決まり）。並びに残るのは、動いている 1 本と最も新しい 1 本である。取り消された実行は結論が `cancelled` でジョブを動かさないので、失敗に見えない。`leak-check-push` は `leak-check-push.yml` の枝ごとのグループで同じく並ぶ。
+`main` の定期・手動の `ci` は、枝ごとに 1 つの `concurrency` のグループ（`ci-<ref>`）に入れ、`cancel-in-progress` は Pull Request でだけ真にする。動いている実行は取り消さず、まだ始まっていない古い実行だけを、同じグループの新しい実行が取り消す（GitHub の `concurrency` の決まり）。並びに残るのは、動いている 1 本と最も新しい 1 本である。始まる前に取り消された実行は、結論が `cancelled` でジョブを 1 つも動かさない。`schedule-notify` も動かず、知らせは出ない。`leak-check-push` は `leak-check-push.yml` の枝ごとのグループで同じく並ぶ。
 
 ### main の失敗を起こしたマージを探す
 
 定期の回は前の回からのマージをまとめて確かめるので、落ちた回が受け持つのは、前に成功した全体の回のコミット `<前>` から、落ちた回のコミット `<落ちた>` までのマージのすべてである。知らせの Issue に、その範囲が書かれる。
 
-1. `gh run list --workflow ci --branch main --event schedule --limit 20 --json databaseId,headSha,status,conclusion`（手動の回は `--event workflow_dispatch`）で、`<落ちた>` と `<前>` を読む。`cancelled` の実行は除く。`<前>` も落ちていたら、通った実行まで遡る
+1. `gh run list --workflow ci --branch main --event schedule --limit 20 --json databaseId,headSha,status,conclusion`（手動の回は `--event workflow_dispatch`）で、`<落ちた>` と `<前>` を読む。`<前>` は、結論が `success` の実行まで遡る。結論が `cancelled` の実行のうち、知らせの Issue に書かれた回（時間切れか、途中の取り消し）は `<落ちた>` になりうる。始まる前に取り消された実行は除く
 2. `git log --first-parent --oneline <前>..<落ちた>` でマージを並べる。1 件なら、それが起こした
 3. 2 件以上なら、どれも Pull Request では通っているので、マージの重なりで落ちている。`git bisect start --first-parent <落ちた> <前>` と `git bisect run <落ちた検査のコマンド>`（`npm run check`、または `npm run e2e -w apps/web -- <spec>`。拡張機能の e2e なら `-w apps/browser-extension`）で絞る
 
@@ -96,7 +99,7 @@ Pull Request を出すと、必須の検査が並列に動く。全部が通る�
 
 ```mermaid
 flowchart LR
-  S["check-static（lint・型・生成物の差・依存の向き・knip・文書の断片とヘルプの目次の結合のテスト）"] --> C["check（まとめ）"]
+  S["check-static（lint・型・生成物の差・依存の向き・knip・文書の断片とヘルプの目次と定期の回の知らせの結合のテスト）"] --> C["check（まとめ）"]
   T["check-test（3。単体テストとスタックのテスト）"] --> C
 ```
 

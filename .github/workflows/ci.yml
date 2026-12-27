@@ -89,8 +89,8 @@ jobs:
           git -C "$dir" fetch -q --depth 1 https://github.com/devbasex/ai-plugins "$(jq -r .ndf_ref ndf-pin.json)"
           git -C "$dir" checkout -q FETCH_HEAD
           echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
-      - name: 文書の断片と用語集とヘルプの目次の結合のテスト
-        run: npm run test:integration -- assembled-docs help-catalog
+      - name: 文書の断片と用語集とヘルプの目次と定期の回の知らせの結合のテスト
+        run: npm run test:integration -- assembled-docs help-catalog ci-schedule
 
   # 単体テストとスタックのテストを 3 つのシャードに分けて打つ。1 つのジョブでは単体テストだけで 397〜521 秒かかり、7 分に収まらない（#1953）
   check-test:
@@ -425,7 +425,7 @@ jobs:
   # 同じ題の開いた Issue があればコメントを足す（同じ失敗で Issue を 2 件にしない）。issues: write はこのジョブにだけ与える
   schedule-notify:
     needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit]
-    if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:

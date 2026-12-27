@@ -63,10 +63,34 @@ describe("notify", () => {
     const created = calls.find((args) => args.includes(`repos/${REPO}/issues`)) ?? [];
     expect(created).toContain(`title=${issueTitle("main")}`);
     const body = created.find((arg) => arg.startsWith("body=")) ?? "";
-    expect(body).toContain("- check\n- e2e-shard (3)\n");
+    expect(body).toContain("- check（failure）\n- e2e-shard (3)（failure）\n");
     expect(body).not.toContain("- synth");
     expect(body).toContain(`https://github.com/${REPO}/actions/runs/4242`);
     expect(body).toContain(`${PREVIOUS}..${SHA}（https://github.com/${REPO}/compare/${PREVIOUS}...${SHA}）`);
+  });
+
+  it("時間切れか取り消しのジョブも、名前に結論を添えて書く。成功・飛ばした・まだ終わっていないジョブは書かない", () => {
+    const { gh, calls } = fakeGh([
+      {
+        match: has("/actions/runs/4242/jobs"),
+        answer: ok({
+          jobs: [
+            { name: "e2e-shard (8)", conclusion: "cancelled" },
+            { name: "synth", conclusion: "timed_out" },
+            { name: "e2e", conclusion: "failure" },
+            { name: "check", conclusion: "success" },
+            { name: "leak-check", conclusion: "skipped" },
+            { name: "schedule-notify", conclusion: null },
+          ],
+        }),
+      },
+      PREVIOUS_RUNS,
+      { match: has("search/issues"), answer: ok({ items: [] }) },
+      { match: (args) => args.includes(`repos/${REPO}/issues`), answer: ok({ number: 77 }) },
+    ]);
+    notify(gh, FAILURE);
+    const body = calls.flat().find((arg) => arg.startsWith("body=")) ?? "";
+    expect(body.split("\n").filter((line) => line.startsWith("- "))).toEqual(["- e2e-shard (8)（cancelled）", "- synth（timed_out）", "- e2e（failure）"]);
   });
 
   it("同じ題の開いた Issue があれば、Issue を起こさずコメントを足す", () => {
