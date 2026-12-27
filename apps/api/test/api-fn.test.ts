@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { documentOf } from "@nd-factory/contracts/docs-fragments";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { OPERATIONS, UNSERVED_OPERATIONS } from "@nd-factory/contracts/operations";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import mcpToolsData from "../../../packages/contracts/generated/mcp-tools.json" with { type: "json" };
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import type { AuthSetup, Principal } from "@nd-factory/core/auth";
@@ -676,7 +677,7 @@ describe("エンドポイント machine の経路", () => {
     await vi.advanceTimersByTimeAsync(9_499);
     expect(near()).toEqual([]);
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(near()).toMatchObject([{ level: "warn", request_id: "req-1", fn: "api-fn", operation }]);
+    expect(near()).toMatchObject([{ [F.level]: "warn", [F.error]: "DeadlineNearError", request_id: "req-1", fn: "api-fn", [F.operation]: operation }]);
   });
 
   it("間に合った要求では、時間切れの手前の行を残さない", async () => {

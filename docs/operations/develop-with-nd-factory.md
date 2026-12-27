@@ -90,7 +90,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 
 ## 検証環境の AWS を確かめる
 
-[確認のロール](../nd-factory/detail/pipeline.md#確認のロール) で、反映の結果と KMS の効きを確かめる。できることと危険は、そちらに書いてある。
+[確認のロール](../nd-factory/detail/pipeline.md#確認のロール) で、反映の結果・KMS の効き・サーバーの失敗と量を確かめる。できることと危険は、そちらに書いてある。
 
 ### 用意（オーナーが 1 回だけ行う）
 
@@ -100,6 +100,7 @@ nd-factory のフロントから始めたセッションが、このリポジト
 2. 設定のファイルの手元のコピーへ `pipeline.check_role` を足し、[設定を変える手順](settings.md#運用する環境で設定を変える) でパイプラインのスタックを反映する。このキーを知らない版の準備は設定を読めずに止まるので、このキーを足した変更が `main` に入った後に行う
 3. フロントのプロジェクトの設定の AWS の連携に、ロール `<prefix>-<environment>-check` の ARN を入れ、渡し方を `ask` にする
 4. プロジェクトのシークレットに、環境変数 `CHECK_INSTALLATION`（`<prefix>-<environment>`）と `AWS_REGION` を登録する。名前をリポジトリに書かずに渡すためである。`ND_` で始まる名前は[登録できない](../nd-factory/detail/secrets.md#登録する操作)
+5. サーバーの失敗と量を読むには、設定のファイルに `environment_kind` を `development` で足し、2 と同じ手順でパイプラインのスタックを反映する
 
 ### 反映の結果を見る
 
@@ -143,6 +144,30 @@ aws kms decrypt --key-id "$key" --ciphertext-blob "fileb://$work/cipher" \
 ```
 
 1 つ目が `check` を返し、2 つ目が `InvalidCiphertextException` で失敗すれば、確かめは済みである。`AccessDeniedException` は権限の設定の誤りで、KMS が断った証拠にならない。
+
+### サーバーの失敗と量を読む
+
+[診断の関数](../nd-factory/server-diagnosis.md) を呼ぶ。ログの本文は読めず、返るのは件数と量の集計だけである。1 日（UTC）に 30 回までで、すべてのセッションの分を合わせて数える。
+
+```bash
+# <prefix>_<environment>_check-read
+check_read="${CHECK_INSTALLATION%-*}_${CHECK_INSTALLATION##*-}_check-read"
+work="$(mktemp -d)"
+aws lambda invoke --function-name "$check_read" --cli-binary-format raw-in-base64-out \
+  --payload '{"kind":"failures","from":"2026-12-27T01:00:00Z","to":"2026-12-27T03:00:00Z"}' "$work/out.json"
+cat "$work/out.json"
+```
+
+| `kind` | 読めるもの |
+| --- | --- |
+| `failures` | 失敗した操作の名前・エラーの種類・件数・時刻 |
+| `changes` | 状態を変える操作の結果と、セッションの状態の変わる前と後 |
+| `reads` | 操作ごとの読み取り単位の合計・1 回あたり・要求の数と、全操作の合計 |
+| `storage` | ロググループの保持の期限・残る量・1 日に書く量と、フロントの置き場の個数と容量。`from` と `to` を付けない |
+
+- 期間は UTC で、1 回に 24 時間まで、30 日前までである。`truncated` が真なら、期間を狭めて読み直す
+- `{"refused": …}` が返ったら断られている。理由は[断るとき](../nd-factory/server-diagnosis.md#断るとき)にある。`query_failed` のエラーの種類と、1 回に読んだ量（`bytes_scanned`）は、`--log-type Tail --query LogResult --output text` を足し、`base64 -d` に通して読む
+- `other` は、決めた形に当たらず名前を伏せた値である
 
 ## 会話を引き継ぐとき
 

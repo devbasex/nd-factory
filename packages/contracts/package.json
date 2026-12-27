@@ -9,6 +9,7 @@
     "./cloud-federation": "./src/cloud-federation.ts",
     "./web-config": "./src/web-config.ts",
     "./web-files": "./src/web-files.ts",
+    "./server-diagnosis": "./src/server-diagnosis.ts",
     "./exit-codes": "./src/exit-codes.ts",
     "./values": "./src/values.ts",
     "./feature-flags": "./src/feature-flags.ts",
