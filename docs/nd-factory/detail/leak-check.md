@@ -18,7 +18,7 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 規則 | `.gitleaks.toml`・`tools/checks/gitleaks-default.toml` | 秘密の形と、アカウントの番号・ARN・端点などの形 |
-| 秘密の規則での探し | `leak-scan-secret.sh`・`.github/workflows/leak-check-push.yml` | 実際の値の規則を足して探す。`leak-check-push.yml` は `main` への push ごとに動く（`main` への push では全体の `ci` を流さないので、`ci.yml` と別のワークフローにしてある） |
+| 秘密の規則での探し | `leak-scan-secret.sh`・`.github/workflows/leak-check-push.yml`・`.github/workflows/ci.yml` の `leak-check-push` | 実際の値の規則を足して探す。`leak-check-push.yml` は `main` への push ごとに動く（`main` への push では全体の `ci` を流さないので、`ci.yml` と別のワークフローにしてある）。`ci.yml` の定期と手動の回も、同じ検査を同じ名前で流す（[理由](ci-schedule.md#決めたことと理由)） |
 | 手元 | `.githooks/pre-commit`・`staged-leak-scan.sh`・`src/hooks-path.ts` | commit しようとする中身だけを探す |
 | 道具 | `install-gitleaks.sh` | 版を固定し、配布元のチェックサムで確かめて入れる |
 
@@ -28,7 +28,7 @@ covers:
 | --- | --- | --- |
 | commit の前（手元） | 公開してよい規則 | 本人 |
 | Pull Request | 公開してよい規則 | だれでも。必須の検査 |
-| `main` への push | 実際の値の規則も足す。公開の場所で動く | だれでも。実際の値の当たりは件数だけ |
+| `main` への push と、`main` の定期・手動の全体の `ci` | 実際の値の規則も足す。公開の場所で動く | だれでも。実際の値の当たりは件数だけ |
 
 形で分からない値（運用する環境の名前など）は、実際の値そのものを規則にするしかない。その規則を公開のリポジトリに書くと、規則が漏れになる。だから規則は秘密として受け、Pull Request の作者の手が届かない所で使う。形だけでは環境の名前を見つけられず、実際の値だけでは知らない値を見つけられないので、両方で探す。
 
@@ -111,8 +111,8 @@ Linux の x86_64 か aarch64（arm64）で `PATH` に gitleaks が無ければ�
 - **秘密の規則を、Pull Request の実行に渡さない**。だれでも出せる Pull Request のコードが、規則を読み出せてしまう
 - **`main` へのマージの条件に、実際の値の探しを入れない**。値は push した時点で公開されるので、マージの前に止めても漏れは防げず、早く気づけるだけである。採らなかった案: Pull Request ごとに非公開のリポジトリで探し、成功のステータスを条件にする（定期の起動を待ち、最新の `main` の取り込みも求めるので、すべての Pull Request が `main` へ向くとマージが詰まる）。マージの前は、commit の前の手元の検査と、秘密を使わない `leak-check`（必須）で探す
 - **Pull Request の作者で扱いを分けない**。fork と Dependabot の Pull Request には秘密が渡らない。`leak-check` はどの Pull Request でも秘密を受けないので、どれも同じ規則で探せる
-- **当たりの中身をログに出さない**。検査のログも公開で、ログが漏れの場所になる。push の探しでは、実際の値の当たりの場所も出さない。公開のコードのどの行が実際の値かが分かる
-- **push の探しの秘密を、`main` だけが使える環境に置く**。Pull Request がワークフローを書き換えても受け取れない
+- **当たりの中身をログに出さない**。検査のログも公開で、ログが漏れの場所になる。実際の値の探しでは、当たりの場所も出さない。公開のコードのどの行が実際の値かが分かる
+- **実際の値の探しの秘密を、`main` だけが使える環境に置く**。Pull Request がワークフローを書き換えても受け取れない
 - **CI の定義をテストで縛る**。起動の条件・秘密を読むジョブ・探しの範囲を決めて持ち、外れたら落とす。ワークフローの 1 行の変更で、秘密が外へ出る道ができる
 - **既定の規則を写して固定する**。道具の更新で規則が黙って減ることを防ぎ、変わった分を差分で読める
 - **例に使ってよい値を限る**。例だけを通す決まりにすれば、実際の値に似た例と本物を見分けなくて済む
@@ -123,7 +123,7 @@ Linux の x86_64 か aarch64（arm64）で `PATH` に gitleaks が無ければ�
 仕組みでは止められず、持ち主が見張る。見る所は [運用の手順](../../operations/ci-checks.md) にある。
 
 - `main` へマージできる人と、ルールセットを外せる人は、ワークフローかスクリプトを書き換えて秘密を読める
-- 実際の値を含む変更は、`main` へのマージの前に止まらない。`main` への push の後の `leak-check-push` で見つける。成功していないコミットは、NDF がリリースの承認を求めない（[待つ検査の設定](repository.md#決めたことと理由)）
+- 実際の値を含む変更は、`main` へのマージの前に止まらない。マージの後の `leak-check-push` で見つける。成功していないコミットは、NDF がリリースの承認を求めない（[待つ検査の設定](repository.md#決めたことと理由)）
 
 ## 秘密を受けて動くコードと設定の一覧
 
@@ -132,6 +132,7 @@ Linux の x86_64 か aarch64（arm64）で `PATH` に gitleaks が無ければ�
 | 対象 | 当たり方 |
 | --- | --- |
 | `.github/workflows/leak-check-push.yml` | パスが同じ |
+| `.github/workflows/ci.yml` | ジョブ `leak-check-push` |
 | `tools/checks/leak-scan-secret.sh`・`leak-scan.sh`・`install-gitleaks.sh` | パスが同じ |
 | `tools/checks/leak_scan/` | この下のすべて。これから足すものも当たる |
 | `.gitleaks.toml`・`tools/checks/gitleaks-default.toml` | パスが同じ |

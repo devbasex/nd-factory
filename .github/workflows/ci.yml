@@ -3,7 +3,7 @@ name: ci
 # AWS の資格情報を持たない。合成は作り物のアカウント・リージョン・設定のファイルで行う。
 # main への push では流さず、既定のブランチ（main）の全体を 1 日 3 回の定期と手動で流す（#1824）。
 # 別々に通った Pull Request の組み合わせで壊れたことは、この定期の回で見つける。
-# push の漏れの検査は leak-check-push.yml が main への push ごとに流す
+# 漏れの検査は、leak-check-push.yml が main への push ごとに流し、全体の回でも同じ名前のジョブで流す（#2990）
 on:
   pull_request:
   schedule:
@@ -361,7 +361,7 @@ jobs:
         run: npm run ref-check
 
   # Pull Request の漏れの検査。秘密と環境を持たず、既定の規則と .gitleaks.toml だけで探す（#96 #101 の決定 3）。
-  # 実際の値の規則では、main への push の後に leak-check-push.yml が探す（docs/operations/ci-checks.md）
+  # 実際の値の規則では、main への push の後の leak-check-push.yml と、下の全体の回の leak-check-push が探す（docs/operations/ci-checks.md）
   leak-check:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
@@ -423,10 +423,43 @@ jobs:
       - name: zizmor の設定の結合のテスト
         run: npm run test:integration -- workflow-audit
 
+  # 全体の回（定期と手動。リリースのために NDF が起動する回を含む）の漏れの検査（#2990）。push ごとの leak-check-push.yml は、
+  # 続けてマージすると始まる前に取り消され、コミットに結果が残らない。リリースは leak-check-push の成功を求めるので、同じ名前の結果をここで出す。
+  # 定期の回でも動かす: 飛ばすと結果が skipped だけになり、NDF がそれを成功と数えて、探していないコミットをリリースできてしまう。
+  # 環境から下は leak-check-push.yml のジョブと同じにする（tools/test/ci-definition.test.ts が確かめる）。環境 leak-scan は main だけが使えるので、
+  # main のほかの枝で手動で起動すると、このジョブは落ちる
+  leak-check-push:
+    needs: [schedule-scope]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.schedule-scope.outputs.full != 'false' }}
+    environment: leak-scan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # 版と要約値は install-gitleaks.sh だけが持つ
+      - name: gitleaks を固定の版と要約値で置く
+        run: tools/checks/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
+      # 今の木と、到達できるすべてのコミットを探す。push の前後（before..after）に絞らない: 打ち消された実行・強制の push・
+      # 同じ並びの待ちの打ち切りで飛ばした push の間のコミットも漏らさないため。1 回目が失敗しても 2 回目を打つ
+      - name: 今の木と履歴のコミットを探す
+        env:
+          # 実際の値の正規表現は環境の秘密から受ける。リポジトリのファイルに置かない
+          LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}
+          # 変数で必須にすると、秘密が空なら落ちる
+          LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN == '1' && '1' || '' }}
+        run: |
+          status=0
+          tools/checks/leak-scan-secret.sh dir --count-only || status=1
+          tools/checks/leak-scan-secret.sh git --count-only || status=1
+          exit "$status"
+
   # 定期の回が落ちたら Issue で知らせる（#1824）。題は NDF の ndf supervisor が定期実行で落ちたチェックに使う題と同じにし、
   # 同じ題の開いた Issue があればコメントを足す（同じ失敗で Issue を 2 件にしない）。issues: write はこのジョブにだけ与える
   schedule-notify:
-    needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit]
+    needs: [schedule-scope, check, synth, e2e, e2e-screens, ref-check, workflow-audit, leak-check-push]
     if: ${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
