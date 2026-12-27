@@ -10,7 +10,7 @@ import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll } from "../projects/rows.ts";
-import { allowedRepository } from "./containers.ts";
+import { allowedRepository, developmentRefused } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { githubReady } from "./ndf-auths.ts";
@@ -75,8 +75,9 @@ export const pullCreateHandler = (deps: LocalDeps): Handler => async (raw, ctx) 
   const machine = isSelf(principal) ? await ownMachine(ctx, machine_id) : null;
   if (!isSelf(principal) || machine === null) return NOT_FOUND;
   const container = (await load<SessionContainerRow>(ctx.db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row;
-  // 相談のコンテナは、人が確かめたコミットだけを push する決まりなので受けない
-  if (container === undefined || container.state === "deleting" || container.consultation !== undefined || container.project_id !== project_id) return NOT_FOUND;
+  if (container === undefined || container.state === "deleting" || container.project_id !== project_id) return NOT_FOUND;
+  const refused = developmentRefused(container, machine);
+  if (refused !== null) return refused;
   if (!supportsFeature(machine, "repository_settings")) return refuse(409, "runtime_outdated");
   const allowed = await allowedRepository(ctx.db, machine, project_id, container.repository);
   if ("reason" in allowed) return refuse(allowed.status, allowed.reason);

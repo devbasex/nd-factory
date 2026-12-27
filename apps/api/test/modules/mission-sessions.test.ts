@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
@@ -8,8 +9,9 @@ import { readSecretsNotice } from "@nd-factory/contracts/secrets-notice";
 import type { Id } from "@nd-factory/core/ids";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
-import { sessionInstructions, sessionProjects, sessionReportsCreate, sessionSecretsWanted } from "../../src/modules/local/containers.ts";
+import { queuesHeartbeat, sessionDocumentPlaces, sessionInstructions, sessionProjects, sessionReportsCreate, sessionSecretsWanted } from "../../src/modules/local/containers.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
+import { sessionHandoffsCreate } from "../../src/modules/local/session-handoffs.ts";
 import { deliverSecrets } from "../../src/modules/local/session-secrets.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
@@ -313,5 +315,71 @@ describe("アカウントのシークレットをすべて渡す", () => {
     expect(at.table.rows("audit").length).toBeGreaterThan(0);
     const everything = JSON.stringify([at.table.rows("local"), at.table.rows("projects"), at.table.rows("users"), at.table.rows("audit"), at.table.rows("idempotency"), await at.instructions(), await at.list()]);
     expect(everything).not.toContain(SECRET);
+  });
+});
+
+describe("開発のセッションと同じ操作（#2422）", () => {
+  const AT = "2026-01-01T00:00:00.000Z";
+  const FEATURES = ["consultation", "consultation_diff", "mission", "account_secrets", "continue_run", "repository_settings", "own_issues"];
+  const queuedOf = (name: string, position: number) => ({ kind: "issue", repo: "ndf-home", github: "acme/ndf-home", name, result: "queued", reason: null, title: null, position, waits: [{ kind: "slot", issues: [] }] });
+  const lostRun = { repo: "-", issue: 567, result: "lost", step: "merge", reason: null, pr: 9, usd: 1, started_at: null, updated_at: AT, steps: null };
+  /** 動いているセッション 1 つと、届いたキュー。`theme` ならテーマの相談 */
+  const begun = async ({ features = [...FEATURES, "mission_development"], theme = false }: { features?: string[]; theme?: boolean } = {}) => {
+    const at = setup();
+    at.machine({ runtime_features: features, runtime_version: "1.0.0" });
+    const session = (await at.start(theme ? { theme_id: `thm_${uuid(0xc1)}` } : {})).item["session_id"] as Id<"ses">;
+    await at.report(session, { kind: "running" });
+    await queuesHeartbeat(at.db, MCH, [{ session_id: session, queue: { status_version: "1", state: "running", concurrency: 1, running: 0, items: [queuedOf("#11", 1), queuedOf("#12", 2)], runs: [lostRun], order: true } as never }], at.now.ms);
+    const of = { machine_id: MCH, session_id: session };
+    const refusals = async () => ({
+      continueRun: await at.call(ME, "session_runs.continue", { ...of, issue: 567, updated_at: AT }, false),
+      orderQueue: await at.call(ME, "session_queue_order.update", { ...of, repo: "ndf-home", names: ["#12", "#11"] }, false),
+      pullSettings: await at.call(ME, "ndf_setting_pulls.create", { project_id: WORK, machine_id: MCH, place: session, changes: [{ key: "sample.limit", value: "1", expected: null }] }),
+    });
+    const owned = { machineId: MCH, userId: OWNER } as const;
+    const isConsultation = async () => (await sessionProjects(at.db, owned))[0]?.project.consultation;
+    const places = async () => (await sessionDocumentPlaces(at.db, owned, "https://nd.example.com")).map(({ session_id }) => session_id as string);
+    const ownIssues = async () => await at.read(ME, "session_own_issues.get", of);
+    return { ...at, session, refusals, isConsultation, places, ownIssues };
+  };
+
+  it("止まった実行の続き・順番待ちの並び順・計画に無い Issue を受け、共有文書の置き場と、計画に加えてよい写しを渡す", async () => {
+    const at = await begun();
+    expect(await at.isConsultation()).toBe(false);
+    expect(await at.places()).toEqual([at.session]);
+    // GitHub のアカウントをつないでいないだけで、無いセッションとしては断らない
+    expect((await at.ownIssues()).item).toMatchObject({ problem: "not_linked" });
+    const { continueRun, orderQueue, pullSettings } = await at.refusals();
+    expect(continueRun).toMatchObject({ ok: true, item: { state: "running" } });
+    expect(orderQueue).toMatchObject({ ok: true });
+    // 設定の取り込みは、相談だからでなく、設定の一覧がまだ届いていないから断る
+    expect(pullSettings).toMatchObject(refusal(409, "ndf_setting_not_read"));
+    expect(await at.instructions()).toEqual([expect.objectContaining({ session_id: at.session, kind: "run", issue: 567 })]);
+  });
+
+  it("前の版の nd ランタイムのミッションのセッションでは、これまでの形のまま、更新が要ると断る", async () => {
+    const at = await begun({ features: FEATURES });
+    expect(await at.isConsultation()).toBe(true);
+    expect(await at.places()).toEqual([]);
+    for (const refused of Object.values(await at.refusals())) expect(refused).toMatchObject(refusal(409, "runtime_outdated"));
+  });
+
+  it("テーマの相談では、無いときと同じに断る", async () => {
+    const at = await begun({ theme: true });
+    expect(await at.isConsultation()).toBe(true);
+    expect(await at.places()).toEqual([]);
+    for (const refused of Object.values(await at.refusals())) expect(refused).toMatchObject(refusal(404, "not_found"));
+  });
+
+  it("引継ぎ文書の写しを受け、持ち主だけに一覧で返す。テーマの相談のものは受けない", async () => {
+    const body = "# 引継ぎ\n\n続き\n";
+    const send = async (at: Awaited<ReturnType<typeof begun>>) =>
+      await sessionHandoffsCreate(at.db, MCH, { session_id: at.session, handoffs: [{ repository: "acme/ndf-home", name: "ndf-home", purpose: null, written_at: AT, body, sha256: createHash("sha256").update(body, "utf8").digest("hex") }], too_large: 0 } as never, at.now.ms);
+    const at = await begun();
+    expect(await send(at)).toBe("recorded");
+    const listed = async (who: typeof ME) => (await at.read(who, "session_handoffs.list", { project_id: WORK, repository: "acme/ndf-home" })).items.map((item) => item["session_id"]);
+    expect(await listed(ME)).toEqual([at.session]);
+    expect(await listed(human(MEMBER))).toEqual([]);
+    expect(await send(await begun({ theme: true }))).toBe("closed");
   });
 });
