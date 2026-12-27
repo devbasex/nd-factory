@@ -11,6 +11,7 @@ import { type LocalOperate, SessionFailure, sessionNames, Stalled } from "../src
 import { type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { createSessionHost } from "../src/session-manager/host.ts";
 import { maskOf, type SessionValues } from "../src/session-secrets.ts";
+import { createStatusReads } from "../src/session-status.ts";
 import { noOperationTargets } from "./fixtures/runtime-container.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -91,6 +92,7 @@ const setup = (over: Partial<SessionOperationParts> = {}, answer: (args: readonl
     docker,
     machineId: MACHINE_ID,
     maskOf: async () => maskOf(masked),
+    statuses: createStatusReads(),
     streams: createExecStreams(() => Promise.reject(new Error("使わない")), signal),
     signal,
     sessionParts: { containersAllowed: () => true, dir, bundlePath: join(dir, "nd-runtime.mjs"), files: async () => FILES, published: null, values: () => values, ...over },
@@ -344,9 +346,9 @@ describe("イメージ", () => {
   });
 });
 
-it("取り決めの版は 6 で、版 5 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(6);
-  expect([4, 5, 6, 7].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 7 で、版 6 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(7);
+  expect([5, 6, 7, 8].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 describe("セッションの管理が操作を直に行う入口", () => {

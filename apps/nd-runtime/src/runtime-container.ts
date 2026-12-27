@@ -14,6 +14,7 @@ import type { RuntimeLog } from "./logs.ts";
 import { createRpcPeer, type RpcPeer, RpcRefusal } from "./rpc-peer.ts";
 import { LABEL, type LocalOperate, RELAY_VOLUME } from "./session-containers.ts";
 import type { JobPart } from "./session-jobs.ts";
+import { createStatusReads } from "./session-status.ts";
 import { writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
@@ -122,9 +123,10 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   let rebuild = false;
   let keeping: Promise<void> | null = null;
   let stopped = false;
+  const statuses = createStatusReads();
   const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
     const { machineId, maskOf, loginContainers, devContainers, sessionParts } = deps;
-    return { docker, machineId, maskOf, loginContainers, devContainers, sessionParts, streams: createExecStreams(deps.exec, signal), signal };
+    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, streams: createExecStreams(deps.exec, signal), signal };
   };
   /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
   const ending = new AbortController();

@@ -44,7 +44,8 @@ function inside(args: readonly string[]) {
     const items = queued.map((number, index) => ({ kind: "issue", name: `#${number}`, repo: WEB, result: "queued", reason: `鍵は ${SECRET}`, title: `作業 ${number}`, position: index + 1 }));
     return json({ status: "ok", items, metrics: { status_version: 1, state: "running", concurrency: 2, running: 0, repos: queued.length === 0 ? [] : [{ repo: WEB, queue: queued }], acceptance_tests: [] } });
   }
-  if (text.includes("run --status")) return json({ items: [{ name: "#7", result: "stopped", reason: `止まった ${SECRET}`, updated_at: "2026-12-26T10:00:00+00:00", pr: null, usd: 0 }], metrics: {} });
+  if (text.includes("run --status")) return json({ items: [{ name: "#7", result: "stopped", reason: `止まった ${SECRET}`, updated_at: "2026-12-26T10:00:00+00:00", pr: null, usd: 0 }], metrics: { status_version: 1 } });
+  if (args.includes("ask")) return json({ items: [], metrics: { ask_version: 1 } });
   if (text.includes("runs-interrupted")) return ok(`${JSON.stringify({ main: WEB })}\n${JSON.stringify({ name: "#9", updated_at: "2026-12-26T09:00:00+00:00", problem: `戻せない ${SECRET}` })}\n`);
   if (text.includes('printf \'%s\\t%s\\t\'')) return ok(`${WEB}\thttps://github.com/acme/web.git\tjoined\t\n`);
   if (text.includes("remote get-url")) return ok("https://github.com/acme/web.git\n");
@@ -166,6 +167,15 @@ describe("コンテナの部分へ任せる", () => {
     ]);
     expect(sentToPart).toContain("[redacted]");
     expect(sentToPart).not.toContain("hunter2");
+  });
+
+  it("承認とキューの読み取りが同じきっかけなら、主リポジトリの `--status` を 1 回ずつだけ打つ（#1925）", async () => {
+    await open();
+    const [places, { queue }] = await Promise.all([jobs.read_approvals({ session_ids: [SESSION], now: NOW }), readQueue(jobs)]);
+    expect(queue?.items.length).toBeGreaterThan(0);
+    expect(places).toMatchObject([{ container_id: SESSION, repository: "acme/web" }]);
+    const asked = operated.map((args) => args.slice(-2).join(" ")).filter((text) => text.endsWith(" --status"));
+    expect(asked.toSorted()).toEqual(["run --status", "supervisor --status"]);
   });
 
   it("コンテナに、Docker のソケット・端末キー・ホストのパスを渡さない", async () => {

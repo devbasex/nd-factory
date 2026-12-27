@@ -7,6 +7,7 @@ import { RpcRefusal } from "../rpc-peer.ts";
 import { LABEL, type SessionManager } from "../session-containers.ts";
 import type { SessionFiles } from "../session-image.ts";
 import type { Mask, SessionValues } from "../session-secrets.ts";
+import type { StatusReads } from "../session-status.ts";
 import type { ExecStreams } from "./streams.ts";
 
 // Docker の決めた操作の、機能のまとまりごとのファイルが使う形と、相手の確かめ方
@@ -34,6 +35,8 @@ export type DockerOperationDeps = {
   machineId: string;
   /** セッションへ渡したシークレットの値を伏せる。分からなければ null */
   maskOf: (sessionId: string) => Promise<Mask | null>;
+  /** 承認とキューの読み取りが共にする `--status` の出力 */
+  statuses: StatusReads;
   /** 開いたままの実行。通り道ごとに持つ */
   streams: ExecStreams;
   /** ログインの待ちのコンテナのひな形と、残っているものの名前 */

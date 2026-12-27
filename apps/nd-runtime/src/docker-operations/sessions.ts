@@ -17,12 +17,13 @@ export const OPERATIONS: AreaOperations<"sessions"> = {
       return id === "" ? [] : [{ id, running: state === "running" }];
     });
   },
-  session_exec: async (deps, { session_id, command, args, cwd, input, masked, timeout_ms }) => {
+  session_exec: async (deps, { session_id, command, args, cwd, input, masked, started_for, timeout_ms }) => {
     const id = await ownSessionId(deps, session_id);
     const target = [...(input === undefined ? [] : ["--interactive"]), "--user", SESSION_USER, id];
     const maskOf = async () => await deps.maskOf(session_id);
     const plain = sessionRunner(deps.docker, target, command, maskOf);
-    const run = masked === true ? maskedRunner(plain, maskOf) : plain;
+    const run =
+      started_for !== undefined ? deps.statuses.share(session_id, { startedFor: started_for, masked: masked === true }, plain, maskOf) : masked === true ? maskedRunner(plain, maskOf) : plain;
     return await outcomeOf(run(args, { timeoutMs: timeout_ms, signal: deps.signal, ...(cwd === undefined ? {} : { cwd }), ...(input === undefined ? {} : { input }) }));
   },
 };

@@ -463,8 +463,8 @@ type Read = { ok: true; json: unknown } | { ok: false; refused: boolean; reason:
 type Found<T> = { value: T } | { unread: string };
 
 type Run = (args: readonly string[]) => Promise<CommandResult | null>;
-/** コンテナの中でコマンドを打つ手段。run の出力は、渡したシークレットの値を伏せてある。rawRun は伏せないので、人の読む文を出さないものにだけ使う */
-type Exec = { readonly run: Run; readonly rawRun: Run; readonly talks: TalkFacts };
+/** コンテナの中でコマンドを打つ手段。run の出力は、渡したシークレットの値を伏せてある。rawRun は伏せないので、人の読む文を出さないものにだけ使う。status は、主リポジトリの `ndf` に渡す引数だけを受け、伏せた出力を返す */
+type Exec = { readonly run: Run; readonly rawRun: Run; readonly status: Run; readonly talks: TalkFacts };
 
 async function readJson(exec: Pick<Exec, "run">, args: readonly string[]): Promise<Read> {
   const result = await exec.run(args);
@@ -486,7 +486,10 @@ async function readJson(exec: Pick<Exec, "run">, args: readonly string[]): Promi
 
 /** セッションのリポジトリの中で `ndf` を打つ */
 const ndfIn = (repo: Repo, ...args: readonly string[]): string[] => shIn(repo, IN_REPO, repo.unplanned === true ? IN_STOPPED_REPO : IN_SUB_REPO, ...args);
-const readNdf = (exec: Exec, ...args: readonly string[]): Promise<Read> => readNdfIn(exec, MAIN, ...args);
+/** 主リポジトリの中で `ndf` を打つ、コマンドの名前と引数 */
+export const inMainRepo = (...args: readonly string[]): [command: string, ...args: string[]] => ["sh", "-c", IN_REPO, "sh", ...args];
+/** 主リポジトリの、番号を指さない `--status` を読む */
+const readMainStatus = (exec: Exec, name: string): Promise<Read> => readJson({ run: exec.status }, [name, "--status"]);
 const readNdfIn = (exec: Exec, repo: Repo, ...args: readonly string[]): Promise<Read> => readJson(exec, ndfIn(repo, ...args));
 
 /** 計画の無いキュー */
@@ -538,9 +541,9 @@ async function takesOrder(exec: Exec, command: NdfSupervisorName, planned: Plan[
 /** `ndf supervisor --status` を読む。今の名前を知らない版なら、前の名前で読み直す。読んだ名前を添える */
 async function readSupervisor(exec: Exec): Promise<{ command: NdfSupervisorName; read: Read }> {
   const [name, before] = NDF_SUPERVISOR_NAMES;
-  const read = await readNdf(exec, name, "--status");
+  const read = await readMainStatus(exec, name);
   if (read.ok || !read.refused) return { command: name, read };
-  return { command: before, read: await readNdf(exec, before, "--status") };
+  return { command: before, read: await readMainStatus(exec, before) };
 }
 
 const outsideWhy = z.looseObject({ outside_why: z.looseObject({ no_assignee: z.array(z.unknown()).catch([]), other_assignee: z.array(z.unknown()).catch([]) }) });
@@ -650,7 +653,7 @@ type RepoRun = { readonly repo: Repo; readonly run: QueueRun };
  * main は、サブリポジトリとして読んだ作業場所が主リポジトリだったか（そのときは実行を読んでいない）。listed は、送らないものも含めて NDF の一覧にある Issue の番号
  */
 async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, nowMs: number): Promise<Found<{ runs: RepoRun[]; main: boolean; listed: ReadonlySet<number> }>> {
-  const read = await readNdfIn(exec, repo, "run", "--status");
+  const read = await (repo.path === null ? readMainStatus(exec, "run") : readNdfIn(exec, repo, "run", "--status"));
   if (!read.ok) return read.refused ? { value: { runs: [], main: false, listed: new Set() } } : { unread: read.reason };
   const output = z.looseObject({ items: z.array(z.unknown()), main: z.literal(true).optional().catch(undefined) }).safeParse(read.json).data;
   if (output === undefined) return { unread: "shape" };
@@ -940,8 +943,8 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
   };
 }
 
-/** コマンドの名前ごとの、セッションのコンテナの中で打つ実行器。masked は、出力から渡したシークレットの値を伏せて返す */
-export type QueueShell = { readonly raw: (command: string) => CommandRunner; readonly masked: (command: string) => CommandRunner };
+/** コマンドの名前ごとの、セッションのコンテナの中で打つ実行器。masked は、出力から渡したシークレットの値を伏せて返す。status は、主リポジトリの `--status` を、承認の読み取りと出力を共にして打ち、伏せて返す。無ければ masked で打つ */
+export type QueueShell = { readonly raw: (command: string) => CommandRunner; readonly masked: (command: string) => CommandRunner; readonly status?: CommandRunner };
 
 /**
  * 動いているセッションのコンテナの中のキューと実行を読む。実行は、主リポジトリと、`ndf supervisor` が同じセッションで流すサブリポジトリ（#1147）のものを読み、リポジトリの名前を付ける。`facts` は、このセッションで覚えた Issue の値（呼ぶ側が持ち続ける）。キューも実行も読めないか、読む間にコンテナが止まれば null（送らず、サーバーは前の値を保つ）。片方だけ読めなければ `unread` を付ける。
@@ -956,17 +959,21 @@ export async function readSessionQueue(
   signal?: AbortSignal,
   viewed: QueueRunTarget | null = null,
 ): Promise<SessionQueue | null> {
+  const tryRun = async (runner: CommandRunner, args: readonly string[]): Promise<CommandResult | null> => {
+    try {
+      return await runner(args, { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    } catch {
+      signal?.throwIfAborted();
+      return null;
+    }
+  };
   const runBy =
     (runnerOf: QueueShell["raw"]): Run =>
-    async ([command = "", ...args]) => {
-      try {
-        return await runnerOf(command)(args, { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
-      } catch {
-        signal?.throwIfAborted();
-        return null;
-      }
-    };
-  const exec: Exec = { run: runBy(shell.masked), rawRun: runBy(shell.raw), talks: facts };
+    async ([command = "", ...args]) =>
+      await tryRun(runnerOf(command), args);
+  const run = runBy(shell.masked);
+  const { status } = shell;
+  const exec: Exec = { run, rawRun: runBy(shell.raw), status: async (args) => await (status === undefined ? run(inMainRepo(...args)) : tryRun(status, args)), talks: facts };
   const planRead = await readPlan(exec, facts, nowMs);
   const plan = "value" in planRead ? planRead.value.plan : null;
   const clones = "value" in planRead ? planRead.value.clones : new Map<string, string>();

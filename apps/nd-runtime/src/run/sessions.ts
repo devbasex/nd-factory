@@ -20,6 +20,7 @@ import { createSessionGenerations } from "../session-generations.ts";
 import { createHandoffReceiver, createRelayFileReader } from "../session-handoffs.ts";
 import { createSecretReceiver } from "../session-secrets.ts";
 import { maskedRunner } from "../session-shell.ts";
+import { createStatusReads, type SharedRead } from "../session-status.ts";
 import type { RunBase } from "./base.ts";
 
 // セッションのコンテナと、始める途中のセッションへ渡すもの（シークレット・クラウドの証明・ミッションの証明・引継ぎ文書・PC の設定）の受け取り手
@@ -169,10 +170,12 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
   const maskedRunnerOf = (sessionId: string, command: string): CommandRunner => maskedRunner(sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
+  const statuses = createStatusReads();
+  const sharedRunnerOf = (sessionId: string, command: string, shared: SharedRead): CommandRunner => statuses.share(sessionId, shared, sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
   // ボリュームは、通り道の開いている間は nd ランタイムのコンテナに、ほかは収集コンテナにある
   const readRelayFile = createRelayFileReader(collector.docker, () => (runtimeContainer.open() ? RUNTIME_CONTAINER : collector.name), signal);
   /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
-  const jobs = delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), readRelayFile, signal }));
+  const jobs = delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, sharedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), readRelayFile, signal }));
   return {
     manager: sessionContainers,
     places: sessionPlaces,
