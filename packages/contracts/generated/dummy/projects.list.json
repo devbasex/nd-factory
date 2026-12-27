@@ -1,96 +1,96 @@
 {
-  "operation": "projects.list",
-  "normal": [
-    {
-      "ok": true,
-      "items": [
-        {
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-          "name": "acme-web",
-          "shared_document_repository": null
-        },
-        {
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
-          "name": "acme-api",
-          "shared_document_repository": null
-        }
-      ],
-      "next_cursor": null
-    }
-  ],
-  "empty": {
-    "ok": true,
-    "items": [],
-    "next_cursor": null
-  },
-  "edge": [
-    {
-      "ok": true,
-      "items": [
-        {
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-          "name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
-          "shared_document_repository": "ooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
-        }
-      ],
-      "next_cursor": null
-    }
-  ],
-  "failures": [
-    {
-      "ok": false,
-      "status": 400,
-      "reason": "item_invalid"
-    },
-    {
-      "ok": false,
-      "status": 404,
-      "reason": "not_found"
-    },
-    {
-      "ok": false,
-      "status": 403,
-      "reason": "role_insufficient"
-    }
-  ],
-  "byRole": null,
-  "after": {
-    "projects.create": [
-      {
-        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a301",
-        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-1",
-        "shared_document_repository": null
-      },
-      {
-        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a302",
-        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-2",
-        "shared_document_repository": null
-      },
-      {
-        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a303",
-        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-3",
-        "shared_document_repository": null
-      },
-      {
-        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a304",
-        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-4",
-        "shared_document_repository": null
-      },
-      {
-        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a305",
-        "team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
-        "name": "acme-new-5",
-        "shared_document_repository": null
-      }
-    ]
-  },
-  "byProject": null,
-  "refusals": null
+"operation": "projects.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "acme-web",
+"shared_document_repository": null
+},
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a002",
+"name": "acme-api",
+"shared_document_repository": null
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+"shared_document_repository": "ooooooooooooooooooooooooooooooooooooooo/rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+}
+],
+"byRole": null,
+"after": {
+"projects.create": [
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a301",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "acme-new-1",
+"shared_document_repository": null
+},
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a302",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "acme-new-2",
+"shared_document_repository": null
+},
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a303",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "acme-new-3",
+"shared_document_repository": null
+},
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a304",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "acme-new-4",
+"shared_document_repository": null
+},
+{
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a305",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"name": "acme-new-5",
+"shared_document_repository": null
+}
+]
+},
+"byProject": null,
+"refusals": null
 }

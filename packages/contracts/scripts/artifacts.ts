@@ -36,9 +36,8 @@ import {
   rowIdOf,
   type Shape,
 } from "../src/operation.ts";
-import { ITEM_REASONS, problemBody, type ReasonDef, REQUEST_REASONS } from "../src/reasons.ts";
+import { problemBody } from "../src/reasons.ts";
 import { AWS_ACCOUNT_ID, itemsArray } from "../src/values.ts";
-import { GenerateError } from "./generate-error.ts";
 
 // 操作の表から生成物を組む（設計の「生成物」の表）。どの関数も値を返すだけで、書くのは generate.ts
 
@@ -53,9 +52,6 @@ export type McpToolDoc = {
   annotations: { readOnlyHint: boolean; idempotentHint: boolean; destructiveHint: boolean };
 };
 export type RouteDoc = { method: "POST"; path: string; operation: string; endpoint: OperationDef["endpoint"] };
-type ReasonPair = { code: string; status: number };
-export type ReasonsDoc = { request: ReasonPair[]; item: ReasonPair[]; operations: Record<string, ReasonPair[]> };
-export type PendingDoc = { operation: string; owner: string };
 // 見本の場面。normal・edge・empty と、byRole.<役割>・byProject.<n>・after.<n>（n は見本の並びでの位置）、書いた後の反映先を照らす after。
 // 見本の鍵（プロジェクトの ID・見本の名前・行の ID）は場面の名前に入れない（鍵の値を CI のログに残さない）
 type ExampleScene = string;
@@ -98,10 +94,6 @@ function toSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
 
 function maxItemsOf(op: OperationDef): number {
   return op.allOrNothing?.maxItems ?? MAX_ITEMS;
-}
-
-function pair(r: ReasonDef): ReasonPair {
-  return { code: r.code, status: r.status };
 }
 
 // JSON Pointer の 1 つの段の書き方（RFC 6901。`~` を `~0`、`/` を `~1` にする）
@@ -221,21 +213,6 @@ export function buildMcpTools(ops: readonly OperationDef[], schemas: JsonSchemaD
 
 export function buildRoutes(ops: readonly OperationDef[]): RouteDoc[] {
   return ops.map((op) => ({ method: "POST", path: op.route, operation: op.name, endpoint: op.endpoint }));
-}
-
-export function buildReasons(ops: readonly OperationDef[]): ReasonsDoc {
-  const operations: Record<string, ReasonPair[]> = {};
-  for (const op of ops) operations[op.name] = itemReasonsOf(op).map(pair);
-  return { request: REQUEST_REASONS.map(pair), item: ITEM_REASONS.map(pair), operations };
-}
-
-export function buildPending(ops: readonly OperationDef[]): PendingDoc[] {
-  const out: PendingDoc[] = [];
-  for (const op of ops) {
-    const pending = [op.item, op.result].find(isPending);
-    if (pending) out.push({ operation: op.name, owner: pending.owner });
-  }
-  return out;
 }
 
 function seedOf(name: string): number {
@@ -491,7 +468,7 @@ export function examplesOf(op: OperationDef): ExampleSet {
   };
 }
 
-// 要素か結果のどちらかの形が未定なら作らない（buildPending と同じ判定。ダミーの送り手はその操作に 503 を返す）
+// 要素か結果のどちらかの形が未定なら作らない（ダミーの送り手はその操作に 503 を返す）
 export function buildDummy(op: OperationDef): DummyDoc | null {
   if (isPending(op.item) || isPending(op.result)) return null;
   const { normal, edge, empty, byRole, after, byProject, refusals } = examplesOf(op);
@@ -562,7 +539,7 @@ function shapeProblem(error: z.ZodError): string {
   return `結果の形に合わない（${codes.join("・")}）`;
 }
 
-// 生成物に出る形。入力欄（fields）と要素（item）は入力のモード、結果は出力のモードで出す（buildOperationSchemas・buildInputFields と同じ）
+// 生成物に出る形。入力欄（fields）と要素（item）は入力のモード、結果は出力のモードで出す（buildOperationSchemas と同じ）
 function publishedSchemasOf(op: OperationDef): Array<[ExampleScene, z.ZodType, "input" | "output"]> {
   const out: Array<[ExampleScene, z.ZodType, "input" | "output"]> = [];
   if (op.fields !== null) out.push(["schema.fields", op.fields, "input"]);
@@ -617,7 +594,7 @@ export function errorKindOf(e: unknown): string {
 export function checkExamples(ops: readonly OperationDef[]): ExampleProblem[] {
   const problems: ExampleProblem[] = [];
   for (const op of ops) {
-    // 生成物（input-fields.md・操作の JSON Schema・OpenAPI・MCP の道具）に出る形の定数・列挙値・項目名・説明などの文字列を、見本と同じ決まりで照らす。
+    // 生成物（操作の JSON Schema・OpenAPI・MCP の道具）に出る形の定数・列挙値・項目名・説明などの文字列を、見本と同じ決まりで照らす。
     // 判別値は afterSampleKey が %XX に替えて見本名にするため見本名の照らしでは見落とし、判別に使わない項目の z.literal・z.enum、
     // 入力欄の名前、.describe() の説明、正規表現は見本に出ないことがある。
     // 診断には値でなく、場面・値の種類・その場面で初めて照らす同じ種類の値の中での位置を載せる
@@ -1127,104 +1104,4 @@ function checkCreatedProjects(
   [...projects].forEach((project, n) => {
     if (!covered.has(project)) add(`プロジェクト別の見本の ${n + 1} 個目の鍵のプロジェクトに、作る行の見本が先頭の ${AFTER_ROWS} 件の中に無い`);
   });
-}
-
-const NO_BOUND = "—";
-
-function cell(text: string): string {
-  return text.replaceAll("|", "\\|");
-}
-
-// 定数・列挙・判別値の値を表に書く形。JSON の書き方にして、文字列は引用符で囲む（数の 1 は `1`、文字列の "1" は `"1"`）。
-// 型の欄（typeText）と枝の欄（branchTag）が同じ形で書き、型の違う同じ見た目の値を取り違えさせない
-function literalText(value: unknown): string {
-  return `\`${JSON.stringify(value)}\``;
-}
-
-// 入力欄の 1 つの項目の JSON Schema の型を表の文にする。表に出せない形は投げる。
-// where は診断に載せる場所（操作名と入力欄の位置）。入力欄の名前は秘密でありうるため載せない
-function typeText(where: string, schema: JsonSchema): string {
-  if ("const" in schema) return `定数 ${literalText(schema["const"])}`;
-  if (Array.isArray(schema["enum"])) return `列挙（${schema["enum"].map(literalText).join("・")}）`;
-  const anyOf = schema["anyOf"];
-  if (Array.isArray(anyOf)) {
-    // null は並びの最後に書き、同じ文になる選択肢は 1 つにまとめる
-    const members = anyOf as JsonSchema[];
-    const texts = members.filter((s) => s["type"] !== "null").map((s) => typeText(where, s));
-    return [...new Set(texts), ...(texts.length < members.length ? ["null"] : [])].join(" か ");
-  }
-  switch (schema["type"]) {
-    case "string":
-      return typeof schema["format"] === "string" ? `文字列（${schema["format"]}）` : typeof schema["pattern"] === "string" ? "文字列（形の決まり）" : "文字列";
-    case "integer":
-      return "整数";
-    case "number":
-      return "数";
-    case "boolean":
-      return "真偽";
-    case "array":
-      return `配列（${typeText(where, (schema["items"] as JsonSchema | undefined) ?? {})}）`;
-    case "object":
-      return "オブジェクト";
-  }
-  throw new GenerateError(`${where}: 入力欄の型を表に出せない`);
-}
-
-function rangeText(min: unknown, max: unknown, unit: string): string | null {
-  const lo = typeof min === "number" ? min : null;
-  const hi = typeof max === "number" ? max : null;
-  if (lo !== null && hi !== null) return `${lo}〜${hi}${unit}`;
-  if (hi !== null) return `${hi}${unit}まで`;
-  if (lo !== null) return `${lo}${unit}以上`;
-  return null;
-}
-
-// 数の範囲。両端を含む範囲は rangeText と同じ文にし、端を含まない境界（exclusiveMinimum・exclusiveMaximum）は「より大きい」「未満」で書く
-function numberRangeText(s: JsonSchema): string | null {
-  const exLo = typeof s["exclusiveMinimum"] === "number" ? s["exclusiveMinimum"] : null;
-  const exHi = typeof s["exclusiveMaximum"] === "number" ? s["exclusiveMaximum"] : null;
-  if (exLo === null && exHi === null) return rangeText(s["minimum"], s["maximum"], "");
-  const lo = exLo !== null ? `${exLo} より大きい` : typeof s["minimum"] === "number" ? `${s["minimum"]} 以上` : null;
-  const hi = exHi !== null ? `${exHi} 未満` : typeof s["maximum"] === "number" ? `${s["maximum"]} 以下` : null;
-  return [lo, hi].filter((t): t is string => t !== null).join("・");
-}
-
-function boundText(schema: JsonSchema): string {
-  const anyOf = schema["anyOf"];
-  const s = Array.isArray(anyOf) ? ((anyOf as JsonSchema[]).find((x) => x["type"] !== "null") ?? schema) : schema;
-  return rangeText(s["minLength"], s["maxLength"], " 字") ?? rangeText(s["minItems"], s["maxItems"], " 件") ?? numberRangeText(s) ?? NO_BOUND;
-}
-
-// 判別つきの union の枝の、判別の鍵の値（z.literal は const、z.enum は enum に出る）
-function branchTag(discriminator: string, prop: JsonSchema | undefined): string {
-  const values = prop === undefined ? [] : "const" in prop ? [prop["const"]] : Array.isArray(prop["enum"]) ? prop["enum"] : [];
-  return `\`${discriminator}\` = ${(values as unknown[]).map(literalText).join("・")}`;
-}
-
-// 入力欄を持つ操作ごとの、入力欄・型・必須・上限の Markdown の表（generated/input-fields.md）。判別つきの union は枝ごとに行を出す
-export function buildInputFields(ops: readonly OperationDef[]): string {
-  const out = ["# 入力欄の型と上限", "", "操作の定義の入力欄の形（`fields`）から `npm run generate` が作る生成物である。手で直さない。", ""];
-  for (const op of ops) {
-    if (op.fields === null) continue;
-    let schema: JsonSchema;
-    try {
-      schema = toSchema(op.fields, "input");
-    } catch {
-      throw new GenerateError(`${op.name}: 入力欄の形を表に出せない`);
-    }
-    const discriminator = op.fields instanceof z.ZodDiscriminatedUnion ? String(op.fields.def.discriminator) : null;
-    const branches = (Array.isArray(schema["oneOf"]) ? schema["oneOf"] : Array.isArray(schema["anyOf"]) ? schema["anyOf"] : [schema]) as JsonSchema[];
-    out.push(`## \`${op.name}\``, "", "| 枝 | 入力欄 | 型 | 必須 | 上限 |", "| --- | --- | --- | --- | --- |");
-    branches.forEach((branch, b) => {
-      const props = (branch["properties"] ?? {}) as Record<string, JsonSchema>;
-      const required = new Set((branch["required"] ?? []) as string[]);
-      const tag = discriminator === null ? NO_BOUND : branchTag(discriminator, props[discriminator]);
-      Object.entries(props).forEach(([name, prop], i) => {
-        const where = `${op.name} の ${b + 1} 番目の枝の ${i + 1} 番目の入力欄`;
-        out.push(`| ${cell(tag)} | \`${cell(name)}\` | ${cell(typeText(where, prop))} | ${required.has(name) ? "必須" : "任意"} | ${cell(boundText(prop))} |`);
-      });
-    });
-    out.push("");
-  }
-  return `${out.join("\n").trimEnd()}\n`;
 }

@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { DUMMY_DIR, GENERATED_DIR, GenerateError, generateArtifacts, generateArtifactsFor, json, operationFiles } from "../scripts/generate.ts";
+import { DUMMY_DIR, flatJson, GENERATED_DIR, GenerateError, generateArtifacts, generateArtifactsFor, json, operationFiles } from "../scripts/generate.ts";
 import { idOf } from "../src/ids.ts";
 import { defineOperation, type OperationDef, okItem } from "../src/operation.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { money } from "../src/values.ts";
 import { FIXTURE_OPERATIONS } from "./fixtures/operations.ts";
-import { FIXTURE_REVIEW_ANSWER, SCREEN_FIXTURE_OPERATIONS } from "./fixtures/screen-operations.ts";
+import { FIXTURE_REVIEW_ANSWER } from "./fixtures/screen-operations.ts";
 
 const OUTPUTS = ["packages/contracts/schema/settings.schema.json", "infra/settings.example.json", "docs/operations/setup.md", "packages/contracts/schema/approval-evidence.schema.json", "packages/contracts/schema/help.schema.json", "packages/contracts/schema/help-page.schema.json"];
 // 操作の表からの生成物。ダミーは index.json と、形を書いた操作の分だけ
@@ -20,9 +20,6 @@ const GENERATED = [
   `${GENERATED_DIR}/openapi.json`,
   `${GENERATED_DIR}/mcp-tools.json`,
   `${GENERATED_DIR}/routes.json`,
-  `${GENERATED_DIR}/reasons.json`,
-  `${GENERATED_DIR}/pending.json`,
-  `${GENERATED_DIR}/input-fields.md`,
   `${DUMMY_DIR}/index.json`,
   `${DUMMY_DIR}/sessions.create.json`,
   `${DUMMY_DIR}/sessions.delete.json`,
@@ -254,6 +251,17 @@ describe("json", () => {
   });
 });
 
+describe("flatJson", () => {
+  it("字下げだけを除き、改行・大きい値の空行・文字列の中の空白と改行はそのまま残す", () => {
+    const value = { text: "  a\n  b\u2028  c", big: Array.from({ length: 40 }, (_, i) => ({ text: "あ".repeat(300), i })), small: { a: [1, 2] } };
+    const text = flatJson(value);
+    expect(text).not.toMatch(/\n /);
+    expect(text).toContain("},\n\n{");
+    expect(text.split("\n")).toHaveLength(json(value).split("\n").length);
+    expect(JSON.parse(text)).toEqual(value);
+  });
+});
+
 describe("generateArtifacts", () => {
   // 操作の表の組み立ては 1 回に 1 秒を超える。ファイルの扱いだけを見るテストは、表ごとに 1 回だけ組み立てた結果を使う
   const WITH_FIXTURES: readonly OperationDef[] = [...OPERATIONS, ...FIXTURE_OPERATIONS];
@@ -418,13 +426,6 @@ describe("generateArtifacts", () => {
     await expect(run).rejects.toBeInstanceOf(GenerateError);
     await expect(run).rejects.toThrow(/fixture_reviews\.answer の after\[0\]/);
     expect(existsSync(join(root, GENERATED_DIR))).toBe(false);
-  });
-
-  it("入力欄を持つ操作の型と上限の表を input-fields.md に書く", async () => {
-    await generateArtifactsFor(root, "write", [...FEW_OPERATIONS, ...SCREEN_FIXTURE_OPERATIONS]);
-    const text = readFileSync(join(root, GENERATED_DIR, "input-fields.md"), "utf8");
-    expect(text).toContain("## `fixture_reviews.answer`");
-    expect(text).toContain("1〜2000 字");
   });
 
   it("見本は JSON Schema の必須のキーを持ち、client_id を持たない", async () => {
