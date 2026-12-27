@@ -432,7 +432,7 @@ describe("TABLES", () => {
     expect(ttl.sort()).toEqual(["audit", "connectors", "idempotency", "local", "projects", "secrets", "users"]);
   });
 
-  it("10 の索引の鍵と写す列が詳細設計と一致する", () => {
+  it("11 の索引の鍵と写す列が詳細設計と一致する", () => {
     const indexes = Object.values(TABLES).flatMap((t) => t.indexes.map((i) => ({ table: t.purpose, ...i })));
     expect(indexes).toEqual([
       { table: "users", name: "account-labels", partitionKey: "account_label", sortKey: "user_id", projection: ["email_verified"] },
@@ -445,6 +445,7 @@ describe("TABLES", () => {
       { table: "notices", name: "digest-pending", partitionKey: "digest_pending", sortKey: "sk", projection: ["user_id"] },
       { table: "local", name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
       { table: "local", name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
+      { table: "local", name: "container-sessions", partitionKey: "container_id", sortKey: "started_at", projection: ["machine_id"] },
     ]);
   });
 
@@ -458,7 +459,7 @@ describe("TABLES", () => {
     }
   });
 
-  it("db-local で started_at の列を持つのは手元の会話の行だけ（索引 local-sessions にチャンクの行が載らない）", () => {
+  it("db-local で started_at の列を持つのは手元の会話の行だけ（索引 local-sessions・container-sessions にチャンクの行が載らない）", () => {
     const holders = TABLES.local.rows.filter((r) => "started_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name);
     expect(holders).toEqual(["local_session"]);
   });

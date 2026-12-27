@@ -400,6 +400,8 @@ export const approvalRow = overwriteRow(1, {
   acceptance_test_id: verifyMaterial.shape.acceptance_test_id,
   // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い
   pr: z.int().min(1).optional(),
+  // 承認資料の merge.head（資料に無ければ null）。一覧と待ちの数と通知が、PR の今の先頭と比べるために、大きい資料を読まずに済ませる。PR を持たない依頼と前に書いた行には無い（#2940）
+  asked_head: z.string().max(64).nullable().optional(),
   material_digest: sha256Hex,
   state: decisionState,
   // 答えの ID は答えの要素の冪等の鍵（UUID）

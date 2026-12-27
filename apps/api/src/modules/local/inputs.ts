@@ -50,25 +50,36 @@ export async function ownMachine(ctx: HandlerContext, value: unknown): Promise<M
   return readsOwnLocal(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
 }
 
+const SHARED_MACHINES = Symbol("local.shared_machines");
+
+// ownMachine と同じ。1 回の要求の要素どうしで、同じマシンの行（大きい）を 1 回だけ読む。読むだけの操作が使う（書く操作は、確定をやり直すたびに読み直す）
+export async function sharedOwnMachine(ctx: HandlerContext, value: string): Promise<MachineRow | null> {
+  const shared = (ctx.requestScope.get(SHARED_MACHINES) ?? new Map()) as Map<string, Promise<MachineRow | null>>;
+  ctx.requestScope.set(SHARED_MACHINES, shared);
+  const machine = shared.get(value) ?? ownMachine(ctx, value);
+  shared.set(value, machine);
+  return await machine;
+}
+
 // 持ち主本人（ログインとミッションの証明）のマシン。委任からは、読むことも含めて断つ。ほかの人には在ることも 404 で隠す
 export async function ownerMachine(ctx: HandlerContext, value: unknown): Promise<MachineRow | null> {
   return isSelf(ctx.principal) ? await machineOf(ctx.db, ctx.principal.userId, value) : null;
 }
 
-// 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）
-export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
-  const machine = await ownMachine(ctx, item.machine_id);
+// 呼んだ人のマシンの、この主体に見せてよいセッション 1 つ。ownMachine が null のときと、ID の形が違うか見せないセッションは null（I36）。machineOfCaller は、マシンの読み方
+export async function ownSession(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }, machineOfCaller: (ctx: HandlerContext, value: string) => Promise<MachineRow | null> = ownMachine): Promise<{ machine: MachineRow; sessionId: Id<"ses"> } | null> {
+  const machine = await machineOfCaller(ctx, item.machine_id);
   const sessionId = parseId("ses", item.session_id);
   if (machine === null || sessionId === null || (await hiddenContainers(ctx)).has(sessionId)) return null;
   return { machine, sessionId };
 }
 
-// マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く
-export async function readInputs(db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> {
+// マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
+export async function readInputs(db: Db, machineId: string, nowMs: number, consistent = true): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "begins_with", value: "INPUT#" } }, { consistent: true, startKey });
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "begins_with", value: "INPUT#" } }, { consistent, startKey });
     for (const raw of page.items) {
       const read = readRow(localInputCodec, raw);
       if (read.ok && !isExpired(read.row.expire_at, nowMs) && !isPcConversation(read.row)) rows.push(read.row);

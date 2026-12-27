@@ -66,21 +66,34 @@ const SESSIONS_INDEX = "local-sessions";
 export type ListedSessionRow = Omit<LocalSessionRow, "files" | "commands">;
 const LISTED_COLUMNS = Object.keys(localSessionRow.shape).filter((column) => column !== "files" && column !== "commands");
 
-// ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。索引で候補のキーを引き、行は本体をまとめて強整合で読む。
-// 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話と、isWanted に合わない置き場の会話は、行を読む前に候補から落とす
-async function readListed(db: Db, machineId: Id<"mch">, prefix: string, depth: number, isWanted: (containerId: string) => boolean): Promise<ListedSessionRow[]> {
-  // 頁の間に起動の時刻が替わった会話は、索引に 2 回出うる
-  const sorts = new Set<string>();
+// 同じ会話の行を、コンテナごとに引く索引（tables.ts）。マシンの 30 日分の会話の代わりに、求めるコンテナの会話だけを読む
+const CONTAINER_SESSIONS_INDEX = "container-sessions";
+
+// 索引の 1 つの区切りを、最後の頁まで引く
+async function indexed(db: Db, index: string, column: string, value: string): Promise<StoredRow[]> {
+  const found: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.queryIndex("local", SESSIONS_INDEX, { partition: { column: "pk", value: partitionOf(machineId) } }, { startKey });
-    for (const raw of page.items) {
-      const sk = String(raw["sk"]);
-      const containerId = String(raw["container_id"]);
-      if (sk.startsWith(prefix) && sk.split("#").length === depth && containerId !== HOST_CONTAINER_ID && isWanted(containerId)) sorts.add(sk);
-    }
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.queryIndex("local", index, { partition: { column, value } }, { startKey });
+    found.push(...page.items);
     startKey = page.lastKey;
   } while (startKey !== null);
+  return found;
+}
+
+// マシンの会話の候補のうち、isWanted に合う置き場のもの
+const ofMachine = async (db: Db, machineId: Id<"mch">, isWanted: (containerId: string) => boolean): Promise<StoredRow[]> =>
+  (await indexed(db, SESSIONS_INDEX, "pk", partitionOf(machineId))).filter((raw) => isWanted(String(raw["container_id"])));
+
+// 渡したコンテナの会話の候補。コンテナの ID はマシンの間で重なりうるので、ほかのマシンの行を落とす
+const ofContainers = async (db: Db, machineId: Id<"mch">, containerIds: Iterable<string>): Promise<StoredRow[]> =>
+  (await Promise.all([...new Set(containerIds)].map((id) => indexed(db, CONTAINER_SESSIONS_INDEX, "container_id", id)))).flat().filter((raw) => raw["machine_id"] === machineId);
+
+// 索引で引いた候補のうち、ソートキーが prefix で始まり、区切りの数が depth の会話の行を、ソートキーの順に返す。行は本体をまとめて強整合で読む。
+// 往復の回数は会話の数によらず、30 日分のチャンクも読まない。PC のシェルの会話は、行を読む前に候補から落とす
+async function readListed(db: Db, machineId: Id<"mch">, candidates: readonly StoredRow[], prefix: string, depth: number): Promise<ListedSessionRow[]> {
+  // 頁の間に起動の時刻が替わった会話は、索引に 2 回出うる
+  const sorts = new Set(candidates.filter((raw) => raw["container_id"] !== HOST_CONTAINER_ID).map((raw) => String(raw["sk"])).filter((sk) => sk.startsWith(prefix) && sk.split("#").length === depth));
   const found = await db.getMany("local", [...sorts].map((sk) => ({ pk: partitionOf(machineId), sk })), true, LISTED_COLUMNS);
   const sortOf = (row: ListedSessionRow): string => sessionSortOf(row.container_id, row.session_id, row.agent_id ?? null);
   return found
@@ -95,14 +108,19 @@ async function readListed(db: Db, machineId: Id<"mch">, prefix: string, depth: n
 // コンテナの中の本体の手元の会話の行だけを返す（チャンクの行とサブエージェントの会話の行を除く）。isWanted を渡せば、その置き場の会話だけを読む
 export async function readSessions(db: Db, machineId: Id<"mch">, isWanted: (containerId: string) => boolean = () => true): Promise<readonly ListedSessionRow[]> {
   // 本体の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID> の 3 区切り
-  return readListed(db, machineId, "SESSION#", 3, isWanted);
+  return readListed(db, machineId, await ofMachine(db, machineId, isWanted), "SESSION#", 3);
+}
+
+// 渡したコンテナの中の、本体の手元の会話の行だけを返す。読む量は、ほかのコンテナの会話の数によらない。求めるコンテナが分かっているときに readSessions の代わりに使う
+export async function readContainerSessions(db: Db, machineId: Id<"mch">, containerIds: Iterable<string>): Promise<readonly ListedSessionRow[]> {
+  return readListed(db, machineId, await ofContainers(db, machineId, containerIds), "SESSION#", 3);
 }
 
 // その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
 // 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
 export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly ListedSessionRow[]> {
   // サブエージェントの会話の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID> の 5 区切り
-  const rows = await readListed(db, machineId, `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5, () => true);
+  const rows = await readListed(db, machineId, await ofContainers(db, machineId, [containerId]), `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5);
   return rows
     .filter((row) => !isExpired(row.expire_at, nowMs))
     .slice(0, SUBAGENT_LIST_MAX)
