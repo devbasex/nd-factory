@@ -74,37 +74,46 @@ function statements(doc: Doc, effect: "Allow" | "Deny", action: string, resource
   );
 }
 
-// テスト用の設定に GitHub の client_id を足した設定のファイル。署名の KMS の鍵と仲介の関数も合成する
-function githubSettingsFile(): string {
-  const settings = JSON.parse(readFileSync(FIXTURE, "utf8")) as { login: Record<string, unknown> };
-  settings.login.github = { client_id: "acme-github-client", signing_keys: ["a", "b"], active_signing_key: "a" };
-  const path = join(mkdtempSync(join(tmpdir(), "nd-settings-")), "settings.json");
-  writeFileSync(path, JSON.stringify(settings));
-  return path;
-}
-
 // 作り物のドメインとホストゾーン（#708）
 const DOMAIN = { name: "nd.example.com", hosted_zone_id: "Z0000000EXAMPLE" };
 
-// テスト用の設定に domain を足した設定のファイル。証明書のカスタムリソースと A と AAAA のレコードも合成する
-function domainSettingsFile(): string {
-  const settings = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, unknown>;
-  settings.domain = DOMAIN;
+type FixtureSettings = Record<string, unknown> & { login: Record<string, unknown> };
+
+// テスト用の設定を書き換えた設定のファイル
+function settingsFile(...changes: ReadonlyArray<(settings: FixtureSettings) => void>): string {
+  const settings = JSON.parse(readFileSync(FIXTURE, "utf8")) as FixtureSettings;
+  for (const change of changes) change(settings);
   const path = join(mkdtempSync(join(tmpdir(), "nd-settings-")), "settings.json");
   writeFileSync(path, JSON.stringify(settings));
   return path;
 }
 
+// 署名の KMS の鍵と仲介の関数も合成する
+const addGithub = (settings: FixtureSettings) => {
+  settings.login.github = { client_id: "acme-github-client", signing_keys: ["a", "b"], active_signing_key: "a" };
+};
+// 証明書のカスタムリソースと A と AAAA のレコードも合成する
+const addDomain = (settings: FixtureSettings) => {
+  settings.domain = DOMAIN;
+};
+// 費用と異常の知らせのトピックの購読も合成する
+const addOpsEmails = (settings: FixtureSettings) => {
+  settings.ops = { notify_emails: ["ops@example.com"] };
+};
+
 const APP_SETTINGS_FILES = [
   ["GitHub の設定なし", () => FIXTURE],
-  ["GitHub の client_id あり", githubSettingsFile],
-  ["domain あり", domainSettingsFile],
+  ["GitHub の client_id あり", () => settingsFile(addGithub)],
+  ["domain あり", () => settingsFile(addDomain)],
+  ["GitHub の client_id・domain・知らせのメールあり", () => settingsFile(addGithub, addDomain, addOpsEmails)],
 ] as const;
 
-function appTemplate(settingsFile: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
+function appTemplate(file: string): Record<string, { Type: string; Properties?: Record<string, unknown> }> {
   const app = newApp();
+  // cdk の CLI は既定でこの値を渡し、合成の結果に AWS::CDK::Metadata が入る
+  app.node.setContext("aws:cdk:version-reporting", true);
   buildApp(app, {
-    ND_SETTINGS: settingsFile,
+    ND_SETTINGS: file,
     ND_STACKS: "app",
     CDK_DEFAULT_ACCOUNT: "123456789012",
     CDK_DEFAULT_REGION: "us-west-2",
@@ -189,6 +198,17 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     expect(types.filter((t) => !(t in EXECUTION_ALLOW) && !(t in LOCAL_EXECUTION_ALLOW))).toEqual([]);
   });
 
+  it("許可の表に、設定を変えたどのアプリのスタックの合成にも出ない型の行が無い", () => {
+    const synthesized = new Set(APP_SETTINGS_FILES.flatMap(([, file]) => Object.values(appTemplate(file())).map((r) => r.Type)));
+    const rows = [...Object.keys(EXECUTION_ALLOW), ...Object.keys(LOCAL_EXECUTION_ALLOW)];
+    expect(rows.filter((type) => !synthesized.has(type))).toEqual([]);
+  });
+
+  it("消した DB とネットワークのサービス（RDS・EC2・ECS）の操作を許さない", () => {
+    const allowed = doc.Statement.filter((s) => s.Effect === "Allow").flatMap((s) => list(s.Action));
+    expect(allowed.filter((a) => /^(rds|rds-data|ec2|ecs):/.test(a))).toEqual([]);
+  });
+
   it("拒否の文は 1 つ目の実行の管理ポリシーだけが持ち、2 つ目は許可だけを持つ", () => {
     expect(main.Statement.some((s) => s.Effect === "Deny")).toBe(true);
     expect(local.Statement.filter((s) => s.Effect !== "Allow")).toEqual([]);
@@ -256,7 +276,7 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     expect(allowed).toHaveLength(2);
     for (const s of allowed) expect(s.Resource).toEqual([`${ACCOUNT_ARN}:role/acme-test-app-*`]);
     expect(allowed.map((s) => s.Condition)).toEqual([
-      { StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com", "ecs-tasks.amazonaws.com"] } },
+      { StringEquals: { "iam:PassedToService": ["lambda.amazonaws.com"] } },
       { StringEquals: { "iam:PassedToService": ["scheduler.amazonaws.com"] } },
     ]);
   });
@@ -270,27 +290,14 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     }
   });
 
-  it("利用者の表を作る権限: ListTables は全体に、サービスリンクロールの作成は DynamoDB のものに許す", () => {
+  it("利用者の表を作る権限: ListTables は全体に、サービスリンクロールの作成は DynamoDB のものだけに許す", () => {
     expect(statements(doc, "Allow", "dynamodb:ListTables", "*")).not.toEqual([]);
     const slr = `${ACCOUNT_ARN}:role/aws-service-role/replication.dynamodb.amazonaws.com/AWSServiceRoleForDynamoDBReplication`;
     expect(statements(doc, "Allow", "iam:CreateServiceLinkedRole", slr)).not.toEqual([]);
+    expect(statements(doc, "Allow", "iam:CreateServiceLinkedRole").flatMap((s) => list(s.Resource))).toEqual([
+      `${ACCOUNT_ARN}:role/aws-service-role/replication.dynamodb.amazonaws.com/*`,
+    ]);
     expect(statements(doc, "Allow", "dynamodb:CreateTable", `arn:aws:dynamodb:us-west-2:${FAKE_ACCOUNT}:table/other`)).toEqual([]);
-  });
-
-  it.each([
-    ["rds:DeleteDBSnapshot", "snapshot"],
-    ["rds:DeleteDBClusterSnapshot", "cluster-snapshot"],
-  ])("%s は、この設置の名前のスナップショットにも許さない", (action, kind) => {
-    expect(statements(doc, "Allow", action, `arn:aws:rds:us-west-2:${FAKE_ACCOUNT}:${kind}:acme-test-backup`)).toEqual([]);
-  });
-
-  it.each([
-    ["rds:DeleteDBCluster", "cluster"],
-    ["rds:DeleteDBInstance", "db"],
-    ["rds:DeleteDBClusterParameterGroup", "cluster-pg"],
-    ["rds:DeleteDBSubnetGroup", "subgrp"],
-  ])("%s は、この設置の名前の資源に許す", (action, kind) => {
-    expect(statements(doc, "Allow", action, `arn:aws:rds:us-west-2:${FAKE_ACCOUNT}:${kind}:acme-test-example`)).not.toEqual([]);
   });
 
   it("パイプラインの失敗の知らせのトピックを変えられない", () => {
@@ -300,7 +307,6 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
 
   const allowedWithTags = (action: string, resource: string, tags: Record<string, string>) => allows(doc, action, resource, tags);
   const USER_POOL = `arn:aws:cognito-idp:us-west-2:${FAKE_ACCOUNT}:userpool/us-west-2_EXAMPLE`;
-  const VPC = `arn:aws:ec2:us-west-2:${FAKE_ACCOUNT}:vpc/vpc-EXAMPLE`;
   const API = "arn:aws:apigateway:us-west-2::/apis/example";
 
   it.each([
@@ -318,8 +324,6 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
     ["cognito-idp:DescribeManagedLoginBrandingByClient", USER_POOL],
     ["cloudfront:UpdateDistribution", DISTRIBUTION],
     ["cloudfront:DeleteDistribution", DISTRIBUTION],
-    ["ec2:DeleteVpc", VPC],
-    ["ec2:CreateTags", VPC],
     ["apigateway:DELETE", API],
   ])("%s は、この設置のタグの資源に許し、別の設置のタグの資源を拒む", (action, resource) => {
     expect(allowedWithTags(action, resource, tagsOf("ResourceTag", "acme", "test"))).toBe(true);
@@ -509,6 +513,11 @@ describe("appPermissionsBoundary", () => {
     "codebuild:StartBuild",
   ])("%s を許さない", (action) => {
     expect(statements(doc, "Allow", action)).toEqual([]);
+  });
+
+  it("消した DB とネットワークのサービス（RDS・EC2・ECS・ECR）の操作を許さない", () => {
+    const allowed = doc.Statement.filter((s) => s.Effect === "Allow").flatMap((s) => list(s.Action));
+    expect(allowed.filter((a) => /^(rds|rds-data|ec2|ecs|ecr):/.test(a))).toEqual([]);
   });
 
   it.each(["ssm:PutParameter", "ssm:DeleteParameter", "ssm:DeleteParameters"])("2 つのパラメーターへの %s を明示して拒否する", (action) => {

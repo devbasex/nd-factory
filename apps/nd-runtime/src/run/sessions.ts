@@ -8,6 +8,7 @@ import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
 import { createSessionJobs, delegateJobs } from "../session-jobs.ts";
+import { createSessionLinks } from "../session-links.ts";
 import { createCarryAsks } from "../session-carry-asks.ts";
 import { createCarryOmittedStore } from "../session-carry-omitted.ts";
 import { createCarryReceiver } from "../session-carry-receiver.ts";
@@ -171,13 +172,16 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const maskedRunnerOf = (sessionId: string, command: string): CommandRunner => maskedRunner(sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
   // ボリュームは、通り道の開いている間は nd ランタイムのコンテナに、ほかは収集コンテナにある
   const readRelayFile = createRelayFileReader(collector.docker, () => (runtimeContainer.open() ? RUNTIME_CONTAINER : collector.name), signal);
+  const localJobs = createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), readRelayFile, signal });
   /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
-  const jobs = delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), readRelayFile, signal }));
+  const jobs = delegateJobs(runtimeContainer, localJobs);
   return {
     manager: sessionContainers,
     places: sessionPlaces,
     isRunning: async (sessionId: string): Promise<boolean> => (await sessionPlaces()).some((place) => place.container_id === sessionId),
     jobs,
+    /** セッションのコンテナの中のプログラムとシェルへのつなぎ。同じくコンテナの部分に任せ、動かない間は本体で行う */
+    links: createSessionLinks(runtimeContainer, localJobs),
     /** セッションのコンテナの名前 */
     containerOf,
     generations,

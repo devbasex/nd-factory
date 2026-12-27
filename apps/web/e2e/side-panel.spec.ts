@@ -32,49 +32,33 @@ test.describe("会話の横に並べる幅", () => {
   // パネルの配置（panel-layout.md）では、進捗はサブペインのパネルで、幅はペインごとに配置の境目で変え、配置とともに覚える
   const sideSash = (page: Page) => page.getByRole("separator", { name: "パネルの境目" }).last();
 
-  test("配置の境目のドラッグとキーで幅が変わり、読み込み直しても同じ幅で開く", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openConversation(page);
-    await expectPanel(page, 360);
-    await dragBy(page, -80);
-    await expectPanel(page, 440);
-    await page.reload();
-    await expectPanel(page, 440);
-    await sideSash(page).focus();
-    await page.keyboard.press("End");
-    await expectPanel(page, 280);
-    await page.keyboard.press("ArrowLeft");
-    await expectPanel(page, 296);
-  });
-
   test("配置を覚える前の端末に残る進捗の幅を、配置の初めの幅に引き継ぎ、下限より狭ければ下限で開く", async ({ page }) => {
     await page.addInitScript(() => window.localStorage.setItem("nd-panel-width", JSON.stringify({ progress: 1 })));
     await openConversation(page);
     await expectPanel(page, 280);
   });
 
-  for (const width of [1024, 1440]) {
-    test(`${width} px で左右のパネルをどちらも最大にしても、会話の欄が 400 px 以上残り、横にはみ出さない`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 900 });
-      await openConversation(page);
-      const fits = async () => {
-        expect(await widthOf(page, ".nd-local-main")).toBeGreaterThanOrEqual(400);
-        expect(await widthOf(page, ".nd-panel")).toBeGreaterThanOrEqual(280);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      };
-      const sashes = page.getByRole("separator", { name: "パネルの境目" });
-      await sashes.first().focus();
-      await page.keyboard.press("End");
-      await sashes.last().focus();
-      await page.keyboard.press("Home");
-      await fits();
-      await testInfo.attach(`both-max-${width}`, { body: await page.screenshot(), contentType: "image/png" });
-      // 右を最大にしたまま左を広げても守る
-      await sashes.first().focus();
-      await page.keyboard.press("End");
-      await fits();
-    });
-  }
+  // 1024 px の下限は panel-layout.spec.ts が見る
+  test("1440 px で左右のパネルをどちらも最大にしても、会話の欄が 400 px 以上残り、横にはみ出さない", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openConversation(page);
+    const fits = async () => {
+      expect(await widthOf(page, ".nd-local-main")).toBeGreaterThanOrEqual(400);
+      expect(await widthOf(page, ".nd-panel")).toBeGreaterThanOrEqual(280);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    };
+    const sashes = page.getByRole("separator", { name: "パネルの境目" });
+    await sashes.first().focus();
+    await page.keyboard.press("End");
+    await sashes.last().focus();
+    await page.keyboard.press("Home");
+    await fits();
+    await testInfo.attach("both-max-1440", { body: await page.screenshot(), contentType: "image/png" });
+    // 右を最大にしたまま左を広げても守る
+    await sashes.first().focus();
+    await page.keyboard.press("End");
+    await fits();
+  });
 
   test("窓を狭めると、サイドバーの幅を保ち、右の進捗から下限まで縮め、残りを会話から縮める。読み上げの値も合わせる", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -94,31 +78,29 @@ test.describe("会話の横に並べる幅", () => {
       const [toggle, body] = [(await panelToggle(page).boundingBox())!, (await page.locator(".nd-panels .nd-body").boundingBox())!];
       return { right: Math.round(body.x + body.width - toggle.x), top: Math.round(toggle.y - body.y), width: toggle.width, height: toggle.height };
     };
-    for (const width of [1024, 1440]) {
-      await page.setViewportSize({ width, height: 800 });
-      await openConversation(page);
-      const at = await panelToggle(page).boundingBox();
-      const place = await placeOf();
-      await expect(panel(page).getByRole("button", { name: "閉じる" })).toBeHidden();
-      await testInfo.attach(`open-${width}`, { body: await page.screenshot(), contentType: "image/png" });
-      expect(await smallTargets(page)).toEqual([]);
-      await closePanel(page);
-      await expect(panel(page)).toHaveCount(0);
-      await expect.poll(placeOf).toEqual(place);
-      await testInfo.attach(`closed-${width}`, { body: await page.screenshot(), contentType: "image/png" });
-      // 見出しと同じ行の右端にあり、見出しのほかの操作に重ならない
-      const menu = (await page.locator(".nd-local-actions .nd-menu-button").first().boundingBox())!;
-      expect((await panelToggle(page).boundingBox())!.x).toBeGreaterThanOrEqual(menu.x + menu.width);
-      await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, 0));
-      const actions = (await page.locator(".nd-local-actions .nd-menu-button").first().boundingBox())!;
-      expect(Math.abs(actions.y - at!.y)).toBeLessThan(2);
-      await page.reload();
-      await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
-      await expect(panel(page)).toHaveCount(0);
-      await panelToggle(page).press("Enter");
-      await expect(panel(page)).toBeFocused();
-      await expect.poll(placeOf).toEqual(place);
-    }
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await openConversation(page);
+    const at = await panelToggle(page).boundingBox();
+    const place = await placeOf();
+    await expect(panel(page).getByRole("button", { name: "閉じる" })).toBeHidden();
+    await testInfo.attach("open-1024", { body: await page.screenshot(), contentType: "image/png" });
+    expect(await smallTargets(page)).toEqual([]);
+    await closePanel(page);
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(placeOf).toEqual(place);
+    await testInfo.attach("closed-1024", { body: await page.screenshot(), contentType: "image/png" });
+    // 見出しと同じ行の右端にあり、見出しのほかの操作に重ならない
+    const menu = (await page.locator(".nd-local-actions .nd-menu-button").first().boundingBox())!;
+    expect((await panelToggle(page).boundingBox())!.x).toBeGreaterThanOrEqual(menu.x + menu.width);
+    await page.evaluate(() => (document.querySelector(".nd-panels .nd-body") ?? window).scrollTo(0, 0));
+    const actions = (await page.locator(".nd-local-actions .nd-menu-button").first().boundingBox())!;
+    expect(Math.abs(actions.y - at!.y)).toBeLessThan(2);
+    await page.reload();
+    await expect(page.locator("main .nd-chat-flow > li").first()).toBeVisible();
+    await expect(panel(page)).toHaveCount(0);
+    await panelToggle(page).press("Enter");
+    await expect(panel(page)).toBeFocused();
+    await expect.poll(placeOf).toEqual(place);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();

@@ -9,15 +9,18 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { createCommandRunner } from "../src/command.ts";
 import { createEditorLinks, type EditorLinks } from "../src/editor.ts";
 import { createSessionTerminals, type SessionTerminals } from "../src/session-terminals.ts";
+import { sessionNames } from "../src/session-containers.ts";
 import { openTerminalShell } from "../src/terminal-shell.ts";
+import { createLinkWorld, type LinkWorld } from "./fixtures/session-links.ts";
+import { MACHINE_ID } from "./support.ts";
 
 // ターミナルパネルの通し（docs/nd-factory/terminal-panel.md。#2046）。本物のコンテナ（--cap-drop ALL・no-new-privileges）で、本物の nd ランタイムのつなぎ
 // （createEditorLinks と createSessionTerminals）が Docker の API でシェルを開き、中継の 1 本で入出力を運ぶ。中継は、通の中身を開かずに渡す偽を置く。
 // イメージは ND_SESSION_IMAGE（無ければ bash・procps の入った node:bookworm）。打つには Docker（接続先は UNIX ソケット）が要る
 
 const IMAGE = process.env["ND_SESSION_IMAGE"] ?? "public.ecr.aws/docker/library/node:bookworm";
-const CONTAINER = `nd-terminals-it-${randomBytes(4).toString("hex")}`;
-const SESSION = "ses_00000000-0000-7000-8000-000000000003";
+const SESSION = `ses_00000000-0000-7000-8000-${randomBytes(6).toString("hex")}`;
+const CONTAINER = sessionNames(SESSION, MACHINE_ID).container;
 const terminalId = (n: number): string => `trm_00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 const instruct = (n: number, action: "open" | "close"): SessionTerminalInstruction => ({ session_id: SESSION, terminal_id: terminalId(n), action });
 
@@ -33,6 +36,7 @@ const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout:
 
 describe("ターミナルパネルの通し", () => {
   let relay: WebSocketServer;
+  let world: LinkWorld;
   let links: EditorLinks;
   let terminals: SessionTerminals;
   const frames: string[] = [];
@@ -88,16 +92,17 @@ describe("ターミナルパネルの通し", () => {
   const type = (browser: Browser, n: number, text: string): void => browser.request(n, { op: "input", data: `${text}\r` });
 
   beforeAll(async () => {
-    docker("run", "-d", "--name", CONTAINER, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "node", "--tmpfs", "/work:exec,uid=1000,gid=1000", "--entrypoint", "sleep", IMAGE, "infinity");
+    docker("run", "-d", "--name", CONTAINER, "--label", `dev.nd-factory.machine=${MACHINE_ID}`, "--label", "dev.nd-factory.role=session", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "node", "--tmpfs", "/work:exec,uid=1000,gid=1000", "--entrypoint", "sleep", IMAGE, "infinity");
     docker("exec", CONTAINER, "mkdir", "-p", "/work/demo");
     relay = new WebSocketServer({ port: 0 });
     await new Promise<void>((resolve) => relay.on("listening", resolve));
     const log = (kind: string, fields?: Record<string, unknown>): void => void logged.push(JSON.stringify({ kind, fields }));
     const runner = createCommandRunner("docker");
-    terminals = createSessionTerminals({ onUnlinked: () => undefined, openShell: async (_session, folder, size) => await openTerminalShell(runner, CONTAINER, folder, size), log });
+    // シェルの出力は、nd ランタイムのコンテナの部分が読む。本体の中の同じ実装は session-terminals.test.ts が確かめる
+    world = await createLinkWorld("コンテナの部分", [], { docker: runner, openShell: openTerminalShell });
+    terminals = createSessionTerminals({ onUnlinked: () => undefined, links: world.links, log });
     links = createEditorLinks({
-      exec: () => Promise.reject(new Error("ファイルの操作は使わない")),
-      container: () => CONTAINER,
+      links: world.links,
       omitted: async () => ({ ok: false, error: "not_found" }),
       terminals,
       log,
@@ -107,6 +112,7 @@ describe("ターミナルパネルの通し", () => {
   afterAll(async () => {
     terminals?.closeAll();
     links?.closeAll();
+    await world?.close();
     if (relay !== undefined) await new Promise((resolve) => relay.close(resolve));
     spawnSync("docker", ["rm", "-f", CONTAINER]);
   });

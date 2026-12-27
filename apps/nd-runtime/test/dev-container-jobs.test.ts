@@ -41,6 +41,7 @@ beforeEach(async () => {
     ...noOperationTargets,
     devContainers,
     startable: async () => true,
+    inUse: () => false,
     removeCollector: async () => undefined,
     restoreCollector: async () => undefined,
     now: () => NOW,

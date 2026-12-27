@@ -31,6 +31,8 @@ export type RunArea = {
   dockerReady?(): void;
   /** nd ランタイムの更新を待たせるか */
   busy?(): boolean;
+  /** nd ランタイムのコンテナの部分の入れ替えを待たせるか */
+  usesPart?(): boolean;
   /** 繰り返しの 1 回ごと。間隔が来ていれば、裏で読み始める */
   poll?(at: number): void;
   /** セッションのコンテナの中を読む回。変わったものがあれば真 */

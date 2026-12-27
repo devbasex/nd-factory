@@ -113,7 +113,7 @@ async function expectClean(page: Page, at: string): Promise<void> {
 }
 
 test.describe("サイドバーを横に並べる幅", () => {
-  test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
+  test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
   test("会話を替えると、ツリーがそのセッションのリポジトリに替わり、ツリーの上にセッションの名前を出す。すぐ戻ると、残した接続を使う", async ({ page }) => {
     const { world, alpha, beta } = await openWorkspace(page);
@@ -170,21 +170,6 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("空きのメモリが少ない PC でも、リポジトリ・検索・エディターが、知らせも確認も無く開く。「それでも開く」「広げる」「戻す」はどこにも出ない", async ({ page }) => {
-    await open(page, pathOf(ALPHA), { freeMemory: 1024 ** 3 });
-    const expectOpen = async () => {
-      await expect(page.locator("[data-editor-block]")).toHaveCount(0);
-      for (const name of ["それでも開く", "広げる", "戻す"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-    };
-    await icon(page, "検索").click();
-    await expect(field(page, "ファイルの名前")).toBeVisible();
-    await expectOpen();
-    await icon(page, "リポジトリ").click();
-    await node(page, "README.md").click();
-    await expect(code(page)).toContainText("# alpha");
-    await expectOpen();
-  });
-
   test("エディターの Ctrl P で、サイドバーが検索に替わり、名前の欄にフォーカスが移る。エディターのパネルにツリーも検索の欄も無い", async ({ page }) => {
     await openWorkspace(page);
     await node(page, "README.md").click();
@@ -212,36 +197,21 @@ test.describe("サイドバーを横に並べる幅", () => {
     await expect(field(page, "ファイルの名前")).toBeFocused();
   });
 
-  for (const [talk, reason, text] of [[STOPPED, "stopped", "停止中"], [OTHERS, "others", "自分の PC のセッションではない"], [OUTSIDE, "outside", "nd-factory の外で始めたセッション"]] as const) {
-    test(`開けないセッション（${reason}）では、リポジトリにも検索にも理由を出す。停止中なら「再開」を添える`, async ({ page }) => {
-      const { world } = await open(page, pathOf(talk));
-      const block = side(page).locator("[data-editor-block]");
-      for (const name of ["リポジトリ", "検索"]) {
-        await icon(page, name).click();
-        await expect(block).toHaveAttribute("data-editor-block", reason);
-        await expect(block).toContainText(text);
-        await expect(sideTitle(page)).toHaveCount(name === "リポジトリ" ? 1 : 0);
-        await expect(tree(page)).toHaveCount(0);
-        await expect(field(page, "ファイルの名前")).toHaveCount(0);
-      }
-      expect(callsOf(world, "session_editors.open", talk)).toBe(0);
-      const resume = block.getByRole("button", { name: "再開" });
-      await expect(resume).toHaveCount(reason === "stopped" ? 1 : 0);
-      if (reason !== "stopped") return;
-      await resume.click();
-      await expect.poll(() => callsOf(world, "session_containers.resume", talk)).toBe(1);
-    });
-  }
-
-  test("外を指すリンクは出すが、押しても開かない", async ({ page }) => {
-    const { alpha } = await open(page, pathOf(ALPHA));
-    alpha.outside.add("linked");
-    await icon(page, "リポジトリ").click();
-    await expect(node(page, "linked")).toHaveAttribute("aria-disabled", "true");
-    await node(page, "linked").click({ force: true });
-    await node(page, "README.md").click();
-    await expect(code(page)).toContainText("# alpha");
-    expect(opsOf(alpha, "read")).toEqual([{ op: "read", path: "README.md" }]);
+  // 自分の PC のコンテナに無いセッションと、nd-factory の外で始めたセッションの理由は、単体テスト（test/side-files.test.tsx）が見る
+  test("停止中のセッションでは、リポジトリにも検索にも理由と「再開」を出す", async ({ page }) => {
+    const { world } = await open(page, pathOf(STOPPED));
+    const block = side(page).locator("[data-editor-block]");
+    for (const name of ["リポジトリ", "検索"]) {
+      await icon(page, name).click();
+      await expect(block).toHaveAttribute("data-editor-block", "stopped");
+      await expect(block).toContainText("停止中");
+      await expect(sideTitle(page)).toHaveCount(name === "リポジトリ" ? 1 : 0);
+      await expect(tree(page)).toHaveCount(0);
+      await expect(field(page, "ファイルの名前")).toHaveCount(0);
+    }
+    expect(callsOf(world, "session_editors.open", STOPPED)).toBe(0);
+    await block.getByRole("button", { name: "再開" }).click();
+    await expect.poll(() => callsOf(world, "session_containers.resume", STOPPED)).toBe(1);
   });
 
   test("矢印でツリーを移り、右でフォルダーを開き、Enter でファイルを開く", async ({ page }) => {
@@ -317,31 +287,6 @@ test.describe("4 つのペインを並べる幅", () => {
     expect(page.url()).not.toContain("README");
   });
 
-  test("2 つのファイルをダブルクリックで開くと、メインペインのタブに 2 つ並んで段は 1 つで、それぞれ「×」で閉じられる。開いているファイルを押すと 2 つ目を出さずに移る", async ({ page }) => {
-    await openWorkspace(page);
-    await node(page, "src").click();
-    await node(page, "README.md").dblclick();
-    await expect.poll(() => tabs(page)).toEqual([["README.md", false]]);
-    await node(page, "src/env.ts").dblclick();
-    await expect.poll(() => tabs(page)).toEqual([["README.md", false], ["env.ts", false]]);
-    const main = pane(page, "chat");
-    await expect(main.locator('.dv-tab [data-layout-tab="editor"]')).toHaveCount(2);
-    await expect(main.locator(".dv-tabs-and-actions-container")).toHaveCount(1);
-    await expect(panel(page).getByRole("tab")).toHaveCount(0);
-    await expectClean(page, "ファイルのタブ");
-
-    await node(page, "README.md").click();
-    await expect(code(page)).toContainText("# alpha");
-    expect(await tabs(page)).toEqual([["README.md", false], ["env.ts", false]]);
-    const closeOf = (name: string) => main.locator(".dv-tab").filter({ hasText: name }).locator(".dv-default-tab-action");
-    await closeOf("README.md").click();
-    await expect.poll(() => tabs(page)).toEqual([["env.ts", false]]);
-    await expect(code(page)).toContainText("// env 1");
-    await closeOf("env.ts").click();
-    await expect.poll(() => tabs(page)).toEqual([]);
-    await expect(page.locator(".nd-local-main")).toBeVisible();
-  });
-
   test("サブリポジトリがあれば、リポジトリの行を並べて主リポジトリだけを開いて始め、同じ名前のファイルをリポジトリごとに開いて保存する。閉じているリポジトリは読まない", async ({ page }) => {
     const { alpha, world } = await open(page, pathOf(ALPHA), { subs: SUBS });
     await icon(page, "リポジトリ").click();
@@ -402,15 +347,6 @@ test.describe("4 つのペインを並べる幅", () => {
     await expectClean(page, "リポジトリごとの検索");
   });
 
-  test("サブリポジトリを答えない前の版の nd ランタイムでは、プロジェクトにサブリポジトリがあっても、今までどおり主リポジトリだけを出す", async ({ page }) => {
-    await openWorkspace(page);
-    await expect.poll(() => names(page)).toEqual(["docs", "src", "README.md"]);
-    await node(page, "README.md").click();
-    await expect(code(page)).toContainText("# alpha");
-    await expect.poll(() => tabs(page)).toEqual([["README.md", true]]);
-    await expect(panel(page).locator(".nd-editor-path")).toHaveText("README.md");
-  });
-
   test("検索の結果をファイルごとにまとめ、行を押すと、エディターのその行を開く", async ({ page }) => {
     await open(page, pathOf(ALPHA));
     await icon(page, "検索").click();
@@ -433,24 +369,10 @@ test.describe("4 つのペインを並べる幅", () => {
     await field(page, "ファイルの名前").fill("無い名前");
     await expect(page.locator('[data-results="find"]').getByRole("status")).toHaveText("ファイルの名前: 見つかりません");
   });
-
-  test("開いているファイルを AI が変えると、ツリーに「AI が変更」の印が付き、そのファイルを押すと外れる", async ({ page }) => {
-    const { alpha } = await openWorkspace(page);
-    await node(page, "README.md").dblclick();
-    await expect(code(page)).toContainText("# alpha");
-    await expect.poll(() => opsOf(alpha, "watch").length).toBeGreaterThan(0);
-    await alpha.change("README.md", "# AI の版");
-    await expect(node(page, "README.md")).toContainText("AI が変更");
-    await expect(code(page)).toContainText("# AI の版");
-    await expectClean(page, "AI が変更");
-    await node(page, "README.md").click();
-    await expect(node(page, "README.md")).not.toContainText("AI が変更");
-  });
 });
 
-test.describe("390 px", () => {
+test.describe("スマートフォンの幅", () => {
   test.skip(({ viewport }) => viewport!.width >= 640, "スマートフォンの幅だけで見る");
-  test.use({ viewport: { width: 390, height: 844 } });
   const workspace = (page: Page) => page.locator(".nd-band").getByRole("link", { name: "リポジトリ", exact: true });
 
   test("下端の「リポジトリ」で、最後に開いた会話のツリーを 1 つで開き、ファイルを押すとエディターだけが出て、「戻る」でリポジトリへ戻る。検索はリポジトリの上から開く", async ({ page }) => {

@@ -11,6 +11,7 @@ import { vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
 import { type BrowserLinks, createBrowserLinks } from "../../src/browser-links.ts";
 import { browserPortCommand, type BrowserState, readBrowserState } from "../../src/browser-port.ts";
+import { createLinkWorld, type LinkSide } from "./session-links.ts";
 
 // 手元の Chrome への接続を、偽の中継と偽の相手（フロントと拡張機能の代わり）で通す道具。本物は、nd ランタイムのつなぎ（browser-links.ts）と、
 // docker exec の代わりにこの場で動かすコンテナの中の口（browser-port.ts）である
@@ -48,7 +49,7 @@ export type BrowserWorld = {
 };
 
 /** `resumable` は、途切れをまたげるフロント。偽なら、名乗りを知らない前の版 */
-export async function createBrowserWorld(peer: Peer, { resumable = false } = {}): Promise<BrowserWorld> {
+export async function createBrowserWorld(peer: Peer, { resumable = false, side = "コンテナの部分" as LinkSide } = {}): Promise<BrowserWorld> {
   const root = await mkdtemp(join(tmpdir(), "nd-browser-"));
   const statePath = join(root, "run", "nd-browser.json");
   const logs: string[] = [];
@@ -110,14 +111,16 @@ export async function createBrowserWorld(peer: Peer, { resumable = false } = {})
       runtime.on("close", () => created.close());
     });
   });
-  const links = createBrowserLinks({
+  const world = await createLinkWorld(side, [SESSION], {
     exec: async (args) => {
       execs.push(args);
       const [input, output] = [new PassThrough(), new PassThrough()];
       void browserPortCommand(args.at(-1) as string, input, output, statePath).then(() => output.end());
       return { stream: Duplex.from({ readable: output, writable: input }), kill: () => void input.end() };
     },
-    container: (sessionId) => `nd-${sessionId}`,
+  });
+  const links = createBrowserLinks({
+    links: world.links,
     log: (kind, fields) => void logs.push(JSON.stringify({ kind, ...fields })),
     now: Date.now,
   });
@@ -153,6 +156,7 @@ export async function createBrowserWorld(peer: Peer, { resumable = false } = {})
     cut,
     close: async () => {
       links.closeAll();
+      await world.close();
       for (const client of relay.clients) client.terminate();
       await new Promise((resolve) => relay.close(resolve));
       await rm(root, { recursive: true, force: true });

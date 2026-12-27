@@ -1,7 +1,7 @@
 import type { DpopSigner } from "@nd-factory/core/dpop";
 import type { CollectorContext } from "../collect.ts";
 import type { CommandRunner, StreamRunner } from "../command.ts";
-import type { EditorLinkDeps } from "../editor.ts";
+import type { EditorExec, EditorLinkDeps } from "../editor.ts";
 import type { KeyDeps } from "../keystore.ts";
 import type { RuntimeLogger } from "../logs.ts";
 import type { OsNotifier } from "../os-notice.ts";
@@ -42,7 +42,7 @@ export type RunDeps = KeyDeps & {
   /** 今動いている Node.js と束ねた同梱の版（テストが差し替える。#1718） */
   node?: RuntimeUpdaterDeps["node"];
   /** セッションのエディターと、nd ランタイムのコンテナの docker exec -i を打つ（既定は、セッションのコンテナと同じ専用の設定で打つ。テストは差し替える） */
-  editorExec?: EditorLinkDeps["exec"];
+  editorExec?: (args: readonly string[]) => Promise<EditorExec>;
   /** セッションのエディターの中継へつなぐ（テストは差し替える） */
   editorConnect?: EditorLinkDeps["connect"];
   /** PC から転送で、確定した環境変数の値をログインのシェルで読む（既定は $SHELL を 1 回起こす。テストは差し替える） */
