@@ -6,7 +6,8 @@ import { DocumentListContext, documentUrlOf, KEEP_FOCUS, type OpenDocumentUrl, u
 import { useMedia } from "../screens/documents/media.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { idsOfPath, isWaitingList, lastDetail, lastDetailTab, openDetailTabs, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
-import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
+import { FileSearchContext, type FileSearchEntry } from "../screens/frame/file-search.ts";
+import { createPanelDock, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
 import { useFileLabels } from "../screens/local/editor-file-label.tsx";
 import { lastSeenFile, useOpenFiles } from "../screens/local/editor-open-files.ts";
 import { withoutPanel, withPanel } from "../screens/local/side-panel.tsx";

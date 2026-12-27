@@ -4,7 +4,7 @@ import type { ScreenDevice } from "../../app/device-view.ts";
 import type { ScreenIo } from "../../app/operations.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { shownRun } from "../frame/dock-places.ts";
-import { FileSearchContext } from "../frame/panel-dock.ts";
+import { FileSearchContext } from "../frame/file-search.ts";
 import { type TalkRequest, TalkRequestContext } from "../frame/talk-request.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { sessionFilesOf } from "./editor-connection.ts";
