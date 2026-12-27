@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fragmentsOf as readFragments } from "@nd-factory/contracts/docs-fragments";
+import { documentOf, fragmentsOf as readFragments } from "@nd-factory/contracts/docs-fragments";
 
 // 文書の本文・見出しのアンカー・リンクの部品。文書の検査（nd-factory-docs.test.ts）と、ヘルプの目次の検査（help-check.ts）が使う
 
@@ -27,8 +27,8 @@ export const fragmentsOf = once((document) => readFragments(DOCS, document));
 /** 文書の本文。断片から組み立てる文書は Git に無いので、断片を読む。用語集の文書は見出しを数えない */
 export const textOf = once((path) => {
   if (path === join(DOCS, GLOSSARY)) return "";
-  const fragments = fragmentsOf(relative(DOCS, path).replace(/\.md$/, ""));
-  return fragments.length === 0 ? readFileSync(path, "utf8") : fragments.map(({ text }) => text).join("\n");
+  const document = relative(DOCS, path).replace(/\.md$/, "");
+  return fragmentsOf(document).length === 0 ? readFileSync(path, "utf8") : documentOf(DOCS, document);
 });
 
 /** コードの囲みを除いた本文 */
