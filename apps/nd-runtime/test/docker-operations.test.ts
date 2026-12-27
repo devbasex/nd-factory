@@ -4,6 +4,7 @@ import type { CommandRunner } from "../src/command.ts";
 import { DockerEndpointError } from "../src/docker-engine.ts";
 import type { DockerOperationDeps } from "../src/docker-operations/area.ts";
 import { createExecStreams } from "../src/docker-operations/streams.ts";
+import { createStatusReads } from "../src/session-status.ts";
 import { runDockerOperation } from "../src/docker-operations.ts";
 import { maskOf } from "../src/session-secrets.ts";
 import { sessionNames } from "../src/session-containers.ts";
@@ -46,7 +47,7 @@ const setup = (over: Partial<DockerOperationDeps> = {}) => {
     execs.push(one);
     return { stream: one.stream, kill: () => void (one.killed = true) };
   }, channel.signal);
-  const deps: DockerOperationDeps = { docker: docker.run, machineId: MACHINE_ID, maskOf: async () => null, ...noOperationTargets, streams, signal: channel.signal, ...over };
+  const deps: DockerOperationDeps = { docker: docker.run, machineId: MACHINE_ID, maskOf: async () => null, ...noOperationTargets, statuses: createStatusReads(), streams, signal: channel.signal, ...over };
   return { docker, execs, channel, run: async (params: unknown) => await runDockerOperation(deps, params) };
 };
 

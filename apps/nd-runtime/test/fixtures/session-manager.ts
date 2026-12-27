@@ -6,6 +6,7 @@ import { RpcRefusal } from "../../src/rpc-peer.ts";
 import { PUBLISHED_SESSION_IMAGE, readSessionFiles } from "../../src/session-image.ts";
 import type { SessionManager, SessionManagerDeps } from "../../src/session-containers.ts";
 import { createSessionJobs } from "../../src/session-jobs.ts";
+import { createStatusReads } from "../../src/session-status.ts";
 import { createSessionManager } from "../../src/session-manager.ts";
 import { noOperationTargets } from "./runtime-container.ts";
 
@@ -22,6 +23,7 @@ export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, op
         docker: operationDocker ?? given.docker,
         machineId: given.machineId,
         maskOf: async (sessionId) => await manager.maskOf(sessionId),
+        statuses: createStatusReads(),
         streams: createExecStreams(() => Promise.reject(new Error("使わない")), never),
         sessionParts: { containersAllowed: given.containersAllowed ?? (() => true), dir: given.dir, bundlePath: given.bundlePath, files: async () => given.files ?? (await readSessionFiles()), published, values: () => manager.values },
         signal: never,
@@ -35,6 +37,7 @@ export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, op
   const local = createSessionJobs({
     runnerOf: () => () => Promise.reject(new Error("使わない")),
     maskedRunnerOf: () => () => Promise.reject(new Error("使わない")),
+    sharedRunnerOf: () => () => Promise.reject(new Error("使わない")),
     operate: async (operation) => await operate(operation),
     readRelayFile: async () => null,
   });

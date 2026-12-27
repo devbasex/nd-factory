@@ -11,8 +11,11 @@ import { trackerOfProject } from "./session-queues.ts";
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
 // （docs/nd-factory/detail/decisions.md の「セッションの承認」「質問を会話の中で受ける」）
 
-/** 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す */
-export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner };
+/**
+ * 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す。
+ * `status` は、主リポジトリの `--status` を、キューの読み取りと出力を共にして打つ実行器。無ければ `run` で打つ
+ */
+export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner; status?: CommandRunner };
 /** コンテナの中のクローンの場所の形（`/work/<名前>`）。主リポジトリとサブリポジトリのクローンはここに置く（session-project.ts） */
 const CLONE_PATH = /^\/work\/[A-Za-z0-9._-]+$/;
 
@@ -95,7 +98,8 @@ async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: reado
 /** コンテナ 1 つのクローンで、`ndf run`・スーパーバイザー・`ndf ask` が待つものを並べて読む */
 async function readWaiting(place: SessionPlace, path: string, signal?: AbortSignal) {
   const ndf = place.run("ndf");
-  const [runs, askings, asks] = await Promise.all([readRunApprovals(ndf, path, signal), readSupervisorAskings(ndf, path, signal), readAsks(ndf, path, signal)]);
+  const status = place.status ?? ndf;
+  const [runs, askings, asks] = await Promise.all([readRunApprovals(status, path, signal), readSupervisorAskings(status, path, signal), readAsks(ndf, path, signal)]);
   return { runs, askings, asks };
 }
 

@@ -368,6 +368,7 @@ curl -fsSLo nd-setup.sh '<配布物の URL>' && echo '<SHA-256>  nd-setup.sh' | 
 | 操作 | 決まり |
 | --- | --- |
 | `session_exec` の `input` | 標準入力へ渡す文。ほかの決まりは変えない |
+| `session_exec` の `started_for` | 読み取りが始まったきっかけの時刻。承認とキューの読み取りが同じきっかけで打つ同じコマンドを、本体が 1 回にする（[承認の読み取りと出力を共にする](detail/session-queues.md#承認の読み取りと出力を共にする)） |
 | `session_stream_open`・`session_stream_write`・`session_stream_read`・`session_stream_close` | セッションのコンテナで打ったコマンドの標準入出力を開いたままにし、本体が付けた番号で読み書きする。読む側が頼むたびに 1 かたまりずつ返すので、遅い相手のために中身を溜め込まない。同時に開けるのは 64 本で、通り道が切れたらすべて止める。`ndf` は、出力からシークレットの値を伏せられないので打てない |
 | `login_container_create`・`login_container_exec`・`login_container_remove` | Claude アカウントの [ログインの待ちのコンテナ](detail/machine-auth.md) を、本体のひな形で作り、ログインの 1 段目と 2 段目だけを打ち、消す。イメージ・マウント・コマンドは選べない |
 | `dev_containers` | 持ち主のものと確かめた開発コンテナの一覧。確かめられないものは、名前も数も返さない。送信の一時停止の間と、会話を送らない設定では調べない |

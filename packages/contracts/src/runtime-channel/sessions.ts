@@ -6,6 +6,8 @@ import { commandArgs, commandCwd, commandName } from "./command.ts";
 
 // 通り道の形のうち、セッションの範囲。承認と問い合わせの読み取り・答えの受け渡し・端末の見分けと、そのためにセッションのコンテナで打つ操作（#1765・#1766）
 
+const nowMs = z.int().min(0);
+
 export const OPERATIONS = [
   // コンテナの ID と、動いているか。読むだけ
   z.strictObject({ name: z.literal("container_states") }),
@@ -20,12 +22,13 @@ export const OPERATIONS = [
     input: z.string().max(8_388_608).optional(),
     // 出力の全部から、渡したシークレットの値を伏せて返す
     masked: z.literal(true).optional(),
+    // 読み取りが始まったきっかけの時刻。同じきっかけの、伏せる頼みと伏せない頼みは、同じコマンドを 1 回だけ打って出力を共にする
+    started_for: nowMs.optional(),
     timeout_ms: z.int().min(1).max(120_000),
   }),
 ] as const;
 
 const sessionId = idOf("ses");
-const nowMs = z.int().min(0);
 const terminalRole = z.enum(["organizer", "butler"]);
 const conversation = { session_id: sessionId, conversation_id: z.string().min(1), process: z.object({ pid: z.int().min(1), started: z.string() }).nullable() };
 

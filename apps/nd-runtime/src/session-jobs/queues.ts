@@ -6,17 +6,18 @@ import { createOwnIssuesReads } from "../own-issues.ts";
 import { checkQueueAdd, giveQueueAdd, settleQueueAdd } from "../queue-adds.ts";
 import { cloneFor, type SessionPlace } from "../session-approvals.ts";
 import { readSessionQueue } from "../session-queues.ts";
+import { statusRunner } from "../session-status.ts";
 import type { SessionJobsDeps, UnknownResults } from "./area.ts";
 
 // キューの範囲の仕事。セッションのキューの組み立て・並び順・計画への追加・自分の Issue・受け入れテストの読み取りと、同時実行の割り振り
 // （docs/nd-factory/detail/session-queues.md の「どこで読み、どこで決めるか」）
 
-export function createJobs({ runnerOf, maskedRunnerOf, signal }: SessionJobsDeps): AreaJobs<"queues"> {
+export function createJobs({ runnerOf, maskedRunnerOf, sharedRunnerOf, signal }: SessionJobsDeps): AreaJobs<"queues"> {
   const placeOf = (sessionId: string): SessionPlace => ({ container_id: sessionId, run: (command) => runnerOf(sessionId, command) });
   return {
     read_queue: async ({ session_id, now, facts, viewed }) => {
       const problems: string[] = [];
-      const shell = { raw: (command: string) => runnerOf(session_id, command), masked: (command: string) => maskedRunnerOf(session_id, command) };
+      const shell = { raw: (command: string) => runnerOf(session_id, command), masked: (command: string) => maskedRunnerOf(session_id, command), status: statusRunner({ sharedRunnerOf }, session_id, { startedFor: now, masked: true }) };
       const queue = await readSessionQueue(shell, now, facts, (reason) => problems.push(reason), signal, viewed);
       return { queue, facts, problems };
     },

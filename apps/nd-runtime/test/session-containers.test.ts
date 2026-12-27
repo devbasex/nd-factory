@@ -64,7 +64,7 @@ const imageId = (tag: string): string => `sha256:${tag}`;
 const RUNTIME_TEXT = (name: string): string => `const args = process.argv.slice(2);\nconsole.log(args[0] === "--version" ? "1" : ["${name}", ...args].join(" "));\n`;
 
 /** コンテナの中で打つコマンド。会話の Bash と同じ環境で打つ `ndf`（session-shell.ts）は、包んだ sh を外して返す */
-const insideOf = (command: readonly string[]): readonly string[] => (command[0] === "sh" && command[2]?.endsWith('exec ndf "$@"') === true ? ["ndf", ...command.slice(4)] : command);
+const insideOf = (command: readonly string[]): readonly string[] => (command[0] === "sh" && /exec ndf (--output-format=json )?"\$@"$/.test(command[2] ?? "") ? ["ndf", ...command.slice(4)] : command);
 
 /** 偽の Docker。コンテナ・ボリューム・イメージを持ち、本物と同じく、同じ名前の 2 つ目を拒む。session.sh の手順の結果は `scripts` で替える */
 function fakeDocker() {
