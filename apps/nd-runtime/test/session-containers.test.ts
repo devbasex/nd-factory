@@ -4661,6 +4661,8 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
     expect(await sh([join(root, "nd-feature-usage"), "usage.json"], join(root, "elsewhere"))).toBe("copy nd-feature-usage usage.json\n");
     // AWS のプロファイルを足す nd-aws-profile は、nd ランタイムでなく session.sh の手順を打つ（#2452）
     expect(await sh([join(root, "nd-aws-profile"), "--help"], join(root, "elsewhere"))).toContain("usage: nd-aws-profile");
+    // Redmine を走査する nd-ticket-scan も、session.sh の手順を打つ。管理先が Redmine でなければ何も出さない（#2494）
+    expect(await sh([join(root, "nd-ticket-scan"), "--once"], join(root, "elsewhere"))).toBe("");
   });
 
   describe("入口のコマンドの切り替え（#2104）", () => {

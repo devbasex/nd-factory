@@ -109,6 +109,22 @@ describe("「プロジェクトの追加」の手順書", () => {
   });
 });
 
+// 走査そのものは、プロジェクトのセッションの nd-ticket-scan が行う（apps/nd-runtime/test/ticket-scan.test.ts。#2494）
+describe("Redmine の対象のチケットの案内", () => {
+  it.each(["setup", "add-project"])("%s は、メインのリポジトリの管理先が Redmine で抽出条件が無いときだけ案内し、GitHub なら何も伝えない", async (id) => {
+    const body = (await readPluginFiles(DIR))[`skills/${id}/SKILL.md`] ?? "";
+    expect(body).toMatch(/contents\/\.ndf\/project\.json/);
+    expect(body).toMatch(/`issues\.primary` が `redmine`/);
+    expect(body).toMatch(/`issues\.redmine\.filter` が無/);
+    expect(body.split("\n").filter((line) => /`redmine`/.test(line) && /何も伝えない/.test(line))).toHaveLength(1);
+  });
+
+  it("「プロジェクトの追加」は、足りない資格情報を 1 回だけ伝える", async () => {
+    const line = (await readPluginFiles(DIR))["skills/add-project/SKILL.md"]?.split("\n").find((text) => text.includes("REDMINE_API_KEY"));
+    expect(line).toMatch(/足りないものを 1 回だけ伝え/);
+  });
+});
+
 describe("手順書に渡すツールの一覧", () => {
   const text = { how: "手順", scope: "権限", reason: "理由" };
   const messages = (items: Record<string, object>) => ({ screens: { secrets: { tools: { items } } } });

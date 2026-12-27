@@ -204,6 +204,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "id": "redmine-target",
+      "audience": "user",
+      "en": {
+        "title": "Choose which Redmine tickets to work on",
+        "summary": "Check the filter and ticket count that AI chose from Redmine, and ask in the conversation to choose again when it no longer fits"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/secret-entry.md",
       "id": "secret-entry",
       "audience": "user",

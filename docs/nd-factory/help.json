@@ -223,6 +223,16 @@
       ]
     },
     {
+      "title": "Redmine のどのチケットを扱うかを決めるマニュアル",
+      "summary": "AI が Redmine を調べて決めた条件と件数を確かめ、合わなくなったら会話で決め直す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "covers": [
+        "apps/nd-runtime/session/session.sh",
+        "packages/contracts/data/mission-scenarios/skills/setup/SKILL.md"
+      ]
+    },
+    {
       "title": "シークレットを登録して、接続を確認するマニュアル",
       "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
       "section": "使い方",
