@@ -59,6 +59,7 @@ import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json"
 import enScreensSecrets from "./messages/en/screens/secrets.json";
 import enScreensSetup from "./messages/en/screens/setup.json";
 import enScreensSharedDocuments from "./messages/en/screens/shared-documents.json";
+import enScreensSubPatrols from "./messages/en/screens/sub-patrols.json";
 import enScreensTeam from "./messages/en/screens/team.json";
 import enScreensUsage from "./messages/en/screens/usage.json";
 import enScreensWork from "./messages/en/screens/work.json";
@@ -129,6 +130,7 @@ import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json"
 import jaScreensSecrets from "./messages/ja/screens/secrets.json";
 import jaScreensSetup from "./messages/ja/screens/setup.json";
 import jaScreensSharedDocuments from "./messages/ja/screens/shared-documents.json";
+import jaScreensSubPatrols from "./messages/ja/screens/sub-patrols.json";
 import jaScreensTeam from "./messages/ja/screens/team.json";
 import jaScreensUsage from "./messages/ja/screens/usage.json";
 import jaScreensWork from "./messages/ja/screens/work.json";
@@ -201,6 +203,7 @@ export const en = {
   ...enScreensSecrets,
   ...enScreensSetup,
   ...enScreensSharedDocuments,
+  ...enScreensSubPatrols,
   ...enScreensTeam,
   ...enScreensUsage,
   ...enScreensWork,
@@ -299,6 +302,7 @@ export const en = {
     ...enScreensSecrets["screens"],
     ...enScreensSetup["screens"],
     ...enScreensSharedDocuments["screens"],
+    ...enScreensSubPatrols["screens"],
     ...enScreensTeam["screens"],
     ...enScreensUsage["screens"],
     ...enScreensWork["screens"],
@@ -375,6 +379,7 @@ export const ja = {
   ...jaScreensSecrets,
   ...jaScreensSetup,
   ...jaScreensSharedDocuments,
+  ...jaScreensSubPatrols,
   ...jaScreensTeam,
   ...jaScreensUsage,
   ...jaScreensWork,
@@ -473,6 +478,7 @@ export const ja = {
     ...jaScreensSecrets["screens"],
     ...jaScreensSetup["screens"],
     ...jaScreensSharedDocuments["screens"],
+    ...jaScreensSubPatrols["screens"],
     ...jaScreensTeam["screens"],
     ...jaScreensUsage["screens"],
     ...jaScreensWork["screens"],

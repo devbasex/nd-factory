@@ -4,7 +4,27 @@
 
 ## サブの巡回
 
-プロジェクトの設定の項目「リポジトリ」で、サブリポジトリごとに巡回の種類と頻度を選ぶ（[#2684](https://github.com/devbasex/nd-factory/issues/2684)）。まだ作っていない。
+プロジェクトの設定の項目「リポジトリ」で、サブリポジトリごとに巡回の種類と頻度を選ぶ（[#2684](https://github.com/devbasex/nd-factory/issues/2684)）。今の動きの決まりは [サブの巡回](../../project-settings.md#サブの巡回) にある。
+
+### 実装したフロント
+
+動かして撮ったもの。下の「実装の前のモック」と違うのは、まだ選んでいないサブの 2 点である。欄を開いても何も選んでおらず、「マージするまで開発の計画に加えない」とは書かない。計画に加えない動きが無いためである。
+
+| 場面 | 画像 |
+| --- | --- |
+| 今の値と次の時期 | [1280 px](issue-2841-1280-set.png)・[390 px](issue-2841-390-set.png) |
+| 「巡回を変更」を押し、「メインと同じ」を選んだ | [1280 px](issue-2841-1280-choose.png)・[390 px](issue-2841-390-choose.png) |
+| 「選ぶ」の種類と頻度、種類ごとの次の時期 | [1280 px](issue-2841-1280-pick-open.png)・[390 px](issue-2841-390-pick-open.png) |
+| 種類を 1 つも選んでいない | [390 px](issue-2841-390-none-chosen.png) |
+| Pull Request を作成した直後 | [1280 px](issue-2841-1280-created.png)・[390 px](issue-2841-390-created.png) |
+| 変更中（マージ前に開き直した） | [390 px](issue-2841-390-waiting.png) |
+| まだ選んでいない | [Pull Request が無い](issue-2841-390-unset.png)・[「巡回しない」を書く Pull Request がある](issue-2841-390-unset-pull.png) |
+| メインの動いているセッションが無い | [390 px](issue-2841-390-stopped.png) |
+| 設定を受けない前の NDF | [390 px](issue-2841-390-old.png) |
+| 読めない・Pull Request を作れなかった | [読めない](issue-2841-390-unread.png)・[作れなかった](issue-2841-390-failed.png) |
+| メンバー（変えられない） | [1280 px](issue-2841-1280-member.png)・[390 px](issue-2841-390-member.png) |
+
+### 実装の前のモック
 
 | 場面 | 画像 |
 | --- | --- |

@@ -87,8 +87,8 @@ export const STALE_READS = {
   "projects.archive": ["projects.list", "projects.get"],
   "projects.create": ["projects.list", "projects.get"],
   "projects.update": ["projects.list", "projects.get"],
-  "repositories.add": ["repositories.list", "projects.get"],
-  "repositories.remove": ["repositories.list", "projects.get"],
+  "repositories.add": ["repositories.list", "projects.get", "sub_patrols.get"],
+  "repositories.remove": ["repositories.list", "projects.get", "sub_patrols.get"],
   "repositories.update": ["repositories.list", "projects.get"],
   "seats.delete": ["seats.list", "teams.list", "teams.get"],
   "seats.leave": ["seats.list", "teams.list", "teams.get"],
@@ -123,6 +123,7 @@ export const STALE_READS = {
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
   // 結果はコンテナの行（queue_order）で、NDF が受けた並びはキューで届く
   "session_queue_order.update": ["session_containers.list", "session_queues.list"],
+  "sub_patrols.update": ["sub_patrols.get"],
   // 頼みはコンテナの行（queue_adds）に並び、NDF が受けたらキューに現れる
   "session_queue_issues.add": ["session_containers.list", "session_queues.list"],
   "session_runs.continue": ["session_queues.list", "waiting_counts.get"],

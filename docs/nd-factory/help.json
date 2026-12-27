@@ -246,6 +246,16 @@
       ]
     },
     {
+      "title": "サブのリポジトリの巡回を選ぶマニュアル",
+      "summary": "AI が自動で行う点検を、サブのリポジトリごとに止めるか、種類と頻度を決めて行わせる",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/sub-patrols.md",
+      "covers": [
+        "apps/web/src/screens/project-sub-patrols.tsx",
+        "apps/web/src/screens/project-sub-patrols-view.ts"
+      ]
+    },
+    {
       "title": "「進捗」の「開発の流れ」のカードのマニュアル",
       "summary": "PR を出してからマージまでの時間と取り消した PR の数を、前の週と比べて読む",
       "section": "使い方",

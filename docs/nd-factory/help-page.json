@@ -226,6 +226,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/sub-patrols.md",
+      "id": "sub-patrols",
+      "audience": "user",
+      "en": {
+        "title": "Choose patrols for a sub repository",
+        "summary": "Turn automatic checks off for each sub repository, or choose what to check and how often"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/delivery-flow.md",
       "id": "delivery-flow",
       "audience": "user",

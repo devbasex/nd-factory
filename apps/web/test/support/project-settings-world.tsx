@@ -100,6 +100,8 @@ export const handlerOf =
       case "projects.list":
       case "session_containers.list":
         return list([]);
+      case "sub_patrols.get":
+        return { ok: true, item: { project_id: PROJECT_ID, unavailable: null, repositories: [] } };
       case "projects.create":
         return { ok: true, item: { project_id: CREATED, team_id: TEAM_A } };
       default:
