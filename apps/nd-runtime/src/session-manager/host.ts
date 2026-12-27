@@ -14,6 +14,8 @@ const DOCKER_MIN_MAJOR = 26;
 
 /** 省ける部品を補った、セッションの管理の部品 */
 export type ManagerDeps = SessionManagerDeps & Required<Pick<SessionManagerDeps, "now" | "wait">>;
+/** `docker` の呼び出しに要る部品。Docker の決めた操作（docker-operations/session-host.ts）も、同じ守りを通す */
+type HostDeps = Pick<ManagerDeps, "docker" | "machineId" | "signal" | "onProblem" | "operate">;
 export type Names = ReturnType<typeof sessionNames>;
 
 /** session.sh の手順。失敗の種類は終了コードから引く */
@@ -25,7 +27,7 @@ export const script = async (result: CommandResult, otherwise: SessionProblemCod
 export const missing = (result: CommandResult): boolean => /no such (?:object|container|volume)/i.test(result.stderr);
 
 /** `docker` を打つ入口 */
-export function createSessionHost(deps: ManagerDeps) {
+export function createSessionHost(deps: HostDeps) {
   const { docker, machineId, signal } = deps;
 
   /** `docker` を打つ。呼べなければ docker_unavailable。`input` は標準入力 */
@@ -93,6 +95,12 @@ export function createSessionHost(deps: ManagerDeps) {
     return id.code === 0 && id.stdout.trim() !== "" ? id.stdout.trim() : null;
   };
 
-  return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, pullLatest };
+  /** Docker の決めた操作を、通り道を使わずに直に行う（runtime-container.ts の operate） */
+  const operate: NonNullable<SessionManagerDeps["operate"]> = async (operation, watch) => {
+    if (deps.operate === undefined) throw new Error("Docker の決めた操作を行う手段がありません");
+    return await deps.operate(operation, watch);
+  };
+
+  return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, pullLatest, operate };
 }
 export type SessionHost = ReturnType<typeof createSessionHost>;

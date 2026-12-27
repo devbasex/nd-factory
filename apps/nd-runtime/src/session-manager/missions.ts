@@ -10,9 +10,9 @@ import type { TokenPlacer } from "./tokens.ts";
 // ミッションのセッションにだけ要るもの（docs/nd-factory/mission-freedom.md の「新しい形」）
 
 /** オンボーディングのシナリオの定義と上限を置くファイル（session.sh の onboarding）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
-const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
+export const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
 /** サイドカーを起こせず、Docker の無いまま始めた理由を置くファイル（session.sh の docker_problem）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
-const DOCKER_PROBLEM_FILE = "/opt/nd-session/docker-problem.json";
+export const DOCKER_PROBLEM_FILE = "/opt/nd-session/docker-problem.json";
 
 /** ミッションのセッションに置くもの */
 export function createMissionPlacer(deps: ManagerDeps, { writeRootFile, writeApprovalFile }: ContainerFiles, { placeMissionToken }: TokenPlacer) {

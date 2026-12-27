@@ -80,7 +80,7 @@ beforeEach(async () => {
       direct.push([command, ...args]);
       return inside([command, ...args]);
     },
-    operate: container.operate,
+    operate: async (operation) => await container.operate(operation),
   });
   jobs = delegateJobs(container, local);
 });

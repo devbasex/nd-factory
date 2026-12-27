@@ -9,10 +9,11 @@ import type { EditorExec } from "../../src/editor.ts";
 // 偽の Docker の中の nd ランタイムのコンテナ。`docker cp` で入れたファイルを持ち、`docker exec -i` で、本物のコンテナの部分
 // （containerMain）を同じプロセスで動かす。`containers` は名前ごとのコンテナで、ほかのコンテナも置ける
 
-/** ログインの待ちのコンテナと開発コンテナを使わないテストの、Docker の決めた操作の相手 */
-export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers"> = {
+/** ログインの待ちのコンテナと開発コンテナと、セッションのコンテナの操作を使わないテストの、Docker の決めた操作の相手 */
+export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers" | "sessionParts"> = {
   loginContainers: { authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
   devContainers: { scan: async () => null, run: async () => null },
+  sessionParts: { containersAllowed: () => false, dir: "/nonexistent", bundlePath: "/nonexistent", files: () => Promise.reject(new Error("使わない")), published: null, values: () => { throw new Error("使わない"); } },
 };
 
 /** Docker の決めた操作を頼まないテストの、仕事の実装へ渡すもの */

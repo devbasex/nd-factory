@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { SessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { dropOwnBuildCache } from "../build-cache.ts";
 import { contentTag, IMAGE_MAX_AGE_MS, parsePublishedImage, PUBLISHED_SESSION_IMAGE, readSessionFiles, sessionBuildArgs, sessionImageTags, writeImageContext } from "../session-image.ts";
 import { buildStepIn, buildSteps, BuildTimedOut, IMAGE_DIR, type ImageProgress, LONG_MS, SessionFailure, Stalled, Superseded, textOf } from "../session-containers.ts";
@@ -8,7 +9,7 @@ import type { ManagerDeps, SessionHost } from "./host.ts";
 // セッションのイメージの用意（docs/nd-factory/detail/session-images.md の「イメージ」）。置き場から取るか、この PC で組み立てる
 
 /** イメージの組み立ての出力がこの長さ進まなければ、止まったとみて打ち切る */
-const BUILD_STALL_MS = 120_000;
+export const BUILD_STALL_MS = 120_000;
 /** 止まった組み立てを始め直す回数 */
 const BUILD_RETRIES = 1;
 
@@ -84,48 +85,32 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
 }
 export type ImageBuilder = ReturnType<typeof createImageBuilder>;
 
-/** 反映のパイプラインが置いたイメージを取る */
-function createImagePuller(deps: ManagerDeps, { run }: SessionHost, { progress }: ImageBuilder) {
-  /**
-   * 反映のパイプラインが置いたイメージを、ダイジェストで固定して取り、層のタグを付ける（session-images.md の「置き場から取る」）。
-   * 置き場が無い・中身の要約値が今の層と違う・取れない・取ったもののダイジェストが違うときは偽を返し、呼ぶ側が組み立てに戻る
-   */
-  const pullPublished = async (session: string): Promise<boolean> => {
-    const published = deps.published === undefined ? PUBLISHED_SESSION_IMAGE : deps.published;
-    if (published === null) return false;
-    const found = parsePublishedImage(published);
-    if (found === null || found.tag !== contentTag(session)) {
-      deps.onProblem("session_image_not_published");
-      return false;
-    }
-    const ref = `${found.repository}@${found.digest}`;
-    progress({ step: null, total: null });
-    try {
-      if ((await run(["pull", ref], LONG_MS)).code !== 0) {
-        deps.onProblem("session_image_pull_failed");
-        return false;
-      }
-      const digests = await run(["image", "inspect", "--format", "{{json .RepoDigests}}", ref]);
-      const listed = digests.code === 0 ? (JSON.parse(digests.stdout || "[]") as unknown) : [];
-      if (!Array.isArray(listed) || !listed.includes(ref)) {
-        deps.onProblem("session_image_digest_mismatch");
-        await run(["rmi", ref]);
-        return false;
-      }
-      if ((await run(["tag", ref, session])).code !== 0) {
-        deps.onProblem("session_image_pull_failed");
-        return false;
-      }
-      // ダイジェストの名前だけを外す。イメージは層のタグで残る
+/**
+ * 反映のパイプラインが置いたイメージ `published` を、ダイジェストで固定して取り、層のタグ `session` を付ける（session-images.md の「置き場から取る」）。
+ * 置き場が無い・中身の要約値が今の層と違う・取れない・取ったもののダイジェストが違うときは、その理由を返す。`onPull` は、取り始めるときに呼ぶ
+ */
+export async function pullPublishedImage(run: SessionHost["run"], published: string | null, session: string, onPull?: () => void): Promise<SessionImagePulled["problem"]> {
+  if (published === null) return "none";
+  const found = parsePublishedImage(published);
+  if (found === null || found.tag !== contentTag(session)) return "session_image_not_published";
+  const ref = `${found.repository}@${found.digest}`;
+  onPull?.();
+  try {
+    if ((await run(["pull", ref], LONG_MS)).code !== 0) return "session_image_pull_failed";
+    const digests = await run(["image", "inspect", "--format", "{{json .RepoDigests}}", ref]);
+    const listed = digests.code === 0 ? (JSON.parse(digests.stdout || "[]") as unknown) : [];
+    if (!Array.isArray(listed) || !listed.includes(ref)) {
       await run(["rmi", ref]);
-      return true;
-    } catch (error) {
-      if (error instanceof Superseded) throw error;
-      deps.onProblem("session_image_pull_failed");
-      return false;
+      return "session_image_digest_mismatch";
     }
-  };
-  return { pullPublished };
+    if ((await run(["tag", ref, session])).code !== 0) return "session_image_pull_failed";
+    // ダイジェストの名前だけを外す。イメージは層のタグで残る
+    await run(["rmi", ref]);
+    return null;
+  } catch (error) {
+    if (error instanceof Superseded) throw error;
+    return "session_image_pull_failed";
+  }
 }
 
 /** セッションの共通のイメージ */
@@ -133,7 +118,13 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
   const { now } = deps;
   const { run } = host;
   const { build, dropBuildCache, progress } = builder;
-  const { pullPublished } = createImagePuller(deps, host, builder);
+  /** 置いてあるイメージを取れたか。取れなければ理由を記録に残し、呼ぶ側が組み立てに戻る */
+  const pullPublished = async (session: string): Promise<boolean> => {
+    const published = deps.published === undefined ? PUBLISHED_SESSION_IMAGE : deps.published;
+    const problem = await pullPublishedImage(run, published, session, () => progress({ step: null, total: null }));
+    if (problem !== null && problem !== "none") deps.onProblem(problem);
+    return problem === null;
+  };
   let image: Promise<string> | null = null;
 
   const present = async (tag: string): Promise<boolean> => (await run(["image", "inspect", tag])).code === 0;

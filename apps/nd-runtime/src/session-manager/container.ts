@@ -15,6 +15,42 @@ const CLEAR_TMP = 'find /tmp -mindepth 1 -delete 2>/dev/null; echo "$(find /tmp 
 /** running は始める前から動いていたか、keepsValues はそのコンテナが前に渡した値を持つか */
 type BroughtUp = { readonly running: boolean; readonly keepsValues: boolean };
 
+/** 作るコンテナの中身。kind は、開発・ミッション・テーマの相談のどのセッションか */
+type SessionContainerSpec = Pick<SessionInstruction, "session_id" | "repository" | "branch"> & { readonly kind: "development" | "mission" | "theme_talk"; readonly secrets: boolean; readonly image: string; readonly dockerfile: string };
+
+/** セッションのコンテナを作る `docker` の引数 */
+export const sessionContainerArgs = (names: Names, labels: readonly string[], spec: SessionContainerSpec): string[] => [
+  "create",
+  "--name",
+  names.container,
+  "--hostname",
+  names.host,
+  ...labels,
+  ...(spec.kind === "development" ? [] : ["--label", `${CONSULT_REPO_LABEL}=${spec.repository}`, "--label", `${CONSULT_BRANCH_LABEL}=${spec.branch ?? ""}`]),
+  "--label",
+  `${REPOSITORY_LABEL}=${spec.repository}`,
+  "--label",
+  `${PROJECT_DOCKERFILE_LABEL}=${spec.dockerfile}`,
+  "--init",
+  "--cap-drop",
+  "ALL",
+  "--security-opt",
+  "no-new-privileges",
+  "--env",
+  `NDF_MACHINE=${names.host}`,
+  "--env",
+  `ND_RELAY_CONTAINER_NAME=${spec.repository.slice(spec.repository.indexOf("/") + 1)}`,
+  "--env",
+  `NDF_HOST_DISK_FILE=${hostDiskFile(spec.session_id)}`,
+  // テーマの相談では、会話のほかに写しを残さないよう渡さない。シークレットの置き場は、アカウントのものを受け取るミッションのセッションには付ける
+  ...(spec.kind === "theme_talk" ? [] : ["--env", ASK_SCREEN_ENV]),
+  ...(spec.kind === "development" || spec.secrets ? ["--tmpfs", SECRETS_TMPFS] : []),
+  ...volume(names.work, WORK),
+  ...authMounts(names.auth),
+  ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${spec.session_id}`, `,volume-subpath=${spec.session_id}`),
+  spec.image,
+];
+
 /** セッションのコンテナ */
 export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }: Stops) {
   const { run, must, launch, labels, inspectContainer, ensureVolume } = host;
@@ -42,37 +78,8 @@ export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }:
 
   const createContainer = async (i: SessionInstruction, names: Names, { image, dockerfile }: ProjectChoice): Promise<void> => {
     await ensureVolume(names.work, i.session_id);
-    const made = await launch([
-      "create",
-      "--name",
-      names.container,
-      "--hostname",
-      names.host,
-      ...labels(i.session_id, "session"),
-      ...(i.consultation === undefined ? [] : ["--label", `${CONSULT_REPO_LABEL}=${i.repository}`, "--label", `${CONSULT_BRANCH_LABEL}=${i.branch ?? ""}`]),
-      "--label",
-      `${REPOSITORY_LABEL}=${i.repository}`,
-      "--label",
-      `${PROJECT_DOCKERFILE_LABEL}=${dockerfile}`,
-      "--init",
-      "--cap-drop",
-      "ALL",
-      "--security-opt",
-      "no-new-privileges",
-      "--env",
-      `NDF_MACHINE=${names.host}`,
-      "--env",
-      `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
-      "--env",
-      `NDF_HOST_DISK_FILE=${hostDiskFile(i.session_id)}`,
-      // テーマの相談では、会話のほかに写しを残さないよう渡さない。シークレットの置き場は、アカウントのものを受け取るミッションのセッションには付ける
-      ...(isThemeTalk(i) ? [] : ["--env", ASK_SCREEN_ENV]),
-      ...(i.consultation === undefined || i.secrets === true ? ["--tmpfs", SECRETS_TMPFS] : []),
-      ...volume(names.work, WORK),
-      ...authMounts(names.auth),
-      ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${i.session_id}`, `,volume-subpath=${i.session_id}`),
-      image,
-    ]);
+    const kind = missionBranchOf(i) !== null ? "mission" : isThemeTalk(i) ? "theme_talk" : "development";
+    const made = await launch(sessionContainerArgs(names, labels(i.session_id, "session"), { session_id: i.session_id, repository: i.repository, branch: i.branch, kind, secrets: i.secrets === true, image, dockerfile }));
     if (made.code !== 0) throw new SessionFailure("container_failed", textOf(made));
   };
 

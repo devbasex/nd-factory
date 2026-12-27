@@ -17,9 +17,12 @@ const NARROW_IDS = "rootless:1:999\nrootless:1001:64535\n";
 /** 上の範囲で、中の 1000 番に当たる、サイドカーの外側の番号 */
 export const NARROW_INNER_USER = "1001";
 
+/** `image` のコンテナの、利用者の番号の範囲を読む `docker` の引数 */
+export const idRangeArgs = (image: string): string[] => ["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "cat", image, "/proc/self/uid_map"];
+
 /** コンテナの番号が、サイドカーのイメージの既定の範囲に足りないか。`image` の一時のコンテナで読む。読めなければ既定のままにする */
 export async function needsNarrowIds(run: Run, image: string): Promise<boolean> {
-  const read = await run(["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "cat", image, "/proc/self/uid_map"]);
+  const read = await run(idRangeArgs(image));
   if (read?.code !== 0) return false;
   // 1 行は「中の始まり・外の始まり・数」
   const ends = [...read.stdout.matchAll(/^\s*(\d+)\s+\d+\s+(\d+)\s*$/gm)].map(([, start, count]) => Number(start) + Number(count));

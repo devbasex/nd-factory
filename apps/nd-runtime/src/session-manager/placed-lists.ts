@@ -7,7 +7,7 @@ import type { ContainerFiles } from "./container-files.ts";
 // 動いているコンテナに置く、共有文書の置き場と短いセッション ID の一覧。前に置いたものから変わったときだけ置く
 
 /** `nd-doc` の入口。hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しが動かなければ、イメージの版を使う（session.sh の `runtime`） */
-const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime nd-doc "$@"`;
+export const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime nd-doc "$@"`;
 
 /** コンテナに置く一覧 */
 export function createPlacedLists(deps: ManagerDeps, { writeRootFile }: ContainerFiles) {

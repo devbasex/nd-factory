@@ -74,6 +74,13 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     placeCloudTokens: async (sessionId, sent) => await tokens.cloudScript(sessionNames(sessionId, deps.machineId).container, sent === null ? "empty" : "write", sent ?? undefined),
     placeMissionToken: tokens.placeMissionToken,
     maskOf: secrets.maskOf,
+    values: {
+      takeSecrets: secrets.takeSecrets,
+      takeGivenSecrets: secrets.takeGivenSecrets,
+      secretsPlaced: (sessionId) => deps.onSecretsPlaced?.(sessionId),
+      takeCloudTokens: tokens.takeCloudTokens,
+      missionApi: () => deps.missionApi?.() ?? null,
+    },
     giveSecrets: secrets.giveSecrets,
     accept: instructions.accept,
     reports: queue.reports,

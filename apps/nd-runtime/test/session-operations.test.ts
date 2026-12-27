@@ -1,0 +1,352 @@
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { acceptsProtocol, CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
+import type { DockerOperationDeps, SessionOperationParts } from "../src/docker-operations/area.ts";
+import { createExecStreams } from "../src/docker-operations/streams.ts";
+import { runDockerOperation } from "../src/docker-operations.ts";
+import { sessionNames } from "../src/session-containers.ts";
+import { type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
+import { createSessionHost } from "../src/session-manager/host.ts";
+import { maskOf, type SessionValues } from "../src/session-secrets.ts";
+import { noOperationTargets } from "./fixtures/runtime-container.ts";
+import { MACHINE_ID } from "./support.ts";
+
+// セッションのコンテナの範囲の、Docker の決めた操作（#2918）。イメージ・マウント・権限・置き場を引数で選べず、値を引数にも結果にも載せない
+
+const OWN = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+const TAKEN = "ses_01890a5d-ac96-774b-bcce-0000000000a2";
+const NEW = "ses_01890a5d-ac96-774b-bcce-0000000000a3";
+const PROJECT = "prj_01890a5d-ac96-774b-bcce-0000000000c1";
+const DIGEST = "0123456789ab";
+const VALUE = "作り物のシークレットの値";
+const TOKEN = "作り物のクラウドの証明";
+const FILES = { "base.Dockerfile": "FROM a", Dockerfile: "FROM b", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "session.sh": "手順", "tmux.conf": "tmux", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
+const COMMON = sessionImageTags(FILES).session;
+const namesOf = (id: string) => sessionNames(id, MACHINE_ID);
+const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nd-session-operations-"));
+  await writeFile(join(dir, "nd-runtime.mjs"), "// 配布物");
+});
+afterEach(async () => await rm(dir, { recursive: true, force: true }));
+
+type Call = { readonly args: readonly string[]; readonly input: string | undefined };
+
+/** 偽の Docker。コンテナとボリュームのラベルだけを持つ。`answer` は、打ったコマンドの答えを替える */
+const setup = (over: Partial<SessionOperationParts> = {}, answer: (args: readonly string[], opts: Parameters<CommandRunner>[1]) => CommandResult | undefined = () => undefined) => {
+  const labelsOf = (machine: string, session: string, role: string) => ({ "dev.nd-factory.machine": machine, "dev.nd-factory.session": session, "dev.nd-factory.role": role });
+  const own = namesOf(OWN);
+  const taken = namesOf(TAKEN);
+  const containers = new Map([
+    [own.container, labelsOf(MACHINE_ID, OWN, "session")],
+    [own.sidecar, labelsOf(MACHINE_ID, OWN, "docker")],
+    [taken.container, labelsOf("mch_other", TAKEN, "session")],
+    [taken.sidecar, labelsOf("mch_other", TAKEN, "docker")],
+  ]);
+  const volumes = new Map([
+    [own.auth, labelsOf(MACHINE_ID, "shared", "auth")],
+    ...[own.work, own.images, own.exchange].map((name) => [name, labelsOf(MACHINE_ID, OWN, "volume")] as const),
+    ...[taken.work, taken.images, taken.exchange].map((name) => [name, labelsOf("mch_other", TAKEN, "volume")] as const),
+  ]);
+  const calls: Call[] = [];
+  const docker: CommandRunner = async (args, opts) => {
+    calls.push({ args, input: opts?.input });
+    const replaced = answer(args, opts);
+    if (replaced !== undefined) return replaced;
+    const [first, second] = args;
+    const name = String(args.at(-1));
+    if (second === "inspect" && (first === "container" || first === "volume")) {
+      const labels = (first === "container" ? containers : volumes).get(name);
+      if (labels === undefined) return { code: 1, stdout: "", stderr: `Error: No such ${first}: ${name}` };
+      if (args.includes("--format")) return ok(`id-${name} ${labels["dev.nd-factory.machine"]} ${labels["dev.nd-factory.role"]}\n`);
+      return ok(JSON.stringify([first === "container" ? { Config: { Labels: labels }, Image: "sha256:今のコンテナ" } : { Labels: labels }]));
+    }
+    if (first === "volume" && second === "create") volumes.set(name, labelsOf(MACHINE_ID, args.find((a) => a.startsWith("dev.nd-factory.session="))?.split("=")[1] ?? "", "volume"));
+    return ok(args.includes("{{.Id}}") ? "sha256:共通\n" : "");
+  };
+  const placed: string[] = [];
+  const masked: string[] = [];
+  const values: SessionValues = {
+    takeSecrets: async (_session, selected) => {
+      if (selected) masked.push(VALUE);
+      return selected ? [{ name: "AWS_CONFIG_FILE", value: VALUE, file: true }] as never : [];
+    },
+    takeGivenSecrets: async () => {
+      masked.push(VALUE);
+      return { secrets: [{ name: "AWS_CONFIG_FILE", value: VALUE, file: true }] as never, revision: 3 };
+    },
+    secretsPlaced: (sessionId) => placed.push(sessionId),
+    takeCloudTokens: async () => true,
+    missionApi: () => "https://nd.example.com",
+  };
+  const signal = new AbortController().signal;
+  const deps: DockerOperationDeps = {
+    ...noOperationTargets,
+    docker,
+    machineId: MACHINE_ID,
+    maskOf: async () => maskOf(masked),
+    streams: createExecStreams(() => Promise.reject(new Error("使わない")), signal),
+    signal,
+    sessionParts: { containersAllowed: () => true, dir, bundlePath: join(dir, "nd-runtime.mjs"), files: async () => FILES, published: null, values: () => values, ...over },
+  };
+  /** コンテナかイメージかボリュームを変える呼び出し */
+  const changes = (): (readonly string[])[] => calls.map(({ args }) => args).filter(([first, second]) => !(second === "inspect" || first === "info"));
+  return { calls, changes, placed, run: async (params: unknown, watch: Pick<DockerOperationDeps, "onOutput"> = {}) => await runDockerOperation({ ...deps, ...watch }, params) };
+};
+
+const create = (over: object = {}) => ({ name: "session_container_create", session_id: OWN, repository: "acme/web", branch: null, kind: "development", secrets: false, project_image: null, ...over });
+const task = (kind: string, over: object = {}) => ({ name: "one_off_run", task: { kind, ...over } });
+const session = { session_id: OWN };
+const received = { ...session, generation: 2 };
+
+const TASKS = [
+  task("session_init", session),
+  task("repository_access", { repository: "acme/web" }),
+  task("project_dockerfile", { repository: "acme/web" }),
+  task("fresh_work", session),
+  task("share_work", { ...session, narrow_ids: true }),
+  task("id_range"),
+  task("unsaved_work", session),
+  task("consult_material", { ...session, project_id: PROJECT, repository: "acme/web", primary: true, branch: null, since: "2026-12-01", doc_paths: ["docs"] }),
+  task("consult_materials", { ...session, project_ids: [PROJECT] }),
+  task("consult_diff", { ...session, repository: "acme/web", branch: "main" }),
+  task("consult_issue", { handover: { repository: "acme/web", private: true, texts: { issues: [{ title: "題", body: "文" }], mvv: null } } }),
+  task("forget_relay", session),
+  task("project_image_check", { image: DIGEST }),
+];
+const CREATES = [create(), create({ kind: "mission", branch: `mission/${OWN}`, secrets: true }), create({ kind: "theme_talk", project_image: { image: DIGEST, dockerfile: DIGEST } }), { name: "sidecar_create", ...session }];
+const STARTS = [...CREATES, { name: "session_part_start", ...session, part: "session" }, { name: "session_part_start", ...session, part: "sidecar" }, ...TASKS];
+const nameOf = (params: object): string => JSON.stringify(params).slice(0, 90);
+
+describe("コンテナを作る・始める操作", () => {
+  it.each([...CREATES, ...TASKS].map((params) => [nameOf(params), params] as const))("%s は、本体のひな形で作り、ホストのパスと Docker のソケットをマウントしない", async (_, params) => {
+    const { changes, run } = setup();
+    expect(await run(params)).toMatchObject({ code: 0 });
+    const args = changes().at(-1)!;
+    expect(["create", "run"]).toContain(args[0]);
+    const own = namesOf(OWN);
+    for (const [i, arg] of args.entries()) {
+      if (args[i - 1] === "--mount") expect([own.work, own.images, own.exchange, own.auth, "nd-relay"]).toContain(/^type=volume,src=([^,]+),/.exec(arg)?.[1]);
+    }
+    expect(args.filter((arg) => /^(?:-v|--volume|--privileged|--cap-add|--pid|--userns)(?:=|$)/.test(arg))).toEqual([]);
+    expect(args.filter((arg) => [COMMON, `nd-project:${DIGEST}`, SIDECAR_IMAGE, "sha256:今のコンテナ"].includes(arg))).toHaveLength(1);
+  });
+
+  it("セッションのコンテナは、能力を持たず、自分のマシンとセッションのラベルを付け、共通のイメージから作る", async () => {
+    const { changes, run } = setup();
+    await run(create());
+    const args = changes().at(-1)!;
+    expect(args.join(" ")).toContain("--cap-drop ALL --security-opt no-new-privileges");
+    expect(args).toEqual(expect.arrayContaining([`dev.nd-factory.machine=${MACHINE_ID}`, `dev.nd-factory.session=${OWN}`, "dev.nd-factory.role=session"]));
+    expect(args).not.toContain("--user");
+    expect(args.at(-1)).toBe(COMMON);
+  });
+
+  it("作業場所が無ければ自分のラベルで作り、ほかの登録のボリュームとコンテナは使わない", async () => {
+    const { changes, run } = setup();
+    await run(create({ session_id: NEW }));
+    expect(changes()[0]).toEqual(["volume", "create", "--label", `dev.nd-factory.machine=${MACHINE_ID}`, "--label", `dev.nd-factory.session=${NEW}`, "--label", "dev.nd-factory.role=volume", namesOf(NEW).work]);
+
+    const other = setup();
+    expect(await other.run(create({ session_id: TAKEN }))).toMatchObject({ error: "name_taken" });
+    expect(await other.run(task("share_work", { session_id: TAKEN, narrow_ids: false }))).toMatchObject({ error: "name_taken" });
+    expect(await other.run({ name: "session_volume_remove", session_id: TAKEN, volume: "work" })).toMatchObject({ error: "name_taken" });
+    for (const name of ["session_part_start", "session_part_stop", "session_part_remove"]) await expect(other.run({ name, session_id: TAKEN, part: "sidecar" })).rejects.toMatchObject({ code: -32602 });
+    expect(other.changes()).toEqual([]);
+  });
+
+  it.each(STARTS.map((params) => [nameOf(params), params] as const))("%s は、通常のコンテナを動かせない間は断る", async (_, params) => {
+    const { changes, run } = setup({ containersAllowed: () => false });
+    expect(await run(params)).toEqual({ error: "storage_reserving", text: "" });
+    expect(changes()).toEqual([]);
+  });
+
+  it("GitHub のログインを渡す一時のコンテナには作業場所を、作業場所を渡すものにはログインもネットワークも渡さない", async () => {
+    const { changes, run } = setup();
+    for (const params of TASKS) await run(params);
+    for (const args of changes().filter(([first]) => first === "run")) {
+      const line = args.join(" ");
+      if (line.includes(`src=${namesOf(OWN).work},`)) expect(line).toContain("--network none");
+      if (line.includes(`src=${namesOf(OWN).work},`)) expect(line).not.toContain(namesOf(OWN).auth);
+    }
+  });
+
+  it("止める・消す操作は、確かめたコンテナの ID で打つ", async () => {
+    const { changes, run } = setup();
+    await run({ name: "session_part_stop", ...session, part: "sidecar" });
+    await run({ name: "session_part_remove", ...session, part: "session" });
+    await run({ name: "session_volume_remove", ...session, volume: "work" });
+    expect(await run({ name: "session_volume_remove", session_id: NEW, volume: "work" })).toMatchObject({ code: 0 });
+    expect(changes()).toEqual([["stop", `id-${namesOf(OWN).sidecar}`], ["rm", "--force", `id-${namesOf(OWN).container}`], ["volume", "rm", namesOf(OWN).work]]);
+  });
+});
+
+it.each([
+  ["イメージ", create({ image: "alpine" })],
+  ["ほかの名前のイメージ", create({ project_image: { image: "alpine:latest", dockerfile: DIGEST } })],
+  ["マウント", create({ mounts: ["/:/host"] })],
+  ["権限", create({ privileged: true })],
+  ["ラベル", create({ labels: ["dev.nd-factory.role=runtime"] })],
+  ["ボリュームの名前", create({ session_id: "ses_x,src=/" })],
+  ["サイドカーの引数", { name: "sidecar_create", ...session, device: "/dev/sda" }],
+  ["一時のコンテナの、決まったもののほかの仕事", task("shell", { command: "sh" })],
+  ["一時のコンテナの利用者", task("unsaved_work", { ...session, user: "0" })],
+  ["組み立てのタグ", { name: "session_image_build", layer: "session", timeout_ms: 1_000, tag: "node:alpine" }],
+  ["組み立ての追加の権限", { name: "project_image_build", image: DIGEST, dockerfile: "FROM a", timeout_ms: 1_000, allow: "security.insecure" }],
+  ["セッションの決まりに合わない Dockerfile", { name: "project_image_build", image: DIGEST, dockerfile: "FROM alpine", timeout_ms: 1_000 }],
+  ["ファイルの置き場", { name: "session_file_place", ...session, file: "/etc/passwd", text: "x" }],
+  ["ファイルの置き場のパス", { name: "session_file_place", ...session, file: "numbers", path: "/etc/passwd", text: "x" }],
+  ["本体が持つファイルの中身", { name: "session_bundle_place", ...session, bundle: "script", text: "x" }],
+  ["承認の証拠の配置", { name: "session_bundle_place", ...session, bundle: "approval_evidence" }],
+  ["管理者で打つコマンド", { name: "session_clis_update", ...session, clis: ["; id"] }],
+  ["管理者での実行", { name: "session_exec", ...session, command: "id", args: [], timeout_ms: 1_000, user: "0" }],
+  ["シークレットの値", { name: "session_secrets_place", ...received, selected: true, secrets: [{ name: "A", value: "b" }] }],
+  ["ほかのマシンのコンテナへのファイル", { name: "session_file_place", session_id: TAKEN, file: "numbers", text: "x" }],
+  ["ほかのマシンのコンテナへのシークレット", { name: "session_secrets_place", session_id: TAKEN, generation: 1, selected: true }],
+])("%sを選ぶ頼みを断り、何も変えない", async (_, params) => {
+  const { changes, run } = setup();
+  await expect(run(params)).rejects.toMatchObject({ code: -32602 });
+  expect(changes()).toEqual([]);
+});
+
+describe("ファイルの配置", () => {
+  const target = `id-${namesOf(OWN).container}`;
+
+  it.each([
+    [{ name: "session_file_place", ...session, file: "numbers", text: "[1]" }, "/opt/nd-session/session-numbers.json", "[1]"],
+    [{ name: "session_file_place", ...session, file: "project", text: "{}" }, "/opt/nd-session/project.json", "{}"],
+    [{ name: "session_file_place", ...session, file: "language", text: "{}" }, "/opt/nd-session/language.json", "{}"],
+    [{ name: "session_file_place", ...session, file: "project_image", text: "{}" }, "/opt/nd-session/project-image.json", "{}"],
+    [{ name: "session_file_place", ...session, file: "docker_problem", text: "{}" }, "/opt/nd-session/docker-problem.json", "{}"],
+    [{ name: "session_bundle_place", ...session, bundle: "script" }, "/opt/nd-session/session.sh", "手順"],
+    [{ name: "session_bundle_place", ...session, bundle: "clis_script" }, "/opt/nd-session/clis.sh", "clis"],
+    [{ name: "session_bundle_place", ...session, bundle: "tmux_conf" }, "/etc/tmux.conf", "tmux"],
+    [{ name: "session_bundle_place", ...session, bundle: "runtime" }, "/opt/nd-session/nd-runtime.mjs", "// 配布物"],
+    [{ name: "session_bundle_place", ...session, bundle: "approval_mode" }, "/opt/nd-session/approvals/mode", "all\n"],
+  ])("%j は、決まった場所に、標準入力で渡した中身を管理者で置く", async (params, path, text) => {
+    const { calls, run } = setup();
+    expect(await run(params)).toMatchObject({ code: 0 });
+    const { args, input } = calls.at(-1)!;
+    expect(args.slice(0, 7)).toEqual(["exec", "--interactive", "--user", "0", target, "sh", "-c"]);
+    expect(args.slice(8)).toEqual(["sh", path, String(Buffer.byteLength(text))]);
+    expect(input).toBe(text);
+  });
+
+  it("空の文字列か、置かない頼みなら、前に置いたものを消す", async () => {
+    const { changes, run } = setup();
+    await run({ name: "session_file_place", ...session, file: "docker_problem", text: "" });
+    await run({ name: "session_bundle_place", ...session, bundle: "no_managed_settings" });
+    await run({ name: "session_documents_place", ...session, place: null });
+    expect(changes().map((args) => args.slice(5))).toEqual([["rm", "-f", "/opt/nd-session/docker-problem.json"], ["rm", "-f", "/etc/claude-code/managed-settings.json"], ["rm", "-f", "/opt/nd-session/nd-doc.json", "/usr/local/bin/nd-doc"]]);
+  });
+
+  it("サイドカーの設定は、セッションの利用者で作業場所に置き、要るときだけ番号の範囲を写す", async () => {
+    const { changes, run } = setup();
+    await run({ name: "sidecar_settings_place", ...session, narrow_ids: false });
+    expect(changes()).toHaveLength(1);
+    expect(changes()[0]!.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "node", target]);
+    await run({ name: "sidecar_settings_place", ...session, narrow_ids: true });
+    expect(changes().slice(2).map((args) => [args[0], args[2]])).toEqual([["cp", `id-${namesOf(OWN).sidecar}:/etc/subuid`], ["cp", `id-${namesOf(OWN).sidecar}:/etc/subgid`]]);
+  });
+});
+
+describe("シークレットと証明", () => {
+  const VALUES = [
+    { name: "session_secrets_place", ...received, selected: true },
+    { name: "session_secrets_give", ...received, revision: 2 },
+    { name: "session_cloud_tokens_place", ...received },
+    { name: "session_cloud_tokens_remove", ...session },
+    { name: "session_mission_token_prepare", ...session },
+    { name: "session_mission_token_remove", ...session },
+  ];
+  it.each(VALUES.map((params) => [params.name, params] as const))("%s は、値を引数にも結果にも載せない。手順が値を出して失敗しても同じ", async (_, params) => {
+    const leaky: CommandResult = { code: 1, stdout: VALUE, stderr: `${VALUE} ${TOKEN}` };
+    for (const answer of [undefined, (args: readonly string[]) => (args.includes("/opt/nd-session/session.sh") && !args.includes("sh") ? leaky : undefined)]) {
+      const { calls, run } = setup({}, answer);
+      const result = JSON.stringify(await run(params));
+      expect(result).toContain(answer === undefined || params.name === "session_cloud_tokens_place" ? '"problem":null' : '"problem":"not_placed"');
+      expect(result).not.toContain(VALUE);
+      expect(calls.flatMap(({ args }) => args).join("\n")).not.toContain(VALUE);
+      if (params.name !== "session_secrets_place" && params.name !== "session_secrets_give") expect(result).not.toContain(TOKEN);
+    }
+  });
+
+  it("選んだシークレットは、本体が受け取って標準入力で置き、選んでいなければ空の組で置き換える", async () => {
+    const { calls, placed, run } = setup();
+    expect(await run({ name: "session_secrets_place", ...received, selected: true })).toEqual({ problem: null, text: "" });
+    expect(calls.at(-1)!.args.slice(2)).toEqual(["--user", "node", `id-${namesOf(OWN).container}`, "bash", "/opt/nd-session/session.sh", "secrets"]);
+    expect(calls.at(-1)!.input).toContain(VALUE);
+    await run({ name: "session_secrets_place", ...received, selected: false });
+    expect(calls.at(-1)!.input).toBe("[]");
+    expect(placed).toEqual([OWN, OWN]);
+  });
+
+  it("後から足した組は、要る CLI を入れてから置き、入れられなかった CLI と置いた版を返す", async () => {
+    const { changes, run } = setup({}, (args) => (args.at(-1) === "aws" ? { code: 1, stdout: "", stderr: "" } : undefined));
+    expect(await run({ name: "session_secrets_give", ...received, revision: 2 })).toEqual({ problem: null, text: "", revision: 3, missing_clis: ["aws"] });
+    expect(changes().map((args) => args.at(-1))).toEqual([String(Buffer.byteLength("clis")), "aws", "secrets"]);
+  });
+});
+
+describe("イメージ", () => {
+  const DOCKERFILE = "ARG ND_SESSION_IMAGE\nFROM ${ND_SESSION_IMAGE}\nRUN true\n";
+
+  it("共通のイメージを nd-factory の名前で組み立て、出力を渡し、文脈を残さない", async () => {
+    const { changes, run } = setup({}, (args, opts) => (args[0] === "build" ? (opts?.onOutput?.("#5 [3/6] RUN"), ok()) : undefined));
+    const out: string[] = [];
+    expect(await run({ name: "session_image_build", layer: "session", timeout_ms: 1_000 }, { onOutput: (text) => out.push(text) })).toMatchObject({ code: 0 });
+    expect(changes()[0]!.slice(0, 3)).toEqual(["build", "--tag", COMMON]);
+    expect(changes()[0]).not.toContain("--allow");
+    expect(out).toEqual(["#5 [3/6] RUN"]);
+    expect(await readdir(dir)).toEqual(["nd-runtime.mjs"]);
+  });
+
+  it("プロジェクトのイメージは、Dockerfile から決まる名前で 2 回に分けて組み立てる", async () => {
+    const { calls, changes, run } = setup();
+    const found = (await run({ name: "project_image_find", dockerfile: DOCKERFILE })) as { image: string; dockerfile: string };
+    expect(found).toMatchObject({ image: expect.stringMatching(/^[0-9a-f]{12}$/), present: true });
+    await run({ name: "project_image_build", image: found.image, dockerfile: DOCKERFILE, timeout_ms: 1_000 });
+    expect(calls.at(-1)).toMatchObject({ args: expect.arrayContaining(["--tag", `nd-project:${found.image}-project`, "-"]), input: DOCKERFILE });
+    await run({ name: "project_image_finish", image: found.image, timeout_ms: 1_000 });
+    await run({ name: "project_image_remove", image: found.image, stage: true });
+    expect(changes().slice(1).map((args) => args.slice(0, 3))).toEqual([["build", "--tag", `nd-project:${found.image}`], ["rmi", `nd-project:${found.image}-project`]]);
+  });
+
+  it("出力が止まった組み立ては、止まったと返す", async () => {
+    const stalled = setup({}, (args) => {
+      if (args[0] === "build") throw Object.assign(new Error("進まない"), { code: "EIDLE" });
+      return undefined;
+    });
+    expect(await stalled.run({ name: "session_image_build", layer: "base", timeout_ms: 1_000 })).toEqual({ error: "stalled", text: "" });
+  });
+
+  it("置いてあるイメージは、今の中身と要約値の合うものだけを取る", async () => {
+    const digest = `sha256:${"a".repeat(64)}`;
+    const ref = `registry.example.com/nd/session@${digest}`;
+    const at = (tag: string) => `registry.example.com/nd/session:${tag}@${digest}`;
+    const answer = (listed: string) => (args: readonly string[]) => (args.includes("{{json .RepoDigests}}") ? ok(listed) : undefined);
+    const current = COMMON.split(":")[1]!;
+    const good = setup({ published: at(current) }, answer(JSON.stringify([ref])));
+    expect(await good.run({ name: "session_image_pull" })).toEqual({ problem: null });
+    expect(good.changes()).toEqual([["pull", ref], ["tag", ref, COMMON], ["rmi", ref]]);
+    expect(await setup({ published: at(current) }, answer("[]")).run({ name: "session_image_pull" })).toEqual({ problem: "session_image_digest_mismatch" });
+    expect(await setup({ published: at(DIGEST) }).run({ name: "session_image_pull" })).toEqual({ problem: "session_image_not_published" });
+    expect(await setup().run({ name: "session_image_pull" })).toEqual({ problem: "none" });
+  });
+});
+
+it("取り決めの版は 4 で、版 3 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(4);
+  expect([2, 3, 4, 5].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+});
+
+it("セッションの管理は、渡された手段で操作を直に行う", async () => {
+  const { run } = setup();
+  const host = createSessionHost({ docker: () => Promise.reject(new Error("直に打たない")), machineId: MACHINE_ID, onProblem: () => undefined, operate: run });
+  expect(await host.operate({ name: "session_part_stop", session_id: OWN, part: "session" })).toMatchObject({ code: 0 });
+});

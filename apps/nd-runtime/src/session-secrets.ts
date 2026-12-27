@@ -24,6 +24,19 @@ const RECEIVE_TRIES = 3;
 type Session = Pick<SessionInstruction, "session_id" | "generation">;
 /** 受け取った組と、その版（セッションの行の secrets_revision。後から足していなければ 0、版を返さない前の API なら null） */
 export type ReceivedSecrets = { readonly secrets: SessionSecrets; readonly revision: number | null };
+/** シークレットと証明の値を受け取る口。値は本体の中だけで持つ */
+export type SessionValues = {
+  /** 選ばれたシークレットを受け取り、伏せる値をその組にする。`selected` が偽なら、受け取らずに空の組にする。受け取れなければ null */
+  takeSecrets(session: Session, selected: boolean): Promise<SessionSecrets | null>;
+  /** 後から足した組を受け取り、伏せる値に足す。受け取れなければ null */
+  takeGivenSecrets(session: Session): Promise<ReceivedSecrets | null>;
+  /** 置き場のシークレットを入れ替えた */
+  secretsPlaced(sessionId: string): void;
+  /** クラウドの証明を受け取って置く。受け取れなければ偽 */
+  takeCloudTokens(session: Session): Promise<boolean>;
+  /** ミッションの証明で呼ぶ API の origin。渡さない設定なら null */
+  missionApi(): string | null;
+};
 // after は次の要求で求める続き、received は分けて届く組のうち、もう受け取った分
 type Waiting = { readonly session: Session; tries: number; after?: string; received?: ReceivedSecrets; readonly resolve: (received: ReceivedSecrets) => void; readonly reject: (error: Error) => void };
 

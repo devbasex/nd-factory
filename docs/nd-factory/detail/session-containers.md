@@ -3,6 +3,8 @@ covers:
   - "apps/nd-runtime/src/session-containers.ts"
   - "apps/nd-runtime/src/session-manager.ts"
   - "apps/nd-runtime/src/session-manager/**"
+  - "apps/nd-runtime/src/docker-operations/session-*.ts"
+  - "packages/contracts/src/runtime-channel/session-containers.ts"
   - "apps/nd-runtime/src/session-secrets.ts"
   - "apps/nd-runtime/src/session-shell.ts"
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
@@ -86,8 +88,35 @@ flowchart LR
 | 相談の差分と受け渡し・一時のコンテナの引数 | `consultations.ts`・`one-off-args.ts` |
 
 - **`docker` に共通する守りは `host.ts` に置く**。自分のラベルの付いたものかの確かめ、コンテナを作る引数の検査、呼び出しの失敗の種類への直し方である。コンテナを作るときは、必ずこの引数の検査を通す。標準入力で中身を渡す `docker exec` は、結果の扱いが手順ごとに違うので、それぞれの部品が直接打つ
+- **決めた操作を直に呼ぶ手段も `host.ts` が渡す**（`operate`）。どの手順からも、`docker` の呼び出しと同じ所から使えるようにするためである
 - **部品どうしは、`createSessionManager` が引数で渡す**。どの手順が何に頼るかを、組み立ての 1 か所で読めるようにするためである
 - **名前・ラベル・待ちの上限と、`SessionManager` の型は `src/session-containers.ts` に置く**。どの手順からも読むので、このファイルからは手順を読み込まず、読み込みが循環しないようにする
+
+### セッションのコンテナの決めた操作
+
+コンテナの組み立ての判断を nd ランタイムのコンテナへ移せるように、上の手順が打つ `docker` を、[Docker の決めた操作](../runtime-split.md#docker-の決めた操作) として名前と型の決まった形で持つ。形は `packages/contracts/src/runtime-channel/session-containers.ts`、実装は `src/docker-operations/session-*.ts` にある。**まだどの手順も呼ばない**。上の手順は `docker` を直に打つ。操作の守りを、動いているセッションの組み立ての置き換えと分けて確かめ、不具合のときに置き換えだけを戻せるようにするためである。操作を足したので [取り決めの版](../runtime-split.md#片方だけが古いとき) は 4 で、本体は版 3 のコンテナの部分も受ける。
+
+| 操作 | 本体が決めること |
+| --- | --- |
+| `session_container_create`・`sidecar_create` | イメージ・マウント・権限・ラベル・環境変数。マウントするボリュームが自分のものかを確かめ、無ければ作業場所と中のイメージのボリュームを作る |
+| `session_part_start`・`session_part_stop`・`session_part_remove` | 相手をラベルで確かめ、コンテナの ID で打つ |
+| `sidecar_settings_place`・`sidecar_memory_fit` | サイドカーの設定の中身と置き場、[メモリの上限](#サイドカーのメモリの上限) の値 |
+| `exchange_volume_create`・`session_volume_remove` | ボリュームの名前とラベル。ほかの登録のものは消さない |
+| `one_off_run` | 一時のコンテナの仕事ごとの、マウント・利用者・ネットワークと `session.sh` の手順。仕事の一覧は形のファイルの `oneOffTask` にある |
+| `session_image_pull`・`sidecar_image_pull`・`session_image_build`・`project_image_find`・`project_image_build`・`project_image_finish`・`project_image_remove` | 取る元・組み立ての引数・イメージの名前（`nd-session-base`・`nd-session`・`nd-project`） |
+| `session_file_place`・`session_bundle_place`・`session_documents_place`・`session_clis_update` | ファイルのパスと持ち主、管理者で打つ手順。`session_bundle_place` は中身も本体が持つ |
+| `session_secrets_place`・`session_secrets_give`・`session_cloud_tokens_place`・`session_cloud_tokens_remove`・`session_mission_token_prepare`・`session_mission_token_remove` | 値そのもの。本体が受け取って標準入力で置く |
+
+- **作る・始める操作は、[通常のコンテナを動かしてよいかの判定](../disk-space.md) を通す**。動かせない間は、ボリュームも作らずに `storage_reserving` を返す。`docker create` は `docker` の実行器に掛けた判定に当たらないので、操作の側でも確かめる
+- **ホストのパスと Docker のソケットはマウントしない**。引数にマウントの項目が無く、組んだ引数も `host.ts` の検査を通す
+- **プロジェクトのイメージは、要約値だけで指す**。名前の `nd-project` は本体が付けるので、nd ランタイムが組み立てたもののほかは使えない。共通のイメージは裏で組み立て直されるので、Dockerfile から名前を計算し直すと、組み立てと作成の間に名前が替わりうる。`project_image_find` の答えを使い続ければ、替わらない
+- **動いているコンテナへ管理者で打つのは、置き場の決まった配置と CLI の更新だけにする**。`session_exec` はセッションの利用者で打ち、利用者を選べない。一時のコンテナのうち管理者で動かすのは、ボリュームの中の置き場を整える仕事だけで、ネットワークにつながない
+- **[承認の証拠](ndf-contract.md#承認の証拠) の配置は、頼める操作にしない**。会話を読むコンテナの部分が乗っ取られたときに、本人の承認を作れてしまうためである。本体が、サービスから受けた答えから置く
+- **シークレットと証明の値は、引数にも結果にも載せない**。頼む側が渡すのはセッションの ID と世代だけである。シークレットを置けなかったときの出力は渡した値を伏せて返し、証明を置けなかったときは、出力を返さない
+- **操作の本体のコマンドの時間切れは、終了コード 124 の結果で返す**。コマンドの結果を返す操作では、種類（`error`）だけを見ると、イメージの組み立ての時間切れを組み立ての失敗と取り違える。頼む側は終了コードも見る
+- **打てなかったか、途中でやめたときは、種類と理由を返す**。種類は、`docker` のコマンドが無い `docker_unavailable` などのセッションの失敗の種類か、出力が進まずに打ち切った `stalled` である。先に相手のコンテナをラベルで確かめる操作で、その確かめを打てなかったときだけは、エラーのコード（時間切れなら `ETIMEDOUT`、コマンドが無ければ `ENOENT`）になる。始め直すかは、頼む側が決める
+- イメージの組み立ての進み具合は、本体の中で直に呼ぶときだけ、出力のかたまりで受けられる。通り道の応答は 1 回なので、コンテナの部分へは届かない。判断を移すときに、渡し方を決める
+- ログイン・ndf設定・再開用のコピーの一時のコンテナは含めない。それぞれの機能をコンテナの部分へ移すときに、要る操作を足す
 
 ## 指示と知らせ
 
