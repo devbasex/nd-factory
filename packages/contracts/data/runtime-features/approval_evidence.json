@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "承認の答えに付けた答えた時刻の受け取り（#2418。知らせない版は answered_at を知らず、応答の全体を読めない）"
+}

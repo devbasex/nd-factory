@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "手元の Chrome への接続が切れた理由 finished（AI が使い終わった）の読み取り（#2516。知らせない版は知らない理由で応答の全体を読めないので、page にして返す）"
+}
