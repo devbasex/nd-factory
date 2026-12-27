@@ -269,7 +269,9 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、確定した入力と、もう渡せない入力は片付ける */
   const doResults = async (): Promise<Step> => {
     const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
-    const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse);
+    const sent = new Set<string>(results.map(({ input_id }) => input_id));
+    const sessions = inputs.filter((i) => sent.has(i.input_id)).map((i) => i.container_id);
+    const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse, sessions);
     if (data?.results.length !== results.length) {
       if (failed?.kind === "rejected") inputs = [];
       return handleFailure(failed ?? UNREADABLE);

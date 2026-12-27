@@ -18,7 +18,7 @@ export function createArea({ base: { muted, now }, link: { exchange, finish }, c
   const doRunTalk = async (): Promise<Step> => {
     const request = await runTalks.next();
     if (request === null) return {};
-    const { data, failed } = await exchange("run_talk", "run_talk_messages/create", request, runTalkChunkResponse);
+    const { data, failed } = await exchange("run_talk", "run_talk_messages/create", request, runTalkChunkResponse, [request.session_id]);
     runTalks.sent(data);
     return await finish(failed);
   };

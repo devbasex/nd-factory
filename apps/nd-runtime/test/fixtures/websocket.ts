@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Socket, type AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { waitUntil } from "./wait.ts";
 
@@ -32,6 +32,10 @@ export type FakeSocketServer = {
   sendAndWait(message: unknown, delayMs?: number): Promise<void>;
   /** つながっている接続を、サーバーから切る */
   dropAll(): void;
+  /** つながっている接続を、終了の番号を付けた close のフレームで切る */
+  closeAll(code: number): void;
+  /** つながっている接続を、回線の誤り（RST）で切る */
+  resetAll(): void;
   /** 今つながっている接続を、切らずに黙らせる（ping に pong を返さない。途中の NAT が接続を捨てた形）。後からつながった接続は黙らせない */
   silenceAll(): void;
   close(): Promise<void>;
@@ -115,6 +119,12 @@ export async function startSocketServer(): Promise<FakeSocketServer> {
     },
     dropAll: () => {
       for (const socket of sockets) socket.destroy();
+    },
+    closeAll: (code) => {
+      for (const socket of sockets) socket.write(Buffer.from([0x88, 0x02, code >> 8, code & 0xff]));
+    },
+    resetAll: () => {
+      for (const socket of sockets) if (socket instanceof Socket) socket.resetAndDestroy();
     },
     silenceAll: () => {
       for (const socket of sockets) silenced.add(socket);

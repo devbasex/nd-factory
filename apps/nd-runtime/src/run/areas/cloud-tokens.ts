@@ -12,7 +12,7 @@ export function createArea({ base: { persist }, link, sessions: { cloudTokenKeep
     let sent = false;
     await cloudTokenKeeper.exchange(async (request) => {
       sent = true;
-      const answer = await link.request("cloud_tokens/list", request, cloudTokensResponse);
+      const answer = await link.request("cloud_tokens/list", request, cloudTokensResponse, [request.session_id]);
       failed = answer.failed ?? failed;
       return answer.data;
     });
