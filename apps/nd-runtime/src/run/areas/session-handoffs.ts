@@ -30,7 +30,7 @@ export function createArea({ base: { log, signal }, link, collector, runtimeCont
     link.mark("session_handoff");
     let failed: SendFailure | null = null;
     await handoffReceiver.exchange(async (request) => {
-      const answer = await link.request("session_handoffs/get", request, sessionHandoffGetResponse);
+      const answer = await link.request("session_handoffs/get", request, sessionHandoffGetResponse, [request.session_id]);
       failed = answer.failed ?? failed;
       // 拒まれた要求は、送り直しても変わらない
       return answer.failed?.kind === "rejected" ? { handoff: null } : answer.data;
@@ -42,7 +42,7 @@ export function createArea({ base: { log, signal }, link, collector, runtimeCont
   const doSessionHandoffs = async (): Promise<Step> => {
     const request = handoffSender.next();
     if (request === null) return {};
-    const { failed } = await exchange("session_handoffs", "session_handoffs/create", request, sessionHandoffsResponse);
+    const { failed } = await exchange("session_handoffs", "session_handoffs/create", request, sessionHandoffsResponse, [request.session_id]);
     if (isSettled(failed)) handoffSender.sent(request);
     return await finish(failed);
   };

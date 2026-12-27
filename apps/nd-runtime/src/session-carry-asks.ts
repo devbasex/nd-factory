@@ -4,7 +4,8 @@ import type { MachineRoute } from "./client.ts";
 // 再開用のコピーを作る側（session-carry-sender.ts）と受け取る側（session-carry-receiver.ts）の、API への要求を並べる列。
 // nd ランタイムの要求は 1 本ずつ送るので、裏の処理はここに並べて答えを待ち、run/areas/session-carry.ts が先頭から送る
 
-type Send = <T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>) => Promise<{ readonly data: T | null; /** 受けたか拒んだので、もう送らない */ readonly settled: boolean }>;
+/** `sessionId` は、どのセッションのコピーのための要求か */
+type Send = <T>(sessionId: string, route: MachineRoute, body: unknown, shape: z.ZodType<T>) => Promise<{ readonly data: T | null; /** 受けたか拒んだので、もう送らない */ readonly settled: boolean }>;
 
 type Deferred<T> = { readonly promise: Promise<T>; readonly resolve: (value: T) => void };
 export function deferred<T>(): Deferred<T> {
@@ -37,11 +38,11 @@ export function createCarryAsks(onDue: () => void) {
   const queue: { readonly attempt: (send: Send) => Promise<void> }[] = [];
   return {
     /** 要求を列に並べ、答えを待つ。拒まれたら null。止める合図が来たら、列から外して投げる */
-    ask: async <T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>, signal: AbortSignal): Promise<T | null> => {
+    ask: async <T>(sessionId: string, route: MachineRoute, body: unknown, shape: z.ZodType<T>, signal: AbortSignal): Promise<T | null> => {
       const answered = deferred<T | null>();
       const item = {
         attempt: async (send: Send): Promise<void> => {
-          const { data, settled } = await send(route, body, shape);
+          const { data, settled } = await send(sessionId, route, body, shape);
           if (settled) answered.resolve(data);
         },
       };

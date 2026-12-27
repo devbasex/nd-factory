@@ -10,7 +10,7 @@ export function createArea({ link, sessions: { secretReceiver } }: RunContext): 
     link.mark("session_secrets");
     let failed: SendFailure | null = null;
     await secretReceiver.exchange(async (request) => {
-      const answer = await link.request("session_secrets/list", request, sessionSecretsResponse);
+      const answer = await link.request("session_secrets/list", request, sessionSecretsResponse, [request.session_id]);
       failed = answer.failed ?? failed;
       return answer.data;
     });

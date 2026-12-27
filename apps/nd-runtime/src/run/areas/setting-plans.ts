@@ -13,7 +13,7 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   const doSettingPlans = async (): Promise<Step> => {
     const item = plans.next();
     if (item === null) return {};
-    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes }, settingPlanResponse);
+    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes }, settingPlanResponse, [item.container_id]);
     const result: SettingPlanResult | null = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed", text: `サーバーが受けませんでした（${failed.status}）` } : null;
     if (result !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.container_id);

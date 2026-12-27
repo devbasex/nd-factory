@@ -56,7 +56,13 @@ export function createWakeSocket({ ctx, deps, initial, logger, muted, now, statu
         onClosed: (info) => {
           socket.handle = null;
           const at = now();
-          logger.info("wake_closed", { reason: info.reason, ...(info.status === undefined ? {} : { status: info.status }), ...(wsOpenedAtMs === null ? {} : { connected_ms: at - wsOpenedAtMs }) });
+          logger.info("wake_closed", {
+            reason: info.reason,
+            ...(info.status === undefined ? {} : { status: info.status }),
+            ...(info.error === undefined ? {} : { error: info.error }),
+            ...(info.closeCode === undefined ? {} : { close_code: info.closeCode }),
+            ...(wsOpenedAtMs === null ? {} : { connected_ms: at - wsOpenedAtMs }),
+          });
           wsOpenedAtMs = null;
           if (info.status === 401) {
             // 要求の nonce が古い。次の HTTP の応答で nonce を受けてからつなぐ

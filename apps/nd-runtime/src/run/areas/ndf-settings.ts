@@ -102,7 +102,7 @@ export function createArea({ base: { dir, io, log, now, signal, status, waker },
   const doSettings = async (): Promise<Step> => {
     const request = ndfSettings.due();
     if (request === null) return {};
-    const { data, failed } = await exchange("settings", "ndf_setting_reports/create", request, ndfSettingReportResponse);
+    const { data, failed } = await exchange("settings", "ndf_setting_reports/create", request, ndfSettingReportResponse, [request.reading.place]);
     if (isSettled(failed)) ndfSettings.sent(request, data);
     return await finish(failed);
   };

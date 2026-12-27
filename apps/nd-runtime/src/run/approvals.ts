@@ -90,7 +90,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const doApproval = async (): Promise<Step> => {
     const request = nextApproval();
     if (request === null) return {};
-    const { failed } = await exchange("approval", "approvals/create", request, approvalResponse);
+    const { failed } = await exchange("approval", "approvals/create", request, approvalResponse, [request.container_id]);
     if (failed?.kind === "rejected") {
       rejectedApprovals.add(approvalKey(request));
       log("approval_rejected", { step: request.step, status: failed.status, reason: failed.reason });
@@ -116,7 +116,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   /** 渡せなかった答えの結果を送る。閉じたと返った結果（もう答えを待っていない依頼）も、片付ける */
   const doAnswerResults = async (): Promise<Step> => {
     const results = answerRunner.results().slice(0, APPROVAL_ANSWERS_MAX);
-    const { failed } = await exchange("answer_results", "approval_answer_results/create", { results }, approvalAnswerResultsResponse);
+    const { failed } = await exchange("answer_results", "approval_answer_results/create", { results }, approvalAnswerResultsResponse, results.map((r) => r.container_id));
     if (isSettled(failed)) answerRunner.sent(results);
     return await finish(failed);
   };
@@ -125,7 +125,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const doTriages = async (): Promise<Step> => {
     const items = triages.next();
     if (items.length === 0) return {};
-    const { data, failed } = await exchange("triages", "approval_triages/create", { triages: items }, approvalTriagesResponse);
+    const { data, failed } = await exchange("triages", "approval_triages/create", { triages: items }, approvalTriagesResponse, items.map((t) => t.container_id));
     if (data !== null) finishTriages(items, data.results);
     else if (failed.kind === "rejected") finishTriages(items, items.map(() => ({ result: "refused" as const, status: failed.status, reason: "item_invalid" as const })));
     if (data !== null || failed.kind === "rejected") triages.settle(items);

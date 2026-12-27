@@ -122,7 +122,7 @@ export function createCarryReceiver(deps: CarryReceiverDeps) {
   /** 受け取り先を尋ねて、暗号文をファイルに置く。まだ届いていないか、もう受け取れなければ、その答え */
   const download = async (ident: Ident, part: CarryPart, signal: AbortSignal): Promise<Received | "waiting" | "closed"> => {
     const { session_id, generation } = ident;
-    const from = await asks.ask("session_carries/get", { session_id, generation, part }, sessionCarryGetResponse, signal);
+    const from = await asks.ask(session_id, "session_carries/get", { session_id, generation, part }, sessionCarryGetResponse, signal);
     if (from?.result !== "ready") return from?.result ?? "closed";
     const file = sealedFile(session_id, part);
     await save(from.url, from.bytes, file, signal);
@@ -196,7 +196,7 @@ export function createCarryReceiver(deps: CarryReceiverDeps) {
     if (got.facts.created_at !== waiting.created_at) throw new CarryRefused("invalid", "最初の分と別のコピーである");
     const restored = await open(got, "rest", signal);
     await deps.omitted.write(sessionId, [...waiting.omitted, ...restored.omitted]);
-    const settled = await asks.ask("session_carries/settle", ident, sessionCarrySettleResponse, signal);
+    const settled = await asks.ask(ident.session_id, "session_carries/settle", ident, sessionCarrySettleResponse, signal);
     if (settled?.result === "settled" || !isStale()) await forgetPending(sessionId);
   };
 
@@ -263,7 +263,7 @@ export function createCarryReceiver(deps: CarryReceiverDeps) {
       await recovered;
       if (carry !== true && !deps.enabled() && pending.get(session_id)?.claimed !== false) return true;
       const signal = AbortSignal.any([timeout(CLAIM_MS), ...(stopping === undefined ? [] : [stopping])]);
-      const answer = await asks.ask("session_carries/claim", { session_id, generation }, sessionCarryClaimResponse, signal).catch(() => null);
+      const answer = await asks.ask(session_id, "session_carries/claim", { session_id, generation }, sessionCarryClaimResponse, signal).catch(() => null);
       if (answer?.result !== "granted") return false;
       await allowRest(session_id);
       return true;
