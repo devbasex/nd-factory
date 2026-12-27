@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type ProjectDocumentPlace, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, type DevContainer, type DevContainerRequest } from "@nd-factory/contracts/rows/local";
+import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { COLLECT_TIMEOUT_MS, type CollectResult, type Cursor, DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR } from "./collect.ts";
+import type { CommandResult } from "./command.ts";
 import { confirmMine, type DevContainerDeps, type DevContainerScan } from "./dev-containers.ts";
 import type { ImageFile } from "./message-images.ts";
 import { hookSettingsText, shellQuote } from "./hook-settings.ts";
@@ -86,6 +88,13 @@ export type DevRead = { readonly containerId: string; readonly fresh: boolean; r
 
 type Shown = { readonly container_id: string; readonly dockerId: string; readonly name: string };
 
+/** 開発コンテナの中で打つもの。`args` は `sh` の引数 */
+type DevExec = { readonly args: readonly string[]; readonly input: string; readonly timeoutMs: number };
+
+const collectExec = (request: CollectRequest): DevExec => ({ args: [LAUNCHER, "collect", "--dev"], input: JSON.stringify(request), timeoutMs: COLLECT_TIMEOUT_MS });
+/** `text` は共有文書の置き場（JSON） */
+const documentsExec = (text: string): DevExec => ({ args: placeDocumentsArgs(DEV_DOCUMENT_PLACE_FILE, text, DOCUMENT_ENTRY_TEXT), input: text, timeoutMs: INSTALL_TIMEOUT_MS });
+
 type DevContainerRelayDeps = DevContainerDeps & {
   readonly bundlePath: string;
   readonly choices: readonly DevContainerChoice[];
@@ -104,18 +113,43 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   /** コンテナの ID ごとに、最後に読めた結果 */
   const last = new Map<string, CollectResult>();
 
-  const exec = (dockerId: string, command: readonly string[], input: string, timeoutMs: number) =>
-    deps.docker(["exec", "--interactive", "--user", "0", dockerId, "sh", ...command], { input, timeoutMs, ...(deps.signal === undefined ? {} : { signal: deps.signal }) });
+  /** Docker のコンテナの ID ごとの、最後に調べたときの単位と Node.js */
+  let scanned: DevContainerScan["facts"] = new Map();
+
+  /** 決まったコマンドの引数と標準入力。開発コンテナの中で打つのは、ここで組むものだけ */
+  const execOf = async (command: DevContainerCommand, to: { readonly container_id: string; readonly nodes: readonly string[] }): Promise<DevExec> => {
+    switch (command.kind) {
+      case "install": {
+        const runtime = await readFile(deps.bundlePath);
+        return { args: ["-c", INSTALL, "sh", String(runtime.length), to.container_id, launcherText(to.nodes), hookSettingsText(HOOK_COMMAND)], input: runtime.toString("utf8"), timeoutMs: INSTALL_TIMEOUT_MS };
+      }
+      case "uninstall":
+        return { args: ["-c", UNINSTALL], input: "", timeoutMs: INSTALL_TIMEOUT_MS };
+      case "collect":
+        return collectExec(command.request);
+      case "place_documents":
+        return documentsExec(JSON.stringify(command.places));
+    }
+  };
+  const exec = (dockerId: string, { args, input, timeoutMs }: DevExec): Promise<CommandResult> =>
+    deps.docker(["exec", "--interactive", "--user", "0", dockerId, "sh", ...args], { input, timeoutMs, ...(deps.signal === undefined ? {} : { signal: deps.signal }) });
 
   /** 今も自分のコンテナかを確かめてから、中で打つ。できなければ偽 */
-  const execMine = async (added: ReadonlySet<string>, dockerId: string, command: readonly string[], input: string): Promise<boolean> => {
+  const execMine = async (added: ReadonlySet<string>, dockerId: string, command: DevExec): Promise<boolean> => {
     try {
       if ((await confirmMine(deps, added, [dockerId]))?.get(dockerId)?.running !== true) return false;
-      return (await exec(dockerId, command, input, INSTALL_TIMEOUT_MS)).code === 0;
+      return (await exec(dockerId, command)).code === 0;
     } catch {
       deps.signal?.throwIfAborted();
       return false;
     }
+  };
+
+  /** 持ち主の選びから見て、そのコマンドを打ってよいか。`input` は、会話への送信を持ち主が PC で許しているか */
+  const allows = (choice: DevContainerChoice, command: DevContainerCommand, input: boolean): boolean => {
+    if (command.kind === "uninstall" || !choice.shown) return command.kind === "uninstall" && !choice.shown;
+    // 会話へ何かを置くのは、送信を許しているときだけ
+    return command.kind !== "collect" || command.request.op === "collect" || input;
   };
 
   const change = (unit: string, to: Partial<DevContainerChoice>): void => {
@@ -157,7 +191,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     const settled: DevContainer = shown ? { ...item, state: "shown", container_id } : item;
     if (done.get(id) === key) return settled;
     if (!shown) {
-      if (await execMine(added, id, ["-c", UNINSTALL], "")) {
+      if (await execMine(added, id, await execOf({ kind: "uninstall" }, { container_id, nodes: facts.nodes }))) {
         done.set(id, key);
         documentPlaces.delete(id);
         last.delete(container_id);
@@ -166,8 +200,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
       deps.onProblem("uninstall_failed");
       return { ...item, state: "shown", container_id };
     }
-    const runtime = await readFile(deps.bundlePath);
-    if (!(await execMine(added, id, ["-c", INSTALL, "sh", String(runtime.length), container_id, launcherText(facts.nodes), hookSettingsText(HOOK_COMMAND)], runtime.toString("utf8")))) {
+    if (!(await execMine(added, id, await execOf({ kind: "install" }, { container_id, nodes: facts.nodes })))) {
       deps.onProblem("install_failed");
       return { ...item, state: "install_failed" };
     }
@@ -187,7 +220,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
 
   const ask = async <Op extends CollectRequest["op"]>(dockerId: string, request: CollectRequest & { op: Op }): Promise<ResponseOf<Op> | null> => {
     try {
-      const result = await exec(dockerId, [LAUNCHER, "collect", "--dev"], JSON.stringify(request), COLLECT_TIMEOUT_MS);
+      const result = await exec(dockerId, collectExec(request));
       const parsed = result.code === 0 ? collectResponse.parse(JSON.parse(result.stdout)) : null;
       return parsed?.op === request.op ? (parsed as ResponseOf<Op>) : null;
     } catch {
@@ -241,9 +274,21 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     },
     /** 調べた一覧に持ち主の選びを当て、置くか消すかを終えた後の一覧を返す */
     apply: async (scan: DevContainerScan, added: ReadonlySet<string>): Promise<readonly DevContainer[]> => {
+      scanned = scan.facts;
       applyWanted(scan);
       applyLabels(scan);
       return await Promise.all(scan.listed.map((item) => settle(item, scan, added)));
+    },
+    /**
+     * nd ランタイムのコンテナが頼んだ、決まったコマンドを打つ（docker-operations/dev-containers.ts）。置くのと読むのは持ち主が表示を始めたコンテナ、消すのは表示をやめたコンテナにだけ打つ。
+     * それ以外と、今は自分のものと確かめられないコンテナなら null
+     */
+    run: async (added: ReadonlySet<string>, input: boolean, dockerId: string, command: DevContainerCommand): Promise<CommandResult | null> => {
+      const facts = scanned.get(dockerId);
+      const choice = choices.find(({ unit }) => unit === facts?.unit);
+      if (facts === undefined || choice === undefined || !allows(choice, command, input)) return null;
+      const prepared = await execOf(command, { container_id: choice.container_id, nodes: facts.nodes });
+      return (await confirmMine(deps, added, [dockerId]))?.get(dockerId)?.running === true ? await exec(dockerId, prepared) : null;
     },
     /** 表示しているコンテナに、共有文書の置き場と `nd-doc` を置く（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。前に置いたものから変わったときだけ置き、止まっているものと置けなかったものは、次に呼ばれたときに試し直す */
     placeDocuments: async (added: ReadonlySet<string>, places: readonly ProjectDocumentPlace[]): Promise<void> => {
@@ -255,7 +300,7 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
       await Promise.all(
         targets.map(async ({ dockerId }) => {
           const running = mine?.get(dockerId)?.running === true;
-          if (running && (await exec(dockerId, placeDocumentsArgs(DEV_DOCUMENT_PLACE_FILE, text, DOCUMENT_ENTRY_TEXT), text, INSTALL_TIMEOUT_MS).then((result) => result.code === 0, () => false))) return;
+          if (running && (await exec(dockerId, documentsExec(text)).then((result) => result.code === 0, () => false))) return;
           // 待つ間に新しい置き場を置き始めていれば、その結果に任せる
           if (documentPlaces.get(dockerId) === text) documentPlaces.delete(dockerId);
           if (running && deps.signal?.aborted !== true) deps.onProblem("documents_not_placed");

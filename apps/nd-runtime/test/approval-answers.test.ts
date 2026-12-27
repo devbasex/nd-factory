@@ -10,6 +10,7 @@ import { readSupervisorApprovals, readRunApprovals } from "../src/ndf-runs.ts";
 import { askOf } from "../src/session-asks.ts";
 import { createSessionJobs } from "../src/session-jobs.ts";
 import { approvalKey, keepWaiting, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../src/session-approvals.ts";
+import { noOperate } from "./fixtures/runtime-container.ts";
 
 const T0 = Date.parse("2026-12-13T15:00:00Z");
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
@@ -28,6 +29,7 @@ const NO_EVIDENCE: Evidence = {
 
 /** コンテナが動いていないので、仕事を頼まない */
 const NO_JOBS = createSessionJobs({
+  operate: noOperate,
   runnerOf: () => async () => {
     throw new Error("動いていないコンテナでコマンドを打った");
   },
@@ -77,7 +79,7 @@ async function setup(ndf: CommandRunner, evidence: Evidence = NO_EVIDENCE) {
       dir,
       nowMs: () => clock.ms,
       isRunning: async (id) => id === SESSION,
-      jobs: createSessionJobs({ runnerOf: (_id, command) => run(command) }),
+      jobs: createSessionJobs({ runnerOf: (_id, command) => run(command), operate: noOperate }),
       ...evidence,
       onDone: () => undefined,
       onProblem: (reason) => problems.push(reason),
@@ -542,7 +544,7 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       ["request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],
     ] as const) {
       factory.calls.length = 0;
-      const runner = createAnswerRunner({ dir, nowMs: () => T0, isRunning: async (id) => id === SESSION, jobs: createSessionJobs({ runnerOf: (_id, command) => factory.place.run(command) }), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
+      const runner = createAnswerRunner({ dir, nowMs: () => T0, isRunning: async (id) => id === SESSION, jobs: createSessionJobs({ runnerOf: (_id, command) => factory.place.run(command), operate: noOperate }), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
       runner.accept([{ kind: "approval", container_id: SESSION, repository: "acme/plugins", issue: 7, answer_id: ANSWER, digest, word, reason }]);
       await runner.idle();
       expect(runner.results()).toEqual([]);
@@ -571,7 +573,7 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       expect(request).toMatchObject({ repository: "acme/plugins", issue: 6479 });
       expect(request).not.toHaveProperty("repo");
 
-      const runner = createAnswerRunner({ dir, nowMs: () => T0, isRunning: async (id) => id === SESSION, jobs: createSessionJobs({ runnerOf: (_id, command) => factory.place.run(command) }), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
+      const runner = createAnswerRunner({ dir, nowMs: () => T0, isRunning: async (id) => id === SESSION, jobs: createSessionJobs({ runnerOf: (_id, command) => factory.place.run(command), operate: noOperate }), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
       runner.accept([{ kind: "ask", container_id: SESSION, repository: "acme/plugins", issue: 6479, answer_id: ANSWER, digest, question_id: VERIFY.id, option: "期待どおり", note: null, by: "acme-dev" }]);
       await runner.idle();
       expect(factory.calls.map(({ cwd }) => cwd)).toEqual([SUB]);

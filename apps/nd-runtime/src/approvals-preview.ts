@@ -7,7 +7,7 @@ import { createCommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
-import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { type Askers, issuerOf, readSessionApprovalsOr, type SessionPlace } from "./session-approvals.ts";
 import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";

@@ -1,18 +1,19 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CollectRequest } from "@nd-factory/contracts/machine-endpoint";
-import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, RPC_ERROR, SESSION_JOBS, SESSION_JOBS_PROTOCOL, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
+import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, type DockerOperation, RPC_ERROR, SESSION_JOBS, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { RuntimeContainerManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { COLLECT_TIMEOUT_MS, type CollectPart, parseCollected, RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import type { DockerOperationDeps } from "./docker-operations/area.ts";
+import { createExecStreams } from "./docker-operations/streams.ts";
 import { operationName, runDockerOperation } from "./docker-operations.ts";
 import type { EditorExec } from "./editor.ts";
 import type { RuntimeLog } from "./logs.ts";
 import { createRpcPeer, type RpcPeer, RpcRefusal } from "./rpc-peer.ts";
 import { LABEL, RELAY_VOLUME } from "./session-containers.ts";
 import type { JobPart } from "./session-jobs.ts";
-import type { Mask } from "./session-secrets.ts";
 import { writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
@@ -57,7 +58,7 @@ const partRecord = z.strictObject({
 });
 type PartRecord = z.infer<typeof partRecord>;
 
-export type RuntimeContainerDeps = {
+export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers"> & {
   dir: string;
   machineId: string;
   /** 本体の版 */
@@ -68,8 +69,6 @@ export type RuntimeContainerDeps = {
   docker: CommandRunner;
   /** `docker exec -i` を打ち、標準入出力を開く */
   exec: (args: readonly string[]) => Promise<EditorExec>;
-  /** セッションへ渡したシークレットの値を伏せる。分からなければ null */
-  maskOf: (sessionId: string) => Promise<Mask | null>;
   /** 今、コンテナを起こしてよいか（予備タンクを確かめてあり、PC を休ませていない） */
   startable: () => Promise<boolean>;
   /** nd ランタイムが作った収集コンテナを消す・作り直す */
@@ -88,11 +87,13 @@ export type RuntimeContainer = CollectPart & JobPart & {
   stale(): boolean;
   /** 配っているコンテナの部分を置く。`auto` は自動の更新がオンか */
   update(offered: RuntimeContainerManifest | undefined, auto: boolean, download: (sha256: string) => Promise<Uint8Array>): Promise<void>;
+  /** 本体の中の仕事の実装のために、Docker の決めた操作を行う。通り道は使わない */
+  operate(operation: DockerOperation): Promise<unknown>;
   close(): void;
 };
 
-/** `protocol` は、コンテナの部分が名乗った取り決めの版 */
-type Channel = { sha256: string; protocol: number; peer: RpcPeer; exec: EditorExec };
+/** `jobs` は、コンテナの部分が名乗った、行える仕事の名前 */
+type Channel = { sha256: string; jobs: ReadonlySet<string>; peer: RpcPeer; exec: EditorExec };
 
 async function readRecord(dir: string): Promise<PartRecord | null> {
   try {
@@ -121,6 +122,13 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   let rebuild = false;
   let keeping: Promise<void> | null = null;
   let stopped = false;
+  const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
+    const { machineId, maskOf, loginContainers, devContainers } = deps;
+    return { docker, machineId, maskOf, loginContainers, devContainers, streams: createExecStreams(deps.exec, signal), signal };
+  };
+  /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
+  const ending = new AbortController();
+  const localDeps = operationDeps(ending.signal);
 
   const save = async (change: Partial<PartRecord>): Promise<void> => {
     record = { ...record, ...change };
@@ -162,7 +170,8 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   };
 
   /** コンテナの部分から来る頼みの受け口。名乗りの前は、名乗りだけを受ける */
-  const receiver = (expected: string, greeted: (protocol: number) => void, close: () => void, signal: AbortSignal) => {
+  const receiver = (expected: string, greeted: (jobs: ReadonlySet<string>) => void, close: () => void, signal: AbortSignal) => {
+    const operations = operationDeps(signal);
     let known = false;
     let refusals = 0;
     const greet = (params: unknown): unknown => {
@@ -172,14 +181,14 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
         throw new RpcRefusal(RPC_ERROR.invalidParams, "名乗りが、本体の入れたものと違います");
       }
       known = true;
-      greeted(hello.protocol);
+      greeted(new Set(hello.jobs));
       return { protocol };
     };
     return async (method: string, params: unknown): Promise<unknown> => {
       if (!known && method === "hello") return greet(params);
       try {
         if (!known || method !== "docker") throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");
-        const result = await runDockerOperation({ docker, machineId: deps.machineId, maskOf: deps.maskOf, signal }, params);
+        const result = await runDockerOperation(operations, params);
         refusals = 0;
         return result;
       } catch (error) {
@@ -199,20 +208,20 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
     await must(["exec", RUNTIME_CONTAINER, "mkdir", "-p", PART_DIR]);
     await must(["cp", join(dir, PART_FILE), `${RUNTIME_CONTAINER}:${PART_TARGET}`]);
     const exec = await deps.exec(["exec", "-i", RUNTIME_CONTAINER, "node", PART_TARGET, "agent"]);
-    let greeted: (theirs: number) => void = () => undefined;
-    const greeting = new Promise<number>((resolve) => {
+    let greeted: (jobs: ReadonlySet<string>) => void = () => undefined;
+    const greeting = new Promise<ReadonlySet<string>>((resolve) => {
       greeted = resolve;
     });
     const closing = new AbortController();
-    const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receiver(sha256, (theirs) => greeted(theirs), () => peer.close(), closing.signal));
+    const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receiver(sha256, (jobs) => greeted(jobs), () => peer.close(), closing.signal));
     void peer.closed.then(() => closing.abort());
     const timer = setTimeout(() => peer.close(), HELLO_MS);
     try {
-      const theirs = await Promise.race([greeting, peer.closed.then(() => Promise.reject(new Error("名乗る前に閉じました")))]);
+      const jobs = await Promise.race([greeting, peer.closed.then(() => Promise.reject(new Error("名乗る前に閉じました")))]);
       clearTimeout(timer);
       const first: CollectRequest = { op: "collect", cursors: [], max_bytes: 1 };
       parseCollected(first, await peer.request("collect", first, FIRST_JOB_MS));
-      return { sha256, protocol: theirs, peer, exec };
+      return { sha256, jobs, peer, exec };
     } catch (error) {
       clearTimeout(timer);
       peer.close();
@@ -305,7 +314,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
         throw error;
       }
     },
-    works: () => channel !== null && channel.protocol >= SESSION_JOBS_PROTOCOL,
+    works: (name) => channel?.jobs.has(name) === true,
     work: async (name, params) => {
       const { peer } = channel ?? {};
       if (peer === undefined) throw new Error("通り道が開いていません");
@@ -352,8 +361,10 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       failures = [];
       log("runtime_container_updated", { version: offered.version });
     },
+    operate: async (operation) => await runDockerOperation(localDeps, operation),
     close: () => {
       stopped = true;
+      ending.abort();
       closeChannel();
     },
   };

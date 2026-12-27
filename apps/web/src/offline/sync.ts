@@ -13,7 +13,8 @@ import { commitGuarded, dropUnreadableAuthz, type Guard, type GuardedTx, type Ow
 import { operationClassOf } from "./operation-classes.ts";
 import type { Outbox, OutboxItem } from "./outbox.ts";
 import { applyRevocation, holdDenied, planRevocation, readLocalIndex } from "./revocation.ts";
-import type { QueueSender, Round, SendEvent } from "./send.ts";
+import type { QueueSender } from "./send.ts";
+import type { Round, SendEvent } from "./send-round.ts";
 import type { SendWait } from "./send-wait.ts";
 import type { SnapshotKind } from "./snapshot-kinds.ts";
 

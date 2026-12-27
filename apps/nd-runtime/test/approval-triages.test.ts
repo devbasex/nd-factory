@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readRelay, relayOf, triagesOf, writeTriageOutcome } from "../src/approval-triages.ts";

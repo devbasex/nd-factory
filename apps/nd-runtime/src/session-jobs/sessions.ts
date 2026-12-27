@@ -1,0 +1,89 @@
+import type { AreaJobs, SessionJobParams } from "@nd-factory/contracts/runtime-channel";
+import { readRelay, retractAsk, writeTriageOutcome, type TriageOutcome } from "../approval-triages.ts";
+import { readBrowserApproval } from "../browser-approval.ts";
+import type { CommandRunner } from "../command.ts";
+import { answerSupervisor, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
+import { cloneFor, type OpenIssues, readSessionApprovals, type SessionPlace } from "../session-approvals.ts";
+import { answerAsk, readAsks } from "../session-asks.ts";
+import type { SessionNotice } from "../sessions.ts";
+import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, typeCommand } from "../terminal.ts";
+import type { SessionJobsDeps, UnknownResults } from "./area.ts";
+
+// セッションの範囲の仕事。承認と依頼の読み取り・答えの受け渡し・端末の見分け（docs/nd-factory/runtime-split.md の「3 で作った形」）
+
+type Jobs = AreaJobs<"sessions">;
+type FindAnswer = Jobs["find_answer"];
+type Conversation = Pick<SessionJobParams<"interrupt_response">, "session_id" | "conversation_id" | "process">;
+
+const noticeOf = ({ session_id, conversation_id, process }: Conversation): Pick<SessionNotice, "containerId" | "sessionId" | "process"> => ({
+  containerId: session_id,
+  sessionId: conversation_id,
+  ...(process === null ? {} : { process }),
+});
+
+export function createJobs({ runnerOf, signal }: SessionJobsDeps): Jobs {
+  const placeOf = (sessionId: string): SessionPlace => ({ container_id: sessionId, run: (command) => runnerOf(sessionId, command) });
+  /** 質問の Issue のうち、開いていると読めたもの（メモリ）。閉じた Issue の質問は取り下げる */
+  const openAskIssues: OpenIssues = new Map();
+
+  /** 今待っているもの。`ndf run` が待つ Issue を先に見て、無ければスーパーバイザーが待つものを見る。リリース（issue が null）はスーパーバイザーだけが待つ */
+  const findRun = async ({ issue, digest }: SessionJobParams<"find_answer">["answer"], ndf: CommandRunner, path: string): ReturnType<FindAnswer> => {
+    const isAnswered = (a: { readonly issue: number | null; readonly digest: string }): boolean => a.issue === issue && a.digest === digest;
+    const runs = issue === null ? [] : await readRunApprovals(ndf, path, signal);
+    if (runs === null) return { state: "unread" };
+    const run = runs.find(isAnswered);
+    if (run !== undefined) return { state: "found", path, held: run };
+    const asked = await readSupervisorApprovals(ndf, path, signal);
+    if (asked === null) return { state: "unread" };
+    const held = asked.find(isAnswered);
+    return held === undefined ? { state: "gone" } : { state: "found", path, held };
+  };
+  const findAsk = async (digest: string, ndf: CommandRunner, path: string): ReturnType<FindAnswer> => {
+    const asks = await readAsks(ndf, path, signal);
+    if (asks === null) return { state: "unread" };
+    const held = asks.waiting.find((a) => a.digest === digest);
+    return held === undefined ? { state: "gone" } : { state: "found", path, held };
+  };
+
+  return {
+    read_approvals: async ({ session_ids, now }) => await readSessionApprovals(session_ids.map(placeOf), signal, openAskIssues, now),
+    read_relay: async ({ session_id }) => {
+      const { requests, mark } = await readRelay(placeOf(session_id), signal);
+      return { requests: [...requests].map(([dirName, items]) => [dirName, [...items]]), mark };
+    },
+    write_triage_outcome: async ({ session_id, request_id, outcome }) => await writeTriageOutcome(placeOf(session_id), request_id, outcome as TriageOutcome, signal),
+    retract_ask: async ({ session_id, repository, question_id, reason }) => {
+      const place = placeOf(session_id);
+      const clone = await cloneFor(place, repository, signal);
+      return clone === null ? "質問を出したリポジトリのクローンが見つからない" : await retractAsk(place, clone.path, question_id, reason, signal);
+    },
+    find_answer: async ({ answer, check }) => {
+      const clone = await cloneFor(placeOf(answer.container_id), answer.repository, signal);
+      if (clone === null) return { state: "no_clone" };
+      const { path } = clone;
+      const ndf = runnerOf(answer.container_id, "ndf");
+      if (answer.kind === "approval") return await findRun(answer, ndf, path);
+      return check ? await findAsk(answer.digest, ndf, path) : { state: "found", path, held: null };
+    },
+    takes_answers: async ({ session_id }) => await ndfTakesAnswers(runnerOf(session_id, "ndf"), signal),
+    give_answer: async ({ answer, path, held }) => {
+      const ndf = runnerOf(answer.container_id, "ndf");
+      if (answer.kind === "ask") return await answerAsk(ndf, path, answer, signal);
+      if (held !== null && "reply" in held) return await answerSupervisor(ndf, path, held, answer, signal);
+      const issue = answer.issue ?? 0;
+      return await runNdfCommand(ndf, path, answer.word === "approved" ? { kind: "approve", issue } : { kind: "reject", issue, reason: answer.reason ?? "" }, signal);
+    },
+    settle_terminal: async ({ session_id, role }) => await settleTerminal(runnerOf(session_id, "tmux"), role),
+    terminal_awaits_choice: async ({ session_id, role }) => await terminalAwaitsChoice(runnerOf(session_id, "tmux"), role),
+    command_terminal: async ({ session_id }) => await commandTerminal(runnerOf(session_id, "tmux")),
+    type_command: async ({ line, ...conversation }) => await typeCommand(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), line),
+    interrupt_response: async ({ starting, ...conversation }) => await interruptResponse(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), starting),
+    browser_approval: async ({ session_id, now }) => await readBrowserApproval(runnerOf(session_id, "sh"), now),
+  };
+}
+
+export const UNKNOWN_RESULTS: UnknownResults<"sessions"> = {
+  give_answer: { state: "unknown", text: null },
+  type_command: "half",
+  interrupt_response: null,
+};

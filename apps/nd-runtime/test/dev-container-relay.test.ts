@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import type { CollectResponse, ProjectDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { collectDevCommand, collectUserCommand, type CollectResult, type RunAsUser } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
@@ -64,6 +65,46 @@ function setup(boxes: Box[], choices: readonly DevContainerChoice[] = []) {
 
 const WEB: Box = { id: idOf(1), name: "web-dev-1", labels: labels("web") };
 const API: Box = { id: idOf(2), name: "api-dev-1", labels: labels("api") };
+
+describe("nd ランタイムのコンテナが頼んだ、決まったコマンド", () => {
+  const NONE: ReadonlySet<string> = new Set();
+  const COLLECT: DevContainerCommand = { kind: "collect", request: { op: "collect", cursors: [], max_bytes: 1 } };
+  const MESSAGE: DevContainerCommand = { kind: "collect", request: { op: "message", container_id: "web", session_id: "w-1", message: null } };
+
+  it("持ち主が表示を始めたコンテナにだけ打ち、やめた後は、置いたものを消すコマンドだけを打つ", async () => {
+    const at = setup([WEB, API]);
+    await at.pass();
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "install" })).toBeNull();
+    at.want(WEB.id, true);
+    await at.pass();
+    at.world.ran.length = 0;
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "install" })).toMatchObject({ code: 0 });
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toMatchObject({ code: 0 });
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "uninstall" })).toBeNull();
+    for (const command of [{ kind: "install" }, { kind: "uninstall" }, COLLECT] satisfies DevContainerCommand[]) expect(await at.relay.run(NONE, true, API.id, command)).toBeNull();
+    expect(at.ran()).toEqual([[WEB.id, "install"], [WEB.id, "collect"]]);
+
+    at.want(WEB.id, false);
+    await at.pass();
+    at.world.ran.length = 0;
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toBeNull();
+    expect(await at.relay.run(NONE, true, WEB.id, { kind: "uninstall" })).toMatchObject({ code: 0 });
+    expect(at.ran()).toEqual([[WEB.id, "uninstall"]]);
+  });
+
+  it("持ち主が送信を許していなければ会話へ何も置かず、今は自分のものと確かめられなければ何も打たない", async () => {
+    const at = setup([WEB]);
+    at.want(WEB.id, true);
+    await at.pass();
+    at.world.ran.length = 0;
+    expect(await at.relay.run(NONE, false, WEB.id, MESSAGE)).toBeNull();
+    expect(await at.relay.run(NONE, true, WEB.id, MESSAGE)).toMatchObject({ code: 0 });
+    // コンテナを起こしたフォルダが、ほかの人のものになった
+    at.world.owner = 0;
+    expect(await at.relay.run(NONE, true, WEB.id, COLLECT)).toBeNull();
+    expect(at.ran()).toEqual([[WEB.id, "collect"]]);
+  });
+});
 
 describe("置く・消す", () => {
   it("選んだコンテナにだけ 1 回置き、会話のコンテナの ID を返す。選ばなければ、中では何も動かさない", async () => {

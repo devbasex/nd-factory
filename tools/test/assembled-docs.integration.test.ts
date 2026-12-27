@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { assembledFindings } from "../checks/src/assembled-docs.ts";
-import { fragmentsOf } from "@nd-factory/contracts/docs-fragments";
+import { documentOf, fragmentsOf } from "@nd-factory/contracts/docs-fragments";
 import { requireBinary } from "./support/require-binary.ts";
 import { useTempTree, write } from "./support/temp-tree.ts";
 
@@ -35,6 +35,11 @@ const DOCUMENTS = [
   "detail/machine-security",
   "detail/secrets",
   "detail/storage-reserve",
+  "detail/session-containers",
+  "detail/work-repository",
+  "detail/api",
+  "detail/panel-layout",
+  "detail/app-stack",
 ];
 
 const { tempDir } = useTempTree("assembled-docs-");
@@ -123,6 +128,8 @@ describe("断片からの組み立て", () => {
       expect(fragments).not.toEqual([]);
       expect(fragments.filter(({ text }) => !once[i]?.includes(text)).map(({ name }) => name)).toEqual([]);
     }
+    // 文書の検査は手元の部品で組み立てて読む。NDF と違う組み立てだと、大きさや行の番号が公開する文書とずれる
+    for (const [i, document] of DOCUMENTS.entries()) expect(documentOf(join(root, DOCS), document), document).toBe(once[i]);
     run(root, "ndf", "records", "docs", "build");
     expect(DOCUMENTS.map((document) => read(root, `${DOCS}/${document}.md`))).toEqual(once);
   });
