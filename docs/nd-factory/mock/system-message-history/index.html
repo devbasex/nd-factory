@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>システムメッセージの履歴のモック（#2783）</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる（panels/ のモックと同じ）。新しい色は足さない */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --selected: light-dark(#ebe7db, #383733);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#ffffff, #262624); --hover: light-dark(#efede6, #3a3936);
+  --focus: light-dark(#2563eb, #93c5fd); --ok: light-dark(#14532d, #dcfce7); --ng: light-dark(#7f1d1d, #fee2e2);
+  --header: #2b2a27; --onheader: #f9fafb;
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+html, body { height: 100% }
+body { margin: 0; display: flex; flex-direction: column; background: var(--side); color: var(--text); font: 14px/1.5 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul { margin: 0; padding: 0 }
+ul { list-style: none }
+button, input { font: inherit; color: inherit }
+button { cursor: pointer }
+a { color: var(--pri) }
+svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 12px; background: var(--header); color: var(--onheader); border-bottom: 2px dashed var(--onheader); font-size: 12px }
+.tools h1 { font-size: 13px }
+.tools label { display: flex; align-items: center; gap: 4px }
+.tools select { min-height: 32px; max-width: 220px; font: inherit }
+.stage { flex: 1; display: flex; justify-content: center; min-height: 0 }
+.frame { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 560px; background: var(--ground); overflow: hidden }
+/* 枠 */
+.top { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px; background: var(--header); color: var(--onheader) }
+.top b { flex: 1 }
+.top button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; border-radius: 6px; background: transparent; color: inherit }
+.work { flex: 1; display: flex; min-height: 0 }
+.abar { display: flex; flex: none; flex-direction: column; align-items: center; width: 48px; padding: 4px 0; background: var(--side); border-right: 1px solid var(--border) }
+.abar button { display: grid; place-content: center; width: 44px; height: 44px; border: 0; background: transparent; color: var(--muted) }
+.abar i { flex: 1 }
+.side { flex: 0 0 210px; padding: 12px; background: var(--side); border-right: 1px solid var(--border) }
+.side p { padding: 6px 8px; border-radius: 6px }
+.side p.on { background: var(--selected); font-weight: 600 }
+.pane { flex: 1; display: flex; flex-direction: column; background: var(--ground) }
+.pane + .pane { border-left: 6px solid var(--border) }
+.pane[data-pane=sub] { flex: 0 0 400px }
+.tabs { display: flex; min-height: 40px; padding: 4px 4px 0; background: var(--selected) }
+.tab { display: flex; align-items: center; max-width: 230px; border-radius: 8px 8px 0 0; color: var(--muted) }
+.tab button { min-height: 36px; border: 0; background: transparent }
+.tab .name { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tab .x { flex: none; width: 28px; margin-left: -8px; padding: 0 }
+.tab.on { background: var(--ground); color: var(--text); box-shadow: inset 0 2px 0 var(--focus) }
+.tabs .gmenu { width: 36px; margin-left: auto; border: 0; background: transparent }
+.pmenu { position: absolute; z-index: 5; right: 4px; top: 40px; width: 280px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
+.pmenu p { padding: 6px 10px; color: var(--muted); font-size: 12px }
+.pmenu button { display: block; width: 100%; min-height: 36px; padding: 0 10px; border: 0; background: transparent; text-align: left }
+.panebody { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0 }
+.talk { flex: 1; padding: 16px; color: var(--muted) }
+.talk p { max-width: 460px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text) }
+.composer { margin: 0 16px 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted) }
+.bar { display: flex; align-items: center; gap: 16px; min-height: 28px; padding-left: 12px; background: var(--side); border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; white-space: nowrap }
+.bar .ver { margin-left: auto; overflow: hidden; text-overflow: ellipsis }
+.bar button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; min-width: 48px; height: 28px; padding: 0 12px; border: 0; background: transparent; font-variant-numeric: tabular-nums }
+.bar button:hover { background: var(--hover) }
+.bar svg { width: 16px; height: 16px }
+.band { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--border); background: var(--side); font-size: 12px }
+.band button { min-height: 48px; padding: 0 4px; border: 0; background: transparent }
+/* 履歴 */
+.hist { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+.phead { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 12px 0 4px; border-bottom: 1px solid var(--border) }
+.phead button { width: 44px; height: 44px; border: 0; background: transparent }
+.phead h2 { font-size: 15px }
+.hbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--border) }
+.kinds { display: flex; gap: 4px }
+.btn, .kinds button { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.kinds button[aria-pressed=true] { border-color: var(--pri); color: var(--pri); font-weight: 600 }
+.btn.pri { border-color: var(--pri); background: var(--pri); color: var(--onpri) }
+.btn[aria-disabled=true] { color: var(--muted); background: transparent; cursor: default }
+[data-w="390"] :is(.btn, .kinds button, .act a, .toast .close) { min-height: 44px }
+[data-w="390"] .kinds button { min-width: 44px }
+.undo { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--selected) }
+.undo .btn { flex: none }
+.scroll { flex: 1; overflow: auto; min-height: 0 }
+.day { padding: 10px 12px 4px; color: var(--muted); font-size: 12px; font-weight: 600 }
+.item { display: grid; grid-template-columns: 44px 1fr; gap: 0 8px; padding: 10px 12px; border-bottom: 1px solid var(--border) }
+.item time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums }
+.meta { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center }
+.kind { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px }
+.kind svg { width: 16px; height: 16px }
+.item[data-open=true] .kind { color: var(--ng); font-weight: 600 }
+.done { display: inline-flex; align-items: center; gap: 2px; color: var(--ok); font-size: 12px; font-weight: 600 }
+.done svg { width: 14px; height: 14px }
+.times { color: var(--muted); font-size: 12px }
+.act { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 6px }
+.act a, .toast .act a { display: inline-flex; align-items: center; min-height: 36px }
+.note { padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 13px }
+.empty { display: grid; justify-items: center; gap: 10px; padding: 48px 20px; color: var(--muted); text-align: center }
+.empty strong { color: var(--text) }
+/* トースト。場所と見た目は今のまま */
+.toasts { position: absolute; z-index: 4; right: 12px; bottom: 40px; display: grid; justify-items: end; gap: 8px; width: min(384px, 100% - 24px) }
+.composing .toasts { bottom: 104px }
+[data-w="390"] .toasts { top: 56px; bottom: auto }
+.toast { display: flex; gap: 8px; width: 100%; padding: 8px 8px 8px 12px; border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0002 }
+.toast[data-style=action] { border-left-color: var(--ng) }
+.toast > div { flex: 1 }
+.toast .close { flex: none; width: 44px; height: 44px; border: 0; background: transparent }
+/* 検索・コマンドと、人のマークのメニュー */
+.veil { position: absolute; inset: 0; z-index: 6; background: #0006 }
+.find { position: absolute; z-index: 7; top: 64px; left: 50%; width: min(560px, 100% - 24px); translate: -50% 0; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface) }
+.find input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--focus); border-radius: 8px; background: var(--ground) }
+.find button, .amenu button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; margin-top: 6px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; text-align: left }
+.find button { background: var(--selected) }
+.find small { color: var(--muted) }
+.amenu { position: absolute; z-index: 7; right: 8px; top: 52px; width: 280px; padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: 0 4px 16px #0003 }
+.amenu button { margin: 0 }
+.amenu .new { background: var(--selected) }
+</style>
+</head>
+<body>
+<div class="tools"><h1>モックの操作（実際のフロントには出さない）</h1>
+<label>場面 <select id="scene"></select></label>
+<label>幅 <select id="width"><option value="auto">ブラウザーの幅</option><option>1280</option><option>800</option><option>390</option></select></label>
+<label>配色 <select id="color"><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
+<label>言語 <select id="lang"><option value="ja">日本語</option><option value="en">English</option></select></label></div>
+<div class="stage"><div class="frame" id="frame"></div></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const SCENES = { toasts: "トーストと入口", history: "履歴を開いた", problem: "「対処」で絞る", cleared: "まとめて消した", moved: "メインペインへ動かした", command: "検索・コマンドから開く", menu: "人のマークのメニュー（390）", empty: "まだ無い", none: "絞ると無い", loading: "読み込み中", unsaved: "端末に残せない", off: "トグルが Off" };
+const JA = {
+  history: "システムメッセージの履歴", all: "すべて", action: "対処", progress: "進行", notice: "お知らせ", kinds: "種類で絞る",
+  clear: (n) => (n === 0 ? "まとめて消す" : `${n} 件をまとめて消す`), clearNone: "消せるものがありません。直っていないものと進行中のものは消えません",
+  cleared: (n, left) => `${n} 件を消しました。${left > 0 ? `まだ終わっていない ${left} 件は残しています` : ""}`, undo: "元に戻す", done: (at) => `解消 ${at}`,
+  times: (n, first, last) => `${n} 回（最初 ${first}・最後 ${last}）`, today: "今日", yesterday: "昨日", more: (n) => `ほか ${n} 件`, close: "閉じる", back: "戻る",
+  unseen: (n) => (n === 0 ? "システムメッセージの履歴" : `システムメッセージの履歴。まだ見ていないもの ${n} 件`),
+  env: "動作環境を開く", update: "更新する", talk: "会話を開く", empty: "システムメッセージはまだありません", emptyNote: "トーストに出たものを、7 日か 200 件まで、この端末に残します",
+  none: "この種類のシステムメッセージはありません", showAll: "すべて表示", loading: "読み込んでいます…", unsaved: "この端末に保存できません。ページを開いている間だけ残ります",
+  chat: "nd-factory: パネルの設計", progressTab: "進捗", sessions: "動いているセッション", say: "比べた結果をまとめました。続けてテストを足します。", input: "指示を書く", online: "● 接続中", running: "手元の PC 起動中 2", steps: "段階 2 / 4",
+  main: "メインペイン", sub: "サブペイン", opensIn: (p) => `システムメッセージの履歴は${p}に開きます`, moveTo: (p) => `${p}へ移す`, paneMenu: "パネルの操作", region: "システムメッセージ",
+  find: "検索・コマンド", typed: "履歴", open: "システムメッセージの履歴を開く", operation: "操作", account: "アカウントと設定", rows: ["設定", "シークレット", "通知", "所有PC", "ndf設定", "プロジェクト", "チーム"], out: "サインアウト", band: ["セッション", "作業場所", "＋ 新しいセッション"],
+  pc1: "手元の PC", pc2: "検証用の PC", pc3: "会社の PC", session: "S4 acme/web",
+  docker: "Docker が止まっています。PC で Docker を起動すると続きます", newer: "nd ランタイムの新しいバージョン 2026.12.27-0900 があります。更新しても、動いているセッションは止まりません",
+  fetching: "2026.12.27-0900 を取得しています", extended: "10 万トークン延長しました。会話はこのまま続きます", updated: "nd ランタイムを 2026.12.27-0900 に更新しました", offline: "PC に接続できません（最終受信 12:31）。PC の Claude Code が止まったとは限りません", quota: "送る量の上限に達しています。PC の会話ログは残っているので、上限がリセットされると、続きから届きます", older: "nd ランタイムを 2026.12.26-0900 に更新しました",
+};
+const EN = {
+  history: "System message history", all: "All", action: "Action", progress: "Progress", notice: "Notice", kinds: "Filter by type",
+  clear: (n) => (n === 0 ? "Clear" : `Clear ${n}`), clearNone: "Nothing to clear. Unresolved and in-progress messages are kept",
+  cleared: (n, left) => `Cleared ${n}. ${left > 0 ? `${left} not finished yet, kept` : ""}`, undo: "Undo", done: (at) => `Resolved ${at}`,
+  times: (n, first, last) => `${n} times (first ${first}, last ${last})`, today: "Today", yesterday: "Yesterday", more: (n) => `${n} more`, close: "Close", back: "Back",
+  unseen: (n) => (n === 0 ? "System message history" : `System message history, ${n} not seen yet`),
+  env: "Open the PC's environment", update: "Update", talk: "Open conversation", empty: "No system messages yet", emptyNote: "Messages shown as toasts are kept on this device, for 7 days or up to 200",
+  none: "No system messages of this type", showAll: "Show all", loading: "Loading…", unsaved: "Can't save to this device. Kept only while this page is open",
+  chat: "nd-factory: panel design", progressTab: "Progress", sessions: "Running sessions", say: "I compared the options. Next I will add tests.", input: "Write an instruction", online: "● Connected", running: "My PC running 2", steps: "Step 2 of 4",
+  main: "Main pane", sub: "Sub pane", opensIn: (p) => `System message history opens in: ${p}`, moveTo: (p) => `Move to: ${p}`, paneMenu: "Panel actions", region: "System messages",
+  find: "Search and commands", typed: "history", open: "Open system message history", operation: "Action", account: "Account and settings", rows: ["Settings", "Secrets", "Notifications", "PCs", "ndf settings", "Projects", "Team"], out: "Sign out", band: ["Sessions", "Workspace", "+ New session"],
+  pc1: "My PC", pc2: "Test PC", pc3: "Office PC", session: "S4 acme/web",
+  docker: "Docker is stopped. Start Docker on the PC to continue", newer: "A new version of nd runtime, 2026.12.27-0900, is available. Running sessions do not stop when you update",
+  fetching: "Downloading 2026.12.27-0900", extended: "Extended by 100,000 tokens. The conversation continues", updated: "nd runtime was updated to 2026.12.27-0900", offline: "Not connected to the machine (last received 12:31). Claude Code on the machine has not necessarily stopped", quota: "The send limit has been reached. The conversation logs remain on the machine and arrive once the limit recovers", older: "nd runtime was updated to 2026.12.26-0900",
+};
+// 並びは新しい順。id は知らせ、who は宛先、toast はまだ出ているトースト
+const ROWS = () => [
+  { id: "docker", day: "today", at: "14:38", style: "action", who: "pc1", text: "docker", count: 3, first: "11:05", act: "env", toast: true },
+  { id: "newer", day: "today", at: "14:36", style: "action", who: "pc2", text: "newer", act: "update", toast: true },
+  { id: "fetching", day: "today", at: "14:35", style: "progress", who: "pc3", text: "fetching", toast: true },
+  { id: "extended", day: "today", at: "14:34", style: "notice", who: "session", text: "extended", act: "talk", toast: true },
+  { id: "office", day: "today", at: "14:33", style: "notice", who: "pc1", text: "updated", toast: true },
+  { id: "offline", day: "today", at: "12:41", style: "action", who: "pc3", text: "offline", count: 2, first: "9:12", done: "12:52" },
+  { id: "quota", day: "yesterday", at: "18:04", style: "action", who: "pc1", text: "quota", done: "19:00" },
+  { id: "older", day: "yesterday", at: "10:15", style: "notice", who: "pc2", text: "older" },
+];
+const RANK = { action: 0, progress: 1, notice: 2 };
+const ICON = {
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/>', action: '<path d="M12 3l10 18H2zM12 10v5M12 18v.01"/>', progress: '<path d="M21 12a9 9 0 1 1-6-8.5"/>', notice: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
+  check: '<path d="M5 12l5 5 9-10"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M15 5l-7 7 7 7"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/>', person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', list: '<path d="M4 6h16M4 12h10M4 18h13"/>', folder: '<path d="M3 6h7l2 3h9v10H3z"/>',
+};
+const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+const S = {};
+let timer;
+let t = JA;
+const widthOf = () => { const w = $("width").value === "auto" ? innerWidth : Number($("width").value); return w < 640 ? "390" : w < 1024 ? "800" : "1280"; };
+// まとめて消せるのは、見えている行のうち、直ったものと対処の要らないもの
+const visible = () => S.rows.filter((row) => S.kind === "all" || row.style === S.kind);
+const clearable = (row) => row.style === "notice" || row.done !== undefined;
+
+function reset() {
+  clearTimeout(timer);
+  const scene = $("scene").value;
+  const opened = !["toasts", "command", "menu", "off"].includes(scene);
+  Object.assign(S, { rows: scene === "empty" || scene === "loading" ? [] : ROWS(), kind: scene === "problem" ? "action" : "all", open: opened, active: opened, pane: scene === "moved" ? "main" : "sub", place: scene === "moved" ? "main" : "sub", unseen: opened ? 0 : 5, before: null, find: scene === "command", menu: scene === "menu", pmenu: false, off: scene === "off", loading: scene === "loading", unsaved: scene === "unsaved", unfold: false });
+  if (!["toasts", "off"].includes(scene)) for (const row of S.rows) row.toast = false;
+  if (scene === "none") { S.rows = S.rows.filter(({ style }) => style !== "progress"); S.kind = "progress"; }
+  if (scene === "cleared") clearRows();
+}
+function openHistory() { Object.assign(S, { find: false, menu: false, unseen: 0, active: true, pane: S.open ? S.pane : S.place, open: true }); }
+function clearRows() {
+  const gone = new Set(visible().filter(clearable));
+  if (gone.size === 0) return;
+  S.before = { rows: S.rows, count: gone.size, left: visible().length - gone.size };
+  S.rows = S.rows.filter((row) => !gone.has(row));
+  clearTimeout(timer);
+  // 場面として開いたときは、写しを撮れるように残す
+  if ($("scene").value !== "cleared") timer = setTimeout(() => { S.before = null; draw(); }, 8000);
+}
+// 直った知らせの行は「解消」にし、進んでいるものは結果に替わる
+function update() {
+  const row = S.rows.find(({ id }) => id === "newer");
+  Object.assign(row, { done: "14:40", toast: false });
+  const next = { id: "updating", day: "today", at: "14:40", style: "progress", who: "pc2", text: "fetching" };
+  S.rows = [next, ...S.rows];
+  setTimeout(() => { Object.assign(next, { style: "notice", text: "updated" }); draw(); }, 1500);
+}
+
+const act = (row) => (row.done !== undefined || row.act === undefined ? "" : `<div class="act">${row.act === "update" ? `<button class="btn pri" data-do="update">${t.update}</button>` : `<a href="#" data-do="none">${t[row.act]}</a>`}</div>`);
+const item = (row) => `<li class="item" data-id="${row.id}" data-open="${row.style === "action" && row.done === undefined}"><time>${row.at}</time><div>
+  <div class="meta"><span class="kind">${icon(row.style)}${t[row.style]}</span><strong>${t[row.who]}</strong>${row.done === undefined ? "" : `<span class="done">${icon("check")}${t.done(row.done)}</span>`}</div>
+  <p>${t[row.text]}</p>${row.style === "progress" ? `<p class="times">${t.steps}</p>` : ""}${row.count === undefined ? "" : `<p class="times">${t.times(row.count, row.first, row.at)}</p>`}${act(row)}</div></li>`;
+function list() {
+  if (S.loading) return `<div class="empty" role="status">${t.loading}</div>`;
+  if (S.rows.length === 0) return `<div class="empty"><strong>${t.empty}</strong><p>${t.emptyNote}</p></div>`;
+  const rows = visible();
+  if (rows.length === 0) return `<div class="empty"><strong>${t.none}</strong><button class="btn" data-do="kind" data-kind="all">${t.showAll}</button></div>`;
+  return ["today", "yesterday"].map((day) => { const of = rows.filter((row) => row.day === day); return of.length === 0 ? "" : `<h3 class="day">${t[day]}</h3><ul>${of.map(item).join("")}</ul>`; }).join("");
+}
+function history() {
+  const count = visible().filter(clearable).length;
+  const bar = S.loading || (S.rows.length === 0 && S.before === null) ? "" : `<div class="hbar"><div class="kinds" role="group" aria-label="${t.kinds}">${["all", "action", "progress", "notice"].map((kind) => `<button data-do="kind" data-kind="${kind}" aria-pressed="${S.kind === kind}">${t[kind]}</button>`).join("")}</div>
+    <button class="btn" data-do="clear" aria-disabled="${count === 0}"${count === 0 ? ` title="${t.clearNone}"` : ""}>${t.clear(count)}</button></div>`;
+  const undo = S.before === null ? "" : `<div class="undo"><span role="status">${t.cleared(S.before.count, S.before.left)}</span><button class="btn" data-do="undo">${t.undo}</button></div>`;
+  return `<section class="hist" aria-label="${t.history}">${bar}${undo}${S.unsaved ? `<p class="note">${t.unsaved}</p>` : ""}<div class="scroll" tabindex="0" aria-label="${t.history}">${list()}</div></section>`;
+}
+const chat = () => `<div class="talk"><p>${t.say}</p></div><div class="composer">${t.input}</div>`;
+const tab = (name, on, what, closes) => `<div class="tab${on ? " on" : ""}"><button class="name" data-do="tab" data-tab="${what}" aria-current="${on}">${name}</button>${closes ? `<button class="x" data-do="shut" aria-label="${t.close}: ${name}">×</button>` : ""}</div>`;
+function pane(name, first, firstName, body, w) {
+  const has = S.open && (w === "800" || S.pane === name);
+  const on = has && S.active;
+  const menu = S.pmenu && on ? `<div class="pmenu"><p>${t.opensIn(t[S.place])}</p><button data-do="move">${t.moveTo(S.pane === "sub" ? t.main : t.sub)}</button></div>` : "";
+  return `<div class="pane" data-pane="${name}"><div class="tabs">${tab(firstName, !on, first, false)}${has ? tab(t.history, on, "history", true) : ""}${on && w === "1280" ? `<button class="gmenu" data-do="pmenu" aria-expanded="${S.pmenu}" aria-label="${t.paneMenu}">⋯</button>` : ""}</div><div class="panebody">${on ? history() : body}${menu}</div></div>`;
+}
+function toasts(limit) {
+  const rows = S.rows.filter(({ toast }) => toast).toSorted((a, b) => RANK[a.style] - RANK[b.style]);
+  if (rows.length === 0) return "";
+  const shown = S.unfold ? rows : rows.slice(0, limit);
+  return `<section class="toasts" aria-label="${t.region}">${shown.map((row) => `<div class="toast" data-style="${row.style}"><div><strong>${t[row.who]}</strong><p>${t[row.text]}</p>${act(row)}</div><button class="close" data-do="close" data-id="${row.id}" aria-label="${t.close}">${icon("close")}</button></div>`).join("")}${rows.length > shown.length ? `<button class="btn" data-do="${S.off ? "unfold" : "openall"}" data-part="more">${t.more(rows.length - limit)}</button>` : ""}</section>`;
+}
+function draw() {
+  t = $("lang").value === "en" ? EN : JA;
+  document.documentElement.lang = $("lang").value;
+  document.documentElement.dataset.color = $("color").value;
+  const w = widthOf();
+  const phone = w === "390";
+  const held = document.activeElement?.dataset;
+  const kept = held?.do === undefined ? null : `[data-do="${held.do}"]${held.kind === undefined ? "" : `[data-kind="${held.kind}"]`}`;
+  const frame = $("frame");
+  frame.dataset.w = w;
+  frame.style.maxWidth = $("width").value === "auto" ? "" : `${$("width").value}px`;
+  const top = `<header class="top"><b>nd-factory</b><button data-do="find" aria-label="${t.find}">${icon("search")}</button>${phone ? `<button data-do="menu" aria-label="${t.account}" aria-expanded="${S.menu}">${icon("person")}</button>` : ""}</header>`;
+  let body;
+  if (phone) {
+    const page = S.open && S.active ? `<div class="phead"><button data-do="shut" aria-label="${t.back}">${icon("back")}</button><h2>${t.history}</h2></div>${history()}` : `<div class="phead"><h2>&nbsp;${t.chat}</h2></div>${chat()}`;
+    body = `<div class="work"><div class="pane" data-pane="page"><div class="panebody">${page}</div></div></div><nav class="band">${t.band.map((name) => `<button data-do="none">${name}</button>`).join("")}</nav>`;
+  } else {
+    const panes = w === "800" ? pane("main", "chat", t.chat, chat(), w) : pane("main", "chat", t.chat, chat(), w) + pane("sub", "progress", t.progressTab, `<div class="talk">#1589</div>`, w);
+    body = `<div class="work"><nav class="abar"><button aria-label="${t.sessions}">${icon("list")}</button><button aria-label="${t.band[1]}">${icon("folder")}</button><i></i><button aria-label="${t.account}">${icon("person")}</button></nav><div class="side"><p>${t.sessions}</p><p class="on">${t.chat}</p><p>${t.session}</p></div>${panes}</div>
+      <footer class="bar"><span>${t.online}</span><span>${t.running}</span><span class="ver">nd-factory 2026.12.27-0900 ・ NDF 12.20.1</span>${S.off ? "" : `<button data-do="open" data-part="bar" aria-label="${t.unseen(S.unseen)}" title="${t.unseen(S.unseen)}">${icon("history")}${S.unseen === 0 ? "" : `<span aria-hidden="true">${S.unseen > 99 ? "99+" : S.unseen}</span>`}</button>`}</footer>`;
+  }
+  const find = S.find ? `<div class="veil" data-do="shutfind"></div><div class="find" role="dialog" aria-label="${t.find}"><input value="${t.typed}" aria-label="${t.find}">${S.off ? "" : `<button data-do="open" data-part="command">${t.open}<small>${t.operation}</small></button>`}</div>` : "";
+  const menu = S.menu ? `<div class="amenu">${t.rows.slice(0, 3).map((name) => `<button data-do="none">${name}</button>`).join("")}${S.off ? "" : `<button class="new" data-do="open" data-part="menu">${t.history}</button>`}${[...t.rows.slice(3), t.out].map((name) => `<button data-do="none">${name}</button>`).join("")}</div>` : "";
+  frame.innerHTML = top + body + toasts(phone ? 1 : 3) + find + menu;
+  frame.classList.toggle("composing", !phone && (!(S.open && S.active) || (w === "1280" && S.pane === "sub" && !S.active)));
+  // 履歴を見ている間は、トーストに隠れて読めない行を作らないよう、トーストの高さだけ余白を取る（640 px 未満は上、以上は末尾）
+  const stack = frame.querySelector(".toasts");
+  const scroll = frame.querySelector(".scroll");
+  if (stack !== null && scroll !== null) {
+    if (phone) frame.querySelector(".panebody").style.paddingTop = `${stack.offsetHeight + 12}px`;
+    else scroll.style.paddingBottom = `${stack.offsetHeight + 24}px`;
+  }
+  if (kept !== null) frame.querySelector(kept)?.focus();
+}
+const DO = {
+  open: openHistory,
+  // 「ほか N 件」は、出しているトーストも閉じて履歴に任せる。隠れたままの一覧にしない
+  openall: () => { openHistory(); for (const row of S.rows) row.toast = false; },
+  kind: ({ kind }) => { S.kind = kind; },
+  clear: clearRows,
+  undo: () => { clearTimeout(timer); S.rows = S.before.rows; S.before = null; },
+  update,
+  close: ({ id }) => { S.rows.find((row) => row.id === id).toast = false; },
+  unfold: () => { S.unfold = true; },
+  tab: ({ tab: name }) => { if (name === "history") openHistory(); else S.active = false; },
+  shut: () => { S.open = false; S.active = false; S.pmenu = false; },
+  pmenu: () => { S.pmenu = !S.pmenu; },
+  move: () => { S.pane = S.pane === "sub" ? "main" : "sub"; S.place = S.pane; S.pmenu = false; },
+  find: () => { S.find = true; },
+  shutfind: () => { S.find = false; },
+  menu: () => { S.menu = !S.menu; },
+};
+$("frame").addEventListener("click", (event) => {
+  const target = event.target.closest("[data-do]");
+  if (target === null) return;
+  event.preventDefault();
+  DO[target.dataset.do]?.(target.dataset);
+  draw();
+});
+$("scene").innerHTML = Object.entries(SCENES).map(([id, name]) => `<option value="${id}">${name}</option>`).join("");
+for (const id of ["scene", "width", "color", "lang"]) {
+  const value = query.get(id);
+  if (value !== null && [...$(id).options].some((option) => option.value === value)) $(id).value = value;
+  $(id).addEventListener("change", () => { reset(); draw(); });
+}
+if (query.has("bare")) document.querySelector(".tools").hidden = true;
+addEventListener("resize", draw);
+reset();
+draw();
+</script>
+</body>
+</html>
