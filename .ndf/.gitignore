@@ -4,3 +4,5 @@ worktree.local.json
 settings.local.json
 # nd-feature-usage が書く、使われ方の少ない機能の名前（docs/nd-factory/feature-usage.md）
 unused-features.json
+# deploy-notice が書く、もう知らせた反映の失敗（docs/nd-factory/detail/pipeline.md の「反映の失敗の知らせ」）
+deploy-notice.json
