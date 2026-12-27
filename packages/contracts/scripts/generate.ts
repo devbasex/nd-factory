@@ -67,6 +67,11 @@ export function json(value: unknown): string {
   return `${spaced(JSON.parse(JSON.stringify(value)), "")}\n`;
 }
 
+/** generated/ の JSON の文字列。小さくするために字下げを除く。改行は残し、差分とマージを行ごとに保つ（#2952）。文字列の中の改行は \n と書かれるので、行の頭の空白は字下げだけである */
+export function flatJson(value: unknown): string {
+  return json(value).replace(/\n +/g, "\n");
+}
+
 function schemaText(schema: z.ZodType): string {
   return json(z.toJSONSchema(schema));
 }
@@ -139,15 +144,12 @@ function buildOperationFiles(a: typeof Artifacts, ops: readonly OperationDef[]):
   const dummies = ops.map((op) => [op.name, a.buildDummy(op)] as const);
   const index = Object.fromEntries(dummies.map(([name, doc]) => [name, doc === null ? null : `${name}.json`]));
   return [
-    [`${GENERATED_DIR}/operations.schema.json`, json(schemas)],
-    [`${GENERATED_DIR}/openapi.json`, json(a.buildOpenApi(ops))],
-    [`${GENERATED_DIR}/mcp-tools.json`, json(a.buildMcpTools(ops, schemas))],
-    [`${GENERATED_DIR}/routes.json`, json(a.buildRoutes(ops))],
-    [`${GENERATED_DIR}/reasons.json`, json(a.buildReasons(ops))],
-    [`${GENERATED_DIR}/pending.json`, json(a.buildPending(ops))],
-    [`${GENERATED_DIR}/input-fields.md`, a.buildInputFields(ops)],
-    [`${DUMMY_DIR}/index.json`, json(index)],
-    ...dummies.flatMap(([name, doc]): Array<[string, string]> => (doc === null ? [] : [[`${DUMMY_DIR}/${name}.json`, json(doc)]])),
+    [`${GENERATED_DIR}/operations.schema.json`, flatJson(schemas)],
+    [`${GENERATED_DIR}/openapi.json`, flatJson(a.buildOpenApi(ops))],
+    [`${GENERATED_DIR}/mcp-tools.json`, flatJson(a.buildMcpTools(ops, schemas))],
+    [`${GENERATED_DIR}/routes.json`, flatJson(a.buildRoutes(ops))],
+    [`${DUMMY_DIR}/index.json`, flatJson(index)],
+    ...dummies.flatMap(([name, doc]): Array<[string, string]> => (doc === null ? [] : [[`${DUMMY_DIR}/${name}.json`, flatJson(doc)]])),
   ];
 }
 
@@ -155,8 +157,8 @@ function buildOperationFiles(a: typeof Artifacts, ops: readonly OperationDef[]):
 async function missionScenarioFiles(): Promise<Array<[string, string]>> {
   const files = { ...(await readPluginFiles(MISSION_SCENARIOS_DIR)), ...(await secretToolsGuideFiles(SECRET_TOOLS, secretMessages)) };
   return [
-    [`${GENERATED_DIR}/mission-scenarios.json`, json(missionScenarioList(files))],
-    [`${GENERATED_DIR}/mission-scenario-files.json`, json(files)],
+    [`${GENERATED_DIR}/mission-scenarios.json`, flatJson(missionScenarioList(files))],
+    [`${GENERATED_DIR}/mission-scenario-files.json`, flatJson(files)],
   ];
 }
 

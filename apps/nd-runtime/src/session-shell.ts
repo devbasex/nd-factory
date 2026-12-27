@@ -1,4 +1,4 @@
-import type { CommandRunner } from "./command.ts";
+import type { CommandResult, CommandRunner } from "./command.ts";
 import { type Mask, maskedResult, SECRETS_LOADER } from "./session-secrets.ts";
 
 // nd ランタイムがコンテナの外から `docker exec` で打つ `ndf` を、会話の Bash と同じ環境で動かす（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
@@ -32,6 +32,23 @@ export const maskedRunner =
   async (args, opts) => {
     const result = await run(args, opts);
     const mask = await maskOf();
-    if (mask === null) throw Object.assign(new Error("渡したシークレットの値が分かりません"), { code: "EMASK" });
-    return maskedResult(result, mask);
+    return mask === null ? maskUnknown() : maskedResult(result, mask);
+  };
+
+/** 渡したシークレットの値が分からず、伏せられないので、出力を渡さない */
+export const maskUnknown = (): never => {
+  throw Object.assign(new Error("渡したシークレットの値が分かりません"), { code: "EMASK" });
+};
+
+/** 1 回打った出力の、伏せる前と後。masked は、渡した値が分からなければ null。失敗の出力は、raw でも伏せてある */
+export type BothResult = { readonly raw: CommandResult; readonly masked: CommandResult | null };
+
+/** 1 回打ち、渡したシークレットの値を伏せる前と後の両方の出力を返す実行器 */
+export const bothRunner =
+  (run: CommandRunner, maskOf: () => Promise<Mask | null>) =>
+  async (...[args, opts]: Parameters<CommandRunner>): Promise<BothResult> => {
+    const result = await run(args, opts);
+    const mask = await maskOf().catch(() => null);
+    const masked = mask === null ? null : maskedResult(result, mask);
+    return { raw: result.code === 0 ? result : (masked ?? maskedResult(result, () => "")), masked };
   };

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { json } from "../../packages/contracts/scripts/generate.ts";
+import { flatJson, json } from "../../packages/contracts/scripts/generate.ts";
 import { write } from "./support/temp-tree.ts";
 import {
   SCRIPT,
@@ -273,9 +273,11 @@ describe("nd-factory の規則（.gitleaks.toml）", () => {
     // 空行の無い JSON では当たる（この入力で区切りが数の途中に来ることの確かめ）
     const plain = scan(tree((v) => JSON.stringify(v, null, 2)), ["dir", ND_CONFIG]);
     expect(new Set(plain.findings.map((f) => f.RuleID))).toEqual(new Set(["nd-aws-account-id"]));
-    const result = scan(tree(json), ["dir", ND_CONFIG]);
-    expect(result.findings).toEqual([]);
-    expect(result.status, result.output).toBe(0);
+    for (const text of [json, flatJson]) {
+      const result = scan(tree(text), ["dir", ND_CONFIG]);
+      expect(result.findings, text.name).toEqual([]);
+      expect(result.status, result.output).toBe(0);
+    }
   }, TIMEOUT);
 });
 

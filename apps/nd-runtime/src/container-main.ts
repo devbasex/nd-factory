@@ -36,13 +36,13 @@ export async function containerMain(argv: readonly string[], io: ContainerIo): P
   const sha256 = sha256Hex(await readFile(io.scriptPath));
   const operate = async (operation: DockerOperation, timeoutMs: number): Promise<unknown> => await peer.request("docker", operation, timeoutMs);
   /** セッションのコンテナの中のコマンドは、本体の Docker の決めた操作に頼んで打つ */
-  const execOf = (session_id: string, command: string, extra: { masked?: true } = {}): CommandRunner => async (args, { cwd, input, timeoutMs = EXEC_MS } = {}) => {
+  const execOf = (session_id: string, command: string, extra: { masked?: true; started_for?: number } = {}): CommandRunner => async (args, { cwd, input, timeoutMs = EXEC_MS } = {}) => {
     const operation: DockerOperation = { name: "session_exec", session_id, command, args: [...args], timeout_ms: timeoutMs, ...extra, ...(cwd === undefined ? {} : { cwd }), ...(input === undefined ? {} : { input }) };
     const outcome = commandOutcome.parse(await operate(operation, timeoutMs + EXEC_MARGIN_MS));
     if ("error" in outcome) throw Object.assign(new Error("コマンドが終わりませんでした"), { code: outcome.error });
     return outcome;
   };
-  const jobs = createSessionJobs({ runnerOf: (sessionId, command) => execOf(sessionId, command), maskedRunnerOf: (sessionId, command) => execOf(sessionId, command, { masked: true }), operate, readRelayFile: async (sessionId, file) => await readRelayFile(io.relayRoot ?? RELAY_ROOT, sessionId, file) });
+  const jobs = createSessionJobs({ runnerOf: (sessionId, command) => execOf(sessionId, command), maskedRunnerOf: (sessionId, command) => execOf(sessionId, command, { masked: true }), sharedRunnerOf: (sessionId, command, { startedFor, masked }) => execOf(sessionId, command, { started_for: startedFor, ...(masked ? { masked: true } : {}) }), operate, readRelayFile: async (sessionId, file) => await readRelayFile(io.relayRoot ?? RELAY_ROOT, sessionId, file) });
   const peer = createRpcPeer(io.stdin, io.stdout, async (method, params) => {
     if (method === "collect") return await collectResponseOf(io.relayRoot ?? RELAY_ROOT, paramsOf(collectRequest, params));
     if (!isSessionJob(method)) throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");

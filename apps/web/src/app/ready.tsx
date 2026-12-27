@@ -14,7 +14,6 @@ import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
-import { ErrorNotice } from "../ui/error-notice.tsx";
 import { createSystemMessageHistory, SystemMessageHistoryContext } from "../ui/system-message-history.ts";
 import { createSystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
 import { useKeptState } from "../sw/kept-state.ts";
@@ -28,6 +27,7 @@ import { DeviceContext, DeviceOpeningContext, DeviceProblemContext } from "./dev
 import { AllowFailedContext } from "./frame-banner.tsx";
 import { FrameChoiceContext, ProjectsEntryContext } from "./frame-choice.ts";
 import { FrameSourceContext, useFrameData } from "./frame-data.ts";
+import { FrameFailed } from "./guarded-screen.tsx";
 import { MovedRoute } from "./moved-route.tsx";
 import { useNoticePage } from "./notice-page.tsx";
 import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, ThemeSaver } from "./resident-parts.tsx";
@@ -39,7 +39,7 @@ import { WatchedContext } from "./watched-machines.ts";
 
 export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [router] = useState(() =>
-    createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <ErrorNotice code="unavailable" onRetry={deps.reload} />, undefined, <MovedRoute />),
+    createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <FrameFailed reload={deps.reload} />, undefined, <MovedRoute />),
   );
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
   const online = useOnline(deps.connectivity);

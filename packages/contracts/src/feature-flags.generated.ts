@@ -19,4 +19,5 @@ export const FLAG_DEFINITIONS = {
   "machine_detach": { descriptionKey: "feature_flag.machine_detach", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2814" },
   "plugins": { descriptionKey: "feature_flag.plugins", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2961" },
   "session_pause": { descriptionKey: "feature_flag.session_pause", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1847" },
+  "problem_report": { descriptionKey: "feature_flag.problem_report", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2817" },
 } as const;

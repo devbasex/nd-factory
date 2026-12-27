@@ -70,7 +70,7 @@ export function devWorld(tmp: string, boxes: Box[], choices: readonly DevContain
   const unused = (): never => {
     throw new Error("使わない");
   };
-  const local = createSessionJobs({ runnerOf: unused, maskedRunnerOf: unused, operate: async (operation) => await runDockerOperation({ devContainers } as DockerOperationDeps, operation), readRelayFile: unused });
+  const local = createSessionJobs({ runnerOf: unused, maskedRunnerOf: unused, sharedRunnerOf: unused, operate: async (operation) => await runDockerOperation({ devContainers } as DockerOperationDeps, operation), readRelayFile: unused });
   const jobs = via(local);
   const relay = createDevContainerRelay({
     ...deps,

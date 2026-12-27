@@ -5,6 +5,7 @@ import type { CommandRunner } from "../command.ts";
 import { answerSupervisor, ndfTakesAnswers, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
 import { cloneFor, type OpenIssues, readSessionApprovals, type SessionPlace } from "../session-approvals.ts";
 import { answerAsk, readAsks } from "../session-asks.ts";
+import { statusRunner } from "../session-status.ts";
 import type { SessionNotice } from "../sessions.ts";
 import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, typeCommand } from "../terminal.ts";
 import type { SessionJobsDeps, UnknownResults } from "./area.ts";
@@ -21,7 +22,7 @@ const noticeOf = ({ session_id, conversation_id, process }: Conversation): Pick<
   ...(process === null ? {} : { process }),
 });
 
-export function createJobs({ runnerOf, signal }: SessionJobsDeps): Jobs {
+export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps): Jobs {
   const placeOf = (sessionId: string): SessionPlace => ({ container_id: sessionId, run: (command) => runnerOf(sessionId, command) });
   /** 質問の Issue のうち、開いていると読めたもの（メモリ）。閉じた Issue の質問は取り下げる */
   const openAskIssues: OpenIssues = new Map();
@@ -46,7 +47,10 @@ export function createJobs({ runnerOf, signal }: SessionJobsDeps): Jobs {
   };
 
   return {
-    read_approvals: async ({ session_ids, now }) => await readSessionApprovals(session_ids.map(placeOf), signal, openAskIssues, now),
+    read_approvals: async ({ session_ids, now }) => {
+      const places = session_ids.map((id) => ({ ...placeOf(id), status: statusRunner({ sharedRunnerOf }, id, { startedFor: now, masked: false }) }));
+      return await readSessionApprovals(places, signal, openAskIssues, now);
+    },
     read_relay: async ({ session_id }) => {
       const { requests, mark } = await readRelay(placeOf(session_id), signal);
       return { requests: [...requests].map(([dirName, items]) => [dirName, [...items]]), mark };

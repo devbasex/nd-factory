@@ -11,21 +11,26 @@ import type { Sessions } from "./sessions.ts";
 export type PollsDeps = { readonly sessions: Sessions; readonly approvals: () => Approvals; readonly queues: () => Queues; readonly areas: () => readonly RunArea[] };
 
 export function createPolls({ log, signal, status, waker }: RunBase, { sessions, approvals, queues, areas }: PollsDeps) {
-  /** セッションのコンテナの中の `ndf` の様子の読み取り 1 つ。read は、変わったものがあれば真を返す */
-  const createNdfPoll = (read: (at: number) => Promise<boolean>) => {
-    let pollAtMs = 0;
+  /**
+   * セッションのコンテナの中の `ndf` の様子の読み取り 1 つ。read は、始まったきっかけの時刻を受け、変わったものがあれば真を返す。
+   * 同じきっかけの読み取りは、始まりが遅れても同じ時刻を渡し、`--status` の出力を共にする（session-status.ts）
+   */
+  const createNdfPoll = (read: (startedFor: number) => Promise<boolean>) => {
     let polling = false;
-    /** 間隔を待たずに読むよう頼まれた。読んでいる間に頼まれたら、読み終えてからもう一度読む（始めた後の変化を取りこぼさない） */
-    let asked = false;
+    /** 読んでいる間に頼まれた、最後のきっかけ。読み終えてからもう一度読む（始めた後の変化を取りこぼさない） */
+    let waiting: number | null = null;
     return {
-      /** 間隔が来ていれば読み始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
-      poll: (at: number): void => {
-        if (at < pollAtMs && (polling || !asked)) return;
-        pollAtMs = at + RUNS_POLL_MS;
-        if (polling) return;
-        asked = false;
+      /** きっかけ（`cue`。無ければ null）か、待たせたきっかけがあれば読み始める。終わりは待たず、会話の送信を止めない。読めて変わっていれば、待ちを切り上げて送る */
+      poll: (cue: { readonly at: number; readonly asked: boolean } | null): void => {
+        if (polling) {
+          if (cue !== null && (cue.asked || waiting !== null)) waiting = cue.at;
+          return;
+        }
+        const startedFor = cue?.at ?? waiting;
+        if (startedFor === null) return;
+        waiting = null;
         polling = true;
-        void read(at)
+        void read(startedFor)
           .then((changed) => {
             if (changed && signal?.aborted !== true) waker.wake();
           })
@@ -34,15 +39,8 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
           })
           .finally(() => {
             polling = false;
-            if (asked) waker.wake();
+            if (waiting !== null) waker.wake();
           });
-      },
-      ask: (): void => {
-        asked = true;
-      },
-      nextAtMs: (): number => pollAtMs,
-      clockBack: (): void => {
-        pollAtMs = 0;
       },
     };
   };
@@ -61,10 +59,21 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
     const areasChanged = status.paused ? false : await readAreas((area) => area.readSessions?.());
     return queuesChanged || areasChanged;
   });
+  /** 承認とキューの読み取りは、間隔も、間隔を待たずに読むよう頼まれたことも 1 つにし、同じきっかけで始める */
+  let ndfPollAtMs = 0;
+  let ndfAsked = false;
+  const pollNdf = (at: number): void => {
+    const cue = at >= ndfPollAtMs || ndfAsked ? { at, asked: ndfAsked } : null;
+    if (cue !== null) {
+      ndfPollAtMs = at + RUNS_POLL_MS;
+      ndfAsked = false;
+    }
+    approvalsPoll.poll(cue);
+    workPoll.poll(cue);
+  };
   /** 次の間隔を待たずに、コンテナの中の `ndf` の様子を読む */
   const ndfSoon = (): void => {
-    approvalsPoll.ask();
-    workPoll.ask();
+    ndfAsked = true;
     waker.wake();
   };
   /** コンテナごとの、最後に読めた、待っている質問と承認の印（メモリ） */
@@ -107,16 +116,14 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
   return {
     ndfSoon,
     /** 次に見に行く時刻のうち早い方。一時停止の間は、依頼を見に行かない */
-    nextAtMs: (): number => Math.min(approvalsPoll.nextAtMs(), workPoll.nextAtMs(), status.paused ? Number.POSITIVE_INFINITY : relayPollAtMs),
+    nextAtMs: (): number => Math.min(ndfPollAtMs, status.paused ? Number.POSITIVE_INFINITY : relayPollAtMs),
     area: {
       poll: (at) => {
-        approvalsPoll.poll(at);
-        workPoll.poll(at);
+        pollNdf(at);
         pollRelay(at);
       },
       clockBack: () => {
-        approvalsPoll.clockBack();
-        workPoll.clockBack();
+        ndfPollAtMs = 0;
         relayPollAtMs = 0;
       },
     } satisfies RunArea as RunArea,

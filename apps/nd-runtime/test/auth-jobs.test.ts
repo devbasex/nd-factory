@@ -98,7 +98,7 @@ beforeEach(async () => {
   // 本体は、収集コンテナの `cat` で読む
   const cat: CommandRunner = async (args) => (args.at(-1) === `/nd-relay/${CONSULTATION}/handoffs.json` ? ok(JSON.stringify(NOTE)) : { code: 1, stdout: "", stderr: "" });
   const noRunner = (): CommandRunner => () => Promise.reject(new Error("使わない"));
-  const made = createSessionJobs({ runnerOf: noRunner, maskedRunnerOf: noRunner, operate: async (operation) => await container.operate(operation), readRelayFile: createRelayFileReader(cat, () => "nd-relay-collector") });
+  const made = createSessionJobs({ runnerOf: noRunner, maskedRunnerOf: noRunner, sharedRunnerOf: noRunner, operate: async (operation) => await container.operate(operation), readRelayFile: createRelayFileReader(cat, () => "nd-relay-collector") });
   local = new Proxy(made, {
     get: (target, name: keyof SessionJobs) => {
       localWorks += 1;
