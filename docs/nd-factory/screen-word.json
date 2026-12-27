@@ -876,6 +876,12 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/manual/approvals.md": {
+      "lines": 5,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/mission-mode.md": {
       "lines": 5,
       "reasons": [

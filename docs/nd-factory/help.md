@@ -223,7 +223,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 ## 足りない文書
 
-設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）・`approvals.md`（承認待ち・問い合わせに答える）・`documents.md`（プロジェクトの文書を読む）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 7 本は目次に載せてある。ai-plugins の分は、下の表の 4 本と、`change-order.md`（進む順番を変える）・`acceptance-check.md`（人にしかできない確認）・`slack-reading.md`（Slack を AI に読んでもらう）もでき、目次に載せてある（NDF 12.19.0）。
+設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）・`approvals.md`（承認待ち・問い合わせに答える）・`documents.md`（プロジェクトの文書を読む）・`conversation.md`（会話で頼む・止める・続ける）・`sessions.md`（セッションを始める・止める・続ける）・`progress.md`（進捗を見る・順番を変える）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 10 本は目次に載せてある。ai-plugins の分は、下の表の 4 本と、`change-order.md`（進む順番を変える）・`acceptance-check.md`（人にしかできない確認）・`slack-reading.md`（Slack を AI に読んでもらう）もでき、目次に載せてある（NDF 12.19.0）。
 
 フロントのルートの表・設定の項目・[パネルの種類](panel-layout.md#パネルの種類) と、今ある文書を照らした（2026-12-26）。題と 1 行の説明は、目次のデータにある。
 
@@ -231,10 +231,6 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 | ファイル | 書くこと | 今ある説明 |
 | --- | --- | --- |
-| `conversation.md` | 文・画像・[選んだ要素](element-pick.md)を添える、声で入力する、応答を止める、会話の上限の延長 | [開発の流れ](../operations/development-flow.md) に頼み方だけ |
-| `sessions.md` | 開始・停止・再開・別の PC への移動・過去のセッション | nd ランタイムの手順に、コマンドの側からだけ |
-| `approvals.md` | できている。残りは、直してほしいことの返し方と、通知の受け取り方 | 開発の流れに種類の表だけ |
-| `progress.md` | 進捗の読み方、待つ理由、Issue の頼み方、順番の変え方 | [始め方と計画](../operations/start-and-plan.md) に頼み方の例だけ |
 | `workspace.md` | ファイルとエディター、パネルの動かし方、狭い幅での形 | 無い |
 | `documents.md` | できている。残りは、版の選び方 | nd ランタイムの手順に、開発コンテナから出す方法だけ |
 | `mission.md` | ミッションのセッションの始め方、頼めること、本人が確定するもの、ndf-home の使い方 | セットアップマニュアルに ndf-home の作り方だけ |
@@ -283,7 +279,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 | 1 | nd-factory | 目次のデータと形、組み立てへの取り込み（ai-plugins を含む）、Renovate の設定、CI の検査。今ある文書を載せる | 設計の承認 |
 | 2 | nd-factory | ヘルプのパネル、ヘッダーの入口、R30、サインインの前のページ、画像とリンク | 1 |
 | 3 | nd-factory | 検索 | 2 |
-| 4 | nd-factory | 会話まわりの 4 本（`conversation`・`sessions`・`approvals`・`progress`） | 1 |
+| 4 | nd-factory | 会話まわりの 4 本（`conversation`・`sessions`・`approvals`・`progress`）。できた | 1 |
 | 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`） | 1 |
 | 6 | nd-factory | `machines.md`（#1772 をこの置き場に合わせる） | 1 と、#1772 が待つもの |
 | 7 | ai-plugins | `docs/ndf/manual/` の 4 本 | 設計の承認 |

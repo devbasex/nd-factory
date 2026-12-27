@@ -172,12 +172,39 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/conversation.md",
+      "id": "conversation",
+      "audience": "user",
+      "en": {
+        "title": "Ask, stop, and keep a conversation going",
+        "summary": "Send text, images, and selected parts, use your voice, stop a response, and extend the limit"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/sessions.md",
+      "id": "sessions",
+      "audience": "user",
+      "en": {
+        "title": "Start, stop, and resume sessions",
+        "summary": "Start a session, stop it, resume it, continue on another PC, and find past ones"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/approvals.md",
       "id": "approvals",
       "audience": "user",
       "en": {
         "title": "Answer approvals and questions",
-        "summary": "Choose an item waiting for you, read it, answer it, and return to the list"
+        "summary": "Choose an item waiting for you, answer it or ask for changes, and get notified"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/progress.md",
+      "id": "progress",
+      "audience": "user",
+      "en": {
+        "title": "Follow progress, ask for work, and change the order",
+        "summary": "See how far work has come and why it waits, ask for issues, and change the order"
       }
     },
     {

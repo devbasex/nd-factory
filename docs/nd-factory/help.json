@@ -179,14 +179,54 @@
       ]
     },
     {
+      "title": "会話で AI に頼む・止める・長く続けるマニュアル",
+      "summary": "文・画像・直してほしい所を送り、声で入力し、応答を止め、会話の上限を延ばす",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/conversation.md",
+      "covers": [
+        "apps/web/src/screens/local/message-composer.tsx",
+        "apps/web/src/screens/local/image-attachments.tsx",
+        "apps/web/src/screens/local/attached-*",
+        "apps/web/src/screens/local/voice-input*",
+        "apps/web/src/screens/local/response-stop.ts",
+        "apps/web/src/screens/local/context-extension.tsx"
+      ]
+    },
+    {
+      "title": "セッションを始める・止める・続けるマニュアル",
+      "summary": "セッションを始め、止め、続きから再開し、別の PC で続け、前のものを探す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/sessions.md",
+      "covers": [
+        "apps/web/src/screens/local/new-session-dialog.tsx",
+        "apps/web/src/screens/local/session-start.tsx",
+        "apps/web/src/screens/local/session-control.tsx",
+        "apps/web/src/screens/local/session-move*",
+        "apps/web/src/screens/local/past-*"
+      ]
+    },
+    {
       "title": "「承認待ち・問い合わせ」に答えるマニュアル",
-      "summary": "AI が答えを待っているものを一覧から選び、読んで答え、一覧へ戻る",
+      "summary": "AI が答えを待っているものを選んで答え、直してほしいことを返し、通知を受け取る",
       "section": "使い方",
       "path": "docs/nd-factory/manual/approvals.md",
       "covers": [
         "apps/web/src/screens/approvals.tsx",
         "apps/web/src/screens/waiting-list.tsx",
-        "apps/web/src/screens/waiting-detail.tsx"
+        "apps/web/src/screens/waiting-detail.tsx",
+        "apps/web/src/screens/me-notifications.tsx"
+      ]
+    },
+    {
+      "title": "仕事の進捗を見る・頼む・順番を変えるマニュアル",
+      "summary": "仕事がどこまで進んだかと待つ理由を読み、Issue を頼み、進める順番を変える",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/progress.md",
+      "covers": [
+        "apps/web/src/screens/local/queue-panel.tsx",
+        "apps/web/src/screens/local/queue-view.ts",
+        "apps/web/src/screens/local/queue-order.tsx",
+        "apps/web/src/screens/local/session-queue-panel.tsx"
       ]
     },
     {
