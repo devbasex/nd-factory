@@ -910,8 +910,7 @@ describe("手元の問いにフロントから答える（#400）", () => {
     const card = host.querySelector(".nd-question-card");
     expect(card?.textContent).toContain("速い方。");
     expect(card?.querySelector('[data-part="preview"]')?.textContent).toBe("見本の 1 行目");
-    click(buttonNamed(host, "#108"));
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("https://github.com/acme/web-app/issues/108");
+    expect(card?.querySelector("a[data-github-ref]")?.getAttribute("href")).toBe("https://github.com/acme/web-app/issues/108");
   });
 
   it("「質問する」で、問いの下書きが会話の入力欄に入る。書きかけがあれば後ろへ足す（#624）", async () => {
