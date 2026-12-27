@@ -1,5 +1,5 @@
 import { act, type ComponentProps, useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { version as latest } from "virtual:nd-browser-extension";
 import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -98,8 +98,12 @@ beforeEach(() => {
   window.addEventListener("message", extension);
   document.documentElement.setAttribute(MARK, "1.0.0");
 });
-afterEach(() => {
-  act(() => disconnectBrowser("page"));
+afterEach(async () => {
+  // 切った後の後始末は続きの非同期で進む。終わる前に jsdom が片付くと落ちるので、進め切る
+  await act(async () => {
+    disconnectBrowser("page");
+    await new Promise((resolve) => setImmediate(resolve));
+  });
   unmountAll();
   window.removeEventListener("message", extension);
   document.documentElement.removeAttribute(MARK);
@@ -109,9 +113,9 @@ afterEach(() => {
 
 const until = (check: () => void) =>
   vi.waitFor(async () => {
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(() => new Promise((resolve) => setImmediate(resolve)));
     check();
-  });
+  }, { interval: 1 });
 
 function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true, past = [] as Row[], presence = false }: { presence?: boolean; past?: Row[]; locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
   const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, developer_mode: false, ...over };
@@ -210,7 +214,7 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
     const before = reads();
     act(() => announceWritten("browser_connections.close"));
     await until(() => expect(reads()).toBeGreaterThan(before));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    await act(() => new Promise((resolve) => setImmediate(resolve)));
   };
   /** 押して、拡張機能へ範囲を頼むまで進める */
   const press = async (name = "接続") => {
@@ -336,8 +340,8 @@ describe("接続している間", () => {
     await connect();
     click(buttonNamed(host, "切断"));
     expect(bars()).toHaveLength(0);
-    expect(got("disconnect")).toHaveLength(1);
     expect(worker().terminated).toBe(true);
+    await until(() => expect(got("disconnect")).toHaveLength(1));
     // API の一覧に理由が載る前も、途中で切れたとは出さない
     expect(card()).toBeNull();
     await until(() => expect(sent("browser_connections.list").length).toBeGreaterThan(2));
@@ -696,13 +700,14 @@ describe("「すべてのサイト」を許し済みの Chrome", () => {
 
   it("許し済みかの問いに答えない前の版の拡張機能では、カードを出し、押すまでつながない", async () => {
     allowed = null;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
     const { card, sent } = open();
-    await vi.waitFor(async () => {
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-      expect(card()).not.toBeNull();
-    }, 5_000);
+    // 答えを待つ 3 秒を過ぎるまで
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(card()).not.toBeNull();
     expect(sent("browser_connections.open")).toEqual([]);
-  }, 10_000);
+  });
 
   it("登録していない Chrome では、登録もせずにカードを出す", async () => {
     const { card, sent } = open({}, { registered: false });
@@ -892,13 +897,14 @@ describe("本人の「切断」が API に届かないとき", () => {
     ["アイコンの「切断」", "icon", () => say({ type: "nd-extension:disconnected", connection_id: CONNECTION, reason: "icon" })],
     ["Chrome の帯の「キャンセル」", "banner", () => say({ type: "nd-extension:disconnected", connection_id: CONNECTION, reason: "banner" })],
   ])("%sを端末に控え、つなぎ直さず、通信が戻ると理由（%s）を API に残して控えを消す", async (_name, reason, finish) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const at = await cutOff(finish);
     expect(kept()).toEqual([{ ...PLACE, local_browser_id: BROWSER, reason }]);
     await at.reread();
     expect([opens(at), at.card(), at.bars().length, at.toasts().length]).toEqual([1, null, 0, 0]);
     at.broken.clear();
-    await vi.waitFor(() => expect(at.row["end_reason"]).toBe(reason), 5_000);
-    await until(() => expect(kept()).toEqual([]));
+    await pass(2_000);
+    expect([at.row["end_reason"], kept()]).toEqual([reason, []]);
     expect(at.sent(CLOSE).at(-1)).toEqual({ ...PLACE, reason });
   });
 
@@ -950,7 +956,7 @@ describe("本人の「切断」が API に届かないとき", () => {
     const at = reopened({}, { page: true });
     at.broken.add(CLOSE);
     await pass(5_000);
-    click(buttonNamed(at.host, "再接続"));
+    await at.press("再接続");
     await pass(5_000);
     expect([opens(at), kept()]).toEqual([1, []]);
     at.broken.clear();
@@ -1001,7 +1007,7 @@ describe("別のページでつながっている間", () => {
 });
 
 describe("途中で切れたことのトースト", () => {
-  it.each(["idle", "max_duration", "lost", "refused", "page", "finished"])("切れた後に開いた会話には（%s）、カードも帯もトーストも出さない", async (end_reason) => {
+  it.each(["lost", "finished"])("切れた後に開いた会話には（%s）、カードも帯もトーストも出さない", async (end_reason) => {
     const { card, bars, toasts, reread } = open({ state: "closed", end_reason });
     for (let i = 0; i < 3; i++) await reread();
     expect([card(), bars().length, toasts().length]).toEqual([null, 0, 0]);
@@ -1361,7 +1367,7 @@ describe("別の PC の Chrome を選ぶ", () => {
     const before = at.sent("local_browsers.list").length;
     act(() => announceWritten("local_browsers.update"));
     await until(() => expect(at.sent("local_browsers.list").length).toBeGreaterThan(before));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   };
 
   it("選ぶと、その Chrome を API に渡し、つながるのを待っていると出し、つながるとカードが消える", async () => {

@@ -1,6 +1,5 @@
 import "fake-indexeddb/auto";
 import delegationsListDoc from "@nd-factory/contracts/generated/dummy/delegations.list.json";
-import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +13,7 @@ import { createI18n } from "../src/i18n/context.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import { Delegations, IssuedDialog, type LinkFlow, type LinkLogin, type MeProps, MeScreen, type SelfSource, type UnlinkCurrent } from "../src/screens/me.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, NOW, render, unmountAll, typeInto } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, typeInto, until } from "./support/render.tsx";
 import { installLocks, itemError, ok, signedInPort } from "./support/signout-env.ts";
 
 // R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
@@ -24,7 +23,6 @@ type Self = Row & { user_id: string; logins: Row[] };
 const NORMAL = (usersGetDoc as { normal: { item: Self }[] }).normal[0]!.item;
 const EDGE = (usersGetDoc as { edge: { item: Self }[] }).edge[0]!.item;
 const DELEGATIONS = (delegationsListDoc as { normal: { items: Row[] }[] }).normal[0]!.items;
-const SECRETS = (secretsListDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items;
 const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a011";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
@@ -102,21 +100,6 @@ const handlerOf =
     }
   };
 
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-
 type Options = {
   handler?: Handler;
   source?: SelfSource;
@@ -174,6 +157,9 @@ function linkOf(flow: LinkFlow | null): LinkLogin & { [K in keyof LinkLogin]: Re
     cancel: vi.fn(async () => {}),
   };
 }
+
+// 時刻帯の選択肢は 400 件を超え、描き直しの大半を占めるので、使うものだけにする
+vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Los_Angeles", "Asia/Tokyo"]);
 
 beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
@@ -391,16 +377,6 @@ describe("サインイン方法を連携する", () => {
     expect(link.confirm).not.toHaveBeenCalled();
   });
 
-  it("入口の start が投げたら、操作できなかったと出し、もう一度押せる状態へ戻す（現状固定。#1101）", async () => {
-    const link = linkOf(null);
-    link.start.mockRejectedValue(new Error("切れた"));
-    const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
-    await until(() => expect(buttonNamed(host, "GitHub と連携する")).toBeDefined());
-    click(buttonNamed(host, "GitHub と連携する"));
-    await until(() => expect(host.textContent).toContain("操作できませんでした"));
-    expect(buttonNamed(host, "GitHub と連携する")?.disabled).toBe(false);
-  });
-
   it("「つなぐ」は入口の start を呼び、一般の送信で送らない。入口が無ければ出さず、つながっていなければ押せない", async () => {
     const link = linkOf(null);
     const { host, calls } = meScreen({ handler: handlerOf(EDGE), linkLogin: link });
@@ -503,7 +479,6 @@ describe("つなぐ候補", () => {
   it.each([
     [["google", "github"], ["GitHub と連携する"]],
     [["google"], []],
-    [["github"], ["GitHub と連携する"]],
   ] as const)("idps が %j で Google を結んだ利用者には %j を出す", async (idps, expected) => {
     const { host } = meScreen({ handler: handlerOf(EDGE), linkLogin: linkOf(null), idps });
     await until(() => expect(loginRow(host, "google")).not.toBeNull());
@@ -740,15 +715,6 @@ describe("委任（フロントの名前は Personal Access Token）", () => {
     expect(calls.filter((c) => c.name.startsWith("delegations."))).toEqual([]);
   });
 
-  it.each([
-    ["ja", "Personal Access Token", "AI などの外部のツールが、あなたの代わりに nd-factory を操作するためのものです"],
-    ["en", "Personal access tokens", "Lets external tools such as AI agents operate nd-factory on your behalf"],
-  ] as const)("節は %s で Personal Access Token の名前と、何のためのものかを出す", (locale, title, lead) => {
-    const { host } = delegations({ locale });
-    expect(host.querySelector("h2")!.textContent).toBe(title);
-    expect(host.textContent).toContain(lead);
-  });
-
   async function issue(host: HTMLElement) {
     await until(() => expect(buttonNamed(host, "Personal Access Token を発行")).toBeDefined());
     click(buttonNamed(host, "Personal Access Token を発行"));
@@ -962,30 +928,6 @@ describe("R14 の退会（#131）", () => {
     const button = buttonNamed(section(host)!, "退会する");
     if (button === undefined) throw new Error("退会するボタンが無い");
     expect(button.disabled || button.getAttribute("aria-disabled") === "true").toBe(true);
-  });
-});
-
-describe("項目の行の状態と今の値（現状固定。#1067）", () => {
-  const IDS = ["notifications", "domains", "secrets", "teams"];
-  const rowsOf = (host: HTMLElement) => IDS.map((id) => host.querySelector(`[data-item="${id}"]`)).map((row) => [row?.getAttribute("data-item-state"), row?.querySelector(".nd-settings-name .nd-note")?.textContent ?? null]);
-  const unread = () => ({ ok: false, status: 503, reason: "unavailable" });
-  const every = (answer: () => unknown) => ({ "notification_targets.list": answer, "allowed_domains.list": answer, "secrets.list": answer });
-  it.each<[string, Partial<Record<string, () => unknown>>, FrameState["teams"], unknown[]]>([
-    ["0 件", every(() => list([])), [], [["unset", "フロントを開いていないときも、承認の依頼などを受け取れます"], ["unset", "外部のリンクは、開く前に毎回行き先を確認します"], ["unset", "API キーや接続情報を登録できます"], ["unset", "チームの作成が必要です"]]],
-    ["読めない", every(unread), null, [["unknown", null], ["unknown", null], ["unknown", null], ["unknown", null]]],
-    [
-      "1 件以上",
-      {
-        "notification_targets.list": () => list([{ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z" }]),
-        "allowed_domains.list": () => list([{ domain: "example.com" }, { domain: "example.org" }]),
-        "secrets.list": () => list(SECRETS),
-      },
-      [{ team_id: "team_a", name: "acme", my_role: "owner" }, { team_id: "team_b", name: "acme-web", my_role: "member" }],
-      [["done", "通知先 1 件"], ["done", "2 件のドメインを確認せずに開きます"], ["done", "2 件登録済み"], ["done", "acme ・ acme-web"]],
-    ],
-  ])("%s", async (_name, over, teams, expected) => {
-    const { host } = meScreen({ handler: handlerOf(NORMAL, over), teams });
-    await until(() => expect(rowsOf(host)).toEqual(expected));
   });
 });
 

@@ -28,6 +28,8 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   });
+  // Dockview はつまんだタブの写しに、計算した style を 1 つずつ写す。jsdom では遅いので空にする
+  vi.stubGlobal("getComputedStyle", () => document.createElement("div").style);
 });
 afterEach(() => {
   unmountAll();

@@ -100,7 +100,7 @@ describe("最初のページ（R2）", () => {
     expect(host.querySelector<HTMLInputElement>('[role="dialog"] input')!.value).toBe("マイチーム");
     click([...host.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "作成"));
     // 端末の記録が無い作り物でも、同じ名前のチームが無いと一覧で確かめて、聞かずに送る
-    await vi.waitFor(() => expect(call).toHaveBeenCalled());
+    await vi.waitFor(() => expect(call).toHaveBeenCalled(), { interval: 1 });
     expect(frameCall.mock.calls[0]![0]).toBe("teams.list");
     expect(call.mock.calls[0]![0]).toBe("teams.create");
     expect(call.mock.calls[0]![1][0]).toMatchObject({ name: "マイチーム" });
@@ -116,26 +116,26 @@ describe("最初のページ（R2）", () => {
     it("同じ名前のチームがあれば、その名前と作られた時刻と「開く」「やめる」「もう 1 つ作る」を出し、開くとそのチームへ移る", async () => {
       const { host, call, path } = show({ teams: [], device: false, listed: [{ team_id: "team_c", name: "マイチーム", my_role: "owner" }], createdAt: new Date(NOW - 60_000).toISOString() });
       press(host);
-      await vi.waitFor(() => expect(dialogText(host)).toContain("「マイチーム」という名前のチームが、1 分前に作成されています"));
+      await vi.waitFor(() => expect(dialogText(host)).toContain("「マイチーム」という名前のチームが、1 分前に作成されています"), { interval: 1 });
       expect(dialogButtons(host)).toEqual(["そのチームを開く", "キャンセル", "もう 1 つ作成"]);
       // 作る操作は送っていない（読んだのは作られた時刻の teams.get だけ）
       expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.get"]);
       expect(dialogText(host)).not.toMatch(/端末のデータ|二重に届/);
       click(buttonNamed(host, "そのチームを開く"));
-      await vi.waitFor(() => expect(path()).toBe("/t/team_c"));
+      await vi.waitFor(() => expect(path()).toBe("/t/team_c"), { interval: 1 });
     });
 
     it("「もう 1 つ作る」を押すと作り、「やめる」を押すと作らない", async () => {
       const listed = [{ team_id: "team_c", name: "マイチーム", my_role: "owner" }];
       const first = show({ teams: [], device: false, listed });
       press(first.host);
-      await vi.waitFor(() => expect(buttonNamed(first.host, "もう 1 つ作成")).toBeDefined());
+      await vi.waitFor(() => expect(buttonNamed(first.host, "もう 1 つ作成")).toBeDefined(), { interval: 1 });
       click(buttonNamed(first.host, "もう 1 つ作成"));
-      await vi.waitFor(() => expect(first.call.mock.calls.map((c) => c[0])).toEqual(["teams.get", "teams.create"]));
+      await vi.waitFor(() => expect(first.call.mock.calls.map((c) => c[0])).toEqual(["teams.get", "teams.create"]), { interval: 1 });
       unmountAll();
       const second = show({ teams: [], device: false, listed });
       press(second.host);
-      await vi.waitFor(() => expect(buttonNamed(second.host, "もう 1 つ作成")).toBeDefined());
+      await vi.waitFor(() => expect(buttonNamed(second.host, "もう 1 つ作成")).toBeDefined(), { interval: 1 });
       click(buttonNamed(second.host, "キャンセル"));
       await settle();
       expect(second.host.querySelector('[role="dialog"]')).toBeNull();
@@ -145,11 +145,11 @@ describe("最初のページ（R2）", () => {
     it("一覧を読み直せなければ、確かめられない理由を示して聞く", async () => {
       const { host, call } = show({ teams: [], device: false, listed: null });
       press(host);
-      await vi.waitFor(() => expect(dialogText(host)).toContain("チームの一覧を読めず、同じ名前のチームが無いかを確認できません"));
+      await vi.waitFor(() => expect(dialogText(host)).toContain("チームの一覧を読めず、同じ名前のチームが無いかを確認できません"), { interval: 1 });
       expect(dialogButtons(host)).toEqual(["キャンセル", "作成"]);
       expect(call).not.toHaveBeenCalled();
       press(host);
-      await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.create"]));
+      await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toEqual(["teams.create"]), { interval: 1 });
     });
   });
 

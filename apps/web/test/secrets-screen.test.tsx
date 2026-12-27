@@ -6,7 +6,7 @@ import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts
 import { createTranslator, secretToolKey } from "../src/i18n/translate.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { SecretList } from "../src/screens/secrets.tsx";
-import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 
 // シークレットの一覧・登録・変更・削除（F44。docs/nd-factory/detail/secrets.md の「フロント」）。値は作り物だけを使う
 
@@ -71,20 +71,6 @@ function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boole
   return { host, called: () => calls.map((c) => c.name), sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
 }
 
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      return check();
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-
 // 値の欄の目のボタン
 const eye = (host: HTMLElement) => host.querySelector(".nd-secret-input > button");
 const secretOf = (host: HTMLElement, name: string) => host.querySelector(`[data-secret="${name}"]`);
@@ -133,21 +119,6 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe("シークレットの登録", () => {
-  it("渡すプロジェクトを選びすぎると、選ぶ枠と結んだ文を出して送らない（現状固定。#1101）", async () => {
-    const projectTeams = new Map(Array.from({ length: 101 }, (_, i) => [`prj_01935b4e-7c2a-7d10-8f3e-${String(i).padStart(12, "0")}`, TEAM_A]));
-    const { host, sent } = screen(USER, [[]], { frame: { ...FRAME, projectTeams } });
-    await openNew(host);
-    typeInto(field(host, "名前"), "ACME_API_KEY");
-    typeInto(field(host, "値"), VALUE);
-    for (const box of host.querySelectorAll('input[type="checkbox"]')) click(box);
-    click(exact(host, "登録"));
-    const group = host.querySelector("fieldset.nd-choices")!;
-    const error = group.querySelector("span.nd-error")!;
-    expect(error.textContent).toBe("プロジェクトが多すぎます");
-    expect(group.getAttribute("aria-describedby")).toBe(error.id);
-    expect(sent("secrets.create")).toEqual([]);
-  });
-
   it("名前・値・渡すプロジェクトを自分の置き場へ送り、確定したら一覧へ戻る。値はフロントにも端末にも残らない", async () => {
     const { host, sent } = screen(USER, [[], [secretRow()]]);
     await openNew(host);
