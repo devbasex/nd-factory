@@ -2,6 +2,8 @@
   "errors": {
     "reason": {
       "machine_offline": "The local machine is offline",
+      "local_env_not_running": "The local environment is not running. Start it, then open the app",
+      "local_env_removing": "The local environment is being deleted, so you cannot use it",
       "not_machine_owner": "This is not your machine, or it was removed. Choose one of your machines",
       "team_not_enabled": "The team of this project is off on the machine. Turn it on under \"Teams to use\" for the machine in your settings",
       "browser_relay_unavailable": "This environment cannot connect to Chrome. Ask your administrator to check the environment settings",

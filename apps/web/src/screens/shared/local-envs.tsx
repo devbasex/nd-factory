@@ -1,0 +1,310 @@
+import { type ReactNode, useContext, useMemo, useState } from "react";
+import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { useI18n } from "../../i18n/context.ts";
+import { formatBytes, formatDateTime } from "../../i18n/format.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import { Button } from "../../ui/button.tsx";
+import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
+import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
+import { refusesStart } from "../local/machine-rest.ts";
+import { useRememberedFlag } from "../local/remembered-flag.ts";
+import { SessionFeedContext } from "../local/session-feed.ts";
+import { usePollWhile } from "./poll.ts";
+import { type ReadSpec, type ScreenReadView, useScreenRead } from "./read.ts";
+import { useSettingsAction } from "./settings-action.ts";
+import { ActionNotes, AskDialog, ReadList } from "./settings-parts.tsx";
+import { useShownReload } from "./visible-reload.ts";
+
+// ローカル検証環境のカード（docs/nd-factory/local-environment.md の「フロント」）。プロジェクトの設定・所有PC の設定・会話の進捗のパネルが使う。
+// フロントは頼みを送るだけで、動かす・止める・消すのは PC の nd ランタイムが行う。戻せない「消す」だけ、確認を出す。
+// 置く側が、フィーチャートグル local_environment が On のときだけ描く
+
+type LocalEnv = ListRow<"local_envs.list">;
+type Machine = ListRow<"machines.list">;
+type EnvRoute = "R17" | "R19" | "R28";
+/** 絞り込み。両方を渡せば、1 つのプロジェクトの 1 台の PC の分だけになる */
+type Target = { machineId?: string; projectId?: string };
+type Source<R extends EnvRoute> = { client: RouteClient<R>; io: ScreenIo; target: Target; returnTo: string };
+
+/** 頼みが済むのと、準備が終わるのを待つ間の読み直しの間隔 */
+const POLL_MS = 3_000;
+
+const isMoving = ({ state, requested }: LocalEnv): boolean => state === "preparing" || requested !== null;
+
+/** 自分の検証環境を読む。変わるのを待つ間は、間隔を縮めて読み直す */
+function useLocalEnvs<R extends EnvRoute>({ client, io, target: { machineId, projectId }, returnTo }: Source<R>): ScreenReadView<LocalEnv[]> {
+  const spec = useMemo(
+    (): ReadSpec<R, LocalEnv[]> => ({
+      // どのルートもこの操作を持つが、型の引数のままでは絞れない
+      reads: [{ op: "local_envs.list" as Parameters<RouteClient<R>["call"]>[0], item: { ...(machineId === undefined ? {} : { machine_id: machineId }), ...(projectId === undefined ? {} : { project_id: projectId }) }, pages: "all" }],
+      offline: "unreadable",
+      returnTo,
+      // ダミーは行を絞らないので、対象の分だけを出す
+      select: (parts) => ((parts["local_envs.list"] ?? []) as LocalEnv[]).filter((env) => (machineId === undefined || env.machine_id === machineId) && (projectId === undefined || env.project_id === projectId)),
+    }),
+    [machineId, projectId, returnTo],
+  );
+  const read = useScreenRead(spec, client, io);
+  useShownReload(read.reload, io);
+  usePollWhile(read.reload, read.kind === "rows" && read.value.some(isMoving), POLL_MS, io);
+  return read;
+}
+
+type Shown = "preparing" | "running" | "stopping" | "stopped" | "failed" | "removing";
+
+/** 出す状態。頼みを nd ランタイムがまだ済ませていない間は、頼んだ先の途中として出す */
+function shownOf({ state, requested }: LocalEnv): Shown {
+  if (requested === "remove") return "removing";
+  if (requested === "stop") return "stopping";
+  return requested === "start" ? "preparing" : state;
+}
+
+const REASONS: Record<NonNullable<LocalEnv["reason"]>, MessageKey> = {
+  user: "local.env.reason.user",
+  last_session: "local.env.reason.last_session",
+  idle: "local.env.reason.idle",
+  machine: "local.env.reason.machine",
+  storage: "local.env.reason.storage",
+};
+
+/** PC に頼みが届くか。API は、オフラインと一時停止中の PC への頼みを断る */
+const isReachable = (machine: Machine | null): machine is Machine => machine !== null && machine.state === "online" && machine.paused !== true && !refusesStart(machine);
+
+const useMegabytes = (): ((megabytes: number) => string) => {
+  const { locale } = useI18n();
+  return (megabytes) => formatBytes(megabytes * 1024 ** 2, locale);
+};
+
+/** 使っているメモリ。動いていなければ、前に動いたときの量 */
+function useMemoryText({ memory_mb: memory }: LocalEnv, shown: Shown): string {
+  const { t } = useI18n();
+  const size = useMegabytes();
+  const isUp = shown === "running" || shown === "stopping";
+  if (memory === null) return t(isUp ? "local.env.memory.unmeasured" : "local.env.memory.offUnmeasured");
+  if (isUp) return t("local.env.memory.on", { total: size(memory.total), db: size(memory.db) });
+  return t(shown === "preparing" ? "local.env.memory.preparing" : "local.env.memory.off", { total: size(memory.total) });
+}
+
+/** 「アプリを開く」。同じ PC のブラウザーかを初めに 1 回だけ聞いて覚え、同じ PC なら新しいタブで開く。ほかの端末から開く道は #2884 で足す */
+function useOpening<R extends EnvRoute>(client: RouteClient<R>, { machine_id, project_id }: LocalEnv) {
+  // どのルートもこの操作を持つが、型の引数のままでは絞れない
+  const opener = client as unknown as RouteClient<"R28">;
+  const narrow = useMedia(NARROW_MEDIA);
+  const [isHere, setHere] = useRememberedFlag(`nd-local-env-here:${machine_id}`);
+  const [isAway, setAway] = useRememberedFlag(`nd-local-env-away:${machine_id}`);
+  const [step, setStep] = useState<"ask" | "away" | null>(null);
+  const [failed, setFailed] = useState<MessageKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const openHere = async () => {
+    setStep(null);
+    setFailed(null);
+    // 応答を待った後では、ブラウザーが新しいタブを止める。押した中で空のタブを開いておき、開く先が分かったら移す
+    const tab = window.open("about:blank");
+    if (tab === null) return setFailed("local.env.open.blocked");
+    setBusy(true);
+    const reply = await opener.call("local_envs.open", [{ machine_id, project_id }]).catch(() => null);
+    setBusy(false);
+    const result = reply?.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+    const item = result?.ok === true ? result.item : null;
+    if (item === null || item.urls.local === null) {
+      tab.close();
+      setFailed(result?.ok === false ? reasonKey(result.reason) : "local.env.open.failed");
+      return;
+    }
+    tab.opener = null;
+    // 受付が合言葉を Cookie に替え、合言葉の無い URL へ移す
+    tab.location.replace(`${item.urls.local}/__nd/open?key=${encodeURIComponent(item.gate_key)}`);
+  };
+  const answer = (here: boolean) => {
+    setHere(here);
+    setAway(!here);
+    if (here) void openHere();
+    else setStep("away");
+  };
+  return {
+    step,
+    failed,
+    busy,
+    answer,
+    // スマートフォンの幅では聞かず、ほかの端末として扱う
+    press: () => {
+      if (narrow || isAway) setStep("away");
+      else if (isHere) void openHere();
+      else setStep("ask");
+    },
+    // 覚えた答え。スマートフォンの幅と、まだ答えていないときは null
+    answered: narrow || (!isHere && !isAway) ? null : isHere,
+    forget: () => {
+      setHere(false);
+      setAway(false);
+      setStep(null);
+    },
+  };
+}
+type Opening = ReturnType<typeof useOpening>;
+
+/** 開く先の答えを聞く欄と、ほかの端末では開けないことと、開けなかった理由 */
+function OpeningNotes({ opening, machineName }: { opening: Opening; machineName: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {opening.step === "ask" ? (
+        <div role="group" aria-label={t("local.env.open.ask", { machine: machineName })} data-part="env-where">
+          <p>{t("local.env.open.ask", { machine: machineName })}</p>
+          <div className="nd-control-buttons">
+            <Button variant="primary" onClick={() => opening.answer(true)}>
+              {t("local.env.open.here")}
+            </Button>
+            <Button onClick={() => opening.answer(false)}>{t("local.env.open.away")}</Button>
+          </div>
+        </div>
+      ) : null}
+      {opening.step === "away" ? (
+        <p role="status" data-part="env-away">
+          {t("local.env.open.awayNote", { machine: machineName })}
+        </p>
+      ) : null}
+      {opening.failed === null ? null : (
+        <p className="nd-error" role="alert">
+          {t(opening.failed)}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** いつも要るわけではないもの。ストレージと、このブラウザーが所有PC のものかの答え */
+function EnvDetails({ env, opening, machineName }: { env: LocalEnv; opening: Opening; machineName: string }) {
+  const { t } = useI18n();
+  const size = useMegabytes();
+  const { storage_mb: storage } = env;
+  return (
+    <details>
+      <summary>{t("local.env.details")}</summary>
+      <p>{storage === null ? t("local.env.storage.unmeasured") : t("local.env.storage.sizes", { data: size(storage.data), rebuildable: size(storage.rebuildable) })}</p>
+      {opening.answered === null ? null : (
+        <p data-part="env-answered">
+          {t(opening.answered ? "local.env.open.isHere" : "local.env.open.isAway", { machine: machineName })} <Button onClick={opening.forget}>{t("local.env.open.forget")}</Button>
+        </p>
+      )}
+    </details>
+  );
+}
+
+type CardProps<R extends EnvRoute> = Omit<Source<R>, "target"> & { env: LocalEnv; title: string; reload: () => void };
+
+/** 検証環境 1 つ */
+function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, reload }: CardProps<R>) {
+  const { t, locale, timeZone } = useI18n();
+  const { machines } = useContext(SessionFeedContext);
+  const machine = machines.find(({ machine_id }) => machine_id === env.machine_id) ?? null;
+  const machineName = machine?.name ?? t("local.env.unknownMachine");
+  const size = useMegabytes();
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
+  const opening = useOpening(client, env);
+  const [removing, setRemoving] = useState(false);
+  const online = io.online();
+  const shown = shownOf(env);
+  const memory = useMemoryText(env, shown);
+  const at = (iso: string) => formatDateTime(iso, { locale, timeZone });
+  const reachable = isReachable(machine);
+  // 消す頼みの後は、どの頼みも受けない
+  const isLocked = !online || !reachable || shown === "removing";
+  const isUp = shown === "running" || shown === "preparing" || shown === "stopping";
+  const send = (op: "local_envs.start" | "local_envs.stop" | "local_envs.remove") => action.run(op, {}, { ids: { machine_id: env.machine_id, project_id: env.project_id } }, "local.env.sent");
+  return (
+    <section className="nd-local-env" aria-label={t("local.env.of", { name: title })} data-env={env.project_id} data-state={shown}>
+      <p data-part="env-title">
+        <strong>{title}</strong>
+      </p>
+      <p data-part="env-state">
+        {t(`local.env.state.${shown}`)}
+      </p>
+      {shown === "stopped" && env.reason !== null ? <p data-part="env-reason">{t(REASONS[env.reason])}</p> : null}
+      {shown === "failed" ? <p data-part="env-reason">{t("local.env.failedHelp")}</p> : null}
+      {title === machineName ? null : <p className="nd-note">{t("local.env.machine", { machine: machineName })}</p>}
+      {env.code_at === null ? null : <p className="nd-note">{t("local.env.code", { at: at(env.code_at) })}</p>}
+      {online && !reachable ? (
+        <p role="status" data-part="env-offline">
+          {t("local.env.offline", { machine: machineName, at: at(env.reported_at) })}
+        </p>
+      ) : null}
+      <p data-part="env-memory">{memory}</p>
+      <div className="nd-control-buttons">
+        {isUp ? null : (
+          <Button variant="primary" needsConnection={!online} disabled={isLocked} busy={action.busy} onClick={() => send("local_envs.start")}>
+            {t(shown === "failed" ? "local.env.startAgain" : "local.env.start")}
+          </Button>
+        )}
+        <Button variant={isUp ? "primary" : "normal"} disabled={isLocked || shown !== "running"} busy={opening.busy} onClick={opening.press}>
+          {t("local.env.open.button")}
+        </Button>
+        {isUp ? (
+          <Button needsConnection={!online} disabled={isLocked || shown === "stopping"} busy={action.busy} onClick={() => send("local_envs.stop")}>
+            {t("local.env.stop")}
+          </Button>
+        ) : null}
+        <Button variant="danger" disabled={isLocked} busy={action.busy} onClick={() => setRemoving(true)}>
+          {t("local.env.remove.button")}
+        </Button>
+      </div>
+      {/* 受けた後は状態が変わるので、断られたときと確かめられないときだけ文を出す */}
+      {action.note?.alert === true || action.left !== null ? <ActionNotes action={action} online={online} /> : null}
+      <AskDialog action={action} />
+      <OpeningNotes opening={opening} machineName={machineName} />
+      {shown === "running" ? <p className="nd-note">{t("local.env.stopsWhen")}</p> : null}
+      <EnvDetails env={env} opening={opening} machineName={machineName} />
+      <ConfirmDialog
+        reason="lost"
+        open={removing}
+        title={t("local.env.remove.title")}
+        body={env.storage_mb === null ? t("local.env.remove.body") : t("local.env.remove.bodySized", { size: size(env.storage_mb.data) })}
+        confirmLabel={t("local.env.remove.button")}
+        danger
+        onConfirm={() => {
+          setRemoving(false);
+          send("local_envs.remove");
+        }}
+        onClose={() => setRemoving(false)}
+      />
+    </section>
+  );
+}
+
+/** カードの題。プロジェクトの設定では PC の名前、ほかではプロジェクトの名前を出す */
+function useTitle({ projectId }: Target): (env: LocalEnv) => string {
+  const { machines, projects } = useContext(SessionFeedContext);
+  return (env) => (projectId === undefined ? projects.find(({ project_id }) => project_id === env.project_id)?.name : machines.find(({ machine_id }) => machine_id === env.machine_id)?.name) ?? env.name;
+}
+
+/** 対象の検証環境を並べる。empty は、まだ 1 つも無いときに文の下へ添えるもの */
+export function LocalEnvs<R extends EnvRoute>({ empty = null, ...source }: Source<R> & { empty?: ReactNode }) {
+  const read = useLocalEnvs(source);
+  const titleOf = useTitle(source.target);
+  const { client, io, returnTo } = source;
+  return (
+    <div data-part="local-envs">
+      <ReadList read={read} emptyKey={source.target.projectId === undefined ? "local.env.noneOnMachine" : "local.env.none"}>
+        {(envs) => envs.map((env) => <LocalEnvCard key={`${env.machine_id}/${env.project_id}`} env={env} title={titleOf(env)} {...{ client, io, returnTo }} reload={read.reload} />)}
+      </ReadList>
+      {read.kind === "empty" ? empty : null}
+    </div>
+  );
+}
+
+/** 閉じた行に出す、対象の検証環境ごとの状態。動いているものには使っているメモリを添える */
+export function LocalEnvsSummary<R extends EnvRoute>(source: Source<R>): string | null {
+  const { t } = useI18n();
+  const size = useMegabytes();
+  const read = useLocalEnvs(source);
+  const titleOf = useTitle(source.target);
+  if (read.kind === "empty") return t("local.env.summary.none");
+  if (read.kind !== "rows") return null;
+  return read.value
+    .map((env) => {
+      const shown = shownOf(env);
+      const state = t(`local.env.state.${shown}`);
+      return shown === "running" && env.memory_mb !== null ? t("local.env.summary.running", { name: titleOf(env), state, memory: size(env.memory_mb.total) }) : t("local.env.summary.one", { name: titleOf(env), state });
+    })
+    .join(" ・ ");
+}

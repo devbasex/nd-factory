@@ -2,6 +2,8 @@
   "errors": {
     "reason": {
       "machine_offline": "PC に接続できません",
+      "local_env_not_running": "検証環境が動いていません。「動かす」を押してから開いてください",
+      "local_env_removing": "検証環境を消しているため、操作できません",
       "not_machine_owner": "所有PC ではないか、登録を解除した PC です。所有PC から選んでください",
       "team_not_enabled": "選んだ PC では、このプロジェクトのチームがオフです。設定の「所有PC」の「使用するチーム」でオンにしてください",
       "browser_relay_unavailable": "この環境では Chrome に接続できません。管理者に環境の設定の確認を依頼してください",

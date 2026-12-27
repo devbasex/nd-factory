@@ -1,0 +1,7 @@
+[
+  "local_envs.list",
+  "local_envs.open",
+  "local_envs.start",
+  "local_envs.stop",
+  "local_envs.remove"
+]
