@@ -1,0 +1,6 @@
+{
+  "term": "原因の番号",
+  "context": "local",
+  "meaning": "PC の診断が見分けた原因を指す `PC-11` の形の番号。出力をほかの端末へ写せないときは、この番号だけをセッションへ渡せる。承認を待つ設計で、まだ作っていない（#2818）",
+  "source": "docs/nd-factory/pc-diagnosis.md"
+}
