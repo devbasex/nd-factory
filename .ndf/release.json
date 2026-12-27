@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/devbasex/ai-plugins/main/plugins/ndf/contracts/schemas/ndf-settings/release.schema.json",
+  "version": 1,
+  "debt": {
+    "exclude": ["apps/nd-runtime/session/session.sh"]
+  }
+}
