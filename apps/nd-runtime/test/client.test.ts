@@ -3,7 +3,7 @@ import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
-import { RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { RUNTIME_FEATURES, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
 import type { JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,7 +68,7 @@ describe("sendSigned", () => {
     expect(result.kind).toBe("ok");
     expect(server.requests[0]!.path).toBe("/v1/machine/heartbeats/create");
     expect(server.requests[0]!.headers[RUNTIME_VERSION_HEADER.toLowerCase()]).toBe("0.1.7");
-    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe("runtime_update,consultation,continue_run,repository_settings,cloud_tokens,images,handoff,editor,consultation_diff,consultation_materials,handover,secret_transfer,session_dockerfile,mission,machine_stop,runtime_container,repository_prepare,current_settings,session_move,context_extension,carry_list,message_cancel,account_secrets,direct_github,mission_token,approval_evidence,browser_finished,direct_transfer,own_issues,secret_check,editor_rename,mission_development,sub_patrols");
+    expect(server.requests[0]!.headers["nd-runtime-features"]).toBe(RUNTIME_FEATURES.join(","));
     expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${TOKEN}`);
   });
 

@@ -37,6 +37,8 @@
 | `connectors.notion` | `recorded`: Notion の道具を呼び、相手が答えた |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない。トグルは既定で Off なので、On にするまで `recent` になる |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
+| `terminal_panel` | `session_terminals.open`。トグルは既定で Off なので、On にするまで `recent` になる |
+| `machine_detach` | `machine_detaches.create` |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない

@@ -1,5 +1,5 @@
-import type { Logger } from "@nd-factory/core/log";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import type { LogWriter } from "./logs.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { BUILD_CACHE_MAX, SIDECAR_IMAGE } from "./session-image.ts";
 import { needsNarrowIds, placeNarrowIds } from "./sidecar-ids.ts";
@@ -63,7 +63,7 @@ export type StorageCleanerDeps = {
   /** このマシンのセッション（ラベルで探したもの）。止まっているものも含む */
   sessions: () => Promise<readonly SessionState[]>;
   /** 片付けの結果は info、片付けられないものは warn で残す。量・名前・Issue の番号だけを書く */
-  logger: Pick<Logger, "info" | "warn">;
+  logger: Pick<LogWriter, "info" | "warn">;
   /** 待ち（テストは差し替える） */
   wait?: (ms: number) => Promise<void>;
   /** 1 回の片付けの結果（片付けたセッション・消したテスト用コンテナ・片付けられなかった数）。推移の記録の出来事に残す（disk-space.md の「切断の間とつながり直した後」） */

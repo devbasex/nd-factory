@@ -11,7 +11,7 @@ import { NO_FEED, type SessionFeed, SessionFeedContext, useForgetGoneFiles } fro
 import { SideFiles } from "../src/screens/local/side-files.tsx";
 import { click, render, unmountAll } from "./support/render.tsx";
 
-// 作業場所のツリーを開き直したときに、前のツリーを先に出し、つながったら替えること（docs/nd-factory/detail/side-files.md）。
+// リポジトリのツリーを開き直したときに、前のツリーを先に出し、つながったら替えること（docs/nd-factory/detail/side-files.md）。
 // 接続の持ち方は本物で、中継の 1 本だけを、つながる時を手で決める偽にする。ツリーの見え方と操作は e2e（side-files.spec.ts）が見る
 
 type FakeLink = { readonly link: () => void; closed: boolean };
@@ -52,7 +52,7 @@ const wait = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync
 const file = (name: string): EditorFileEntry => ({ name, kind: "file" });
 const folder = (name: string): EditorFileEntry => ({ name, kind: "directory" });
 
-/** サイドバーに作業場所を出す */
+/** サイドバーにリポジトリを出す */
 async function openSide() {
   const feed = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_1", state: "online", paused: false }], containers: [CONTAINER] } as unknown as SessionFeed;
   const { host } = render(
@@ -93,7 +93,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("作業場所を開き直す", () => {
+describe("リポジトリを開き直す", () => {
   it("つながるのを待たずに、開いていたフォルダーまで前のツリーを出し、つながったら新しい一覧へ替える", async () => {
     await openOnce();
     await wait(EDITOR_LINGER_MS);

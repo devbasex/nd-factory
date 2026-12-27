@@ -106,7 +106,7 @@ for (const width of [360, 390]) {
     }
   });
 
-  test(`入力欄と下端 ${width}: 案内文が切れず、欄の下に余計な帯が無く、一覧と状態の行の高さが揃い、開く印が離れない`, async ({ page }) => {
+  test(`入力欄と下端 ${width}: 案内文が切れず、欄の下に余計な帯が無く、帯の名前がくっつかず、一覧と状態の行の高さが揃い、開く印が離れない`, async ({ page }) => {
     await page.setViewportSize({ width, height: 780 });
     await openChat(page);
     for (const colorScheme of SCHEMES) {
@@ -130,19 +130,22 @@ for (const width of [360, 390]) {
         const more = document.querySelector(".nd-status-more")!.getBoundingClientRect();
         const last = [...document.querySelectorAll(".nd-status-line > .nd-status-item")].at(-1)!.getClientRects();
         const end = last[last.length - 1]!;
+        // 帯の名前の間。隣とくっつくと、1 つの名前に見える
+        const [first, second] = [...document.querySelectorAll(".nd-band > .nd-header-item > span")].map((e) => e.getBoundingClientRect());
         return {
+          apart: second!.left - first!.right >= 4,
           hint,
           scrolls,
           sameRow: Math.round(list!.top) === Math.round(line!.top) && Math.round(list!.height) === Math.round(line!.height),
           markNear: Math.abs(more.top - end.top) <= 2 && more.left - end.right <= 12,
         };
       });
-      expect(dock).toEqual({ hint: true, scrolls: [], sameRow: true, markNear: true });
+      expect(dock).toEqual({ apart: true, hint: true, scrolls: [], sameRow: true, markNear: true });
     }
   });
 }
 
-// #1540・#2089: 下端の帯に「セッション」「作業場所」「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
+// #1540・#2089: 下端の帯に「セッション」「リポジトリ」「新しいセッション」を並べても、帯の高さ（押せる大きさの 44 px）は 1 つのときと変わらず、幅からはみ出さない。
 // 会話では、モデルとコンテキストの行の左に並べる。会話のほかでは、幅いっぱいの帯を 3 つに分ける
 const BAND_PLACES = [
   { name: "会話", open: (page: Page) => openChat(page) },
@@ -151,7 +154,7 @@ const BAND_PLACES = [
 
 for (const width of [360, 390]) {
   for (const place of BAND_PLACES) {
-    test(`下端の帯 ${place.name} ${width}: セッション・作業場所・新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
+    test(`下端の帯 ${place.name} ${width}: セッション・リポジトリ・新しいセッションが同じ高さの 1 行に並び、幅からはみ出さない`, async ({ page }) => {
       await page.setViewportSize({ width, height: 780 });
       await place.open(page);
       await expect(page.locator('[data-nav="new-session"]')).toBeVisible();

@@ -3,6 +3,8 @@ import { idOf } from "../ids.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { secretName } from "../rows/secrets.ts";
+import { machineTerminals } from "../rows/local/session-terminals.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineOwnService, machineStopMark, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -21,6 +23,7 @@ const { human: humanUpdate } = ownedBy("#700");
 const { human: humanCarry } = ownedBy("#2251");
 const { write: writeStorage } = ownedBy("#1763");
 const { human: humanStop } = ownedBy("#1923");
+const { human: humanDetach } = ownedBy("#2814");
 
 // プロジェクトのチームを、そのマシンの使用するチームから外している。始める・再開するときの理由
 export const TEAM_NOT_ENABLED = { code: "team_not_enabled", status: 409, when: "always" } as const;
@@ -120,6 +123,8 @@ const machineRow = z.strictObject({
   node_switch_problem: nodeSwitchProblem.nullable(),
   // 最後のハートビートの値。起動の設定を利用者が自分で管理している PC の、設定の Node.js を替える先（#2202）。そうでないか、見分けない前の版では null
   own_service: machineOwnService.nullable(),
+  // 最後のハートビートの値。ターミナルパネルの、今動いているシェルの数と、nd ランタイムが起動してから終えた数・終え損ねた数。知らせない前の版では null
+  terminals: machineTerminals.nullable(),
   // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「フロントと操作の形」）。supported は、この PC の版が指示を受けられるか。
   // reported は PC から最後に届いた、止めた印の写し・止める途中の進み・届いた時刻で、休ませていなければ null。委任に見せないセッションの ID は除く。
   // wanted は PC がまだ受けていない指示で、無ければ null。force は今すぐ止める
@@ -182,6 +187,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   node_switch_problem: null,
   own_service: null,
+  terminals: null,
   stop: { supported: true, reported: null, wanted: null },
   ...over,
 });
@@ -279,6 +285,16 @@ export const MACHINE_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
+  }),
+  // 無くした・壊れた PC を、サーバーの側だけで切り離す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC だけを受け、ほかは state_mismatch。
+  // 登録の解除は machines.delete と同じ。secret_names は、その PC のセッションに渡したシークレットの名前（値は返さない）。登録を解除した後は読めないので、ここで返す
+  humanDetach("machine_detaches.create", ["F18"], "machines.list", { ...IDEMPOTENT, ...missionClosed("/me/machines?machine={machine_id}") }, {
+    fields: DELETE_FIELDS,
+    item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
+    sameTarget: ["machine_id"],
+    result: okItem(z.strictObject({ machine_id: idOf("mch"), secret_names: z.array(secretName) })),
+    reasons: [FEATURE_DISABLED],
+    examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: ["ACME_API_TOKEN"] } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: [] } }] },
   }),
   // 反映先を持たない。フロントは確定の後に読み直す
   humanTeams("machine_teams.update", ["F35"], "machines.list", {}, {

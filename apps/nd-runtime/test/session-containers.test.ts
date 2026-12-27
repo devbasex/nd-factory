@@ -3865,13 +3865,28 @@ esac
     });
   });
 
-  type Spawned = { args: string[]; limit: string; environment: Record<string, string | undefined> };
+  /** `given` は中継へ渡したままの引数、`args` はその案内を `claude` の入口が作り直した後の引数 */
+  type Spawned = { given: string[]; args: string[]; limit: string; environment: Record<string, string | undefined> };
+  /** 中継が起動した `claude` の入口が、引数 `given` の案内を作り直した後の引数。案内のほかは変えない */
+  const guided = async (given: readonly string[], environment: Record<string, string | undefined>): Promise<string[]> => {
+    const real = join(root, "bin", "claude-given");
+    await writeFile(real, `#!/bin/bash\nprintf '%s\\0' "$@"\n`, { mode: 0o755 });
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const at = given.indexOf("--append-system-prompt") + 1;
+    const out = await new Promise<string>((resolve, reject) =>
+      execFile("bash", [script, "claude", "claude", "--append-system-prompt", given[at] ?? ""], { env: { ...environment, ND_CLAUDE_REAL: real, ND_LANGUAGE: join(root, "none") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+    );
+    const args = out.split("\0");
+    return given.with(at, args[args.indexOf("--append-system-prompt") + 1] ?? "");
+  };
   /** 偽の ndf が残した、名前 `name` の中継へ渡した引数と運用上限と環境。立てていなければ null */
   const spawnedAs = async (name: string): Promise<Spawned | null> => {
     const read = async (what: string) => await readFile(join(root, `${name}-${what}`), "utf8");
     const args = await read("spawned").catch(() => null);
     if (args === null) return null;
-    return { args: args.split("\0").slice(0, -1), limit: await read("limit"), environment: Object.fromEntries((await read("environment")).split("\0").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)])) };
+    const given = args.split("\0").slice(0, -1);
+    const environment = Object.fromEntries((await read("environment")).split("\0").filter((line) => line !== "").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+    return { given, args: await guided(given, environment), limit: await read("limit"), environment };
   };
   /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く。
    * 運用上限を渡されなければ、本物の tmux と同じく、サーバーを最初に立てた起動の値を引き継ぐ */
@@ -4261,6 +4276,17 @@ esac
       expect(about).not.toEqual([]);
       expect(about.filter((text) => /ない|ません|禁|避け|やめ|断/.test(text))).toEqual([]);
     });
+  });
+
+  it("start: 案内がどれだけ長くても、中継へは見分ける行だけを渡す。tmux は約 16 KB を超えるコマンドを断る", async () => {
+    await writeFile(join(root, "onboarding.json"), "{}");
+    const { given, args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`], vars: { ND_ONBOARDING: join(root, "onboarding.json") } });
+    const butler = (await spawnedAs("butler")) as Spawned;
+    const bytes = (list: readonly string[]): number => Buffer.byteLength(list.join(" "));
+    // 作り直した後の案内は上限を超える長さがあり、オンボーディングの進め方まで届く
+    expect(bytes(args)).toBeGreaterThan(16_384);
+    expect(args[args.indexOf("--append-system-prompt") + 1]).toContain("オンボーディングである");
+    for (const line of [given, butler.given]) expect(bytes(line)).toBeLessThan(2_048);
   });
 
   it("start: Docker を使えない理由があるときだけ、ミッションのセッションの案内に 1 回載せる（#2837）", async () => {

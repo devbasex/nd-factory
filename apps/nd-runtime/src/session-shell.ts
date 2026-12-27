@@ -1,4 +1,5 @@
-import { SECRETS_LOADER } from "./session-secrets.ts";
+import type { CommandRunner } from "./command.ts";
+import { type Mask, maskedResult, SECRETS_LOADER } from "./session-secrets.ts";
 
 // nd ランタイムがコンテナの外から `docker exec` で打つ `ndf` を、会話の Bash と同じ環境で動かす（docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
 // `sh -c` は BASH_ENV も ~/.bashrc も読まないので、そのままでは渡したシークレットも、会話の中で入れたコマンドの場所も分からない（#2440）
@@ -12,3 +13,15 @@ export const SESSION_ENV = `nd_l="\${ND_SECRETS_LOADER:-${SECRETS_LOADER}}"; nd_
 
 /** `docker exec <コンテナ>` の後ろに置く、`ndf` を打つ引数 */
 export const ndfInSession = (args: readonly string[]): string[] => ["sh", "-c", `${SESSION_ENV}exec ndf "$@"`, "sh", ...args];
+
+/**
+ * セッションのコンテナの中で `command` を打つ実行器。`target` は `docker exec` の、コンテナを指す引数（要るなら、その前に利用者の指定）。
+ * `ndf` は渡したシークレットを読むので、理由として人へ見せる失敗の出力から値を伏せる。渡した値が分からなければ、出力を使わない
+ */
+export const sessionRunner =
+  (docker: CommandRunner, target: readonly string[], command: string, maskOf: () => Promise<Mask | null>): CommandRunner =>
+  async (args, { cwd, ...rest } = {}) => {
+    const inside = command === "ndf" ? ndfInSession(args) : [command, ...args];
+    const result = await docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), ...target, ...inside], rest);
+    return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOf()) ?? (() => "")) : result;
+  };

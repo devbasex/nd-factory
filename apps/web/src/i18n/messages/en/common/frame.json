@@ -33,8 +33,8 @@
       "reset": "Reset to the initial layout",
       "resize": "Panel border",
       "waiting": "Request detail",
-      "workspace": "Workspace",
-      "workspaceOf": "Workspace: {{name}}",
+      "workspace": "Repositories",
+      "workspaceOf": "Repositories: {{name}}",
       "search": "Search",
       "run": {
         "session": "Session: {{name}}",

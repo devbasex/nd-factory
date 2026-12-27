@@ -7,6 +7,7 @@ import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
 import { isHeavyRead, meterReads } from "@nd-factory/core/read-meter";
 import { isContentRejected } from "@nd-factory/core/retry";
+import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { CarryAnswer } from "../local/session-carries.ts";
 import { featureUsageForOwner } from "../saas/feature-usage.ts";
@@ -125,14 +126,17 @@ export function createMachineHandler(deps: MachineEndpointDeps, local: LocalMach
       webOriginReported = true;
       log.error("フロントの URL の環境変数が無いか形が違うので、共有文書の置き場を伝えられない", { env: API_ENV_NAMES.webOrigin });
     }
-    const response = await handle(event, deps, local, approvals, log).catch((error: unknown) => {
+    const called = operationByRoute(event.rawPath);
+    const operation = called?.name ?? null;
+    const response = await withStateChangeLog(log.child({ operation }), () => handle(event, deps, local, approvals, log)).catch((error: unknown) => {
       const cause = error instanceof Error && error.cause instanceof Error ? { cause: error.cause.name } : {};
-      log.error("エンドポイント machine の処理が投げた", { operation: operationByRoute(event.rawPath)?.name ?? null, error: error instanceof Error ? error.name : "unknown", ...cause });
+      log.error("エンドポイント machine の処理が投げた", { operation, error: error instanceof Error ? error.name : "unknown", ...cause });
       // nd ランタイムは 5xx を同じ中身で送り直し、4xx を送り直さない
       return isContentRejected(error) ? problem(422, "content_rejected") : problem(503, "unavailable");
     });
     const units = readUnits();
-    const read = { operation: operationByRoute(event.rawPath)?.name ?? null, status: response.statusCode, read_units: units };
+    // 結果の語は、振り分けの終わりの行と同じ（要求全体を断ったか失敗したら rejected）
+    const read = { operation, access: called?.access ?? null, outcome: response.statusCode < 400 ? "ok" : "rejected", status: response.statusCode, read_units: units };
     if (isHeavyRead(units)) log.warn("手元のマシンの要求を終えた", { ...read, heavy_read: true });
     else log.info("手元のマシンの要求を終えた", read);
     return await signed(event, response, deps, log);
@@ -347,12 +351,12 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, runtime, auditOf, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, browsers, handovers, materials, forces } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, terminals, browsers, handovers, materials, forces } = asked.data;
   return commitAndReply(exchange, [auditOf()], async () => {
     const withExtension = supportsFeature(runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
     const instructions = await local.sessionInstructions(deps.db, auth.row, { withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withExtension, withMoves: supportsFeature(runtime, "session_move"), nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
-    return { ...instructions, ...(editors === true ? { editors: await local.editorInstructions(deps.db, { machine_id: auth.machineId, ...runtime }, nowMs) } : {}), ...(browsers === true ? { browsers: await local.browserInstructions(deps.db, auth.machineId, nowMs) } : {}) };
+    return { ...instructions, ...(editors === true ? { editors: await local.editorInstructions(deps.db, { machine_id: auth.machineId, ...runtime }, nowMs) } : {}), ...(terminals === true ? { terminals: await local.terminalInstructions(deps.db, auth.machineId) } : {}), ...(browsers === true ? { browsers: await local.browserInstructions(deps.db, auth.machineId, nowMs) } : {}) };
   });
 }
 

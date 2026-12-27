@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "session_terminals.open": { "sameTarget": ["session_id"] },
+    "session_terminals.close": { "sameTarget": ["terminal_id"] }
+  }
+}

@@ -15,7 +15,7 @@ let hour = 0;
 const git = (...args: string[]): void => {
   execFileSync("git", ["-c", "user.name=acme", "-c", "user.email=ops@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: repo, env: { ...process.env, ...gitConfigEnv(), GIT_COMMITTER_DATE: `2026-12-16T${String(hour).padStart(2, "0")}:00:00+09:00` } });
 };
-const CONTRACT = "packages/contracts/src/operations/machine-endpoint.ts";
+const CONTRACT = "packages/contracts/src/operations/machine/protocol.ts";
 /** 次の時刻に、ファイルを書き換えて 1 つのコミットにする */
 async function change(edits: Readonly<Record<string, (text: string) => string>>): Promise<void> {
   hour += 1;

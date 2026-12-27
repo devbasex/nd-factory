@@ -52,6 +52,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   storage_unmeasured: false,
   node_switch_problem: null,
   own_service: null,
+  terminals: null,
   stop: { supported: true, reported: null, wanted: null },
   places: [],
   ...over,

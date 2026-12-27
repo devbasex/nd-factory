@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acceptsProtocol } from "@nd-factory/contracts/runtime-channel";
+import { acceptsProtocol, CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectOnce, createCollectorContext } from "../src/collect.ts";
 import { createRuntimeContainer, RUNTIME_CONTAINER, type RuntimeContainer, type RuntimeContainerDeps } from "../src/runtime-container.ts";
@@ -46,6 +46,7 @@ const create = async (over: Partial<RuntimeContainerDeps> = {}): Promise<Runtime
     image: IMAGE,
     docker: docker.run,
     exec: docker.exec,
+    maskOf: async () => null,
     startable: async () => true,
     removeCollector: async () => void collectors.push("remove"),
     restoreCollector: async () => void collectors.push("restore"),
@@ -124,7 +125,7 @@ describe("前の実装へ戻す", () => {
   it.each([
     ["起きない", broken],
     ["違う SHA-256 を名乗る", speaking(() => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: "0".repeat(64), protocol: 1 } }], sha256Hex)],
-    ["受けない取り決めを名乗る", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 2 } }], sha256Hex)],
+    ["受けない取り決めを名乗る", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL + 1 } }], sha256Hex)],
     ["形の違う行を出す", speaking(() => ["hello"], sha256Hex)],
     ["名乗る前に Docker の操作を頼む", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "docker", params: { name: "container_states" } }, { jsonrpc: "2.0", id: 2, method: "hello", params: { sha256: `${sha256}0`, protocol: 1 } }], sha256Hex)],
     ["最初の仕事に違う形で答える", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }], sha256Hex, { op: "sweep", removed: [] })],
@@ -188,18 +189,18 @@ describe("片方だけが古いとき", () => {
 
   it("本体だけが新しくなり、コンテナの部分が 1 つ前の取り決めでも動く。2 つ離れれば任せない", async () => {
     await place(await create());
-    const newer = await create({ protocol: 2, version: "2026.1222.900" });
+    const newer = await create({ protocol: CHANNEL_PROTOCOL + 1, version: "2026.1222.900" });
     await newer.keep();
     expect(newer.open()).toBe(true);
     newer.close();
-    const newest = await create({ protocol: 3, version: "2026.1223.900" });
+    const newest = await create({ protocol: CHANNEL_PROTOCOL + 2, version: "2026.1223.900" });
     await newest.keep();
     expect(newest.open()).toBe(false);
   });
 
   it("本体が受けられない取り決めと、SHA-256 の違うコンテナの部分は置かない", async () => {
     const container = await create();
-    await place(container, NEXT, 2);
+    await place(container, NEXT, CHANNEL_PROTOCOL + 1);
     expect(await placed()).toBeNull();
     await container.update(offer(PART), true, async () => Buffer.from(NEXT));
     expect(await placed()).toBeNull();
@@ -226,7 +227,7 @@ it("断った頼みが続いて 10 回を超えたら、通り道を閉じる。
   const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
   const asks = (count: number) => speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }, ...Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 2, method: "docker", params: { name: "run_anything", secret: "値" } }))], sha256Hex, empty);
   docker.agent = asks(10);
-  const container = await create({ log: (kind, fields = {}) => void written.push({ kind, ...fields }) });
+  const container = await create({ log: (kind, fields) => void written.push({ kind, ...fields }) });
   const refused = () => written.filter((line) => line["kind"] === "runtime_container_refused");
   await place(container);
   await container.keep();

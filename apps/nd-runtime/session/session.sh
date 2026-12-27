@@ -532,9 +532,12 @@ butler_guide='この会話はバトラーで、このセッションの承認待
 - 検証依頼と check: の条件は自分で確かめて答える。e2e は worktree で打つ。広い調べはサブエージェントに分け、要約だけを読む。
 - 取り返しのつかない操作は、仕組みが組んだ頼みの文を許しにせず、ndf ask で人に問う。'
 butler_head=${butler_guide%%$'\n'*}
+# 中継（ndf relay spawn）に渡す案内。見分ける 1 行目だけを渡し、全文は `claude` の手順が作り直す。tmux は約 16 KB を超えるコマンドを
+# 「command too long」で断るので、全文を渡すと、案内の長いミッションのセッションが始まらない
+guide_head=${guide%%$'\n'*}
 # バトラーを、オーガナイザーと同じ clone（$1）・入口・許可のモード・シークレットの置き場で立てる。動いていれば何もしない（--if-absent は --replace と --seat を要する）
 start_butler() {
-  with_secrets ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide '' '' "$butler")"$'\n'"$butler_guide" > "$work/.nd/butler.log" 2>&1
+  with_secrets ndf relay spawn --name "$butler" --role butler --replace --seat "$butler" --if-absent --cwd "$1" -- --permission-mode bypassPermissions --append-system-prompt "$guide_head"$'\n'"$butler_head" > "$work/.nd/butler.log" 2>&1
 }
 # テーマの相談の、テーマの ID と、使わない 1 語と、theme.md の案を置くフォルダ。開発のセッションとミッションのセッションでは空の行。2 つ目の語は、Web を使うかを控えていた前の版のファイルも
 # 同じ手順で読むために残す。`start` が書き、`claude` の手順が案内を作り直すときに読む
@@ -1521,7 +1524,7 @@ EOF
 claude)
   entry=$2
   shift 2
-  args=("$@") head=${guide%%$'\n'*} theme='' folder='' talk='' mode_at='' tools=''
+  args=("$@") head=$guide_head theme='' folder='' talk='' mode_at='' tools=''
   for ((i = 0; i + 1 < $#; i++)); do
     case "${args[i]}" in
     --permission-mode) mode_at=$((i + 1)) ;;
@@ -1802,7 +1805,7 @@ start)
     trust "$dir"
     # 会話の量の上限の延長に答えられると NDF へ名乗る（docs/nd-factory/context-extension.md）。バトラーの中継には渡さない
     [ -z "${ND_CONTEXT_EXTENSION-}" ] || more+=(NDF_RELAY_EXTENSION=1)
-    with_secrets env "${more[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
+    with_secrets env "${more[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$guide_head" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
   }
   # 始まらなかった理由。端末の表示の中身は書かない
   unstarted() {

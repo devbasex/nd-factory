@@ -1,6 +1,6 @@
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
-import type { Logger } from "@nd-factory/core/log";
 import { type CommandRunner, createCommandRunner, type StreamRunner } from "./command.ts";
+import type { LogWriter } from "./logs.ts";
 import type { StorageReading, StorageTarget } from "./storage.ts";
 import { type Reserve, reserveShortBytes } from "./storage-reserve.ts";
 
@@ -146,7 +146,7 @@ export type ReserveKeeperDeps = {
   userStopped(): Promise<boolean>;
   now(): number;
   wait(ms: number): Promise<void>;
-  logger: Pick<Logger, "info" | "warn" | "error">;
+  logger: LogWriter;
 };
 
 export type ReserveKeeper = {

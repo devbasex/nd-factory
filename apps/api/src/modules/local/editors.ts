@@ -16,6 +16,7 @@ import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { isMoveOn } from "./session-carries.ts";
+import { keepTerminals } from "./terminal-rows.ts";
 import { type ConnectionApi, wakeMachines } from "./wake.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md の「セッションのエディター」）の、API の側。
@@ -34,6 +35,8 @@ export type EditorAccess = {
 
 // 表 local の行は、結んだ接続の期限の後に消える。期限を延ばす操作（session_editors.extend）は、行の期限も同じだけ延ばす
 const ROW_GRACE_SECONDS = 3_600;
+/** 今から延ばした中継の期限に合わせた、表 local の行の期限（秒） */
+export const linkRowExpiry = (nowMs: number): number => Math.ceil((nowMs + EDITOR_LINK_TTL_MS) / 1000) + ROW_GRACE_SECONDS;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
@@ -107,40 +110,55 @@ export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item
   return { ok: true, principal, machine, container, access };
 }
 
+/** セッションの状態が、読んだときから変わっていないことの照らし */
+export const sessionCheck = (row: SessionContainerRow): TransactItem => ({ table: "local", op: "check", key: sessionContainerKey(row), condition: cond.and(cond.eq("version", row.version), cond.eq("state", row.state)), onConflict: "state_mismatch" });
+
+/** 中継の 1 本を開く。ブラウザー用のチケットを作り、チケットの表へ要約値を先に置く。表 local の行は、返した writes で確定する */
+export async function createLink({ principal, machine, container, access }: Extract<Openable, { ok: true }>, ctx: HandlerContext): Promise<{ readonly item: { readonly editor_id: string; readonly relay_url: string; readonly ticket: string; readonly ticket_expires_at: string }; readonly writes: readonly TransactItem[] }> {
+  const nowMs = ctx.clock.epochMs();
+  const editorId = newId("edt", ctx.clock);
+  const browser = newEditorTicket(nowMs);
+  // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
+  await access.store.create({ editorId, hashes: { browser: browser.hash }, ticketExpiresAtMs: browser.expiresAtMs, linkExpiresAtMs: nowMs + EDITOR_LINK_TTL_MS });
+  const editor: Omit<SessionEditorRow, "incarnation" | "schema_version"> = {
+    version: 1,
+    machine_id: machine.machine_id,
+    editor_id: editorId,
+    session_id: container.session_id,
+    team_id: container.team_id,
+    ...signInOf(principal),
+    runtime_ticket: "pending",
+    created_at: ctx.clock.iso(),
+    expire_at: linkRowExpiry(nowMs),
+  };
+  return {
+    item: { editor_id: editorId, relay_url: access.relayUrl, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() },
+    writes: [putIfAbsent({ table: "local", item: rowToCreate(sessionEditorCodec, editor), onConflict: "fail" })],
+  };
+}
+
+/** セッションの、結んだ接続の期限を過ぎていないエディターの行。無ければ null */
+export async function readLiveEditor(db: Db, item: Target & { readonly editor_id: string }, nowMs: number): Promise<SessionEditorRow | null> {
+  const stored = await db.get("local", sessionEditorKey(item), true);
+  const read = stored === null ? null : readRow(sessionEditorCodec, stored);
+  return read?.ok === true && read.row.session_id === item.session_id && (read.row.expire_at - ROW_GRACE_SECONDS) * 1000 > nowMs ? read.row : null;
+}
+
 /** 動いているセッションのエディターか、移動済みのセッションの一覧だけの接続を開き、ブラウザー用のチケットを 1 回だけ返す */
 function openHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
     const session = await openableSession(deps, ctx, raw as Target, "editors_unavailable", ["running", "moved"]);
     if (!session.ok) return session.refused;
-    const { principal, machine, container: row, access } = session;
+    const { machine, container: row } = session;
     const isMoved = row.state === "moved";
     if (isMoved && !(await isMoveOn(deps, machine))) return refuse(409, "state_mismatch");
     if (!supportsFeature(machine, isMoved ? "carry_list" : "editor")) return refuse(409, "runtime_outdated");
-    const nowMs = ctx.clock.epochMs();
-    const editorId = newId("edt", ctx.clock);
-    const browser = newEditorTicket(nowMs);
-    // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
-    await access.store.create({ editorId, hashes: { browser: browser.hash }, ticketExpiresAtMs: browser.expiresAtMs, linkExpiresAtMs: nowMs + EDITOR_LINK_TTL_MS });
-    const editor: Omit<SessionEditorRow, "incarnation" | "schema_version"> = {
-      version: 1,
-      machine_id: machine.machine_id,
-      editor_id: editorId,
-      session_id: row.session_id,
-      team_id: row.team_id,
-      ...signInOf(principal),
-      runtime_ticket: "pending",
-      created_at: ctx.clock.iso(),
-      expire_at: Math.ceil((nowMs + EDITOR_LINK_TTL_MS) / 1000) + ROW_GRACE_SECONDS,
-    };
-    const writes: TransactItem[] = [
-      putIfAbsent({ table: "local", item: rowToCreate(sessionEditorCodec, editor), onConflict: "fail" }),
-      // 停止・削除の指示と並んで開かない
-      { table: "local", op: "check", key: sessionContainerKey(row), condition: cond.and(cond.eq("version", row.version), cond.eq("state", row.state)), onConflict: "state_mismatch" },
-    ];
+    const link = await createLink(session, ctx);
     const owner = machine.user_id as Id<"usr">;
     return {
-      result: { ok: true, item: { editor_id: editorId, session_id: row.session_id, relay_url: access.relayUrl, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() } },
-      writes,
+      result: { ok: true, item: { ...link.item, session_id: row.session_id } },
+      // 停止・削除の指示と並んで開かない
+      writes: [...link.writes, sessionCheck(row)],
       // nd ランタイムを起こし、指示を読ませる（受け取りのときに nd ランタイムのチケットを作る）
       afterCommit: async () => {
         await wakeMachines(deps, ctx.db, owner, { type: "session", machineId: machine.machine_id });
@@ -184,10 +202,12 @@ function extendHandler(deps: LocalDeps): Handler {
     if (read?.ok === true && (await readContainer(ctx.db, machine.machine_id, read.row.session_id))?.state === "moved") return refuse(409, "editor_closed");
     if (read?.ok !== true || access === undefined || !(await access.store.extend(editorId, nowMs))) return refuse(409, "editor_closed");
     const untilMs = nowMs + EDITOR_LINK_TTL_MS;
-    const writes: TransactItem[] = [{ table: "local", op: "update", key, update: [{ kind: "set", path: "expire_at", value: Math.ceil(untilMs / 1000) + ROW_GRACE_SECONDS }], condition: cond.exists("pk"), onConflict: "fail" }];
+    const writes: TransactItem[] = [{ table: "local", op: "update", key, update: [{ kind: "set", path: "expire_at", value: linkRowExpiry(nowMs) }], condition: cond.exists("pk"), onConflict: "fail" }];
     return {
       result: { ok: true, item: { editor_id: editorId, link_expires_at: new Date(untilMs).toISOString() } },
       writes,
+      // 同じ中継で使うターミナルの行も一緒に延ばす
+      afterCommit: () => keepTerminals(ctx.db, machine.machine_id, item.session_id, linkRowExpiry(nowMs)),
     };
   };
 }

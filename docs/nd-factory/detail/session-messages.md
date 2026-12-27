@@ -17,7 +17,7 @@ covers:
 | Claude への案内 | `apps/nd-runtime/session/session.sh` | 送る打ち方と、届いた文の扱い |
 | 送る操作・読む操作・閉じる操作 | `modules/local/session-messages.ts` | 送り元と送り先の照合と、送り先の入力の行。送り元から送った文の読み出し。渡せなかった文の閉じた印 |
 | 見せ方 | `apps/web/src/screens/local/session-messages.tsx`・`from-session.tsx` | 送り元の会話の送った指示と、送り先の会話の見出し |
-| 形 | `packages/contracts/src/operations/machine-endpoint.ts` の `sessionMessage*`・`session-messages.ts`・`src/rows/local/inputs.ts` | 送る要求と応答・断る理由、読む操作と閉じる操作、入力の行の送り元と閉じた印 |
+| 形 | `packages/contracts/src/operations/machine/session-messages.ts`・`session-messages.ts`・`src/rows/local/inputs.ts` | 送る要求と応答・断る理由、読む操作と閉じる操作、入力の行の送り元と閉じた印 |
 | 印 | `packages/contracts/src/hook-notice.ts` | 頭の 1 行の付け方と読み方 |
 | 渡す版の見分け | `modules/local/inputs.ts` | この文を受け取れると知らせた nd ランタイムにだけ渡すこと |
 

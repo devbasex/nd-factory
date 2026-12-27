@@ -26,7 +26,7 @@ import { containerOfRow, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 import { SideResume } from "./side-resume.tsx";
 
-// サイドバーの作業場所のツリーと検索（docs/nd-factory/panel-layout.md の「作業場所と検索」）。今見ている会話のセッションに合わせ、
+// サイドバーのリポジトリのツリーと検索（docs/nd-factory/panel-layout.md の「リポジトリと検索」）。今見ている会話のセッションに合わせ、
 // ファイルを押すと、プレビューのファイルのタブで開く。スマートフォンの幅では、下端の帯から 1 つで開く
 
 type MachineRow = ListRow<"machines.list">;
@@ -116,7 +116,7 @@ function SessionSideFiles({ client, kind, name, talk, machine, container, resume
   );
 }
 
-// ツリーの根。作業場所からの相対の path と重ならない名前にする
+// ツリーの根。リポジトリからの相対の path と重ならない名前にする
 const ROOT = "/";
 type TreeEntry = TreeRow["data"];
 const ROOT_ENTRY: TreeEntry = { name: "", kind: "directory" };
@@ -138,7 +138,7 @@ const repositoryRows = (main: string, others: readonly EditorRepository[]): Tree
   [{ repo: main, cloned: true }, ...others].map(({ repo, cloned }) => ({ id: editorPathOf(repo, ""), data: { name: shortRepository(repo), kind: cloned ? "directory" : "missing" } }));
 
 /**
- * 作業場所のツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
+ * リポジトリのツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
  * 前に読んだツリーがあれば、それを先に出し、つながったら読み直して替える。
  * リポジトリが 2 つ以上あれば、一番上にリポジトリの行を並べ、主リポジトリ（main）だけを開いて始める
  */
@@ -168,7 +168,7 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
     dataLoader: {
       getItem: () => ROOT_ENTRY,
       async getChildrenWithData(parent) {
-        // 主リポジトリのファイルは、作業場所からの相対の path のまま指す
+        // 主リポジトリのファイルは、リポジトリからの相対の path のまま指す
         const isMain = parent === ROOT || parent === mainRow;
         const keep = (rows: TreeRow[]) => {
           files.remember(parent, rows);

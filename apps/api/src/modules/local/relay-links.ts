@@ -10,6 +10,7 @@ import { personOf } from "../projects/rows.ts";
 import { readOwners } from "../saas/index.ts";
 import { endBrowserConnections, endStaleDeveloperConnections } from "./browser-connections.ts";
 import { closeEditors, type EditorAccess } from "./editors.ts";
+import { closeTerminals } from "./terminal-rows.ts";
 
 // 中継で結んだ接続（セッションのエディターと、手元の Chrome への接続）を、同じ条件で切る（docs/nd-factory/detail/session-editor.md の「切るとき」）。
 // どれも投げず、切れなかった接続は 15 分の期限で中継が止める
@@ -19,8 +20,12 @@ export type LinkClosing = { readonly access: EditorAccess | undefined; readonly 
 /** 切る範囲を決める、つないだセッションとサインイン */
 export type LinkOpener = Pick<SessionEditorRow, "session_id" | "team_id" | "cognito_sub" | "login_session_id">;
 
-/** マシンの、条件に合う接続をすべて切る。切った数を返す */
+/**
+ * マシンの、条件に合う接続をすべて切り、ターミナルのシェルを終えさせる。切った接続の数を返す。
+ * nd ランタイムは中継が切れるとすぐ指示を読むので、ターミナルを先に閉じておく
+ */
 export async function closeLinks(closing: LinkClosing, machineId: string, match: (opener: LinkOpener) => boolean, reason: BrowserEndReason): Promise<number> {
+  await closeTerminals(closing.db, machineId, match, closing.log);
   const editors = await closeEditors(closing.access, closing.db, machineId, match, closing.log);
   return editors + (await endBrowserConnections(closing, machineId, match, reason));
 }

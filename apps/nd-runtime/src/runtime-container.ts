@@ -1,21 +1,24 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CollectRequest } from "@nd-factory/contracts/machine-endpoint";
-import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
+import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, RPC_ERROR, SESSION_JOBS, SESSION_JOBS_PROTOCOL, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { RuntimeContainerManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { COLLECT_TIMEOUT_MS, type CollectPart, parseCollected, RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { operationName, runDockerOperation } from "./docker-operations.ts";
 import type { EditorExec } from "./editor.ts";
+import type { RuntimeLog } from "./logs.ts";
 import { createRpcPeer, type RpcPeer, RpcRefusal } from "./rpc-peer.ts";
 import { LABEL, RELAY_VOLUME } from "./session-containers.ts";
+import type { JobPart } from "./session-jobs.ts";
+import type { Mask } from "./session-secrets.ts";
 import { writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 本体の側の、nd ランタイムのコンテナの世話（docs/nd-factory/runtime-split.md）。コンテナを作り、確かめた配布物を入れて通り道を開き、
-// 名乗りと最初の仕事を確かめてから、会話の収集を任せて収集コンテナを消す。動かなければ、前のコンテナの部分か、本体の中の前の実装
-// （収集コンテナへの `docker exec`）へ戻す。Docker のソケット・端末キー・ホストのパスはコンテナに渡さない
+// 名乗りと最初の仕事を確かめてから、会話の収集とセッションの仕事（session-jobs.ts）を任せて収集コンテナを消す。動かなければ、前のコンテナの部分か、
+// 本体の中の前の実装（本体から打つ `docker exec`）へ戻す。Docker のソケット・端末キー・ホストのパスはコンテナに渡さない
 
 export const RUNTIME_CONTAINER = "nd-runtime";
 const ROLE = "runtime";
@@ -31,6 +34,8 @@ const CREATE_MS = 15 * 60_000;
 const HELLO_MS = 30_000;
 /** 最初の仕事を待つ長さ */
 const FIRST_JOB_MS = 5 * 60_000;
+/** セッションの仕事 1 つを待つ長さ。中で打つコマンドは、それぞれの上限で先に終わる */
+const SESSION_JOB_MS = 10 * 60_000;
 /** この長さの間に、この回数失敗したら戻す。前の実装へ戻したら、この長さの後にもう一度試す */
 const FAILURE_WINDOW_MS = 60 * 60_000;
 const FAILURES_MAX = 3;
@@ -63,6 +68,8 @@ export type RuntimeContainerDeps = {
   docker: CommandRunner;
   /** `docker exec -i` を打ち、標準入出力を開く */
   exec: (args: readonly string[]) => Promise<EditorExec>;
+  /** セッションへ渡したシークレットの値を伏せる。分からなければ null */
+  maskOf: (sessionId: string) => Promise<Mask | null>;
   /** 今、コンテナを起こしてよいか（予備タンクを確かめてあり、PC を休ませていない） */
   startable: () => Promise<boolean>;
   /** nd ランタイムが作った収集コンテナを消す・作り直す */
@@ -71,10 +78,10 @@ export type RuntimeContainerDeps = {
   now: () => number;
   /** 本体の取り決めの版（テストが差し替える） */
   protocol?: number;
-  log: (kind: string, fields?: Record<string, unknown>) => void;
+  log: RuntimeLog;
 };
 
-export type RuntimeContainer = CollectPart & {
+export type RuntimeContainer = CollectPart & JobPart & {
   /** 通り道が開いていなければ開く。ハートビートのたびに呼ぶ。待たなくてよい */
   keep(): Promise<void>;
   /** 本体の版に合うコンテナの部分をまだ置いていないか */
@@ -84,7 +91,8 @@ export type RuntimeContainer = CollectPart & {
   close(): void;
 };
 
-type Channel = { sha256: string; peer: RpcPeer; exec: EditorExec };
+/** `protocol` は、コンテナの部分が名乗った取り決めの版 */
+type Channel = { sha256: string; protocol: number; peer: RpcPeer; exec: EditorExec };
 
 async function readRecord(dir: string): Promise<PartRecord | null> {
   try {
@@ -154,7 +162,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   };
 
   /** コンテナの部分から来る頼みの受け口。名乗りの前は、名乗りだけを受ける */
-  const receiver = (expected: string, greeted: () => void, close: () => void) => {
+  const receiver = (expected: string, greeted: (protocol: number) => void, close: () => void, signal: AbortSignal) => {
     let known = false;
     let refusals = 0;
     const greet = (params: unknown): unknown => {
@@ -164,14 +172,14 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
         throw new RpcRefusal(RPC_ERROR.invalidParams, "名乗りが、本体の入れたものと違います");
       }
       known = true;
-      greeted();
+      greeted(hello.protocol);
       return { protocol };
     };
     return async (method: string, params: unknown): Promise<unknown> => {
       if (!known && method === "hello") return greet(params);
       try {
         if (!known || method !== "docker") throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");
-        const result = await runDockerOperation({ docker, machineId: deps.machineId }, params);
+        const result = await runDockerOperation({ docker, machineId: deps.machineId, maskOf: deps.maskOf, signal }, params);
         refusals = 0;
         return result;
       } catch (error) {
@@ -191,18 +199,20 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
     await must(["exec", RUNTIME_CONTAINER, "mkdir", "-p", PART_DIR]);
     await must(["cp", join(dir, PART_FILE), `${RUNTIME_CONTAINER}:${PART_TARGET}`]);
     const exec = await deps.exec(["exec", "-i", RUNTIME_CONTAINER, "node", PART_TARGET, "agent"]);
-    let greeted: () => void = () => undefined;
-    const greeting = new Promise<void>((resolve) => {
+    let greeted: (theirs: number) => void = () => undefined;
+    const greeting = new Promise<number>((resolve) => {
       greeted = resolve;
     });
-    const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receiver(sha256, () => greeted(), () => peer.close()));
+    const closing = new AbortController();
+    const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receiver(sha256, (theirs) => greeted(theirs), () => peer.close(), closing.signal));
+    void peer.closed.then(() => closing.abort());
     const timer = setTimeout(() => peer.close(), HELLO_MS);
     try {
-      await Promise.race([greeting, peer.closed.then(() => Promise.reject(new Error("名乗る前に閉じました")))]);
+      const theirs = await Promise.race([greeting, peer.closed.then(() => Promise.reject(new Error("名乗る前に閉じました")))]);
       clearTimeout(timer);
       const first: CollectRequest = { op: "collect", cursors: [], max_bytes: 1 };
       parseCollected(first, await peer.request("collect", first, FIRST_JOB_MS));
-      return { sha256, peer, exec };
+      return { sha256, protocol: theirs, peer, exec };
     } catch (error) {
       clearTimeout(timer);
       peer.close();
@@ -292,6 +302,21 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       } catch (error) {
         // 断られたのでなければ、応えない通り道を閉じて開き直す
         if (!(error instanceof RpcRefusal)) peer.close();
+        throw error;
+      }
+    },
+    works: () => channel !== null && channel.protocol >= SESSION_JOBS_PROTOCOL,
+    work: async (name, params) => {
+      const { peer } = channel ?? {};
+      if (peer === undefined) throw new Error("通り道が開いていません");
+      try {
+        return SESSION_JOBS[name].result.parse(await peer.request(name, params, SESSION_JOB_MS)) as SessionJobResult<typeof name>;
+      } catch (error) {
+        // 仕事を行えないコンテナの部分は、通り道を閉じて数え、続けば前の実装へ戻す。もう閉じていれば、数え終えている
+        if (channel?.peer === peer) {
+          log("runtime_container_job_failed", { job: name });
+          peer.close();
+        }
         throw error;
       }
     },

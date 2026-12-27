@@ -15,6 +15,7 @@
     "./ids": "./src/ids.ts",
     "./tokens": "./src/tokens.ts",
     "./reasons": "./src/reasons.ts",
+    "./runtime-log": "./src/runtime-log.ts",
     "./request-body": "./src/request-body.ts",
     "./all-or-nothing": "./src/all-or-nothing.ts",
     "./operation": "./src/operation.ts",

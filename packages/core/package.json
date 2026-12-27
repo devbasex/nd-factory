@@ -14,6 +14,7 @@
     "./idempotency": "./src/idempotency.ts",
     "./db": "./src/db.ts",
     "./read-meter": "./src/read-meter.ts",
+    "./state-changes": "./src/state-changes.ts",
     "./conditional-write": "./src/conditional-write.ts",
     "./auth": "./src/auth/authenticate.ts",
     "./auth/verify-login-link": "./src/auth/verify-login-link.ts",

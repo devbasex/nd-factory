@@ -639,6 +639,51 @@ describe("シークレットの詳細", () => {
     expect(document.documentElement.outerHTML).not.toContain(VALUE);
   });
 
+  it("AWS の開始 URL とリージョンは 1 つずつ直し、直した方だけを送る。形が外れていれば送らず、リージョンだけ元に戻せる", async () => {
+    const aws = (over: Row) => secretRow({ name: "AWS_CONFIG_FILE", kind: "file", tool: "aws_sso", sso_region: "us-east-1", ...over });
+    let row = aws({});
+    const { host, sent } = screen(USER, [[row]], {
+      answer: (item: Row) => {
+        const { region } = item["value"] as Row;
+        row = aws({ version: (item["version"] as number) + 1, ...(region === undefined ? {} : { sso_region: region }) });
+        return { ok: true, item: row };
+      },
+    });
+    const save = async (label: string, typed: string) => {
+      typeInto(field(host, label), typed);
+      click(exact(host, "保存"));
+      await until(() => expect(exact(host, "保存")?.disabled ?? false).toBe(false));
+    };
+    // 一覧の「値を入れ替える」は、開始 URL の欄を開く
+    await until(() => expect(exact(host, "値を入れ替える")).toBeDefined());
+    click(exact(host, "値を入れ替える"));
+    await save("開始 URL（start URL）", "http://acme.awsapps.example/start");
+    expect(part(host, "start_url").querySelector(".nd-error")!.textContent).toContain("https:// で始まる URL を入力してください");
+    expect(sent("secrets.update")).toEqual([]);
+    await save("開始 URL（start URL）", "https://acme.awsapps.example/start");
+    await until(() => expect(part(host, "start_url").textContent).toContain("開始 URL を変更しました"));
+    expect(exact(host, "元に戻す")).toBeUndefined();
+    expect(stored("acme.awsapps.example")).toBe(false);
+
+    click(part(host, "region").querySelector('[data-edit="region"]'));
+    expect(field(host, "SSO のリージョン")!.value).toBe("us-east-1");
+    await save("SSO のリージョン", "Oregon");
+    expect(part(host, "region").querySelector(".nd-error")!.textContent).toContain("us-west-2 のような形");
+    await save("SSO のリージョン", "us-west-2");
+    await until(() => expect(part(host, "region").textContent).toContain("SSO のリージョンを変更しました"));
+    click(exact(host, "元に戻す"));
+    await until(() => expect(part(host, "region").textContent).toContain("元に戻しました"));
+    expect(sent("secrets.update").map((item) => item["value"])).toEqual([{ start_url: "https://acme.awsapps.example/start" }, { region: "us-west-2" }, { region: "us-east-1" }]);
+  });
+
+  it("設定ファイルを貼って登録した AWS は、開始 URL とリージョンに分けず、値の入れ替えのままにする", async () => {
+    const { host } = screen(USER, [[secretRow({ name: "AWS_CONFIG_FILE", kind: "file", tool: "aws_sso" })]]);
+    await until(() => expect(exact(host, "値を入れ替える")).toBeDefined());
+    click(exact(host, "値を入れ替える"));
+    expect(field(host, "新しい値")).not.toBeNull();
+    expect(host.querySelector('[data-save-part="start_url"]')).toBeNull();
+  });
+
   it("渡し方は、値と一緒にだけ変える", async () => {
     const { host, sent } = screen(TEAM, [[secretRow()]]);
     await until(() => expect(exact(host, "値を入れ替える")).toBeDefined());

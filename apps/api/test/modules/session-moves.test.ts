@@ -18,8 +18,8 @@ const MCH3 = "mch_01890a5d-ac96-774b-bcce-00000000a003" as Id<"mch">;
 const session = SES as Id<"ses">;
 type Who = Parameters<ReturnType<typeof world>["call"]>[0];
 
-const setup = ({ isOn = true, row = {} }: { isOn?: boolean; row?: Partial<SessionContainerRow> } = {}) => {
-  const w = world();
+const setup = ({ isOn = true, row = {}, logSink = () => {} }: { isOn?: boolean; row?: Partial<SessionContainerRow>; logSink?: (line: string) => void } = {}) => {
+  const w = world({ logSink });
   w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "session_move", on: isOn, updated_at: AT }));
   for (const machine of [MCH, MCH2, MCH3]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["session_move"] });
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["session_move"] });
@@ -52,6 +52,18 @@ const setup = ({ isOn = true, row = {} }: { isOn?: boolean; row?: Partial<Sessio
 };
 
 describe("移す先を選んだ再開", () => {
+  it("移す先に残る移動済みの行を起こすと、その状態の変化もログに残る（#2886）", async () => {
+    const lines: string[] = [];
+    const at = setup({ logSink: (line) => lines.push(line) });
+    await at.moved();
+    await at.change("stop", MCH2);
+    await at.report(MCH2, { kind: "stopped" });
+    at.copy(MCH2, at.rowOf(MCH2)?.generation ?? 0);
+    lines.length = 0;
+    expect(await at.move(MCH, MCH2)).toMatchObject({ ok: true });
+    expect(lines.map((line) => JSON.parse(line)).filter((line) => "state_from" in line)).toMatchObject([{ operation: "session_containers.resume", state_from: "moved", state_to: "resuming" }]);
+  });
+
   it("移す先に始める指示を出し、元の行は停止中のまま印だけを付ける。同じ指示の 2 回目は何も書かない", async () => {
     const at = setup();
     expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });

@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { placeFakeSleep } from "./fixtures/fake-sleep.ts";
 
 // 待機モードの手順（session.sh の standby・wake・butler・start の一部。docs/nd-factory/detail/session-restarts.md の「待機モード」）を、偽物の ndf で打つ。
-// ndf は、実行の一覧（runs.json）とスーパーバイザーの様子（supervisor.json）を答え、ほかの呼び出しを ndf.log に残す
+// ndf は、実行の一覧（runs.json）とスーパーバイザーの様子（supervisor.json）を答え、ほかの呼び出しを ndf.log に残す。
+// オーガナイザーの中継を立てるときは、本物と同じく `claude` の入口を通し、会話が受け取った引数を talk.log に残す
 
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 type Ran = { code: number; out: string };
@@ -39,11 +40,16 @@ case "$*" in
   "relay handoff butler --wait "*) cat "${root}/butler.json" ;;
   "relay handoff --all --wait "*) cat "${root}/handoff.json" ;;
   "relay account list") echo '{"items":[{}]}' ;;
-  "relay spawn --name session "*) echo '{"role":"organizer"}' > "${root}/relay/${SES}/sessions/1.json" ;;
+  "relay spawn --name session "*)
+    echo '{"role":"organizer"}' > "${root}/relay/${SES}/sessions/1.json"
+    while [ "$1" != -- ]; do shift; done
+    shift
+    ND_CLAUDE_REAL="${root}/bin/claude-real" bash "${SCRIPT}" claude claude "$@" ;;
   "supervisor --detach") printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/supervisor-limit"; [ ! -e "${root}/detach-fails" ] || { echo "計画を起こせない" >&2; exit 1; } ;;
 esac
 `;
   await writeFile(join(root, "bin", "ndf"), ndf, { mode: 0o755 });
+  await writeFile(join(root, "bin", "claude-real"), `#!/bin/sh\necho "$*" > "${root}/talk.log"\n`, { mode: 0o755 });
   await placeFakeSleep(join(root, "bin"));
   await writeFile(join(root, "bin", "tmux"), `#!/bin/sh\necho "$*" >> "${root}/tmux.log"\n`, { mode: 0o755 });
   await writeFile(join(root, "runs.json"), '{"items":[]}');
@@ -299,7 +305,7 @@ describe("待機モードのままの停止と再開（#1568）", () => {
   });
 
   it("別の PC から移って初めて起こすと、作り直しの印を消して依存を裏で入れ、移ってきた案内を渡す。次の再開では渡さない（#2349）", async () => {
-    const given = async () => (await readFile(join(root, "ndf.log"), "utf8")).includes("別の PC から移ったばかり");
+    const given = async () => (await readFile(join(root, "talk.log"), "utf8")).includes("別の PC から移ったばかり");
     await writeFile(join(root, "relay.json"), '{"items":[]}');
     await writeFile(join(root, "work/.nd/carried.json"), JSON.stringify({ restart: false, runs: [], interrupted: [] }));
     for (const mark of ["carry-arriving", "carry-deps"]) await writeFile(join(root, "work/.nd", mark), "");
@@ -307,7 +313,7 @@ describe("待機モードのままの停止と再開（#1568）", () => {
     expect([await given(), await exists("carry-arriving"), await exists("carried.json")]).toEqual([true, false, true]);
     // 依存は裏で入れるので、印が消えるのを待つ
     await vi.waitFor(async () => expect(await exists("carry-deps")).toBe(false), 10_000);
-    await rm(join(root, "ndf.log"));
+    await rm(join(root, "talk.log"));
     await rm(join(root, "bin", "claude"));
     await start();
     expect([await given(), await exists("carried.json")]).toEqual([false, false]);

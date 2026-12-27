@@ -73,6 +73,7 @@ import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_pla
 import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
+import machineDetachesCreate from "@nd-factory/contracts/generated/dummy/machine_detaches.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
 import machineSessionCarryUpdate from "@nd-factory/contracts/generated/dummy/machine_session_carry.update.json";
@@ -159,6 +160,8 @@ import browserConnectionsClose from "@nd-factory/contracts/generated/dummy/brows
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
+import sessionTerminalsOpen from "@nd-factory/contracts/generated/dummy/session_terminals.open.json";
+import sessionTerminalsClose from "@nd-factory/contracts/generated/dummy/session_terminals.close.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import acceptanceTestsList from "@nd-factory/contracts/generated/dummy/acceptance_tests.list.json";
 import acceptanceTestsStart from "@nd-factory/contracts/generated/dummy/acceptance_tests.start.json";
@@ -350,6 +353,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
+  "session_terminals.open": sessionTerminalsOpen as DummyDoc,
+  "session_terminals.close": sessionTerminalsClose as DummyDoc,
   "github_requests.list": githubRequestsList as DummyDoc,
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
   "github_requests.dismiss": githubRequestsDismiss as DummyDoc,
@@ -363,6 +368,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
+  "machine_detaches.create": machineDetachesCreate as DummyDoc,
   "machine_teams.update": machineTeamsUpdate as DummyDoc,
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,

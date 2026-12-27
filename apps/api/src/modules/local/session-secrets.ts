@@ -12,11 +12,14 @@ import { AUDIT_RETENTION_DAYS } from "@nd-factory/core/audit";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { sealCode } from "@nd-factory/core/sealed-code";
+import type { Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
 import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
 import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
+import { seatOf } from "../teams/seats-of.ts";
+import { readContainers } from "./consultations.ts";
 import { clisForClouds } from "./session-clouds.ts";
 import { sessionOfRequest, stillSeated } from "./session-givable.ts";
 import { ANY } from "./rows.ts";
@@ -56,6 +59,24 @@ export async function givenSecrets(db: Db, machine: Runtime & Pick<MachineRow, "
   if (ids.length === 0) return [];
   const candidates = await readSessionSecrets(db, { userId: machine.user_id, projectId: session.project_id, teamId: session.team_id });
   return ids.flatMap((id) => candidates.filter(({ row }) => row.secret_id === id));
+}
+
+/**
+ * このマシンのセッションに渡したシークレットの名前（重ねず、名前の順）。無くした PC の値を替えるために出す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。
+ * 渡した後に組やプロジェクトから外した値も PC に残っているので含める。席を外れたチームの分は、名前も見せない。消したシークレットは、行が無いので出ない
+ */
+export async function machineSecretNames(db: Db, machine: MachineRow): Promise<string[]> {
+  const sessions = await readContainers(db, machine.machine_id);
+  const teamIds = [...new Set(sessions.map((row) => row.team_id))];
+  const seated = new Set((await Promise.all(teamIds.map(async (id) => ((await seatOf(db, id as Id<"team">, machine.user_id as Id<"usr">)) === null ? [] : [id])))).flat());
+  const shared = sessions.filter((row) => seated.has(row.team_id));
+  const holders = [...new Set([machine.user_id, ...shared.flatMap((row) => [row.project_id, row.team_id])])];
+  const rows = (await Promise.all(holders.map((id) => secretRowsOf(db, id)))).flat();
+  // プロジェクトの置き場には、前のチームが登録した行が残りうる
+  const visible = rows.filter((row) => row.team_id === undefined || seated.has(row.team_id));
+  const given = new Set(sessions.flatMap((row) => [...(row.secret_ids ?? []), ...(row.secrets_placed?.secret_ids ?? []), ...(row.secrets_noticed ?? [])]));
+  const account = sessions.some((row) => takesAccountSecrets(row, machine)) ? await accountSecretRows(db, machine.user_id) : [];
+  return [...new Set([...visible.filter((row) => given.has(row.secret_id)), ...account].map((row) => row.name))].sort();
 }
 
 /** アカウントのシークレットの一覧の要約値。登録・値の変更・削除のどれでも変わる。時刻の前後で比べないので、並んだ書き込みを見落とさない */

@@ -117,6 +117,8 @@
     "connectors": "Connect external services once and use them from AI in any session (connectors)",
     "connectors_notion": "Use Notion through connectors",
     "acceptance_tests": "Receive and return the list of acceptance tests (Off until the whole feature is ready)",
-    "message_history": "Open the system message history"
+    "message_history": "Open the system message history",
+    "terminal_panel": "Open a shell in the session container from the terminal panel",
+    "machine_detach": "Detach a lost or broken machine from the web app"
   }
 }

@@ -2,8 +2,7 @@ import { freemem } from "node:os";
 import { approvalEvidenceFile } from "@nd-factory/contracts/approval-evidence";
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
-import { maskedResult } from "../session-secrets.ts";
-import { ndfInSession } from "../session-shell.ts";
+import { sessionRunner } from "../session-shell.ts";
 import { LABEL, type SessionManager, sessionNames } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -16,13 +15,7 @@ import type { SecretPlacer } from "./secrets.ts";
 export function createRunning(deps: ManagerDeps, { run, version, inspectContainer }: SessionHost, { standbyAt }: Standbys, { maskOf }: SecretPlacer, { writeApprovalFile }: ContainerFiles) {
   const { docker, machineId } = deps;
 
-  const runnerOf: SessionManager["runnerOf"] = (sessionId, command) => async (args, opts = {}) => {
-    const { cwd, ...rest } = opts;
-    const inside = command === "ndf" ? ndfInSession(args) : [command, ...args];
-    const result = await docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), sessionNames(sessionId, machineId).container, ...inside], rest);
-    // `ndf` は渡したシークレットを読むので、理由として人へ見せる失敗の出力から値を伏せる。渡した値が分からなければ、出力を使わない
-    return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOf(sessionId)) ?? (() => "")) : result;
-  };
+  const runnerOf: SessionManager["runnerOf"] = (sessionId, command) => sessionRunner(docker, [sessionNames(sessionId, machineId).container], command, async () => await maskOf(sessionId));
 
   const takesApprovalEvidence: SessionManager["takesApprovalEvidence"] = async (sessionId) => (await inspectContainer(sessionNames(sessionId, machineId).container, sessionId))?.mission === true;
 

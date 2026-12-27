@@ -1,11 +1,11 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, type StorageLogLine, type storageReason, type StorageStage, type storageTargetKind } from "@nd-factory/contracts/rows/local";
-import type { Logger } from "@nd-factory/core/log";
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
 import type { Io } from "./io.ts";
+import type { LogWriter } from "./logs.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
 import { SESSION_IMAGE_LABEL } from "./session-image.ts";
@@ -359,7 +359,7 @@ export type StorageMonitorDeps = {
   docker: CommandRunner;
   now: () => number;
   /** 段階の変わり目は info（平常でない段階へは warn）、測れない・書けないは warn で残す */
-  logger: Pick<Logger, "info" | "warn">;
+  logger: Pick<LogWriter, "info" | "warn">;
   /** テストは差し替える（既定は `fs.statfs`） */
   statfs?: StatFs;
   /** WSL2 かを見るファイルの中身（既定は /proc/version を読む） */

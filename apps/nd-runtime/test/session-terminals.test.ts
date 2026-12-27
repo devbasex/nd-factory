@@ -17,6 +17,7 @@ const OPEN: TerminalRequest = { op: "open", terminal_id: TERMINAL, cols: 80, row
 type FakeShell = TerminalShell & { readonly out: PassThrough; readonly typed: PassThrough; ends: number };
 let shells: FakeShell[];
 let logs: string[];
+let unlinked: number;
 
 function fakeShell(): FakeShell {
   const out = new PassThrough();
@@ -27,7 +28,7 @@ function fakeShell(): FakeShell {
   return shell;
 }
 
-const start = (openShell: () => Promise<TerminalShell> = async () => fakeShell()) => createSessionTerminals({ openShell, log: (kind, fields) => logs.push(JSON.stringify({ kind, fields })) });
+const start = (openShell: () => Promise<TerminalShell> = async () => fakeShell()) => createSessionTerminals({ openShell, log: (kind, fields) => void logs.push(JSON.stringify({ kind, fields })), onUnlinked: () => void (unlinked += 1) });
 
 /** 中継の 1 本の代わり。届いた知らせと出力を溜める */
 function viewer(terminals: ReturnType<typeof start>, session_id = SESSION) {
@@ -51,6 +52,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   shells = [];
   logs = [];
+  unlinked = 0;
 });
 afterEach(() => void vi.useRealTimers());
 
@@ -128,6 +130,41 @@ describe("切れたとき・閉じたとき", () => {
     third.request(OPEN);
     await settle();
     expect(third.events).toEqual([{ event: "refused", reason: "ended" }]);
+  });
+
+  it("中継が切れたら API の指示を読みに行かせ、close を受けたら 15 分を待たずに終える。終えた数と終え損ねた数を知らせる", async () => {
+    const terminals = start();
+    terminals.accept([instruct("open")]);
+    expect(terminals.report()).toEqual({ open: 0, ended: 0, end_failed: 0, ids: [TERMINAL] });
+    const browser = viewer(terminals);
+    browser.disconnect();
+    // ターミナルを開いていない中継（エディターだけ）が切れても、読みに行かない
+    expect(unlinked).toBe(0);
+    const second = viewer(terminals);
+    second.request(OPEN);
+    await settle();
+    expect(terminals.report()).toEqual({ open: 1, ended: 0, end_failed: 0, ids: [TERMINAL] });
+    second.disconnect();
+    expect(unlinked).toBe(1);
+    shells[0]!.end = async () => {
+      shells[0]!.ends += 1;
+      throw new Error("終えられない");
+    };
+    terminals.accept([instruct("close")]);
+    await settle();
+    expect(shells[0]?.ends).toBe(1);
+    expect(terminals.report()).toEqual({ open: 0, ended: 1, end_failed: 1, ids: [] });
+  });
+
+  it("ブラウザーが開きに来ない ID は、15 分で開けなくする", async () => {
+    const terminals = start();
+    terminals.accept([instruct("open")]);
+    await settle(TERMINAL_KEEP_MS);
+    expect(terminals.report().ids).toEqual([]);
+    const browser = viewer(terminals);
+    browser.request(OPEN);
+    await settle();
+    expect([browser.events, shells.length]).toEqual([[{ event: "refused", reason: "ended" }], 0]);
   });
 
   it("起こしている間に API が閉じさせたら、起きたシェルを残さない", async () => {

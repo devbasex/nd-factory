@@ -117,6 +117,8 @@
     "connectors": "外部サービスと 1 回連携し、どのセッションの AI からも使う（コネクタ）",
     "connectors_notion": "コネクタで Notion を使う",
     "acceptance_tests": "受け入れテストの一覧を受け取って返す（通して使えるまでは Off）",
-    "message_history": "システムメッセージの履歴を開いて見返す"
+    "message_history": "システムメッセージの履歴を開いて見返す",
+    "terminal_panel": "ターミナルパネルで、セッションのコンテナのシェルを開く",
+    "machine_detach": "無くした・壊れた PC を、フロントから切り離す"
   }
 }

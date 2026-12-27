@@ -128,7 +128,7 @@ button:disabled, [aria-disabled=true] { opacity: .55; cursor: default }
     <option value="conflict">AI が同じファイルを変えた</option>
     <option value="rename">名前の変更（同じ名前がある）</option>
     <option value="old">前の版の nd ランタイム</option>
-    <option value="tree">作業場所のツリーの行の「⋯」</option>
+    <option value="tree">リポジトリのツリーの行の「⋯」</option>
   </select></label>
   <label>幅 <select id="view"><option value="pc">PC（1240 px）</option><option value="phone">スマートフォン（390 px）</option></select></label>
   <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">ライト</option><option value="dark">ダーク</option></select></label>
@@ -182,7 +182,7 @@ function groups(f) {
   return {
     file: ['ファイル', [['save', '保存', 'Ctrl S', saveWhy], ['rename', '名前の変更', 'F2', renameWhy()], ['copypath', 'パスのコピー', '', null], ['close', '閉じる', '', null]]],
     edit: ['編集', [['undo', '元に戻す', 'Ctrl Z', work], ['redo', 'やり直す', 'Ctrl Y', work], ['cut', '切り取り', 'Ctrl X', work], ['copy', 'コピー', 'Ctrl C', null], ['paste', '貼り付け', 'Ctrl V', work], ['all', 'すべて選択', 'Ctrl A', null]]],
-    search: ['検索', [['find', 'ファイルの中の検索と置換', 'Ctrl F', null], ['ws', '作業場所の検索', 'Ctrl P', null]]],
+    search: ['検索', [['find', 'ファイルの中の検索と置換', 'Ctrl F', null], ['ws', 'リポジトリの検索', 'Ctrl P', null]]],
   };
 }
 const renameWhy = () => S.old ? 'この PC の nd ランタイムを更新すると使えます' : S.working ? WORK : null;
@@ -216,7 +216,7 @@ function fileHtml(f, narrow) {
   const find = S.find ? '<div class="find" role="search"><input id="q" aria-label="検索する文字" placeholder="検索"><button type="button" data-act="next">次へ</button><input id="r" aria-label="置き換える文字" placeholder="置換"><button type="button" data-act="replace">すべて置換</button><button type="button" data-act="endfind" aria-label="検索を閉じる">×</button></div>' : '';
   return `${bar}${banner}${find}<div class="host" data-host="${f.id}"></div><div class="status"><span class="path">${esc(f.session)}: ${esc(f.path)}</span><span data-state="${f.id}"></span><button type="button" class="pri" data-act="save" data-save="${f.id}">保存</button></div>`;
 }
-const body = (t) => !t ? '<div class="chat"><p>パネルがありません</p></div>' : t.kind === 'file' ? fileHtml(t, t.pane === 'sub') : t.kind === 'chat' ? '<div class="chat"><p class="msg">サインインのページの文言を直しました。</p><p class="msg">作業場所のファイルを押すと、このペインのタブに開きます。</p></div>' : '<div class="chat"><p class="msg">サインインの文言: 実装</p></div>';
+const body = (t) => !t ? '<div class="chat"><p>パネルがありません</p></div>' : t.kind === 'file' ? fileHtml(t, t.pane === 'sub') : t.kind === 'chat' ? '<div class="chat"><p class="msg">サインインのページの文言を直しました。</p><p class="msg">リポジトリのファイルを押すと、このペインのタブに開きます。</p></div>' : '<div class="chat"><p class="msg">サインインの文言: 実装</p></div>';
 function sideHtml() {
   if (S.side === 'search') return '<input class="field" id="qname" aria-label="ファイルの名前" placeholder="ファイルの名前"><input class="field" aria-label="中身" placeholder="中身">';
   const seen = new Set(), rows = [];
@@ -224,7 +224,7 @@ function sideHtml() {
     const d = dirOf(p); if (d && !seen.has(d)) { seen.add(d); rows.push(`<div class="node" style="padding-left:12px">▾ ${esc(d)}</div>`); }
     rows.push(`<div class="node ${currentFile()?.path === p ? 'on' : ''}" style="padding-left:${d ? 24 : 12}px"><button type="button" class="name" data-open="${esc(p)}">${esc(base(p))}</button><button type="button" class="more" data-row="${esc(p)}" aria-label="${esc(base(p))} の操作">⋯</button></div>`);
   }
-  return `<p class="place">作業場所: sample-app</p><div aria-label="作業場所のファイル">${rows.join('')}</div>`;
+  return `<p class="place">リポジトリ: sample-app</p><div aria-label="リポジトリのファイル">${rows.join('')}</div>`;
 }
 function dialogHtml() {
   const d = S.dialog; if (!d) return '';
@@ -238,12 +238,12 @@ function render() {
   const phone = S.view === 'phone', t = current(), f = currentFile();
   let html;
   if (phone) {
-    const pane = S.page === 'side' ? `<div class="title"><b style="padding:0 10px">作業場所</b></div><div class="dock"><nav class="side">${sideHtml()}</nav></div>`
+    const pane = S.page === 'side' ? `<div class="title"><b style="padding:0 10px">リポジトリ</b></div><div class="dock"><nav class="side">${sideHtml()}</nav></div>`
       : `<div class="title"><button type="button" class="icon" data-act="back" aria-label="戻る">←</button><button type="button" class="switch" data-menu="files" aria-label="開いているファイル: ${esc(f ? base(f.path) : '')}"><span>${esc(f ? base(f.path) : t?.name ?? '')}</span>${f?.dirty ? '<span class="mark">●</span>' : ''}<span>▾</span></button>${f ? '<button type="button" class="icon" data-menu="all" aria-label="ファイルの操作">⋯</button>' : ''}</div>${body(t)}`;
-    html = `${pane}<div class="bottom"><button type="button">セッション</button><button type="button" data-act="back">作業場所</button><button type="button">＋ 新しいセッション</button></div>`;
+    html = `${pane}<div class="bottom"><button type="button">セッション</button><button type="button" data-act="back">リポジトリ</button><button type="button">＋ 新しいセッション</button></div>`;
   } else {
     const pane = (id) => { const list = S.tabs.filter((x) => x.pane === id); return list.length || id === 'main' ? `<section class="pane ${id} ${S.focus === id ? 'focus' : ''}" data-pane="${id}" aria-label="${id === 'main' ? 'メインペイン' : 'サブペイン'}"><div class="tabs"><div class="tablist" role="tablist">${list.map(tabHtml).join('')}</div><button type="button" class="pmenu" data-menu="pane" aria-label="パネルの操作">⋯</button></div>${body(byId(S.active[id]))}</section>` : ''; };
-    html = `<div class="dock"><nav class="abar" aria-label="アクティビティバー"><button type="button" data-side="ws" aria-pressed="${S.side === 'ws'}" aria-label="作業場所">作業</button><button type="button" data-side="search" aria-pressed="${S.side === 'search'}" aria-label="検索">検索</button></nav><nav class="side" aria-label="作業場所と検索">${sideHtml()}</nav>${pane('main')}${pane('sub')}</div>`;
+    html = `<div class="dock"><nav class="abar" aria-label="アクティビティバー"><button type="button" data-side="ws" aria-pressed="${S.side === 'ws'}" aria-label="リポジトリ">作業</button><button type="button" data-side="search" aria-pressed="${S.side === 'search'}" aria-label="検索">検索</button></nav><nav class="side" aria-label="リポジトリと検索">${sideHtml()}</nav>${pane('main')}${pane('sub')}</div>`;
   }
   const scrolled = [...screenEl.querySelectorAll('.tablist')].map((el) => el.scrollLeft);
   $('base').innerHTML = html;

@@ -1,8 +1,10 @@
-import type { SessionEditorInstruction, SessionTerminalInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { HeartbeatRequest, SessionEditorInstruction, SessionTerminalInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { MACHINE_TERMINALS_MAX } from "@nd-factory/contracts/rows/local/session-terminals";
 import { encodeTerminalEvent, encodeTerminalOutput, type TerminalEvent, type TerminalExitReason, type TerminalRefusal, terminalRequest, type TerminalSize } from "@nd-factory/core/terminal-relay";
 import serializeAddon from "@xterm/addon-serialize";
 import headless from "@xterm/headless";
 import { DockerEndpointError } from "./docker-engine.ts";
+import type { RuntimeLog } from "./logs.ts";
 import type { TerminalShell } from "./terminal-shell.ts";
 
 // ターミナルパネルの、nd ランタイムの側（docs/nd-factory/terminal-panel.md の「コンテナの側」「切れたとき・閉じたとき」）。
@@ -28,7 +30,9 @@ type TerminalViewer = {
 export type SessionTerminalDeps = {
   /** セッションのコンテナの folder で、新しいシェルを起こす */
   readonly openShell: (sessionId: string, folder: string, size: TerminalSize) => Promise<TerminalShell>;
-  readonly log: (kind: string, fields?: Record<string, unknown>) => void;
+  readonly log: RuntimeLog;
+  /** ターミナルを映していた中継が切れた。守りのために切られたのかを、待つ時間を数えながらすぐ確かめさせる */
+  readonly onUnlinked: () => void;
 };
 
 export type SessionTerminals = {
@@ -36,6 +40,8 @@ export type SessionTerminals = {
   accept(instructions: readonly SessionTerminalInstruction[]): void;
   /** 中継の 1 本を結ぶ。receive は届いた項目を渡し、disconnect は中継が切れたときに呼ぶ */
   connect(target: Pick<SessionEditorInstruction, "session_id" | "repository">, viewer: TerminalViewer): { receive(channel: number, data: Uint8Array): void; disconnect(): void };
+  /** ハートビートに載せる数と、受けていてまだ終わっていない ID の全部 */
+  report(): NonNullable<HeartbeatRequest["terminals"]>;
   /** すべてのシェルを終える（止めるとき） */
   closeAll(): void;
 };
@@ -55,8 +61,8 @@ type LiveTerminal = {
   end(reason: TerminalExitReason): void;
 };
 
-/** 動いているシェル 1 つ。onEnded は、終わり始めたときに 1 回だけ呼ぶ */
-function createLiveTerminal(shell: TerminalShell, size: TerminalSize, log: SessionTerminalDeps["log"], onEnded: () => void): LiveTerminal {
+/** 動いているシェル 1 つ。onEnded は、終わり始めたときに 1 回だけ呼ぶ。onEndFailed は、シェルか子のプロセスを終えられなかったときに呼ぶ */
+function createLiveTerminal(shell: TerminalShell, size: TerminalSize, { log, onEnded, onEndFailed }: Pick<SessionTerminalDeps, "log"> & { readonly onEnded: () => void; readonly onEndFailed: () => void }): LiveTerminal {
   const { stream } = shell;
   const screen = new headless.Terminal({ ...size, scrollback: SCROLLBACK, allowProposedApi: true });
   const serializer = new serializeAddon.SerializeAddon();
@@ -95,7 +101,10 @@ function createLiveTerminal(shell: TerminalShell, size: TerminalSize, log: Sessi
     // シェルが自分で終わったときも、裏に残した子を終える
     shell
       .end()
-      .catch(() => log("terminal_end_failed", { reason }))
+      .catch(() => {
+        onEndFailed();
+        log("terminal_end_failed", { reason });
+      })
       .finally(() => {
         stream.destroy();
         screen.dispose();
@@ -156,15 +165,23 @@ function createLiveTerminal(shell: TerminalShell, size: TerminalSize, log: Sessi
 /** API が渡した ID 1 つ。終わった後も、同じ ID で新しいシェルを開かせないために残す */
 type Entry = { readonly sessionId: string; ended: boolean; live: Promise<LiveTerminal> | null };
 
-export function createSessionTerminals({ openShell, log }: SessionTerminalDeps): SessionTerminals {
+export function createSessionTerminals({ openShell, log, onUnlinked }: SessionTerminalDeps): SessionTerminals {
   const entries = new Map<string, Entry>();
+  const counts = { open: 0, ended: 0, end_failed: 0 };
 
   const launch = async (entry: Entry, folder: string, size: TerminalSize): Promise<LiveTerminal> => {
     const shell = await openShell(entry.sessionId, folder, size);
     log("terminal_opened");
-    return createLiveTerminal(shell, size, log, () => {
-      entry.ended = true;
-      entry.live = null;
+    counts.open += 1;
+    return createLiveTerminal(shell, size, {
+      log,
+      onEnded: () => {
+        entry.ended = true;
+        entry.live = null;
+        counts.open -= 1;
+        counts.ended += 1;
+      },
+      onEndFailed: () => void (counts.end_failed += 1),
     });
   };
 
@@ -180,8 +197,11 @@ export function createSessionTerminals({ openShell, log }: SessionTerminalDeps):
   return {
     accept(instructions) {
       for (const { session_id, terminal_id, action } of instructions) {
-        const entry = entries.get(terminal_id) ?? { sessionId: session_id, ended: false, live: null };
+        const known = entries.get(terminal_id);
+        const entry = known ?? { sessionId: session_id, ended: false, live: null };
         entries.set(terminal_id, entry);
+        // ブラウザーが開きに来なかった ID を、開けるまま残さない（API の数の上限も空く）
+        if (known === undefined) setTimeout(() => void (entry.ended ||= entry.live === null), TERMINAL_KEEP_MS).unref();
         if (action === "close") endEntry(entry, "closed");
       }
     },
@@ -232,6 +252,7 @@ export function createSessionTerminals({ openShell, log }: SessionTerminalDeps):
         },
         disconnect() {
           connected = false;
+          if (channels.size > 0) onUnlinked();
           for (const entry of new Set(channels.values())) {
             entry.live?.then(
               (live) => live.detach(viewer),
@@ -241,6 +262,8 @@ export function createSessionTerminals({ openShell, log }: SessionTerminalDeps):
         },
       };
     },
+
+    report: () => ({ ...counts, ids: [...entries].flatMap(([id, entry]) => (entry.ended ? [] : [id])).slice(0, MACHINE_TERMINALS_MAX) }),
 
     closeAll() {
       for (const entry of entries.values()) endEntry(entry, "stopped");

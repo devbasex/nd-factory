@@ -553,7 +553,7 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     const deps = { ...e.deps, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
     await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
     const ends = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "手元のマシンの要求を終えた");
-    expect(ends).toMatchObject([{ level: "info", operation: "machine.heartbeats.create", status: 200, read_units: 0 }]);
+    expect(ends).toMatchObject([{ level: "info", operation: "machine.heartbeats.create", access: "write", outcome: "ok", status: 200, read_units: 0 }]);
     // 最も多い要求なので、受けたことを別の行に重ねない（#2710）
     expect(lines.filter((line) => (JSON.parse(line) as Record<string, unknown>)["level"] === "info")).toHaveLength(1);
   });

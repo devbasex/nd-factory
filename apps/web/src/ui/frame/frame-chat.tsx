@@ -4,7 +4,7 @@ import { DockPanelsContext } from "../../screens/frame/panel-hosts.tsx";
 import { type DetailPanelId, type DetailTabId, type EditorPanelId, isDetailPanelId, type SessionIds, type SideKindId } from "../panels.ts";
 import { FrameBody } from "./frame-body.tsx";
 
-/** サイドバーの作業場所のツリーか検索。talk は今見ている会話、openEditor は、その会話のセッションで最後に見たファイルのタブを出す */
+/** サイドバーのリポジトリのツリーか検索。talk は今見ている会話、openEditor は、その会話のセッションで最後に見たファイルのタブを出す */
 type FrameFiles = { kind: Extract<SideKindId, "workspace" | "search">; talk: SessionIds | null; openEditor: () => void };
 
 /** 会話のペインと承認待ちの詳細の中身と題（パネルの配置で描く幅だけで使う） */
@@ -23,7 +23,7 @@ export type FrameSessions = {
   detailTitleOf: (id: DetailPanelId) => string | null;
   // サイドバーに出す承認待ちの一覧を描く
   waitingList: () => ReactNode;
-  // サイドバーに出す作業場所のツリーか検索を描く
+  // サイドバーに出すリポジトリのツリーか検索を描く
   files: (props: FrameFiles) => ReactNode;
   // 開いているファイルを 1 つ描く。name は、そのセッションの名前
   file: (id: EditorPanelId, name: string | null) => ReactNode;

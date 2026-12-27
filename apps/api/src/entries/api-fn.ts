@@ -76,6 +76,19 @@ export type ApiDeps = Omit<DispatchDeps, "log"> & {
   readonly serviceVersion?: string;
 };
 
+// 残り時間がこれを切ったら、時間切れになりそうな操作の名前を残す。Lambda が関数を止めた後は、どの行も出せない（docs/nd-factory/server-diagnosis.md の「足すログ」）
+const DEADLINE_MARGIN_MS = 500;
+
+// run が終わる前に残り時間が DEADLINE_MARGIN_MS を切ったら、1 回だけ残す。間に合うこともあるので warn にする
+async function warnNearDeadline<T>(remainingMs: number, operation: string | null, log: Logger, run: () => Promise<T>): Promise<T> {
+  const timer = setTimeout(() => log.warn("関数の残り時間が尽きそう", { operation, error: "DeadlineNearError" }), Math.max(0, remainingMs - DEADLINE_MARGIN_MS));
+  try {
+    return await run();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function unavailable(): HttpResponse {
   return writeHttpResponse({ kind: "problem", status: 503, reason: "unavailable" });
 }
@@ -83,15 +96,20 @@ function unavailable(): HttpResponse {
 // 事前条件: deps.handlers の鍵は操作の表の名前。どの応答も Cache-Control: no-store を持ち、500 を返さない
 export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2> {
   const { log: logOf, machine, serviceVersion, ...rest } = deps;
+  const answer = async (event: APIGatewayProxyEventV2, context: Context, called: OperationDef | null): Promise<HttpResponse> => {
+    // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
+    // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
+    if (machine !== undefined && called?.endpoint === "machine") return await machine(event);
+    const call = readHttpCall(event, () => context.getRemainingTimeInMillis());
+    if ("kind" in call) return writeHttpResponse(call);
+    const log = logOf({ request_id: call.requestId, fn: FN, endpoint: call.endpoint });
+    return writeHttpResponse(await dispatch(call, { ...rest, log }));
+  };
   const respond = async (event: APIGatewayProxyEventV2, context: Context): Promise<HttpResponse> => {
     try {
-      // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
-      // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
-      if (machine !== undefined && operationByRoute(event.rawPath)?.endpoint === "machine") return await machine(event);
-      const call = readHttpCall(event, () => context.getRemainingTimeInMillis());
-      if ("kind" in call) return writeHttpResponse(call);
-      const log = logOf({ request_id: call.requestId, fn: FN, endpoint: call.endpoint });
-      return writeHttpResponse(await dispatch(call, { ...rest, log }));
+      const called = operationByRoute(event.rawPath) ?? null;
+      const log = logOf({ request_id: event.requestContext.requestId, fn: FN, endpoint: called?.endpoint ?? "user" });
+      return await warnNearDeadline(context.getRemainingTimeInMillis(), called?.name ?? null, log, () => answer(event, context, called));
     } catch {
       // 要求を読めない（形の違うイベント）か、振り分けの外で投げた。ログの書き手を作れないこともあるため、値を出さずに 503 にする
       return unavailable();
@@ -521,7 +539,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       // 書いていないか形が違えば null（種類が分からないことをページに出す）
       environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
     ),
-    ...createMachineHandlers(endpoint),
+    ...createMachineHandlers({ ...endpoint, flags }),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createSaasHandlers(flags, visibleProjects),

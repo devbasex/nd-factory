@@ -13,7 +13,7 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 答えの実行 | `apps/nd-runtime/src/approval-answers.ts` | フロントからの答えを 1 つずつ順に打つ。打つ前の記録・待っている承認の照らし・結果 |
+| 答えの実行 | `apps/nd-runtime/src/approval-answers.ts` | フロントからの答えを 1 つずつ順に打つ。打つ前の記録・待っている承認の照らし・結果。照らしと受け渡しは [セッションの仕事](../runtime-split.md#3-で作った形) として頼む |
 | 順に処理する仕組み | `apps/nd-runtime/src/serial-results.ts` | ハートビートで届いた指示を 1 つずつ順に処理し、送るまで結果を持つ。答えの実行と [順番待ちの並び順](session-queues.md#順番待ちの並び順) が使う |
 | 打つ引数と読む項目 | `packages/contracts/src/ndf-run.ts` | `ndf run`・`ndf supervisor`・`ndf ask` の引数の配列と、読む項目の形。[NDF の契約の照合](ndf-contract.md) が同じものを NDF のスキーマと照らす |
 | コマンドの起動と、進みの読み取り | `apps/nd-runtime/src/ndf-runs.ts`（[フロントから会話へ届ける](machine-inputs.md)） | 引数の配列で起動し、終了コードと出力を読む。待っている承認を読む |

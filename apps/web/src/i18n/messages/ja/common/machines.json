@@ -92,6 +92,19 @@
         "tooLong": "PC の名前が長すぎます",
         "invalid": "PC の名前を入力し直してください"
       }
+    },
+    "machine_detaches_create": {
+      "removal_kind": {
+        "label": "解除する理由の種類",
+        "required": "解除する理由の種類を選んでください",
+        "invalid": "解除する理由の種類を選び直してください"
+      },
+      "reason": {
+        "label": "解除する理由（任意）",
+        "required": "理由を入力してください",
+        "tooLong": "理由が長すぎます",
+        "invalid": "理由を入力し直してください"
+      }
     }
   }
 }

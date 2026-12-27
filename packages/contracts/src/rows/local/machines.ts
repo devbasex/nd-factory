@@ -8,6 +8,7 @@ import { DEV_CONTAINERS_MAX, devContainerRequest } from "./dev-containers.ts";
 import { machineStopMark, machineStopOrder, machineStopProgress } from "./machine-stops.ts";
 import { NDF_AUTHS_MAX, unusedAuth } from "./ndf-auths.ts";
 import { machineOwnService, nodeSwitchProblem, runtimeUpdate } from "./runtime-updates.ts";
+import { machineTerminals } from "./session-terminals.ts";
 import { ownerName } from "./shared.ts";
 import { machineStorage, storageAlert, storageSilence } from "./storage.ts";
 
@@ -122,6 +123,8 @@ export const machineRow = overwriteRow(1, {
   node_switch_problem: nodeSwitchProblem.nullable().optional(),
   // 最後のハートビートの値。起動の設定を利用者が自分で管理している（#2202）。そうでないか、見分けない前の版では null
   own_service: machineOwnService.nullable().optional(),
+  // 最後のハートビートの値。ターミナルパネルのシェルの数。知らせない前の版では null
+  terminals: machineTerminals.nullable().optional(),
   // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す
   stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime }).optional(),
   // フロントから受けて、まだ PC が受けていない休ませる・戻す操作と、受けた時刻

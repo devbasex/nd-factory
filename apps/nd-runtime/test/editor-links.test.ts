@@ -80,7 +80,7 @@ function start(over: { log?: (kind: string, fields?: Record<string, unknown>) =>
       }),
     container: (sessionId) => `nd-${sessionId}`,
     omitted: over.omitted ?? (async () => ({ ok: false, error: "not_found" })),
-    terminals: over.terminals ?? createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined }),
+    terminals: over.terminals ?? createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined, onUnlinked: () => undefined }),
     log: over.log ?? (() => undefined),
     relayOptions: { retransmitMs: 200 },
   });

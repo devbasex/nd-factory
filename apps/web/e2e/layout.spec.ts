@@ -17,7 +17,7 @@ for (const [width, narrow] of [
     const items = page.locator("header [data-nav]:visible");
     await expect(page.locator("main h1")).toBeVisible();
     // ヘッダーにモードの切り替えは無い（#1596）
-    // スマートフォンの下端の帯には「セッション」「作業場所」「新しいセッション」を並べる（panel-layout.md の「幅ごとの形」）
+    // スマートフォンの下端の帯には「セッション」「リポジトリ」「新しいセッション」を並べる（panel-layout.md の「幅ごとの形」）
     expect(await items.evaluateAll((all) => all.map((e) => e.getAttribute("data-nav")))).toEqual(narrow ? ["home", "search", "help", "waiting", "account", "list", "workspace", "new-session"] : ["home", "search", "help", "waiting"]);
     // 「承認待ち・問い合わせ」の入口は、どの幅でも 1 か所だけにする（#994）
     await expect(page.locator('[data-nav="waiting"]:visible')).toHaveCount(1);

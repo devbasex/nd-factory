@@ -135,7 +135,7 @@ export function createChunks({ ctx, dir, keep, log, now, persist }: RunBase, { l
     const sendable = previousConvs.filter((conv) => !devIds.has(conv.containerId) || active.has(conv.containerId));
     readings.containerDraining = carryOverContainers(sendable, readings.containerScan.convs, readings.records, reads, readings.containerScan.noRelayPaths);
     if (recordsChanged) await persist();
-    for (const item of readings.containerScan.rejected) log("session_not_read", { session_id: item.sessionId, reason: item.reason });
+    for (const item of readings.containerScan.rejected) log("session_not_read", { session_id: item.containerId, conversation_id: item.sessionId, reason: item.reason });
   };
 
   /** 1 日に 1 回、消したコンテナのディレクトリを片付ける */

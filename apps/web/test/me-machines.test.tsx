@@ -107,10 +107,10 @@ function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
   return { ...view, calls, update: (over: Parameters<typeof screen>[0]) => view.rerender(screen(over)) };
 }
 
-function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean }) {
+function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean; machineDetach?: boolean }) {
   const { client, calls } = clientOf(o.handler);
   const view = render(
-    <FeatureFlagsContext value={new Map([["session_move", o.sessionMove === true]])}>
+    <FeatureFlagsContext value={new Map([["session_move", o.sessionMove === true], ["machine_detach", o.machineDetach !== false]])}>
       <SessionFeedContext value={{ ...NO_FEED, containers: (o.containers ?? []) as unknown as SessionFeed["containers"] }}>
         <MachinesScreen client={client as unknown as RouteClient<"R19">} io={ioOf(o)} role="unknown" frame={o.frame ?? FRAME} self={null} params={{}} />
         <Url />
@@ -319,6 +319,34 @@ describe("R19 の自分のマシン", () => {
       { kind: "local-sessions", targetId: `${MACHINE}/dev-0/organizer-1`, value: { session: null } },
       { kind: "local-messages", targetId: `${MACHINE}/dev-0/organizer-1`, value: { items: [], older: false } },
     ]));
+  });
+
+  it("オフラインの PC は、確認の後に切り離し、PC が一覧から消えても残りの手順を閉じるまで出す（#2814）", async () => {
+    let rows = [machineRow({ state: "offline" })];
+    const over = { "machines.list": () => list(rows), "machine_detaches.create": () => ((rows = []), { ok: true, item: { machine_id: MACHINE, secret_names: ["ACME_API_TOKEN"] } }) };
+    const { host, calls } = machinesScreen({ handler: machinesHandler([], over) });
+    const steps = () => host.querySelector('[data-part="machine-detached"]');
+    await until(() => expect(buttonNamed(host, "このPC を切り離す")).toBeDefined());
+    click(buttonNamed(host, "このPC を切り離す"));
+    // 拾った人が同じキーで登録し直せない側を選んでおく
+    expect(dialog()!.querySelector("select")!.value).toBe("compromised");
+    expect(calls.some((c) => c.name === "machine_detaches.create")).toBe(false);
+    click(dialogButton("このPC を切り離す"));
+    await until(() => expect(steps()?.textContent).toContain("ACME_API_TOKEN"));
+    expect(calls.find((c) => c.name === "machine_detaches.create")!.item).toEqual({ machine_id: MACHINE, removal_kind: "compromised", idempotency_key: expect.any(String) });
+    await until(() => expect(machineItem(host)).toBeNull());
+    expect(steps()!.textContent).toContain("acme-pc を切り離しました");
+    click(buttonNamed(host, "手順を閉じる"));
+    expect(steps()).toBeNull();
+  });
+
+  it.each([
+    ["つながっている PC", { state: "online" }, true],
+    ["トグルが Off の間", { state: "offline" }, false],
+  ])("%s には「このPC を切り離す」を出さず、登録の解除は残す（#2814）", async (_label, over, machineDetach) => {
+    const { host } = machinesScreen({ machineDetach, handler: machinesHandler([machineRow(over)]) });
+    await until(() => expect(buttonNamed(host, "登録を解除")).toBeDefined());
+    expect(buttonNamed(host, "このPC を切り離す")).toBeUndefined();
   });
 
   // 登録の解除は 2 回送っても結果が増えないので、照合できない間も聞かずに送る（#688）
