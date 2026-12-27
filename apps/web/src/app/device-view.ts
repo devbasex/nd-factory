@@ -16,7 +16,8 @@ import { createHeldStore, type HeldItem, type HeldStore, type HeldView, readHeld
 import { MissingCheckError } from "../offline/operation-classes.ts";
 import { createOutbox, type Draft } from "../offline/outbox.ts";
 import { unreadableQuarantine } from "../offline/quarantine.ts";
-import { createSender, type QueueSender, type SendEvent } from "../offline/send.ts";
+import { createSender, type QueueSender } from "../offline/send.ts";
+import type { SendEvent } from "../offline/send-round.ts";
 import { createSendWait } from "../offline/send-wait.ts";
 import { projectIdsOf, type SnapshotKind } from "../offline/snapshot-kinds.ts";
 import { createSync, type Sync, type SyncDeps, type SyncReaders } from "../offline/sync.ts";
