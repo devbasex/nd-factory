@@ -219,6 +219,8 @@ export type RuntimeSnapshot = {
   version: string;
   pid: number;
   started_at: string;
+  /** 動いていた最後の時刻（1 分ごとと、止まるとき）。この項目ができる前の版が書いた写しには無い */
+  alive_at?: string;
   paused: boolean;
   /** 量の上限の待ち（429）。待っていなければ null */
   limited: { kind: "request_limit" | "storage_limit"; until: string } | null;
@@ -246,7 +248,7 @@ export async function writeRuntimeStatus(dir: string, snapshot: RuntimeSnapshot)
   await writeFileAtomic(path, text, 0o600);
 }
 
-async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
+export async function readRuntimeStatus(dir: string): Promise<RuntimeSnapshot | null> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(dir, RUNTIME_STATUS_FILE), "utf8"));
     return typeof parsed === "object" && parsed !== null ? (parsed as RuntimeSnapshot) : null;
