@@ -13,12 +13,16 @@ import { gitConfigEnv } from "./support.ts";
 let root: string;
 const at = (...names: string[]): string => join(root, ...names);
 type Ran = { code: number; out: string; err: string };
-const bash = (script: string, ...args: string[]): Promise<Ran> =>
+const run = (script: string, args: readonly string[], more: Readonly<Record<string, string>> = {}): Promise<Ran> =>
   new Promise((resolve) => {
-    execFile("bash", ["-c", script, "bash", ...args], { cwd: root, env: { ...env, ...gitConfigEnv({ "protocol.file.allow": "always" }) } }, (error, out, err) => resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, out, err }));
+    execFile("bash", ["-c", script, "bash", ...args], { cwd: root, env: { ...env, HOME: root, GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv({ "protocol.file.allow": "always" }), ...more } }, (error, out, err) => resolve({ code: error === null ? 0 : typeof error.code === "number" ? error.code : 1, out, err }));
   });
+/** 切り離しの手順を打つ。コミットの作者は渡さない（手順が自分で持つことも確かめるため） */
+const bash = (script: string, ...args: string[]): Promise<Ran> => run(script, args);
+/** 下準備のコミットの作者。CI には git の作者の設定が無い */
+const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
 const sh = async (script: string): Promise<string> => {
-  const { code, out, err } = await bash(`set -e; ${script}`);
+  const { code, out, err } = await run(`set -e; ${script}`, [], IDENT);
   if (code !== 0) throw new Error(err);
   return out.trim();
 };
