@@ -33,14 +33,17 @@ case "$os/$arch" in
     ;;
 esac
 
+# get <置く先のファイル> <URL>: 配布元の一時的な失敗（503・時間切れなど）は 3 回まで取り直す（#2782）。取れなければ失敗で終わる
+get() { curl -fsSL -o "$1" --retry 3 "$2"; }
+
 mkdir -p "$1"
 dir="$(cd "$1" && pwd -P)"
 release="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
 name="gitleaks_${GITLEAKS_VERSION}_${asset}.tar.gz"
 archive="$dir/gitleaks.tar.gz"
 sums="$dir/gitleaks.checksums.txt"
-curl -fsSL -o "$archive" "$release/$name"
-curl -fsSL -o "$sums" "$release/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+get "$archive" "$release/$name"
+get "$sums" "$release/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
 # 配布元のチェックサムのファイルの、この資産の行の値で確かめる。行が無いか形が違えば止まる
 sha256="$(awk -v name="$name" '$2 == name { print $1 }' "$sums")"
 rm -f "$sums"
@@ -53,7 +56,7 @@ echo "${sha256}  ${archive}" | sha256sum --check --strict -
 tar -xzf "$archive" -C "$dir" gitleaks
 rm -f "$archive"
 # 既定の設定は配布の資産に無く、チェックサムも無い。同じ版のタグのファイルを取る
-curl -fsSL -o "$dir/gitleaks.default.toml" \
+get "$dir/gitleaks.default.toml" \
   "https://raw.githubusercontent.com/gitleaks/gitleaks/v${GITLEAKS_VERSION}/config/gitleaks.toml"
 if [[ -n "${GITHUB_PATH:-}" ]]; then
   echo "$dir" >>"$GITHUB_PATH"
