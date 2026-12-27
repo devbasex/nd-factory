@@ -48,7 +48,8 @@
         "dockerNotRestarted": "Docker がディスクの満杯で止まり、自動では起動できませんでした",
         "authReading": "NDF の認証を確認しています",
         "authMissing": "必須の NDF の認証（GitHub と Claude アカウント）がそろっていません",
-        "teamOff": "このチームでの使用がオフです"
+        "teamOff": "このチームでの使用がオフです",
+        "resting": "休止中です。設定の「所有PC」の「戻す」か、PC で `node nd-runtime.mjs start` を実行すると使えます"
       },
       "prep": {
         "heading": "セッションを準備しています",

@@ -10,6 +10,7 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import { MachineRegisterScreen } from "../src/screens/me-machine-setup.tsx";
 import { loginStage } from "../src/screens/me-ndf-auths.tsx";
 import { MachinesScreen } from "../src/screens/me-machines.tsx";
+import { RESTED_SESSION, stopOf } from "./support/machine-stop.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
@@ -1563,5 +1564,82 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     expect(input.querySelectorAll("button")).toHaveLength(0);
     expect(others(host).textContent).toContain("許可済み");
     expect(others(host).querySelector('[data-part="dev-container-input"]')).toBeNull();
+  });
+});
+
+describe("PC を休ませる・戻す（#1924）", () => {
+  const LABEL = "acme-talk（acme/web）";
+  const held = [{ machine_id: MACHINE, session_id: RESTED_SESSION, project_id: "prj_a", repository: "acme/web", name: "acme-talk", state: "running" }];
+  const opened = async (machine: Row) => {
+    const { host, calls } = machinesScreen({ handler: machinesHandler([machineRow({ containers: "ready", stop: { supported: true, reported: null, wanted: null }, ...machine })]), containers: held, at: "/me/machines?item=environment" });
+    await until(() => expect(host.querySelector('[data-part="machine-stop"]')).not.toBeNull());
+    const part = host.querySelector<HTMLElement>('[data-part="machine-stop"]')!;
+    const sent = () => calls.filter(({ name }) => name === "machine_stops.create" || name === "machine_starts.create").map(({ name, item }) => [name, item["force"] ?? item["generation"]]);
+    return { host, part, sent };
+  };
+  const stopping = (progress: Parameters<typeof stopOf>[0] = {}) => ({ stop: stopOf({ mark: { phase: "stopping" }, ...progress }) });
+
+  it("動いている PC は、確認を出さずに休ませる指示を送る", async () => {
+    const { part, sent } = await opened({});
+    expect(part.textContent).toContain("動いています");
+    click(buttonNamed(part, "このPC を休ませる"));
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await until(() => expect(sent()).toEqual([["machine_stops.create", false]]));
+  });
+
+  it("止めている間は、段階・待っている Git の書き込み・残りの見込みと、失われうるものを出し、今すぐ止められる", async () => {
+    const { part, sent } = await opened(stopping({ progress: { sessions: [{ session_id: RESTED_SESSION, step: "stop", git: "git push", commits: null }], failed: false } }));
+    expect(part.querySelector('[aria-current="step"]')!.getAttribute("data-step")).toBe("stop");
+    expect(part.querySelector('[data-part="rest-waiting"]')!.textContent).toContain(`${LABEL} の git push`);
+    expect(part.querySelector('[data-part="rest-remaining"]')!.textContent).toContain("最長 12 分");
+    expect(part.querySelector('[data-part="rest-now"]')!.textContent).toContain(`区切っていない工程: ${LABEL} の git push`);
+    click(buttonNamed(part, "今すぐ止める"));
+    await until(() => expect(sent()).toEqual([["machine_stops.create", true]]));
+  });
+
+  it("失われうるものに、区切っていない工程・直していない引継ぎ文書・push していないコミットの数を、ボタンの上に並べる", async () => {
+    const { part } = await opened(stopping({ progress: { sessions: [{ session_id: RESTED_SESSION, step: "settle", git: null, commits: 2 }], failed: false } }));
+    const now = part.querySelector('[data-part="rest-now"]')!;
+    expect([...now.querySelectorAll("li")].map((li) => li.textContent)).toEqual([`区切っていない工程: ${LABEL}`, `直していない引継ぎ文書: ${LABEL}`, "push していないコミット: 2"]);
+    expect(now.querySelector("ul")!.compareDocumentPosition(buttonNamed(part, "今すぐ止める")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("止め終えられなければ、もう一度休ませるボタンを出す", async () => {
+    const failed = await opened(stopping({ progress: { sessions: [], failed: true } }));
+    expect(buttonNamed(failed.part, "今すぐ止める")).toBeUndefined();
+    click(buttonNamed(failed.part, "もう一度休ませる"));
+    await until(() => expect(failed.sent()).toEqual([["machine_stops.create", false]]));
+    unmountAll();
+    const left = await opened({ stop: stopOf({ mark: { left: ["nd-session-1"] } }) });
+    expect(left.part.textContent).toContain("止まらなかったコンテナがあります: nd-session-1");
+    expect(buttonNamed(left.part, "もう一度休ませる")).toBeDefined();
+  });
+
+  it("休ませた PC には止めた時刻と「戻す」を出し、見えていた印の世代で戻す", async () => {
+    const { host, part, sent } = await opened({ state: "offline", collector_state: "docker_unavailable", stop: stopOf() });
+    expect(part.textContent).toMatch(/休止中（.*12:30.* から）/u);
+    expect(part.textContent).toContain(LABEL);
+    expect(host.querySelector('[data-notice="offline"], [data-notice="collector"]')).toBeNull();
+    click(buttonNamed(part, "戻す"));
+    await until(() => expect(sent()).toEqual([["machine_starts.create", 7]]));
+  });
+
+  it.each(["stop", "reserve_missing"])("休ませている間も、ディスクの満杯による停止と予備タンクが無いことの知らせは出す: %s", async (level) => {
+    const { host } = await opened({ stop: stopOf(), reserve_missing: level === "reserve_missing", storage_alert: { level, acknowledged_at: null } });
+    expect(host.querySelector('[data-part="machine-storage-notice"]')!.textContent).not.toBe("");
+  });
+
+  it("終了した PC には止めた時刻と PC で打つコマンドだけを出し、「戻す」を出さない", async () => {
+    const { host, part } = await opened({ state: "offline", stop: stopOf({ mark: { kind: "quit" } }) });
+    expect(part.textContent).toMatch(/終了しました（.*12:30.*）/u);
+    expect(part.querySelector("pre")!.textContent).toBe("node nd-runtime.mjs start");
+    expect(buttonNamed(part, "戻す")).toBeUndefined();
+    expect(host.querySelector('[data-notice="offline"]')).toBeNull();
+  });
+
+  it("指示を受けられない版の PC には、ボタンを出さずに更新を案内する", async () => {
+    const { part } = await opened({ stop: { supported: false, reported: null, wanted: null } });
+    expect(part.querySelectorAll("button")).toHaveLength(0);
+    expect(part.textContent).toContain("更新すると");
   });
 });

@@ -6,8 +6,9 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
-import { machineNotices } from "../local/machine-notices.ts";
+import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
 import { MachineNotices } from "../local/machine-status.tsx";
+import { RestBack } from "./machine-stop.tsx";
 import type { MessageLine, MessageStyle, SystemMessage } from "../../ui/system-messages.ts";
 import { useSettingsAction } from "./settings-action.ts";
 import { usePollWhile } from "./poll.ts";
@@ -121,14 +122,18 @@ function UpdateButton<R extends RouteId>({ machine, client, io, returnTo, reload
   );
 }
 
-/** マシンの状態の文言と、nd ランタイムの更新。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える */
+/** マシンの状態の文言と、nd ランタイムの更新。休止中の知らせには「戻す」を添える（R19 の動作環境は、状態の行が出すので除く）。更新の部品が手を出さないときだけ、版の文言に更新の手順を添える */
 export function MachineAlerts<R extends RouteId>(props: Props<R>) {
-  const { machine, steps } = props;
+  const { machine, steps, band = false } = props;
   const update = machine.runtime_update ?? null;
   const handled = update !== null && (update.available_version !== null || stageOf(update.state) !== null);
+  const actionOf = (notice: MachineNotice) => {
+    if (notice.kind === "rest") return <RestBack {...props} />;
+    return notice.steps === true && !(notice.kind === "outdated" && handled) ? steps : null;
+  };
   return (
     <>
-      <MachineNotices notices={machineNotices(machine)} action={(notice) => (notice.steps === true && !(notice.kind === "outdated" && handled) ? steps : null)} />
+      <MachineNotices notices={machineNotices(machine).filter(({ kind }) => band || kind !== "rest")} action={actionOf} />
       <RuntimeUpdate {...props} />
     </>
   );

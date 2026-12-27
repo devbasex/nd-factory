@@ -12,6 +12,7 @@ import { TopBar } from "../../ui/top-bar.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { includesWords } from "../frame/search-candidates.ts";
 import { useWriter } from "../shared/use-writer.ts";
+import { stoppedKindOf } from "./machine-rest.ts";
 import { pastListOf, type UnreachableMachine } from "./past-list.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { LeftKept } from "./session-left.tsx";
@@ -146,7 +147,7 @@ function PastList({ client, io, sessions, unreachable }: PastSessionsProps & { s
       </div>
       {unreachable.map(({ machine, count }) => (
         <p key={machine.machine_id} className="nd-note" data-part="past-unreachable">
-          {t("local.past.unreachable", { name: machine.name, count })}
+          {t(`local.past.${stoppedKindOf(machine) ?? "unreachable"}`, { name: machine.name, count })}
         </p>
       ))}
       {targets === null ? null : <DeleteDialog targets={targets} onConfirm={() => void confirm(targets)} onClose={() => setTargets(null)} />}

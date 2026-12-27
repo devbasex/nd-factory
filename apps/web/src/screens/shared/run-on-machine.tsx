@@ -3,6 +3,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
+import { isResting } from "../local/machine-rest.ts";
 
 // 所有PC のターミナルで打つコマンドと、それをどの PC で打つか（#2504）。所有PC が 2 台以上あっても、打つ所を間違えないようにする
 
@@ -35,7 +36,7 @@ export function RunOnMachine({ machine }: { machine: MachineRow }) {
       <p>
         {t("local.runOn.label")} <strong>{os === null ? machine.name : t("local.runOn.withOs", { machine: machine.name, os: t(OS_LABEL[os]) })}</strong>
       </p>
-      {machine.state === "offline" ? <p role="note">{t("local.runOn.offline")}</p> : null}
+      {machine.state === "offline" && !isResting(machine) ? <p role="note">{t("local.runOn.offline")}</p> : null}
     </div>
   );
 }
