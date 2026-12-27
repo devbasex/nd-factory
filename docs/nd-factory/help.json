@@ -89,6 +89,18 @@
       ]
     },
     {
+      "title": "設計の承認に答える",
+      "summary": "先に作った設計の資料や見本を見て答え、承認した後に何が起きるかを確かめる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-approval.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_gate.py",
+        "plugins/ndf/src/ndf/domains/run/design_only.py",
+        "plugins/ndf/src/ndf/domains/run/design_rows.py"
+      ]
+    },
+    {
       "title": "設計の資料や見本を、先に作って見せてもらうかを決める",
       "summary": "作り始める前に設計や見本を見たいか、待たずに作ってほしいかを、Issue に 1 行で書く",
       "section": "使い方",
@@ -399,6 +411,17 @@
         "plugins/ndf/src/ndf/domains/ask/**",
         "plugins/ndf/src/ndf/domains/queue/acceptance*.py",
         "plugins/ndf/src/ndf/domains/queue/verif*.py"
+      ]
+    },
+    {
+      "title": "自分のパソコンの中でアプリを動かして確かめる",
+      "summary": "作っている途中のアプリを AI に動かしてもらい、ブラウザーで確かめて止める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/local-env.md",
+      "covers": [
+        "plugins/ndf/skills/local-env/**",
+        "plugins/ndf/src/ndf/domains/local_env/**"
       ]
     },
     {

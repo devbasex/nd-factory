@@ -93,6 +93,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-approval.md",
+      "id": "ndf-design-approval",
+      "audience": "user",
+      "en": {
+        "title": "Answer the design approval",
+        "summary": "Look at the design or mockup, answer, and see what happens after you approve"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/design-first-choice.md",
       "id": "ndf-design-first-choice",
       "audience": "user",
@@ -353,6 +363,16 @@
       "en": {
         "title": "Get help with checks only a person can do",
         "summary": "Let the AI start the remaining checks, then answer with the result"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/local-env.md",
+      "id": "ndf-local-env",
+      "audience": "user",
+      "en": {
+        "title": "Run and check your app on your own computer",
+        "summary": "Ask the AI to start the app you are building, check it in your browser, and stop it"
       }
     },
     {
