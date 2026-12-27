@@ -20,6 +20,7 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
 import { buildStepIn, buildSteps, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
+import { createOperatingManager } from "./fixtures/session-manager.ts";
 import { IN_SUB_REPO } from "../src/session-queues.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
@@ -29,7 +30,6 @@ import { createReserveKeeper } from "../src/storage-recovery.ts";
 import { placeFakeSleep } from "./fixtures/fake-sleep.ts";
 import { type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
 import { createStridedHarness } from "./fixtures/strided-harness.ts";
-import { createOperatingManager } from "./fixtures/session-operate.ts";
 import { gitConfigEnv, MACHINE_ID, TOKEN } from "./support.ts";
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1" as const;
@@ -145,11 +145,12 @@ function fakeDocker() {
         fake.created.set(option("--tag")[0] ?? "", new Date(Date.now() + fake.calls.length).toISOString());
         return ok();
       }
-      // 決めた操作が、打つ相手を確かめて ID を読む。偽の Docker では名前を ID とし、まだ作っていないコンテナも自分のものと答える（断る場合は session-operations.test.ts が見る）
-      if (first === "container" && args.some((a) => a.includes("{{.Id}}"))) return ok(`${String(args.at(-1))} ${MACHINE_ID} session\n`);
       if (first === "container" && args.includes("--format")) {
         const found = fake.containers.get(String(args.at(-1)));
+        // 決めた操作が、打つ前に相手を確かめる読み取り。ID は名前と同じにする。始める手順を通さずに配置だけを見るテストのために、まだ作っていないセッションのコンテナも自分のものと答える（断る場合は session-operations.test.ts が見る）
+        if (found === undefined && third === "--format" && String(args[3]).includes("{{.Id}}") && args.at(-1) === NAMES.container) return ok(`${NAMES.container} ${MACHINE_ID} session\n`);
         if (found === undefined) return bad(1, "Error: No such container");
+        if (args.some((a) => a.includes("{{.Id}}"))) return ok(`${String(args.at(-1))} ${found.labels["dev.nd-factory.machine"]} ${found.labels["dev.nd-factory.role"]}\n`);
         // 収集コンテナは、作ったイメージの名前を `sh` の前に持つ。ID は作った名前ごとに 1 つとする
         const from = found.args[found.args.indexOf("sh") - 1] ?? "";
         return ok(args.some((a) => a.includes("{{.Config.Image}}")) ? `${found.running} sha256:${from} ${from}\n` : `${found.running}\n`);
@@ -1030,7 +1031,7 @@ describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「�
     docker.calls.length = 0;
     expect(await process(m, instruction({ generation: 2 }))).toMatchObject([{ kind: "running" }]);
     expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
-    expect(docker.calls).not.toContainEqual(["rm", NAMES.sidecar]);
+    expect(docker.calls).not.toContainEqual(["rm", "--force", NAMES.sidecar]);
   });
 
   it("設定の前に作った止まっているサイドカーは、次に始めるときに作り直す。中で取ったイメージのボリュームは残す", async () => {
@@ -1043,7 +1044,7 @@ describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「�
     delete old.labels["dev.nd-factory.docker-config"];
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(docker.calls).toContainEqual(["rm", NAMES.sidecar]);
+    expect(docker.calls).toContainEqual(["rm", "--force", NAMES.sidecar]);
     expect(docker.containers.get(NAMES.sidecar)?.args).toContain("--config-file=/work/.nd/run/docker-daemon.json");
     expect(docker.volumes.has(NAMES.images)).toBe(true);
   });

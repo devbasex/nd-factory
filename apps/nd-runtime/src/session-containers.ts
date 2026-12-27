@@ -70,8 +70,12 @@ export function sidecarMemory(dockerMemory: number | null): number {
   return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
 }
 
-/** Docker の決めた操作を、本体の中で直に行う。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受け（イメージの組み立ての進み具合）、`signal` は、打っている途中のコマンドを止める */
-export type LocalOperate = (operation: DockerOperation, watch?: { readonly onOutput?: (text: string) => void; readonly signal?: AbortSignal }) => Promise<unknown>;
+/**
+ * Docker の決めた操作を、本体の中で直に行うときの受け口。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受け（イメージの組み立ての進み具合）、
+ * `onPull` は置き場のイメージを取り始めたときに呼ばれる。`signal` は、打っている途中のコマンドを止める
+ */
+export type OperateWatch = { readonly onOutput?: (text: string) => void; readonly onPull?: () => void; readonly signal?: AbortSignal };
+export type LocalOperate = (operation: DockerOperation, watch?: OperateWatch) => Promise<unknown>;
 
 export type SessionManagerDeps = {
   /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
@@ -79,8 +83,8 @@ export type SessionManagerDeps = {
   /** 登録したマシンの ID。このマシンの登録が作ったコンテナを見分けるラベルにする */
   machineId: string;
   docker: CommandRunner;
-  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。コンテナの中のファイル・CLI・シークレット・証明は、これで置く */
-  operate?: LocalOperate;
+  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。コンテナの中のファイル・CLI・シークレット・証明も、これで置く */
+  operate: LocalOperate;
   /** 収集コンテナの名前 */
   collectorName: string;
   /** nd ランタイムのコンテナが収集コンテナに代わっているか。代わっていれば、収集コンテナを作らない（runtime-container.ts） */
@@ -88,8 +92,6 @@ export type SessionManagerDeps = {
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
-  /** 反映のパイプラインが置いたセッションのイメージ（`<置き場>:<タグ>@sha256:<64 桁>`）。省くと束ねたときに入れた値、null なら取らずに組み立てる */
-  published?: string | null;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */

@@ -47,6 +47,7 @@ export const machineRoutes = (deps: LocalDeps) => ({
   ...editors.machineRoutes(deps),
   ...githubRequests.machineRoutes(deps),
   ...inputs.machineRoutes(deps),
+  ...localEnvs.machineRoutes(deps),
   ...missionTokens.machineRoutes(deps),
   ...ndfAuths.machineRoutes(deps),
   ...ndfSettingChanges.machineRoutes(deps),

@@ -39,7 +39,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
 
   const builder = createImageBuilder(deps, host);
   const images = createSessionImages(deps, host, builder);
-  const projectImages = createProjectImages(deps, host, images, createProjectBuilds(deps, host, builder, images));
+  const projectImages = createProjectImages(deps, host, images, createProjectBuilds(deps, host, builder));
   const upkeep = createImageUpkeep(deps, host, images, projectImages);
 
   const files = createContainerFiles(deps, host);
@@ -51,7 +51,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const secrets = createSecretPlacer(deps, host, queue);
   const tokens = createTokenPlacer(deps, files, secrets);
   const collector = createCollector(deps, host);
-  const sidecars = createSidecars(deps, host, files, secrets);
+  const sidecars = createSidecars(deps, host, secrets);
 
   const consultations = createConsultations(deps, host, images);
   const stops = createStops(deps, host, queue, files);

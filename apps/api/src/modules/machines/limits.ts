@@ -4,6 +4,7 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
 import { supportsFeature } from "./features.ts";
+import { detachView } from "./detach-rows.ts";
 import { stopView } from "./machine-stops.ts";
 import { makesCarries } from "./rows.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
@@ -151,6 +152,8 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     own_service: reported.own_service,
     terminals: reported.terminals,
     stop: stopView(row),
+    // 変更の一覧は別の行にあるので、machines.list が読んで重ねる
+    detach: detachView(row, null),
   };
 }
 

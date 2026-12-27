@@ -5,7 +5,7 @@ import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { sessionNames, type SessionManager, type SessionManagerDeps } from "../src/session-containers.ts";
-import { createOperatingManager } from "./fixtures/session-operate.ts";
+import { createOperatingManager, createOwned } from "./fixtures/session-manager.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // セッションの組み立てから呼んだときの、コンテナの中のファイル・CLI・シークレット・証明の配置（#2935）。操作そのものの守りは session-operations.test.ts が見る
@@ -29,24 +29,28 @@ beforeEach(async () => {
 });
 afterEach(async () => await rm(root, { recursive: true, force: true }));
 
+/** 動いているコンテナへの配置の決めた操作の名前 */
+const PLACEMENTS = /^session_(?:(?:file|bundle|documents|secrets|cloud_tokens)_place|secrets_give|clis_update|cloud_tokens_remove|mission_token_(?:prepare|remove))$/;
 type Call = { readonly args: readonly string[]; readonly input: string | undefined };
 
-/** `machine` は、偽の Docker がコンテナのラベルとして答えるマシン。`refused` なら、決めた操作をすべて断る */
+/** `machine` は、偽の Docker がコンテナのラベルとして答えるマシン。`refused` なら、動いているコンテナへの配置の決めた操作をすべて断る */
 function setup({ machine = MACHINE_ID, refused = false, answer = () => undefined, ...over }: { machine?: string; refused?: boolean; answer?: (args: readonly string[], opts: Parameters<CommandRunner>[1]) => Promise<CommandResult> | undefined } & Partial<SessionManagerDeps> = {}) {
+  const owned = createOwned();
   const calls: Call[] = [];
   const problems: string[] = [];
   const operations: { readonly name: string; readonly text: string }[] = [];
   const docker: CommandRunner = async (args, opts) => {
     calls.push({ args, input: opts?.input });
     if (args[0] === "version") return ok("29.4.3\n");
-    if (args.some((arg) => arg.includes("{{.Id}}"))) return ok(`id-${String(args.at(-1))} ${machine} session\n`);
-    return (await answer(args, opts)) ?? (args[1] === "inspect" ? { code: 1, stdout: "", stderr: "Error: no such container" } : ok());
+    // 決めた操作が、打つ相手を確かめて ID を読む。セッションのコンテナは、始める手順を通さずに配置だけを見るときもあるものとする
+    if (args.at(-1) === container && args.some((arg) => arg.includes("{{.Id}}"))) return ok(`id-${container} ${machine} session\n`);
+    return (await answer(args, opts)) ?? owned.answer(args) ?? ok();
   };
-  const deps: SessionManagerDeps = {
+  const deps: Parameters<typeof createOperatingManager>[0] = {
     dir: root, machineId: MACHINE_ID, docker, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined,
     receiveSecrets: async () => secrets, receiveGivenSecrets: async () => ({ secrets, revision: 3 }), receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined,
     deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: (reason) => void problems.push(reason), missionApi: () => "https://nd.example.com",
-    ...(refused ? { operate: () => Promise.reject(new Error("断る")) } : {}),
+    refuses: ({ name }) => refused && PLACEMENTS.test(name),
     ...over,
   };
   const manager: SessionManager = createOperatingManager(deps, (operation, result) => void operations.push({ name: operation.name, text: JSON.stringify({ operation, result }) }));

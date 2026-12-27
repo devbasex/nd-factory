@@ -12,7 +12,7 @@ import type { InstructionQueue } from "./queue.ts";
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
 
 /** シークレットを置く部品 */
-export function createSecretPlacer(deps: ManagerDeps, { run, operate }: SessionHost, { report, follow }: InstructionQueue) {
+export function createSecretPlacer(deps: ManagerDeps, { run, ask }: SessionHost, { report, follow }: InstructionQueue) {
   const { machineId, signal } = deps;
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
@@ -38,7 +38,7 @@ export function createSecretPlacer(deps: ManagerDeps, { run, operate }: SessionH
   };
 
   /** 値を置く決めた操作を頼む。値は操作の中で受け取り、引数にも結果にも載らない。打てなければ null */
-  const placeValue = async (operation: DockerOperation): Promise<SessionValuesPlaced | null> => await operate(operation).then((result) => sessionValuesPlaced.parse(result)).catch(() => null);
+  const placeValue = async (operation: DockerOperation): Promise<SessionValuesPlaced | null> => await ask(sessionValuesPlaced, operation).catch(() => null);
 
   /** 選ばれたシークレットを、コンテナのメモリの上の置き場へ書く。選んでいなければ空の組にする */
   const placeSecrets = async ({ session_id, generation, secrets }: SessionInstruction): Promise<void> => {
@@ -53,7 +53,7 @@ export function createSecretPlacer(deps: ManagerDeps, { run, operate }: SessionH
    * 受け取れないか置けなければ、その版を覚えて記録に残す（値も名前も書かない）
    */
   const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number): Promise<void> => {
-    const given = await operate({ name: "session_secrets_give", ...session, revision }).then((result) => sessionSecretsGiven.parse(result)).catch(() => null);
+    const given = await ask(sessionSecretsGiven, { name: "session_secrets_give", ...session, revision }).catch(() => null);
     const missing = given?.missing_clis ?? [];
     if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated");
     if (given === null || given.problem !== null) {

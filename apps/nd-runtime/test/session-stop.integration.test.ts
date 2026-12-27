@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCommandRunner } from "../src/command.ts";
 import { sessionNames } from "../src/session-containers.ts";
-import { createOperatingManager } from "./fixtures/session-operate.ts";
+import { createOperatingManager } from "./fixtures/session-manager.ts";
 
 // 停止が済んだ後、セッションのコンテナの中で計画・ndf run・バトラーのどれも動いていないこと（#1602。session-containers.md の「指示と知らせ」）。
 // 本物のセッションのイメージのコンテナに、計画（スーパーバイザー）・キューの外の ndf run・バトラーに見立てた常駐のプロセスを起こし、

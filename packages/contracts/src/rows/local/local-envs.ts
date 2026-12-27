@@ -15,6 +15,7 @@ export const localEnvStopReason = z.enum(["user", "last_session", "idle", "machi
 // 本人が頼み、nd ランタイムがまだ済ませていないこと
 export const localEnvRequestKind = z.enum(["start", "stop", "remove"]);
 export type LocalEnvRequestKind = z.infer<typeof localEnvRequestKind>;
+export const localEnvRequest = z.strictObject({ kind: localEnvRequestKind, requested_at: utcDateTime });
 
 const megabytes = z.int().min(0);
 // 開く先。フロントは合言葉をここへ送るので、本人の PC（localhost）と本人の tailnet のほかは受けない
@@ -46,7 +47,7 @@ export const localEnvRow = overwriteRow(1, {
   project_id: idOf("prj"),
   ...localEnvStatus.shape,
   gate_key: localEnvGateKey.nullable(),
-  request: z.strictObject({ kind: localEnvRequestKind, requested_at: utcDateTime }).nullable(),
+  request: localEnvRequest.nullable(),
   reported_at: utcDateTime,
 });
 export type LocalEnvRow = z.infer<typeof localEnvRow>;

@@ -94,6 +94,7 @@ import {
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
 import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
+import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
@@ -683,6 +684,21 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       created_at: AT,
       purge_pending: "1",
       expire_at: 1_900_000_000,
+    },
+  },
+  detach_changes: {
+    schema: detachChangesRow,
+    keyOf: detachChangesKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      detach_id: INC,
+      changes: [{ change_id: "b".repeat(64), session_id: id("ses", 9), repository: "acme/web", kind: "repo", path: "web", choices: ["push", "export", "discard"], unknown: false, changes: 2, commits: 1, stashes: 0, digest: "a".repeat(64) }],
+      answers: [{ change_id: "b".repeat(64), choice: "push", changes: 2, commits: 1, stashes: 0, digest: "a".repeat(64) }],
+      updated_at: AT,
     },
   },
   receiving_key: {

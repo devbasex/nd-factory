@@ -1,9 +1,8 @@
 import { APPROVAL_EVIDENCE_DIR } from "@nd-factory/contracts/approval-evidence";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
-import { type BundledFile, type PlacedFile, sessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { type CommandResult, receiveFile } from "../command.ts";
-import { SESSION_USER } from "../docker-operations/area.ts";
-import { SCRIPT, SHORT_MS, Superseded } from "../session-containers.ts";
+import type { BundledFile, PlacedFile } from "@nd-factory/contracts/runtime-channel/session-containers";
+import { receiveFile } from "../command.ts";
+import { SCRIPT, Superseded } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 
 // 動いているコンテナの中へ、ファイルと手順を置く。中身は引数に載せず、標準入力で渡す
@@ -27,19 +26,14 @@ export const scriptCommand = (text: string): string[] => ["sh", "-c", REPLACE_SC
 
 /** コンテナの中のファイル。管理者で置くものは、置き場の決まった Docker の決めた操作（docker-operations/session-files.ts）で置く */
 export function createContainerFiles(deps: ManagerDeps, { operate }: SessionHost) {
-  const { docker, signal } = deps;
-
-  /** セッションの利用者で、その利用者の持つ場所（作業場所）のファイルを `text` にする。セッションのコンテナは `--cap-drop ALL` で動くので、0 番でもここには書けない（#1886） */
-  const writeWorkFile = async (container: string, path: string, text: string): Promise<CommandResult | null> => {
-    return await docker(["exec", "--interactive", "--user", SESSION_USER, container, ...fileCommand(path, text)], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-  };
+  const { signal } = deps;
 
   /** 決めた操作で置く。置けたら真。断られても打てなくても、投げずに偽にする */
   const placed = async (operation: DockerOperation): Promise<boolean> =>
-    await operate(operation).then((result) => {
-      const outcome = sessionOutcome.parse(result);
-      return "code" in outcome && outcome.code === 0;
-    }).catch(() => false);
+    await operate(operation).then(
+      ({ code }) => code === 0,
+      () => false,
+    );
 
   /** 会話の利用者は読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
   const placeFile = async (sessionId: string, file: PlacedFile, text: string): Promise<boolean> => await placed({ name: "session_file_place", session_id: sessionId, file, text });
@@ -64,6 +58,6 @@ export function createContainerFiles(deps: ManagerDeps, { operate }: SessionHost
   /** コンテナの中の手順を今の版にする。手順と、`ndf`・`nd-approvals`・`claude` の入口は root のもので、会話の利用者（node）には書けないままにする。できたら真 */
   const replaceScript = async (sessionId: string): Promise<boolean> => await placeBundle(sessionId, "script");
 
-  return { writeWorkFile, placed, placeFile, placeBundle, refreshFiles, replaceScript };
+  return { placed, placeFile, placeBundle, refreshFiles, replaceScript };
 }
 export type ContainerFiles = ReturnType<typeof createContainerFiles>;

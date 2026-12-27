@@ -43,6 +43,8 @@ export type DockerOperationDeps = {
   sessionParts: SessionOperationParts;
   /** 本体の中で直に行うときに、コマンドの出力を出るたびに受ける */
   onOutput?: (text: string) => void;
+  /** 本体の中で直に行うときに、置き場のイメージを取り始めたことを受ける */
+  onPull?: () => void;
   /** 通り道が閉じた。打っている途中のコマンドを止める */
   signal: AbortSignal;
 };

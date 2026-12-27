@@ -1,9 +1,11 @@
 import type { HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow, MachineStopOrder } from "@nd-factory/contracts/rows/local";
+import type { UpdateAction } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
 import { ownerMachine, WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
+import { awaitedDetachAt, dropDetachChanges } from "./detach-rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
 import type { MachineListRow } from "./limits.ts";
@@ -14,8 +16,8 @@ import { machineWrite } from "./rows.ts";
 
 type Stops = Pick<MachineRow, "stop" | "stop_wanted">;
 
-/** 休ませているか、休ませる操作を PC がまだ受けていないか。真の間は、始める操作を断る（pc-stop.md の「自動では動き出さない」） */
-export const isResting = ({ stop, stop_wanted }: Stops): boolean => stop_wanted?.order.kind === "rest" || (stop !== undefined && stop.mark.phase !== "starting");
+/** 休ませているか、休ませる操作を PC がまだ受けていないか、切り離している途中か。真の間は、始める操作を断る（pc-stop.md の「自動では動き出さない」） */
+export const isResting = ({ stop, stop_wanted, detach }: Stops & Pick<MachineRow, "detach">): boolean => detach !== undefined || stop_wanted?.order.kind === "rest" || (stop !== undefined && stop.mark.phase !== "starting");
 
 /** ハートビートが届けた写しと受けた指示を、マシンの行に当てる列。印の無いハートビートは、休ませていないこと */
 export function stopColumns(row: Stops, request: Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken">, nowIso: string): { readonly set: Record<string, unknown>; readonly remove: readonly string[] } {
@@ -60,8 +62,9 @@ export function withoutHidden(view: StopView, hidden: ReadonlySet<string>): Stop
 
 /** 残したばかりの指示がある自分のマシンを起こす（machines.list が読むたびに呼ぶ）。作る操作の中では確定の前にしか起こせず、PC が先に読んで取りこぼす */
 export async function wakeStops(deps: MachineDeps, ctx: HandlerContext, rows: readonly MachineRow[]): Promise<void> {
-  for (const { stop_wanted, user_id, machine_id } of rows) {
-    if (stop_wanted === undefined || ctx.clock.epochMs() - Date.parse(stop_wanted.at) >= WAKE_WINDOW_MS) continue;
+  const isRecent = (at: string | undefined): boolean => at !== undefined && ctx.clock.epochMs() - Date.parse(at) < WAKE_WINDOW_MS;
+  for (const { stop_wanted, detach, user_id, machine_id } of rows) {
+    if (!isRecent(stop_wanted?.at) && !isRecent(awaitedDetachAt(detach))) continue;
     await wakeMachines(deps, ctx.db, user_id as Id<"usr">, { type: "stop", machineId: machine_id });
   }
 }
@@ -70,10 +73,12 @@ const refuse = (status: 404 | 409, reason: string): HandlerOutput => ({ result: 
 
 /** 指示を残す。同じ指示を PC がまだ受けていなければ、残し直さない */
 function ordered(ctx: HandlerContext, machine: MachineRow, isPending: boolean, order: MachineStopOrder): HandlerOutput {
-  return {
-    result: { ok: true, item: { machine_id: machine.machine_id } },
-    writes: isPending ? [] : machineWrite(machine, [{ kind: "set", path: "stop_wanted", value: { order, at: ctx.clock.iso() } }]),
-  };
+  const result = { ok: true, item: { machine_id: machine.machine_id } } as const;
+  if (isPending) return { result, writes: [] };
+  const wanted: UpdateAction = { kind: "set", path: "stop_wanted", value: { order, at: ctx.clock.iso() } };
+  // 戻すときは、切り離しを取りやめて一覧も消す
+  if (order.kind === "start" && machine.detach !== undefined) return { result, writes: [...machineWrite(machine, [wanted, { kind: "remove", path: "detach" }]), dropDetachChanges(machine.machine_id)] };
+  return { result, writes: machineWrite(machine, [wanted]) };
 }
 
 /** 休ませる。受けた時点の PC の状態に当てるので、今の写しは見ない。まだ受けていない「今すぐ止める」は、ふつうの休ませるに弱めない */
@@ -86,14 +91,14 @@ export const machineStopsCreateHandler: Handler = async (raw, ctx) => {
   return ordered(ctx, machine, waiting?.kind === "rest" && (waiting.force || !force), { kind: "rest", order_id: newIdempotencyKey(ctx.clock), force });
 };
 
-/** 戻す。休ませ終えていて、押したときに見えていた印の世代が最後に届いた写しと同じときだけ受ける。終了した PC は、PC で戻す */
+/** 戻す。休ませ終えていて、押したときに見えていた印の世代が最後に届いた写しと同じときだけ受ける。終了した PC は、PC で戻す。切り離しの途中なら取りやめる。PC が選んだとおりに残し始めた後は、消し始めうるので受けない */
 export const machineStartsCreateHandler: Handler = async (raw, ctx) => {
   const { machine_id, generation } = raw as { readonly machine_id: string; readonly generation: number };
   const machine = await ownerMachine(ctx, machine_id);
   if (machine === null) return refuse(404, "not_found");
   if (!supportsFeature(machine, "machine_stop")) return refuse(409, "runtime_outdated");
   const mark = machine.stop?.mark;
-  if (mark?.kind !== "rest" || mark.phase !== "stopped" || mark.generation !== generation) return refuse(409, "state_mismatch");
+  if (mark?.kind !== "rest" || mark.phase !== "stopped" || mark.generation !== generation || machine.detach?.phase === "saving") return refuse(409, "state_mismatch");
   const waiting = machine.stop_wanted?.order;
-  return ordered(ctx, machine, waiting?.kind === "start" && waiting.generation === generation, { kind: "start", order_id: newIdempotencyKey(ctx.clock), generation });
+  return ordered(ctx, machine, waiting?.kind === "start" && waiting.generation === generation && machine.detach === undefined, { kind: "start", order_id: newIdempotencyKey(ctx.clock), generation });
 };

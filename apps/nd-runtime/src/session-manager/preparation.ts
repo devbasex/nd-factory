@@ -1,9 +1,8 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
-import { RELAY_ROOT } from "../collect.ts";
 import type { CommandResult } from "../command.ts";
 import { sessionLanguageText } from "../session-language.ts";
 import { CarryRefused } from "../session-carry-git.ts";
-import { authMounts, missionBranchOf, RELAY_VOLUME, SCRIPT, SessionFailure, SHORT_MS, START_MS, Superseded, volume } from "../session-containers.ts";
+import { missionBranchOf, SCRIPT, SessionFailure, SHORT_MS, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type Names, script, type SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -16,9 +15,6 @@ import type { Collector } from "./collector.ts";
 const START_CLAUDE_MS = 10 * 60_000;
 /** 会話を起こす手順が、会話が始まらずに 1 回起こし直したときに出す行の頭。続きは理由（session.sh の `unstarted`） */
 const RELAUNCHED_PREFIX = "relaunched: ";
-/** 作業場所を作り直す一時のコンテナで、作業場所のボリュームを置く場所。イメージの /work を写せるよう、別の場所にする */
-export const FRESH_WORK = "/nd-fresh-work";
-
 /** 会話を起こす手順 `start` に渡す、テーマの ID・theme.md の案のフォルダ・ミッションのセッションのブランチ。開発のセッションでは空 */
 export const consultationArgs = (i: SessionInstruction): string[] => {
   if (i.consultation === undefined) return [];
@@ -37,28 +33,26 @@ export const branchArgs = (i: SessionInstruction): string[] => {
 };
 
 /** 始める前の用意 */
-export function createPreparation(deps: ManagerDeps, { run, must, launch, inspect, inspectContainer, ensureVolume, oneOff, labels }: SessionHost, { refreshFiles, placeFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: Collector) {
+export function createPreparation(deps: ManagerDeps, { run, operate, mustOperate, inspectContainer }: SessionHost, { refreshFiles, placeFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: Collector) {
   const { docker, signal } = deps;
 
   /** 認証と会話の受け渡しのボリュームを用意し、マシンの GitHub のアカウントで書き込めるかを確かめる */
-  const prepareAccess = async (i: SessionInstruction, names: Names, tag: string): Promise<void> => {
-    if ((await inspect("volume", names.auth, "shared")) === null) await must("container_failed", ["volume", "create", ...labels("shared", "auth"), names.auth]);
-    // 開発コンテナと同じボリューム。あれば何もしない
-    await must("container_failed", ["volume", "create", RELAY_VOLUME]);
-    await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
+  const prepareAccess = async (i: SessionInstruction): Promise<void> => {
+    await script(await operate({ name: "one_off_run", task: { kind: "session_init", session_id: i.session_id } }), "container_failed");
     await ensureCollector();
     // 確かめられなければ始めない（machine-security.md の T8）
-    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository])), "clone_failed");
+    await script(await operate({ name: "one_off_run", task: { kind: "repository_access", repository: i.repository } }), "clone_failed");
   };
 
   /**
    * 別の PC から戻す前に、作業場所を始めの中身にする。この PC に前の作業場所が残っていれば、使わずに中へよけて残す（session-move.md の「移した先での戻し方」）。
    * 出力にはファイルの名前が混ざりうるので、失敗の文に入れない
    */
-  const freshenWork = async (i: SessionInstruction, names: Names, tag: string): Promise<void> => {
-    for (const name of [names.sidecar, names.container]) if ((await inspectContainer(name, i.session_id)) !== null) await must("container_failed", ["rm", "--force", name]);
-    await ensureVolume(names.work, i.session_id);
-    const made = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.work, FRESH_WORK)], ["fresh-work", FRESH_WORK]), START_MS);
+  const freshenWork = async (i: SessionInstruction, names: Names): Promise<void> => {
+    const { session_id } = i;
+    if ((await inspectContainer(names.sidecar, session_id)) !== null) await mustOperate("container_failed", { name: "session_part_remove", session_id, part: "sidecar" });
+    if ((await inspectContainer(names.container, session_id)) !== null) await mustOperate("container_failed", { name: "session_part_remove", session_id, part: "session" });
+    const made = await operate({ name: "one_off_run", task: { kind: "fresh_work", session_id } });
     if (made.code !== 0) throw new SessionFailure("carry_failed", "");
   };
 

@@ -1,21 +1,28 @@
-import type { SessionProblemCode } from "@nd-factory/contracts/rows/local";
+import { type SessionProblemCode, sessionProblemCode } from "@nd-factory/contracts/rows/local";
 import { missionBranch } from "@nd-factory/contracts/rows/local/consultations";
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
+import { sessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
+import type { z } from "zod";
 import type { CommandResult } from "../command.ts";
 import { PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
 import { SIDECAR_DOCKER_CONFIG_LABEL } from "../session-image.ts";
+import { RpcRefusal } from "../rpc-peer.ts";
 import { hasSecretsTmpfs } from "../session-secrets.ts";
 import { isErrno } from "../state.ts";
-import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, GITHUB_LOGIN_DIR, type Inspected, LABEL, LONG_MS, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
+import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, GITHUB_LOGIN_DIR, type Inspected, LABEL, LONG_MS, type OperateWatch, refuseUnsafeArgs, SCRIPT, SESSION_LABEL, SessionFailure, type SessionManagerDeps, type sessionNames, SHORT_MS, Stalled, Superseded, textOf } from "../session-containers.ts";
 
 // セッションのコンテナとボリュームに触れる `docker` の呼び出し。失敗を種類に直し、自分のラベルの付いたものだけに触れ、コンテナを作る引数の守りを必ず通す
 
 /** ボリュームの一部だけをマウントできる最初の Docker */
 const DOCKER_MIN_MAJOR = 26;
+/** 決めた操作の、コマンドの結果の形と、終わらなかったときの形 */
+const [, operationFailure] = sessionOutcome.options;
+export const [commandResult] = sessionOutcome.options;
 
 /** 省ける部品を補った、セッションの管理の部品 */
 export type ManagerDeps = SessionManagerDeps & Required<Pick<SessionManagerDeps, "now" | "wait">>;
 /** `docker` の呼び出しに要る部品。Docker の決めた操作（docker-operations/session-host.ts）も、同じ守りを通す */
-type HostDeps = Pick<ManagerDeps, "docker" | "machineId" | "signal" | "onProblem" | "operate">;
+type HostDeps = Pick<ManagerDeps, "docker" | "machineId" | "signal" | "onProblem"> & Partial<Pick<ManagerDeps, "operate">>;
 export type Names = ReturnType<typeof sessionNames>;
 
 /** session.sh の手順。失敗の種類は終了コードから引く */
@@ -88,20 +95,48 @@ export function createSessionHost(deps: HostDeps) {
 
   const oneOff = (tag: string, args: readonly string[], command: readonly string[]): string[] => ["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--security-opt", "no-new-privileges", ...args, tag, ...SCRIPT, ...command];
 
-  /** 公開のイメージ `image` の最新を取り、手元のイメージの ID を返す。取れなければ記録に残し、手元にあるもので続ける。手元にも無ければ null */
-  const pullLatest = async (image: string, problem: string): Promise<string | null> => {
-    if ((await run(["pull", image], LONG_MS)).code !== 0) deps.onProblem(problem);
+  /** 手元のイメージの ID。無ければ null */
+  const imageId = async (image: string): Promise<string | null> => {
     const id = await run(["image", "inspect", "--format", "{{.Id}}", image]);
     return id.code === 0 && id.stdout.trim() !== "" ? id.stdout.trim() : null;
   };
-
-  /** Docker の決めた操作を、通り道を使わずに直に行う（runtime-container.ts の operate） */
-  const operate: NonNullable<SessionManagerDeps["operate"]> = async (operation, watch) => {
-    if (deps.operate === undefined) throw new Error("Docker の決めた操作を行う手段がありません");
-    // 止める合図で、打っている途中のコマンドもすぐ終える
-    return await deps.operate(operation, { ...(signal === undefined ? {} : { signal }), ...watch });
+  /** 公開のイメージ `image` の最新を取り、手元のイメージの ID を返す。取れなければ記録に残し、手元にあるもので続ける。手元にも無ければ null */
+  const pullLatest = async (image: string, problem: string): Promise<string | null> => {
+    if ((await run(["pull", image], LONG_MS)).code !== 0) deps.onProblem(problem);
+    return await imageId(image);
   };
 
-  return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, pullLatest, operate };
+  /** Docker の決めた操作を、通り道を使わずに直に行い、`shape` の答えを返す（runtime-container.ts の operate）。操作の失敗は、`docker` を打つ `run` と同じ失敗に直して投げる */
+  const ask = async <T>(shape: z.ZodType<T>, operation: DockerOperation, watch?: OperateWatch): Promise<T> => {
+    if (deps.operate === undefined) throw new Error("Docker の決めた操作を行う手段がありません");
+    const answer = await deps.operate(operation, { ...watch, ...(signal === undefined ? {} : { signal }) });
+    const failed = operationFailure.safeParse(answer);
+    if (!failed.success) return shape.parse(answer);
+    if (signal?.aborted === true) throw new Superseded();
+    const { error, text } = failed.data;
+    if (error === "stalled") throw new Stalled();
+    const code = sessionProblemCode.safeParse(error);
+    if (code.success) throw new SessionFailure(code.data, text);
+    // 相手のコンテナの確かめを打てなかった
+    if (error === "ENOENT") throw new SessionFailure("docker_unavailable", "docker のコマンドがありません");
+    throw Object.assign(new Error(`決めた操作 ${operation.name}: ${error}`), { code: error });
+  };
+  /** コマンドの結果を返す決めた操作。相手が無いなどで本体が断ったときと、相手の確かめが時間切れになったときは、`docker` が失敗で終わったときと同じに返す */
+  const operate = async (operation: DockerOperation, watch?: OperateWatch): Promise<CommandResult> => {
+    try {
+      return await ask(commandResult, operation, watch);
+    } catch (error) {
+      if (error instanceof RpcRefusal) return { code: 1, stdout: "", stderr: error.message };
+      if (isErrno(error, "ETIMEDOUT")) return { code: 124, stdout: "", stderr: `${operation.name}: 時間切れ` };
+      throw error;
+    }
+  };
+  const mustOperate = async (code: SessionProblemCode, operation: DockerOperation): Promise<CommandResult> => {
+    const result = await operate(operation);
+    if (result.code !== 0) throw new SessionFailure(code, textOf(result));
+    return result;
+  };
+
+  return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, imageId, pullLatest, ask, operate, mustOperate };
 }
 export type SessionHost = ReturnType<typeof createSessionHost>;

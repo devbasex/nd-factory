@@ -1,9 +1,8 @@
-import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import type { SessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
+import { sessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { dropOwnBuildCache } from "../build-cache.ts";
-import { contentTag, IMAGE_MAX_AGE_MS, parsePublishedImage, PUBLISHED_SESSION_IMAGE, readSessionFiles, sessionBuildArgs, sessionImageTags, writeImageContext } from "../session-image.ts";
-import { buildStepIn, buildSteps, BuildTimedOut, IMAGE_DIR, type ImageProgress, LONG_MS, SessionFailure, Stalled, Superseded, textOf } from "../session-containers.ts";
+import { IMAGE_MAX_AGE_MS, readSessionFiles, sessionImageTags } from "../session-image.ts";
+import { buildStepIn, buildSteps, BuildTimedOut, type ImageProgress, LONG_MS, SessionFailure, Stalled, textOf } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 
 // セッションのイメージの用意（docs/nd-factory/detail/session-images.md の「イメージ」）。置き場から取るか、この PC で組み立てる
@@ -13,10 +12,13 @@ export const BUILD_STALL_MS = 120_000;
 /** 止まった組み立てを始め直す回数 */
 const BUILD_RETRIES = 1;
 
+/** イメージを組み立てる決めた操作 */
+type BuildOperation = Extract<DockerOperation, { name: "session_image_build" | "project_image_build" | "project_image_finish" }>;
+
 /** イメージの組み立てと、その進み具合 */
 export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
   const { signal } = deps;
-  const { run } = host;
+  const { run, operate } = host;
   /** 組み立てを待っている人と、最後の進み具合（後から待ち始めた人にもすぐ渡す） */
   const imageWatchers = new Set<(progress: ImageProgress) => void>();
   let imageProgress: ImageProgress | null = null;
@@ -27,10 +29,10 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
   };
 
   /**
-   * 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まるか `timeoutMs` を過ぎれば理由を添えて失敗にする。
-   * `steps` があれば、出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない。`input` は標準入力で渡す Dockerfile
+   * 1 つの Dockerfile を組み立てる。出力が止まれば、子のプロセスまで止めて 1 回だけ始め直し、それでも止まるか操作の `timeout_ms` を過ぎれば理由を添えて失敗にする。
+   * `steps` があれば、出力の段の番号に `offset`（前に組み立てた Dockerfile の段の数）を足して、進み具合を知らせる。戻る向きには知らせない
    */
-  const build = async (args: readonly string[], steps?: { readonly offset: number; readonly total: number }, input?: string, timeoutMs = LONG_MS): Promise<void> => {
+  const build = async (operation: BuildOperation, steps?: { readonly offset: number; readonly total: number }): Promise<void> => {
     let tail = "";
     const onOutput = (text: string): void => {
       tail = `${tail}${text}`.slice(-4_000);
@@ -42,9 +44,9 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
     };
     for (let tries = 0; ; tries += 1) {
       try {
-        const result = await run(["build", ...args], timeoutMs, BUILD_STALL_MS, onOutput, input);
-        // 124 は、run が時間切れに付ける終了コード
-        if (result.code === 124) throw new BuildTimedOut("image_failed", `イメージの組み立てが ${Math.ceil(timeoutMs / 60_000)} 分で終わらなかったので止めました`);
+        const result = await operate(operation, { onOutput });
+        // 124 は、決めた操作の `docker` が時間切れに付ける終了コード
+        if (result.code === 124) throw new BuildTimedOut("image_failed", `イメージの組み立てが ${Math.ceil(operation.timeout_ms / 60_000)} 分で終わらなかったので止めました`);
         if (result.code !== 0) throw new SessionFailure("image_failed", textOf(result));
         return;
       } catch (error) {
@@ -85,43 +87,14 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
 }
 export type ImageBuilder = ReturnType<typeof createImageBuilder>;
 
-/**
- * 反映のパイプラインが置いたイメージ `published` を、ダイジェストで固定して取り、層のタグ `session` を付ける（session-images.md の「置き場から取る」）。
- * 置き場が無い・中身の要約値が今の層と違う・取れない・取ったもののダイジェストが違うときは、その理由を返す。`onPull` は、取り始めるときに呼ぶ
- */
-export async function pullPublishedImage(run: SessionHost["run"], published: string | null, session: string, onPull?: () => void): Promise<SessionImagePulled["problem"]> {
-  if (published === null) return "none";
-  const found = parsePublishedImage(published);
-  if (found === null || found.tag !== contentTag(session)) return "session_image_not_published";
-  const ref = `${found.repository}@${found.digest}`;
-  onPull?.();
-  try {
-    if ((await run(["pull", ref], LONG_MS)).code !== 0) return "session_image_pull_failed";
-    const digests = await run(["image", "inspect", "--format", "{{json .RepoDigests}}", ref]);
-    const listed = digests.code === 0 ? (JSON.parse(digests.stdout || "[]") as unknown) : [];
-    if (!Array.isArray(listed) || !listed.includes(ref)) {
-      await run(["rmi", ref]);
-      return "session_image_digest_mismatch";
-    }
-    if ((await run(["tag", ref, session])).code !== 0) return "session_image_pull_failed";
-    // ダイジェストの名前だけを外す。イメージは層のタグで残る
-    await run(["rmi", ref]);
-    return null;
-  } catch (error) {
-    if (error instanceof Superseded) throw error;
-    return "session_image_pull_failed";
-  }
-}
-
 /** セッションの共通のイメージ */
 export function createSessionImages(deps: ManagerDeps, host: SessionHost, builder: ImageBuilder) {
   const { now } = deps;
-  const { run } = host;
+  const { run, ask } = host;
   const { build, dropBuildCache, progress } = builder;
   /** 置いてあるイメージを取れたか。取れなければ理由を記録に残し、呼ぶ側が組み立てに戻る */
-  const pullPublished = async (session: string): Promise<boolean> => {
-    const published = deps.published === undefined ? PUBLISHED_SESSION_IMAGE : deps.published;
-    const problem = await pullPublishedImage(run, published, session, () => progress({ step: null, total: null }));
+  const pullPublished = async (): Promise<boolean> => {
+    const { problem } = await ask(sessionImagePulled, { name: "session_image_pull" }, { onPull: () => progress({ step: null, total: null }) });
     if (problem !== null && problem !== "none") deps.onProblem(problem);
     return problem === null;
   };
@@ -139,19 +112,15 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
     const files = deps.files ?? (await readSessionFiles());
     const tags = sessionImageTags(files);
     if (await present(tags.session)) return tags.session;
-    if (await pullPublished(tags.session)) return tags.session;
-    const context = join(deps.dir, IMAGE_DIR);
-    await writeImageContext(context, files);
+    if (await pullPublished()) return tags.session;
     try {
       const base = !(await present(tags.base));
       const offset = base ? buildSteps(files["base.Dockerfile"]) : 0;
       const total = offset + buildSteps(files.Dockerfile);
       progress({ step: 0, total });
-      const args = sessionBuildArgs(context, tags);
-      if (base) await build(args.base, { offset: 0, total });
-      await build(args.session, { offset, total });
+      if (base) await build({ name: "session_image_build", layer: "base", timeout_ms: LONG_MS }, { offset: 0, total });
+      await build({ name: "session_image_build", layer: "session", timeout_ms: LONG_MS }, { offset, total });
     } finally {
-      await rm(context, { recursive: true, force: true });
       await dropBuildCache();
     }
     return tags.session;
@@ -161,18 +130,12 @@ export function createSessionImages(deps: ManagerDeps, host: SessionHost, builde
    * 組み立てる間も、始めるセッションは今のイメージを使う。前のイメージは、使うコンテナが無くなってから片付ける
    */
   const refreshImage = async (): Promise<void> => {
-    const files = deps.files ?? (await readSessionFiles());
-    const tags = sessionImageTags(files);
-    const made = await created(tags.session);
+    const made = await created(sessionImageTags(deps.files ?? (await readSessionFiles())).session);
     if (made === null || now() - made < IMAGE_MAX_AGE_MS) return;
-    const context = join(deps.dir, `${IMAGE_DIR}-refresh`);
-    await writeImageContext(context, files);
     try {
-      const args = sessionBuildArgs(context, tags);
-      await build(args.base);
-      await build(args.session);
+      await build({ name: "session_image_build", layer: "base", timeout_ms: LONG_MS });
+      await build({ name: "session_image_build", layer: "session", timeout_ms: LONG_MS });
     } finally {
-      await rm(context, { recursive: true, force: true });
       await dropBuildCache();
     }
   };

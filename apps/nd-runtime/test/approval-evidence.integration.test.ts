@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCommandRunner } from "../src/command.ts";
 import { COLLECTOR_IMAGE } from "../src/session-image.ts";
 import { sessionNames } from "../src/session-containers.ts";
-import { createOperatingManager } from "./fixtures/session-operate.ts";
+import { createOperatingManager } from "./fixtures/session-manager.ts";
 
 // 承認の証拠を、コンテナの中の利用者が書けず、消せず、置き場ごと差し替えられないこと（#2418。ndf-contract.md の「承認の証拠」）。
 // セッションのコンテナと同じ権限（--cap-drop ALL・no-new-privileges・利用者 node）のコンテナへ、本物の nd ランタイムの道で証拠を置く。

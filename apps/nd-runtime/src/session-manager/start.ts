@@ -1,7 +1,6 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts } from "@nd-factory/contracts/rows/local";
 import { githubLogin } from "@nd-factory/contracts/values";
-import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
 import { isThemeTalk, LONG_MS, missionBranchOf, SessionFailure, sessionNames } from "../session-containers.ts";
 import { type ManagerDeps, type Names, script, type SessionHost } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
@@ -59,7 +58,7 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
   const { placeFile, placeBundle } = parts.files;
 
   /** Docker とストレージを確かめ、移ってくるセッションなら受け取りを始めて、共通のイメージを用意する */
-  const prepareImage = async (i: SessionInstruction): Promise<string> => {
+  const prepareImage = async (i: SessionInstruction): Promise<void> => {
     const usable = await parts.host.version();
     if (usable !== "ready") throw new SessionFailure(usable, "");
     // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
@@ -70,22 +69,22 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
       await deps.carryIn.forget(i.session_id);
       deps.carryIn.receive(i);
     }
-    return await parts.images.ensureImage();
+    await parts.images.ensureImage();
   };
 
   /** 使うイメージ。テーマの相談は、開発の作業をしないので共通のイメージで始める */
-  const chooseImage = async (i: SessionInstruction, names: Names, tag: string, step: Step): Promise<ProjectChoice> => {
-    if (isThemeTalk(i)) return { image: tag, dockerfile: PROJECT_DOCKERFILE_NONE };
+  const chooseImage = async (i: SessionInstruction, step: Step): Promise<ProjectChoice> => {
+    if (isThemeTalk(i)) return { project: null };
     step("project_image");
-    return await parts.projectImages.projectImageOf(i.repository, names.auth, tag);
+    return await parts.projectImages.projectImageOf(i.repository);
   };
 
   /** Docker を使うリポジトリに、サイドカーを付ける。`cloned` は clone の出力。テーマの相談には付けない。Docker の無いまま始めるなら、その理由を返す */
-  const attachSidecar = async (i: SessionInstruction, names: Names, tag: string, cloned: string, step: Step): Promise<string | undefined> => {
+  const attachSidecar = async (i: SessionInstruction, names: Names, cloned: string, step: Step): Promise<string | undefined> => {
     // ミッションのセッションは ndf-home のほかのリポジトリも clone して開発するので、ndf-home が Docker を使わなくても付ける
     if (missionBranchOf(i) === null && (isThemeTalk(i) || !cloned.includes("docker: yes"))) return undefined;
     step("sidecar");
-    return await parts.sidecars.startSidecar(i, names, tag);
+    return await parts.sidecars.startSidecar(i, names);
   };
 
   /** 会話を起こす前に、コンテナの中のものを今の版にし、会話が読むものを置く。`unread` は読めなかった材料、`dockerProblem` は Docker の無いまま始める理由 */
@@ -134,23 +133,23 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
     await deps.holdMissionToken?.(i.session_id);
     const names = sessionNames(i.session_id, machineId);
     step("image");
-    const tag = await stages.prepareImage(i);
+    await stages.prepareImage(i);
 
     step("access");
-    await prepareAccess(i, names, tag);
+    await prepareAccess(i);
 
-    const chosen = await stages.chooseImage(i, names, tag, step);
+    const chosen = await stages.chooseImage(i, step);
 
     step("container");
-    if (i.carry === true) await freshenWork(i, names, tag);
+    if (i.carry === true) await freshenWork(i, names);
     const { running, keepsValues } = await bringUpContainer(i, names, chosen);
 
     step("repository");
     await placeReceivedProject(i.session_id);
     const cloned = await script(await execIn(names, ["clone", i.repository, ...branchArgs(i)], LONG_MS), "clone_failed");
-    const unread = i.consultation === undefined ? [] : await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
+    const unread = i.consultation === undefined ? [] : await withExchange(i, async () => await copyMaterials(i));
     await restoreCarry(i, step);
-    const dockerProblem = await stages.attachSidecar(i, names, tag, cloned, step);
+    const dockerProblem = await stages.attachSidecar(i, names, cloned, step);
 
     await placeHandoff(i, names.container, step);
     await placeValues(i, running, keepsValues, step);

@@ -1527,6 +1527,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine/detach_changes/update",
+    "operation": "machine.detach_changes.update",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/registrations/delete",
+    "operation": "machine.registrations.delete",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine/mission_tokens/create",
     "operation": "machine.mission_tokens.create",
     "endpoint": "machine"

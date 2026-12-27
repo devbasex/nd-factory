@@ -14,6 +14,7 @@ import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
+import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { connectedNotice } from "./registrations.ts";
@@ -181,8 +182,10 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const set = machineSet(auth, request, context, devRequests, nowMs);
   const stopped = stopColumns(row, request, new Date(nowMs).toISOString());
   Object.assign(set, stopped.set);
+  const isUndone = row.detach !== undefined && isDetachOver(row, request.stop, supportsFeature(context.runtime, "machine_detach"));
   const also: TransactItem[] = request.paused ? [] : await activeWrites(auth, request, deps, local, set, nowMs);
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
+  if (isUndone) also.push(dropDetachChanges(auth.machineId));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);
   // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
@@ -193,7 +196,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     deps.db,
     row,
     auth.accept,
-    { nowMs, expectState: first ? "pending" : "online", set, remove: stopped.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    { nowMs, expectState: first ? "pending" : "online", set, remove: [...stopped.remove, ...(isUndone ? ["detach"] : [])], rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
     also,
     context.log,
   );
@@ -232,11 +235,17 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   await settle("計画に無い自分の Issue の結果を書けない", undefined, () => local.ownIssuesResults(deps.db, auth.machineId, request.own_issues_results ?? [], nowMs));
   await settle("計画に入れる頼みの結果を書けない", undefined, () => local.queueAddResults(deps.db, auth.machineId, request.queue_add_results ?? [], nowMs));
 
+  // nd ランタイムが使える機能として知らせ、同じ名前のフィーチャートグルが持ち主に On か
+  const isServed = async (name: "context_extension" | "local_environment"): Promise<boolean> => supportsFeature(context.runtime, name) && (await deps.featureFlags?.isOn(name, auth.userId)) === true;
   // 会話の量の上限の延長（#2333）。前の版の nd ランタイムとトグルが Off の間は、受けず、渡さない。結果は一時停止の間も受ける
-  const isExtendable = supportsFeature(context.runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
+  const isExtendable = await isServed("context_extension");
   if (isExtendable) await settle("延長の待ちを書けない", undefined, () => local.contextExtensionsHeartbeat(deps.db, auth.machineId, request.context_extensions ?? [], request.context_extension_results ?? [], nowMs));
   // 読めなければ載せず、次のハートビートで渡す
   const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
+  // ローカル検証環境（#2947）。扱えない版とトグルが Off の間は、受けず、渡さない。状態と結果は一時停止の間も受ける
+  const hasLocalEnvs = await isServed("local_environment");
+  if (hasLocalEnvs) await settle("ローカル検証環境の状態を書けない", undefined, () => local.localEnvsHeartbeat(deps.db, row, request.local_envs ?? [], request.local_env_results ?? [], nowMs));
+  const localEnvsWanted = hasLocalEnvs && !request.paused ? await settle("ローカル検証環境への頼みを読めない", [], () => local.localEnvsWanted(deps.db, row)) : [];
 
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
@@ -256,6 +265,9 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
   // 受け入れテストの一覧のうち、送ってほしいもの（#2520）。一時停止の間は載らない（要求の形が断る）
   const testsWanted = await settle("受け入れテストの見出しを読めない", [], () => local.acceptanceTestsWanted(deps.db, row, request.acceptance_tests ?? [], nowMs));
+
+  // 読めなければ載せず、次のハートビートで渡す
+  const detachWanted = isUndone ? null : await settle("切り離しの指示を読めない", null, () => detachWantedFor(deps.db, row));
 
   const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     local.intervalFor(deps.db, auth.userId, nowMs),
@@ -282,6 +294,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...flagged("has_session_instructions", hasSessionInstructions || hasBrowsers || resumes.started || resumed === true),
       ...(stop === undefined || resumed === null ? {} : { stop_seen: stop.generation }),
       ...given("stop_wanted", stopOrderFor(row, request.stop_taken)),
+      ...given("detach_wanted", detachWanted),
       ...flagged("has_auth_logins", hasAuthLogins),
       ...given("ndf_settings_viewed", settingsViewed),
       ...given("queue_run_viewed", queueViewed),
@@ -291,6 +304,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(ownAsks.adds.length === 0 ? {} : { queue_adds_wanted: ownAsks.adds }),
       ...(testsWanted.length === 0 ? {} : { acceptance_tests_wanted: testsWanted }),
       ...(extensionAnswers.length === 0 ? {} : { context_extension_answers: extensionAnswers }),
+      ...(localEnvsWanted.length === 0 ? {} : { local_envs_wanted: localEnvsWanted }),
       ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),
