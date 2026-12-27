@@ -1,11 +1,10 @@
-import type { CfnElement } from "aws-cdk-lib";
 import { Match } from "aws-cdk-lib/assertions";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BASE_SETTINGS, INFRA_SETTINGS, PIPELINE_SETTINGS, hourlyCostResources, nameViolations, resources, stackRuleViolations, untaggedResources, withClientId } from "../support.ts";
 import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, build, onlyResource, secretNamed, tableNamed } from "./support.ts";
 
-// どの領域も使う土台（決まり・表・ネットワークと進行表の DB と予算・秘密の器）
+// どの領域も使う土台（決まり・表・予算・秘密の器）
 
 let built: Built;
 beforeAll(() => {
@@ -39,7 +38,7 @@ describe("AppStack の決まり（client_id なし）", () => {
     expect(new Set(runtimes)).toEqual(new Set(["nodejs24.x"]));
   });
 
-  it("スタックの決まりの 9 をどれも破らない", () => {
+  it("スタックの決まりの 8 をどれも破らない", () => {
     expect(stackRuleViolations(built.template)).toEqual([]);
   });
 });
@@ -114,40 +113,12 @@ describe("AppStack の表", () => {
   });
 });
 
-describe("AppStack のネットワーク・進行表の DB・予算", () => {
-  it("ネットワーク・進行表の DB・予算が app のスタックにあり、ECS のクラスタは無い（受け入れ条件 4、#1204）", () => {
-    built.template.resourceCountIs("AWS::EC2::VPC", 1);
-    built.template.resourceCountIs("AWS::RDS::DBCluster", 1);
-    built.template.resourceCountIs("AWS::ECS::Cluster", 0);
+describe("AppStack の予算", () => {
+  it("予算と知らせのトピックが app のスタックにあり、進行テーブルの DB・ネットワーク・ECS のクラスタは無い（#2730）", () => {
+    const types = Object.values(resources(built.template)).map((r) => r.Type);
+    expect(types.filter((type) => /^(AWS::(RDS|EC2|ECS)::|Custom::VpcRestrictDefaultSG$)/.test(type))).toEqual([]);
     built.template.resourceCountIs("AWS::Budgets::Budget", 1);
     built.template.resourceCountIs("AWS::SNS::Topic", 1);
-    built.template.hasResourceProperties("AWS::EC2::VPC", { CidrBlock: "10.80.0.0/16" });
-  });
-
-  it("DB の用意の関数が app のスタックにあり、スタックの進行表の DB を指し、DynamoDB の権限を持たない（受け入れ条件 4）", () => {
-    const { stack, template } = built;
-    const fnId = stack.getLogicalId(stack.dbPrep.fn.node.defaultChild as CfnElement);
-    const fn = resources(template)[fnId]!;
-    expect(fn.Properties?.FunctionName).toBe("acme-test-db-prep");
-    expect(fn.Properties?.VpcConfig).toBeUndefined();
-    const clusterId = stack.getLogicalId(stack.progressDb.cluster.node.defaultChild as CfnElement);
-    const vars = (fn.Properties?.Environment as { Variables: Record<string, unknown> }).Variables;
-    expect(JSON.stringify(vars.DB_PREP_CLUSTER_ARN)).toContain(JSON.stringify({ Ref: clusterId }));
-    expect(vars.DB_PREP_SECRET_PREFIX).toBe("acme/test/progress-db/");
-    // 終わりの記録の口の権限は #6 が grantCompletionAccess で足す。この課題の版は足さない
-    const roleId = stack.getLogicalId(stack.dbPrep.fn.role!.node.defaultChild as CfnElement);
-    const policies = Object.values(resources(template)).filter(
-      (r) => r.Type === "AWS::IAM::Policy" && JSON.stringify(r.Properties?.Roles ?? []).includes(`"${roleId}"`),
-    );
-    expect(policies.length).toBeGreaterThan(0);
-    expect(JSON.stringify(policies)).not.toContain("dynamodb:");
-  });
-
-  it("サブネットの AZ は Fn::GetAZs の先頭の 2 つで、合成は AZ の lookup を求めない（cdk.context.json を作らない）", () => {
-    const subnets = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::EC2::Subnet");
-    const azs = subnets.map((r) => JSON.stringify(r.Properties?.AvailabilityZone)).sort();
-    const select = (i: number) => JSON.stringify({ "Fn::Select": [i, { "Fn::GetAZs": "" }] });
-    expect(azs).toEqual([select(0), select(1)]);
     expect(built.missing).toEqual([]);
   });
 });
@@ -158,11 +129,7 @@ describe("AppStack（インフラのキーあり）", () => {
     built = build(INFRA_SETTINGS);
   });
 
-  it("設定のファイルの値で VPC の範囲・最大 ACU・予算の額と範囲・宛先が変わる", () => {
-    built.template.hasResourceProperties("AWS::EC2::VPC", { CidrBlock: "10.20.0.0/20" });
-    built.template.hasResourceProperties("AWS::RDS::DBCluster", {
-      ServerlessV2ScalingConfiguration: Match.objectLike({ MaxCapacity: 16 }),
-    });
+  it("設定のファイルの値で予算の額と範囲・宛先が変わる", () => {
     const budget = onlyResource(built.template, "AWS::Budgets::Budget").props.Budget as Record<string, unknown>;
     expect(budget.BudgetLimit).toEqual({ Amount: 100, Unit: "USD" });
     expect(budget.FilterExpression).toBeUndefined();
@@ -178,7 +145,7 @@ describe("AppStack（インフラのキーあり）", () => {
 describe("AppStack の秘密の器", () => {
   it("合成の出力に秘密の値が無い（器は自動で作る値の設定だけを持つ）", () => {
     const secrets = Object.values(resources(built.template)).filter((r) => r.Type === "AWS::SecretsManager::Secret");
-    expect(secrets.map((r) => r.Properties?.Name).sort()).toEqual(["acme/test/google-oauth", "acme/test/progress-db-admin"]);
+    expect(secrets.map((r) => r.Properties?.Name).sort()).toEqual(["acme/test/google-oauth"]);
     for (const secret of secrets) {
       expect(secret.Properties?.SecretString).toBeUndefined();
       expect(secret.Properties?.GenerateSecretString).toBeDefined();
@@ -196,12 +163,10 @@ describe("AppStack の秘密の器", () => {
     ];
     // 合成は api-fn の束ねを含み 1 回が重いため、設定ごとに 1 回だけ作る
     const templates = variants.map((s) => build(s).template);
-    for (const name of ["acme/test/google-oauth", "acme/test/progress-db-admin"]) {
-      const seen = templates.map((template) => {
-        const secret = secretNamed(template, name);
-        return JSON.stringify({ id: secret.id, props: secret.props });
-      });
-      expect(new Set(seen).size, name).toBe(1);
-    }
+    const seen = templates.map((template) => {
+      const secret = secretNamed(template, "acme/test/google-oauth");
+      return JSON.stringify({ id: secret.id, props: secret.props });
+    });
+    expect(new Set(seen).size).toBe(1);
   }, 30_000);
 });

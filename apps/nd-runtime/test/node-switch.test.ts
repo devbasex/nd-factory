@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, readlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +24,10 @@ const OLD_UNIT = "[Service]\nExecStart=/opt/homebrew/bin/node nd-runtime.mjs run
 let h: Harness;
 let services: string[];
 let archives: Map<string, Buffer>;
+/** `run` のプロセスの /proc/<pid>/cgroup の中身（起動した systemd の単位） */
+let cgroup: string;
+const INSTALLED_CGROUP = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/nd-runtime.service\n";
+const OWN_CGROUP = "0::/system.slice/acme-nd.service\n";
 
 /** 公式の配布物と同じ形の作り物。中の `node` は `--version` に `v<版>`、`<配布物> --version` に nd ランタイムの版を返す */
 async function fakeNodeArchive(version: string): Promise<{ url: string; sha256: string }> {
@@ -52,6 +56,7 @@ beforeEach(async () => {
   if (memoryDir === undefined) delete process.env.ND_TEST_MEMORY_DIR;
   else process.env.ND_TEST_MEMORY_DIR = memoryDir;
   services = [];
+  cgroup = INSTALLED_CGROUP;
   archives = new Map();
   await writeFile(join(h.dir, RUNTIME_FILE), "// nd-runtime\n");
   await mkdir(dirname(unitPath()), { recursive: true });
@@ -64,9 +69,12 @@ beforeEach(async () => {
   io.env = { ...io.env, ND_NODE_MIRROR: MIRROR, XDG_STATE_HOME: dirname(h.dir) };
   // 常駐サービスの操作だけを記録し、tar と作り物の Node.js は本物を打つ
   io.exec = (command, args): Promise<ExecResult> => {
+    // テストを動かす環境の単位と端末を読まない
+    if (command === "cat") return Promise.resolve({ code: 0, output: cgroup });
+    if (command === "ps") return Promise.resolve({ code: 0, output: "?\n" });
     if (command === "systemctl" || command === "launchctl") {
       // 状態の問い合わせ（is-enabled・is-active・print）は操作でないので記録しない
-      if (!/is-enabled|is-active|print/.test(args.join(" "))) services.push([command, ...args].join(" "));
+      if (!/is-enabled|is-active|print|show/.test(args.join(" "))) services.push([command, ...args].join(" "));
       return Promise.resolve({ code: 0, output: "" });
     }
     return new Promise((resolve, reject) => {
@@ -212,6 +220,49 @@ describe("PC の Node.js で動く常駐が、同梱の Node.js へ移る", () =
     });
     await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "fetch_failed");
     expect(await readFile(unitPath(), "utf8")).toBe(OLD_UNIT);
+  });
+});
+
+describe("起動の設定を自分で管理している PC（#2202）", () => {
+  const PATH = () => bundledNodePath(h.dir);
+
+  it("設定を書き替えず、動く同梱の Node.js を置いて替える先を知らせる。設定を替えて起動し直すと、同梱の Node.js で動き、理由が消える", async () => {
+    const { sha256 } = await fakeNodeArchive("24.0.0");
+    cgroup = OWN_CGROUP;
+    const watched: [string, string, readonly string[]][] = [];
+    start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "25.2.1" }, watched);
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "service_missing");
+    expect(h.server.heartbeats.at(-1)).toMatchObject({ own_service: { node_path: PATH() } });
+    // 知らせたパスの Node.js は起動できる
+    expect(spawnSync(PATH(), ["--version"], { encoding: "utf8" }).stdout).toBe("v24.0.0\n");
+    // `install` の設定が残っていても、書き替えて 2 つ目の常駐を起こさない
+    expect(await readFile(unitPath(), "utf8")).toBe(OLD_UNIT);
+    expect([watched, services, await marker()]).toEqual([[], [], null]);
+    expect(await h.stop()).toBe(0);
+
+    h.io.io.nodePath = PATH();
+    const before = h.server.heartbeats.length;
+    start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "24.0.0" }, watched);
+    await h.runUntil(() => h.server.heartbeats.length > before);
+    expect(h.server.heartbeats.at(-1)?.node_switch_problem).toBeUndefined();
+    expect(h.server.heartbeats.at(-1)?.own_service).toEqual({ node_path: null });
+  });
+
+  it("同梱の Node.js を置けなければ、パスを載せずに理由だけを知らせる", async () => {
+    await fakeNodeArchive("24.0.0");
+    cgroup = OWN_CGROUP;
+    start({ dist: distOf("24.0.0", "0".repeat(64)), arch: "x64", version: "25.2.1" }, []);
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "digest_mismatch");
+    expect(h.server.heartbeats.at(-1)?.own_service).toEqual({ node_path: null });
+  });
+
+  it("端末で直に起動した nd ランタイムは、自分で管理しているとみなさず、今の理由だけを知らせる", async () => {
+    const { sha256 } = await fakeNodeArchive("24.0.0");
+    cgroup = "0::/user.slice/user-1000.slice/session-3.scope\n";
+    await rm(unitPath());
+    start({ dist: distOf("24.0.0", sha256), arch: "x64", version: "25.2.1" }, []);
+    await h.runUntil(() => h.server.heartbeats.at(-1)?.node_switch_problem === "service_missing");
+    expect(h.server.heartbeats.at(-1)?.own_service).toBeUndefined();
   });
 });
 

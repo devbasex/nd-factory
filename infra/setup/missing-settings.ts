@@ -11,7 +11,6 @@ export type MissingContext = {
   target: Target;
   readCostAllocationTags: (target: Target, keys: string[]) => Promise<Record<string, CostAllocationTagStatus>>;
   readOrganizationManager: (target: Target) => Promise<OrganizationManager>;
-  readGetAzsCount: (target: Target) => Promise<number>;
   readSaasMigration: (target: Target, tables: { saas: string; users: string }) => Promise<SaasMigrationStatus>;
 };
 
@@ -141,36 +140,6 @@ async function checkOpsNotifyEmails(ctx: MissingContext): Promise<MissingItem[]>
   ];
 }
 
-// AZ は Fn::GetAZs から 2 つ選ぶため、返す AZ が 2 つ未満だと反映がネットワークを作れずに止まる
-const MIN_GET_AZS = 2;
-
-// 値をシェルの 1 つの引数にする。安全な文字だけならそのまま、ほかは単一引用符で囲み、中の ' は '\'' にする
-export function shellArg(value: string): string {
-  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
-  return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
-async function checkGetAzs(ctx: MissingContext): Promise<MissingItem[]> {
-  let count: number;
-  try {
-    count = await ctx.readGetAzsCount(ctx.target);
-  } catch {
-    return [
-      {
-        key: "get_azs",
-        text: "Fn::GetAZs が返す AZ の数を確かめられない（ec2:DescribeSubnets・ec2:DescribeAvailabilityZones を許した profile で読む）",
-      },
-    ];
-  }
-  if (count >= MIN_GET_AZS) return [];
-  return [
-    {
-      key: "get_azs",
-      text: `Fn::GetAZs が返す AZ が ${count} つで、反映がネットワークを作れずに止まる。既定の VPC の別の AZ に既定のサブネットを作る（aws ec2 create-default-subnet --profile=${shellArg(ctx.target.profile)} --region=${shellArg(ctx.target.region)} --availability-zone <AZ>）か、既定のサブネットをすべて消す`,
-    },
-  ];
-}
-
 // 利用者が居るのに導入の時の移行が済んでいない環境では、SaaS 管理ページがだれにも出ない
 async function checkSaasMigration(ctx: MissingContext): Promise<MissingItem[]> {
   const names = { saas: resourceName(ctx.settings, TABLES.saas.suffix), users: resourceName(ctx.settings, TABLES.users.suffix) };
@@ -190,7 +159,6 @@ export const MISSING_CHECKS: readonly MissingCheck[] = [
   { label: "Web Push", run: checkWebPush },
   { label: "コスト配分タグ", run: checkCostAllocationTags },
   { label: "運用の知らせの宛先", run: checkOpsNotifyEmails },
-  { label: "Fn::GetAZs が返す AZ の数", run: checkGetAzs },
   { label: "導入の時の移行", run: checkSaasMigration },
 ];
 

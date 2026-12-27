@@ -18,6 +18,12 @@
         "service_missing": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The service configuration was not found. Reinstall on the machine with the steps below",
         "rolled_back": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. It could not start or connect after the switch, so the previous setup was restored. Reinstall on the machine with the steps below"
       },
+      "ownService": {
+        "switchPath": "You manage the startup configuration of nd runtime yourself on this machine. Change the Node.js path in that configuration to the bundled Node.js, then restart nd runtime. New path: {{path}}",
+        "digest_mismatch": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The downloaded Node.js differs from the expected value (SHA-256). The switch is retried automatically with the next version. If this continues, tell the operator of the service",
+        "start_failed": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. The bundled Node.js did not run on this machine. The switch is retried automatically with the next version. If this continues, tell the operator of the service",
+        "rolled_back": "nd runtime could not switch to its bundled Node.js and keeps running on the previous Node.js. It could not start or connect after the switch, so the previous setup was restored. The switch is retried automatically with the next version. If this continues, tell the operator of the service"
+      },
       "updateSteps": "How to update"
     },
     "runtimeUpdate": {

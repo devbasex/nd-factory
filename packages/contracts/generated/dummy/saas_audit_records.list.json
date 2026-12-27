@@ -20,7 +20,8 @@
               "display_name": "acme-dev",
               "action": "add"
             }
-          ]
+          ],
+          "developer_mode": null
         },
         {
           "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f200",
@@ -36,7 +37,8 @@
               "display_name": "acme",
               "action": "add"
             }
-          ]
+          ],
+          "developer_mode": null
         }
       ],
       "next_cursor": null
@@ -70,7 +72,8 @@
               "before": null,
               "after": true
             }
-          ]
+          ],
+          "developer_mode": null
         },
         {
           "record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f203",
@@ -90,7 +93,8 @@
               "before": false,
               "after": true
             }
-          ]
+          ],
+          "developer_mode": "connected"
         }
       ],
       "next_cursor": null

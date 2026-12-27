@@ -1,4 +1,5 @@
 import type { DelegationKind } from "@nd-factory/contracts/operation";
+import type { DeveloperMark } from "@nd-factory/contracts/rows/audit";
 import { readRow, rowReplaceOf } from "@nd-factory/contracts/row-codec";
 import { delegationKey, delegationUsedCodec, delegationUsedKey, type DelegationRow, type DelegationUsedRow } from "@nd-factory/contracts/rows/users";
 import { ACCESS_TOKEN_LIFETIME_MS, DELEGATION_TOKEN_PREFIX, MACHINE_TOKEN_PREFIX, MISSION_TOKEN_PREFIX, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
@@ -70,6 +71,12 @@ export type CognitoAdmin = {
 // 印のある委任はプロジェクトの並びが空でよく、空の委任は手元の会話を読む操作（LOCAL_READ_OPERATIONS）だけを呼べる（requestReject）
 export type DelegationScope = { readonly projectIds: readonly Id<"prj">[]; readonly operations: DelegationKind; readonly localMachines?: boolean };
 
+// 開発者モードの接続（docs/nd-factory/local-browser.md の「開発者モード」）の印。agent は、つないだタブからの AI の操作で、つないだセッションを持つ。
+// 人に限る操作も本人と同じに通すが、操作の記録と冪等の鍵はそのセッションの AI として分ける。
+// connected は、その接続が開いている間に、同じサインインから来た印の無い要求で、記録に残すだけで扱いは変えない
+export type DeveloperConnection = { readonly connectionId: Id<"bcn">; readonly sessionId: Id<"ses"> };
+export type DeveloperUse = ({ readonly kind: "agent" } & DeveloperConnection) | { readonly kind: "connected" };
+
 export type Principal =
   // sessionId は検証した token の origin_jti（そのサインインのセッションの識別子）、boundAuthTime は対応の行の bound_auth_time
   // （結んだ時のサインインの時刻。UTC の ISO 8601）、authTime は要求の token の auth_time（エポックの秒。既にある利用者がサインインし直した
@@ -82,6 +89,7 @@ export type Principal =
       readonly sessionId: string;
       readonly boundAuthTime: string;
       readonly authTime: number;
+      readonly developer?: DeveloperUse;
     }
   // Cognito の token は正しいが、まだ利用者へ結んでいない主体（初めてのサインインとログインの付け替え）。sessions.create だけに渡し、そのハンドラーが
   // login の値（検証した主体とサーバーの側で得た IdP の主体）で利用者・ログインの組・IdP の主体の一意の行・Cognito の主体の対応の行を作る
@@ -95,8 +103,8 @@ export type Principal =
       readonly clientName: string;
     }
   // ミッションのセッションの AI と、手元の Chrome のつないだタブを操作する AI。sessionId はそのセッション（ses_…）で、人の sessionId（サインインのセッション）とは別のもの。
-  // つないだタブの印から接続を引けなければ null
-  | { readonly kind: "mission"; readonly userId: Id<"usr">; readonly sessionId: Id<"ses"> | null }
+  // つないだタブの印から接続を引けなければ null。isTab は、つないだタブから来た印
+  | { readonly kind: "mission"; readonly userId: Id<"usr">; readonly sessionId: Id<"ses"> | null; readonly isTab?: true }
   | { readonly kind: "machine"; readonly userId: Id<"usr">; readonly machineId: Id<"mch"> }
   | { readonly kind: "github" }
   // DB セットアップ関数（HTTP のルートも token も持たず、API と定期ジョブが非同期で呼ぶ。#13）。authenticate は作らず、
@@ -104,11 +112,25 @@ export type Principal =
   | { readonly kind: "db_prep"; readonly projectId: Id<"prj">; readonly prepId: string }
   | { readonly kind: "patrol" };
 
+export type HumanPrincipal = Extract<Principal, { kind: "human" }>;
 export type SelfPrincipal = Extract<Principal, { kind: "human" } | { kind: "mission" }>;
 
 // 本人として扱う主体（本人のログインと、本人のミッションのセッションの AI）か。ミッションの証明に閉じる操作は、認可（authorize）が先に断る
 export function isSelf(principal: Principal): principal is SelfPrincipal {
   return principal.kind === "human" || principal.kind === "mission";
+}
+
+// 開発者モードの接続の AI が操作しているなら、その接続とセッション。ほかは null
+export const developerAgentOf = (principal: Principal): DeveloperConnection | null => (principal.kind === "human" && principal.developer?.kind === "agent" ? principal.developer : null);
+
+// 手元の Chrome のつないだタブから来た要求か
+export const isFromTab = (principal: Principal): boolean => (principal.kind === "mission" && principal.isTab === true) || developerAgentOf(principal) !== null;
+
+// 操作の記録と承認の答えに残す、開発者モードの接続の印。無ければ undefined
+export function developerMarkOf(principal: Principal): DeveloperMark | undefined {
+  const agent = developerAgentOf(principal);
+  if (agent !== null) return { kind: "agent", connection_id: agent.connectionId };
+  return principal.kind === "human" && principal.developer !== undefined ? { kind: "connected" } : undefined;
 }
 
 // 本人だけが呼べる操作の主体と、その利用者。認可がほかの主体を断つので、投げるのは実装の誤りのとき
@@ -202,6 +224,9 @@ export type AuthReaders = {
   mission(userId: Id<"usr">, sessionId: Id<"ses">): Promise<readonly MissionRecord[] | null>;
   // 手元の Chrome のつないだタブの印の値（接続の ID のはずの、要求から届いた文字列）から、つないだ本人のセッションを引く。引けなければ null
   connectedSession(userId: Id<"usr">, connectionId: string): Promise<Id<"ses"> | null>;
+  // 本人の、開いていて開発者モードが今も効く接続。connectionId はつないだタブの印の値で、null なら同じサインインから開いた接続を探す。
+  // 無いか、確かめられなければ null。読み手が無い環境では、開発者モードを効かせない
+  developerConnection?(principal: HumanPrincipal, connectionId: string | null): Promise<DeveloperConnection | null>;
 };
 
 export type AuthDeps = {
@@ -317,6 +342,12 @@ async function human(token: string, operation: string, deps: AuthDeps): Promise<
   return login.ok ? ok({ kind: "newcomer", login: login.value }) : login;
 }
 
+// 開発者モードの接続の AI の鍵を、本人の鍵と分ける。本人の要求の保存した結果を、同じ鍵を送った AI へ返さない
+function agentKey(principal: HumanPrincipal, key: string): string {
+  const agent = developerAgentOf(principal);
+  return agent === null ? key : `MISSION#${key}#${agent.sessionId}`;
+}
+
 // 冪等の鍵の主体の部分（docs/nd-factory/detail/core.md の「冪等キー」）。
 // 主体の種類ごとに頭を変え、種類の違う主体の鍵が重ならないようにする（利用者の ID は usr_ の頭を持つ）
 export function idempotencyPrincipalKey(principal: Principal, operation: string): string {
@@ -330,7 +361,7 @@ export function idempotencyPrincipalKey(principal: Principal, operation: string)
   switch (principal.kind) {
     case "human":
       // logins.create だけは要求のセッションと結んだ時のサインインの時刻で区切り、同じ利用者の別のセッションの再送へ保存した結果を返さない
-      return operation === LOGINS_CREATE ? `${principal.userId}#LINK#${principal.cognitoSub}#${principal.sessionId}#${principal.boundAuthTime}` : principal.userId;
+      return agentKey(principal, operation === LOGINS_CREATE ? `${principal.userId}#LINK#${principal.cognitoSub}#${principal.sessionId}#${principal.boundAuthTime}` : principal.userId);
     case "newcomer":
       // 認可が sessions.create の外を先に拒むため、ここへ届くのは実装の誤り
       throw new Error(`まだ結んでいない人の冪等の鍵は sessions.create だけ: ${operation}`);
@@ -448,12 +479,15 @@ function github(req: InboundRequest, deps: AuthDeps): Outcome {
   return webhookSignatureMatches(req.rawBody, deps.webhookSecret, req.signature ?? null) ? ok({ kind: "github" }) : unauthorized("signature");
 }
 
-// つないだタブから来た本人の要求を、ミッションの証明と同じ主体にする。印があれば、値から接続を引けなくても本人として通さない
+// つないだタブから来た本人の要求を、ミッションの証明と同じ主体にする。印があれば、値から接続を引けなくても本人として通さない。
+// 開発者モードが今も効く接続だけは、本人の主体のまま AI の操作の印を付け、人に限る操作を止めない
 async function throughTab(principal: Principal, { agentConnection = null }: InboundRequest, { readers }: AuthDeps): Promise<Principal> {
-  if (agentConnection === null) return principal;
-  if (principal.kind === "newcomer") return { ...principal, isAgent: true };
+  if (principal.kind === "newcomer") return agentConnection === null ? principal : { ...principal, isAgent: true };
   if (principal.kind !== "human") return principal;
-  return { kind: "mission", userId: principal.userId, sessionId: await readers.connectedSession(principal.userId, agentConnection) };
+  const developer = (await readers.developerConnection?.(principal, agentConnection)) ?? null;
+  if (agentConnection === null) return developer === null ? principal : { ...principal, developer: { kind: "connected" } };
+  if (developer !== null) return { ...principal, developer: { kind: "agent", ...developer } };
+  return { kind: "mission", userId: principal.userId, sessionId: await readers.connectedSession(principal.userId, agentConnection), isTab: true };
 }
 
 async function decide(req: InboundRequest, deps: AuthDeps): Promise<Outcome> {

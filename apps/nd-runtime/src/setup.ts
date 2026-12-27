@@ -23,6 +23,7 @@ import type { Io } from "./io.ts";
 import { initCommand, machineIdOf, type KeysDeps } from "./keys.ts";
 import { type NodeEnv, RUNNING_NODE } from "./node-switch.ts";
 import { KEY_FILES, loadSigner } from "./keystore.ts";
+import { refusesForOwnService } from "./own-service.ts";
 import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
 import { confirmServiceReached } from "./status.ts";
@@ -159,6 +160,8 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
     io.err("直してから、フロントのコマンドをもう一度実行してください。何も変更していません");
     return 1;
   }
+
+  if (await refusesForOwnService(io, dir, "setup")) return 1;
 
   const before = await readState(dir);
   const owner = opts.code.slice("ndfr_".length).split(".")[0];

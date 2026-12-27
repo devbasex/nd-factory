@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
+import { developerMarkKind } from "../rows/audit.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { sessionNumber } from "../rows/local.ts";
 import { at } from "./fields.ts";
@@ -132,6 +133,8 @@ const auditRow = z.strictObject({
   entry,
   operation: z.string().regex(/^[a-z_]+\.[a-z_]+$/),
   target: z.string().min(1).max(128).nullable(),
+  // 開発者モードの印。読む人が自分の記録を読むときだけ返す（ほかの人には、開発者モードがあることを見せない）
+  developer_mode: developerMarkKind.nullable(),
   result: z.strictObject({
     outcome: z.enum(["ok", "partial", "rejected"]),
     status: z.int().min(100).max(599),
@@ -158,6 +161,7 @@ const audit = (n: number, over: Partial<AuditRow>): AuditRow => ({
   entry: "screen",
   operation: "projects.update",
   target: `prj_${uuid(0xa011)}`,
+  developer_mode: null,
   result: { outcome: "ok", status: 200, reasons: [] },
   ...over,
 });
@@ -197,7 +201,7 @@ export const AUDIT_OPERATIONS = [
       edge: [
         list([
           audit(7, { operation: "organizers.create", target: "t".repeat(128) }),
-          audit(6, { actor: { kind: "mission", user_id: SELF, display_name: "o".repeat(32), session_short_id: null } }),
+          audit(6, { actor: { kind: "mission", user_id: SELF, display_name: "o".repeat(32), session_short_id: null }, developer_mode: "agent" }),
         ]),
       ],
       byRole: { owner: [list(TEAM_RECORDS)], member: [list(OWN_RECORDS)] },

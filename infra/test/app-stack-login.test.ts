@@ -44,7 +44,7 @@ const LOGIN_TYPES = [
   "AWS::SecretsManager::Secret",
 ];
 
-// スタックの直の子の L2 の資源（addLogin が作る）の中の論理 ID。ネットワーク・進行表の DB などの合成の部品
+// スタックの直の子の L2 の資源（addLogin が作る）の中の論理 ID。サービスの表などの合成の部品
 // （Resource でない Construct）の中の秘密の器は、ログインの資源に数えない
 function directResourceIds(stack: AppStack): Set<string> {
   const ids = new Set<string>();

@@ -1,11 +1,11 @@
 import type { AuditBrowser } from "@nd-factory/contracts/rows/audit";
 import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
 import { BROWSER_CONNECTIONS_MAX, type BrowserConnectionInstruction, type BrowserConnectionStatus, type BrowserConnectionsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
-import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, browserConnectionKey, type BrowserConnectionRow, type BrowserEndReason } from "@nd-factory/contracts/rows/local/browser-connections";
 import { browserPresenceCodec, LOCAL_BROWSER_ORIGINS_MAX, localBrowserCodec } from "@nd-factory/contracts/rows/users";
-import { type AuthReaders, isSelf } from "@nd-factory/core/auth";
+import { type AuthReaders, type HumanPrincipal, isSelf } from "@nd-factory/core/auth";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -18,14 +18,15 @@ import { findOwnBrowser, pendingChoice, presencesOf, presenceState } from "../lo
 import { machineAuditItem } from "../machines/machine-auth.ts";
 import { readEveryMachine } from "../machines/rows.ts";
 import { type Loaded, load, loadAll } from "../projects/rows.ts";
-import { developerModeChecks, whenFlagOn } from "../saas/index.ts";
+import { developerModeChecks, hasDeveloperMode, whenFlagOn } from "../saas/index.ts";
 import { readContainers } from "./consultations.ts";
-import { readContainer } from "./containers.ts";
+import { isMissionRow, readContainer } from "./containers.ts";
 import { cutLink, signInOf, type EditorAccess, openableSession } from "./editors.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
 import type { LinkClosing, LinkOpener } from "./relay-links.ts";
-import { isExpired } from "./rows.ts";
+import { askConversationWrites, conversationOf } from "./queue-asks.ts";
+import { isExpired, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -84,15 +85,54 @@ function endedReason({ link }: OpenRow, editor: EditorLink | null, nowMs: number
 const endOf = async (access: EditorAccess | undefined, row: BrowserConnectionRow, nowMs: number): Promise<BrowserEndReason | null> =>
   access === undefined || !isOpen(row) ? null : endedReason(row, await access.store.editor(editorIdOf(row.link)), nowMs);
 
+/** 本人のマシンの下の、その ID の接続。印の値の形が違うか、本人の接続でなければ undefined */
+async function findOwnConnection(db: Db, userId: Id<"usr">, value: string): Promise<BrowserConnectionRow | undefined> {
+  const connectionId = parseId("bcn", value);
+  if (connectionId === null) return undefined;
+  const machines = await readEveryMachine(db, userId);
+  const reads = await Promise.all(machines.map(({ machine_id }) => load<BrowserConnectionRow>(db, browserConnectionCodec, browserConnectionKey({ machine_id, connection_id: connectionId }), "local")));
+  return reads.find((read) => read !== null)?.row;
+}
+
+/** そのサインインから、フロントがつないだ接続の行 */
+async function connectionsOfSignIn(db: Db, { userId, cognitoSub, sessionId }: HumanPrincipal, nowMs: number): Promise<BrowserConnectionRow[]> {
+  const machines = await readEveryMachine(db, userId);
+  const reads = await Promise.all(machines.map(({ machine_id }) => readConnections(db, machine_id, nowMs)));
+  return reads.flat().map(({ row }) => row).filter(({ link }) => link?.cognito_sub === cognitoSub && link.login_session_id === sessionId);
+}
+
+/** 開いていて、開発者モードが今も効く接続か。ミッションのセッションでは効かせない（docs/nd-factory/mission-freedom.md の Q3） */
+async function isLiveDeveloper(access: EditorAccess, db: Db, row: BrowserConnectionRow, nowMs: number): Promise<boolean> {
+  if (!isDeveloper(row) || !isOpen(row) || (await endOf(access, row, nowMs)) !== null) return false;
+  const container = await readContainer(db, row.machine_id, row.session_id);
+  return container !== null && !isMissionRow(container) && (await developerModeChecks(db, row.user_id as Id<"usr">, container.project_id)) !== null;
+}
+
+/**
+ * 開発者モードが今も効く接続を、要求のたびに引く認証の読み手（docs/nd-factory/local-browser.md の「開発者モード」）。
+ * 読めないときは投げずに null を返し、印のある要求を、ミッションの証明と同じに扱わせる
+ */
+export function createDeveloperConnectionReader({ flags, editors, log }: Pick<LocalDeps, "flags" | "editors" | "log">, db: Db, clock: Clock): NonNullable<AuthReaders["developerConnection"]> {
+  return async (principal, value) => {
+    try {
+      // どの要求でも通るので、開発者モードを入れていない人では、マシンと接続を読まない
+      if (editors === undefined || flags === undefined || !(await flags.isOn("local_browser", principal.userId)) || !(await hasDeveloperMode(db, principal.userId))) return null;
+      const nowMs = clock.epochMs();
+      const rows = value === null ? await connectionsOfSignIn(db, principal, nowMs) : [await findOwnConnection(db, principal.userId, value)];
+      for (const row of rows) {
+        if (row !== undefined && (await isLiveDeveloper(editors, db, row, nowMs))) return { connectionId: row.connection_id as Id<"bcn">, sessionId: row.session_id as Id<"ses"> };
+      }
+      return null;
+    } catch (error) {
+      log?.warn("開発者モードの接続かを確かめられない", { error: error instanceof Error ? error.name : "unknown" });
+      return null;
+    }
+  };
+}
+
 /** つないだタブの印（接続の ID）から、つないだセッションを引く認証の読み手。切れた直後の要求も引けるよう、接続の状態は見ない。本人の接続でなければ null */
 export function createConnectedSessionReader(db: Db): AuthReaders["connectedSession"] {
-  return async (userId, value) => {
-    const connectionId = parseId("bcn", value);
-    if (connectionId === null) return null;
-    const machines = await readEveryMachine(db, userId);
-    const reads = await Promise.all(machines.map(({ machine_id }) => load<BrowserConnectionRow>(db, browserConnectionCodec, browserConnectionKey({ machine_id, connection_id: connectionId }), "local")));
-    return (reads.find((read) => read !== null)?.row.session_id as Id<"ses"> | undefined) ?? null;
-  };
+  return async (userId, value) => ((await findOwnConnection(db, userId, value))?.session_id as Id<"ses"> | undefined) ?? null;
 }
 
 /** 登録済みのこの Chrome が、セッションに今つながっているか。登録していないか、つながりを確かめられなければ偽 */
@@ -153,10 +193,25 @@ async function isSignedBy(publicKey: string, text: string, signature: string): P
   }
 }
 
-/** 初めにつないだ時刻。途切れただけのつなぎ直しでは、前の時刻を引き継ぐ */
-function openedAt({ state, link, end_reason }: BrowserConnectionRow, nowMs: number): string {
-  const isContinued = link !== null && (state === "open" || INTERRUPTIONS.has(end_reason));
-  return isContinued ? link.opened_at : new Date(nowMs).toISOString();
+/** 途切れただけのつなぎ直しで引き継ぐ、前のつながり。無ければ null */
+const continuedLink = ({ state, link, end_reason }: BrowserConnectionRow): Link | null => (state === "open" || INTERRUPTIONS.has(end_reason) ? link : null);
+
+/** 開発者モードでつながった会話へ送る、承認の決まり（docs/nd-factory/local-browser.md の「記録の残り方」） */
+const DEVELOPER_RULE_TEXT =
+  "手元の Chrome に、開発者モードでつながりました。nd-factory のページの承認などの操作も止まりませんが、承認するかを決めるのは利用者です。本番へのマージ・リリース・版上げの承認と、NDF の共通原則が人の承認を求める操作は、利用者が会話で名指しして頼んだときだけ押してください。頼まれていなければ押さず、利用者の答えを待ってください。";
+
+/**
+ * 承認の決まりを、オーガナイザーとバトラーの今の会話へ送る書き込み。会話が無ければ空で、次に延ばすときに送る。
+ * 承認を今までどおり断るミッションのセッションには送らない
+ */
+async function developerRuleWrites(db: Db, container: SessionContainerRow, clock: Clock): Promise<TransactItem[]> {
+  if (isMissionRow(container)) return [];
+  const machineId = container.machine_id as Id<"mch">;
+  const sessions = await readSessions(db, machineId);
+  return (["organizer", "butler"] as const).flatMap((role) => {
+    const conversation = conversationOf(container, sessions, clock.epochMs(), role);
+    return conversation === null ? [] : askConversationWrites({ machineId, conversation, text: DEVELOPER_RULE_TEXT, clock });
+  });
 }
 
 /** 頼みを、本人が選んだ Chrome とつなぎ、フロント用のチケットを 1 回だけ返す */
@@ -187,7 +242,10 @@ function openHandler(deps: LocalDeps): Handler {
     // 前のページの接続が残っていれば切る。同じ接続の両端は、いつも 1 組だけにする
     const replaced = isOpen(row) ? (ended ?? "replaced") : null;
     if (isOpen(row)) await cutLink(access, editorIdOf(row.link));
-    const opened_at = openedAt(row, nowMs);
+    const continued = continuedLink(row);
+    const opened_at = continued?.opened_at ?? now;
+    const wasTold = continued !== null && row.developer_rule_told === true;
+    const rule = developer_mode && !wasTold ? await developerRuleWrites(ctx.db, container, ctx.clock) : [];
     const linkExpiresAtMs = nowMs + EDITOR_LINK_TTL_MS;
     const editorId = newId("edt", ctx.clock);
     const ticket = newEditorTicket(nowMs);
@@ -198,7 +256,8 @@ function openHandler(deps: LocalDeps): Handler {
       result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString(), developer_mode } },
       writes: [
         // 並んだ要求に外れたら読み直す。先の要求が値を替えているので、同じ署名は 2 回通らない
-        change(read, { state: "open", challenge: newTokenSecret(), link, end_reason: null, developer_mode }, nowMs, "rebuild"),
+        change(read, { state: "open", challenge: newTokenSecret(), link, end_reason: null, developer_mode, developer_rule_told: wasTold || rule.length > 0 }, nowMs, "rebuild"),
+        ...rule,
         ...(developer ?? []),
         // 登録の削除と並んでつながない
         replaceRead({ table: "users", codec: localBrowserCodec, read: browser, next: { ...browser.row, last_used_at: now }, onConflict: "rebuild" }),
@@ -206,7 +265,10 @@ function openHandler(deps: LocalDeps): Handler {
         ...(replaced === null ? [] : [disconnectAudit(row, replaced, ctx.clock)]),
       ],
       auditBrowser: { event: "connected", origins: row.origins, reason: null, developer_mode },
-      afterCommit: async () => void (await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id })),
+      afterCommit: async () => {
+        await wakeMachines(deps, ctx.db, principal.userId, { type: "session", machineId: machine.machine_id });
+        if (rule.length > 0) await wakeMachines(deps, ctx.db, principal.userId, { type: "input", machineId: machine.machine_id });
+      },
     };
   };
 }
@@ -256,7 +318,14 @@ const extendHandler =
     }
     const untilMs = nowMs + EDITOR_LINK_TTL_MS;
     if (!(await deps.editors.store.extend(editorIdOf(row.link), nowMs, untilMs))) return closed;
-    return { result: { ok: true, item: { connection_id: row.connection_id, link_expires_at: new Date(untilMs).toISOString(), developer_mode } }, writes: isDeveloper(row) === developer_mode ? [] : [change(read, { developer_mode }, nowMs, "rebuild"), ...(developer ?? [])] };
+    // つないだ後に開発者モードになったか、つないだときに会話が無かった
+    const rule = container !== null && developer_mode && row.developer_rule_told !== true ? await developerRuleWrites(ctx.db, container, ctx.clock) : [];
+    const isChanged = isDeveloper(row) !== developer_mode || rule.length > 0;
+    return {
+      result: { ok: true, item: { connection_id: row.connection_id, link_expires_at: new Date(untilMs).toISOString(), developer_mode } },
+      writes: isChanged ? [change(read, { developer_mode, ...(rule.length > 0 ? { developer_rule_told: true } : {}) }, nowMs, "rebuild"), ...rule, ...(developer ?? [])] : [],
+      ...(rule.length > 0 ? { afterCommit: async () => void (await wakeMachines(deps, ctx.db, row.user_id as Id<"usr">, { type: "input", machineId: row.machine_id })) } : {}),
+    };
   };
 
 const closeHandler =

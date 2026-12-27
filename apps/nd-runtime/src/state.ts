@@ -302,8 +302,13 @@ async function readLockText(path: string): Promise<string | null> {
 
 /** ロックのファイルがあり、その持ち主のプロセスが動いているか（`status` が `run` の動きを確かめる。ロックは取らない） */
 export async function lockOwnerAlive(dir: string, name = "lock"): Promise<boolean> {
+  return (await lockOwner(dir, name)) !== null;
+}
+
+/** ロックの持ち主の、動いているプロセスの ID。無いか、動いていなければ null */
+export async function lockOwner(dir: string, name = "lock"): Promise<number | null> {
   const text = await readLockText(join(dir, name));
-  return text !== null && isProcessAlive(text);
+  return text !== null && isProcessAlive(text) ? Number(text) : null;
 }
 
 /** ロックの中身（プロセスの ID）のプロセスが動いているか。数でない中身は動いていないものとして扱う */

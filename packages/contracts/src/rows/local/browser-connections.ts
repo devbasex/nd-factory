@@ -57,6 +57,8 @@ export const browserConnectionRow = overwriteRow(1, {
   end_reason: browserEndReason.nullable(),
   // 最後につないだか延ばしたときに、開発者モードだったか（docs/nd-factory/local-browser.md の「開発者モード」）。無い行は、開発者モードではない
   developer_mode: z.boolean().optional(),
+  // このつながりで、開発者モードの承認の決まりを会話へ送ったか。無い行は、まだ送っていない
+  developer_rule_told: z.boolean().optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,

@@ -39,8 +39,8 @@ export const dbPrepOutcome = z.discriminatedUnion("result", [
 // test/db-prep.test.ts で照らす。dataApiCallSeconds と dataApiTxIdleSeconds は Data API が決める値で、関数からは変えない。
 // この定数が時間の値の正本で、実際の資源はここを読む。照らしをインフラの値の変化でも落とすため、読み手は
 // 値を写さずこの定数を参照し、合成のテストで合成の出力と定数の一致を照らす:
-// - functionTimeoutSeconds と maxEventAgeSeconds: DB の用意の関数の資源（infra/lib/db-prep-function.ts、#13 の U7）
-//   が Timeout と MaximumEventAgeInSeconds に使い、infra/test/db-prep-function.test.ts で照らす
+// - functionTimeoutSeconds と maxEventAgeSeconds: DB の用意の関数の Timeout と MaximumEventAgeInSeconds。
+//   関数の資源は #2730 でスタックから外した
 // - prepDeadlineSeconds と patrolIntervalSeconds: 見回りの資源とスケジュール、API の期限（#6）が使う
 export type DbPrepTiming = Readonly<{
   maxEventAgeSeconds: number;
@@ -60,7 +60,7 @@ export const DB_PREP_TIMING: DbPrepTiming = Object.freeze({
   patrolIntervalSeconds: 300,
 });
 
-// DB の用意の関数へ渡す環境変数の名前。資源（infra/lib/db-prep-function.ts、#13 の U7）が値を入れ、
+// DB の用意の関数へ渡す環境変数の名前。関数の資源（#2730 でスタックから外した）が値を入れ、
 // 起点（apps/api/src/entries/db-prep.ts）が読む。両方がこの定数を参照し、名前を写さない
 export const DB_PREP_ENV = Object.freeze({
   // 進行表の DB のクラスタの ARN（Data API の resourceArn）

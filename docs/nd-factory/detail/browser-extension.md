@@ -226,7 +226,7 @@ covers:
 
 ## つないだタブの要求の印
 
-操作しているタブの要求に、ヘッダー `nd-agent-connection`（名前の正本は `packages/contracts/src/app-mark.ts`）を付ける。値は接続の ID である。API は、印のある本人の要求を [ミッションの証明と同じに扱い](../mission-freedom.md#手元の-chrome-で開いた-nd-factory)、承認の答えなどを断る。本人の操作は増えず、断りの文も足さない。
+操作しているタブの要求に、ヘッダー `nd-agent-connection`（名前の正本は `packages/contracts/src/app-mark.ts`）を付ける。値は接続の ID である。API は、印のある本人の要求を [ミッションの証明と同じに扱い](../mission-freedom.md#手元の-chrome-で開いた-nd-factory)、承認の答えなどを断る。[開発者モードの接続](browser-connections.md#開発者モードの接続からの要求) だけは止めない。本人の操作は増えず、断りの文も足さない。
 
 | 決まり | 理由 |
 | --- | --- |

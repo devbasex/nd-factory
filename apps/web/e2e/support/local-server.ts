@@ -83,6 +83,7 @@ export function machineRow(over: Row = {}): Row {
     free_memory_bytes: null,
     storage_unmeasured: false,
     node_switch_problem: null,
+    own_service: null,
     container_concurrency: null,
     storage: null,
     reserve_missing: false,

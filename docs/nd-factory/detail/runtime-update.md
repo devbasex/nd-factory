@@ -2,6 +2,7 @@
 covers:
   - "apps/nd-runtime/src/runtime-update.ts"
   - "apps/nd-runtime/src/node-switch.ts"
+  - "apps/nd-runtime/src/own-service.ts"
   - "apps/web/src/screens/shared/runtime-update.tsx"
 ---
 # フロントからの更新
@@ -72,11 +73,25 @@ sequenceDiagram
 - 版だけがあって理由の無い記録では、1 回だけやり直す。理由が分からないと、持ち主に次にすることを出せない
 - `fetch_failed` だけは注意でなく補足として出す。通信が戻れば、持ち主が何もしなくても移れる
 
+### 起動の設定を自分で管理している PC
+
+`install` の作っていない設定（macOS の LaunchDaemon、Linux の systemd の単位など）から起動された nd ランタイムは、起動のときにそれを見分け、ハートビートの `own_service` で知らせる。知らせない前の版では、上の表の案内のままにする。
+
+| OS | 見分け方 |
+| --- | --- |
+| macOS | launchd が渡す `XPC_SERVICE_NAME` のラベルが `install` のものと違う。同じラベルなら、`launchctl print` の pid と設定のファイルで、`install` の LaunchAgent かを確かめる |
+| Linux | `/proc/<pid>/cgroup` の末尾の単位が、`install` の `systemd --user` の単位と違う。同じ名前なら、`FragmentPath` で確かめる |
+
+- 端末から直に起動したもの（制御する端末がある）と、見分けられないものは、自分で管理しているとみなさない。無い設定を探させないためである
+- 起動の設定は書き替えない。同梱の Node.js を置き、動くと確かめて `node/current` を向けてから、`service_missing` と一緒に替える先のパス（`own_service.node_path`）を知らせる。フロントは、設定の Node.js をそのパスに替える案内を出す
+- 置けていなければパスを載せない。`digest_mismatch`・`start_failed`・`rolled_back` では、インストールし直しの代わりに、次の版で自動でやり直すことと、続くときの知らせ先を案内する。ほかの理由の案内は上の表と同じである
+- `install` と `setup` は、何かを変える前に止まる。常駐が 2 つになるためである。動いている nd ランタイムのプロセスを同じ方法で見分け、止まっていれば、起動のときに残した控え（`<状態ディレクトリ>/own-service.json`）の設定のファイルがまだあるかを見る。設定のファイルを削除すれば進める
+
 ## モジュールの構成
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| nd ランタイムの更新 | `src/runtime-update.ts`・`src/node-switch.ts`（同梱の Node.js へ移ることと戻すこと）・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [フロントからの更新](runtime-update.md) の端末・API・フロントの 3 つの側 |
+| nd ランタイムの更新 | `src/runtime-update.ts`・`src/node-switch.ts`（同梱の Node.js へ移ることと戻すこと）・`src/own-service.ts`（自分で管理する起動の設定を見分けること）・`modules/machines/runtime-updates.ts`・`modules/machines/features.ts`・`apps/web/src/screens/shared/runtime-update.tsx` | [フロントからの更新](runtime-update.md) の端末・API・フロントの 3 つの側 |
 
 ## 使える機能の知らせ
 

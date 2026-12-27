@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
+import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineOwnService, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { ND_RUNTIME_MIN_VERSION } from "./machine-endpoint.ts";
@@ -117,6 +117,8 @@ const machineRow = z.strictObject({
   }),
   // 最後のハートビートの値。nd ランタイムが同梱の Node.js へ移れていない理由（#2114）。移れていれば null
   node_switch_problem: nodeSwitchProblem.nullable(),
+  // 最後のハートビートの値。起動の設定を利用者が自分で管理している PC の、設定の Node.js を替える先（#2202）。そうでないか、見分けない前の版では null
+  own_service: machineOwnService.nullable(),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -170,6 +172,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   response_unverified_at: null,
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   node_switch_problem: null,
+  own_service: null,
   ...over,
 });
 

@@ -65,7 +65,7 @@ function twoSessions(): LocalWorld {
 function answeringWorld(): LocalWorld {
   const world = twoSessions();
   const answered = () => world.calls.some((c) => c.name === "approvals.answer");
-  const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+  const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" };
   world.replies["approvals.answer"] = { ok: true, item: { approval_id: IDS.approval } };
   Object.defineProperty(world.replies, "approvals.list", { enumerable: true, get: () => listOf(ROWS.filter((row) => OPEN.includes(String(row["approval_id"])) && !(answered() && row["approval_id"] === IDS.approval))) });
   Object.defineProperty(world.replies, "approvals.get", {
@@ -387,7 +387,7 @@ test("答え済みで一覧に無い依頼も、会話の資料の URL から開
   test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
   const world = twoSessions();
   world.replies["approvals.list"] = listOf([]);
-  const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+  const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" };
   Object.defineProperty(world.replies, "approvals.get", { enumerable: true, value: { ok: true, item: { ...MERGE, state: "answered", delivery: "delivered", answer } } });
   await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
   await expect(detailOf(page).locator("[data-answered]")).toContainText("acme");

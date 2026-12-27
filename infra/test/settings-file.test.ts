@@ -30,8 +30,6 @@ describe("loadSettingsFile", () => {
       prefix: "acme",
       environment: "test",
       login: { google: {} },
-      network: { vpc_cidr: "10.80.0.0/16" },
-      progress_db: { max_acu: 2 },
       budget: { monthly_usd: 30, scope: "tags" },
       ops: { notify_emails: [] },
     });
@@ -39,6 +37,14 @@ describe("loadSettingsFile", () => {
 
   it("試験の作り物の値はパイプラインを持つ", () => {
     expect(loadSettingsFile(FIXTURE).pipeline?.repository).toBe("example-org/example-app");
+  });
+
+  it("使わなくなったキーは値に入れず、知らせを 1 件ずつ出す", () => {
+    const current = { prefix: "acme", environment: "test", login: { google: {} } };
+    const notices: string[] = [];
+    const settings = loadSettingsFile(tempFile(JSON.stringify({ ...current, network: { vpc_cidr: "10.80.0.0/16" }, progress_db: { max_acu: 2 } })), (line) => notices.push(line));
+    expect(settings).toEqual(current);
+    expect(notices).toEqual([expect.stringContaining("network は使わなくなったので読み飛ばす"), expect.stringContaining("progress_db は使わなくなったので読み飛ばす")]);
   });
 
   it("ファイルが無ければ SettingsFileError", () => {
