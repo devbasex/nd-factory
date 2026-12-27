@@ -102,6 +102,16 @@
       }
     },
     {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-notice.md",
+      "id": "ndf-slack-notice",
+      "audience": "user",
+      "en": {
+        "title": "Get Slack notices when the AI has a question",
+        "summary": "Turn on notices, find out why one did not arrive, and turn them off"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/approvals.md",
       "id": "approvals",
       "audience": "user",
@@ -194,6 +204,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress.md",
+      "id": "ndf-progress",
+      "audience": "user",
+      "en": {
+        "title": "Check progress",
+        "summary": "See whether your work is moving, waiting, or needs something from you"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/change-order.md",
       "id": "ndf-change-order",
       "audience": "user",
@@ -233,6 +253,16 @@
       }
     },
     {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository.md",
+      "id": "ndf-sub-repository",
+      "audience": "user",
+      "en": {
+        "title": "Choose automatic checks for a sub repository",
+        "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
       "path": "docs/operations/nd-runtime-setup.md",
       "id": "nd-runtime-setup",
       "audience": "user",
@@ -248,6 +278,16 @@
       "en": {
         "title": "Fix a startup configuration you made yourself",
         "summary": "Change the Node.js path in your configuration to clear the notice"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stopped-work.md",
+      "id": "ndf-stopped-work",
+      "audience": "user",
+      "en": {
+        "title": "Resume stopped work, or stop it yourself",
+        "summary": "Find out why work stopped and continue it, or pause work and resume later"
       }
     },
     {
