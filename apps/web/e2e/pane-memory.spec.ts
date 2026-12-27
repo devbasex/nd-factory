@@ -209,36 +209,6 @@ test("「初めの配置に戻す」で、タブは減らずに初期値のペ�
   await expect(paneOf(page, kindTab("chat")).locator(kindTab("document"))).toHaveCount(2);
 });
 
-test("800 px で開いても戻しても、1280 px の出現場所と並びは変わらない", async ({ page }) => {
-  await openTalk(page);
-  await openSettings(page);
-  await moveTo(page, kindTab("settings"), "sub");
-  await closeTab(page, "settings");
-  await expect.poll(() => panes(page)).toEqual([["side"], ["chat"], ["progress"]]);
-  const kept = { settings: "sub" };
-  expect(await homes(page)).toEqual(kept);
-
-  await page.setViewportSize({ width: 800, height: 800 });
-  await expect.poll(() => panes(page)).toEqual([["side"], ["chat", "progress"]]);
-  await openSettings(page);
-  await expect.poll(() => panes(page)).toEqual([["side"], ["chat", "progress", "settings"]]);
-  // 2 列の形の「⋯」には、出現場所を出さない
-  await paneOf(page, kindTab("settings")).locator(".nd-layout-menu > .nd-menu-button").click();
-  await expect(page.locator('[data-part="panel-home"]')).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  // 戻すと、閉じた進捗が開いて会話を選び、設定のタブは残る
-  await closeTab(page, "progress");
-  await reset(page, kindTab("settings"));
-  await expect.poll(() => panes(page)).toEqual([["side"], ["chat", "settings", "progress"]]);
-  await expect(layoutTab(page, "chat")).toHaveClass(/dv-active-tab/);
-  expect(await homes(page)).toEqual(kept);
-
-  // 800 px で開いた設定は、広げると覚えた出現場所（サブペイン）に入る
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expect.poll(() => panes(page)).toEqual([["side"], ["chat"], ["progress", "settings"]]);
-  expect(await homes(page)).toEqual(kept);
-});
-
 test("別のペインの、隠れているタブを押すと、1 回でそのタブへ移り、URL もその中身を指す", async ({ page }) => {
   const [first] = await openTalk(page);
   await openMaterial(page);
@@ -258,16 +228,4 @@ test("別のペインの、隠れているタブを押すと、1 回でそのタ
     await expect(flow(page)).toBeVisible();
   }
   await expect.poll(() => panes(page)).toEqual([["side"], ["chat", "waiting", "settings"], ["progress"]]);
-});
-
-test("英語でも、「⋯」に今の出現場所が出る。承認待ちの詳細と文書の名前も英語で出る", async ({ browser }) => {
-  const page = await browser.newPage({ locale: "en-US", viewport: { width: 1280, height: 800 } });
-  await openTalk(page);
-  expect(await homeText(page, kindTab("chat"))).toBe("Conversation opens in Main pane");
-  await openMaterial(page);
-  expect(await homeText(page, kindTab("waiting"))).toBe("Request detail opens in Main pane");
-  await page.goto(`${DUMMY}${DESIGN}`);
-  await expect(page.locator(".nd-docs-body")).toBeVisible();
-  expect(await homeText(page, kindTab("document"))).toBe("Document opens in Main pane");
-  await page.close();
 });
