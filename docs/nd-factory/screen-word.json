@@ -896,18 +896,6 @@
         "physical"
       ]
     },
-    "docs/nd-factory/mock/account-auth/README.md": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/account-auth/index.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
     "docs/nd-factory/mock/documents/check.mjs": {
       "lines": 2,
       "reasons": [
@@ -920,137 +908,10 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/mock/fewer-actions/count.mjs": {
-      "lines": 25,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/fewer-actions/counts-after.json": {
-      "lines": 56,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/fewer-actions/counts.json": {
-      "lines": 58,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/fewer-actions/index.html": {
-      "lines": 13,
-      "reasons": [
-        "physical",
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/layout/index.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
     "docs/nd-factory/mock/mission/check.mjs": {
       "lines": 1,
       "reasons": [
         "physical"
-      ]
-    },
-    "docs/nd-factory/mock/project/ConvPhoneChat.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/Organizers.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R02Pc.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R02Phone.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R02Tablet.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R06Phone.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "physical"
-      ]
-    },
-    "docs/nd-factory/mock/project/R15Pc.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R15Phone.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R15Tablet.dc.html": {
-      "lines": 1,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R17OfflinePc.dc.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R17OfflinePhone.dc.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R17OfflineTablet.dc.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R17Pc.dc.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R17Phone.dc.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/project/R17Tablet.dc.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
-      ]
-    },
-    "docs/nd-factory/mock/session-head/index.html": {
-      "lines": 2,
-      "reasons": [
-        "other_product"
       ]
     },
     "docs/nd-factory/mock/ui-v12/README.md": {

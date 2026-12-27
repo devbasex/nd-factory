@@ -51,11 +51,11 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
 }
 
 /**
- * 資料と PR の今の値と、依頼を出した実行が待っているかと、ほかの所で受け持っているか（held。isHandledElsewhere）から決める。
- * PR を持たない依頼は資料を読まずに決まる
+ * 資料の先頭（askedHead。資料に無ければ null）と PR の今の値と、依頼を出した実行が待っているかと、ほかの所で受け持っているか（held。isHandledElsewhere）から決める。
+ * PR を持たない依頼は先頭によらず決まる
  */
-export const requestAnswerable = (waited: boolean, pr: number | undefined | null, material: Pick<ApprovalMaterial, "merge"> | null, now: PullRequestNow | null, held = false): boolean =>
-  isAnswerable({ kind: "request", waited, held, pull: pr === undefined || pr === null ? null : { asked_head: material?.merge?.head ?? null, now } });
+export const requestAnswerable = (waited: boolean, pr: number | undefined | null, askedHead: string | null, now: PullRequestNow | null, held = false): boolean =>
+  isAnswerable({ kind: "request", waited, held, pull: pr === undefined || pr === null ? null : { asked_head: askedHead, now } });
 
 /** 同じ承認か。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値） */
 const sameRequest = (a: ApprovalRow, b: ApprovalRow): boolean =>
@@ -95,12 +95,13 @@ export async function awaitsPerson(deps: AwaitDeps, row: ApprovalRow, waiting: r
   return requestAnswerable((await notWaitedOf(deps.db, row, waiting)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
 }
 
-/** 待っている依頼を、人が今答えられるか。PR を持つ依頼だけ、資料と GitHub を読む。引数は awaitsPerson と同じ */
+/** 待っている依頼を、人が今答えられるか。PR を持つ依頼だけ GitHub を読む。資料は、先頭（asked_head）を持たない前の行でだけ読む。引数は awaitsPerson と同じ */
 export async function answerableNow(deps: AwaitDeps & { readonly github: Github }, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
   const { db, github } = deps;
   if (!(await awaitsPerson(deps, row, waiting, nowMs))) return false;
   if (row.pr === undefined) return true;
   const repository = repositoryOf(row);
-  const [material, pull] = await Promise.all([readMaterial(db, row.approval_id), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);
-  return requestAnswerable(true, row.pr, material, pull?.github ?? null);
+  const askedHead = async (): Promise<string | null> => (row.asked_head === undefined ? ((await readMaterial(db, row.approval_id)).merge?.head ?? null) : row.asked_head);
+  const [asked, pull] = await Promise.all([askedHead(), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr)]);
+  return requestAnswerable(true, row.pr, asked, pull?.github ?? null);
 }

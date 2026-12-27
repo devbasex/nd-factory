@@ -5,12 +5,12 @@ import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
-import { type Id, newId } from "@nd-factory/core/ids";
+import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
-import { INPUT_TTL_SECONDS, ownerMachine, ownSession, patchInput, readInputs } from "./inputs.ts";
+import { INPUT_TTL_SECONDS, ownerMachine, patchInput, readInputs } from "./inputs.ts";
 import { conversationOf } from "./queue-asks.ts";
 import { isMovedAway, readInput, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
@@ -68,36 +68,38 @@ export async function sessionMessageCreate(db: Db, machine: MachineRow, request:
 }
 
 /** 送り先のセッションの今の番号と名前。消えたか、持ち主の席が無いチームのものなら null */
-async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContainerRow | undefined): Promise<{ readonly short_id: number; readonly name: string | null } | null> {
+async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContainerRow | null): Promise<{ readonly short_id: number; readonly name: string | null } | null> {
   if (container?.short_id === undefined || (await seatOf(db, container.team_id as Id<"team">, userId)) === null) return null;
   return { short_id: container.short_id, name: container.name ?? null };
 }
 
-/** 送り元のセッション 1 つから送った文と状態を、送った順に返す。文は送り先のマシンの入力の行だけが持つので、持ち主のマシンの行から引く。本人のログインでなければ空 */
+/** 送り元のセッション 1 つから送った文と状態を、送った順に返す。文は送り先のマシンの入力の行だけが持つので、持ち主のマシンの行から引く。本人のログインでなければ空。
+ * 5 秒ごとに読み直すので、大きいマシンの行と全部の入力の行は結果整合で読んで候補を出し、返す文だけを強整合で読み直す（閉じた直後の文を、前の状態で返さない） */
 export const sessionMessagesListHandler: Handler = async (raw, ctx) => {
-  const own = isSelf(ctx.principal) ? await ownSession(ctx, raw as { readonly machine_id: string; readonly session_id: string }) : null;
-  if (own === null) return EMPTY_LIST;
-  const userId = own.machine.user_id as Id<"usr">;
-  const machines = await readOwnerMachines(ctx.db, userId);
+  if (!isSelf(ctx.principal)) return EMPTY_LIST;
+  const { userId } = ctx.principal;
+  const item = raw as { readonly machine_id: string; readonly session_id: string };
+  const sessionId = parseId("ses", item.session_id);
+  const machines = await readOwnerMachines(ctx.db, userId, false);
+  if (sessionId === null || !machines.some(({ machine_id }) => machine_id === item.machine_id)) return EMPTY_LIST;
+  const nowMs = ctx.clock.epochMs();
   const sent = await Promise.all(
     machines.map(async ({ machine_id }) => {
-      const rows = (await readInputs(ctx.db, machine_id, ctx.clock.epochMs())).filter(({ from_session }) => from_session?.session_id === own.sessionId);
-      if (rows.length === 0) return [];
-      const containers = await readContainers(ctx.db, machine_id);
-      return await Promise.all(
-        rows.map(async ({ container_id, session_id, input_id, answers, state, failure, dismissed, created_at }) => ({
-          machine_id,
-          container_id,
-          session_id,
-          input_id,
-          to: await shownTarget(ctx.db, userId, containers.find((container) => container.session_id === container_id)),
-          text: answers.join("\n"),
-          state,
-          ...(failure === undefined ? {} : { failure }),
-          dismissed: dismissed === true,
-          created_at,
-        })),
-      );
+      const found = (await readInputs(ctx.db, machine_id, nowMs, false)).filter(({ from_session }) => from_session?.session_id === sessionId);
+      const rows = (await Promise.all(found.map(({ input_id }) => readInput(ctx.db, machine_id, input_id, nowMs)))).filter((row) => row !== null);
+      const targets = new Map(await Promise.all([...new Set(rows.map(({ container_id }) => container_id))].map(async (id) => [id, await shownTarget(ctx.db, userId, await readContainer(ctx.db, machine_id, id))] as const)));
+      return rows.map(({ container_id, session_id, input_id, answers, state, failure, dismissed, created_at }) => ({
+        machine_id,
+        container_id,
+        session_id,
+        input_id,
+        to: targets.get(container_id) ?? null,
+        text: answers.join("\n"),
+        state,
+        ...(failure === undefined ? {} : { failure }),
+        dismissed: dismissed === true,
+        created_at,
+      }));
     }),
   );
   const items = sent.flat().sort((a, b) => a.created_at.localeCompare(b.created_at) || a.input_id.localeCompare(b.input_id));

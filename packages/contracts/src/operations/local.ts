@@ -126,7 +126,7 @@ const MESSAGES: LocalMessageRow[] = [message(0, {}), message(1, { gap: true, gap
 
 // local_sessions.list の入力。container_id と session_id は両方渡すか、どちらも渡さない（片方だけは落ちる。refinement は JSON Schema に出ないので、2 つの形の和で書く）
 // state は置き場の状態での絞り込み。active は止まっていない置き場の会話（同じ置き場の前の会話を含む）、ended は止まったか消えた置き場の会話で、
-// 分け方はフロントの一覧の停止中と同じ（セッションのコンテナがあればその状態、無ければマシンが届けた置き場の状態）。省くと両方を返す
+// 分け方はフロントの一覧の停止中と同じ（セッションのコンテナがあればその状態、無ければマシンが届けた置き場の状態。削除したセッションは ended）。省くと両方を返す
 const SESSIONS_FILTER = {
   machine_id: idOf("mch").optional(),
   state: z.enum(["active", "ended"]).optional(),

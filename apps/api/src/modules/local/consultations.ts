@@ -12,7 +12,9 @@ import { isSolo } from "../teams/teams.ts";
 // 仕事のリポジトリの相談のセッション（docs/nd-factory/mission-work.md の「相談のコンテナ」）が、ふつうのセッションと違う所。
 // 会話を残す長さ・本人のほかに見せないこと（I36）。設定の控えを渡す前に GitHub で private と確かめること（I38）も持つ
 
-export const readContainers = async (db: Db, machineId: string): Promise<SessionContainerRow[]> => (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local")).map((l) => l.row);
+/** マシンのセッションのコンテナの行。consistent を偽にするのは、短い間隔で読み直す表示だけ */
+export const readContainers = async (db: Db, machineId: string, consistent = true): Promise<SessionContainerRow[]> =>
+  (await loadAll<SessionContainerRow>(db, sessionContainerCodec, `MACHINE#${machineId}`, "CONTAINER#", "local", consistent)).map((l) => l.row);
 
 /** 会話を残す長さ（秒） */
 const RETENTION_SECONDS = 30 * 86_400;

@@ -37,12 +37,13 @@ export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch"
   return read.ok ? read.row : null;
 }
 
-// 持ち主のマシンの行を、登録を解除したものも含めて強整合ですべて読む。読めない行は見せない（迷うときは見せない）
-export async function readEveryMachine(db: Db, userId: Id<"usr">): Promise<MachineRow[]> {
+// 持ち主のマシンの行を、登録を解除したものも含めてすべて読む。読めない行は見せない（迷うときは見せない）
+// 強整合で読む。マシンの行は大きいので、短い間隔で読み直す表示だけ、consistent を偽にして結果整合で読む（単位が半分になる）
+export async function readEveryMachine(db: Db, userId: Id<"usr">, consistent = true): Promise<MachineRow[]> {
   const rows: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE#" } }, { consistent: true, startKey });
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE#" } }, { consistent, startKey });
     rows.push(...page.items);
     startKey = page.lastKey;
   } while (startKey !== null);
@@ -52,8 +53,8 @@ export async function readEveryMachine(db: Db, userId: Id<"usr">): Promise<Machi
   });
 }
 
-// 持ち主の登録を解除していないマシンの行を、強整合ですべて読む
-export const readOwnerMachines = async (db: Db, userId: Id<"usr">): Promise<MachineRow[]> => (await readEveryMachine(db, userId)).filter((row) => row.state !== "deleted");
+// 持ち主の登録を解除していないマシンの行をすべて読む。consistent は readEveryMachine と同じ
+export const readOwnerMachines = async (db: Db, userId: Id<"usr">, consistent = true): Promise<MachineRow[]> => (await readEveryMachine(db, userId, consistent)).filter((row) => row.state !== "deleted");
 
 // 持ち主のマシンの数の行を強整合で読む。無ければ null（最初の登録の前）。読めない行は投げる（数を 0 とみなして上限を抜けない）
 export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<MachineCountRow | null> {

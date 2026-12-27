@@ -27,12 +27,12 @@ export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey, table: Ta
   return raw === null ? null : parsed(codec, raw);
 }
 
-// 区切りの下の、頭がそろう行を、強い整合で最後のページまで読む
-export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string, table: TableName = "projects"): Promise<Loaded<L>[]> {
+// 区切りの下の、頭がそろう行を、最後のページまで読む。強い整合で読み、短い間隔で読み直す表示の値だけ、consistent を偽にして結果整合で読む（単位が半分になる）
+export async function loadAll<L>(db: Db, codec: RowCodec<L>, pk: string, skPrefix: string, table: TableName = "projects", consistent = true): Promise<Loaded<L>[]> {
   const out: Loaded<L>[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page = await db.query(table, { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent: true, startKey });
+    const page = await db.query(table, { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "begins_with", value: skPrefix } }, { consistent, startKey });
     out.push(...page.items.map((raw) => parsed(codec, raw)));
     startKey = page.lastKey;
   } while (startKey !== null);

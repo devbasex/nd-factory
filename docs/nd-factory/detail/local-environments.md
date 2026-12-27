@@ -53,7 +53,7 @@ nd ランタイムは、[最後のセッションに連れて検証環境を止�
 
 ## フロント
 
-カードは `apps/web/src/screens/shared/local-envs.tsx` の 1 つで、次の 3 か所に置く（[実装したページ](../mock/local-environment/README.md#実装したページ)）。どこも、フィーチャートグルが Off の間は描かず、`local_envs.list` も読まない。
+カードは `apps/web/src/screens/shared/local-envs.tsx` の 1 つで、次の 3 か所に置く。どこも、フィーチャートグルが Off の間は描かず、`local_envs.list` も読まない。
 
 | 置く所 | 出すもの |
 | --- | --- |

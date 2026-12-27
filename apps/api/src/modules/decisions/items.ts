@@ -31,6 +31,7 @@ export function approvalItems(
         title: fitted(redact(request.what) as string, TITLE_MAX, cleanText).text,
         ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX, cleanText).text }),
         ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),
+        ...(about.pr === undefined ? {} : { asked_head: material.merge?.head ?? null }),
         material_digest: request.digest,
         ...state,
       }),

@@ -144,9 +144,12 @@ export function fakeTable() {
     return table;
   };
 
-  // 手元の会話の索引は、多くのテストが会話の行を置くだけで読むので、置いていなければ本体から作る（疎の索引。写す列は tables.ts のとおり）
-  const localSessionsIndex = (): Mutable[] =>
-    [...tableOf("local").values()].filter((row) => row["started_at"] !== undefined).map(({ pk, sk, started_at, container_id }) => ({ pk, sk, started_at, container_id }));
+  // 手元の会話の 2 つの索引は、多くのテストが会話の行を置くだけで読むので、置いていなければ本体から作る（疎の索引。写す列は tables.ts のとおり）
+  const localSessionIndexes: Readonly<Record<string, () => Mutable[]>> = {
+    "local-sessions": () => localSessions().map(({ pk, sk, started_at, container_id }) => ({ pk, sk, started_at, container_id })),
+    "container-sessions": () => localSessions().map(({ pk, sk, started_at, container_id, machine_id }) => ({ pk, sk, started_at, container_id, machine_id })),
+  };
+  const localSessions = (): Mutable[] => [...tableOf("local").values()].filter((row) => row["started_at"] !== undefined);
 
   const db: Db = {
     async get(table, key, consistent) {
@@ -169,7 +172,7 @@ export function fakeTable() {
       return { items: structuredClone(page), lastKey: last !== undefined && start + page.length < items.length ? { pk: last["pk"], sk: last["sk"] } : null };
     },
     async queryIndex(table, index, keyCond, opts) {
-      const held = indexes.get(`${table}/${index}`) ?? (index === "local-sessions" ? localSessionsIndex() : []);
+      const held = indexes.get(`${table}/${index}`) ?? localSessionIndexes[index]?.() ?? [];
       const items = held.filter((row) => matchesKey(row, keyCond));
       return { items: structuredClone(items.slice(0, opts.limit ?? items.length)), lastKey: null };
     },

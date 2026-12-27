@@ -2,7 +2,7 @@
 
 共有文書のモックで直してほしい所を押すと、その要素の情報（どの文書のどの版の、どこにある、何という文の、どの大きさのものか）を会話の指示に添えられるようにする設計である。[作る順](#作る順) の 1（枠の中の選ぶ部品と、届いた値の検査）・2（会話の入力欄に添える・見る・外す・送る）・3（セッションの Claude への案内）を作った。フィーチャートグル `element_pick` が On の人にだけ「要素を選ぶ」が出る。
 
-nd-factory が回す開発（B）のための製品の機能である。Issue は [#1835](https://github.com/devbasex/nd-factory/issues/1835)、見た目は [モック](mock/element-pick/README.md) にある。土台は [共有文書](shared-documents.md) と [手元の会話の入力欄](detail/local-conversation.md) である。
+nd-factory が回す開発（B）のための製品の機能である。土台は [共有文書](shared-documents.md) と [手元の会話の入力欄](detail/local-conversation.md) である。
 
 今は、見た目の指摘を文と画像の添付で送る。AI は、画像のどの部品がどのコードかを探すところから始める。要素の場所を値で渡せば、人は説明する手間が減り、AI は探す手間が減る（Value 1）。
 

@@ -5,7 +5,7 @@ import type { Place } from "../shared/place.tsx";
 import type { SettingsAction } from "../shared/settings-action.ts";
 import { useTalkAction } from "./local-session-action.tsx";
 import type { LocalClient, TalkIds, TalkRead } from "./local-session-types.ts";
-import type { ComposerPreset } from "./message-composer.tsx";
+import type { ComposerPreset } from "./composer-draft.ts";
 import { isMessage } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 import { goesToComposer } from "./session-nav.tsx";
