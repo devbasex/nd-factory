@@ -4,6 +4,7 @@ import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
 import { supportsFeature } from "./features.ts";
+import { stopView } from "./machine-stops.ts";
 import { makesCarries } from "./rows.ts";
 import { runtimeUpdateView } from "./runtime-updates.ts";
 import { silenceViewOf } from "./storage-alerts.ts";
@@ -148,6 +149,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     runtime_update: runtimeUpdateView(row, release, nowMs),
     node_switch_problem: reported.node_switch_problem,
     own_service: reported.own_service,
+    stop: stopView(row),
   };
 }
 

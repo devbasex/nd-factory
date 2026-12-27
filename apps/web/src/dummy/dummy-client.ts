@@ -74,6 +74,8 @@ import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.creat
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
 import machineSessionCarryUpdate from "@nd-factory/contracts/generated/dummy/machine_session_carry.update.json";
+import machineStartsCreate from "@nd-factory/contracts/generated/dummy/machine_starts.create.json";
+import machineStopsCreate from "@nd-factory/contracts/generated/dummy/machine_stops.create.json";
 import machineStorageAlertsAcknowledge from "@nd-factory/contracts/generated/dummy/machine_storage_alerts.acknowledge.json";
 import machineRuntimeUpdate from "@nd-factory/contracts/generated/dummy/machine_runtime.update.json";
 import machineConcurrencyUpdate from "@nd-factory/contracts/generated/dummy/machine_concurrency.update.json";
@@ -364,6 +366,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,
   "machine_auto_update.update": machineAutoUpdateUpdate as DummyDoc,
   "machine_session_carry.update": machineSessionCarryUpdate as DummyDoc,
+  "machine_stops.create": machineStopsCreate as DummyDoc,
+  "machine_starts.create": machineStartsCreate as DummyDoc,
   "machine_storage_alerts.acknowledge": machineStorageAlertsAcknowledge as DummyDoc,
   "machine_downloads.list": machineDownloadsList as DummyDoc,
   "machine_registrations.confirm_code": machineRegistrationsConfirmCode as DummyDoc,

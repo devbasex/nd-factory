@@ -1,8 +1,16 @@
 import type { HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow, MachineStopOrder } from "@nd-factory/contracts/rows/local";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
+import { ownerMachine, WAKE_WINDOW_MS } from "../local/inputs.ts";
+import { wakeMachines } from "../local/wake.ts";
+import { supportsFeature } from "./features.ts";
+import type { MachineDeps } from "./index.ts";
+import type { MachineListRow } from "./limits.ts";
+import { machineWrite } from "./rows.ts";
 
-// PC を休ませる・戻す指示の受け渡し（#1769。docs/nd-factory/pc-stop.md）。サーバーはマシンの行に指示（stop_wanted）と、PC から届いた印の写し（stop）を持つだけで、
-// 止める・戻すのは PC の nd ランタイムが行う。正本は PC の印である。指示を作る操作はまだ無い（#1923）
+// PC を休ませる・戻す指示を作る操作と、その受け渡し（#1769・#1923。docs/nd-factory/pc-stop.md）。サーバーはマシンの行に指示（stop_wanted）と、PC から届いた印の写し（stop）を持つだけで、
+// 止める・戻すのは PC の nd ランタイムが行う。正本は PC の印である
 
 type Stops = Pick<MachineRow, "stop" | "stop_wanted">;
 
@@ -20,3 +28,72 @@ export function stopColumns(row: Stops, request: Pick<HeartbeatRequest, "stop" |
 
 /** ハートビートの応答で渡す指示。PC がもう受けていれば無い */
 export const stopOrderFor = ({ stop_wanted }: Stops, taken: string | undefined): MachineStopOrder | null => (stop_wanted === undefined || stop_wanted.order.order_id === taken ? null : stop_wanted.order);
+
+type StopView = MachineListRow["stop"];
+
+/** machines.list の stop */
+export const stopView = (row: MachineRow): StopView => ({
+  supported: supportsFeature(row, "machine_stop"),
+  reported: row.stop ?? null,
+  wanted: row.stop_wanted === undefined ? null : { kind: row.stop_wanted.order.kind, force: row.stop_wanted.order.kind === "rest" && row.stop_wanted.order.force, at: row.stop_wanted.at },
+});
+
+/** 委任に見せないセッションを除く。止まらなかったコンテナの名前は、セッションの ID を含む */
+export function withoutHidden(view: StopView, hidden: ReadonlySet<string>): StopView {
+  if (view.reported === null || hidden.size === 0) return view;
+  const { mark, progress, received_at } = view.reported;
+  const isShown = ({ session_id }: { readonly session_id: string }): boolean => !hidden.has(session_id);
+  return {
+    ...view,
+    reported: {
+      mark: {
+        ...mark,
+        sessions: mark.sessions.filter((session_id) => isShown({ session_id })),
+        left: mark.left.filter((name) => ![...hidden].some((sessionId) => name.includes(sessionId))),
+        ...(mark.broken === undefined ? {} : { broken: mark.broken.filter(isShown) }),
+      },
+      progress: progress === null ? null : { ...progress, sessions: progress.sessions.filter(isShown) },
+      received_at,
+    },
+  };
+}
+
+/** 残したばかりの指示がある自分のマシンを起こす（machines.list が読むたびに呼ぶ）。作る操作の中では確定の前にしか起こせず、PC が先に読んで取りこぼす */
+export async function wakeStops(deps: MachineDeps, ctx: HandlerContext, rows: readonly MachineRow[]): Promise<void> {
+  for (const { stop_wanted, user_id, machine_id } of rows) {
+    if (stop_wanted === undefined || ctx.clock.epochMs() - Date.parse(stop_wanted.at) >= WAKE_WINDOW_MS) continue;
+    await wakeMachines(deps, ctx.db, user_id as Id<"usr">, { type: "stop", machineId: machine_id });
+  }
+}
+
+const refuse = (status: 404 | 409, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+
+/** 指示を残す。同じ指示を PC がまだ受けていなければ、残し直さない */
+function ordered(ctx: HandlerContext, machine: MachineRow, isPending: boolean, order: MachineStopOrder): HandlerOutput {
+  return {
+    result: { ok: true, item: { machine_id: machine.machine_id } },
+    writes: isPending ? [] : machineWrite(machine, [{ kind: "set", path: "stop_wanted", value: { order, at: ctx.clock.iso() } }]),
+  };
+}
+
+/** 休ませる。受けた時点の PC の状態に当てるので、今の写しは見ない。まだ受けていない「今すぐ止める」は、ふつうの休ませるに弱めない */
+export const machineStopsCreateHandler: Handler = async (raw, ctx) => {
+  const { machine_id, force } = raw as { readonly machine_id: string; readonly force: boolean };
+  const machine = await ownerMachine(ctx, machine_id);
+  if (machine === null) return refuse(404, "not_found");
+  if (!supportsFeature(machine, "machine_stop")) return refuse(409, "runtime_outdated");
+  const waiting = machine.stop_wanted?.order;
+  return ordered(ctx, machine, waiting?.kind === "rest" && (waiting.force || !force), { kind: "rest", order_id: newIdempotencyKey(ctx.clock), force });
+};
+
+/** 戻す。休ませ終えていて、押したときに見えていた印の世代が最後に届いた写しと同じときだけ受ける。終了した PC は、PC で戻す */
+export const machineStartsCreateHandler: Handler = async (raw, ctx) => {
+  const { machine_id, generation } = raw as { readonly machine_id: string; readonly generation: number };
+  const machine = await ownerMachine(ctx, machine_id);
+  if (machine === null) return refuse(404, "not_found");
+  if (!supportsFeature(machine, "machine_stop")) return refuse(409, "runtime_outdated");
+  const mark = machine.stop?.mark;
+  if (mark?.kind !== "rest" || mark.phase !== "stopped" || mark.generation !== generation) return refuse(409, "state_mismatch");
+  const waiting = machine.stop_wanted?.order;
+  return ordered(ctx, machine, waiting?.kind === "start" && waiting.generation === generation, { kind: "start", order_id: newIdempotencyKey(ctx.clock), generation });
+};

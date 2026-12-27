@@ -84,6 +84,8 @@
   "machine_runtime.update": "machine_runtime.update.json",
   "machine_auto_update.update": "machine_auto_update.update.json",
   "machine_session_carry.update": "machine_session_carry.update.json",
+  "machine_stops.create": "machine_stops.create.json",
+  "machine_starts.create": "machine_starts.create.json",
   "machine_storage_alerts.acknowledge": "machine_storage_alerts.acknowledge.json",
   "machine_registrations.get": "machine_registrations.get.json",
   "machine_registrations.create": "machine_registrations.create.json",
