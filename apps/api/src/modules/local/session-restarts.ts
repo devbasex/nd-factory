@@ -3,10 +3,10 @@
 // 行の読み書きと照らしは containers.ts が持ち、ここは何を書くかだけを決める
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 
-/** 再起動を受けるか。restarting は同じ指示の 2 回目（何も書かない）、refused は動いていないセッション（409 state_mismatch） */
+/** 再起動を受けるか。restarting は同じ指示の 2 回目（何も書かない）、refused は動いても一時停止してもいないセッション（409 state_mismatch） */
 export function restartStart(row: Pick<SessionContainerRow, "state" | "restart_at">): "start" | "restarting" | "refused" {
   if (row.state === "stopping" && row.restart_at !== undefined) return "restarting";
-  return row.state === "running" ? "start" : "refused";
+  return row.state === "running" || row.state === "paused" ? "start" : "refused";
 }
 
 /** 再起動の途中か。停止の指示を出してから、止まった知らせを受けるまで */

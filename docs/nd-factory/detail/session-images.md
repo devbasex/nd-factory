@@ -11,7 +11,7 @@ covers:
 ---
 # セッションのイメージ
 
-[セッションのコンテナ](session-containers.md) のイメージの作り方・取り方を持つ。プロジェクトの Dockerfile から作るイメージは [プロジェクトごとのイメージ](project-images.md)、コンテナの中の Docker は [コンテナの中の Docker](session-containers.md#コンテナの中の-docker) にある。イメージの組み立てと公開は [反映のパイプライン](pipeline.md#セッションのイメージ) にある。
+[セッションのコンテナ](session-containers.md) のイメージの作り方・取り方を持つ。プロジェクトの Dockerfile から作るイメージは [プロジェクトごとのイメージ](project-images.md)、コンテナの中の Docker は [コンテナの中の Docker](session-docker.md) にある。イメージの組み立てと公開は [反映のパイプライン](pipeline.md#セッションのイメージ) にある。
 
 ## イメージ
 

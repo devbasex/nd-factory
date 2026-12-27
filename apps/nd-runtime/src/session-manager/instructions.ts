@@ -21,7 +21,13 @@ export type InstructionActions = {
 };
 
 /** 種類の分からない失敗で知らせる、指示の種類ごとの失敗の種類 */
-const UNEXPECTED: Readonly<Record<SessionInstruction["kind"], SessionProblemCode>> = { start: "container_failed", stop: "stop_failed", push: "push_failed", hand: "hand_failed", run: "run_not_started", delete: "delete_failed" };
+const UNEXPECTED: Readonly<Record<SessionInstruction["kind"], SessionProblemCode>> = { start: "container_failed", stop: "stop_failed", push: "push_failed", hand: "hand_failed", run: "run_not_started", delete: "delete_failed", pause: "pause_failed", unpause: "unpause_failed" };
+
+/** 手順が段階を知らせる前に落ちたときの、失敗の段階 */
+const firstStepOf = (kind: SessionInstruction["kind"]): SessionStep => {
+  if (kind === "start") return "image";
+  return kind === "pause" || kind === "unpause" ? "container" : kind;
+};
 
 /** 指示の処理 */
 export function createInstructions(deps: ManagerDeps, { run, inspectContainer }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked }: SecretPlacer, actions: InstructionActions) {
@@ -43,7 +49,12 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
   };
 
-  const procedures: Readonly<Record<SessionInstruction["kind"], (i: SessionInstruction, step: Step) => Promise<SessionReport>>> = { start, stop, push: refusePush, hand, run: continueRun, delete: remove };
+  // 一時停止はまだ行えない。機能 pause を知らせていないので、サーバーはこの指示を返さない（#1847）
+  const pauseUnsupported = async (i: SessionInstruction): Promise<SessionReport> => {
+    throw new SessionFailure(UNEXPECTED[i.kind], "");
+  };
+
+  const procedures: Readonly<Record<SessionInstruction["kind"], (i: SessionInstruction, step: Step) => Promise<SessionReport>>> = { start, stop, push: refusePush, hand, run: continueRun, delete: remove, pause: pauseUnsupported, unpause: pauseUnsupported };
 
   /** 指示の種類ごとの手順の前に、作業場所を空け、休ませている PC では始める指示を断る */
   const clearTheWay = async ({ kind, session_id }: SessionInstruction): Promise<void> => {
@@ -63,7 +74,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
   };
 
   const handle = async (i: SessionInstruction): Promise<void> => {
-    let at: SessionStep = i.kind === "start" ? "image" : i.kind;
+    let at: SessionStep = firstStepOf(i.kind);
     const step: Step = (next) => {
       if (signal?.aborted === true || queue.overtaken(i)) throw new Superseded();
       at = next;

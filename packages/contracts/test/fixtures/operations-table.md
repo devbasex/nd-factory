@@ -117,6 +117,8 @@
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.restart` | `/v1/session_containers/restart` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.pause` | `/v1/session_containers/pause` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.unpause` | `/v1/session_containers/unpause` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.rename` | `/v1/session_containers/rename` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_runs.continue` | `/v1/session_runs/continue` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -232,6 +234,8 @@
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
 | `machine_detaches.create` | 閉じる | `/me/machines?machine={machine_id}` |
+| `session_containers.pause` | 閉じる | `/sessions` |
+| `session_containers.unpause` | 閉じる | `/sessions` |
 | `session_containers.delete` | 要素ごと | `/sessions` |
 | `session_editors.open` | 要素ごと | `/sessions` |
 | `session_editors.close` | 要素ごと | `/sessions` |

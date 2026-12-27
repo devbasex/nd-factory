@@ -146,4 +146,5 @@ export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
   | "local_environment"
-  | "machine_detach";
+  | "machine_detach"
+  | "pause";

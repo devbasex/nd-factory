@@ -23,11 +23,14 @@ export const SESSION_CONTAINERS_MAX = 64;
 
 // セッションのコンテナ（MACHINE#<マシン> / CONTAINER#<セッションの ID>）。フロントから始めたセッション 1 つに 1 行で、削除が終わると消す。1 台のマシンに作れる数の上限は SESSION_CONTAINERS_MAX
 // failed は、途中の段階で失敗した（problem を持つ）。止める・再開する・削除するをやり直せる。
+// pausing・paused・unpausing は、一時停止している途中・一時停止中・一時停止から再開している途中（docs/nd-factory/session-pause.md）。会話とプロセスは凍ったまま残る。
 // moved は、別の PC で再開した後の元の PC の行（移動済み。docs/nd-factory/session-move.md）で、再開できない。移すのを取りやめた移す先の行も、この状態にする
-export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed", "moved"]);
+export const sessionContainerState = z.enum(["preparing", "running", "stopping", "stopped", "resuming", "deleting", "failed", "moved", "pausing", "paused", "unpausing"]);
 export type SessionContainerState = z.infer<typeof sessionContainerState>;
 // 止まったものとして扱うセッションのコンテナの状態。失敗は、再開するまで会話へ何も渡せないので含める。フロントの一覧の停止中と、local_sessions.list の state の絞り込みが使う
 export const STOPPED_CONTAINER_STATES: readonly SessionContainerState[] = ["stopped", "failed", "deleting", "moved"];
+/** 一時停止の途中か一時停止中のセッションか。docker exec が通らないので、会話へ渡すものは再開まで待たせる */
+export const isPausedContainer = ({ state }: { readonly state: SessionContainerState }): boolean => state === "pausing" || state === "paused" || state === "unpausing";
 /** まだ動いているかもしれないセッションか。準備中と止めている途中のほか、止めるか消すのに失敗したものを含む。プロジェクトのアーカイブと ndf-home の登録の解除を断る */
 export const isContainerActive = ({ state, step }: { readonly state: SessionContainerState; readonly step: string | null }): boolean => (state === "failed" ? step === "stop" || step === "delete" : state !== "stopped" && state !== "moved");
 // 始めるときと再開するときに順に進む段階と、止める・削除する段階。project_image は、プロジェクトの Dockerfile を読み、そのイメージを用意する段階（project-images.md の「プロジェクトのイメージ」）。settle は、止める前の支度で裏の処理（計画と実行）を区切る段階で、
@@ -40,8 +43,9 @@ export const unsavedWork = z.strictObject({ changes: z.int().min(0), commits: z.
 export type UnsavedWork = z.infer<typeof unsavedWork>;
 /** 失うものがあるか。調べられなかったときも、あるものとして扱う */
 export const hasUnsavedWork = ({ changes, commits, stashes, unknown }: UnsavedWork): boolean => changes > 0 || commits > 0 || stashes > 0 || unknown;
-// push と hand は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す。hand は、人が読んだ文を既存のプロジェクトの Issue にする
-export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run", "hand"]);
+// push と hand は、相談のセッションだけ。run は、止まった実行（ndf run）の続きを流す。hand は、人が読んだ文を既存のプロジェクトの Issue にする。
+// pause と unpause は、動いているコンテナを凍らせる・凍った所から続ける
+export const sessionInstructionKind = z.enum(["start", "stop", "delete", "push", "run", "hand", "pause", "unpause"]);
 
 // ブランチの名前。git の引数に渡すので、- で始まるものと、git が受けない文字を断つ
 export const BRANCH_NAME_SHAPE = /^(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$/;
@@ -147,6 +151,10 @@ export const sessionContainerRow = overwriteRow(1, {
   context_extension: contextExtension.optional(),
   // 強制で止める指示（#1494。強制再起動・強制停止・強制削除）。区切りを待たずに止める。強制でない指示を出したときに消す
   force: z.literal(true).optional(),
+  // 最後に一時停止した時刻と、最後に一時停止から再開した時刻。したことが無ければ無い。今も一時停止中かは state で見る。
+  // 応答の停止を渡す長さから、一時停止の間を除くのに使う（inputs.ts）
+  paused_at: utcDateTime.optional(),
+  unpaused_at: utcDateTime.optional(),
   // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）
   stop_left: stopLeft.optional(),
   // 最後に止めたときに、最後のセッションだったので連れて止めた検証環境の名前（docs/nd-factory/local-environment.md の「最後のセッションが止まったとき」）。止めていなければ無い。次の指示を出したときに消す

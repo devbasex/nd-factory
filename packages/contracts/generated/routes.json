@@ -764,6 +764,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_containers/pause",
+    "operation": "session_containers.pause",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_containers/unpause",
+    "operation": "session_containers.unpause",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/session_containers/rename",
     "operation": "session_containers.rename",
     "endpoint": "user"

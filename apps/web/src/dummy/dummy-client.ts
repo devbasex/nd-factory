@@ -137,6 +137,8 @@ import sessionContainersList from "@nd-factory/contracts/generated/dummy/session
 import sessionContainersResume from "@nd-factory/contracts/generated/dummy/session_containers.resume.json";
 import sessionContainersRestart from "@nd-factory/contracts/generated/dummy/session_containers.restart.json";
 import sessionContainersStop from "@nd-factory/contracts/generated/dummy/session_containers.stop.json";
+import sessionContainersPause from "@nd-factory/contracts/generated/dummy/session_containers.pause.json";
+import sessionContainersUnpause from "@nd-factory/contracts/generated/dummy/session_containers.unpause.json";
 import sessionContainersRename from "@nd-factory/contracts/generated/dummy/session_containers.rename.json";
 import sessionContainersDelete from "@nd-factory/contracts/generated/dummy/session_containers.delete.json";
 import sessionRunsContinue from "@nd-factory/contracts/generated/dummy/session_runs.continue.json";
@@ -340,6 +342,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_containers.resume": sessionContainersResume as DummyDoc,
   "session_containers.restart": sessionContainersRestart as DummyDoc,
   "session_containers.stop": sessionContainersStop as DummyDoc,
+  "session_containers.pause": sessionContainersPause as DummyDoc,
+  "session_containers.unpause": sessionContainersUnpause as DummyDoc,
   "session_containers.rename": sessionContainersRename as DummyDoc,
   "session_containers.delete": sessionContainersDelete as DummyDoc,
   "session_runs.continue": sessionRunsContinue as DummyDoc,

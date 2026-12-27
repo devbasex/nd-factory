@@ -54,12 +54,14 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
     goingOffline?.sent();
     goingOffline = null;
   };
+  /** 片付けの対象のセッション。一時停止で凍ったコンテナは、中を読めず、使っているデータも残っているので、再開するまで触らない */
+  const sessionsToClean = async () => ((await sessionContainers.state()).sessions ?? []).flatMap(({ session_id, state }) => (state === "paused" ? [] : [{ session_id, state }]));
   /** 判断の要らない片付け（disk-space.md の「消し方」）。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
   const storageCleaner = createStorageCleaner({
     docker,
     machineId,
     now,
-    sessions: async () => (await sessionContainers.state()).sessions ?? [],
+    sessions: sessionsToClean,
     logger,
     onCleaned: (summary) => void storage.note({ type: "cleaned", at: new Date(now()).toISOString(), ...summary }),
   });
@@ -68,7 +70,7 @@ export function createStorage({ deps, dir, io, log, logger, machineId, now, sign
   const storageAsks = createStorageAsks({
     now,
     logger,
-    sessions: async () => (await sessionContainers.state()).sessions ?? [],
+    sessions: sessionsToClean,
     facts: storageActions.facts,
     execute: storageActions.execute,
     // セッションのオーガナイザーの会話へ、フロントの文と同じ道で置く。置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない
