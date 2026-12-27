@@ -35,10 +35,10 @@ covers:
 | 候補 | `ndf-homes.ts` | [ndf-home を作る・つなぐ](#ndf-home-を作るつなぐ) のための、印と中身の有無の読み出し |
 | 登録・変更・解除 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。[別のリポジトリへの変更](ndf-home-removal.md#別のリポジトリへの変更) と [登録の解除](ndf-home-removal.md#登録の解除)。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
-| 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts` の `placeMission`・`consultationArgs`・`session/session.sh` の `clone` | [相談のコンテナ](#相談のコンテナ) の開始と、会話を残す長さ |
-| 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
+| 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-manager/missions.ts` の `placeMission`・`session-manager/preparation.ts` の `consultationArgs`・`session/session.sh` の `clone` | [相談のコンテナ](#相談のコンテナ) の開始と、会話を残す長さ |
+| 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-manager/materials.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
-| 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
+| 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-manager/consultations.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
 | GitHub への書き込みの依頼 | `modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | 前の版の nd ランタイムのための、[本人への依頼・答え・カード](#github-の仲立ち) |
 | フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`、[控えからの取り込み](settings-backup.md#取り込みの表示) は `ndf-home-import.tsx`。テーマ・フォルダ・セットアップの終わりのページからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 

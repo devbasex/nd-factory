@@ -3,7 +3,7 @@ import { type SessionNumberEntry, type SessionNumbers, sessionNumbers } from "@n
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
 
 // セッションのコンテナの中の AI に、自分の短いセッション ID と、利用者が書く S<番号> がどのセッションかを伝える（docs/nd-factory/detail/session-claude.md の「短いセッション ID」）。
-// 一覧は API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-containers.ts）。hook はそれを読み、会話の文脈（additionalContext）として渡す
+// 一覧は API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-manager/placed-lists.ts）。hook はそれを読み、会話の文脈（additionalContext）として渡す
 
 /** 一覧を置くファイル。共有文書の置き場と同じく、コンテナの中の利用者は書き換えられない */
 export const SESSION_NUMBERS_FILE = "/opt/nd-session/session-numbers.json";

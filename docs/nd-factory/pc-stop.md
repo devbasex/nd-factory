@@ -250,7 +250,7 @@ flowchart LR
 5. 切り離す（変更の一覧と選び方・書き出し・消す範囲・登録の解除）と、無くした PC の切り離し
 6. 利用者向けの手順（[nd ランタイムの手順](../operations/nd-runtime-setup.md) に「止める・終了する・切り離す」の節を足す）
 
-1 は [止める前の支度](detail/session-restarts.md#止める前の支度と強制) の `session.sh` と `src/session-containers.ts` を使うので、待機モード（#1568）の 2 と同じ所を変える。先にできた方に合わせる。#1715 の予備タンクと PC 本体の空きの計測は、4 の Docker の終了の見分けと、戻すときの決まりが使う。
+1 は [止める前の支度](detail/session-restarts.md#止める前の支度と強制) の `session.sh` と `src/session-manager/stop.ts` を使うので、待機モード（#1568）の 2 と同じ所を変える。先にできた方に合わせる。#1715 の予備タンクと PC 本体の空きの計測は、4 の Docker の終了の見分けと、戻すときの決まりが使う。
 
 ## 作った所
 

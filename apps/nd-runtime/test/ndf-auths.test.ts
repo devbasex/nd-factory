@@ -26,7 +26,7 @@ function setup(
   const clock = { ms: T0 };
   const streams: { args: readonly string[]; written: string[]; emit: (text: string) => void; exit: (code: number) => void }[] = [];
   const auths = createNdfAuthManager({
-    // authArgs は session.sh の command をそのまま返す（docker の前の引数は session-containers.ts が作る）
+    // authArgs は session.sh の command をそのまま返す（docker の前の引数は session-manager/one-off-args.ts が作る）
     authArgs,
     // 待ちを残すコンテナの起動と、そこへ打つ docker exec は、名前と command だけを並べる
     authHoldArgs: async (name, seconds, onImage) => {
