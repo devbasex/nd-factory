@@ -35,7 +35,7 @@
 | `mission_scenarios` | `recorded`: 「設定を進める」の一覧から選んで送った（`local_inputs.create`）。会話に自分で書いて起動した分は数えない |
 | `notice.web_push`・`notice.slack` | `recorded`: その種類の通知から開いて、通知を初めて読んだ（`notices.mark_read`）。届いただけでは数えない。既読にする通知を持たない、まとめての通知とストレージの通知から開いた分も数えない |
 | `connectors.notion` | `recorded`: Notion の道具を呼び、相手が答えた |
-| `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない。トグルは既定で Off なので、On にするまで `recent` になる |
+| `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
