@@ -3,6 +3,8 @@ import type { EditorFileReply, EditorFileRequest } from "@nd-factory/core/editor
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+// 本文の部品は、最初に開いたときに読み込まれる。最初のテストの待ち時間に読み込みの時間が入らないよう、先に読んでおく
+import "../src/screens/local/editor-code.ts";
 import { forgetSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 import { openFilesOf } from "../src/screens/local/editor-open-files.ts";
 import { EditorPanel } from "../src/screens/local/editor-panel.tsx";
@@ -45,7 +47,7 @@ async function show({ canRename = true, reply = { ok: true } as EditorFileReply 
   await vi.waitFor(async () => {
     await tick();
     expect(host.querySelector('[data-file="list.test.ts"]')).not.toBeNull();
-  });
+  }, { timeout: 10_000 });
   return { host, requests, renames: () => requests.filter(({ op }) => op === "rename") };
 }
 

@@ -220,7 +220,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 ## 足りない文書
 
-設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）・`approvals.md`（承認待ち・問い合わせに答える）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 6 本は目次に載せてある。ai-plugins の分は、下の表の 4 本と、`change-order.md`（進む順番を変える）・`acceptance-check.md`（人にしかできない確認）・`slack-reading.md`（Slack を AI に読んでもらう）もでき、目次に載せてある（NDF 12.19.0）。
+設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）・`approvals.md`（承認待ち・問い合わせに答える）・`documents.md`（プロジェクトの文書を読む）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 7 本は目次に載せてある。ai-plugins の分は、下の表の 4 本と、`change-order.md`（進む順番を変える）・`acceptance-check.md`（人にしかできない確認）・`slack-reading.md`（Slack を AI に読んでもらう）もでき、目次に載せてある（NDF 12.19.0）。
 
 フロントのルートの表・設定の項目・[パネルの種類](panel-layout.md#パネルの種類) と、今ある文書を照らした（2026-12-26）。題と 1 行の説明の案は、モックの目次にある。
 
@@ -233,7 +233,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 | `approvals.md` | できている。残りは、直してほしいことの返し方と、通知の受け取り方 | 開発の流れに種類の表だけ |
 | `progress.md` | 進捗の読み方、待つ理由、Issue の頼み方、順番の変え方 | [始め方と計画](../operations/start-and-plan.md) に頼み方の例だけ |
 | `workspace.md` | ファイルとエディター、パネルの動かし方、狭い幅での形 | 無い |
-| `documents.md` | 共有文書、リポジトリの文書、版の選び方 | nd ランタイムの手順に、開発コンテナから出す方法だけ |
+| `documents.md` | できている。残りは、版の選び方 | nd ランタイムの手順に、開発コンテナから出す方法だけ |
 | `mission.md` | ミッションのセッションの始め方、頼めること、本人が確定するもの、ndf-home の使い方 | セットアップマニュアルに ndf-home の作り方だけ |
 | `teams-and-projects.md` | 招待、リポジトリの追加、プロジェクトの割り当てと移管 | [セットアップマニュアル](../operations/setup-manual.md) に最初の 1 回だけ |
 | `secrets-and-logins.md` | 設定のページでのシークレットの登録、Claude・GitHub・クラウドのログイン、サインイン方法 | セットアップマニュアルに最初の 1 回だけ。会話の中での登録は `secret-entry.md` |

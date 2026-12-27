@@ -121,6 +121,19 @@
       ]
     },
     {
+      "title": "プロジェクトの文書を読む",
+      "summary": "計画や設計などの文書を一覧から選んで読み、一覧へ戻って次の文書を開く",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/documents.md",
+      "covers": [
+        "apps/web/src/screens/documents/document-list.tsx",
+        "apps/web/src/screens/documents/documents.tsx",
+        "apps/web/src/screens/documents/shared-documents.tsx",
+        "apps/web/src/screens/documents/side-documents.tsx",
+        "apps/web/src/ui/frame/frame-documents.tsx"
+      ]
+    },
+    {
       "title": "会話から、新しく作るもののリポジトリとプロジェクトを用意するマニュアル",
       "summary": "作るものの種類と名前を選び、非公開のリポジトリとプロジェクトを作って、開発を頼む",
       "section": "使い方",
@@ -356,7 +369,6 @@
       "path": "docs/operations/restore-data.md",
       "covers": [
         "infra/lib/service-table.ts",
-        "infra/lib/progress-db.ts",
         "packages/contracts/src/tables.ts"
       ]
     },

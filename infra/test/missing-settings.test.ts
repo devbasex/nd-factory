@@ -8,7 +8,6 @@ import {
   type MissingItem,
   collectMissingSettings,
   printMissingSettings,
-  shellArg,
 } from "../setup/missing-settings.ts";
 
 const TARGET: Target = { profile: "acme-test", account: "123456789012", region: "us-west-2" };
@@ -28,7 +27,6 @@ type CtxOptions = {
   settings?: Settings;
   tags?: Record<string, "Active" | "Inactive" | "Missing"> | "throw";
   org?: OrganizationManager;
-  azs?: number | "throw";
   saas?: SaasMigrationStatus;
 };
 
@@ -44,10 +42,6 @@ function ctx(o: CtxOptions = {}): MissingContext & { orgReads: number } {
     async readOrganizationManager() {
       c.orgReads += 1;
       return o.org ?? { member: false, managementAccount: null };
-    },
-    async readGetAzsCount() {
-      if (o.azs === "throw") throw Object.assign(new Error("denied"), { name: "UnauthorizedOperation" });
-      return o.azs ?? 3;
     },
     async readSaasMigration(_target: Target, tables: { saas: string; users: string }) {
       expect(tables).toEqual({ saas: "acme-test-db-saas", users: "acme-test-db-users" });
@@ -209,14 +203,6 @@ describe("collectMissingSettings", () => {
     expect(reads).toBe(0);
   });
 
-  it("AZ の数 2 では行が出ず、1 では出る", async () => {
-    expect(await collect({ azs: 2 })).toEqual([]);
-    const text = only(await collect({ azs: 1 }), "get_azs");
-    expect(text).toBe(
-      "Fn::GetAZs が返す AZ が 1 つで、反映がネットワークを作れずに止まる。既定の VPC の別の AZ に既定のサブネットを作る（aws ec2 create-default-subnet --profile=acme-test --region=us-west-2 --availability-zone <AZ>）か、既定のサブネットをすべて消す",
-    );
-  });
-
   it("利用者が居るのに導入の時の移行が済んでいなければ 1 行、利用者が居ないか済んでいれば出さない（#2127）", async () => {
     const text = only(await collect({ saas: "pending" }), "saas_migration");
     expect(text).toContain("acme-test-saas-migrate");
@@ -225,34 +211,7 @@ describe("collectMissingSettings", () => {
     expect(await collect({ saas: "done" })).toEqual([]);
   });
 
-  it("空白や引用符を含む profile は、表示するコマンドでシェルの 1 つの引数になる", async () => {
-    const c = ctx({ azs: 1 });
-    c.target = { ...c.target, profile: "my prof's" };
-    const text = only(await collectMissingSettings(c, MISSING_CHECKS), "get_azs");
-    expect(text).toContain("--profile='my prof'\\''s' --region=us-west-2 ");
-  });
-
-  it("ハイフンで始まる profile は、表示するコマンドで --profile の値に結び付く", async () => {
-    const c = ctx({ azs: 1 });
-    c.target = { ...c.target, profile: "--example" };
-    const text = only(await collectMissingSettings(c, MISSING_CHECKS), "get_azs");
-    expect(text).toContain(" --profile=--example --region=us-west-2 ");
-  });
-
-  it("shellArg は安全な文字だけならそのまま、ほかは単一引用符で囲む", () => {
-    expect(shellArg("acme-test")).toBe("acme-test");
-    expect(shellArg("a b")).toBe("'a b'");
-    expect(shellArg("it's")).toBe("'it'\\''s'");
-    expect(shellArg("$(rm -rf ~)")).toBe("'$(rm -rf ~)'");
-  });
-
-  it("AZ の数を読めなければ、要る許しを示す", async () => {
-    expect(only(await collect({ azs: "throw" }), "get_azs")).toBe(
-      "Fn::GetAZs が返す AZ の数を確かめられない（ec2:DescribeSubnets・ec2:DescribeAvailabilityZones を許した profile で読む）",
-    );
-  });
-
-  it("6 種類が当たれば、照らしの順に 1 種類 1 行", async () => {
+  it("5 種類が当たれば、照らしの順に 1 種類 1 行", async () => {
     const items = await collect({
       settings: {
         prefix: "acme",
@@ -260,9 +219,8 @@ describe("collectMissingSettings", () => {
         login: { google: {}, github: { signing_keys: ["k1"], active_signing_key: "k1" } },
       },
       tags: INACTIVE,
-      azs: 1,
     });
-    expect(items.map((i) => i.key)).toEqual(["google_client_id", "github_client_id", "github_app", "cost_allocation_tags", "ops_notify_emails", "get_azs"]);
+    expect(items.map((i) => i.key)).toEqual(["google_client_id", "github_client_id", "github_app", "cost_allocation_tags", "ops_notify_emails"]);
   });
 
   it("照らしが投げると、その照らしを確かめられないの 1 行にして続ける", async () => {

@@ -242,12 +242,6 @@
       "source": "docs/nd-factory/detail/decisions.md"
     },
     {
-      "term": "進行テーブルの DB",
-      "context": "execution",
-      "meaning": "NDF 11 の進行テーブルを置く前提で用意した PostgreSQL。プロジェクトごとに分ける。ndf run は使わず、使い方は NDF が記録を DB に置く形が決まった後に決める",
-      "source": "docs/nd-factory/design.md"
-    },
-    {
       "term": "サービスのテーブル",
       "context": "platform",
       "meaning": "サービスの状態を置く DynamoDB の表。持ち主のモジュールごとに分け、パーティションキーのプレフィックスにプロジェクトかチームの ID を置く",
@@ -300,12 +294,6 @@
       "context": "judgment",
       "meaning": "確定した答えを、ランナーが ndf run の --approve か --reject で NDF へ渡し終えるまでの流れ。状態は未渡し・渡し中・届いた・失敗。起票の依頼の答えは対象外",
       "source": "docs/nd-factory/detail/decisions.md"
-    },
-    {
-      "term": "資格情報の差し替え",
-      "context": "platform",
-      "meaning": "進行テーブルの DB の役割のパスワードを新しい値へ替え、古い値での接続を断つこと。プロジェクトの差し替えの番号で順を決める",
-      "source": "docs/nd-factory/detail/database.md"
     },
     {
       "term": "AI のオーガナイザー",
@@ -1684,7 +1672,7 @@
     {
       "term": "プロジェクトの片付け",
       "context": "project",
-      "meaning": "永久にアーカイブしたプロジェクトの、進行テーブルの DB のデータベース・役割・パスワードの秘密と、1 年の後の承認の依頼と承認資料を消す定期ジョブの仕事。アーカイブのときに置く削除待ちの行から始まる",
+      "meaning": "永久にアーカイブしたプロジェクトの承認の依頼と承認資料を、1 年の後に消す定期ジョブの仕事。アーカイブのときに置く削除待ちの行から始まる",
       "source": "docs/nd-factory/detail/database.md"
     },
     {
@@ -1732,7 +1720,7 @@
     {
       "term": "秘密を回す",
       "context": "platform",
-      "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。プロジェクトの DB の役割のパスワードを替える「資格情報の差し替え」と、利用者が登録するシークレットは含まない",
+      "meaning": "サービス自身が使う秘密の値を新しい値へ替え、古い値を無効にすること。漏れたとき・読めた人が役を外れたとき・周期で行う。利用者が登録するシークレットは含まない",
       "source": "docs/operations/rotate-secrets.md"
     },
     {

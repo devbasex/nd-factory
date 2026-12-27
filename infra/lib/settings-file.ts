@@ -13,7 +13,8 @@ export class SettingsFileError extends Error {
   }
 }
 
-export function loadSettingsFile(path: string): Settings {
+// notice は、使わなくなったキーを読み飛ばした知らせを 1 件 1 行で受ける
+export function loadSettingsFile(path: string, notice: (line: string) => void = () => {}): Settings {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -29,5 +30,6 @@ export function loadSettingsFile(path: string): Settings {
   }
   const parsed = parseSettings(raw);
   if (!parsed.ok) throw new SettingsFileError(path, parsed.issues);
+  for (const key of parsed.ignored) notice(`設定のファイルの ${key} は使わなくなったので読み飛ばす。設定のファイルから消してよい`);
   return parsed.value;
 }

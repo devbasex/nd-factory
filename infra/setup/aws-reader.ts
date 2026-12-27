@@ -1,5 +1,4 @@
 import { CostExplorerClient, ListCostAllocationTagsCommand } from "@aws-sdk/client-cost-explorer";
-import { DescribeAvailabilityZonesCommand, DescribeSubnetsCommand, EC2Client } from "@aws-sdk/client-ec2";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DescribeOrganizationCommand, OrganizationsClient } from "@aws-sdk/client-organizations";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
@@ -110,32 +109,6 @@ export async function readOrganizationManager(target: Target): Promise<Organizat
   }
   if (!manager) return "unknown";
   return { member: manager !== target.account, managementAccount: manager };
-}
-
-// Fn::GetAZs が返す AZ の数の見なし。既定の VPC の既定のサブネットがあれば、それのある AZ だけを返し、
-// 無ければ使える AZ をすべて返す
-export async function readGetAzsCount(target: Target): Promise<number> {
-  const ec2 = new EC2Client({ region: target.region, credentials: fromIni({ profile: target.profile }) });
-  const zones = new Set<string>();
-  let token: string | undefined;
-  do {
-    const page = await ec2.send(
-      new DescribeSubnetsCommand({ Filters: [{ Name: "default-for-az", Values: ["true"] }], NextToken: token }),
-    );
-    for (const subnet of page.Subnets ?? []) if (subnet.AvailabilityZone) zones.add(subnet.AvailabilityZone);
-    token = page.NextToken;
-  } while (token);
-  if (zones.size > 0) return zones.size;
-
-  const available = await ec2.send(
-    new DescribeAvailabilityZonesCommand({
-      Filters: [
-        { Name: "state", Values: ["available"] },
-        { Name: "zone-type", Values: ["availability-zone"] },
-      ],
-    }),
-  );
-  return (available.AvailabilityZones ?? []).length;
 }
 
 // 導入の時の移行（docs/nd-factory/detail/saas-admin.md）が済んだか。pending は、SaaS オーナーを付けた印の行が無いまま利用者が居ること。

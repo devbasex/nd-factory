@@ -173,7 +173,7 @@ const placeOf = (page: Page, route: RouteDef) => {
 
 function viewLocator(page: Page, route: RouteDef, view: View) {
   if (view === "signin") return page.locator('[data-state="signin"]');
-  if (route.id === "R22" && view === "rows" && paneled(page.viewportSize()!)) return page.locator('.nd-side-documents [data-section="repository"] li').first();
+  if (route.id === "R22" && view === "rows") return page.locator('.nd-docs-list [data-section="repository"] li').first();
   // 設定の「チーム」は、項目の中に利用量と監査ログの読み出しの状態を持つ。フロントの状態は、外側の最初の 1 つで見る
   return placeOf(page, route).locator(`[data-state="${view}"]`).first();
 }

@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { DocumentListContext, documentUrlOf, KEEP_FOCUS, type OpenDocumentUrl, urlTextOf } from "../screens/documents/document-url.ts";
 import { useMedia } from "../screens/documents/media.ts";
-import { useDocumentChoice } from "../screens/frame/document-choice.ts";
 import { usePanelHosts } from "../screens/frame/panel-hosts.tsx";
 import { idsOfPath, isWaitingList, lastDetail, lastDetailTab, openDetailTabs, sideListPlace, useDockPanels } from "../screens/frame/dock-places.ts";
 import { createPanelDock, FileSearchContext, type FileSearchEntry, PanelDockContext, showSideKind } from "../screens/frame/panel-dock.ts";
@@ -110,13 +109,13 @@ export function AppFrame(props: AppFrameProps) {
     if (opensList) showSideKind(shownDock, sidePane, "approvals");
   }, [opensList, location.key]);
   // 文書の一覧も同じく、サイドバーに出している間だけ描いて読み、文書を指さない R22 の URL を開くたびに、サイドバーをその一覧に替える
-  const documentChoice = useDocumentChoice();
+  const documentChoice = documents?.choice;
   const documentsShown = activity !== null && sidePane.open && sidePane.kind === "documents";
   const openDocumentList = (to: string): boolean => {
     const url = documentUrlOf(to);
     // Pull Request の版は、その文書も開くので、URL を開く
     if (url === null || url.names || url.settles) return false;
-    documentChoice.open(url);
+    documentChoice?.open(url);
     showSideKind(shownDock, sidePane, "documents");
     return true;
   };
@@ -126,7 +125,7 @@ export function AppFrame(props: AppFrameProps) {
   const opensDocuments = activity !== null && documentList && drawn;
   useEffect(() => {
     if (!opensDocuments) return;
-    documentChoice.open(here!);
+    documentChoice?.open(here!);
     showSideKind(shownDock, sidePane, "documents");
   }, [opensDocuments, location.key]);
   // 印の付いた文書を、同じタブのまま一覧で選んだ版に替える。URL がその文書を指していれば、URL の版も置き換える。フォーカスは一覧に残し、隠れている文書を前に出さない
@@ -224,7 +223,7 @@ export function AppFrame(props: AppFrameProps) {
                     hosts.approvals,
                   )
                 : null}
-              {documentsShown ? createPortal(<PageTitleContext value={false}>{documents?.list({ talk, choice: documentChoice, seen: seen.url, onVersion: retarget })}</PageTitleContext>, hosts.documents) : null}
+              {documentsShown ? createPortal(<PageTitleContext value={false}>{documents?.list({ talk, seen: seen.url, onVersion: retarget })}</PageTitleContext>, hosts.documents) : null}
               {paneled || !routedFocused ? createPortal(<PageTitleContext value={!routedFocused}>{pageBody}</PageTitleContext>, hosts.page) : null}
               {(tabbed ? openDetailTabs(panels.places) : []).map(({ id, place }) => {
                 const shown = detailShown[id];

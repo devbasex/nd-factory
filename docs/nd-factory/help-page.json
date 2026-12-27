@@ -120,6 +120,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/documents.md",
+      "id": "documents",
+      "audience": "user",
+      "en": {
+        "title": "Read project documents",
+        "summary": "Choose a plan, design, or other document from the list, read it, and return for the next one"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/onboarding.md",
       "id": "onboarding",
       "audience": "user",

@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { routePath } from "../../routes/route-table.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { DocumentRef } from "./document-ref.tsx";
 import { DocumentRowLink } from "./document-row-link.tsx";
@@ -68,19 +66,6 @@ export function DocumentSections({ shared, repository }: { shared: ReactNode; re
         {repository}
       </section>
     </>
-  );
-}
-
-/** 枠の左の列に出す文書の一覧（640 px 未満）。セッションの一覧の代わりに出すので、上にセッションへ戻る道を置く */
-export function DocumentIndex(sections: { shared: ReactNode; repository: ReactNode }) {
-  const { t } = useI18n();
-  return (
-    <nav className="nd-docs-list" aria-label={t("screens.documents.list.title")}>
-      <Link className="nd-link-block" to={routePath("R2")} state={{ showList: true }}>
-        {t("screens.documents.list.back")}
-      </Link>
-      <DocumentSections {...sections} />
-    </nav>
   );
 }
 

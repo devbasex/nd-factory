@@ -4,13 +4,13 @@ import { AttributeType, TableV2 } from "aws-cdk-lib/aws-dynamodb";
 import { CfnNatGateway } from "aws-cdk-lib/aws-ec2";
 import { CfnService, CfnTaskSet } from "aws-cdk-lib/aws-ecs";
 import { CfnFunction } from "aws-cdk-lib/aws-lambda";
-import { CfnDBInstance } from "aws-cdk-lib/aws-rds";
+import { Bucket } from "aws-cdk-lib/aws-s3";
 import { describe, expect, it } from "vitest";
 import type { Construct } from "constructs";
 import { AppStack } from "../lib/app-stack.ts";
-import { BASE_SETTINGS, TEST_ENV, type StackRule, hourlyCostResources, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
+import { BASE_SETTINGS, TEST_ENV, type StackRule, newApp, stackRuleViolations, tempNdRuntimeBundle, tempWebDist } from "./support.ts";
 
-// スタックの決まりの検査と Aurora の許し。今の AppStack に違反を 1 つだけ足した合成の出力で、その 1 件だけが当たることを照らす
+// スタックの決まりの検査。今の AppStack に違反を 1 つだけ足した合成の出力で、その 1 件だけが当たることを照らす
 
 // Lambda の束ねは app-stack/ のテストが確かめる。ここでは資源の形だけを見るため束ねを飛ばす
 function newStack(): AppStack {
@@ -19,10 +19,6 @@ function newStack(): AppStack {
 
 function idOf(stack: AppStack, el: CfnElement): string {
   return stack.getLogicalId(el);
-}
-
-function clusterOf(stack: AppStack): CfnResource {
-  return stack.progressDb.cluster.node.defaultChild as CfnResource;
 }
 
 // 構成の下にある、その種類の L1 の資源（ただ 1 つ）
@@ -48,13 +44,9 @@ const BREAKS: Record<StackRule, (stack: AppStack) => string> = {
       }),
     ),
   ecs_service: (stack) => idOf(stack, new CfnService(stack, "BadService", { cluster: "example-cluster" })),
-  aurora_min: (stack) => {
-    clusterOf(stack).addPropertyOverride("ServerlessV2ScalingConfiguration.MinCapacity", 0.5);
-    return idOf(stack, clusterOf(stack));
-  },
   deletable: (stack) => {
-    clusterOf(stack).applyRemovalPolicy(RemovalPolicy.DESTROY);
-    return idOf(stack, clusterOf(stack));
+    const bucket = new Bucket(stack, "BadBucket", { removalPolicy: RemovalPolicy.DESTROY });
+    return idOf(stack, bucket.node.defaultChild as CfnElement);
   },
   pitr: (stack) => {
     const table = new TableV2(stack, "BadTable", {
@@ -96,55 +88,6 @@ describe("stackRuleViolations", () => {
     expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule, id }]);
   });
 
-  // 残す資源が参照する資源も、消しと置き換えの両方で残す
-  const DELETABLE_BREAKS: [string, (stack: AppStack) => CfnResource][] = [
-    ["クラスタの置き換えの方針を Delete にする", (stack) => {
-      clusterOf(stack).addOverride("UpdateReplacePolicy", "Delete");
-      return clusterOf(stack);
-    }],
-    ["書き手を消す", (stack) => {
-      const writer = cfnOf(stack.progressDb, "AWS::RDS::DBInstance");
-      writer.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return writer;
-    }],
-    ["管理の役割の秘密の器を消す", (stack) => {
-      const secret = cfnOf(stack.progressDb, "AWS::SecretsManager::Secret");
-      secret.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return secret;
-    }],
-    ["パラメーターのグループを消す", (stack) => {
-      const group = cfnOf(stack.progressDb, "AWS::RDS::DBClusterParameterGroup");
-      group.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return group;
-    }],
-    ["サブネットのグループを消す", (stack) => {
-      const group = cfnOf(stack.progressDb, "AWS::RDS::DBSubnetGroup");
-      group.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return group;
-    }],
-    ["DB の SG を消す", (stack) => {
-      const sg = stack.network.dbSecurityGroup.node.defaultChild as CfnResource;
-      sg.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return sg;
-    }],
-    ["出口の無いサブネットを消す", (stack) => {
-      const subnet = stack.network.vpc.isolatedSubnets[0]!.node.defaultChild as CfnResource;
-      subnet.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return subnet;
-    }],
-    ["VPC を消す", (stack) => {
-      const vpc = stack.network.vpc.node.defaultChild as CfnResource;
-      vpc.applyRemovalPolicy(RemovalPolicy.DESTROY);
-      return vpc;
-    }],
-  ];
-
-  it.each(DELETABLE_BREAKS)("deletable: %s と、その 1 件だけを返す", (_, breakIt) => {
-    const stack = newStack();
-    const id = idOf(stack, breakIt(stack));
-    expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "deletable", id }]);
-  });
-
   it("タスクセットを 1 つ足しても ecs_service に当たる", () => {
     const stack = newStack();
     const taskSet = new CfnTaskSet(stack, "BadTaskSet", {
@@ -153,36 +96,5 @@ describe("stackRuleViolations", () => {
       taskDefinition: "arn:aws:ecs:ap-northeast-1:123456789012:task-definition/example:1",
     });
     expect(stackRuleViolations(Template.fromStack(stack))).toEqual([{ rule: "ecs_service", id: idOf(stack, taskSet) }]);
-  });
-});
-
-describe("hourlyCostResources の Aurora の許し", () => {
-  it("最小 0・一時停止 300 秒・Serverless v2 の書き手 1 台のクラスタを返さない", () => {
-    expect(hourlyCostResources(Template.fromStack(newStack()))).toEqual([]);
-  });
-
-  it("最小を 0.5 にすると、クラスタと書き手を返す", () => {
-    const stack = newStack();
-    clusterOf(stack).addPropertyOverride("ServerlessV2ScalingConfiguration.MinCapacity", 0.5);
-    expect(hourlyCostResources(Template.fromStack(stack))).toHaveLength(2);
-  });
-
-  it("一時停止を外すと、クラスタと書き手を返す", () => {
-    const stack = newStack();
-    clusterOf(stack).addPropertyDeletionOverride("ServerlessV2ScalingConfiguration.SecondsUntilAutoPause");
-    expect(hourlyCostResources(Template.fromStack(stack))).toHaveLength(2);
-  });
-
-  it("読み手を 1 台足すと、クラスタと 2 台を返す", () => {
-    const stack = newStack();
-    const reader = new CfnDBInstance(stack, "Reader", {
-      dbClusterIdentifier: stack.progressDb.cluster.clusterIdentifier,
-      dbInstanceClass: "db.serverless",
-      engine: "aurora-postgresql",
-    });
-    const found = hourlyCostResources(Template.fromStack(stack));
-    expect(found).toHaveLength(3);
-    expect(found).toContain(idOf(stack, clusterOf(stack)));
-    expect(found).toContain(idOf(stack, reader));
   });
 });

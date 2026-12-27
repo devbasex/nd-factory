@@ -11,7 +11,7 @@ import { TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
-import { ArnFormat, CfnOutput, Duration, Fn, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
+import { ArnFormat, CfnOutput, Duration, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration, WebSocketLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import {
@@ -57,7 +57,7 @@ import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
 import { addConnectorFunction, addConnectorStore, grantConnectorProofs } from "./connector-store.ts";
-import { DbPrepFunction } from "./db-prep-function.ts";
+import { limitDeploymentWait } from "./deployment-timeout.ts";
 import { addLogGroups } from "./log-groups.ts";
 import {
   type AppResourceNames,
@@ -69,19 +69,15 @@ import {
   ndRuntimeContainerDownloadName, ndRuntimeDownloadName,
   ndSetupDownloadName,
   resourceName as resourceNameOf,
-  secretName,
 } from "./naming.ts";
-import { Network } from "./network.ts";
 import { nodeFunction } from "./node-function.ts";
-import { ProgressDb } from "./progress-db.ts";
 import { addResponseKeys } from "./response-keys.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
-// アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、
-// ネットワーク・進行表の DB・DB の用意の関数・ECS のクラスタ・費用の見張り。
+// アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、費用の見張り。
 // 戻り先の URL が配信の名前を要り、フロントの設定の値がすべてを要るため、1 つのスタックに置く。
 // 1 つの差分と確認の値で反映する中身を縛れるよう、インフラの資源も同じスタックに置く
 
@@ -194,10 +190,6 @@ export type AppStackProps = StackProps & {
 export class AppStack extends Stack {
   // 配信の置き場の config.json に書く値。反映のときに値が決まる部分はトークンのまま持つ
   readonly webConfig: WebConfig;
-  readonly network: Network;
-  readonly progressDb: ProgressDb;
-  // #6 が呼ぶ権限と、終わりの記録の口の DynamoDB の権限（grantCompletionAccess）を足す
-  readonly dbPrep: DbPrepFunction;
   readonly costWatch: CostWatch;
 
   constructor(scope: Construct, id: string, props: AppStackProps) {
@@ -328,13 +320,6 @@ export class AppStack extends Stack {
     });
     this.addWebPurge(names, webBucket);
 
-    this.network = new Network(this, "Network", { cidr: infra.vpcCidr, names });
-    this.progressDb = new ProgressDb(this, "ProgressDb", { network: this.network, maxAcu: infra.maxAcu, names });
-    this.dbPrep = new DbPrepFunction(this, "DbPrep", {
-      db: this.progressDb,
-      names,
-      secretPrefix: `${secretName(s, "progress-db")}/`,
-    });
     this.costWatch = new CostWatch(this, "CostWatch", {
       budgetUsd: infra.budgetUsd,
       budgetScope: infra.budgetScope,
@@ -348,6 +333,7 @@ export class AppStack extends Stack {
 
     this.setConfirmationStage(confirmationStage(s));
     addLogGroups(this);
+    limitDeploymentWait(this);
     applyTags(this, s);
   }
 
@@ -1263,12 +1249,5 @@ export class AppStack extends Stack {
       ...(stage.routeSettings as Record<string, unknown> | undefined),
       ...Object.fromEntries(routeKeys.map((key) => [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }])),
     };
-  }
-
-  // AZ を反映の時に Fn::GetAZs から 2 つ選ぶ。既定の getter は環境を明示したスタックで lookup を走らせ、
-  // 合成に資格情報が要り、cdk.context.json に設置先の値が残る
-  override get availabilityZones(): string[] {
-    const azs = Fn.getAzs();
-    return [Fn.select(0, azs), Fn.select(1, azs)];
   }
 }

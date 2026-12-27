@@ -13,7 +13,7 @@
 | 71・72・74・75・78・101・103 | [承認と通知](detail/decisions.md)。116 は、NDF が読み手役の確認をやめたので使わない |
 | 79・107・230 | [NDF の契約の照合](detail/ndf-contract.md) |
 | 80・86・88〜90・93・141 | [AWS のスタック](detail/app-stack.md)。85・87 は 2026-12-18 に廃した |
-| 81〜84・95〜98 | [データベース](detail/database.md) |
+| 81・82・97・98 | [データベース](detail/database.md)。83・84・95・96 は 2026-12-26 に廃した |
 | 42・91 | [横断の部品](detail/core.md) |
 | 92 | [漏れの検査](detail/leak-check.md) |
 | 94・140 | [フロントの土台](detail/web-foundation.md)。書き方の決まりは [CI と手元の検査](detail/ci.md#言語と書き方の決まり) |

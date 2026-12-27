@@ -37,7 +37,6 @@ type FakeOptions = {
   currentBootstrap?: number | null;
   profileError?: boolean;
   target?: Target;
-  azs?: number;
   saas?: "done" | "pending" | "none";
 };
 
@@ -105,9 +104,6 @@ function fake(o: FakeOptions = {}): Fake {
     },
     async readOrganizationManager() {
       return { member: false, managementAccount: null };
-    },
-    async readGetAzsCount() {
-      return o.azs ?? 3;
     },
     async readSaasMigration() {
       return o.saas ?? "done";
@@ -258,11 +254,11 @@ describe("runDiff", () => {
   });
 
   it("足りない設定があっても終了コードは 0 で、AWS へ書かない", async () => {
-    const f = fake({ azs: 1 });
+    const f = fake();
     const code = await runDiff(diffOpts(), f.deps);
     expect(code).toBe(EXIT.OK);
     expect(writes(f)).toBe(0);
-    expect(f.out.join("\n")).toContain("Fn::GetAZs が返す AZ が 1 つ");
+    expect(f.out.join("\n")).toContain("Google のクライアントの ID が");
   });
 
   it("足りない設定の照らしが投げても終了コードは 0 で、確かめられない行を出す", async () => {
@@ -317,6 +313,14 @@ describe("runDiff", () => {
     const code = await runDiff(diffOpts({ profile: "p", settings: "/nd-no-such/settings.json" }), f.deps);
     expect(code).toBe(EXIT.SETTINGS);
     expect(f.calls).toHaveLength(0);
+  });
+
+  it.each([{ progress_db: { max_acu: 2 } }, { network: { vpc_cidr: "10.80.0.0/16" } }])("使わなくなったキーを持つ設定のファイルでも 0（#2730。%j）", async (retired) => {
+    const path = join(mkdtempSync(join(tmpdir(), "nd-setup-retired-")), "s.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(FIXTURE, "utf8")), ...retired }));
+    const f = fake();
+    expect(await runDiff(diffOpts({ settings: path }), f.deps)).toBe(EXIT.OK);
+    expect(cdkCalls(f, "diff")).toHaveLength(1);
   });
 
   it("設定のファイルが形に合わなければ 3 で、誤ったキーを 1 件 1 行で出す", async () => {

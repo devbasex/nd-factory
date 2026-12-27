@@ -94,14 +94,8 @@ describe("反映に使う資源の名前", () => {
 });
 
 describe("appResourceNames", () => {
-  it("インフラの資源の名前は <prefix>-<environment>-<用途>、秘密の器は <prefix>/<environment>/<用途>", () => {
+  it("インフラの資源の名前は <prefix>-<environment>-<用途>", () => {
     expect(appResourceNames(BASE_SETTINGS)).toMatchObject({
-      vpc: "acme-test-vpc",
-      dbSecurityGroup: "acme-test-db-sg",
-      progressDb: "acme-test-progress-db",
-      progressDbAdminSecret: "acme/test/progress-db-admin",
-      dbPrepFunction: "acme-test-db-prep",
-      dbPrepLogGroup: "acme-test-db-prep",
       opsTopic: "acme-test-ops",
       budget: "acme-test-budget",
     });
