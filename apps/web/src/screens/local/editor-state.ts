@@ -11,7 +11,7 @@ type ContainerRow = ListRow<"session_containers.list">;
 
 /**
  * 開けない理由。others は自分の PC のセッションでない、outside は nd-factory の外で始めたセッション、dropped は開いた後に中継が切れて戻らない、failed はほかの理由で開けない。
- * others と outside は、サイドバーの作業場所と検索だけが出す（会話はエディターの入口を出さない）
+ * others と outside は、サイドバーのリポジトリと検索だけが出す（会話はエディターの入口を出さない）
  */
 export type EditorBlock = "others" | "outside" | "stopped" | "disconnected" | "outdated" | "dropped" | "unavailable" | "failed";
 /** 理由に添える次の操作。resume は「再開」、machine はマシンの設定、steps は nd ランタイムの更新の手順、reconnect は「つなぎ直す」、retry は開き直す */

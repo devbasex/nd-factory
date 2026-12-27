@@ -41,7 +41,7 @@ describe("アクティビティバー", () => {
     const { host } = render(<Pane />);
     click(host.querySelector("[data-inside]"));
     click(icon(host, "workspace"));
-    expect([shown(host), pressed(host)]).toEqual(["true 320 workspace", ["作業場所"]]);
+    expect([shown(host), pressed(host)]).toEqual(["true 320 workspace", ["リポジトリ"]]);
     click(icon(host, "workspace"));
     expect([shown(host), pressed(host)]).toEqual(["false 320 workspace", []]);
     unmountAll();
@@ -49,6 +49,12 @@ describe("アクティビティバー", () => {
     expect(shown(again)).toBe("false 320 workspace");
     click(icon(again, "search"));
     expect(shown(again)).toBe("true 320 search");
+  });
+
+  it("名前を変える前に覚えた値（kind が workspace）を読むと、同じ中身・開閉・幅で開き、アイコンの名前だけが「リポジトリ」になる（#2821）", () => {
+    window.localStorage.setItem("nd-panel-layout", JSON.stringify({ version: 5, side: { open: true, width: 320, kind: "workspace" } }));
+    const { host } = render(<Pane />);
+    expect([shown(host), pressed(host)]).toEqual(["true 320 workspace", ["リポジトリ"]]);
   });
 
   it("タブキーで止まるアイコンは 1 つだけで、上下の矢印・Home・End で移る", () => {

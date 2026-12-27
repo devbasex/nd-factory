@@ -11,6 +11,8 @@ import { CHANGE, change, changesOf, definition, LONG, MACHINE, PROJECT, pull, re
 const setting = (page: Page, key: string) => page.locator(`[data-ndf-key="${key}"]`);
 const effective = (page: Page, key: string) => setting(page, key).locator('[data-part="effective"]');
 const userValue = (page: Page, key: string) => setting(page, key).locator('[data-part="user-value"]');
+// 帯とアクティビティバーの「リポジトリ」と分けるため、表示する場所の欄の中で探す
+const repositorySelect = (page: Page) => page.locator('[data-part="ndf-place"]').getByLabel("リポジトリ", { exact: true });
 const scopeButton = (page: Page, name: string) => page.getByRole("group", { name: "スコープ" }).getByRole("button", { name, exact: true });
 
 test("スコープを先に選び、ユーザーでは場所を選ばせず、リポジトリでは今効いている値と決めたスコープを出す。開くと使わなかった値と理由を出す（#1571）", async ({ page }) => {
@@ -26,11 +28,11 @@ test("スコープを先に選び、ユーザーでは場所を選ばせず、�
   await scopeButton(page, "リポジトリ").click();
   // リポジトリ・所有PC の順に、スコープより下に出す。PC は 1 台なので名前だけを書く。コンテナの名前と種類は出さない（#1374）
   const placeBox = page.locator('[data-part="ndf-place"]');
-  await expect(page.getByLabel("リポジトリ", { exact: true })).toHaveValue("acme/web");
-  await expect(page.getByLabel("リポジトリ", { exact: true }).locator("option")).toHaveText(["acme/api", "acme/web"]);
+  await expect(repositorySelect(page)).toHaveValue("acme/web");
+  await expect(repositorySelect(page).locator("option")).toHaveText(["acme/api", "acme/web"]);
   await expect(placeBox.locator('[data-part="ndf-only-choice"]')).toHaveText("所有PC: acme-pc");
   const scopeBox = (await page.getByRole("group", { name: "スコープ" }).boundingBox())!;
-  const repositoryBox = (await page.getByLabel("リポジトリ", { exact: true }).boundingBox())!;
+  const repositoryBox = (await repositorySelect(page).boundingBox())!;
   const machineBox = (await placeBox.locator('[data-part="ndf-only-choice"]').boundingBox())!;
   expect([scopeBox.y < repositoryBox.y, repositoryBox.y < machineBox.y]).toEqual([true, true]);
   await expect(placeBox).not.toContainText("コンテナ");
@@ -154,7 +156,7 @@ test("選んだリポジトリに動いているセッションが無いと、re
   await signIn(page, "/me/ndf-settings?scope=repo");
   await expect(effective(page, TURNS)).toHaveText("5 回");
   world.replies["ndf_settings.list"] = listOf([reading({ place: "pc", values: [value(TURNS, { scope: "user", value: "3", path: "~/.config/ndf/settings/user.toml" })], unknown: [] })]);
-  await page.getByLabel("リポジトリ", { exact: true }).selectOption("acme/api");
+  await repositorySelect(page).selectOption("acme/api");
   const notice = page.locator('[data-part="ndf-no-session"]');
   await expect(notice).toContainText("acme/api のセッションがこの所有PC にないため、リポジトリの値を読めません");
   await expect(notice).toContainText("このリポジトリのセッションを始めると読めます");
@@ -363,7 +365,7 @@ test("リポジトリの値の行き違いは今の値から選び直せ、作�
   await page.locator('[data-part="ndf-pulls"]').getByRole("button", { name: "変更を取り下げる" }).click();
   await expect.poll(() => world.calls.find((call) => call.name === "ndf_setting_changes.withdraw")?.item).toEqual({ machine_id: MACHINE, change_id: CHANGE.replace("f001", "f002") });
   // セッションの無いリポジトリでは、変えるリポジトリが無い
-  await page.getByLabel("リポジトリ", { exact: true }).selectOption("acme/api");
+  await repositorySelect(page).selectOption("acme/api");
   await expect(page.locator('[data-part="ndf-none-settable"]')).toContainText("セッション（相談でないもの）を始めてください");
   await page.getByLabel("リポジトリで設定可能な項目だけ").uncheck();
   await expect(setting(page, TURNS).locator("[data-blocked]")).toHaveAttribute("data-blocked", "noRepository");

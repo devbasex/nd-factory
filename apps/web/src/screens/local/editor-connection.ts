@@ -6,7 +6,7 @@ import { containerKey } from "./session-list.ts";
 import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
 import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, EDITOR_LINGER_MS, type EditorBlock, editorBlockOf } from "./editor-state.ts";
 
-// 作業場所のツリー・検索・開いているファイルが分け合う、セッションごとに 1 本のファイルの操作の接続（docs/nd-factory/panel-layout.md の「作業場所と検索」）。
+// リポジトリのツリー・検索・開いているファイルが分け合う、セッションごとに 1 本のファイルの操作の接続（docs/nd-factory/panel-layout.md の「リポジトリと検索」）。
 // どれかが使っている間つなぎ、どれも使わなくなったら、しばらく残してから切る。ファイルの名前も中身も、このページのメモリの外へ残さない
 
 type MachineRow = ListRow<"machines.list">;

@@ -114,7 +114,7 @@ test("「再開」の横で PC を選んで押すと、確認を出さずに段�
 
   become(world, container({ moving_to: HOME }), target({ state: "resuming", step: "carry", moved_from: OFFICE }));
   await receive(page);
-  await expect(stages.locator('[aria-current="step"]')).toContainText("作業場所を戻しています", { timeout: 10_000 });
+  await expect(stages.locator('[aria-current="step"]')).toContainText("セッションのファイルを戻しています", { timeout: 10_000 });
   // 会話を起こしてよいと API が確かめた後は、取りやめられない
   become(world, container({ state: "moved", moved_to: HOME }), target({ state: "resuming", step: "claude", moved_from: OFFICE }));
   await receive(page);

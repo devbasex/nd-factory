@@ -69,7 +69,7 @@ export function SideDocuments({ client, io, projects, retry, followed, choice, s
 }
 
 export type ListPageProps = Omit<SideDocumentsProps, "seen" | "onVersion"> & {
-  // 開いている一覧の URL。プロジェクトの決まっていない入口（作業場所の上の「文書」）では null
+  // 開いている一覧の URL。プロジェクトの決まっていない入口（リポジトリの上の「文書」）では null
   url: DocumentUrl | null;
 };
 

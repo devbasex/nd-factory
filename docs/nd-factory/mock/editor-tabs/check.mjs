@@ -97,8 +97,8 @@ await page.fill("#q", "abc");
 await page.fill("#r", "xyz");
 await page.click("[data-act=replace]");
 check("ファイルの中の検索と置換", (await area.inputValue()) === `${before}xyz`);
-await menu("search", "作業場所");
-check("作業場所の検索の欄へ移る", (await page.evaluate(() => document.activeElement?.id)) === "qname");
+await menu("search", "リポジトリ");
+check("リポジトリの検索の欄へ移る", (await page.evaluate(() => document.activeElement?.id)) === "qname");
 
 // 6. 使えないもの: 理由を出し、押しても何も起きない
 await open("working");
@@ -129,7 +129,7 @@ check("次のファイルも動かした先に開く", (await titles("sub")).joi
 await page.click("[data-pane=sub] [data-menu=all]");
 check("狭いペインは 1 つのメニューに 12 項目", (await page.locator("#menu button").count()) === 12);
 
-// 9. 390 px: 題でファイルを替え、「⋯」から閉じ、最後を閉じると作業場所へ戻る
+// 9. 390 px: 題でファイルを替え、「⋯」から閉じ、最後を閉じるとリポジトリへ戻る
 await page.setViewportSize({ width: 390, height: 900 });
 await open("two", "phone");
 await page.click("[data-menu=files]");
@@ -139,7 +139,7 @@ await menu("all", "閉じる");
 await menu("all", "閉じる");
 check("390 px でも閉じる前に聞く", await page.locator("[role=dialog]").isVisible());
 await page.click("[data-act=discard]");
-check("最後のファイルを閉じると作業場所へ戻る", (await page.locator(".place").innerText()).includes("作業場所"));
+check("最後のファイルを閉じるとリポジトリへ戻る", (await page.locator(".place").innerText()).includes("リポジトリ"));
 
 console.log(`${failed === 0 ? "OK" : "NG"} ${failed} errors ${JSON.stringify(errors)}`);
 await browser.close();

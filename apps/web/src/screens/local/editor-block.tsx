@@ -8,7 +8,7 @@ import { EDITOR_BLOCKS, type EditorBlock } from "./editor-state.ts";
 
 type MachineRow = ListRow<"machines.list">;
 
-/** エディターのパネルと、サイドバーの作業場所と検索に出す、開けない理由と次の操作 */
+/** エディターのパネルと、サイドバーのリポジトリと検索に出す、開けない理由と次の操作 */
 export function EditorBlockNotice({ block, machine, resume, onRetry }: { block: EditorBlock; machine: MachineRow | null; resume: ReactNode; onRetry: () => void }) {
   const { t } = useI18n();
   const { message, next } = EDITOR_BLOCKS[block];

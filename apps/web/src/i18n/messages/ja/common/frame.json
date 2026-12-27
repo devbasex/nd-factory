@@ -33,8 +33,8 @@
       "reset": "初めの配置に戻す",
       "resize": "パネルの境目",
       "waiting": "承認待ちの詳細",
-      "workspace": "作業場所",
-      "workspaceOf": "作業場所: {{name}}",
+      "workspace": "リポジトリ",
+      "workspaceOf": "リポジトリ: {{name}}",
       "search": "検索",
       "run": {
         "session": "セッション: {{name}}",

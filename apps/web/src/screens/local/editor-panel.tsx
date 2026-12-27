@@ -39,7 +39,7 @@ type EditorPanelProps = {
   name: string | null;
   // セッションの「再開」のボタン。止まっているときに出す
   resume: ReactNode;
-  // 作業場所の検索の、名前の欄へ移る
+  // リポジトリの検索の、名前の欄へ移る
   onFind: () => void;
   // スマートフォンの幅で、メニューを出す題の行の中の場所。まだ描かれていなければ null。渡さなければ、本文の上に 1 行で出す
   menuHost?: HTMLElement | null;
@@ -229,7 +229,7 @@ function EditorDoc({ tab, open, name, main, working, canSave, view }: EditorDocP
 
 export function EditorPanel({ client, machine, container, id, name, resume, onFind, menuHost }: EditorPanelProps) {
   const { t } = useI18n();
-  // 接続は、サイドバーの作業場所と検索と、ほかのファイルのタブと分け合う
+  // 接続は、サイドバーのリポジトリと検索と、ほかのファイルのタブと分け合う
   const { files, state: connection, block } = useSessionFiles(client, machine, container);
   const open = openFilesOf(files);
   useSyncExternalStore(open.subscribe, open.getVersion);

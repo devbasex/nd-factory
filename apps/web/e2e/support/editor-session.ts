@@ -106,7 +106,7 @@ export const isPhone = (page: Page) => page.viewportSize()!.width < 640;
 /** 開いているファイルの名前を出す所。パネルの配置ではペインのタブ、スマートフォンの幅では題の行 */
 export const fileTabs = (page: Page) => (isPhone(page) ? page.locator(".nd-editor-title") : layoutTab(page, "editor"));
 export const listTab = (page: Page) => fileTabs(page).filter({ hasText: "list.ts" });
-export const tree = (page: Page) => page.getByRole("tree", { name: "作業場所のファイル" });
+export const tree = (page: Page) => page.getByRole("tree", { name: "リポジトリのファイル" });
 /** もう 1 つのセッションのファイルのタブと、そのタブのあるペイン。同じ名前のファイルが並ぶと、タブにセッションの名前を添える */
 export const tabIn = (page: Page, isOther: boolean) => layoutTab(page, "editor").filter(isOther ? { hasText: "beta-organizer" } : { hasNotText: "beta-organizer" });
 export const paneIn = (page: Page, isOther: boolean) => page.locator(".nd-panels .dv-groupview").filter({ has: page.locator('[data-layout-tab="editor"]').filter(isOther ? { hasText: "beta-organizer" } : { hasNotText: "beta-organizer" }) });
@@ -117,7 +117,7 @@ export async function closeList(page: Page): Promise<void> {
   await openMenu(page, "メニュー");
   await menuItem(page, "閉じる").click();
 }
-/** 最後のファイルを閉じた後に、会話からもう一度開く。スマートフォンの幅では作業場所のページに替わっている */
+/** 最後のファイルを閉じた後に、会話からもう一度開く。スマートフォンの幅ではリポジトリのページに替わっている */
 export async function reopenList(page: Page): Promise<void> {
   if (isPhone(page)) {
     await expect(tree(page)).toBeVisible();

@@ -12,7 +12,7 @@
       "moving": "Resuming on {{name}}",
       "stage": {
         "receive": "Receiving the copy",
-        "restore": "Restoring the workspace",
+        "restore": "Restoring the session's files",
         "wake": "Waking the conversation"
       },
       "cancel": "Cancel",

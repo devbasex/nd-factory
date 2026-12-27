@@ -23,7 +23,7 @@ async function expectDialog(page: Page, name: string, stem: string): Promise<voi
 }
 
 async function openTree(page: Page): Promise<void> {
-  await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "作業場所", exact: true }).click();
+  await page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name: "リポジトリ", exact: true }).click();
   await node(page, "src").click();
   await node(page, "src/invoice").click();
   await expect(node(page, PATH)).toBeVisible();
@@ -135,7 +135,7 @@ test.describe("ポインターの無い 390 px の端末", () => {
 
   test("行の「⋯」がいつも見え、44 px 以上の大きさで押せて、名前を変えられる", async ({ page }) => {
     const { files } = await open(page);
-    await page.locator(".nd-band").getByRole("link", { name: "作業場所", exact: true }).tap();
+    await page.locator(".nd-band").getByRole("link", { name: "リポジトリ", exact: true }).tap();
     await node(page, "docs").tap();
     const button = rowMenu(page, "docs/design.md", "design.md");
     await expect(button).toBeVisible();

@@ -177,7 +177,7 @@
       ]
     },
     {
-      "title": "作業場所のファイルを見る・探す・直す",
+      "title": "リポジトリのファイルを見る・探す・直す",
       "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存する",
       "section": "使い方",
       "path": "docs/nd-factory/manual/workspace.md",

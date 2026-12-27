@@ -2,8 +2,8 @@
   "local": {
     "editor": {
       "readonly": "Claude is working. You can edit once it finishes",
-      "mainPlace": "The run's working folder is gone, so the file in the main working folder was opened. It may differ from the version in the diff",
-      "openFailed": "Could not open this file. It was not found, is larger than 10 MB, is not text, or is outside the working folder",
+      "mainPlace": "The run's working copy is gone, so the file in the main working copy was opened. It may differ from the version in the diff",
+      "openFailed": "Could not open this file. It was not found, is larger than 10 MB, is not text, or is outside the repository",
       "openHere": "Open in the editor",
       "github": "GitHub",
       "machineSettings": "Machine settings",
@@ -41,7 +41,7 @@
         "paste": "Paste",
         "selectAll": "Select all",
         "find": "Find and replace in file",
-        "findFiles": "Search workspace",
+        "findFiles": "Search repositories",
         "unread": "Not available until the file is loaded",
         "unlinked": "Not available while the session is not connected",
         "clean": "No unsaved changes",
@@ -74,8 +74,8 @@
         "conflict": "AI changed this file first, so it can't be saved as is. Keep it open and check the diff"
       },
       "blocks": {
-        "others": "This session is not on one of your PCs, so its workspace can't be opened",
-        "outside": "This session was started outside nd-factory, so its workspace can't be opened",
+        "others": "This session is not on one of your PCs, so its repositories can't be opened",
+        "outside": "This session was started outside nd-factory, so its repositories can't be opened",
         "stopped": "The session is stopped, so the editor cannot open. Resume it to open the editor",
         "disconnected": "Your machine is not connected. The editor opens once the machine is connected",
         "outdated": "The nd runtime on this machine cannot open the editor. Update the nd runtime",
