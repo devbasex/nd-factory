@@ -5,7 +5,7 @@ import { type FakeWorkspace, serveEditorRelay } from "./support/editor-relay.ts"
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// サイドバーの作業場所のツリーと検索（#1742。docs/nd-factory/panel-layout.md の「作業場所と検索」）。
+// サイドバーのリポジトリのツリーと検索（#1742。docs/nd-factory/panel-layout.md の「リポジトリと検索」）。
 // 今見ている会話のセッションに合わせること・ファイルを押すとファイルのタブのプレビューで開くこと・検索の結果の行を開くこと・
 // Ctrl P・開けない理由・スマートフォンの幅の 1 つずつの形・1 本の接続を分け合うことを、偽の中継（support/editor-relay.ts）で見る
 
@@ -17,7 +17,7 @@ const EDITOR_ID = "edt_01935b4e-7c2a-7d10-8f3e-00000000ed82";
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
-// 作業場所を開けるセッション 2 つと、開けないセッション 3 つ（停止中・自分の PC のコンテナに無い・nd-factory の外で始めた）
+// リポジトリを開けるセッション 2 つと、開けないセッション 3 つ（停止中・自分の PC のコンテナに無い・nd-factory の外で始めた）
 const ALPHA = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e741", session_id: "claude-1", name: "alpha" };
 const BETA = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e742", session_id: "claude-2", name: "beta" };
 const STOPPED = { container_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e743", session_id: "claude-3", name: "gamma" };
@@ -72,9 +72,9 @@ async function open(page: Page, path: string, { subs = [], freeMemory = 8 * 1024
 
 const icon = (page: Page, name: string) => page.getByRole("toolbar", { name: "アクティビティバー" }).getByRole("button", { name, exact: true });
 const side = (page: Page) => page.locator("#side");
-// どのセッションの作業場所かの 1 行
+// どのセッションのリポジトリかの 1 行
 const sideTitle = (page: Page) => side(page).locator(".nd-files-place");
-const tree = (page: Page) => page.getByRole("tree", { name: "作業場所のファイル" });
+const tree = (page: Page) => page.getByRole("tree", { name: "リポジトリのファイル" });
 const node = (page: Page, path: string) => tree(page).locator(`[data-file="${path}"]`);
 const names = (page: Page) => tree(page).getByRole("treeitem").evaluateAll((items) => items.map((item) => item.getAttribute("data-file")));
 const panel = (page: Page) => page.getByRole("complementary", { name: "エディター" });
@@ -87,20 +87,20 @@ const pane = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupvie
 const opsOf = (files: FakeWorkspace, op: string) => files.requests.filter((request) => request.op === op);
 const callsOf = (world: LocalWorld, name: string, talk: Talk) => world.calls.filter((call) => call.name === name && call.item["session_id"] === talk.container_id).length;
 
-/** 会話を開いた後、サイドバーを作業場所に替える */
+/** 会話を開いた後、サイドバーをリポジトリに替える */
 async function openWorkspace(page: Page): Promise<Opened> {
   const opened = await open(page, pathOf(ALPHA));
-  await icon(page, "作業場所").click();
+  await icon(page, "リポジトリ").click();
   await expect(tree(page)).toBeVisible();
   return opened;
 }
 
-/** セッションの一覧から会話を開き、サイドバーを作業場所へ戻す */
+/** セッションの一覧から会話を開き、サイドバーをリポジトリへ戻す */
 async function see(page: Page, talk: Talk): Promise<void> {
   await icon(page, "セッション").click();
   await page.locator(`.nd-sessions [data-local-session="${talk.session_id}"]`).getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`${pathOf(talk)}$`));
-  await icon(page, "作業場所").click();
+  await icon(page, "リポジトリ").click();
 }
 
 async function expectClean(page: Page, at: string): Promise<void> {
@@ -115,18 +115,18 @@ async function expectClean(page: Page, at: string): Promise<void> {
 test.describe("サイドバーを横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
 
-  test("会話を替えると、ツリーがそのセッションの作業場所に替わり、ツリーの上にセッションの名前を出す。前のセッションの接続は切る", async ({ page }) => {
+  test("会話を替えると、ツリーがそのセッションのリポジトリに替わり、ツリーの上にセッションの名前を出す。前のセッションの接続は切る", async ({ page }) => {
     const { world, alpha, beta } = await openWorkspace(page);
-    await expect(sideTitle(page)).toHaveText("作業場所: alpha");
+    await expect(sideTitle(page)).toHaveText("リポジトリ: alpha");
     // フォルダーを先に、名前の順に並べ、開いたフォルダーの中だけを読む
     await expect.poll(() => names(page)).toEqual(["docs", "src", "README.md"]);
     await node(page, "src").click();
     await expect.poll(() => names(page)).toEqual(["docs", "src", "src/invoice", "src/env.ts", "README.md"]);
     expect(opsOf(alpha, "list")).toEqual([{ op: "list", path: "" }, { op: "list", path: "src" }]);
-    await expectClean(page, "作業場所");
+    await expectClean(page, "リポジトリ");
 
     await see(page, BETA);
-    await expect(sideTitle(page)).toHaveText("作業場所: beta");
+    await expect(sideTitle(page)).toHaveText("リポジトリ: beta");
     await expect.poll(() => names(page)).toEqual(["src", "beta-only.txt"]);
     expect(callsOf(world, "session_editors.close", ALPHA)).toBe(callsOf(world, "session_editors.open", ALPHA));
 
@@ -138,7 +138,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     expect(opsOf(beta, "list")).toEqual([{ op: "list", path: "" }]);
   });
 
-  test("ツリーを下まで送っても、どのセッションの作業場所かが上端に残る", async ({ page }) => {
+  test("ツリーを下まで送っても、どのセッションのリポジトリかが上端に残る", async ({ page }) => {
     await openWorkspace(page);
     await node(page, "src").click();
     await expect(node(page, "src/env.ts")).toBeVisible();
@@ -158,19 +158,19 @@ test.describe("サイドバーを横に並べる幅", () => {
     expect(front).toBe(true);
   });
 
-  test("会話を開いていなければ、作業場所にも検索にも選ぶ文を出し、「セッションを選ぶ」で一覧に替える", async ({ page }) => {
+  test("会話を開いていなければ、リポジトリにも検索にも選ぶ文を出し、「セッションを選ぶ」で一覧に替える", async ({ page }) => {
     await open(page, "/me");
-    await icon(page, "作業場所").click();
-    await expect(side(page)).toContainText("会話を開くと、そのセッションの作業場所を出します");
+    await icon(page, "リポジトリ").click();
+    await expect(side(page)).toContainText("会話を開くと、そのセッションのリポジトリを出します");
     await expect(sideTitle(page)).toHaveCount(0);
     await icon(page, "検索").click();
-    await expect(side(page)).toContainText("会話を開くと、そのセッションの作業場所を探します");
+    await expect(side(page)).toContainText("会話を開くと、そのセッションのリポジトリの中を探せます");
     await side(page).getByRole("button", { name: "セッションを選ぶ" }).click();
     await expect(page.locator(".nd-sessions")).toBeVisible();
     await expect(icon(page, "セッション")).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("空きのメモリが少ない PC でも、作業場所・検索・エディターが、知らせも確認も無く開く。「それでも開く」「広げる」「戻す」はどこにも出ない", async ({ page }) => {
+  test("空きのメモリが少ない PC でも、リポジトリ・検索・エディターが、知らせも確認も無く開く。「それでも開く」「広げる」「戻す」はどこにも出ない", async ({ page }) => {
     await open(page, pathOf(ALPHA), { freeMemory: 1024 ** 3 });
     const expectOpen = async () => {
       await expect(page.locator("[data-editor-block]")).toHaveCount(0);
@@ -179,7 +179,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await icon(page, "検索").click();
     await expect(field(page, "ファイルの名前")).toBeVisible();
     await expectOpen();
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await node(page, "README.md").click();
     await expect(code(page)).toContainText("# alpha");
     await expectOpen();
@@ -213,14 +213,14 @@ test.describe("サイドバーを横に並べる幅", () => {
   });
 
   for (const [talk, reason, text] of [[STOPPED, "stopped", "停止中"], [OTHERS, "others", "自分の PC のセッションではない"], [OUTSIDE, "outside", "nd-factory の外で始めたセッション"]] as const) {
-    test(`開けないセッション（${reason}）では、作業場所にも検索にも理由を出す。停止中なら「再開」を添える`, async ({ page }) => {
+    test(`開けないセッション（${reason}）では、リポジトリにも検索にも理由を出す。停止中なら「再開」を添える`, async ({ page }) => {
       const { world } = await open(page, pathOf(talk));
       const block = side(page).locator("[data-editor-block]");
-      for (const name of ["作業場所", "検索"]) {
+      for (const name of ["リポジトリ", "検索"]) {
         await icon(page, name).click();
         await expect(block).toHaveAttribute("data-editor-block", reason);
         await expect(block).toContainText(text);
-        await expect(sideTitle(page)).toHaveCount(name === "作業場所" ? 1 : 0);
+        await expect(sideTitle(page)).toHaveCount(name === "リポジトリ" ? 1 : 0);
         await expect(tree(page)).toHaveCount(0);
         await expect(field(page, "ファイルの名前")).toHaveCount(0);
       }
@@ -236,7 +236,7 @@ test.describe("サイドバーを横に並べる幅", () => {
   test("外を指すリンクは出すが、押しても開かない", async ({ page }) => {
     const { alpha } = await open(page, pathOf(ALPHA));
     alpha.outside.add("linked");
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await expect(node(page, "linked")).toHaveAttribute("aria-disabled", "true");
     await node(page, "linked").click({ force: true });
     await node(page, "README.md").click();
@@ -283,7 +283,7 @@ test.describe("4 つのペインを並べる幅", () => {
 
     // ツリーとエディターは 1 本の接続を分け合い、サイドバーを替えても切らない
     await icon(page, "セッション").click();
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await expect(tree(page)).toBeVisible();
     expect([callsOf(world, "session_editors.open", ALPHA), callsOf(world, "session_editors.close", ALPHA), alpha.connections()]).toEqual([1, 0, 1]);
 
@@ -344,7 +344,7 @@ test.describe("4 つのペインを並べる幅", () => {
 
   test("サブリポジトリがあれば、リポジトリの行を並べて主リポジトリだけを開いて始め、同じ名前のファイルをリポジトリごとに開いて保存する。閉じているリポジトリは読まない", async ({ page }) => {
     const { alpha, world } = await open(page, pathOf(ALPHA), { subs: SUBS });
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await expect.poll(() => names(page)).toEqual(["/acme/web", "docs", "src", "README.md", "/acme/api", "/acme/ui", "/acme/later"]);
     // リポジトリが 1 つのときと同じく、1 度の一覧だけで出す
     expect(opsOf(alpha, "list")).toEqual([{ op: "list", path: "" }]);
@@ -414,7 +414,7 @@ test.describe("4 つのペインを並べる幅", () => {
   test("検索の結果をファイルごとにまとめ、行を押すと、エディターのその行を開く", async ({ page }) => {
     await open(page, pathOf(ALPHA));
     await icon(page, "検索").click();
-    await expect(side(page)).toContainText("alpha の作業場所の中だけを探します");
+    await expect(side(page)).toContainText("alpha のリポジトリの中だけを探します");
     await field(page, "中身").fill("list 4");
     const results = page.locator('[data-results="grep"]');
     // 4 行目と 40〜49 行目
@@ -451,16 +451,16 @@ test.describe("4 つのペインを並べる幅", () => {
 test.describe("390 px", () => {
   test.skip(({ viewport }) => viewport!.width >= 640, "スマートフォンの幅だけで見る");
   test.use({ viewport: { width: 390, height: 844 } });
-  const workspace = (page: Page) => page.locator(".nd-band").getByRole("link", { name: "作業場所", exact: true });
+  const workspace = (page: Page) => page.locator(".nd-band").getByRole("link", { name: "リポジトリ", exact: true });
 
-  test("下端の「作業場所」で、最後に開いた会話のツリーを 1 つで開き、ファイルを押すとエディターだけが出て、「戻る」で作業場所へ戻る。検索は作業場所の上から開く", async ({ page }) => {
+  test("下端の「リポジトリ」で、最後に開いた会話のツリーを 1 つで開き、ファイルを押すとエディターだけが出て、「戻る」でリポジトリへ戻る。検索はリポジトリの上から開く", async ({ page }) => {
     await open(page, pathOf(ALPHA));
     await expect(page.locator(".nd-chat-flow > li").first()).toBeVisible();
     await workspace(page).click();
-    await expect(page.getByRole("heading", { level: 1, name: "作業場所: alpha" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "リポジトリ: alpha" })).toBeVisible();
     await expect(page.locator(".nd-sessions")).toBeHidden();
     await node(page, "src").click();
-    await expectClean(page, "作業場所");
+    await expectClean(page, "リポジトリ");
     await node(page, "src/env.ts").click();
     await expect(code(page)).toContainText("// env 1");
     await expect(tree(page)).toHaveCount(0);
@@ -479,7 +479,7 @@ test.describe("390 px", () => {
     await expect(tree(page)).toBeVisible();
   });
 
-  test("題の行の「ファイルの名前 ▾」から、開いているファイルを替え、「⋯」の「閉じる」で閉じる。最後の 1 つを閉じると作業場所へ戻る", async ({ page }) => {
+  test("題の行の「ファイルの名前 ▾」から、開いているファイルを替え、「⋯」の「閉じる」で閉じる。最後の 1 つを閉じるとリポジトリへ戻る", async ({ page }) => {
     await open(page, pathOf(ALPHA));
     await expect(page.locator(".nd-chat-flow > li").first()).toBeVisible();
     await workspace(page).click();
@@ -508,7 +508,7 @@ test.describe("390 px", () => {
   test("会話を開いたことが無ければ、選ぶ文を出し、「セッションを選ぶ」で一覧へ移る", async ({ page }) => {
     await open(page, "/approvals");
     await workspace(page).click();
-    await expect(page.locator("main")).toContainText("会話を開くと、そのセッションの作業場所を出します");
+    await expect(page.locator("main")).toContainText("会話を開くと、そのセッションのリポジトリを出します");
     await page.locator("main").getByRole("button", { name: "セッションを選ぶ" }).click();
     await expect(page.locator(".nd-sessions")).toBeVisible();
   });

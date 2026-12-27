@@ -41,7 +41,7 @@ describe("パネルの種類", () => {
 });
 
 describe("サイドバーの中身", () => {
-  it("セッション・承認待ち・作業場所・検索の順に並べ、ほかの種類は含めない", () => {
+  it("セッション・承認待ち・リポジトリ・検索の順に並べ、ほかの種類は含めない", () => {
     expect(SIDE_KINDS).toEqual(["session", "approvals", "workspace", "search", "documents"]);
     expect([isSideKind("workspace"), isSideKind("chat"), isSideKind("side"), isSideKind("terminal"), isSideKind(null)]).toEqual([true, false, false, false, false]);
   });

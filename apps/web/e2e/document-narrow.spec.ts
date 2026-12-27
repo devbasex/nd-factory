@@ -25,9 +25,9 @@ async function open(page: Page, path: string, world: LocalWorld = worldOf()): Pr
   await serveLocal(page, world);
   await signIn(page, path);
 }
-/** 会話から、下端の「作業場所」と、その上の「文書」で一覧を開く */
+/** 会話から、下端の「リポジトリ」と、その上の「文書」で一覧を開く */
 async function openFromWorkspace(page: Page): Promise<void> {
-  await page.locator(".nd-band").getByRole("link", { name: "作業場所", exact: true }).click();
+  await page.locator(".nd-band").getByRole("link", { name: "リポジトリ", exact: true }).click();
   await main(page).getByRole("link", { name: "文書", exact: true }).click();
 }
 async function expectClean(page: Page): Promise<void> {
@@ -71,7 +71,7 @@ test.describe("800 px", () => {
 test.describe("390 px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("作業場所の上の「文書」から一覧を開き、文書を読んで「一覧へ戻る」で戻り、次の文書を開く。下端の帯は 3 つのまま", async ({ page }) => {
+  test("リポジトリの上の「文書」から一覧を開き、文書を読んで「一覧へ戻る」で戻り、次の文書を開く。下端の帯は 3 つのまま", async ({ page }) => {
     await open(page, talkTo(0));
     await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
     await openFromWorkspace(page);
@@ -103,7 +103,7 @@ test.describe("390 px", () => {
     await expect(bandItems(page)).toHaveCount(3);
   });
 
-  test("一覧はブラウザーの「戻る」1 回で作業場所へ戻り、リポジトリと版を替えても履歴は増えない。版は文書と「一覧へ戻る」に引き継ぐ", async ({ page }) => {
+  test("一覧はブラウザーの「戻る」1 回でリポジトリへ戻り、リポジトリと版を替えても履歴は増えない。版は文書と「一覧へ戻る」に引き継ぐ", async ({ page }) => {
     await open(page, talkTo(0));
     await expect(main(page).locator(".nd-chat-flow")).toContainText("発言 1");
     await openFromWorkspace(page);
@@ -127,7 +127,7 @@ test.describe("390 px", () => {
     await backLink(page).click();
     await expect(rows(page)).toHaveText(["設計 v1.0"]);
     for (let i = 0; i < 5; i += 1) await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "作業場所: 会話 1" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "リポジトリ: 会話 1" })).toBeVisible();
   });
 
   test("会話のリンクから直に文書を開いても、「一覧へ戻る」でその文書のプロジェクトの一覧へ行け、「戻る」で会話へ戻る", async ({ page, baseURL }) => {

@@ -65,7 +65,7 @@
         "unknown": "The unsaved changes could not be counted. There may be changes left"
       },
       "left": {
-        "unpushed": "Some branches could not be pushed before stopping. The commits remain in the session's workspace.",
+        "unpushed": "Some branches could not be pushed before stopping. The commits remain with the session's files.",
         "branch": "{{branch}} in {{repository}} ({{reason}})",
         "reason": {
           "protected": "protected branches are not pushed",

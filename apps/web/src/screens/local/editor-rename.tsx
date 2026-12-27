@@ -7,7 +7,7 @@ import { TextField } from "../../ui/text-field.tsx";
 import type { OpenFiles } from "./editor-open-files.ts";
 import { fileNameOf } from "./editor-state.ts";
 
-// ファイルの名前を変えるダイアログ（docs/nd-factory/editor-tabs.md の「名前の変更」）。エディターのメニュー・作業場所のツリーの行の「⋯」・F2 が、どれもこれを開く
+// ファイルの名前を変えるダイアログ（docs/nd-factory/editor-tabs.md の「名前の変更」）。エディターのメニュー・リポジトリのツリーの行の「⋯」・F2 が、どれもこれを開く
 
 type RenameFileDialogProps = {
   open: OpenFiles;

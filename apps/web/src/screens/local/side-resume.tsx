@@ -8,7 +8,7 @@ import { sessionPath } from "./session-nav.tsx";
 
 type SideResumeProps = { client: RouteClient<"R17">; io: ScreenIo; machine: ListRow<"machines.list">; container: ListRow<"session_containers.list">; talk: SessionIds };
 
-/** 停止中のセッションの「再開」と、押した後の確かめと結果。会話の外（サイドバーの作業場所と検索・ファイルのタブ）に出す */
+/** 停止中のセッションの「再開」と、押した後の確かめと結果。会話の外（サイドバーのリポジトリと検索・ファイルのタブ）に出す */
 export function SideResume({ client, io, machine, container, talk }: SideResumeProps) {
   const feed = useContext(SessionFeedContext);
   const teamId = feed.projects.find((project) => project.project_id === container.project_id)?.team_id ?? null;

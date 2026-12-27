@@ -46,7 +46,7 @@ describe("キーの表記", () => {
       ["貼り付け", "Ctrl V", "Control+V"],
       ["すべて選択", "Ctrl A", "Control+A"],
       ["ファイルの中の検索と置換", "Ctrl F", "Control+F"],
-      ["作業場所の検索", "Ctrl P", "Control+P"],
+      ["リポジトリの検索", "Ctrl P", "Control+P"],
     ]);
   });
 

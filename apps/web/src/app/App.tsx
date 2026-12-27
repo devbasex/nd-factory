@@ -692,12 +692,12 @@ function WaitingSideScreen({ deps, state, io }: Pick<ScreenProps, "deps" | "stat
   );
 }
 
-/** 作業場所のツリーと検索（docs/nd-factory/panel-layout.md の「作業場所と検索」）。会話のルート（R17）の操作で読む。named なら、どのセッションの作業場所かをツリーの上に出す */
+/** リポジトリのツリーと検索（docs/nd-factory/panel-layout.md の「リポジトリと検索」）。会話のルート（R17）の操作で読む。named なら、どのセッションのリポジトリかをツリーの上に出す */
 function SideFilesScreen({ deps, state, io, named = false, ...props }: Pick<ScreenProps, "deps" | "state" | "io"> & Omit<SideFilesProps, "client" | "io" | "name"> & { named?: boolean }) {
   const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
   const i18n = useI18n();
   const feed = useContext(SessionFeedContext);
-  // 別の PC で再開したセッションは、再開した先の作業場所を出す
+  // 別の PC で再開したセッションは、再開した先のリポジトリを出す
   const talk = props.talk === null ? null : currentPlaceIn(feed, props.talk);
   const name = talk === null ? null : sessionNameOf([...feed.rows, ...feed.movedAway], talk, i18n);
   const place = named && props.kind === "workspace" && name !== null ? i18n.t("frame.panels.workspaceOf", { name }) : null;
@@ -890,9 +890,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const { settings, help } = panels.routed;
   const settingsBody = settings === null ? null : !online && !settings.route.offline ? <SettingsOffline /> : screenOf(settings, panels.focus !== "settings");
   const helpBody = help === null ? null : <HelpCloseContext value={paneled ? null : panels.leaveHelp}>{screenOf(help, panels.focus !== "help")}</HelpCloseContext>;
-  // スマートフォンの幅では、下端の帯の「作業場所」を、一覧の代わりに 1 つで開く
+  // スマートフォンの幅では、下端の帯の「リポジトリ」を、一覧の代わりに 1 つで開く
   const workspace = !paned && route.id === "R2" && bandKindOf(visit) === "workspace";
-  // 同じく、文書の一覧も 1 つのページで開く。作業場所の上の「文書」から来て、まだプロジェクトの決まっていない間は、url が null
+  // 同じく、文書の一覧も 1 つのページで開く。リポジトリの上の「文書」から来て、まだプロジェクトの決まっていない間は、url が null
   const hereDocuments = paned ? null : documentUrlOf(urlTextOf(here));
   const documentsPage = (workspace && isBandDocuments(visit)) || hereDocuments?.names === false ? { url: hereDocuments } : null;
   const teamId = seatedTeam(feed, choice.teamId);
@@ -1033,7 +1033,7 @@ function SettingsOffline() {
 }
 
 /**
- * スマートフォンの幅で、下端の帯から 1 つで開く作業場所。検索は、この上から開く。会話のページの外なので、最後に開いた会話のセッションに合わせる。
+ * スマートフォンの幅で、下端の帯から 1 つで開くリポジトリ。検索は、この上から開く。会話のページの外なので、最後に開いた会話のセッションに合わせる。
  * ファイルを押すと、会話のページのエディターを 1 つで出し、その「戻る」でここへ戻る
  */
 function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps" | "state" | "io"> & { searching: boolean }) {
@@ -1045,7 +1045,7 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
   const talk = last === null || last === undefined ? null : currentPlaceIn(feed, last);
   const name = talk === null ? null : sessionNameOf([...feed.rows, ...feed.movedAway], talk, i18n);
   const kind = searching ? "search" : "workspace";
-  // 続けて 2 回押す（ダブルクリックで固定する）と、替わり終える前に 2 回呼ばれる。「戻る」1 回で作業場所へ戻れるよう、履歴に積むのは 1 回だけにする
+  // 続けて 2 回押す（ダブルクリックで固定する）と、替わり終える前に 2 回呼ばれる。「戻る」1 回でリポジトリへ戻れるよう、履歴に積むのは 1 回だけにする
   const isLeaving = useRef(false);
   const openEditor = () => {
     if (talk === null) return;
@@ -1056,7 +1056,7 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
     <>
       <TopBar title={name === null || searching ? t(PANEL_KINDS[kind].title) : t("frame.panels.workspaceOf", { name })} />
       {searching ? null : (
-        // URL は同じままなので、「戻る」で作業場所へ戻れるよう、履歴に積む
+        // URL は同じままなので、「戻る」でリポジトリへ戻れるよう、履歴に積む
         <div className="nd-files-links">
           {talk === null ? null : (
             <Link className="nd-link-block" to={routePath("R2")} replace={false} state={{ showList: true, side: "workspace", search: true }}>
@@ -1085,7 +1085,7 @@ function PhoneWorkspace({ deps, state, io, searching }: Pick<ScreenProps, "deps"
   );
 }
 
-/** スマートフォンの幅の文書の一覧。会話のページの外なので、作業場所と同じく、最後に開いた会話のプロジェクトに合わせる */
+/** スマートフォンの幅の文書の一覧。会話のページの外なので、リポジトリと同じく、最後に開いた会話のプロジェクトに合わせる */
 function PhoneDocuments({ url, choice, ...screen }: Pick<ScreenProps, "deps" | "state" | "io"> & Pick<ListPageProps, "url" | "choice">) {
   const { t } = useI18n();
   const last = useLastOpened(screen.io.device, useContext(DeviceOpeningContext));

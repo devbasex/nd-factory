@@ -189,8 +189,8 @@ button { font: inherit; color: inherit }
     <option value="doclink">会話のリンクから文書を直に開く（#2111）</option>
     <option value="docsub">文書を会話と並べる（サブペインへ動かす）</option>
     <option value="terminal">ターミナルを開く（#1591）</option>
-    <option value="workspace">作業場所からファイルを開く（#1679）</option>
-    <option value="search">作業場所を検索する（#1679）</option>
+    <option value="workspace">リポジトリからファイルを開く（#1679）</option>
+    <option value="search">リポジトリを検索する（#1679）</option>
     <option value="folded">サイドバーを畳む（#1679）</option>
   </select></label>
   <button type="button" id="broken">読めない配置を入れて読み直す</button>
@@ -206,7 +206,7 @@ button { font: inherit; color: inherit }
   </header>
   <div class="urlbar" data-part="url"><button type="button" id="back" aria-label="ブラウザーの戻る">←</button><output id="url"></output></div>
   <div class="work"><nav class="abar" id="abar" role="toolbar" aria-orientation="vertical" aria-label="アクティビティバー"></nav><div class="dock" id="dock"></div></div>
-  <div class="bottom phone-only" id="bottom"><button type="button" data-act="list">セッション</button><button type="button" data-act="ws">作業場所</button><button type="button" data-act="new">＋ 新しいセッション</button></div>
+  <div class="bottom phone-only" id="bottom"><button type="button" data-act="list">セッション</button><button type="button" data-act="ws">リポジトリ</button><button type="button" data-act="new">＋ 新しいセッション</button></div>
   <footer class="status" id="status"><span>つながっています</span><span>my-pc 起動中 3</span><span>使用率 42%</span></footer>
 </div></div>
 <script>
@@ -273,7 +273,7 @@ const docRepo = () => { const repos = projectOf(docProject())?.repos ?? []; retu
 const KINDS = {
   sessions: { single: true, home: "side", title: () => "セッション" },
   waiting: { single: true, home: "side", title: () => "承認待ち・問い合わせ" },
-  workspace: { single: true, home: "side", title: () => (followed() ? `作業場所: ${sessionOf(followed()).name}` : "作業場所") },
+  workspace: { single: true, home: "side", title: () => (followed() ? `リポジトリ: ${sessionOf(followed()).name}` : "リポジトリ") },
   search: { single: true, home: "side", title: () => "検索" },
   doclist: { single: true, home: "side", title: () => "文書" },
   chat: { home: "main", name: "会話", title: (p) => sessionOf(p.sid).name },
@@ -459,7 +459,7 @@ function abarHtml() {
     const on = S.side.open && S.g.side.a === find(k);
     return `<button type="button" data-ab="${k}" aria-label="${label}" title="${label}${k === "sessions" ? "（Ctrl B で開閉）" : ""}" aria-pressed="${on}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICON[k]}</svg>${k === "sessions" && need ? '<span class="badge" aria-hidden="true"></span>' : ""}${k === "waiting" && pending().length ? `<span class="num" aria-hidden="true">${pending().length}</span>` : ""}</button>`;
   };
-  return `${btn("sessions", "セッション")}${btn("waiting", "承認待ち・問い合わせ")}${btn("workspace", "作業場所")}${btn("search", "検索")}${btn("doclist", "文書")}<span class="sep" aria-hidden="true"></span>
+  return `${btn("sessions", "セッション")}${btn("waiting", "承認待ち・問い合わせ")}${btn("workspace", "リポジトリ")}${btn("search", "検索")}${btn("doclist", "文書")}<span class="sep" aria-hidden="true"></span>
     <button type="button" data-act="new" aria-label="新しいセッション" title="新しいセッション">＋</button><span class="grow"></span>
     <button type="button" data-ab="settings" aria-label="設定" title="設定"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></button>`;
 }
@@ -540,23 +540,23 @@ function content(pid) {
     }
     case "workspace": {
       const sid = followed();
-      if (!sid) return `<div class="pad"><p class="note">会話を開くと、そのセッションの作業場所を出します</p><button type="button" class="btn" data-ab="sessions">セッションを選ぶ</button></div>`;
+      if (!sid) return `<div class="pad"><p class="note">会話を開くと、そのセッションのリポジトリを出します</p><button type="button" class="btn" data-ab="sessions">セッションを選ぶ</button></div>`;
       const dirs = new Set(FILES.flatMap((f) => f.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
       const rows = [...dirs, ...FILES].sort().map((f) => {
         const depth = f.split("/").length - 1; const isFile = FILES.includes(f);
         return `<button type="button" role="treeitem" ${isFile ? `data-file="${f}"` : 'aria-expanded="true"'} style="padding-left:${8 + depth * 12}px">${isFile ? "" : "▾ "}${esc(f.split("/").pop())}${isFile && f.endsWith("panels.ts") ? '<span class="ai">AI が変更</span>' : ""}</button>`;
       }).join("");
-      return `${mode() === "phone" ? `<div class="pad"><button type="button" class="btn" data-ab="search">検索</button> <button type="button" class="btn" data-ab="doclist">文書</button></div>` : ""}<div class="tree" role="tree" aria-label="作業場所のファイル">${rows}</div>`;
+      return `${mode() === "phone" ? `<div class="pad"><button type="button" class="btn" data-ab="search">検索</button> <button type="button" class="btn" data-ab="doclist">文書</button></div>` : ""}<div class="tree" role="tree" aria-label="リポジトリのファイル">${rows}</div>`;
     }
     case "search": {
       const sid = followed();
-      if (!sid) return `<div class="pad"><p class="note">会話を開くと、そのセッションの作業場所を探します</p><button type="button" class="btn" data-ab="sessions">セッションを選ぶ</button></div>`;
+      if (!sid) return `<div class="pad"><p class="note">会話を開くと、そのセッションのリポジトリの中を探せます</p><button type="button" class="btn" data-ab="sessions">セッションを選ぶ</button></div>`;
       return `<div class="pad"><input class="field" aria-label="ファイルの名前" placeholder="ファイルの名前"><input class="field" aria-label="中身" placeholder="中身" value="KINDS">
-        <p class="note">${esc(sessionOf(sid).name)} の作業場所の中だけ</p>
+        <p class="note">${esc(sessionOf(sid).name)} のリポジトリの中だけ</p>
         <div class="results"><button type="button" data-file="apps/web/src/panels.ts" data-line="3"><b>panels.ts</b><br><code>3: export const KINDS = …</code></button>
         <button type="button" data-file="apps/web/test/panels.test.ts" data-line="8"><b>panels.test.ts</b><br><code>8: expect(KINDS).toContain(…)</code></button></div></div>`;
     }
-    case "editor": return `<div class="follow">固定: <b>${esc(sessionOf(p.sid).name)}</b></div><div class="inner-tabs" data-part="files">${(p.files ?? []).map((f) => `<button type="button" aria-pressed="${f === p.file}"${f === p.preview ? ' style="font-style:italic"' : ""}>${esc(f.split("/").pop())}</button>`).join("") || '<span class="note">作業場所でファイルを選ぶ</span>'}</div><pre class="code">${p.file ? `${esc(p.file)}${p.line ? `:${p.line}` : ""}
+    case "editor": return `<div class="follow">固定: <b>${esc(sessionOf(p.sid).name)}</b></div><div class="inner-tabs" data-part="files">${(p.files ?? []).map((f) => `<button type="button" aria-pressed="${f === p.file}"${f === p.preview ? ' style="font-style:italic"' : ""}>${esc(f.split("/").pop())}</button>`).join("") || '<span class="note">リポジトリでファイルを選ぶ</span>'}</div><pre class="code">${p.file ? `${esc(p.file)}${p.line ? `:${p.line}` : ""}
 
 // 中身（ライブラリ・ファイルの運び方）は #1590 で決める。ツリーと検索はサイドバーに置く
 export const KINDS = ["sessions", "chat", …];` : ""}</pre>`;
@@ -596,7 +596,7 @@ function tabHtml(g, pid) {
   const title = esc(KINDS[x.k].title(x.p));
   return `<div class="tab${sel ? " on" : ""}${x.preview ? " preview" : ""}" draggable="true" data-drag="panel:${pid}" role="presentation"><button type="button" role="tab" aria-selected="${sel}" tabindex="${sel ? 0 : -1}" data-tab="${pid}" title="${title}">${dot}<span>${title}</span></button><button type="button" class="x" aria-label="${title} を閉じる" data-close="${pid}">×</button></div>`;
 }
-// サイドバーは、タブの列も題も「⋯」も出さない。中身の題は読み上げの領域の名前に残し、どのセッションの作業場所かはツリーの上の 1 行に出す
+// サイドバーは、タブの列も題も「⋯」も出さない。中身の題は読み上げの領域の名前に残し、どのセッションのリポジトリかはツリーの上の 1 行に出す
 const sideName = () => KINDS[S.panels[S.g.side.a].k].title({}).split(": ")[0];
 function sideBody() {
   const { a } = S.g.side;
@@ -659,7 +659,7 @@ function setFocus(el) {
   S.focus = g.id;
   if (S.panels[g.a]?.k === "chat" && S.lastChat !== g.a) {
     S.lastChat = g.a;
-    // 作業場所・検索・文書の一覧も今見ている会話に合わせる
+    // リポジトリ・検索・文書の一覧も今見ている会話に合わせる
     const sg = S.g.side;
     if (S.side.open && ["workspace", "search", "doclist"].includes(S.panels[sg.a].k)) { dock.querySelector("[data-body=side]").innerHTML = sideBody(); }
     // 今見ている会話に合わせる進捗だけを描き直す
@@ -729,7 +729,7 @@ function reset() {
   if (!find("progress")) open("progress", {}, { push: false });
   if (S.lastChat) activate(S.lastChat); else S.focus = ["main", "sub", "term"].find(shown);
 }
-// 作業場所と検索でファイルを押すと、そのセッションのエディターのパネルでプレビューのタブとして開く
+// リポジトリと検索でファイルを押すと、そのセッションのエディターのパネルでプレビューのタブとして開く
 function openFile(file, line) {
   const sid = followed(); if (!sid) return;
   const pid = open("editor", { sid }, { push: true });
@@ -766,7 +766,7 @@ dock.addEventListener("click", (e) => {
   else if (act === "ask") open("chat", { sid: d.sid }, { preview: true });
   else if (act === "pin") { const pid = find("progress"); const x = S.panels[pid]; x.p.pin = x.p.pin ? undefined : S.panels[S.lastChat]?.p.sid; render(); }
   else if (act === "reset") { reset(); render(); }
-  else if (act === "phone-back") { const to = { editor: "workspace", request: "waiting", run: "progress", docs: "doclist" }[S.panels[S.phone]?.k]; if (to === "waiting") bellPress(); else if (to === "progress") open("progress", {}); else if (to === "doclist") { const { proj } = docOf(S.panels[S.phone].p.doc); if (proj !== docProject()) S.docsel = { proj }; abPress("doclist"); } else { S.phone = (to && find(to)) ?? null; render(); } } // エディターからは作業場所へ、詳細からは一覧へ戻る
+  else if (act === "phone-back") { const to = { editor: "workspace", request: "waiting", run: "progress", docs: "doclist" }[S.panels[S.phone]?.k]; if (to === "waiting") bellPress(); else if (to === "progress") open("progress", {}); else if (to === "doclist") { const { proj } = docOf(S.panels[S.phone].p.doc); if (proj !== docProject()) S.docsel = { proj }; abPress("doclist"); } else { S.phone = (to && find(to)) ?? null; render(); } } // エディターからはリポジトリへ、詳細からは一覧へ戻る
 });
 // 文書の一覧の上で選ぶ。版を替えると、印の付いている文書を同じタブでその版に替える。フォーカスは一覧に残す（#2111）
 dock.addEventListener("change", (e) => {

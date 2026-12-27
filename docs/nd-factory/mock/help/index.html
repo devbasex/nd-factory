@@ -145,7 +145,7 @@ const CATEGORIES = [
     doc("sessions", "nd-factory", "user", ["セッションの開始・停止・再開", "始める、止める、続きから動かす、別の PC へ移す"], ["Start, stop, and resume sessions", "Including moving a session to another PC"], [section("別の PC で再開する", "停止してから、使う PC を選んで再開する。")]),
     doc("approvals", "nd-factory", "user", ["承認待ち・問い合わせへの答え方", "承認・却下・質問・検証依頼に、何を見てどう答えるか"], ["Answering approvals and questions", "What to check, and how to approve, reject, or reply"], [section("却下して直してもらう", "直してほしいことを理由に書いて却下する。AI が直し、もう一度承認を求める。"), section("通知を受け取る", "設定の「通知」で、ブラウザーか Slack を登録する。")]),
     doc("progress", "nd-factory", "user", ["進捗の読み方と、順番の変え方", "どこまで進み、何を待っているか。先に進めたいとき"], ["Reading progress and changing order", "What is running, what is waiting, and how to reprioritize"], [section("順番を変える", "「着手前」の行を動かすか、会話で頼む。")]),
-    doc("workspace", "nd-factory", "user", ["ファイルとエディター、パネルの動かし方", "作業場所のファイルを見る・直す、並べて見る"], ["Files, editor, and panels", "View and edit files, and arrange panels"], [section("パネルを動かす", "タブを別のペインへ動かすと、次も同じペインに開く。")]),
+    doc("workspace", "nd-factory", "user", ["ファイルとエディター、パネルの動かし方", "リポジトリのファイルを見る・直す、並べて見る"], ["Files, editor, and panels", "View and edit files, and arrange panels"], [section("パネルを動かす", "タブを別のペインへ動かすと、次も同じペインに開く。")]),
     doc("documents", "nd-factory", "user", ["共有文書とリポジトリの文書", "AI が作った資料を開く、版を選ぶ、直してほしい所を指す"], ["Shared and repository documents", "Open what the AI wrote, pick a version, and point at parts"], [section("直してほしい所を指す", "「要素を選ぶ」を押し、直したい所を押す。")]),
     doc("mission", "nd-factory", "user", ["ミッションのセッション", "構想の相談や設定を、会話で進める"], ["Mission sessions", "Plan ideas and change settings by talking"], [section("設定を頼む", "会話で頼むと、AI が設定を変える。割り当てを変えるものなどは、本人が確定する。")]),
     doc("teams-and-projects", "nd-factory", "user", ["チームとプロジェクトの設定", "メンバーの招待、リポジトリの追加、プロジェクトの割り当て"], ["Teams and projects", "Invite members, add repositories, and assign projects"], [section("メンバーを招待する", "設定の「チーム」で招待リンクを作って渡す。")]),
@@ -347,7 +347,7 @@ function render() {
       el("aside", { class: "side" }, el("p", { class: "mute" }, "セッション"), el("ul", {}, el("li", { class: "now" }, "S4 注文のページ"), el("li", {}, "S5 在庫の一覧"))),
       el("div", { class: "pane" }, el("div", { class: "tabs", role: "tablist" }, tab("talk", "S4 注文のページ"), state.help && tab("help", t().help)), state.tab === "help" ? helpPanel() : talkPanel()),
       el("aside", { class: "sub" }, el("b", {}, "進捗"), el("p", { class: "mute" }, "開発: #41 合計の金額を出す")),
-      el("nav", { class: "band" }, el("button", { onclick: () => set({ tab: "talk" }) }, "セッション"), el("button", {}, "作業場所"), el("button", {}, "＋ 新しいセッション"))));
+      el("nav", { class: "band" }, el("button", { onclick: () => set({ tab: "talk" }) }, "セッション"), el("button", {}, "リポジトリ"), el("button", {}, "＋ 新しいセッション"))));
   }
   const body = main.querySelector(".hbody");
   if (body !== null && state.doc === null) body.scrollTop = state.scroll;

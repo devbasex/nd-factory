@@ -18,7 +18,7 @@ type PanelKind = {
   // 種類の名前。「⋯」の今の出現場所に出す。無ければ題と同じ
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
-  // files は作業場所のツリーと検索
+  // files はリポジトリのツリーと検索
   draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "settings" | "help";
   // 開ける幅
   widths: readonly DeviceWidth[];
@@ -123,13 +123,13 @@ export const isSideKind = (id: unknown): id is SideKindId => SIDE_KINDS.some((ki
 export const BAND_KINDS = ["session", "workspace"] as const satisfies readonly SideKindId[];
 export type BandKind = (typeof BAND_KINDS)[number];
 
-/** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「作業場所」から来たときのほかは、セッションの一覧 */
+/** 最初のページ（R2）の履歴の値から、スマートフォンの幅で開いている中身を引く。帯の「リポジトリ」から来たときのほかは、セッションの一覧 */
 export const bandKindOf = (state: unknown): BandKind => ((state as { side?: unknown } | null)?.side === "workspace" ? "workspace" : "session");
 
-/** スマートフォンの幅で、帯の「作業場所」の上から検索を開いているか */
+/** スマートフォンの幅で、帯の「リポジトリ」の上から検索を開いているか */
 export const isBandSearch = (state: unknown): boolean => (state as { search?: unknown } | null)?.search === true;
 
-/** スマートフォンの幅で、帯の「作業場所」の上から文書の一覧を開く履歴の値。プロジェクトが決まると、R22 の URL へ置き換わる */
+/** スマートフォンの幅で、帯の「リポジトリ」の上から文書の一覧を開く履歴の値。プロジェクトが決まると、R22 の URL へ置き換わる */
 export const DOCUMENTS_PAGE_STATE = { showList: true, side: "workspace", documents: true } as const;
 export const isBandDocuments = (state: unknown): boolean => (state as { documents?: unknown } | null)?.documents === true;
 

@@ -69,7 +69,7 @@ const editorColors = (page: Page) =>
 test.describe("4 つのペインを並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上で見る");
 
-  test("開いているファイルが無いとき、見出しの「エディター」も ?panel=editor も、空のエディターを出さずに作業場所のツリーを出す。ファイルがあれば最後に見たファイルのタブへ移る", async ({ page }) => {
+  test("開いているファイルが無いとき、見出しの「エディター」も ?panel=editor も、空のエディターを出さずにリポジトリのツリーを出す。ファイルがあれば最後に見たファイルのタブへ移る", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, { path: `${SESSION}?panel=editor` });
     await expect(tree(page)).toBeVisible();
@@ -359,7 +359,7 @@ test.describe("スマートフォンの幅", () => {
     expect(opens(world)).toBe(1);
   });
 
-  test("開いているファイルが無い ?panel=editor は、空のエディターを出さずに、そのセッションの作業場所のページへ移る", async ({ page }) => {
+  test("開いているファイルが無い ?panel=editor は、空のエディターを出さずに、そのセッションのリポジトリのページへ移る", async ({ page }) => {
     await open(page, { path: `${SESSION}?panel=editor` });
     await expect(tree(page)).toBeVisible();
     await expect(panel(page)).toHaveCount(0);

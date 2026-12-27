@@ -1037,7 +1037,7 @@ textarea {
   align-items: center;
   gap: var(--space-2);
 }
-/* スマートフォンの幅の「セッション」「作業場所」「新しいセッション」。高さの低い端末では、印だけをヘッダーの右端に並べる */
+/* スマートフォンの幅の「セッション」「リポジトリ」「新しいセッション」。高さの低い端末では、印だけをヘッダーの右端に並べる */
 .nd-band {
   display: flex;
   flex: none;
@@ -2025,7 +2025,7 @@ div.nd-settings-head::after {
   display: none;
 }
 
-/* スマートフォンの「セッション」「作業場所」「新しいセッション」は、親指の届く下端に、幅いっぱいの帯として留める。
+/* スマートフォンの「セッション」「リポジトリ」「新しいセッション」は、親指の届く下端に、幅いっぱいの帯として留める。
    帯の高さは、ほかの下端の帯と送りの余白が避ける。3 つとも読めるよう、印の下に小さい名前を置く */
 @media (max-width: 639px) and (min-height: 500px) {
   :root:has(.nd-band):not(:has(.nd-panel)) {
@@ -2207,7 +2207,7 @@ div.nd-settings-head::after {
   .nd-side:not([data-kind="session"]) > :not(.nd-side-files, .nd-side-approvals, .nd-side-documents) {
     display: none;
   }
-  /* 作業場所のツリーと検索。長い名前は、サイドバーの幅で切る */
+  /* リポジトリのツリーと検索。長い名前は、サイドバーの幅で切る */
   .nd-side-files {
     display: block;
     flex: 1;
@@ -2873,7 +2873,7 @@ div.nd-settings-head::after {
   }
   /* 会話では、帯をモデルとコンテキストの行の左に並べて 1 行にする。「新しいセッション」は印だけにする */
   :root:has(.nd-chat-dock):not(:has(.nd-panel)) {
-    /* 「セッション」と「作業場所」が 1 行に入る幅。広げると、360 px で右の状態の行から開く印だけが折り返す */
+    /* 「セッション」と「リポジトリ」が 1 行に入る幅。広げると、360 px で右の状態の行から開く印だけが折り返す */
     --nd-band-width: calc(7.5rem + var(--size-target-min));
     --nd-bar-height: env(safe-area-inset-bottom, 0px);
   }
@@ -2886,6 +2886,8 @@ div.nd-settings-head::after {
   /* 余りは、名前の長さに足して分ける。書体で幅が少し変わっても折り返さない */
   :root:has(.nd-chat-dock) .nd-band > .nd-header-item {
     flex: 1 1 auto;
+    /* 幅を広げられないので、文字を 1 px 小さくして、隣の名前とくっついて 1 つに見えないようにする */
+    font-size: calc(var(--font-size-note) - 0.0625rem);
   }
   :root:has(.nd-chat-dock) .nd-band > .nd-to-new {
     flex: none;
@@ -4489,13 +4491,13 @@ input.nd-head-name {
     display: none;
   }
 }
-/* スマートフォンの幅の作業場所の上の「検索」「文書」 */
+/* スマートフォンの幅のリポジトリの上の「検索」「文書」 */
 .nd-files-links {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-6);
 }
-/* どのセッションの作業場所か。ツリーを送っても上端に残し、長い名前はサイドバーの幅で切る。送った行を上にのぞかせないよう、欄（.nd-side-files）の余白まで広げる */
+/* どのセッションのリポジトリか。ツリーを送っても上端に残し、長い名前はサイドバーの幅で切る。送った行を上にのぞかせないよう、欄（.nd-side-files）の余白まで広げる */
 .nd-files-place {
   position: sticky;
   inset-block-start: calc(-1 * var(--space-1));
@@ -4509,7 +4511,7 @@ input.nd-head-name {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 作業場所のツリーと検索。サイドバーと、スマートフォンの幅のページの両方に出す */
+/* リポジトリのツリーと検索。サイドバーと、スマートフォンの幅のページの両方に出す */
 .nd-files-none,
 .nd-files-fields {
   display: grid;

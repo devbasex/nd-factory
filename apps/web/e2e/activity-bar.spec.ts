@@ -19,8 +19,8 @@ async function openSettings(page: Page): Promise<void> {
 }
 const side = (page: Page) => page.locator("#side");
 const sessions = (page: Page) => page.locator(".nd-sessions");
-// 会話を開いていないときの、作業場所と検索の中身（ツリーと検索の結果は side-files.spec.ts が見る）
-const files = (page: Page) => side(page).getByText(/^会話を開くと、そのセッションの作業場所を/);
+// 会話を開いていないときの、リポジトリと検索の中身（ツリーと検索の結果は side-files.spec.ts が見る）
+const files = (page: Page) => side(page).getByText(/^会話を開くと、そのセッションのリポジトリ(を|の中を)/);
 const paned = (page: Page) => page.viewportSize()!.width >= 640;
 // サイドバーのペイン。名前は、読み上げに残した今の中身の題
 const region = (page: Page) => page.locator('.dv-groupview:has([data-layout-panel="side"])');
@@ -73,7 +73,7 @@ test.describe("サイドバーを横に並べる幅", () => {
   test("アイコンで中身が替わり、今の中身のアイコンで畳み、もう一度で同じ幅で開く", async ({ page }) => {
     await open(page);
     const box = (await side(page).boundingBox())!;
-    for (const name of ["作業場所", "検索"]) {
+    for (const name of ["リポジトリ", "検索"]) {
       await icon(page, name).click();
       await expect(files(page)).toBeVisible();
       await expect(sessions(page)).toBeHidden();
@@ -95,7 +95,7 @@ test.describe("サイドバーを横に並べる幅", () => {
 
   test("Ctrl B で、選んだ中身のまま開閉する", async ({ page }) => {
     await open(page);
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await expect(files(page)).toBeVisible();
     await page.keyboard.press("Control+b");
     await expect(side(page)).toBeHidden();
@@ -105,7 +105,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await side(page).getByRole("button").first().focus();
     await page.keyboard.press("Control+b");
     await expect(side(page)).toBeHidden();
-    await expect(icon(page, "作業場所")).toBeFocused();
+    await expect(icon(page, "リポジトリ")).toBeFocused();
   });
 
   for (const locale of ["ja-JP", "en-US"] as const) for (const width of [1280, 800]) {
@@ -118,7 +118,7 @@ test.describe("サイドバーを横に並べる幅", () => {
         test.setTimeout(90_000);
         await page.emulateMedia({ reducedMotion: "reduce" });
         await open(page);
-        const names = locale === "ja-JP" ? ["セッション", "承認待ち・問い合わせ", "作業場所", "検索", "文書"] : ["Sessions", "Waiting for you", "Workspace", "Search", "Documents"];
+        const names = locale === "ja-JP" ? ["セッション", "承認待ち・問い合わせ", "リポジトリ", "検索", "文書"] : ["Sessions", "Waiting for you", "Repositories", "Search", "Documents"];
         const icons = page.locator(".nd-activity-bar button[aria-pressed]");
         await expect(icons).toHaveCount(names.length);
         for (const [i, name] of names.entries()) {
@@ -162,7 +162,7 @@ test.describe("サイドバーを横に並べる幅", () => {
 
   test("検索・コマンドで中身を切り替え、サイドバーを畳んで開く。出している中身を選んでも畳まない", async ({ page }) => {
     await open(page);
-    for (const name of ["作業場所", "検索"]) {
+    for (const name of ["リポジトリ", "検索"]) {
       await command(page, `サイドバー: ${name}`);
       await expect(icon(page, name)).toHaveAttribute("aria-pressed", "true");
       await expect(files(page)).toBeVisible();
@@ -200,7 +200,7 @@ test.describe("サイドバーを横に並べる幅", () => {
     await icon(page, "セッション").click();
     await expect(side(page)).toBeHidden();
     await shown("セッション（Ctrl B で開閉）");
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await expect(side(page)).toHaveAttribute("data-kind", "workspace");
     await shown("セッション");
   });
@@ -218,9 +218,9 @@ test.describe("サイドバーを横に並べる幅", () => {
     await page.keyboard.press("ArrowDown");
     await expect(icon(page, "承認待ち・問い合わせ")).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await expect(icon(page, "作業場所")).toBeFocused();
+    await expect(icon(page, "リポジトリ")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
+    await expect(icon(page, "リポジトリ")).toHaveAttribute("aria-pressed", "true");
     await expect(files(page)).toBeVisible();
     await page.keyboard.press("End");
     await expect(mark(page)).toBeFocused();
@@ -236,14 +236,14 @@ test.describe("サイドバーを横に並べる幅", () => {
     expect(names).toEqual([
       ["セッション", "セッション（Ctrl B で開閉）"],
       ["承認待ち・問い合わせ", "承認待ち・問い合わせ"],
-      ["作業場所", "作業場所"],
+      ["リポジトリ", "リポジトリ"],
       ["検索", "検索"],
       ["文書", "文書"],
       ["新しいセッション", "新しいセッション"],
       // 見本のデータには要対応が 1 件ある
       ["アカウントと設定 要対応 1 件", "アカウントと設定 要対応 1 件"],
     ]);
-    for (const name of ["セッション", "承認待ち・問い合わせ", "作業場所", "文書"]) {
+    for (const name of ["セッション", "承認待ち・問い合わせ", "リポジトリ", "文書"]) {
       if (name !== "セッション") await icon(page, name).click();
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
@@ -280,11 +280,11 @@ test.describe("サイドバーを横に並べる幅", () => {
 
   test("読み直しても、選んだ中身と畳んだかが残る", async ({ page }) => {
     await open(page);
-    await icon(page, "作業場所").click();
+    await icon(page, "リポジトリ").click();
     await page.reload();
     await expect(files(page)).toBeVisible();
-    await expect(icon(page, "作業場所")).toHaveAttribute("aria-pressed", "true");
-    await icon(page, "作業場所").click();
+    await expect(icon(page, "リポジトリ")).toHaveAttribute("aria-pressed", "true");
+    await icon(page, "リポジトリ").click();
     await page.reload();
     await expect(bar(page)).toBeVisible();
     await expect(side(page)).toBeHidden();
@@ -430,11 +430,11 @@ test.describe("390 px の下端の帯", () => {
   const add = (page: Page) => page.locator(".nd-band").getByRole("button", { name: "新しいセッション" });
   const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
-  test("アイコンの列が無く、下端の帯に「セッション」「作業場所」「新しいセッション」がある。作業場所を選んで畳んだ値を覚えていても一覧を出す", async ({ page }) => {
+  test("アイコンの列が無く、下端の帯に「セッション」「リポジトリ」「新しいセッション」がある。リポジトリを選んで畳んだ値を覚えていても一覧を出す", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("nd-panel-layout", JSON.stringify({ version: 3, side: { open: false, width: 300, kind: "workspace" } })));
     await open(page);
     await expect(page.locator(".nd-activity-bar")).toHaveCount(0);
-    for (const item of [band(page, "セッション"), band(page, "作業場所"), add(page)]) {
+    for (const item of [band(page, "セッション"), band(page, "リポジトリ"), add(page)]) {
       await expect(item).toBeVisible();
       const box = (await item.boundingBox())!;
       expect(box.y + box.height).toBe(844);
@@ -443,21 +443,40 @@ test.describe("390 px の下端の帯", () => {
     expect(await fits(page)).toBe(true);
     // 会話などのほかのページでは、どの項目にも印を付けない
     await page.goto(`${DUMMY}/approvals`);
-    await expect(band(page, "作業場所")).toBeVisible();
+    await expect(band(page, "リポジトリ")).toBeVisible();
     await expect(page.locator(".nd-band [aria-current]")).toHaveCount(0);
     await expect(page.locator(".nd-activity-bar")).toHaveCount(0);
   });
 
-  test("「作業場所」を 1 つで開き、読み直しても残り、「セッション」で一覧へ戻る", async ({ page }) => {
+  for (const [locale, names] of [["ja-JP", ["セッション", "リポジトリ"]], ["en-US", ["Sessions", "Repositories"]]] as const) test.describe(`360 px（${locale}）`, () => {
+    test.use({ locale, viewport: { width: 360, height: 780 } });
+
+    test("下端の帯の名前が、どれも 1 行に収まり、横にはみ出さない", async ({ page }) => {
+      await page.goto(`${DUMMY}/approvals`);
+      for (const name of names) {
+        const label = band(page, name).locator("span");
+        await expect(label).toBeVisible();
+        const { lines, cut } = await label.evaluate((e) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          return { lines: new Set([...range.getClientRects()].map(({ top }) => top)).size, cut: e.scrollWidth > e.clientWidth + 1 };
+        });
+        expect({ lines, cut }, name).toEqual({ lines: 1, cut: false });
+      }
+      expect(await fits(page)).toBe(true);
+    });
+  });
+
+  test("「リポジトリ」を 1 つで開き、読み直しても残り、「セッション」で一覧へ戻る", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`${DUMMY}/approvals`);
-    await band(page, "作業場所").click();
+    await band(page, "リポジトリ").click();
     const opened = async () => {
-      await expect(page.getByRole("heading", { level: 1, name: "作業場所" })).toBeVisible();
-      await expect(page.locator("main").getByText("会話を開くと、そのセッションの作業場所を出します")).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "リポジトリ" })).toBeVisible();
+      await expect(page.locator("main").getByText("会話を開くと、そのセッションのリポジトリを出します")).toBeVisible();
       await expect(sessions(page)).toBeHidden();
       await expect(page.locator(".nd-band [aria-current]")).toHaveCount(1);
-      await expect(band(page, "作業場所")).toHaveAttribute("aria-current", "page");
+      await expect(band(page, "リポジトリ")).toHaveAttribute("aria-current", "page");
     };
     await opened();
     expect(await fits(page)).toBe(true);
@@ -469,30 +488,30 @@ test.describe("390 px の下端の帯", () => {
     await opened();
     await band(page, "セッション").click();
     await expect(sessions(page)).toBeVisible();
-    await expect(page.getByRole("heading", { name: "作業場所" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "リポジトリ" })).toHaveCount(0);
     await expect(band(page, "セッション")).toHaveAttribute("aria-current", "page");
-    await expect(band(page, "作業場所")).not.toHaveAttribute("aria-current");
+    await expect(band(page, "リポジトリ")).not.toHaveAttribute("aria-current");
   });
 
   test("会話では、帯が入力欄に重ならず、横にはみ出さない。会話の横のパネルを開いている間は隠す", async ({ page }) => {
     await openChat(page);
     const composer = page.locator(".nd-composer-box");
     await expect(composer).toBeVisible();
-    const [field, item] = [(await composer.boundingBox())!, (await band(page, "作業場所").boundingBox())!];
+    const [field, item] = [(await composer.boundingBox())!, (await band(page, "リポジトリ").boundingBox())!];
     expect(field.y + field.height).toBeLessThanOrEqual(item.y + 1);
     expect(await fits(page)).toBe(true);
     const url = new URL(page.url());
     url.searchParams.set("panel", "queue");
     await page.goto(url.href);
     await expect(page.locator(".nd-panel")).toBeVisible();
-    for (const hidden of [band(page, "セッション"), band(page, "作業場所"), add(page)]) await expect(hidden).toBeHidden();
+    for (const hidden of [band(page, "セッション"), band(page, "リポジトリ"), add(page)]) await expect(hidden).toBeHidden();
   });
 
   test("高さが低ければ、帯をヘッダーに並べ、横にはみ出さない", async ({ page }) => {
     await page.setViewportSize({ width: 568, height: 320 });
     await open(page);
     const header = (await page.locator(".nd-header").boundingBox())!;
-    for (const item of [band(page, "セッション"), band(page, "作業場所"), add(page)]) {
+    for (const item of [band(page, "セッション"), band(page, "リポジトリ"), add(page)]) {
       const box = (await item.boundingBox())!;
       expect([box.width, box.height].every((size) => size >= 44)).toBe(true);
       expect(box.y).toBeGreaterThanOrEqual(header.y);
