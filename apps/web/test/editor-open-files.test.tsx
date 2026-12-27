@@ -33,7 +33,7 @@ function newFiles(contents: Record<string, string>, session_id = "ses_1") {
       return () => void watchers.delete(one);
     },
     listen: (one: typeof listener) => (listener = one),
-    mark: () => {},
+    mark: (_path: string, _changed: boolean) => {},
     set onForget(forget: () => void) {
       forgets.push(forget);
     },
@@ -455,6 +455,130 @@ describe("名前の変更", () => {
     await open.rename("c", "d");
     await vi.waitFor(() => expect([tabOf(open).path, tabOf(open).state.doc.toString()]).toEqual(["d", "3"]), { interval: 1 });
   });
+});
+
+// 現状固定（#2933）。置き場の作りを分ける前の振る舞いを、置き場の公開の操作から固定する
+describe("探す場所が 2 つ以上あるファイル", () => {
+  /** 実行の作業場所、メインの作業場所の順に探す */
+  const openRun = (open: OpenFiles, preview: boolean, line: number | null = null) =>
+    open.open({ target: { path: "a", line, issue: 7 }, preview, talk: "/t" }, { issue: 7, candidates: [{ path: ".worktrees/run/7/a", place: "worktree" }, { path: "a", place: "main" }] });
+
+  it("前の場所に無ければ次の場所のファイルを同じタブに開き、開いた場所を知らせる", async () => {
+    const { open } = newFiles({ a: "1", b: "2" });
+    await openFile(open, "b");
+    await openRun(open, false, 1);
+    const tab = tabOf(open);
+    expect([paths(open), tab.path, tab.line, tab.note]).toEqual([["b", "a"], "a", 1, "local.editor.mainPlace"]);
+  });
+
+  it("次の場所のファイルが開いていれば、読むのを待つタブを外してそのタブへ移る。待つ間にほかのファイルを見たら移らない", async () => {
+    for (const looksAway of [false, true]) {
+      const { open, hold } = newFiles({ a: "1", b: "2" }, `ses_${looksAway}`);
+      await openFile(open, "a", true);
+      const { id } = tabOf(open);
+      await openFile(open, "b");
+      const release = hold("read");
+      const opening = openRun(open, false, 1);
+      expect(paths(open)).toEqual(["a", "b", ".worktrees/run/7/a"]);
+      if (looksAway) open.show("b");
+      release();
+      await opening;
+      expect([paths(open), open.current()?.path]).toEqual([["a", "b"], looksAway ? "b" : "a"]);
+      const joined = open.list()[0] as FileTab;
+      expect([joined.id, joined.preview, joined.note, joined.line]).toEqual([id, false, "local.editor.mainPlace", looksAway ? null : 1]);
+    }
+  });
+
+  it("中身を読む間に閉じたら、読み終えてもタブを出さない", async () => {
+    const { open, hold } = newFiles({ a: "1" });
+    const release = hold("read");
+    const opening = openFile(open, "a");
+    open.close("a");
+    release();
+    await opening;
+    expect([paths(open), open.current()]).toEqual([[], null]);
+  });
+});
+
+describe("AI の変更とのぶつかり", () => {
+  /** 書きかけのある間に、AI が中身を変えたファイル */
+  async function conflicted() {
+    const made = newFiles({ a: "1" });
+    await openFile(made.open, "a");
+    const tab = tabOf(made.open);
+    type(tab, "!");
+    await made.change("a", "AI");
+    return { ...made, tab };
+  }
+
+  it("AI の中身を読むと書きかけを捨て、読めなければ書きかけを残して知らせる", async () => {
+    const { open, tab, set } = await conflicted();
+    set({ linked: false });
+    await open.takeTheirs(tab);
+    await open.showDiff(tab);
+    expect([tab.state.doc.toString(), tab.dirty, tab.diff, tab.note]).toEqual(["1!", true, null, "local.editor.saveFailed"]);
+    set({ linked: true });
+    await open.takeTheirs(tab);
+    expect([tab.state.doc.toString(), tab.dirty, tab.conflict]).toEqual(["AI", false, null]);
+  });
+
+  it("ぶつかっている間は保存を送らず、上書きを選ぶと自分の中身を書く", async () => {
+    const { open, tab, disk } = await conflicted();
+    await open.save("a");
+    expect(disk.get("a")).toBe("AI");
+    await open.overwrite(tab);
+    expect([disk.get("a"), tab.dirty, tab.conflict]).toEqual(["1!", false, null]);
+  });
+
+  it("ファイルが消えたら、書きかけが無くても中身を残して知らせる", async () => {
+    const { open, disk, set, vanish } = newFiles({ a: "1", b: "2" });
+    await openFile(open, "a");
+    await openFile(open, "b");
+    vanish("b");
+    // 見張っていなかった間に消えたとき
+    set({ opened: false, linked: false });
+    disk.delete("a");
+    set({ opened: true, linked: true });
+    await vi.waitFor(() => expect(open.list().filter(isRead).map(({ state, conflict }) => [state.doc.toString(), conflict])).toEqual([["1", { sha: null }], ["2", { sha: null }]]), { interval: 1 });
+  });
+
+  it("書けたのに答えが届かなかった保存は、AI の変更と取り違えずに、次の保存で重ねて書く", async () => {
+    const { open, disk, set, drop } = newFiles({ a: "1" });
+    await openFile(open, "a");
+    const tab = tabOf(open);
+    type(tab, "!");
+    drop("write");
+    await open.save("a");
+    expect([disk.get("a"), tab.dirty, tab.note]).toEqual(["1!", true, "local.editor.saveFailed"]);
+    type(tab, "?");
+    set({ linked: true });
+    await open.save("a");
+    expect([disk.get("a"), tab.dirty, tab.conflict, tab.note]).toEqual(["1!?", false, null, null]);
+  });
+
+  it("AI の変えた印は、読み直しても人が開き直すまで残し、名前を変えると新しい名前へ移す", async () => {
+    const { open, files, change } = newFiles({ a: "1", b: "2" });
+    const mark = vi.spyOn(files, "mark");
+    await openFile(open, "a");
+    await openFile(open, "b");
+    mark.mockClear();
+    await change("a", "AI");
+    await vi.waitFor(() => expect((open.list()[0] as FileTab).state.doc.toString()).toBe("AI"), { interval: 1 });
+    expect(mark.mock.calls).toEqual([["a", true]]);
+    files.getState().changed.add("a");
+    await open.rename("a", "c");
+    expect(mark.mock.calls.slice(1)).toEqual([["a", false], ["c", true]]);
+    open.show("c");
+    expect(mark.mock.calls.at(-1)).toEqual(["c", false]);
+  });
+});
+
+it("固定したプレビューのタブは、次のプレビューと入れ替わらない", async () => {
+  const { open } = newFiles({ a: "1", b: "2" });
+  await openFile(open, "a", true);
+  open.pin(tabOf(open));
+  await openFile(open, "b", true);
+  expect(paths(open)).toEqual(["a", "b"]);
 });
 
 describe("書きかけを守る・消す", () => {
