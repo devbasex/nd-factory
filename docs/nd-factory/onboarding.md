@@ -321,7 +321,7 @@ nd ランタイムが、シナリオの定義をミッションのセッショ�
 
 | 置くもの | 中身 |
 | --- | --- |
-| `/opt/nd-session/onboarding.json` | nd ランタイムが、ミッションのセッションを始めるたびに、Claude Code を起こす前に root で置く（`644`。中の利用者は読むだけ）。`SCENARIOS` と `ONBOARDING_LIMITS` をそのまま書く。ほかの相談では消す。置けなければ記録に `onboarding_not_placed` を残し、オンボーディングの案内を足さずに始める |
+| `/opt/nd-session/onboarding.json` | nd ランタイムが、ミッションのセッションを始めるたびに、Claude Code を起こす前に root で置く（`644`。中の利用者は読むだけ）。`SCENARIOS` と `ONBOARDING_LIMITS` をそのまま書く。ほかの相談には置かない。置けなければ記録に `onboarding_not_placed` を残し、オンボーディングの案内を足さずに始める |
 | 案内の文（`session.sh` の `onboarding_guide`） | 上のファイルがあるミッションのセッションにだけ足す。シナリオの文で始めること・聞き取りの前にリポジトリの名前を選んでもらって作り、続けてプロジェクトの案を出すこと・書いてある「作りたいもの」に答えのある問いを飛ばすこと・定義の問いをまとめて標準の質問に渡し理由を聞かないこと・掘り下げは 1 つずつで考えた過程を書かないこと・終わる 3 つのとき・要件の案をカードで出し、カードから届いた文をそのまま Issue のコマンドへ渡すこと・続きは、答えていない問いから始め、問いが済んでいれば要件の案のカードを出し直し、作り始めた後ならセッションの今の状態を出すこと・確定を待つのはプロジェクトを作る案の 1 回だけで、ほかは直に作ること |
 | `node /opt/nd-session/nd-runtime.mjs onboarding` | `requirements.md` の読み書きの口。`start <フォルダ> <シナリオ>`・`next <ファイル>`・`answer <ファイル>`（標準入力の JSON）・`finish <ファイル> <none\|limit\|user>`。どれも次に問うもの（定義の問いは答えの無い最初から 4 つまで、掘り下げなら観点の一覧）を JSON で出す。規則は `packages/core/src/onboarding-answers.ts` が持ち、問いの順・上限・終わり方を AI の判断に任せない |
 | `node /opt/nd-session/nd-runtime.mjs onboarding draft`・`issue`・`session` | 要件の案と作り始めるときの口（`apps/nd-runtime/src/onboarding-issue.ts`・`onboarding-session.ts`）。`draft <ファイル>` は 4 つの見出しの文を標準入力で受け、カードになる JSON を出す（空なら今の文）。`issue <ファイル>` は、カードから届いた文を標準入力で受け、最初の Issue を 1 件だけ作る。`session <ファイル> <プロジェクトの ID> <PC の ID>` は、[ミッションの証明](detail/mission-tokens.md) で API を呼んで開発のセッションを 1 つだけ始め、ID を付けなければ今の状態を出す |
