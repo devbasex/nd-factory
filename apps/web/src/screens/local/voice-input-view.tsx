@@ -117,7 +117,7 @@ export function useVoice({ make, text, setText, box, online }: VoiceOptions): Vo
   const active = recording !== null;
   useTicker(1000, active);
 
-  // 録音中は Esc で取り消す。応答の停止の Esc（message-composer.tsx）より先に受ける。タブが裏へ回ったら入れて、マイクを離す
+  // 録音中は Esc で取り消す。応答の停止の Esc（composer-halt.tsx）より先に受ける。タブが裏へ回ったら入れて、マイクを離す
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
