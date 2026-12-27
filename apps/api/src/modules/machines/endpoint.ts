@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -14,9 +14,11 @@ import { featureUsageForOwner } from "../saas/feature-usage.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
 import type { Id } from "@nd-factory/core/ids";
 import { heartbeatsCreate } from "./heartbeats.ts";
+import { detachReport } from "./machine-detaches.ts";
+import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, machineAuditItem, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
-import { commitMachineRequest, readMachine } from "./rows.ts";
+import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
@@ -82,6 +84,8 @@ const BROWSER_CONNECTION_GET_OPERATION = "machine.browser_connections.get";
 const FEATURE_USAGE_OPERATION = "machine.feature_usage.get";
 const SETTINGS_BACKUP_GET_OPERATION = "machine.settings_backups.get";
 const SETTINGS_BACKUP_UPDATE_OPERATION = "machine.settings_backups.update";
+const DETACH_CHANGES_OPERATION = "machine.detach_changes.update";
+const REGISTRATION_DELETE_OPERATION = "machine.registrations.delete";
 // 最小の版より古い nd ランタイムからも受ける操作の、最小の版。古い版が自分を更新できるように、更新の受け渡しだけが使う
 const ANY_VERSION = "0.0.0";
 
@@ -774,6 +778,44 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [auditOf()], bodyOf, { last_heartbeat_at: nowIso, ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });
 }
 
+// つながっている PC の切り離しの進みと、変更の一覧の受け取り（detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。一覧の場所と名前は、ログにも操作の記録にも出さない
+async function detachChangesUpdate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf, log, nowMs } = exchange;
+  const request = detachChangesUpdateRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  const report = await detachReport(deps.db, auth.row, request.data, new Date(nowMs).toISOString());
+  const result = report === null ? "refused" : "recorded";
+  const { phase } = request.data;
+  return commitAndReply(
+    exchange,
+    [...(report?.writes ?? []), auditOf()],
+    async () => {
+      log.info("切り離しの進みを受けた", { machine_id: auth.machineId, phase, result, ...(phase === "choosing" ? { changes: request.data.changes.length } : {}) });
+      return { result };
+    },
+    report === null ? {} : { detach: report.detach },
+  );
+}
+
+// PC が自分の登録を解除する。持ち主が machines.delete で外したときと同じ列と行を、要求の照合と 1 回のトランザクションで書く
+async function registrationDelete(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, auditOf, log, nowMs } = exchange;
+  if (!registrationDeleteRequest.safeParse(json).success) return problem(400, "body_invalid");
+  const { row } = auth;
+  const kind = row.detach?.removal_kind ?? "no_longer_used";
+  // 接続の行は確定の書き込みで消えるので、先に切る。切れなくても、確定が外れても、nd ランタイムはつなぎ直せる
+  await cutMachine({ ...deps, log }, deps.db, row, nowMs);
+  return commitAndReply(
+    exchange,
+    [...retireAlso(row, kind, nowMs), auditOf()],
+    async () => {
+      log.info("PC が自分の登録を解除した", { machine_id: auth.machineId, removal_kind: kind });
+      return { result: "deleted" };
+    },
+    retiredColumns(kind, nowMs),
+  );
+}
+
 // token と proof で照合した後の、操作ごとの処理
 const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpResponse>> = new Map([
   [HEARTBEAT_OPERATION, heartbeatExchange],
@@ -823,6 +865,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [SETTINGS_BACKUP_GET_OPERATION, settingsBackupsGet],
   [SETTINGS_BACKUP_UPDATE_OPERATION, settingsBackupsUpdate],
   [RUN_TALK_CHUNK_OPERATION, runTalkChunkCreate],
+  [DETACH_CHANGES_OPERATION, detachChangesUpdate],
+  [REGISTRATION_DELETE_OPERATION, registrationDelete],
 ]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict

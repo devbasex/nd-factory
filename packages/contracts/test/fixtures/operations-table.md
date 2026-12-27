@@ -278,6 +278,8 @@
 | `/v1/machine/heartbeats/create` |
 | `/v1/machine/local_inputs/list` |
 | `/v1/machine/local_input_results/create` |
+| `/v1/machine/detach_changes/update` |
+| `/v1/machine/registrations/delete` |
 | `/v1/machine/mission_tokens/create` |
 | `/v1/machine/ndf_setting_reports/create` |
 | `/v1/machine/ndf_settings/list` |
@@ -344,6 +346,7 @@
 | F18 の停止したときの再開用のコピーの切り替え（`machine_session_carry.*`） | #2251 |
 | F18 の PC を休ませる・戻す指示（`machine_stops.*`・`machine_starts.*`） | #1923 |
 | F18 の無くした・壊れた PC の切り離し（`machine_detaches.*`） | #2814 |
+| F18 のつながっている PC の切り離しで、変更の一覧と登録の解除の頼みを受ける 2 つのルート（`/v1/machine/detach_changes/update`・`/v1/machine/registrations/delete`） | #2815 |
 | F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |

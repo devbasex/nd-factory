@@ -13,6 +13,7 @@ import { FEATURE_USAGE_OPERATIONS } from "./machine/feature-usage.ts";
 import { GITHUB_REQUESTS_OPERATIONS } from "./machine/github-requests.ts";
 import { HEARTBEATS_OPERATIONS } from "./machine/heartbeats.ts";
 import { LOCAL_INPUTS_OPERATIONS } from "./machine/local-inputs.ts";
+import { MACHINE_DETACHES_OPERATIONS } from "./machine/machine-detaches.ts";
 import { MISSION_TOKENS_OPERATIONS } from "./machine/mission-tokens.ts";
 import { NDF_SETTINGS_OPERATIONS } from "./machine/ndf-settings.ts";
 import { RECEIVING_KEYS_OPERATIONS } from "./machine/receiving-keys.ts";
@@ -46,6 +47,7 @@ export * from "./machine/github-requests.ts";
 export * from "./machine/heartbeats.ts";
 export * from "./machine/local-envs.ts";
 export * from "./machine/local-inputs.ts";
+export * from "./machine/machine-detaches.ts";
 export * from "./machine/mission-tokens.ts";
 export * from "./machine/ndf-settings.ts";
 export * from "./machine/protocol.ts";
@@ -82,6 +84,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   ...GITHUB_REQUESTS_OPERATIONS,
   ...HEARTBEATS_OPERATIONS,
   ...LOCAL_INPUTS_OPERATIONS,
+  ...MACHINE_DETACHES_OPERATIONS,
   ...MISSION_TOKENS_OPERATIONS,
   ...NDF_SETTINGS_OPERATIONS,
   ...RECEIVING_KEYS_OPERATIONS,
@@ -143,4 +146,5 @@ export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
   | "local_environment"
+  | "machine_detach"
   | "pause";
