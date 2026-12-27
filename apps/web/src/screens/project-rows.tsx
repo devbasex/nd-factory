@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useI18n, type I18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
@@ -8,7 +9,7 @@ import { type Project, repositoriesLine, type Repository } from "./project-item.
 import type { Secret } from "./secret-parts.tsx";
 import type { SettingsItem } from "./settings/settings-frame.tsx";
 
-// プロジェクトの設定の 8 項目の、行に出す印と今の値と、項目の上の「足りないもの」の欄（docs/nd-factory/project-settings.md の「項目の行」）。
+// プロジェクトの設定の項目の、行に出す印と今の値と、項目の上の「足りないもの」の欄（docs/nd-factory/project-settings.md の「項目の行」）。
 // このページで読んだ値だけから決め、読めていない項目には印も値も出さない
 
 /** 項目と名前。並びは行の並びで、済んだかどうかで動かさない。値は ?item= と data-section に使う */
@@ -18,6 +19,7 @@ export const PROJECT_ITEMS = {
   "shared-documents": "screens.sharedDocuments.title",
   "session-image": "screens.projectSettings.sessionImage.title",
   "cloud-federation": "screens.cloudFederation.title",
+  "local-env": "local.env.title",
   name: "screens.projectSettings.sections.name",
   assignment: "screens.projectSettings.sections.assignment",
   danger: "screens.projectSettings.sections.danger",
@@ -40,6 +42,8 @@ export type RowFacts = {
   imagePull: Pull | "none" | null;
   // 移管かその取り消しかアーカイブが、確定待ちにあるか
   pending: boolean;
+  // 検証環境の状態。項目を出さない間は null
+  localEnvs: ReactNode;
 };
 
 export type RowSummary = Pick<SettingsItem, "state" | "value">;
@@ -63,7 +67,7 @@ function imageRow(t: I18n["t"], pull: RowFacts["imagePull"]): RowSummary {
 }
 
 /** 項目ごとの印と今の値 */
-export function rowSummaries(t: I18n["t"], { project, repositories, teamName, secrets, imagePull, pending }: RowFacts): Readonly<Record<ProjectItemId, RowSummary>> {
+export function rowSummaries(t: I18n["t"], { project, repositories, teamName, secrets, imagePull, pending, localEnvs }: RowFacts): Readonly<Record<ProjectItemId, RowSummary>> {
   const primary = repositories.find((r) => r.primary);
   const place = project.shared_document_repository;
   const clouds = (["aws", "gcp"] as const).filter((cloud) => project.cloud_federation?.[cloud] != null);
@@ -75,6 +79,7 @@ export function rowSummaries(t: I18n["t"], { project, repositories, teamName, se
     "shared-documents": place === null ? { state: "unset", value: t("screens.sharedDocuments.none") } : { state: "done", value: place },
     "session-image": imageRow(t, imagePull),
     "cloud-federation": clouds.length === 0 ? { state: "unset", value: t("screens.cloudFederation.none") } : { state: "done", value: clouds.map((cloud) => t(`screens.cloudFederation.clouds.${cloud}`)).join(" ・ ") },
+    "local-env": { state: null, value: localEnvs },
     name: { state: "done", value: project.name },
     assignment: { state: "done", value: [teamName, ...moving, ...(pending ? [t("pending.waiting")] : [])].join(" ・ ") },
     danger: { state: null, value: t("screens.projectSettings.items.danger") },
@@ -98,8 +103,8 @@ export function NeedPanel({ shown, summaries, secrets, onOpen, onPutValue }: Nee
     ...withoutValue(secrets).map(({ secret_id, name }) => ({ key: secret_id, text: missingText(t, [name]), act: () => onPutValue(secret_id) })),
     ...(shown.includes("session-image") && summaries["session-image"].state === "action" ? [{ key: "session-image", text: t("screens.projectSettings.need.image"), act: () => onOpen("session-image") }] : []),
   ];
-  // 印を持たない危険な操作のほかに、読めていない項目があるか
-  const unread = shown.some((item) => item !== "danger" && summaries[item].state === null);
+  // 印を持たない項目（危険な操作と検証環境）のほかに、読めていない項目があるか
+  const unread = shown.some((item) => item !== "danger" && item !== "local-env" && summaries[item].state === null);
   return (
     <section className="nd-need" aria-label={t("screens.projectSettings.need.title")} data-part="need">
       {actions.map(({ key, text, act }) => (

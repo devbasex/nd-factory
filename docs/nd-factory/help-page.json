@@ -617,6 +617,10 @@
     {
       "path": "docs/nd-factory/manual/acceptance-tests.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするとき（#2669）に目次へ移す"
+    },
+    {
+      "path": "docs/nd-factory/manual/local-environment.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     }
   ]
 }

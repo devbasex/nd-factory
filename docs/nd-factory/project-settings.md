@@ -132,6 +132,7 @@ nd-factory が回す開発（B）のための製品のフロントである。Is
 
 - URL にチームを入れない。移管しても、リンクが切れない
 - R28 は、やめた R8 と同じパスを使う。ルートの番号は使い回さない
+- フィーチャートグル `local_environment` が On の間は、`cloud-federation` の次に [検証環境](detail/local-environments.md#フロント)（`local-env`）が加わる。足りないものには数えない
 - 項目の ID は `repositories`・`secrets`・`shared-documents`・`session-image`・`cloud-federation`・`name`・`assignment`・`danger` で、今の節の名前（`data-section`）と同じにする
 - どちらも、今の R9 と同じく、つながらないときは「読めない」ページである
 

@@ -23,6 +23,7 @@ export const ME_ITEMS = servedOnly([
 /** 設定の「自分のマシン」（R19）の項目。どのマシンにもある項目だけを並べる */
 export const MACHINE_ITEMS = servedOnly([
   { id: "environment", title: "settings.machines.environment" },
+  { id: "local-env", title: "local.env.title" },
   { id: "auth", title: "settings.machines.auth.title" },
   { id: "containers", title: "settings.machines.containers" },
   { id: "dev-containers", title: "settings.machines.devContainers.title" },

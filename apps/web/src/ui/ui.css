@@ -3902,6 +3902,22 @@ summary.nd-run-line::after {
   padding-block: var(--space-2);
   overflow-wrap: anywhere;
 }
+/* 検証環境のカード。1 つの PC かプロジェクトに並ぶ分を、線で分ける */
+.nd-local-env {
+  overflow-wrap: anywhere;
+}
+.nd-local-env + .nd-local-env {
+  margin-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-local-env summary {
+  padding-block: var(--space-3);
+  min-block-size: var(--size-target-min);
+  cursor: pointer;
+}
+.nd-queue-card > details > [data-part="local-envs"] {
+  padding: var(--space-2) var(--space-3);
+}
 .nd-rest-steps {
   list-style: none;
   padding: 0;
