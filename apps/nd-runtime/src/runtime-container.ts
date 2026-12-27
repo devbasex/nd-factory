@@ -59,7 +59,7 @@ const partRecord = z.strictObject({
 });
 type PartRecord = z.infer<typeof partRecord>;
 
-export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers" | "sessionParts"> & {
+export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers" | "sessionParts" | "openShell"> & {
   dir: string;
   machineId: string;
   /** 本体の版 */
@@ -72,6 +72,8 @@ export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginCo
   exec: (args: readonly string[]) => Promise<EditorExec>;
   /** 今、コンテナを起こしてよいか（予備タンクを確かめてあり、PC を休ませていない） */
   startable: () => Promise<boolean>;
+  /** 通り道を閉じると、利用者が使っているもの（開いているターミナルなど）が切れるか。真の間は、動いているコンテナの部分を新しいものに替えない */
+  inUse: () => boolean;
   /** nd ランタイムが作った収集コンテナを消す・作り直す */
   removeCollector: () => Promise<void>;
   restoreCollector: () => Promise<void>;
@@ -125,8 +127,8 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   let stopped = false;
   const statuses = createStatusReads();
   const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
-    const { machineId, maskOf, loginContainers, devContainers, sessionParts } = deps;
-    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, streams: createExecStreams(deps.exec, signal), signal };
+    const { machineId, maskOf, loginContainers, devContainers, sessionParts, openShell } = deps;
+    return { docker, machineId, maskOf, statuses, loginContainers, devContainers, sessionParts, openShell, streams: createExecStreams(deps.exec, signal), signal };
   };
   /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
   const ending = new AbortController();
@@ -254,7 +256,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   const open = async (image: string): Promise<void> => {
     const { current } = record;
     if (current === null || !(await deps.startable())) return;
-    if (channel?.sha256 === current.sha256) return;
+    if (channel !== null && (channel.sha256 === current.sha256 || deps.inUse())) return;
     closeChannel();
     if (failures.filter((at) => deps.now() - at < FAILURE_WINDOW_MS).length >= FAILURES_MAX) {
       if (!resting) await giveUp(current.sha256);

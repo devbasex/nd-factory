@@ -8,6 +8,7 @@ import { LABEL, type SessionManager } from "../session-containers.ts";
 import type { SessionFiles } from "../session-image.ts";
 import type { Mask, SessionValues } from "../session-secrets.ts";
 import type { StatusReads } from "../session-status.ts";
+import type { openTerminalShell } from "../terminal-shell.ts";
 import type { ExecStreams } from "./streams.ts";
 
 // Docker の決めた操作の、機能のまとまりごとのファイルが使う形と、相手の確かめ方
@@ -39,6 +40,8 @@ export type DockerOperationDeps = {
   statuses: StatusReads;
   /** 開いたままの実行。通り道ごとに持つ */
   streams: ExecStreams;
+  /** 端末の口のあるシェルを起こす */
+  openShell: typeof openTerminalShell;
   /** ログインの待ちのコンテナのひな形と、残っているものの名前 */
   loginContainers: Pick<SessionManager, "authHoldArgs" | "authExecArgs" | "authHolds">;
   /** 開発コンテナの調べと、決まったコマンドの実行。null は、調べられないか、相手が許したものでない */

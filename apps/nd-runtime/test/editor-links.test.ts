@@ -9,10 +9,13 @@ import type { CarryOmitted } from "@nd-factory/contracts/session-carry";
 import { createRelayEndpoint, EDITOR_TICKET_HEADER, RELAY_KINDS, type RelayEndpoint, type RelayItem } from "@nd-factory/core/editor-relay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
-import { createEditorLinks, editorFilesArgs, type EditorLinkDeps, type EditorLinks } from "../src/editor.ts";
+import { createEditorLinks, type EditorExec, type EditorLinkDeps, type EditorLinks } from "../src/editor.ts";
 import { editorFilesCommand } from "../src/editor-files.ts";
 import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
+import { sessionNames } from "../src/session-containers.ts";
 import { createSessionTerminals } from "../src/session-terminals.ts";
+import { createLinkWorld, LINK_SIDES, type LinkWorld } from "./fixtures/session-links.ts";
+import { MACHINE_ID } from "./support.ts";
 
 // nd ランタイムが中継へつなぎ、ファイルの操作を docker exec の 1 本で運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」）。
 // 偽の中継は、nd ランタイムの接続を ws で受け、通の中身を開かずに、ブラウザーの側（運び方の片端）との間で、届く順を入れ替えながら渡す
@@ -21,7 +24,13 @@ const TICKET = "T".repeat(43);
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000051";
 const EDITOR = "edt_01890a5d-ac96-774b-bcce-000000000001";
 
+type Exec = (args: readonly string[]) => Promise<EditorExec>;
+/** ファイルの操作のプログラムを起こす docker の引数 */
+const FILES_ARGS = ["exec", "--interactive", "--user", "node", `id-${sessionNames(SESSION, MACHINE_ID).container}`, "bash", "/opt/nd-session/session.sh", "editor-files", "acme/web"];
+
 let root: string;
+let world: LinkWorld;
+let exec: Exec;
 let relay: WebSocketServer;
 let relayUrl: string;
 let links: EditorLinks | null;
@@ -69,18 +78,18 @@ async function browserSide(): Promise<Browser> {
   return { endpoint, got, upgrade, frames, runtime };
 }
 
-function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: EditorLinkDeps["exec"]; omitted?: EditorLinkDeps["omitted"]; terminals?: EditorLinkDeps["terminals"] } = {}): EditorLinks {
+function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: Exec; omitted?: EditorLinkDeps["omitted"]; terminals?: EditorLinkDeps["terminals"] } = {}): EditorLinks {
+  exec =
+    over.exec ??
+    (async (args) => {
+      const one = { args, killed: false };
+      execs.push(one);
+      return { stream: Duplex.from({ readable: new PassThrough(), writable: new PassThrough() }), kill: () => void (one.killed = true) };
+    });
   links = createEditorLinks({
-    exec:
-      over.exec ??
-      (async (args) => {
-        const one = { args, killed: false };
-        execs.push(one);
-        return { stream: Duplex.from({ readable: new PassThrough(), writable: new PassThrough() }), kill: () => void (one.killed = true) };
-      }),
-    container: (sessionId) => `nd-${sessionId}`,
+    links: world.links,
     omitted: over.omitted ?? (async () => ({ ok: false, error: "not_found" })),
-    terminals: over.terminals ?? createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined, onUnlinked: () => undefined }),
+    terminals: over.terminals ?? createSessionTerminals({ links: world.links, log: () => undefined, onUnlinked: () => undefined }),
     log: over.log ?? (() => undefined),
     relayOptions: { retransmitMs: 200 },
   });
@@ -97,187 +106,208 @@ async function linked(over: Parameters<typeof start>[0] = {}, editor: Partial<Se
 
 const until = (done: () => boolean): Promise<void> => vi.waitFor(() => expect(done()).toBe(true), { timeout: 10_000, interval: 5 });
 
-describe("中継へのつなぎ", () => {
-  it("チケットはヘッダーだけに載せ、URL にも Origin にも出さない", async () => {
-    const browser = await linked();
-    expect(browser.upgrade.headers[EDITOR_TICKET_HEADER]).toBe(TICKET);
-    expect(browser.upgrade.headers.origin).toBeUndefined();
-    expect(browser.upgrade.url).toBe("/acme-test-ws");
-    expect(browser.upgrade.url).not.toContain(TICKET);
+describe.each(LINK_SIDES)("コンテナの中のプログラムとやり取りするのが%s", (side) => {
+  beforeEach(async () => {
+    world = await createLinkWorld(side, [SESSION], { exec: (args) => exec(args) });
   });
+  afterEach(async () => await world.close());
 
-  it("中継が nd ランタイムの接続を切ると、そのエディターの docker exec を止める", async () => {
-    const browser = await linked();
-    await until(() => links?.size() === 1);
-    expect(links?.size()).toBe(1);
-    browser.runtime.close();
-    await until(() => execs[0]?.killed === true);
-    await until(() => links?.size() === 0);
-  });
-
-  it("ファイルの操作を待たずに、中継へつなぐのと並べて docker exec を 1 本だけ打つ", async () => {
-    start().accept([instruction()]);
-    // 中継へはまだつながっていない
-    expect([execs.map(({ args }) => args), relay.clients.size]).toEqual([[editorFilesArgs(`nd-${SESSION}`, "acme/web")], 0]);
-  });
-
-  it("中継に断られたら（期限の切れた・使い終えたチケット）、つながずに忘れる。ログにはチケットを書かない", async () => {
-    relay.removeAllListeners("connection");
-    relay.options.verifyClient = (_info: unknown, done: (ok: boolean, code?: number) => void) => done(false, 401);
-    const logs: unknown[] = [];
-    start({ log: (kind, fields) => logs.push([kind, fields]) }).accept([instruction()]);
-    await until(() => logs.some((one) => (one as [string])[0] === "editor_refused"));
-    await until(() => links?.size() === 0);
-    // 先に始めた docker exec も残さない
-    await until(() => execs[0]?.killed === true);
-    expect(logs).toContainEqual(["editor_refused", { status: 401 }]);
-    expect(JSON.stringify(logs)).not.toContain(TICKET);
-  });
-
-  it("同じエディターを 2 回受けても、つなぐのは 1 本だけ", async () => {
-    const waiting = browserSide();
-    const started = start();
-    started.accept([instruction()]);
-    started.accept([instruction()]);
-    await waiting;
-    expect(relay.clients.size).toBe(1);
-  });
-
-  it("ファイルの操作でない種類の項目（前の版のフロントが送る VS Code の通信）は捨て、コンテナへ渡さない", async () => {
-    const browser = await linked();
-    // 開く（1）・HTTP の要求（5）・ファイルの行を開く（7）
-    for (const kind of [1, 5, 7]) browser.endpoint.send({ channel: kind, kind, data: new TextEncoder().encode("/") });
-    // 続けて送った形の違う操作の答えが返れば、前の 3 つはもう受け終えている
-    browser.endpoint.send({ channel: 9, kind: RELAY_KINDS.files, data: new TextEncoder().encode("{}") });
-    await until(() => browser.got.length > 0);
-    expect(browser.got.map((item) => item.channel)).toEqual([9]);
-  });
-});
-
-describe("引き継がなかったものの一覧", () => {
-  const OTHER = "ses_01890a5d-ac96-774b-bcce-000000000052";
-  const SECRET_NAME = "secret-plan.md";
-
-  async function ask(browser: Browser, channel: number, body: unknown): Promise<unknown> {
-    browser.endpoint.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(body)) });
-    await until(() => browser.got.some((item) => item.channel === channel));
-    const item = browser.got.find((one) => one.channel === channel);
-    expect(item?.kind).toBe(RELAY_KINDS.carry);
-    return JSON.parse(new TextDecoder().decode(item?.data));
-  }
-
-  it("接続を開いたセッションの一覧だけを答える。名前は中継にもログにも平文で出ない", async () => {
-    const store = createCarryOmittedStore(root, "received");
-    const own: CarryOmitted[] = [{ path: SECRET_NAME, bytes: 60_000_000, reason: "file_limit" }];
-    await store.write(SESSION, own);
-    await store.write(OTHER, [{ path: "other-session.md", bytes: 1, reason: "ignored" }]);
-    const logged: string[] = [];
-    const browser = await linked({ omitted: store.read, log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })) });
-
-    expect(await ask(browser, 1, { op: "omitted" })).toEqual({ ok: true, omitted: own });
-    // ほかのセッションを指す要求は、形が違うので断る
-    expect(await ask(browser, 2, { op: "omitted", session_id: OTHER })).toEqual({ ok: false, error: "failed" });
-    // 自分の一覧が無くなっても、ほかのセッションの一覧に替えない
-    await store.remove(SESSION);
-    expect(await ask(browser, 3, { op: "omitted" })).toEqual({ ok: false, error: "not_found" });
-
-    const seen = [...browser.frames, ...logged].join("\n");
-    for (const text of [SECRET_NAME, Buffer.from(SECRET_NAME).toString("base64")]) expect(seen).not.toContain(text);
-  });
-});
-
-describe("移動済みのセッションの接続（carry_only）", () => {
-  it("元の PC に残した一覧だけを答え、ファイルの操作には答えず、コンテナの中のプログラムも打たない", async () => {
-    const left: CarryOmitted[] = [{ path: "secret-plan.md", bytes: 12, reason: "ignored" }];
-    const browser = await linked({ omitted: async (_session, from) => (from === "left" ? { ok: true, omitted: left, left_bytes: 34 } : { ok: false, error: "failed" }) }, { carry_only: true });
-    const send = (channel: number, kind: number, body: unknown): void => browser.endpoint.send({ channel, kind, data: new TextEncoder().encode(JSON.stringify(body)) });
-    send(1, RELAY_KINDS.files, { op: "list", path: "" });
-    send(2, RELAY_KINDS.files, {});
-    // 続けて送った一覧の要求の答えが返れば、前の 2 つはもう受け終えている
-    send(3, RELAY_KINDS.carry, { op: "omitted" });
-    await until(() => browser.got.length > 0);
-    expect(browser.got.map(({ channel }) => channel)).toEqual([3]);
-    expect(JSON.parse(new TextDecoder().decode(browser.got[0]?.data))).toEqual({ ok: true, omitted: left, left_bytes: 34 });
-    expect(execs).toEqual([]);
-    expect(browser.frames.join("\n")).not.toContain("secret-plan.md");
-  });
-});
-
-describe("ファイルの操作", () => {
-  /** コンテナの中の editor-files を、docker exec -i の代わりにこの場で動かす。打った回数と引数を残す */
-  const inProcess = (workspace: string, calls: (readonly string[])[]): EditorLinkDeps["exec"] => async (args) => {
-    calls.push(args);
-    const input = new PassThrough();
-    const output = new PassThrough();
-    // テストを打つコンテナの、本物のプロジェクトの設定の写しを読まない
-    void editorFilesCommand(workspace, input, output, async () => []);
-    const stream = Duplex.from({ readable: output, writable: input });
-    return { stream, kill: () => void input.end() };
-  };
-
-  async function request(browser: Browser, channel: number, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    browser.endpoint.send({ channel, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(body)) });
-    await until(() => browser.got.some((item) => item.channel === channel && item.kind === RELAY_KINDS.files));
-    const item = browser.got.find((one) => one.channel === channel && one.kind === RELAY_KINDS.files);
-    return JSON.parse(new TextDecoder().decode(item?.data)) as Record<string, unknown>;
-  }
-
-  it("一覧・読む・書く・変わった知らせを docker exec の 1 本で運び、中継にもログにも中身を平文で出さない", async () => {
-    const workspace = join(root, "demo");
-    await mkdir(workspace);
-    await writeFile(join(workspace, "plan.md"), "plain-secret-content-1\n");
-    const calls: (readonly string[])[] = [];
-    const logged: string[] = [];
-    const browser = await linked({ exec: inProcess(workspace, calls), log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })) });
-
-    expect(await request(browser, 1, { op: "list", path: "" })).toEqual({ ok: true, entries: [{ name: "plan.md", kind: "file" }] });
-    const read = await request(browser, 2, { op: "read", path: "plan.md" });
-    expect(read).toMatchObject({ ok: true, content: "plain-secret-content-1\n" });
-    expect(await request(browser, 3, { op: "watch", paths: ["plan.md"] })).toEqual({ ok: true });
-    expect(await request(browser, 4, { op: "write", path: "plan.md", content: "plain-secret-content-2\n", base: read["sha256"] })).toMatchObject({ ok: true });
-    expect(await readFile(join(workspace, "plan.md"), "utf8")).toBe("plain-secret-content-2\n");
-    await writeFile(join(workspace, "plan.md"), "plain-secret-content-3\n");
-    await until(() => browser.got.some((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL && item.kind === RELAY_KINDS.files));
-
-    // ポートの公開も権限の追加も環境変数も渡さない
-    expect(calls).toEqual([["exec", "--interactive", `nd-${SESSION}`, "bash", "/opt/nd-session/session.sh", "editor-files", "acme/web"]]);
-    const frames = browser.frames.join("\n");
-    for (const text of ["plain-secret-content", "plan.md", Buffer.from("plain-secret-content").toString("base64")]) {
-      expect(frames).not.toContain(text);
-      expect(logged.join("\n")).not.toContain(text);
-    }
-  }, 20_000);
-
-  it("形の違う要求は、コンテナの中のプログラムへ渡さずに invalid で答える", async () => {
-    const input = new PassThrough();
-    const browser = await linked({ exec: async () => ({ stream: Duplex.from({ readable: new PassThrough(), writable: input }), kill: () => undefined }) });
-    expect(await request(browser, 5, { op: "read", path: "../etc/passwd" })).toEqual({ ok: false, error: "invalid" });
-    expect(await request(browser, 6, { op: "write", path: "a.txt", content: "x" })).toEqual({ ok: false, error: "invalid" });
-    expect(input.read()).toBeNull();
-  });
-
-  it("コンテナの中のプログラムが止まったら、待っている要求に failed を返し、次の要求で打ち直す", async () => {
-    const calls: (readonly string[])[] = [];
-    let stop: (() => void) | null = null;
-    const logged: string[] = [];
-    const browser = await linked({
-      log: (kind) => logged.push(kind),
-      exec: async (args) => {
-        calls.push(args);
-        const input = new PassThrough();
-        const output = new PassThrough();
-        // 要求を受けてから止める
-        input.once("data", () => (stop = () => output.end()));
-        return { stream: Duplex.from({ readable: output, writable: input }), kill: () => undefined };
-      },
+  describe("中継へのつなぎ", () => {
+    it("チケットはヘッダーだけに載せ、URL にも Origin にも出さない", async () => {
+      const browser = await linked();
+      expect(browser.upgrade.headers[EDITOR_TICKET_HEADER]).toBe(TICKET);
+      expect(browser.upgrade.headers.origin).toBeUndefined();
+      expect(browser.upgrade.url).toBe("/acme-test-ws");
+      expect(browser.upgrade.url).not.toContain(TICKET);
     });
-    browser.endpoint.send({ channel: 7, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
-    await until(() => stop !== null);
-    (stop as unknown as () => void)();
-    await until(() => browser.got.some((item) => item.channel === 7));
-    expect(JSON.parse(new TextDecoder().decode(browser.got.find((item) => item.channel === 7)?.data))).toEqual({ ok: false, error: "failed" });
-    expect(logged).toContain("editor_files_failed");
-    browser.endpoint.send({ channel: 8, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
-    await until(() => calls.length === 2);
+
+    it("中継が nd ランタイムの接続を切ると、そのエディターの docker exec を止める", async () => {
+      const browser = await linked();
+      await until(() => links?.size() === 1);
+      expect(links?.size()).toBe(1);
+      browser.runtime.close();
+      await until(() => execs[0]?.killed === true);
+      await until(() => links?.size() === 0);
+    });
+
+    it.runIf(side === "コンテナの部分")("コンテナの部分が途中で切れたら中継も切り、フロントがつなぎ直したエディターは本体で開く", async () => {
+      const first = await linked();
+      await until(() => execs.length === 1 && links?.size() === 1);
+      world.part.cut();
+      await until(() => links?.size() === 0 && first.runtime.readyState === WebSocket.CLOSED);
+      expect(execs[0]?.killed).toBe(true);
+
+      const again = browserSide();
+      links?.accept([instruction({ editor_id: "edt_01890a5d-ac96-774b-bcce-000000000002" })]);
+      await again;
+      await until(() => execs.length === 2 && links?.size() === 1);
+      expect(execs[1]).toEqual({ args: FILES_ARGS, killed: false });
+    });
+
+    it("ファイルの操作を待たずに、中継へつなぐのと並べて docker exec を 1 本だけ打つ", async () => {
+      start().accept([instruction()]);
+      await until(() => execs.length > 0);
+      expect(execs.map(({ args }) => args)).toEqual([FILES_ARGS]);
+    });
+
+    it("中継に断られたら（期限の切れた・使い終えたチケット）、つながずに忘れる。ログにはチケットを書かない", async () => {
+      relay.removeAllListeners("connection");
+      relay.options.verifyClient = (_info: unknown, done: (ok: boolean, code?: number) => void) => done(false, 401);
+      const logs: unknown[] = [];
+      start({ log: (kind, fields) => logs.push([kind, fields]) }).accept([instruction()]);
+      await until(() => logs.some((one) => (one as [string])[0] === "editor_refused"));
+      await until(() => links?.size() === 0);
+      // 先に始めた docker exec も残さない
+      await until(() => execs[0]?.killed === true);
+      expect(logs).toContainEqual(["editor_refused", { status: 401 }]);
+      expect(JSON.stringify(logs)).not.toContain(TICKET);
+    });
+
+    it("同じエディターを 2 回受けても、つなぐのは 1 本だけ", async () => {
+      const waiting = browserSide();
+      const started = start();
+      started.accept([instruction()]);
+      started.accept([instruction()]);
+      await waiting;
+      expect(relay.clients.size).toBe(1);
+    });
+
+    it("ファイルの操作でない種類の項目（前の版のフロントが送る VS Code の通信）は捨て、コンテナへ渡さない", async () => {
+      const browser = await linked();
+      // 開く（1）・HTTP の要求（5）・ファイルの行を開く（7）
+      for (const kind of [1, 5, 7]) browser.endpoint.send({ channel: kind, kind, data: new TextEncoder().encode("/") });
+      // 続けて送った形の違う操作の答えが返れば、前の 3 つはもう受け終えている
+      browser.endpoint.send({ channel: 9, kind: RELAY_KINDS.files, data: new TextEncoder().encode("{}") });
+      await until(() => browser.got.length > 0);
+      expect(browser.got.map((item) => item.channel)).toEqual([9]);
+    });
+  });
+
+  describe("引き継がなかったものの一覧", () => {
+    const OTHER = "ses_01890a5d-ac96-774b-bcce-000000000052";
+    const SECRET_NAME = "secret-plan.md";
+
+    async function ask(browser: Browser, channel: number, body: unknown): Promise<unknown> {
+      browser.endpoint.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(body)) });
+      await until(() => browser.got.some((item) => item.channel === channel));
+      const item = browser.got.find((one) => one.channel === channel);
+      expect(item?.kind).toBe(RELAY_KINDS.carry);
+      return JSON.parse(new TextDecoder().decode(item?.data));
+    }
+
+    it("接続を開いたセッションの一覧だけを答える。名前は中継にもログにも平文で出ない", async () => {
+      const store = createCarryOmittedStore(root, "received");
+      const own: CarryOmitted[] = [{ path: SECRET_NAME, bytes: 60_000_000, reason: "file_limit" }];
+      await store.write(SESSION, own);
+      await store.write(OTHER, [{ path: "other-session.md", bytes: 1, reason: "ignored" }]);
+      const logged: string[] = [];
+      const browser = await linked({ omitted: store.read, log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })) });
+
+      expect(await ask(browser, 1, { op: "omitted" })).toEqual({ ok: true, omitted: own });
+      // ほかのセッションを指す要求は、形が違うので断る
+      expect(await ask(browser, 2, { op: "omitted", session_id: OTHER })).toEqual({ ok: false, error: "failed" });
+      // 自分の一覧が無くなっても、ほかのセッションの一覧に替えない
+      await store.remove(SESSION);
+      expect(await ask(browser, 3, { op: "omitted" })).toEqual({ ok: false, error: "not_found" });
+
+      const seen = [...browser.frames, ...logged].join("\n");
+      for (const text of [SECRET_NAME, Buffer.from(SECRET_NAME).toString("base64")]) expect(seen).not.toContain(text);
+    });
+  });
+
+  describe("移動済みのセッションの接続（carry_only）", () => {
+    it("元の PC に残した一覧だけを答え、ファイルの操作には答えず、コンテナの中のプログラムも打たない", async () => {
+      const left: CarryOmitted[] = [{ path: "secret-plan.md", bytes: 12, reason: "ignored" }];
+      const browser = await linked({ omitted: async (_session, from) => (from === "left" ? { ok: true, omitted: left, left_bytes: 34 } : { ok: false, error: "failed" }) }, { carry_only: true });
+      const send = (channel: number, kind: number, body: unknown): void => browser.endpoint.send({ channel, kind, data: new TextEncoder().encode(JSON.stringify(body)) });
+      send(1, RELAY_KINDS.files, { op: "list", path: "" });
+      send(2, RELAY_KINDS.files, {});
+      // 続けて送った一覧の要求の答えが返れば、前の 2 つはもう受け終えている
+      send(3, RELAY_KINDS.carry, { op: "omitted" });
+      await until(() => browser.got.length > 0);
+      expect(browser.got.map(({ channel }) => channel)).toEqual([3]);
+      expect(JSON.parse(new TextDecoder().decode(browser.got[0]?.data))).toEqual({ ok: true, omitted: left, left_bytes: 34 });
+      expect(execs).toEqual([]);
+      expect(browser.frames.join("\n")).not.toContain("secret-plan.md");
+    });
+  });
+
+  describe("ファイルの操作", () => {
+    /** コンテナの中の editor-files を、docker exec -i の代わりにこの場で動かす。打った回数と引数を残す */
+    const inProcess = (workspace: string, calls: (readonly string[])[]): Exec => async (args) => {
+      calls.push(args);
+      const input = new PassThrough();
+      const output = new PassThrough();
+      // テストを打つコンテナの、本物のプロジェクトの設定の写しを読まない
+      void editorFilesCommand(workspace, input, output, async () => []);
+      const stream = Duplex.from({ readable: output, writable: input });
+      return { stream, kill: () => void input.end() };
+    };
+
+    async function request(browser: Browser, channel: number, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+      browser.endpoint.send({ channel, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(body)) });
+      await until(() => browser.got.some((item) => item.channel === channel && item.kind === RELAY_KINDS.files));
+      const item = browser.got.find((one) => one.channel === channel && one.kind === RELAY_KINDS.files);
+      return JSON.parse(new TextDecoder().decode(item?.data)) as Record<string, unknown>;
+    }
+
+    it("一覧・読む・書く・変わった知らせを docker exec の 1 本で運び、中継にもログにも中身を平文で出さない", async () => {
+      const workspace = join(root, "demo");
+      await mkdir(workspace);
+      await writeFile(join(workspace, "plan.md"), "plain-secret-content-1\n");
+      const calls: (readonly string[])[] = [];
+      const logged: string[] = [];
+      const browser = await linked({ exec: inProcess(workspace, calls), log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })) });
+
+      expect(await request(browser, 1, { op: "list", path: "" })).toEqual({ ok: true, entries: [{ name: "plan.md", kind: "file" }] });
+      const read = await request(browser, 2, { op: "read", path: "plan.md" });
+      expect(read).toMatchObject({ ok: true, content: "plain-secret-content-1\n" });
+      expect(await request(browser, 3, { op: "watch", paths: ["plan.md"] })).toEqual({ ok: true });
+      expect(await request(browser, 4, { op: "write", path: "plan.md", content: "plain-secret-content-2\n", base: read["sha256"] })).toMatchObject({ ok: true });
+      expect(await readFile(join(workspace, "plan.md"), "utf8")).toBe("plain-secret-content-2\n");
+      await writeFile(join(workspace, "plan.md"), "plain-secret-content-3\n");
+      await until(() => browser.got.some((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL && item.kind === RELAY_KINDS.files));
+
+      // ポートの公開も権限の追加も環境変数も渡さない
+      expect(calls).toEqual([FILES_ARGS]);
+      const frames = browser.frames.join("\n");
+      for (const text of ["plain-secret-content", "plan.md", Buffer.from("plain-secret-content").toString("base64")]) {
+        expect(frames).not.toContain(text);
+        expect(logged.join("\n")).not.toContain(text);
+      }
+    }, 20_000);
+
+    it("形の違う要求は、コンテナの中のプログラムへ渡さずに invalid で答える", async () => {
+      const input = new PassThrough();
+      const browser = await linked({ exec: async () => ({ stream: Duplex.from({ readable: new PassThrough(), writable: input }), kill: () => undefined }) });
+      expect(await request(browser, 5, { op: "read", path: "../etc/passwd" })).toEqual({ ok: false, error: "invalid" });
+      expect(await request(browser, 6, { op: "write", path: "a.txt", content: "x" })).toEqual({ ok: false, error: "invalid" });
+      expect(input.read()).toBeNull();
+    });
+
+    it("コンテナの中のプログラムが止まったら、待っている要求に failed を返し、次の要求で打ち直す", async () => {
+      const calls: (readonly string[])[] = [];
+      let stop: (() => void) | null = null;
+      const logged: string[] = [];
+      const browser = await linked({
+        log: (kind) => logged.push(kind),
+        exec: async (args) => {
+          calls.push(args);
+          const input = new PassThrough();
+          const output = new PassThrough();
+          // 要求を受けてから止める
+          input.once("data", () => (stop = () => output.end()));
+          return { stream: Duplex.from({ readable: output, writable: input }), kill: () => undefined };
+        },
+      });
+      browser.endpoint.send({ channel: 7, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
+      await until(() => stop !== null);
+      (stop as unknown as () => void)();
+      await until(() => browser.got.some((item) => item.channel === 7));
+      expect(JSON.parse(new TextDecoder().decode(browser.got.find((item) => item.channel === 7)?.data))).toEqual({ ok: false, error: "failed" });
+      expect(logged).toContain("editor_files_failed");
+      browser.endpoint.send({ channel: 8, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
+      await until(() => calls.length === 2);
+    });
   });
 });

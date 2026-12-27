@@ -76,15 +76,16 @@ async function startExec(socketPath: string, execId: string): Promise<Duplex> {
   });
 }
 
-/** コンテナの今の利用者で、端末の口のあるプロセスを起こす */
-export async function openDockerPty(docker: CommandRunner, container: string, options: { readonly command: readonly string[]; readonly workingDir: string; readonly env: readonly string[]; readonly size: TerminalSize }): Promise<DockerPty> {
+/** コンテナの中の user で、端末の口のあるプロセスを起こす */
+export async function openDockerPty(docker: CommandRunner, container: string, options: { readonly user: string; readonly command: readonly string[]; readonly workingDir: string; readonly env: readonly string[]; readonly size: TerminalSize }): Promise<DockerPty> {
   const socketPath = await socketPathOf(docker);
-  const { command, workingDir, env, size } = options;
+  const { user, command, workingDir, env, size } = options;
   const created = (await call(socketPath, "POST", `/containers/${encodeURIComponent(container)}/exec`, {
     Tty: true,
     AttachStdin: true,
     AttachStdout: true,
     AttachStderr: true,
+    User: user,
     Cmd: command,
     WorkingDir: workingDir,
     Env: env,

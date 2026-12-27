@@ -89,6 +89,7 @@ beforeEach(async () => {
     ...noOperationTargets,
     sessionParts: { ...noOperationTargets.sessionParts, containersAllowed: () => true, files: async () => FILES, values: () => values },
     startable: async () => true,
+    inUse: () => false,
     removeCollector: async () => undefined,
     restoreCollector: async () => undefined,
     now: () => NOW,

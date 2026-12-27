@@ -104,6 +104,7 @@ beforeEach(async () => {
     maskOf: async () => maskOf([SECRET]),
     ...noOperationTargets,
     startable: async () => true,
+    inUse: () => false,
     removeCollector: async () => undefined,
     restoreCollector: async () => undefined,
     now: () => NOW,

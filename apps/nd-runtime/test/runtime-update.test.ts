@@ -18,7 +18,7 @@ import { updateState } from "../src/state.ts";
 import type { MachineServerOptions } from "./fixtures/machine-server.ts";
 import { connectionId, SESSION, TICKET } from "./fixtures/browser-peer.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
-import { fakeIo } from "./support.ts";
+import { fakeIo, MACHINE_ID } from "./support.ts";
 
 // nd ランタイムの更新（#700）。偽の API・配布物・見張りで、run が新しい版へ入れ替えて終わるまでと、前の版へ戻すまでを確かめる
 
@@ -232,6 +232,7 @@ describe("Chrome の操作の途中の、自動の更新", () => {
     h.server.fixed.set("session_instructions/list", { status: 200, body: { instructions: [], browsers: [browser], request_interval_seconds: 2 } });
     start({
       editorConnect: () => new WebSocket(`ws://127.0.0.1:${(relay.address() as { port: number }).port}`),
+      sessionDocker: async (args, opts) => (args[0] === "container" ? { code: 0, stdout: `id-session ${MACHINE_ID} session`, stderr: "" } : await h.docker.run(args, opts)),
       editorExec: async (args) => {
         const stream = new PassThrough();
         if (args.includes("browser-port")) port = stream;

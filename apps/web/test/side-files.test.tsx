@@ -52,16 +52,16 @@ const wait = (ms = 0) => act(async () => void (await vi.advanceTimersByTimeAsync
 const file = (name: string): EditorFileEntry => ({ name, kind: "file" });
 const folder = (name: string): EditorFileEntry => ({ name, kind: "directory" });
 
-/** サイドバーにリポジトリを出す */
-async function openSide() {
+/** サイドバーにリポジトリ（kind が search なら検索）を出す */
+async function openSide({ talk = TALK, kind = "workspace" }: { talk?: typeof TALK; kind?: "workspace" | "search" } = {}) {
   const feed = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_1", state: "online", paused: false }], containers: [CONTAINER] } as unknown as SessionFeed;
   const { host } = render(
     <SessionFeedContext value={feed}>
-      <SideFiles client={client} io={{} as ScreenIo} kind="workspace" talk={TALK as never} name="alpha" onChoose={() => {}} onOpenEditor={() => {}} />
+      <SideFiles client={client} io={{} as ScreenIo} kind={kind} talk={talk as never} name="alpha" onChoose={() => {}} onOpenEditor={() => {}} />
     </SessionFeedContext>,
   );
   await wait(10);
-  return { row: (path: string) => host.querySelector(`[data-file="${path}"]`), names: () => [...host.querySelectorAll("[data-file]")].map((one) => one.getAttribute("data-file")) };
+  return { host, row: (path: string) => host.querySelector(`[data-file="${path}"]`), names: () => [...host.querySelectorAll("[data-file]")].map((one) => one.getAttribute("data-file")) };
 }
 const lastLink = () => relay.links.at(-1)!;
 async function link() {
@@ -137,6 +137,33 @@ describe("リポジトリを開き直す", () => {
     // 本文の組み立て（CodeMirror）を読み込む間は、本物の時間で待つ
     vi.useRealTimers();
     await vi.waitFor(() => expect(opened()).toEqual([["src/env.ts", true]]), { timeout: 20_000 });
+  });
+});
+
+describe("開けないもの", () => {
+  it.each([
+    ["others", "ses_01935b4e-7c2a-7d10-8f3e-00000000e999", "自分の PC のセッションではない"],
+    ["outside", "dev-9", "nd-factory の外で始めたセッション"],
+  ])("自分の PC のコンテナに無いセッション（%s）では、リポジトリにも検索にも理由だけを出し、つながない", async (block, container_id, reason) => {
+    for (const kind of ["workspace", "search"] as const) {
+      const { host } = await openSide({ talk: { ...TALK, container_id }, kind });
+      const notice = host.querySelector(`[data-editor-block="${block}"]`)!;
+      expect(notice.textContent, kind).toContain(reason);
+      expect(host.querySelector('button, [role="tree"], input'), kind).toBeNull();
+      unmountAll();
+    }
+    expect(relay.links).toEqual([]);
+  });
+
+  it("外を指すリンクは出すが、押しても開かない", async () => {
+    relay.disk[""] = [{ name: "linked", kind: "outside" }, file("README.md")];
+    const { row, names } = await openSide();
+    await link();
+    expect(names()).toEqual(["linked", "README.md"]);
+    expect(row("linked")!.getAttribute("aria-disabled")).toBe("true");
+    click(row("linked"));
+    await wait(10);
+    expect(relay.asked.filter(({ op }) => op !== "watch")).toEqual([{ op: "list", path: "" }]);
   });
 });
 

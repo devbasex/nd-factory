@@ -1,42 +1,31 @@
-import { createInterface } from "node:readline";
 import type { Duplex } from "node:stream";
 import type { SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { type CarryListReply, carryListRequest } from "@nd-factory/contracts/session-carry";
-import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileReply, editorFileRequest } from "@nd-factory/core/editor-files";
+import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileError } from "@nd-factory/core/editor-files";
 import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
-import { openRelayLink, type RelayLinkDeps } from "./relay-link.ts";
+import { openRelayLink, type RelayLink, type RelayLinkDeps } from "./relay-link.ts";
 import type { CarryOmittedFrom } from "./session-carry-omitted.ts";
-import { SCRIPT } from "./session-containers.ts";
+import type { SessionLink, SessionLinks } from "./session-links.ts";
 import type { SessionTerminals } from "./session-terminals.ts";
 
-// セッションのエディター（docs/nd-factory/detail/session-editor.md）の、nd ランタイムの側。docker の引数を組むことと、中継へのつなぎを持つ。
-// コンテナの中のファイルの操作は editor-files.ts にある
-
-/**
- * ファイルの操作（一覧・読む・書く・名前の検索・中身の検索・変わった知らせ）の docker の引数。エディターの接続ごとに 1 本だけ打ち、
- * 標準入出力でコンテナの中の nd ランタイムの editor-files と 1 行 1 つの JSON をやり取りする
- */
-export function editorFilesArgs(container: string, repository: string): string[] {
-  return ["exec", "--interactive", container, ...SCRIPT, "editor-files", repository];
-}
-
-// ---- 中継へのつなぎ（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」「中継の運び方」） ----
-// 指示で受けたエディターごとに中継へ 1 本つなぎ（relay-link.ts）、ファイルの操作は、エディターの接続ごとに docker exec -i を 1 本だけ打って運ぶ。
+// セッションのエディター（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」「中継の運び方」）の、nd ランタイムの本体の側。
+// 指示で受けたエディターごとに中継へ 1 本つなぎ（relay-link.ts）、ファイルの操作は、エディターの接続ごとにセッションのつなぎ（session-links.ts）を 1 本だけ開いて運ぶ。
+// 中身を読むのは、つなぎの仕事（session-jobs/line-links.ts）と、コンテナの中の editor-files.ts である。
 // ターミナルパネル（terminal-panel.md）の入出力も同じ 1 本に載せ、session-terminals.ts へ渡す
 
-/** エディターの接続 1 本（docker exec -i）。stream は、コンテナの中の editor-files の標準入出力 */
+/** 開いたままの docker exec -i。stream は、コンテナの中のコマンドの標準入出力 */
 export type EditorExec = { readonly stream: Duplex; kill(): void };
 
 export type EditorLinkDeps = RelayLinkDeps & {
-  /** docker exec -i を打つ。args は editorFilesArgs の値。打てなければ投げる */
-  readonly exec: (args: readonly string[]) => Promise<EditorExec>;
-  /** セッションのコンテナの名前 */
-  readonly container: (sessionId: string) => string;
+  /** セッションのコンテナの中のプログラムとシェルへのつなぎ */
+  readonly links: SessionLinks;
   /** セッションの、引き継がなかったものの一覧。投げない。from は、受け取ったコピーの一覧（received）か、移動済みのセッションの元の PC に残した一覧（left）か */
   readonly omitted: (sessionId: string, from: CarryOmittedFrom) => Promise<CarryListReply>;
   /** ターミナルパネルのシェル。中継が切れても残るので、つなぎの外で持つ */
   readonly terminals: SessionTerminals;
 };
+
+type FilesLink = { readonly link: Promise<SessionLink>; readonly waiting: Set<number> };
 
 export type EditorLinks = {
   /** 指示で受けたエディターへつなぐ。もうつないでいるエディターは受けない */
@@ -64,72 +53,59 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
   const starting = new Set<string>();
 
   const start = async (editor: SessionEditorInstruction): Promise<void> => {
-    let closed = false;
+    let relay: RelayLink | null = null;
     const terminals = deps.terminals.connect(editor, {
-      send: (channel, data) => relay.send({ channel, kind: RELAY_KINDS.terminal, data }),
-      busy: () => relay.busy(),
+      send: (channel, data) => send(channel, RELAY_KINDS.terminal, data),
+      busy: () => relay?.busy() === true,
     });
 
-    // ファイルの操作。コンテナの中のプログラムを 1 本だけ打ち（中継へつなぐのと並べて打つ）、要求の番号（channel）で答えを返す。
-    // 中身は運び方が暗号化して送り、ログには理由のコードだけを書く
-    let files: { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } | null = null;
-    const fileReply = (id: number, reply: EditorFileReply | Record<string, unknown>): void => {
-      relay.send({ channel: id, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify(reply)) });
-    };
-    const filesLink = (): { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } => {
+    // ファイルの操作。コンテナの中のプログラムを 1 本だけ開き（中継へつなぐのと並べて開く）、要求の番号（channel）で答えを返す。
+    // 中身は開かずに運び、ログには理由のコードだけを書く
+    let files: FilesLink | null = null;
+    const send = (channel: number, kind: number, data: Uint8Array): void => relay?.send({ channel, kind, data });
+    const refuse = (channel: number, error: EditorFileError): void => send(channel, RELAY_KINDS.files, new TextEncoder().encode(JSON.stringify({ ok: false, error })));
+    const openFiles = (): FilesLink => {
       if (files !== null) return files;
-      const link = { exec: deps.exec(editorFilesArgs(deps.container(editor.session_id), editor.repository)), waiting: new Set<number>() };
-      files = link;
-      // 止まったら、待っている要求に失敗を返し、次の要求で打ち直す
-      const fail = (reason: string): void => {
-        if (files !== link) return;
+      const waiting = new Set<number>();
+      // 終わったら、待っている要求に失敗を返し、次の要求で開き直す
+      const over = (reason: "spawn" | "closed" | "lost"): void => {
+        if (files !== made) return;
         files = null;
-        if (!closed) deps.log("editor_files_failed", { reason });
-        for (const id of link.waiting) fileReply(id, { ok: false, error: "failed" });
-        link.waiting.clear();
-        link.exec.then(
-          (exec) => exec.kill(),
-          () => undefined,
-        );
+        deps.log("editor_files_failed", { reason });
+        for (const id of waiting) refuse(id, "failed");
+        void made.link.then((link) => link.close()).catch(() => undefined);
+        // 見張っていたファイルを、次の要求まで気づかずに失わない。フロントが新しいチケットでつなぎ直し、読み直す
+        if (reason === "lost") relay?.close();
       };
-      link.exec.then(
-        ({ stream }) => {
-          createInterface({ input: stream, crlfDelay: Infinity }).on("line", (line) => {
-            let value: Record<string, unknown>;
-            try {
-              value = JSON.parse(line) as Record<string, unknown>;
-            } catch {
-              return;
-            }
-            const { id, ...reply } = value;
-            if (typeof id === "number" && link.waiting.delete(id)) fileReply(id, reply);
-            else if (id === undefined && reply["event"] === "changed") fileReply(EDITOR_FILE_EVENT_CHANNEL, reply);
-          });
-          stream.on("close", () => fail("closed"));
-          stream.on("end", () => fail("closed"));
-          stream.on("error", () => fail("stream"));
-        },
-        () => fail("spawn"),
-      );
-      return link;
+      const made: FilesLink = {
+        waiting,
+        link: deps.links.open(
+          { kind: "files", session_id: editor.session_id, repository: editor.repository },
+          {
+            // 待っている要求の答えと、変わった知らせだけを運ぶ
+            onItem: ({ channel, data }) => {
+              if (waiting.delete(channel) || channel === EDITOR_FILE_EVENT_CHANNEL) send(channel, RELAY_KINDS.files, data);
+            },
+            onEnd: ({ lost }) => over(lost ? "lost" : "closed"),
+          },
+        ),
+      };
+      files = made;
+      made.link.catch(() => over("spawn"));
+      return made;
     };
     const stopFiles = (): void => {
-      closed = true;
-      files?.exec.then(
-        (exec) => exec.kill(),
-        () => undefined,
-      );
+      void files?.link.then((link) => link.close()).catch(() => undefined);
       files = null;
     };
     const fileOp = (id: number, data: Uint8Array): void => {
-      const request = editorFileRequest(parseJson(data));
-      if (request === null || id === EDITOR_FILE_EVENT_CHANNEL) return fileReply(id, { ok: false, error: "invalid" });
-      const link = filesLink();
-      if (link.waiting.has(id) || link.waiting.size >= WAITING_MAX) return fileReply(id, { ok: false, error: "busy" });
-      link.waiting.add(id);
-      const line = `${JSON.stringify({ id, ...request })}\n`;
-      link.exec.then(
-        ({ stream }) => void stream.write(line),
+      const { link, waiting } = openFiles();
+      if (waiting.has(id) || waiting.size >= WAITING_MAX) return refuse(id, "busy");
+      waiting.add(id);
+      link.then(
+        (opened) => {
+          if (!opened.send(id, data) && waiting.delete(id)) refuse(id, "too_large");
+        },
         () => undefined,
       );
     };
@@ -137,7 +113,7 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
     // 引き継がなかったものの一覧。要求にセッションを書かせず、この接続を開いたセッションの一覧だけを答える
     const carryOp = async (channel: number, data: Uint8Array): Promise<void> => {
       const reply: CarryListReply = carryListRequest.safeParse(parseJson(data)).success ? await deps.omitted(editor.session_id, editor.carry_only === true ? "left" : "received") : { ok: false, error: "failed" };
-      relay.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(reply)) });
+      send(channel, RELAY_KINDS.carry, new TextEncoder().encode(JSON.stringify(reply)));
     };
 
     // 知らない種類の項目（前の版のフロントが送る VS Code の通信など）と、一覧だけの接続（carry_only）に来たファイルの操作とターミナルは捨てる
@@ -151,8 +127,8 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
     };
 
     // 起動の間も、中継へのつなぎと鍵の交換を進める。つながってから打つと、ツリーが出るまでがその分だけ延びる
-    if (editor.carry_only !== true) filesLink();
-    const relay = await openRelayLink(editor, deps, {
+    if (editor.carry_only !== true) openFiles();
+    relay = await openRelayLink(editor, deps, {
       name: "editor",
       onItems,
       onClosed: () => {

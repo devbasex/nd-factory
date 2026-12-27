@@ -10,7 +10,8 @@ import type { EditorExec } from "../../src/editor.ts";
 // （containerMain）を同じプロセスで動かす。`containers` は名前ごとのコンテナで、ほかのコンテナも置ける
 
 /** ログインの待ちのコンテナと開発コンテナと、セッションのコンテナの操作を使わないテストの、Docker の決めた操作の相手 */
-export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers" | "sessionParts"> = {
+export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers" | "sessionParts" | "openShell"> = {
+  openShell: () => Promise.reject(new Error("使わない")),
   loginContainers: { authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
   devContainers: { scan: async () => null, run: async () => null },
   sessionParts: { containersAllowed: () => false, dir: "/nonexistent", bundlePath: "/nonexistent", files: () => Promise.reject(new Error("使わない")), published: null, values: () => { throw new Error("使わない"); } },
