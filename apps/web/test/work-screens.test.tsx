@@ -95,6 +95,28 @@ describe("ndf-home のリポジトリの登録", () => {
     expect(reload).toHaveBeenCalled();
   });
 
+  it.each([
+    ["中身があれば、つながずに空いている名前で作らせる", false, "create", "ndf-home の印（ndf-home.json）がありません"],
+    ["空なら、そのまま使ってよいかを聞いてから登録する", true, "adopt", "example-user/ndf-home は空です"],
+  ] as const)("印の無い同じ名前のリポジトリは、%s", async (_name, empty, plan, text) => {
+    const { host, calls } = await openWork(
+      {
+        "ndf_homes.list": () => list([{ github_repo: "example-user/ndf-home", mark: "none", empty, private: true }]),
+        "github_installations.list": () => list([]),
+        "work_repositories.create": () => ({ ok: true, item: { project_id: PROJECT, team_id: TEAM } }),
+      },
+      frameOf(true),
+    );
+    const card = host.querySelector<HTMLElement>('[data-part="ndf-home-plan"]')!;
+    expect(card.dataset["plan"]).toBe(plan);
+    expect(card.textContent).toContain(text);
+    expect(buttonNamed(card, "接続する")).toBeUndefined();
+    if (empty) click(buttonNamed(card, "このまま使う"));
+    else expect(card.querySelector("input")!.value).toBe("ndf-home-2");
+    await settle();
+    expect(calls.filter((c) => c.name === "work_repositories.create").map((c) => c.item["github_repo"])).toEqual(empty ? ["example-user/ndf-home"] : []);
+  });
+
   it("選んだ後に公開へ変わっていれば、断られた理由を出す", async () => {
     const { host } = await openWork(
       { "github_installations.list": () => list([installation({ readers: 1 })]), "work_repositories.create": () => ({ ok: false, status: 409, reason: "repository_not_private" }) },

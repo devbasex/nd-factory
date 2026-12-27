@@ -262,7 +262,7 @@ nd-factory のページは、どのセッションでも操作できる。開発
 | `apps/browser-extension/e2e/key.spec.ts`（作った）: 足したオリジン・足していないオリジン・許可を外したオリジンのページから、公開鍵を求める | 足したオリジンのほかのページに、公開鍵が届く。または、秘密鍵を取り出せる |
 | `apps/web/test/local-browsers.test.tsx`（作った）: 埋め込んだページから、別の公開鍵を送る | フロントが、その公開鍵を受け取る |
 | 同じファイル（作った）と `apps/web/test/search-command.test.tsx`（作った）: フィーチャートグル `local_browser` が Off のまま、項目を開く・探す | 項目か、検索の候補に出る |
-| `apps/web/e2e/local-browsers.spec.ts`（作った）: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off でも開く（[導入から](detail/browser-extension.md#入れてから登録するまで)） | 登録か削除ができない。Off で項目が出るか、API を呼ぶ |
+| `apps/web/e2e/local-browsers.spec.ts`（作った）: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off のときは `apps/web/test/local-browsers.test.tsx` で開く（[導入から](detail/browser-extension.md#入れてから登録するまで)） | 登録か削除ができない。Off で項目が出る |
 | `apps/web/e2e/browser-connection.spec.ts` と `apps/web/test/browser-connection.test.tsx`（作った）: カードからつなぎ、操作して切るまでと、1 回許した後に押さずにつなぐ所と、フロントの守り（[内訳](detail/browser-card.md#どのテストで確かめるか)） | つながらない。許す前か、許していない相手とつながる。切断したセッションに、押さずにつなぐ |
 | 上の 2 つと `apps/api/test/modules/browser-connections.test.ts`（作った）: 別の端末から Chrome を選ぶ（[内訳](detail/browser-choice.md#どのテストで確かめるか)） | 許していない Chrome か、ほかの人の Chrome とつながる。選んだだけで、署名なしにつながる |
 | `apps/browser-extension/e2e/guard.spec.ts` と `test/connection.test.ts`（作った）: 本物の Chromium に拡張機能を入れ、偽の nd-factory とほかのサイトを立てる（内訳は [接続](detail/browser-extension.md#拡張機能の中の接続) と [nd-factory のページ](detail/browser-extension.md#nd-factory-のページの扱い)） | 許す前に操作できる。開けないサイトか、操作できないタブがある。本人が開いた nd-factory か、足していない環境の中身を読める |
