@@ -1,0 +1,6 @@
+{
+  "term": "設計・リリース承認",
+  "context": "judgment",
+  "meaning": "リリースの前に 1 回だけ答える承認。リリースに入る Issue ごとに、設計書の変わった章と画面モックを並べ、設計の承認を済ませた Issue は承認の後に変わった所だけを示す。今の「リリースの承認」の表示を替える名前で、API の値は `release` のまま変えない（#2697 のモック。まだ作っていない）",
+  "source": "docs/nd-factory/mock/design-approval/README.md"
+}
