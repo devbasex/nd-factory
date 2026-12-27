@@ -1415,10 +1415,6 @@
         "status": 409
       },
       {
-        "code": "credential_rotation_in_progress",
-        "status": 409
-      },
-      {
         "code": "team_solo",
         "status": 409
       }
@@ -1501,10 +1497,6 @@
       },
       {
         "code": "project_transfer_in_progress",
-        "status": 409
-      },
-      {
-        "code": "credential_rotation_in_progress",
         "status": 409
       },
       {
@@ -1836,10 +1828,6 @@
         "status": 409
       },
       {
-        "code": "credential_rotation_in_progress",
-        "status": 409
-      },
-      {
         "code": "sessions_not_stopped",
         "status": 409
       }
@@ -1868,10 +1856,6 @@
       },
       {
         "code": "project_transfer_in_progress",
-        "status": 409
-      },
-      {
-        "code": "credential_rotation_in_progress",
         "status": 409
       },
       {
@@ -5548,10 +5532,6 @@
         "status": 409
       },
       {
-        "code": "credential_rotation_in_progress",
-        "status": 409
-      },
-      {
         "code": "sessions_not_stopped",
         "status": 409
       },
@@ -5997,10 +5977,6 @@
         "status": 409
       },
       {
-        "code": "credential_rotation_in_progress",
-        "status": 409
-      },
-      {
         "code": "monthly_cap_reached",
         "status": 403
       }
@@ -6080,10 +6056,6 @@
       },
       {
         "code": "project_transfer_in_progress",
-        "status": 409
-      },
-      {
-        "code": "credential_rotation_in_progress",
         "status": 409
       },
       {
