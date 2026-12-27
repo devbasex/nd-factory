@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { LOCAL_STATUS_MAX_BYTES, type LocalSessionStatus, parseLocalSessionStatus } from "../local-session-status.ts";
+import { subPatrolChange } from "../rows/local/sub-patrols.ts";
 import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../feature-flags.ts";
 import {
   agentId,
@@ -316,9 +317,10 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // own_issues は計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼みの受け取り（#2275・#2615。知らせない版には、どちらも頼まない）。
 // editor_rename は、セッションのエディターからのファイルの名前の変更（#2674。知らせない版のマシンでは、フロントが頼まない）。
 // mission_development は、ミッションのセッションを開発のセッションと同じに始めること（#2422。Docker・ndf run・計画・キュー・待機モード・引継ぎの写し。知らせない版のミッションのセッションでは、開発の操作を断る）。
+// sub_patrols はサブリポジトリの巡回の変更の受け取り（#2840。知らせない版は sub_patrol を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues", "secret_check", "editor_rename", "mission_development"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues", "secret_check", "editor_rename", "mission_development", "sub_patrols"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -1176,8 +1178,9 @@ export const ndfSettingsRequest = z.strictObject({});
 export const machineNdfChange = z.strictObject({ change_id: idOf("nsc"), key: ndfSettingKey, value: ndfWrittenValue.nullable(), expected: z.string().min(1).max(NDF_SETTING_VALUE_MAX).nullable() });
 export type MachineNdfChange = z.infer<typeof machineNdfChange>;
 // リポジトリの変更。number が null なら、changes と dockerfile（プロジェクトの Dockerfile。変えなければ無い）をまとめて Pull Request にする。
-// 番号があれば、その Pull Request がまだ開いているかだけを確かめる。prepare なら、.ndf/ の無いリポジトリへ、NDF に作らせた設定を足す
-export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional(), prepare: z.literal(true).optional() });
+// 番号があれば、その Pull Request がまだ開いているかだけを確かめる。prepare なら、.ndf/ の無いリポジトリへ、NDF に作らせた設定を足す。
+// sub_patrol なら、メインのリポジトリの設定 `queue.sub_patrols` のうち、1 つのサブリポジトリの値だけを変える。changes には載せない
+export const machineNdfPull = z.strictObject({ change_id: idOf("nsc"), team_id: idOf("team"), repository: githubRepo, number: ndfPullOutcome.number, changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional(), prepare: z.literal(true).optional(), sub_patrol: subPatrolChange.optional() });
 export type MachineNdfPull = z.infer<typeof machineNdfPull>;
 // user はユーザーの設定の全体と版。フロントから 1 度も保存していなければ null で、PC のファイルには触れない
 export const ndfSettingsResponse = z.strictObject({

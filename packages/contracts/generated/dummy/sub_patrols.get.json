@@ -1,0 +1,158 @@
+{
+  "operation": "sub_patrols.get",
+  "normal": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000e801",
+        "unavailable": null,
+        "repositories": [
+          {
+            "repository": "acme/api",
+            "value": {
+              "mode": "none"
+            },
+            "change": {
+              "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e650",
+              "value": {
+                "mode": "same_as_main"
+              },
+              "state": "open",
+              "number": 42,
+              "problem": null,
+              "current": null,
+              "updated_at": "2026-01-02T23:58:30.000Z"
+            },
+            "times": []
+          },
+          {
+            "repository": "acme/docs",
+            "value": {
+              "mode": "chosen",
+              "kinds": [
+                {
+                  "kind": "discover",
+                  "frequency": [
+                    {
+                      "trigger": "interval_seconds",
+                      "every": 86400
+                    }
+                  ]
+                },
+                {
+                  "kind": "docs",
+                  "frequency": []
+                }
+              ]
+            },
+            "change": null,
+            "times": [
+              {
+                "kind": "discover",
+                "triggers": [
+                  {
+                    "trigger": "interval_seconds",
+                    "every": 86400,
+                    "at": "2026-01-03T09:00:00.000Z",
+                    "left": null
+                  }
+                ]
+              },
+              {
+                "kind": "docs",
+                "triggers": [
+                  {
+                    "trigger": "changed_lines",
+                    "every": 500,
+                    "at": null,
+                    "left": 120
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "empty": {
+    "ok": false,
+    "status": 404,
+    "reason": "not_found"
+  },
+  "edge": [
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000e801",
+        "unavailable": null,
+        "repositories": []
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000e801",
+        "unavailable": "sub_patrols_unsupported",
+        "repositories": [
+          {
+            "repository": "acme/api",
+            "value": null,
+            "change": null,
+            "times": null
+          }
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "item": {
+        "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000e801",
+        "unavailable": "session_not_running",
+        "repositories": [
+          {
+            "repository": "acme/api",
+            "value": {
+              "mode": "unset"
+            },
+            "change": {
+              "change_id": "nsc_01935b4e-7c2a-7d10-8f3e-00000000e650",
+              "value": {
+                "mode": "same_as_main"
+              },
+              "state": "conflict",
+              "number": null,
+              "problem": null,
+              "current": {
+                "mode": "none"
+              },
+              "updated_at": "2026-01-02T23:58:30.000Z"
+            },
+            "times": null
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    {
+      "ok": false,
+      "status": 400,
+      "reason": "item_invalid"
+    },
+    {
+      "ok": false,
+      "status": 404,
+      "reason": "not_found"
+    },
+    {
+      "ok": false,
+      "status": 403,
+      "reason": "role_insufficient"
+    }
+  ],
+  "byRole": null,
+  "after": {},
+  "byProject": null,
+  "refusals": null
+}

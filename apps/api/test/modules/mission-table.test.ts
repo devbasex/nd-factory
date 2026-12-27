@@ -9,9 +9,11 @@ import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, 
 import { authorize } from "@nd-factory/core/authorize";
 import { EDITOR_LINK_TTL_MS } from "@nd-factory/core/editor-tickets";
 import { sealCode, createOpeningKey } from "@nd-factory/core/sealed-code";
+import { SUB_PATROLS_KEY } from "@nd-factory/core/sub-patrols";
 import { describe, expect, it } from "vitest";
 import { browserConnectionsCreate } from "../../src/modules/local/browser-connections.ts";
 import { authReportsCreate } from "../../src/modules/local/ndf-auths.ts";
+import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
 import { secretScansUpdate } from "../../src/modules/local/secret-scans.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
@@ -209,6 +211,15 @@ const SESSION_ROWS: readonly Row<Sessions>[] = [
   ["ndf_setting_changes.create", change],
   ["ndf_setting_changes.withdraw", async (w) => ({ machine_id: MCH, change_id: await made(w, "ndf_setting_changes.create", change, "change_id") })],
   ["ndf_setting_pulls.create", { project_id: PRJ, machine_id: MCH, place: DEV, changes: [{ key: DEFINITION.key, value: "3", expected: null }] }],
+  [
+    "sub_patrols.update",
+    async (w) => {
+      const definitions = [DEFINITION, { ...DEFINITION, key: SUB_PATROLS_KEY, scopes: ["repo"] }];
+      const values = [{ key: SUB_PATROLS_KEY, scope: "default", value: "null", path: null, merged: [], unused: [] }];
+      for (const place of ["pc", DEV]) await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place, ndf_version: "12.20.2", definitions_digest: "c".repeat(64), problem: null, values, unknown: [], read_at: AT }, definitions }, w.now.ms);
+      return { project_id: PRJ, repository: "acme/api", value: { mode: "none" }, expected: { mode: "unset" } };
+    },
+  ],
   ["session_secrets.give", async (w) => on(DEV, { secret_ids: [await w.secret({ holder: "project", project_id: PRJ })] })],
 ];
 

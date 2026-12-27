@@ -59,6 +59,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | 担当者のために計画から外れた Issue の数（`outside_assignee`） | `metrics.repos[].outside_why` の `no_assignee`（担当者がいない）と `other_assignee`（ほかの人の担当）の件数の合計。番号は送らない | 項目を付けない。どちらも 0 のときも付けない |
 | 始めたリリースの進み（`release_progress`。今のステップ・バージョン・PR・始めた時刻。キューの 1 件） | 種類が `release` の `items[]` の `step`・`version`・`pr`・`started_at`。出すかを問うだけの行（`step` が無い）には付けない | 項目を付けない。フロントは名前と状態だけを出す（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 実行してよい範囲の外なので計画から外れた Issue の数（`outside`） | `metrics.repos[].outside` の合計（担当者のための分を含む） | 項目を付けない。0 のときも付けない |
+| サブリポジトリごとの次の巡回の時期（`sub_patrols`） | `metrics.repos[].sub_patrols` の種類と契機（頻度・次の日時・残り）。リポジトリは、clone の origin から読んだ GitHub の owner/name で送る。文は送らない。使い方は [サブリポジトリの巡回](ndf-settings.md#サブリポジトリの巡回) | 項目を付けない。巡回の設定で決まるサブリポジトリが計画に無いときも付けない |
 | 確かめる元の Issue の番号の一覧（`verifies`。キューの 1 件） | `items[].verifies`（[確認の Issue](local-conversation.md#確認の-issue) だけ。確かめの Issue は順番待ち・流している間・待つステップのどれでも出る。版の確認の Issue は [NDF に求める口](runner.md#ndf-に求める口)）。1 以上の整数だけを、重ねず小さい順に 50 件まで写し、1 つも残らなければ付けない | 項目を付けない。NDF 12.4.33 までは出さず、フロントは普通の Issue と同じに出す |
 | スロットの状態とマージの工程の中の今（`slot`・`merge_phase`。キューの 1 件と実行） | `ndf supervisor --status` の `items[].slot`・`items[].merge_phase` と、`ndf run --status` の `items[].slot`・`items[].merge_phase`（流している間だけ）。語を訳さずに 32 字まで写す | 項目を付けない。NDF 12.4.41 までは出さず、フロントは工程で「開発」と「CI・マージ」を分ける（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 工程ごとの経過（工程・状態・秒・やり直し・失敗した工程の出力の末尾） | `ndf run --status <番号>` の `step_progress` | null。フロントは今の工程と状態だけを出す |

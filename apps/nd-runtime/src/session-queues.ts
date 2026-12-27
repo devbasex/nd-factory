@@ -27,6 +27,7 @@ import {
   type TitleMissing,
 } from "@nd-factory/contracts/rows/local";
 import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
+import { SUB_PATROL_KINDS_MAX, SUB_PATROL_REPOSITORIES_MAX, SUB_PATROL_TRIGGERS_MAX, type SubPatrolTimes } from "@nd-factory/contracts/rows/local/sub-patrols";
 import { type IssueTracker, redmineUrl } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
@@ -497,11 +498,12 @@ const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? r
 /**
  * キューの部分と、サブリポジトリかもしれない作業場所（`metrics.repos`。どれが主リポジトリかは中で見分ける）。
  * 1 つしか流していなければ、それは主リポジトリなので空にする。clones は、キューの送る名前（ディレクトリの名前）ごとの clone のパスで、origin を読むのに使い、送らない。
+ * patrols は、サブリポジトリの clone のパスごとの、次の巡回の時期。
  * `ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー
  */
-async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string> }>> {
+async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; paths: string[]; clones: ReadonlyMap<string, string>; patrols: ReadonlyMap<string, SubPatrolTimes> }>> {
   const { command, read } = await readSupervisor(exec);
-  if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, paths: [], clones: new Map() } } : { unread: read.reason };
+  if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, paths: [], clones: new Map(), patrols: new Map() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
   if (!output.success) return { unread: "shape" };
   facts.plan = planFactsOf(read.json, nowMs);
@@ -519,7 +521,7 @@ async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks), ...(omitted.length === 0 ? {} : { omitted }) } } };
+  return { value: { paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, patrols: patrolsOf(metrics.repos ?? []), plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks), ...(omitted.length === 0 ? {} : { omitted }) } } };
 }
 
 /**
@@ -554,6 +556,23 @@ const outsideCount = z.looseObject({ outside: z.int().min(0) });
 function outsideTotal(repos: readonly unknown[]): Pick<SessionQueue, "outside"> {
   const outside = repos.reduce<number>((sum, raw) => sum + (outsideCount.safeParse(raw).data?.outside ?? 0), 0);
   return outside === 0 ? {} : { outside };
+}
+
+const patrolTrigger = z.looseObject({ trigger: z.string().min(1).max(64), every: z.number(), at: looseTime, left: z.int().min(0).nullish().catch(null) });
+const patrolRepo = z.looseObject({ repo: z.string(), sub_patrols: z.looseObject({ error: z.null(), patrols: z.array(z.looseObject({ kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), triggers: z.array(z.unknown()) })) }) });
+/** サブリポジトリごとの次の巡回の時期。巡回の設定で決めないリポジトリ（null）・NDF が読めなかったもの（error）・返さない前の NDF では載せない */
+function patrolsOf(repos: readonly unknown[]): Map<string, SubPatrolTimes> {
+  return new Map(
+    repos.flatMap((raw) => {
+      const found = patrolRepo.safeParse(raw).data;
+      if (found === undefined) return [];
+      const times = found.sub_patrols.patrols.slice(0, SUB_PATROL_KINDS_MAX).map(({ kind, triggers }) => ({
+        kind,
+        triggers: triggers.flatMap((one) => patrolTrigger.safeParse(one).data ?? []).slice(0, SUB_PATROL_TRIGGERS_MAX).map(({ trigger, every, at, left }) => ({ trigger, every, at: at == null ? null : new Date(at).toISOString(), left: left ?? null })),
+      }));
+      return [[found.repo, times] as const];
+    }),
+  );
 }
 
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
@@ -982,7 +1001,13 @@ export async function readSessionQueue(
   const subPaths = new Map(subs.flatMap(({ repo }) => (repo.path === null ? [] : [[repo.name, repo.path] as const])));
   const pathOf = (name: string): string => clones.get(name) ?? subPaths.get(name) ?? ".";
   const paths = [...new Set([...(plan?.items ?? []).map((item) => pathOf(item.repo)), ...found.map(({ run }) => pathOf(run.repo))])];
-  await readOrigins(exec, paths, facts.origins);
+  const patrols = "value" in planRead ? planRead.value.patrols : new Map<string, SubPatrolTimes>();
+  await readOrigins(exec, [...new Set([...paths, ...patrols.keys()])], facts.origins);
+  // フロントはプロジェクトのリポジトリの名前で引くので、GitHub の名前の分からない clone は載せない
+  const sub_patrols = [...patrols].flatMap(([path, times]) => {
+    const repository = facts.origins.get(path) ?? null;
+    return repository === null ? [] : [{ repository, times }];
+  }).slice(0, SUB_PATROL_REPOSITORIES_MAX);
   // チケットの管理先。主リポジトリの題と状態の読み先は、キューの名前によらずセッションのリポジトリ（`.`）の設定で決める
   const trackersRead = await readTrackers(exec, [...new Set([".", ...subPaths.values(), ...paths])]);
   if ("unread" in trackersRead) {
@@ -1060,5 +1085,5 @@ export async function readSessionQueue(
     const read = await readNdfIn(exec, repo, "run", "--report");
     return read.ok ? read.json : null;
   });
-  return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs, ...(flows.length === 0 ? {} : { delivery_flows: flows }) });
+  return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs, ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }) });
 }

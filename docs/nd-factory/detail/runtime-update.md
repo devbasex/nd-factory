@@ -103,6 +103,7 @@ nd ランタイムは、すべての要求のヘッダ `ND-Runtime-Features` に
 | `consultation` | [相談のセッション](work-repository.md) | 0.8.0 |
 | `continue_run` | 止まった実行の続き | 0.12.0 |
 | `repository_settings` | [ndf設定](ndf-settings.md#リポジトリの変更) の、リポジトリの変更の受け取り | なし |
+| `sub_patrols` | [サブリポジトリの巡回](ndf-settings.md#サブリポジトリの巡回) の変更の受け取り。知らせないマシンでは、変える操作が `runtime_outdated` で断る | なし |
 | `cloud_tokens` | [クラウドの 1 時間の証明](secrets.md#渡し方) の受け取りと入れ替え。知らせないマシンには、始めるページが更新を案内する | なし |
 | `images` | [会話の文に添えた画像](machine-messages.md#会話の文に画像を添える) の受け取り | なし |
 | `editor` | [セッションのエディター](session-editor.md) の、nd ランタイム用の接続チケットの受け取りと中継への接続。知らせないマシンでは、開く操作が `runtime_outdated` で断る | なし |

@@ -3,6 +3,8 @@ covers:
   - "apps/web/src/screens/ndf-settings*"
   - "packages/contracts/src/operations/ndf-settings.ts"
   - "packages/core/src/ndf-setting.ts"
+  - "packages/core/src/sub-patrols.ts"
+  - "apps/api/src/modules/local/sub-patrols.ts"
 ---
 # ndf設定
 
@@ -20,7 +22,7 @@ NDF の設定を、スコープ（ユーザー・所有PC・リポジトリ）�
 | 行の組み立て | `apps/web/src/screens/ndf-settings-view.ts`・`ndf-settings-scope.ts` | 見る場所の一覧とスコープごとの選び方、ユーザーの定義を読む PC の選び方、定義と値の組み合わせ、値とスコープの表示、変更の様子と変えられない理由の判定、設定可能な項目だけの絞り込み |
 | 値の変更 | `apps/web/src/screens/ndf-settings-edit.tsx` | 入力欄・削除の後に効く値と「元に戻す」・反映の様子・ためたリポジトリの変更・最近の変更 |
 | 書けるかの規則 | `packages/core/src/ndf-setting.ts` | フロント・API・nd ランタイムが同じ関数で断る |
-| 操作の形 | `packages/contracts/src/operations/ndf-settings.ts` | `ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create` の入力と応答 |
+| 操作の形 | `packages/contracts/src/operations/ndf-settings.ts` | `ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`・`sub_patrols.*` の入力と応答 |
 | 行の形 | `packages/contracts/src/rows/local/ndf-settings.ts`・`ndf-setting-changes.ts` | [保存するもの](#保存するもの) の行 |
 | API の読む処理 | `apps/api/src/modules/local/ndf-settings.ts` | フロントへ返す・見ている場所を覚える・届いた値を残す |
 | API の変える処理 | `apps/api/src/modules/local/ndf-setting-changes.ts` | 変更を残す・取り下げる・PC へ渡す・結果を受ける |
@@ -28,6 +30,7 @@ NDF の設定を、スコープ（ユーザー・所有PC・リポジトリ）�
 | PC の読む処理 | `apps/nd-runtime/src/ndf-settings.ts` | 場所ごとに NDF の答えを読み、送る形にする。いつ読むかも決める |
 | PC の書く処理 | `apps/nd-runtime/src/ndf-setting-changes.ts` | 変更を PC のファイルへ書き、PC の設定をコンテナへ渡す |
 | PC のリポジトリの変更 | `apps/nd-runtime/src/ndf-setting-pulls.ts` | 変更を定義と使用するチームで照らし、一時のコンテナで Pull Request にする |
+| サブリポジトリの巡回 | `packages/contracts/src/rows/local/sub-patrols.ts`（値の形）・`packages/core/src/sub-patrols.ts`（NDF の形との変換）・`apps/api/src/modules/local/sub-patrols.ts` | [サブリポジトリの巡回](#サブリポジトリの巡回) の値を返す・変える |
 | 一時のコンテナの手順 | `apps/nd-runtime/session/session.sh` の `settings`・`settings-pull`・`settings-prepare`・`settings-pull-state` | 「PC だけ」の値を、イメージの NDF に読ませる。リポジトリの値か [`.ndf/` の用意](#ndf-の用意) を書いて Pull Request を出し、その状態を読む |
 
 ## フロント
@@ -203,7 +206,7 @@ sequenceDiagram
 | `ndf_setting_changes.get` | ユーザーの設定の正本と、最近 30 日の変更と結果（リポジトリの変更を含む）を返す |
 | `ndf_setting_changes.create`・`withdraw` | 変更を残す・渡す前の変更を取り下げる。ほかの人には 404、委任には 403 `human_only` を返す。`withdraw` はリポジトリの変更も取り下げる |
 | `ndf_setting_pulls.create` | リポジトリの変更のまとまりを残す。プロジェクトを見られない人には 404、委任には 403 `human_only` を返す |
-| ハートビートの応答の `has_ndf_setting_changes` | 結果を受けていない変更か、この PC がまだ受け取っていない版のユーザーの設定があるときに付ける。フロントで見ている間は、1 分確かめていない開いた Pull Request があるときにも付ける |
+| ハートビートの応答の `has_ndf_setting_changes` | 結果を受けていない変更か、この PC がまだ受け取っていない版のユーザーの設定があるときに付ける。フロントで見ている間は、1 分確かめていない開いた Pull Request があるときにも付ける。[サブリポジトリの巡回](#サブリポジトリの巡回) の Pull Request だけは、見ていなくても 10 分ごとに付ける |
 | `/v1/machine/ndf_settings/list` | ユーザーの設定の全体と版、渡す変更を返す。リポジトリの変更と、状態を確かめる Pull Request は `repositories` に分けて返す |
 | `/v1/machine/ndf_setting_results/create` | 変更ごとの結果（リポジトリの変更は Pull Request の番号と状態）と、受け取ったユーザーの設定の版を記す。2 回目は何も変えない |
 
@@ -245,8 +248,59 @@ sequenceDiagram
 - **今の値は、宛て先のブランチ（開いた Pull Request があれば、そのブランチ）の値と比べる**。1 つでもフロントで見ていた値と違えば、どのキーも書かず、今の値を見せて選び直してもらう。もう望む値になっているキーは書かない。書くものが 1 つも無く、開いた Pull Request も無ければ「作成なし」にする
 - 変えられるのは、持ち主が push でき、[使用するチーム](machine-security.md#開発してよいリポジトリの許可) のプロジェクトに登録したリポジトリだけである。チームと登録はセッションの開始と同じ判定で、変更を残すときと PC へ渡すときに API が見る。push できるかは PC が GitHub に聞く。PC はオフラインでもよい
 - **書ける範囲は「PC だけ」の定義で決める**（[理由](#版の違いで変えられないとき)）。その定義がまだ届いていなければ、変更を受けない
-- **Pull Request の状態は、フロントで見ている間だけ、1 分ごとに PC が `gh` で読む**。GitHub App の権限は変えない。リポジトリの中身を読む権限も、この機能には使わない
+- **Pull Request の状態は、フロントで見ている間だけ、1 分ごとに PC が `gh` で読む**（[サブリポジトリの巡回](#サブリポジトリの巡回) だけは、見ていなくても読む）。GitHub App の権限は変えない。リポジトリの中身を読む権限も、この機能には使わない
 - Docker が応えないときと、打つ間に GitHub のブランチが先に進んだときは、結果を出さずに 1 分後から試し直す。ほかの失敗は、理由と一緒にフロントへ出し、「変更に加え直す」で作り直せるようにする
+
+### サブリポジトリの巡回
+
+メインのリポジトリの設定 `queue.sub_patrols` は、サブリポジトリごとに NDF が何をどの頻度で巡回するかを決める。値がオブジェクトなので、ndf設定のページの入力では変えられない。そこで、1 つのサブリポジトリの値を読んで変える専用の操作を置く。フロントはまだこの操作を呼ばない。見た目は [プロジェクトの設定のモック](../mock/project-settings/README.md#サブの巡回) にある。
+
+| 値（`mode`） | 意味 | NDF に書く値 |
+| --- | --- | --- |
+| `none` | 巡回しない | `{}` |
+| `same_as_main` | メインと同じ | `"same_as_main"` |
+| `chosen` | 選ぶ。巡回の種類（`kind`）と、種類ごとの頻度（契機 `trigger` と、その値 `every`）を持つ | 種類 → 頻度の項目 → 値 |
+| `unset` | まだ選んでいない。読むときだけ返し、選べない | 名前が無い |
+
+「選ぶ」の種類は 1 つ以上にする。種類が無いと、NDF では「巡回しない」と同じ値になるためである。同じ種類か同じ契機を 2 回書いた値も、片方が消えるので 409 `ndf_setting_invalid` で断る。頻度を書かない契機は、NDF の既定に任せる。数え方は NDF と同じである。
+
+| 種類 | 契機 |
+| --- | --- |
+| `discover`（課題発見）・`health`（健全さの見張り）・`stocktake`（棚卸し） | `interval_seconds`（秒） |
+| `debt`（負債の測定とリファクタリング） | `merged_pulls`（マージの数）・`days`（日）・`audit_days`（全体を測る日の間隔）。0 は、その契機で測らない |
+| `docs`（文書の巡回） | `changed_lines`（コードの変更の行数） |
+
+例として、`acme/api` を「課題発見を 1 日ごと、文書の巡回を NDF の既定の頻度で」にすると、`{"acme/api": {"discover": {"interval_seconds": 86400}, "docs": {}}}` と書く。
+
+| 操作 | できる人 | 役目 |
+| --- | --- | --- |
+| `sub_patrols.get` | プロジェクトを見られる人と、その委任 | サブリポジトリごとの今効いている値（`value`）・変更中の値と Pull Request の番号（`change`）・次の巡回の時期（`times`）と、選べない理由（`unavailable`）を返す |
+| `sub_patrols.update` | チームのオーナー | 1 つのサブリポジトリの値を変える Pull Request を、メインのリポジトリに作る。オーナーでない人には 403、委任には 403 `human_only` を返す |
+
+プロジェクトを見られない人には、どちらも、無いプロジェクトと同じ 404 を返す。
+
+- **今の値と次の時期は、読む人のセッションの NDF の答えをそのまま返す**。読むのは、メインのリポジトリの動いている自分のセッションである。サーバーは正本の写しを持たないので、NDF の側で変えた値は、次の読み取りで届く。次の時期は `ndf supervisor --status` から読み、nd-factory では計算しない。計画が動いていなければ返さない
+- **変更中の値は、変えた人によらずチームで同じものを返す**。Pull Request はリポジトリに 1 つで、だれが変えたものでも、マージされると効くためである。変えた人のセッションの中身と、失敗の文は返さない
+- マージされても、NDF が新しい値を読むまでは、選んだ値を変更中（`merged`）として返す。サーバーが先に「効いた」と決めると、NDF の動きと食い違うためである。NDF の答えが選んだ値と同じになると、変更中を外す。1 時間たっても同じにならなければ、NDF の答えだけを返す
+- 今の値と同じになった変更・取り下げた変更・マージせずに閉じた変更は返さない。Pull Request にできなかった変更は、`conflict`・`failed`・`expired` として返す
+
+**書くときは、宛て先の今の値に、変えるサブリポジトリの分だけを重ねる**。このキーは全部のサブリポジトリの値を 1 つに持つので、サーバーが前に受け取った全体を書き戻すと、NDF の側で変えたほかの値を消してしまう。サーバーは 1 つの分の値と、見ていた値だけを渡す。見ていた値は、変更中の値があればその値、無ければ今の値である。開いた Pull Request があると、宛て先はそのブランチになるためである。nd ランタイムは、`settings-pull` に「見ていた値と違う」と断らせて宛て先の今の値を読み、その分だけを替えて打ち直す。断るときは何も書かないので、途中の値は残らない。その分の宛て先の値が、見ていた値とも選んだ値とも違えば、書かずに `conflict` と今の値を返す。
+
+**オブジェクトの値を受けるのは、この操作だけである**。ndf設定の変更（`ndf_setting_changes.create`・`ndf_setting_pulls.create`）は、API でも nd ランタイムでも、1 つの欄で表せない形のキーを断る。この操作は、キーを `queue.sub_patrols` に固定し、値を上の表の形で確かめ、区分・`settable`・スコープの守りは [ほかのキーと同じ](#守り) に当てる。
+
+Pull Request の作り方・宛て先のブランチ・開いている Pull Request に足すことは [リポジトリの変更](#リポジトリの変更) と同じである。違う所は次のとおりである。
+
+- Pull Request の状態は、変えた人が見ていなくても、その人の PC が 10 分ごとに確かめる。ほかの人が読む変更中の値を、古いまま残さないためである
+- ndf設定の「最近の変更」には出さない。`sub_patrols.get` が返す
+
+| 選べない理由 | いつ |
+| --- | --- |
+| `sub_patrols_unsupported` | セッションか「PC だけ」の NDF が、この設定を受けない。前の印（`queue.sub_repository`）も知っている 12.18.0・12.19.0 も含む |
+| `session_not_running` | メインのリポジトリの、動いている自分のセッションが無い。止まったセッションがあれば、最後に届いた値は返す。手元のマシンを範囲に入れていない委任にも、この理由を返す |
+| `ndf_setting_not_read` | NDF の答えがまだ届いていないか、NDF が設定を読めない |
+| `runtime_outdated` | nd ランタイムが、使える機能に `sub_patrols` を知らせない |
+
+理由があるときは、`sub_patrols.update` も同じ理由で断り（409）、変更を残さない。
 
 ### .ndf/ の用意
 
@@ -301,6 +355,7 @@ sequenceDiagram
 | `USER#<利用者>` / `NDF_CHANGE#<変更の ID>` | ユーザーの変更 | 30 日 |
 | `MACHINE#<マシン>` / `NDF_PULL#<変更の ID>` | リポジトリの変更のまとまり・Pull Request の番号と状態 | 終わってから 30 日。開いている間は、最後に状態を確かめてから 60 日 |
 | `USER#<利用者>` / `NDF_PULL#<変更の ID>` | [`.ndf/` の用意](#ndf-の用意)。渡した PC・Pull Request の番号と状態 | 同上 |
+| `PROJECT#<プロジェクト>` / `SUB_PATROL#<サブリポジトリ>` | [サブリポジトリの巡回](#サブリポジトリの巡回) の、最も新しい変更の行の場所（マシンと変更の ID）。変更の行は変えた人の PC の下にあり、チームのほかの人が引けないので、場所だけを持つ。値は写さない | 変えてから 365 日 |
 
 `NDF_CHANGE_IN#` の行は、渡す前なら取り消し、フロントには返さない。期限で消えるまで、行の名前と `place` を読めるようにしておく。所有PC の行と名前を分けたままにするのは、どのコンテナかを知らない版が所有PC の変更として PC へ渡すと、すべてのコンテナに効いてしまうためである。
 
@@ -321,7 +376,7 @@ NDF は上限なしを倍精度の最大値で表すが、DynamoDB の文書の�
 | 所 | 断るもの |
 | --- | --- |
 | フロント | 定義に合わない値。変えられないキーには入力欄を出さない |
-| API | 定義に無いキー・置けないスコープ・NDF が書き込みを受けないキー（`settable` が偽）・ふつうの区分でないキー（`class` が `normal` 以外）・NDF がまだ使わないキー・1 つの欄で表せない形のキー・合わない値・秘密の形に当たる値 |
+| API | 定義に無いキー・置けないスコープ・NDF が書き込みを受けないキー（`settable` が偽）・ふつうの区分でないキー（`class` が `normal` 以外）・NDF がまだ使わないキー・1 つの欄で表せない形のキー（[サブリポジトリの巡回](#サブリポジトリの巡回) の操作だけが受ける）・合わない値・秘密の形に当たる値 |
 | マシン | nd ランタイムが、NDF から自分で読んだ定義で同じことを確かめ、最後に NDF が断る。API が乗っ取られても、コマンドのキーは書けない |
 
 - API は、保存してあるユーザーの値の削除だけは、定義と照らさずに受ける。NDF が知らなくなったキーの値が、正本に残り続けないようにするためである

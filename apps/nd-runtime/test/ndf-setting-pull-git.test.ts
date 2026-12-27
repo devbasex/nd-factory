@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { MachineNdfPull } from "@nd-factory/contracts/machine-endpoint";
+import { createNdfSettingPulls } from "../src/ndf-setting-pulls.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // ndf設定のリポジトリの変更（session.sh の settings-pull）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリと、
@@ -305,5 +307,72 @@ describe("project-dockerfile", () => {
   it("GitHub から取り出せなければ、clone の失敗の終了コードで落ちる", async () => {
     await sh("rm -rf origin.git");
     expect((await read()).code).toBe(12);
+  });
+});
+
+// サブリポジトリの巡回の変更（docs/nd-factory/detail/ndf-settings.md の「サブリポジトリの巡回」）。nd ランタイムが session.sh の settings-pull を打つ所から通す
+describe("サブリポジトリの巡回", () => {
+  const KEY = "queue.sub_patrols";
+  const TEAM = "team_01890a5d-ac96-774b-bcce-0000000000e1" as const;
+  const ID = (n: number) => `nsc_01890a5d-ac96-774b-bcce-0000000000a${n}` as const;
+  type Patrol = NonNullable<MachineNdfPull["sub_patrol"]>;
+  let made = 0;
+  const change = async (sub_patrol: Patrol, keys: readonly string[] = [KEY]) => {
+    made += 1;
+    const schema = { items: keys.map((key) => ({ kind: "setting-definition", key, type: "object", description: key, scopes: ["repo"], class: "normal", settable: true, pending: false })), metrics: { format: 1, ndf_version: "12.20.2" } };
+    const pulls = createNdfSettingPulls({
+      docker: async (args, opts) => {
+        const { code, out, err } = await run("bash", [SCRIPT, ...args], gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` }), opts?.input);
+        return { code, stdout: out, stderr: err };
+      },
+      argsOf: async () => (command) => command,
+      runner: async () => async (command) => ({ code: 0, stdout: JSON.stringify(command === "schema" ? schema : { ...schema, items: [] }), stderr: "" }),
+      now: () => 1_000_000,
+      onResult: () => undefined,
+      onProblem: () => undefined,
+    });
+    await pulls.accept({ enabled_team_ids: [TEAM], pulls: [{ change_id: ID(made), team_id: TEAM, repository: REPO, number: null, changes: [], sub_patrol }] });
+    return pulls.results()[0];
+  };
+  const patrolsOn = async (branch: string) => ((await settingsOn(branch)) as Record<string, unknown>)[KEY];
+  const head = async () => String((await prs())[0]?.["headRefName"]);
+
+  beforeEach(() => {
+    made = 0;
+  });
+
+  it("メインのリポジトリの Pull Request にする。開いている間の次の変更は、同じ Pull Request に足す", async () => {
+    expect(await change({ repository: "acme/api", value: { mode: "same_as_main" }, expected: { mode: "unset" } })).toMatchObject({ state: "open", number: 41 });
+    expect([await patrolsOn(await head()), await patrolsOn("main")]).toEqual([{ "acme/api": "same_as_main" }, undefined]);
+    expect(await change({ repository: "acme/docs", value: { mode: "chosen", kinds: [{ kind: "docs", frequency: [{ trigger: "changed_lines", every: 500 }] }] }, expected: { mode: "unset" } })).toMatchObject({ state: "open", number: 41 });
+    expect(await change({ repository: "acme/api", value: { mode: "none" }, expected: { mode: "same_as_main" } })).toMatchObject({ state: "open", number: 41 });
+    expect(await patrolsOn(await head())).toEqual({ "acme/api": {}, "acme/docs": { docs: { changed_lines: 500 } } });
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("宛て先で変わっていたほかのサブリポジトリの値は、知らない形でも残す", async () => {
+    await upstream({ [KEY]: { "acme/API": {}, "acme/next": { brand_new: ["?"] } } });
+    expect(await change({ repository: "acme/api", value: { mode: "same_as_main" }, expected: { mode: "none" } })).toMatchObject({ state: "open", number: 41 });
+    expect(await patrolsOn(await head())).toEqual({ "acme/API": "same_as_main", "acme/next": { brand_new: ["?"] } });
+  });
+
+  it.each<[string, object, Patrol["expected"], string | null]>([
+    ["違う値", { "acme/api": { docs: {} } }, { mode: "none" }, '{"docs":{}}'],
+    ["名前が無い", { "acme/docs": {} }, { mode: "none" }, null],
+  ])("そのサブリポジトリの宛て先の値が、見ていた値と違えば（%s）、書かずに今の値を返す", async (_name, values, expected, current) => {
+    await upstream({ [KEY]: values });
+    expect(await change({ repository: "acme/api", value: { mode: "same_as_main" }, expected })).toMatchObject({ state: "conflict", conflicts: [{ key: KEY, current }] });
+    expect(await prs()).toEqual([]);
+  });
+
+  it("もう望む値なら、Pull Request を作らない", async () => {
+    await upstream({ [KEY]: { "acme/docs": {}, "acme/api": "same_as_main" } });
+    expect(await change({ repository: "acme/api", value: { mode: "same_as_main" }, expected: { mode: "none" } })).toMatchObject({ state: "unchanged", number: null });
+    expect(await prs()).toEqual([]);
+  });
+
+  it.each([["この設定を受けない", ["queue.scope"]], ["前の印も知っている", [KEY, "queue.sub_repository"]]])("%s NDF では、書かずに断る", async (_name, keys) => {
+    expect(await change({ repository: "acme/api", value: { mode: "none" }, expected: { mode: "unset" } }, keys)).toMatchObject({ state: "failed", problem: "setting_refused" });
+    expect(await prs()).toEqual([]);
   });
 });

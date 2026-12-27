@@ -148,6 +148,8 @@
   "ndf_setting_changes.create": "ndf_setting_changes.create.json",
   "ndf_setting_changes.withdraw": "ndf_setting_changes.withdraw.json",
   "ndf_setting_pulls.create": "ndf_setting_pulls.create.json",
+  "sub_patrols.get": "sub_patrols.get.json",
+  "sub_patrols.update": "sub_patrols.update.json",
   "secrets.list": "secrets.list.json",
   "secrets.create": "secrets.create.json",
   "secrets.update": "secrets.update.json",

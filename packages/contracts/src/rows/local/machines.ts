@@ -13,6 +13,9 @@ import { machineStorage, storageAlert, storageSilence } from "./storage.ts";
 
 // マシンと、その台数・接続の行
 
+// 1 台が知らせる、使える機能の名前の数の上限。超えた分は残らず、その機能は無いものとして扱われる
+export const RUNTIME_FEATURES_MAX = 64;
+
 // 置き場の一覧の長さの上限と、保存した量の日ごとの地図の長さの上限
 export const PLACES_MAX = 32;
 export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);
@@ -73,7 +76,7 @@ export const machineRow = overwriteRow(1, {
   last_heartbeat_at: utcDateTime.optional(),
   runtime_version: z.string().min(1).max(64).optional(),
   // 最後に知らせた、nd ランタイムが使える機能の名前。この項目ができる前の行には無い
-  runtime_features: z.array(z.string().min(1).max(64)).max(32).optional(),
+  runtime_features: z.array(z.string().min(1).max(64)).max(RUNTIME_FEATURES_MAX).optional(),
   clock_skew_seconds: z.int().optional(),
   // nd ランタイムが、署名を検証できない応答を受けたと最後に報告した時刻
   response_unverified_at: utcDateTime.optional(),

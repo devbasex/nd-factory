@@ -45,7 +45,7 @@ const VIEW_TTL_SECONDS = 3_600;
 const VIEW_MIN_GAP = 10_000;
 
 const overwrite = (item: ReturnType<typeof rowToCreate>): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
-const readValues = async (db: Db, machineId: string, place: string): Promise<NdfValuesRow | null> => (await load<NdfValuesRow>(db, ndfValuesCodec, ndfValuesKey({ machine_id: machineId, place }), "local"))?.row ?? null;
+export const readValues = async (db: Db, machineId: string, place: string): Promise<NdfValuesRow | null> => (await load<NdfValuesRow>(db, ndfValuesCodec, ndfValuesKey({ machine_id: machineId, place }), "local"))?.row ?? null;
 const readSchema = async (db: Db, machineId: string, digest: string): Promise<NdfSchemaRow | null> => (await load<NdfSchemaRow>(db, ndfSchemaCodec, ndfSchemaKey({ machine_id: machineId, digest }), "local"))?.row ?? null;
 const readView = async (db: Db, machineId: string): Promise<NdfViewRow | null> => (await load<NdfViewRow>(db, ndfViewCodec, ndfViewKey({ machine_id: machineId }), "local"))?.row ?? null;
 
@@ -66,7 +66,7 @@ export async function readSettingValues(db: Db, machineId: string, place: string
 
 // 見ている場所を残す。場所を変えたか、しばらく見ていなかったときは、nd ランタイムに知らせて待たずに読ませる。
 // 書けないときも、読み出しの応答は変えない
-async function markViewed(deps: LocalDeps, db: Db, ownerId: Id<"usr">, machineId: string, place: string, nowMs: number): Promise<void> {
+export async function markViewed(deps: LocalDeps, db: Db, ownerId: Id<"usr">, machineId: string, place: string, nowMs: number): Promise<void> {
   try {
     const view = await readView(db, machineId);
     const age = view?.place === place ? nowMs - Date.parse(view.viewed_at) : Number.POSITIVE_INFINITY;

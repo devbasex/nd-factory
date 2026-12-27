@@ -1,0 +1,7 @@
+{
+  "reason": "サブリポジトリの巡回を読む・変える操作。プロジェクトの設定のページは、フロントを作る課題（#2684 の続き）がつなぐ",
+  "operations": [
+    "sub_patrols.get",
+    "sub_patrols.update"
+  ]
+}
