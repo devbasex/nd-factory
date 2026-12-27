@@ -1,8 +1,8 @@
 # 拡張機能を Chrome ウェブストアに出す
 
-[手元の Chrome の拡張機能](../nd-factory/detail/browser-extension.md) を、Chrome ウェブストアの限定公開で配るための手順である。ストアへの登録と公開は [#2486](https://github.com/devbasex/nd-factory/issues/2486) で行う。欄に入れる文と選ぶ値は [ストアの欄に入れる文](browser-extension-store/listing.md) にある。
+[手元の Chrome の拡張機能](../nd-factory/detail/browser-extension.md) を、Chrome ウェブストアの限定公開で配るための手順である。ストアへの登録と初めの公開は [#2486](https://github.com/devbasex/nd-factory/issues/2486) で済み、フロントの案内は[公開したページ](https://chromewebstore.google.com/detail/nmgienknkjmfpngkbglgkjfkpjggdpfa)を示す。欄に入れる文と選ぶ値は [ストアの欄に入れる文](browser-extension-store/listing.md) にある。
 
-ダッシュボードの欄とボタンの名前は、2026-12-25 に読んだ公式の文書の英語の名前である。登録の前なので、本物のダッシュボードでは確かめていない。日本語で表示していると、同じ意味の名前で出る。
+ダッシュボードの欄とボタンの名前は、2026-12-25 に読んだ公式の文書の英語の名前である。登録の前に書いたので、本物のダッシュボードでは確かめていない。日本語で表示していると、同じ意味の名前で出る。
 
 ## AI が先に済ませる
 
@@ -78,8 +78,7 @@ PC の Chrome で、上から順に行う。
 
 ## 公開された後
 
-1. ダッシュボードのアイテムのページで、ストアの URL とアイテムの ID を写し、[#2211](https://github.com/devbasex/nd-factory/issues/2211) に書く
-2. サインインしていない Chrome で URL を開き、入れられることを確かめる
+サインインしていない Chrome で [ストアのページ](https://chromewebstore.google.com/detail/nmgienknkjmfpngkbglgkjfkpjggdpfa) を開き、入れられることを確かめる。アイテムの ID は、版を出し直しても変わらない。
 
 断られたら、届いたメールの理由を読んで直し、zip を作り直して、下の手順で出し直す。
 

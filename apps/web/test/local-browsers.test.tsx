@@ -18,6 +18,7 @@ type Row = Record<string, unknown>;
 const KEY = `B${"1".repeat(86)}`;
 const OTHER_KEY = `B${"2".repeat(86)}`;
 const MARK = "data-nd-browser-extension";
+const STORE_MARK = "data-nd-browser-extension-store";
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const browser = (over: Row = {}): Row => ({
   local_browser_id: "lbr_01935b4e-7c2a-7d10-8f3e-00000000f801",
@@ -52,7 +53,7 @@ afterEach(() => {
   unmountAll();
   window.removeEventListener("message", extension);
   Reflect.deleteProperty(window, "showDirectoryPicker");
-  document.documentElement.removeAttribute(MARK);
+  for (const mark of [MARK, STORE_MARK]) document.documentElement.removeAttribute(mark);
   vi.useRealTimers();
 });
 
@@ -122,13 +123,15 @@ describe("拡張機能から受ける公開鍵", () => {
 
 describe("登録・名前の変更・削除", () => {
   it.each([
-    { locale: "ja", guide: ["nd-factory Chrome 接続", "この nd-factory を使う"], register: "この Chrome を登録" },
-    { locale: "en", guide: ["nd-factory Chrome Connector", "Use this nd-factory"], register: "Register this Chrome" },
+    { locale: "ja", guide: ["「Chrome に追加」", "警告を出します", "nd-factory Chrome 接続", "この nd-factory を使う"], register: "この Chrome を登録" },
+    { locale: "en", guide: ["\"Add to Chrome\"", "Chrome warns", "nd-factory Chrome Connector", "Use this nd-factory"], register: "Register this Chrome" },
   ] as const)("拡張機能が無ければ案内を出し、ページを開いたまま足すと、ボタンを押さずに登録まで済む（$locale）", async ({ locale, guide, register }) => {
     const { host, sent } = open([], locale);
     const shown = () => host.querySelector('[data-part="install-guide"]');
     await until(() => expect(shown()).not.toBeNull());
     for (const text of guide) expect(shown()!.textContent).toContain(text);
+    // 別の拡張機能へ案内しない
+    expect([...shown()!.querySelectorAll("a")].map(({ href, rel }) => ({ href, rel }))).toEqual([{ href: "https://chromewebstore.google.com/detail/nmgienknkjmfpngkbglgkjfkpjggdpfa", rel: "noopener noreferrer" }]);
     expect(buttonNamed(host, register)).toBeUndefined();
 
     extensionKey = KEY;
@@ -199,8 +202,8 @@ describe("登録・名前の変更・削除", () => {
 
 describe("拡張機能の更新", () => {
   it.each([
-    { locale: "ja", steps: ["今のままでも使える", "拡張機能をダウンロード", "chrome://extensions", "置き換えます", "「詳細」", "「ロード元」"] },
-    { locale: "en", steps: ["no hurry", "Download the extension", "chrome://extensions", "Replace", "\"Details\"", "\"Loaded from\""] },
+    { locale: "ja", steps: ["今のままでも使える", "拡張機能をダウンロード", "chrome://extensions", "置き換えます", "「詳細」", "「ロード元」", "Chrome ウェブストアのものに替える"] },
+    { locale: "en", steps: ["no hurry", "Download the extension", "chrome://extensions", "Replace", "\"Details\"", "\"Loaded from\"", "version in the Chrome Web Store"] },
   ] as const)("フォルダーに書けないブラウザーでは、配布中のものより古ければ zip の手順とフォルダーの場所の調べ方を出し、同じなら出さない（$locale）", async ({ locale, steps }) => {
     document.documentElement.setAttribute(MARK, "0.1.0");
     const { host } = open([browser()], locale);
@@ -210,6 +213,18 @@ describe("拡張機能の更新", () => {
     expect(shown()!.querySelector("a")!.getAttribute("href")).toMatch(/^\/downloads\/nd-browser-extension-[0-9a-f]{12}\.zip$/);
     act(() => document.documentElement.setAttribute(MARK, latest));
     await until(() => expect(shown()).toBeNull());
+  });
+
+  it.each([
+    { name: "ストアの印のあるもの", version: OLD_VERSION, store: true, shown: false },
+    { name: "印を付ける前にストアに出したもの", version: "2026.1226.934.11533", store: false, shown: false },
+    { name: "同じころにフォルダーに書いたもの", version: "2026.1226.934.11534", store: false, shown: true },
+  ])("$nameが古いとき、更新の案内を出すか: $shown", async ({ version, store, shown }) => {
+    document.documentElement.setAttribute(MARK, version);
+    document.documentElement.toggleAttribute(STORE_MARK, store);
+    const { host } = open([browser()]);
+    await until(() => expect(host.querySelector("[data-browser]")).not.toBeNull());
+    expect(host.querySelector('[data-part="update-guide"]') !== null).toBe(shown);
   });
 
   /** フォルダーを選ぶ窓が `folder` を返すブラウザーで、更新の案内を開く */

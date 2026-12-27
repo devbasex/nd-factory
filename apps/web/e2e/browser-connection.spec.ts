@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type BrowserRelay, type ContainerSide, serveBrowserRelay, TICKET } from "./support/browser-relay.ts";
-import { downloadExtension, newFolder, openDownloadedChrome, openExtensionChrome, pressScope, withoutFolderPicker } from "./support/chrome-extension.ts";
+import { buildStoreExtension, newFolder, openExtensionChrome, openUnaddedChrome, pressScope } from "./support/chrome-extension.ts";
 import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, signInSaved, stubNetwork } from "./support/network.ts";
@@ -942,21 +942,19 @@ test("フィーチャートグル local_browser が Off なら、頼みがあっ
   await expect.poll(() => sent(api, "local_messages.list").length).toBeGreaterThan(1);
   await expect(card(page)).toHaveCount(0);
   await expect(bar(page)).toHaveCount(0);
+  await expect(page.locator('a[href*="chromewebstore"]')).toHaveCount(0);
   expect(api.world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
 });
 
-test("フォルダーに書けないブラウザーでは、カードの案内から取得した zip を Chromium に読み込み、アイコンから許可すると、登録まで済んで「接続」が出る", async ({ page, baseURL, viewport, locale }) => {
+test("カードの案内がストアを示し、ストアと同じ形の拡張機能は、アイコンから許可すると、登録まで済んで「接続」が出る", async ({ baseURL, viewport, locale }) => {
   const origins = ["https://staging.example.com"];
-  await withoutFolderPicker(page);
-  await openSession(page, apiOf(true, origins, null, baseURL!));
-  await card(page).getByRole("button", { name: "接続の準備" }).click();
-  const extension = await downloadExtension(card(page).locator('[data-part="install-guide"]'));
-  const { context, allow } = await openDownloadedChrome(extension, { baseURL, viewport, locale });
+  const { context, allow } = await openUnaddedChrome(buildStoreExtension(), { baseURL, viewport, locale });
   try {
     const opened = context.pages()[0]!;
     const api = apiOf(true, origins, null, baseURL!);
     await openSession(opened, api);
-    await expect(card(opened).getByRole("button", { name: "接続の準備" })).toBeVisible();
+    await card(opened).getByRole("button", { name: "接続の準備" }).click();
+    await expect(card(opened).locator('[data-part="install-guide"]').getByRole("link", { name: "Chrome ウェブストアを開く" })).toBeVisible();
     await allow(opened);
     await expect.poll(() => sent(api, "local_browsers.create")).toHaveLength(1);
     await expect(card(opened).getByRole("button", { name: "接続", exact: true })).toBeEnabled();

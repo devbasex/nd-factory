@@ -8,6 +8,9 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { holdingSwitch } from "../../ui/draft.ts";
 
+/** Chrome ウェブストアの、この拡張機能のページ */
+const STORE_URL = "https://chromewebstore.google.com/detail/nmgienknkjmfpngkbglgkjfkpjggdpfa";
+
 /** 展開したときのフォルダーの名前にもなる */
 const FILE_NAME = "nd-factory-chrome.zip";
 
@@ -21,14 +24,13 @@ function DownloadLink() {
 }
 
 /**
- * 押した結果。written はフォルダーに書いた（初めて入れるとき）、foreign は別のフォルダーを選んだ、failed は書けなかった。
- * ほかは更新のときだけで、otherFolder は Chrome が読み込んでいるのが別のフォルダー、manual は自分で読み込み直せない古い拡張機能
+ * 押した結果。foreign は別のフォルダーを選んだ、failed は書けなかった、otherFolder は Chrome が読み込んでいるのが別のフォルダー、manual は自分で読み込み直せない古い拡張機能
  */
-type Result = "written" | "foreign" | "failed" | "reloading" | "waiting" | "otherFolder" | "manual";
+type Result = "foreign" | "failed" | "reloading" | "waiting" | "otherFolder" | "manual";
 const RELOADS = { now: "reloading", disconnected: "waiting", unchanged: "otherFolder" } as const;
 
 /** 拡張機能のフォルダーに書く。`folder` は前に選んだもので、無ければ null、読み終えるまで undefined */
-function useFolderWrite(task: "install" | "update", { download }: Pick<ScreenIo, "download">) {
+function useFolderWrite({ download }: Pick<ScreenIo, "download">) {
   const writable = canWriteFolder() && download !== undefined;
   const [folder, setFolder] = useState<ExtensionFolder | null>();
   const [busy, setBusy] = useState(false);
@@ -42,14 +44,13 @@ function useFolderWrite(task: "install" | "update", { download }: Pick<ScreenIo,
     await forgetFolder().catch(() => undefined);
   };
   const write = async (target: ExtensionFolder): Promise<Result> => {
-    if ((await writeExtension(target, task, download!)) === "foreign") {
+    if ((await writeExtension(target, download!)) === "foreign") {
       await forget();
       return "foreign";
     }
     setFolder(target);
     // 覚えられなくても、次に選び直せばよい
     await rememberFolder(target).catch(() => undefined);
-    if (task === "install") return "written";
     const when = await askReload();
     if (when === "unchanged") await forget();
     return when === null ? "manual" : RELOADS[when];
@@ -72,60 +73,6 @@ function useFolderWrite(task: "install" | "update", { download }: Pick<ScreenIo,
   return { writable, folder, disabled: busy || folder === undefined, result, press };
 }
 
-function ResultNote({ result, messages }: { result: Result | null; messages: Partial<Record<Result, MessageKey>> }) {
-  const { t } = useI18n();
-  const key = result === null ? undefined : messages[result];
-  if (key === undefined) return null;
-  const isError = result === "foreign" || result === "failed" || result === "otherFolder";
-  return (
-    <p className={isError ? "nd-error" : "nd-note"} role={isError ? "alert" : "status"}>
-      {t(key)}
-    </p>
-  );
-}
-
-const INSTALL_RESULTS = { written: "screens.me.browsers.guide.written", foreign: "screens.me.browsers.guide.foreign", failed: "screens.me.browsers.guide.failed" } as const;
-
-/**
- * 手元の Chrome の拡張機能が無いか、この nd-factory をまだ足していないときの案内。ページからはどちらかを見分けられないので、続けて書く。
- * lastKey は、登録の後にすること。無ければ、登録で終わる
- */
-export function BrowserInstallGuide({ io, titleKey, lastKey }: { io: Pick<ScreenIo, "download">; titleKey: MessageKey; lastKey?: MessageKey }) {
-  const { t } = useI18n();
-  const { writable, disabled, result, press } = useFolderWrite("install", io);
-  return (
-    <div data-part="install-guide">
-      <p>{t(titleKey)}</p>
-      <ol>
-        <li>
-          {writable ? (
-            <>
-              {t("screens.me.browsers.guide.folder")}
-              <Button disabled={disabled} onClick={() => void press(null)}>
-                {t("screens.me.browsers.guide.pick")}
-              </Button>
-              <ResultNote result={result} messages={INSTALL_RESULTS} />
-            </>
-          ) : null}
-          {!writable || result === "failed" ? (
-            <>
-              {t("screens.me.browsers.guide.unzip")} <DownloadLink />
-            </>
-          ) : null}
-        </li>
-        <li>{t("screens.me.browsers.guide.load")}</li>
-        <li>{t("screens.me.browsers.guide.use")}</li>
-        {lastKey === undefined ? null : <li>{t(lastKey)}</li>}
-      </ol>
-    </div>
-  );
-}
-
-/** 入っている拡張機能が配布中のものより古いときだけ出す、更新の案内。新しくなると消える */
-export function BrowserUpdateGuide({ io }: { io: Pick<ScreenIo, "download"> }) {
-  return useExtensionOutdated() ? <UpdateGuide io={io} /> : null;
-}
-
 const UPDATE_RESULTS = {
   foreign: "screens.me.browsers.update.foreign",
   failed: "screens.me.browsers.update.failed",
@@ -133,11 +80,51 @@ const UPDATE_RESULTS = {
   waiting: "screens.me.browsers.update.waiting",
   otherFolder: "screens.me.browsers.update.otherFolder",
   manual: "screens.me.browsers.update.manual",
-} as const;
+} as const satisfies Record<Result, MessageKey>;
+
+function ResultNote({ result }: { result: Result | null }) {
+  const { t } = useI18n();
+  if (result === null) return null;
+  const isError = result === "foreign" || result === "failed" || result === "otherFolder";
+  return (
+    <p className={isError ? "nd-error" : "nd-note"} role={isError ? "alert" : "status"}>
+      {t(UPDATE_RESULTS[result])}
+    </p>
+  );
+}
+
+/**
+ * 手元の Chrome の拡張機能が無いか、この nd-factory をまだ足していないときの案内。ページからはどちらかを見分けられないので、続けて書く。
+ * lastKey は、登録の後にすること。無ければ、登録で終わる
+ */
+export function BrowserInstallGuide({ titleKey, lastKey }: { titleKey: MessageKey; lastKey?: MessageKey }) {
+  const { t } = useI18n();
+  return (
+    <div data-part="install-guide">
+      <p>{t(titleKey)}</p>
+      <ol>
+        <li>
+          {t("screens.me.browsers.guide.store")}{" "}
+          <a className="nd-inline" href={STORE_URL} target="_blank" rel="noopener noreferrer">
+            {t("screens.me.browsers.guide.openStore")}
+          </a>
+          <p className="nd-note">{t("screens.me.browsers.guide.warning")}</p>
+        </li>
+        <li>{t("screens.me.browsers.guide.use")}</li>
+        {lastKey === undefined ? null : <li>{t(lastKey)}</li>}
+      </ol>
+    </div>
+  );
+}
+
+/** フォルダーから読み込んだ拡張機能が、配布中のものより古いときだけ出す、更新の案内。新しくなると消える */
+export function BrowserUpdateGuide({ io }: { io: Pick<ScreenIo, "download"> }) {
+  return useExtensionOutdated() ? <UpdateGuide io={io} /> : null;
+}
 
 function UpdateGuide({ io }: { io: Pick<ScreenIo, "download"> }) {
   const { t } = useI18n();
-  const { writable, folder, disabled, result, press } = useFolderWrite("update", io);
+  const { writable, folder, disabled, result, press } = useFolderWrite(io);
   return (
     <div data-part="update-guide">
       <p>{t("screens.me.browsers.update.title")}</p>
@@ -151,7 +138,7 @@ function UpdateGuide({ io }: { io: Pick<ScreenIo, "download"> }) {
           <Button variant="primary" disabled={disabled} onClick={() => void press(folder ?? null)}>
             {t(folder === null ? "screens.me.browsers.update.pick" : "screens.me.browsers.update.run")}
           </Button>
-          <ResultNote result={result} messages={UPDATE_RESULTS} />
+          <ResultNote result={result} />
           {result === "manual" ? (
             <Button disabled={disabled} onClick={() => void press(null)}>
               {t("screens.me.browsers.update.repick")}
@@ -160,6 +147,7 @@ function UpdateGuide({ io }: { io: Pick<ScreenIo, "download"> }) {
         </>
       ) : null}
       {!writable || result === "failed" ? <ZipUpdate /> : null}
+      <p className="nd-note">{t("screens.me.browsers.update.toStore")}</p>
     </div>
   );
 }

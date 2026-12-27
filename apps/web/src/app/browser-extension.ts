@@ -7,13 +7,17 @@ import { browserEnvironment, isAppleBrowser } from "./browser-environment.ts";
 // 話せるのは、利用者がこのオリジンを足した拡張機能だけで、足すと page.js がページの印を付ける
 
 const MARK = "data-nd-browser-extension";
+/** ストアから入れたことの印 */
+const STORE_MARK = "data-nd-browser-extension-store";
+/** ストアに初めて出したバージョン。まだ STORE_MARK を付けない */
+const FIRST_STORE_VERSION = "2026.1226.934.11533";
 const REQUEST: ExtensionRequest = { type: "nd-extension:public-key-request" };
 // 拡張機能の許可を外した後も、開いたままのページには印が残り、答えだけが来なくなる
 const ANSWER_MS = 3000;
 
 function watchMark(changed: () => void): () => void {
   const observer = new MutationObserver(changed);
-  observer.observe(document.documentElement, { attributeFilter: [MARK] });
+  observer.observe(document.documentElement, { attributeFilter: [MARK, STORE_MARK] });
   return () => observer.disconnect();
 }
 const installed = (): string | null => document.documentElement.getAttribute(MARK);
@@ -45,11 +49,14 @@ export function isOlderExtension(current: string, newest: string): boolean {
   return mine.content !== distributed.content && mine.time.localeCompare(distributed.time, "en", { numeric: true }) < 0;
 }
 
-/** このページと話している拡張機能が、配布中のものより古いか */
-export function useExtensionOutdated(): boolean {
-  const version = useSyncExternalStore(watchMark, installed);
-  return version !== null && isOlderExtension(version, latest);
+function isOutdated(): boolean {
+  const version = installed();
+  if (version === null || version === FIRST_STORE_VERSION || document.documentElement.hasAttribute(STORE_MARK)) return false;
+  return isOlderExtension(version, latest);
 }
+
+/** このページと話している拡張機能が、フォルダーから読み込んだもので、配布中のものより古いか。ストアのものは Chrome が更新するので、古くても数えない */
+export const useExtensionOutdated = (): boolean => useSyncExternalStore(watchMark, isOutdated);
 
 /** この窓に届いた通を受ける。やめる関数を返す */
 function listen(receive: (data: unknown) => void): () => void {

@@ -251,7 +251,6 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 ### 今ある文書の直し
 
-- `browser-extension.md` の「拡張機能を開発する人」を分け、使う人の手順だけを「手元の Chrome をつなぐ」として載せる
 - ai-plugins の `docs/plugin-development-guide.md` と `docs/versioning-and-distribution.md` は、直す人向けにそのまま載せる。`plugins/ndf/README.md` と `docs/project-overview.md` は載せない。構成の説明が主で、使う人の文書は上の 4 本が受け持つ
 
 ### 書き方
@@ -282,7 +281,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 | 2 | nd-factory | ヘルプのパネル、ヘッダーの入口、R30、サインインの前のページ、画像とリンク | 1 |
 | 3 | nd-factory | 検索 | 2 |
 | 4 | nd-factory | 会話まわりの 4 本（`conversation`・`sessions`・`approvals`・`progress`） | 1 |
-| 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`）と、`browser-extension.md` の分割 | 1 |
+| 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`） | 1 |
 | 6 | nd-factory | `machines.md`（#1772 をこの置き場に合わせる） | 1 と、#1772 が待つもの |
 | 7 | ai-plugins | `docs/ndf/manual/` の 4 本 | 設計の承認 |
 | 8 | nd-factory | 7 の文書を目次に載せ、NDF の版を上げる。巡回の設定を入れる | 1・7 と、devbasex/ai-plugins#7224 |
