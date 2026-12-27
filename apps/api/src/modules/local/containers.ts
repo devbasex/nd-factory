@@ -1,6 +1,7 @@
-import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, SESSION_PROJECT_SECRETS_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
+import { type HeartbeatContainers, type HeartbeatQueue, type QueueOrderResult, type QueueOrderWanted, SESSION_NUMBER_ENTRIES_MAX, SESSION_PROJECT_REPOSITORIES_MAX, SESSION_PROJECT_SECRETS_MAX, type SessionDocumentPlace, type SessionInstruction, type SessionNumbersOf, type SessionPluginsOf, type SessionProjectOf, type SessionReport, type SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { isSessionRun, NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
+import { PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
 import { orderableItems, sameMembers, sameOrder } from "@nd-factory/contracts/queue-order";
 import type { Triager } from "@nd-factory/contracts/triage";
@@ -31,6 +32,7 @@ import {
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
+import { PLUGIN_PREFIX, pluginCodec, type PluginScope } from "@nd-factory/contracts/rows/users";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { isSelf } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -931,12 +933,36 @@ export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { rea
   const machine = await readMachine(db, userId, machineId);
   if (machine === null) return [];
   const rows = (await readContainers(db, machineId)).filter((row) => isActive(row) && developmentRefused(row, machine) === null);
+  return (await withSeatedProject(db, userId, rows)).map(({ row, project }) => ({ session_id: row.session_id, place: documentPlaceOf(webOrigin, row.team_id, project) }));
+}
+
+// 始めるか動いているセッションのうち、持ち主の席があり、プロジェクトがセッションを始めたときのチームのままのもの
+async function withSeatedProject(db: Db, userId: Id<"usr">, rows: readonly SessionContainerRow[]): Promise<{ readonly row: SessionContainerRow; readonly project: ProjectRow }[]> {
   const seatless = await seatlessSessions(db, userId, rows);
   const projects = new Map(await Promise.all([...new Set(rows.map((row) => row.project_id))].map(async (id) => [id, (await loadProject(db, id))?.row] as const)));
-  return rows.flatMap(({ session_id, team_id, project_id }) => {
-    const project = projects.get(project_id);
-    if (seatless.has(session_id) || project === undefined || project.current_team_id !== team_id) return [];
-    return [{ session_id, place: documentPlaceOf(webOrigin, team_id, project) }];
+  return rows.flatMap((row) => {
+    const project = projects.get(row.project_id);
+    return seatless.has(row.session_id) || project === undefined || project.current_team_id !== row.team_id ? [] : [{ row, project }];
+  });
+}
+
+/** 選択を、そのプロジェクトで使うか（plugins.md の「委任の範囲」）。だれがどの経路で足したかは見ない */
+const isInScope = (scope: PluginScope, projectId: string): boolean => (scope.kind === "all" ? !scope.excluded_project_ids.includes(projectId) : scope.project_ids.includes(projectId));
+
+// 始めるか動いているセッションごとの、使うプラグインと Skill（plugins.md の「1 つを置くまで」）。無効のもの・渡さない名前のもの・プロジェクトが使う範囲に入らないものは載せず、
+// 使うものの無いセッションと、持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
+export async function sessionPlugins(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<SessionPluginsOf[]> {
+  const chosen = (await loadAll(db, pluginCodec, `USER#${userId}`, PLUGIN_PREFIX, "users"))
+    .map(({ row }) => row)
+    .filter(({ enabled, name }) => enabled && !RESERVED_PLUGIN_NAMES.includes(name));
+  if (chosen.length === 0) return [];
+  const rows = (await readContainers(db, machineId)).filter(isActive);
+  return (await withSeatedProject(db, userId, rows)).flatMap(({ row: { session_id, project_id } }) => {
+    const plugins = chosen
+      .filter(({ scope }) => isInScope(scope, project_id))
+      .slice(0, PLUGINS_MAX)
+      .map(({ name, repository, path, commit_sha }) => ({ name, repository, path, commit_sha }));
+    return plugins.length === 0 ? [] : [{ session_id, plugins }];
   });
 }
 

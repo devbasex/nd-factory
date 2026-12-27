@@ -38,6 +38,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   terminal_panel: ["session_terminals.open"],
   local_environment: ["local_envs.open"],
   machine_detach: ["machine_detaches.create"],
+  // 選ぶ操作（plugins.*）は、まだ無い
+  plugins: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

@@ -1,7 +1,7 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
-import type { AuditBrowser, AuditGithub } from "@nd-factory/contracts/rows/audit";
+import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import type { HttpEvent, HttpResponse } from "@nd-factory/core/dispatch";
 import type { Logger } from "@nd-factory/core/log";
@@ -236,7 +236,7 @@ type Exchange = {
 };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub; readonly browser: AuditBrowser };
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -256,7 +256,7 @@ async function commitAndReply(
 async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, rate, auditOf, log }: Exchange): Promise<HttpResponse> {
   // キューの失敗を会話へ自動で頼んだ文と、案内した PC がつながった知らせは、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
-  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, audit: auditOf(), askAudit, log });
+  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, auditOf, askAudit, log });
   if (result.kind === "invalid") return problem(400, "body_invalid");
   // 受けたことは「手元のマシンの要求を終えた」の行が表すので、ここではログを足さない（docs/nd-factory/detail/cost.md の「ログの量」）
   if (result.kind === "ok") return reply(200, result.body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
