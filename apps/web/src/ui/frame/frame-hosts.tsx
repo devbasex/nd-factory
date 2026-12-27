@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect } from "react";
+import { lazy, Suspense, useLayoutEffect, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { HostSlot } from "../../screens/frame/panel-hosts.tsx";
 import type { PanelLayoutProps } from "../../screens/frame/layout-state.ts";
@@ -43,6 +43,24 @@ function SingleHosts({ hosts, dock, focus }: Pick<PanelLayoutProps, "hosts" | "d
       {focus === "talk" ? <HostSlot key="page" host={hosts.page} /> : <HostSlot key={focus} host={hosts[focus]} />}
     </>
   );
+}
+
+/**
+ * パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない（drawn が偽）。
+ * 会話・文書・承認待ちの詳細を開いている間はページのタブを外すので、ページの描き先は、ほかのルートへ移るたびに、付け直すまで描かない（pageDrawn が偽）
+ */
+export function usePlacedHosts(paneled: boolean, pageOpen: boolean): { drawn: boolean; pageDrawn: boolean } & Pick<PanelLayoutProps, "onPlaced"> {
+  const [placed, setPlaced] = useState(false);
+  const [pagePlaced, setPagePlaced] = useState(false);
+  if (!pageOpen && pagePlaced) setPagePlaced(false);
+  return {
+    drawn: !paneled || placed,
+    pageDrawn: pageOpen && (!paneled || pagePlaced),
+    onPlaced(kind) {
+      setPlaced(true);
+      if (kind === "page") setPagePlaced(true);
+    },
+  };
 }
 
 // サイドバーと会話（と会話の横のパネル）の描き先を、幅に応じて枠かパネルの配置へ付ける（screens/frame/panel-hosts.tsx）
