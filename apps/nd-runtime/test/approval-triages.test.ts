@@ -1,13 +1,14 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
 import { createClock } from "@nd-factory/core/clock";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTriageQueue, ndApprovalsTriageCommand, outcomeOf, type PlacedTriage, readRelay, relayOf, triagesOf, writeTriageOutcome } from "../src/approval-triages.ts";
 import { ndApprovalsCommand } from "../src/approvals-preview.ts";
 import type { CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
-import { issuerOf, type PlaceApprovals, sessionApprovalDue, type SessionPlace } from "../src/session-approvals.ts";
+import { issuerOf, sessionApprovalDue, type SessionPlace } from "../src/session-approvals.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」、#1385）。
 // コンテナの中の `nd-approvals answer|escalate|withdraw` が共有の場所へ返しを書き、nd ランタイムが API へ送って結果を書き戻すまで

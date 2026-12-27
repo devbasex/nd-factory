@@ -7,6 +7,7 @@ import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
 import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
+import { createSessionJobs, delegateJobs } from "../session-jobs.ts";
 import { createCarryAsks } from "../session-carry-asks.ts";
 import { createCarryOmittedStore } from "../session-carry-omitted.ts";
 import { createCarryReceiver } from "../session-carry-receiver.ts";
@@ -167,6 +168,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   return {
     manager: sessionContainers,
     places: sessionPlaces,
+    /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
+    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, signal })),
     /** セッションのコンテナの名前 */
     containerOf,
     generations,

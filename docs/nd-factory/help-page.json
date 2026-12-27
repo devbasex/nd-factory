@@ -175,7 +175,7 @@
       "id": "workspace",
       "audience": "user",
       "en": {
-        "title": "View, find, and edit workspace files",
+        "title": "View, find, and edit repository files",
         "summary": "Open, read, edit, and save files in your browser"
       }
     },

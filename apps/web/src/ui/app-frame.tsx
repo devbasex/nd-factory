@@ -144,7 +144,7 @@ export function AppFrame(props: AppFrameProps) {
   };
   const openFiles = useOpenFiles();
   const fileLabels = useFileLabels(openFiles.rows, bodies.nameOf);
-  // エディターの URL を開いたのに、そのセッションで開いているファイルが無ければ、作業場所のツリーを出し、URL を会話にする
+  // エディターの URL を開いたのに、そのセッションで開いているファイルが無ければ、リポジトリのツリーを出し、URL を会話にする
   const filesUrl = tabbed && drawn && activity !== null && panels.places.url !== null && isSessionFilesId(panels.places.url) ? panels.places.url : null;
   useEffect(() => {
     if (filesUrl === null || lastSeenFile(openFiles.rows, containerOfFiles(filesUrl)) !== undefined) return;
@@ -153,7 +153,7 @@ export function AppFrame(props: AppFrameProps) {
   }, [filesUrl, location.key]);
   // 会話も詳細も文書も無いときに、読み飛ばしの行き先と帯を持つファイルのタブ
   const mainFile = pageOpen || documentUrl !== null || talk !== null || lastDetailTab(panels.places) !== null ? undefined : openFiles.rows.find(({ id }) => detailShown[id] === true)?.id;
-  // 作業場所のツリーと検索も、サイドバーに出している間だけ描いて、セッションの接続を使う
+  // リポジトリのツリーと検索も、サイドバーに出している間だけ描いて、セッションの接続を使う
   const files = activity !== null && sidePane.open && (sidePane.kind === "workspace" || sidePane.kind === "search") ? (sessions?.files({ kind: sidePane.kind, talk, openEditor }) ?? null) : null;
   // サイドバーの検索の名前の欄を開く口。開くたびに作り直し、出したままの検索の部品にも、フォーカスの求めを届ける
   const showSearch = useRef(() => {});

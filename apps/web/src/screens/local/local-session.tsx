@@ -924,7 +924,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const editorAllowed = isSession && container !== null && machine !== null;
   // 手元の Chrome への接続のカードと帯を出すか。頼めるのは動いているセッションで、つなげるのは持ち主だけ
   const browserOn = useContext(FeatureFlagsContext).get("local_browser") === true && editorAllowed && container.state === "running";
-  // サイドバーの作業場所と同じ値から決め、分け合う接続を、読む時刻の違いで切らない
+  // サイドバーのリポジトリと同じ値から決め、分け合う接続を、読む時刻の違いで切らない
   const editorMachine = feed.machines.find((one) => one.machine_id === machineId) ?? machine;
   const fileSearch = useContext(FileSearchContext);
   // 再開した後の値がまだ届いていない間は、キューを止まったときのまま（中断）出す
@@ -971,9 +971,9 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const forgetClosed = useCallback(() => {
     if (isDocked) setClosed(false);
   }, [isDocked, setClosed]);
-  // 作業場所のページから開いたエディター（スマートフォンの幅）は、閉じると作業場所へ戻る
+  // リポジトリのページから開いたエディター（スマートフォンの幅）は、閉じるとリポジトリへ戻る
   const isFromFiles = (location.state as { fromFiles?: unknown } | null)?.fromFiles === true;
-  // スマートフォンの幅で、開いているファイルが無いエディターは出さず、作業場所のページへ移る。そのページは最後に開いた会話のセッションに合わせるので、先に残す
+  // スマートフォンの幅で、開いているファイルが無いエディターは出さず、リポジトリのページへ移る。そのページは最後に開いた会話のセッションに合わせるので、先に残す
   const needsTree = dock === null && requested === "editor" && editorAllowed && openFile === undefined;
   const rememberTalk = () => Promise.resolve(device?.remember("last-conversation", { machine_id: machineId, container_id: containerId, session_id: sessionId })).catch(() => undefined);
   useEffect(() => {
@@ -984,7 +984,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
       () => void navigate(routePath("R2"), { replace: true, state: { showList: true, side: "workspace" } }),
     );
   }, [needsTree]);
-  // エディターのメニューの「作業場所の検索」。スマートフォンの幅ではサイドバーが無いので、検索のページへ移る。「戻る」でファイルへ戻れるよう、履歴に積む
+  // エディターのメニューの「リポジトリの検索」。スマートフォンの幅ではサイドバーが無いので、検索のページへ移る。「戻る」でファイルへ戻れるよう、履歴に積む
   const openFileSearch = () => {
     if (fileSearch !== null) return fileSearch.open();
     void rememberTalk().then(() => navigate(routePath("R2"), { state: { showList: true, side: "workspace", search: true, focusName: true } }));
@@ -1004,7 +1004,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const openTab = (search: string) => {
     void navigate({ pathname: location.pathname, search }, { state: { stay: true, tab: true } });
   };
-  // そのセッションで最後に見たファイルのタブへ移る。開いているファイルが無ければ、同じ URL から枠が作業場所のツリーを出す
+  // そのセッションで最後に見たファイルのタブへ移る。開いているファイルが無ければ、同じ URL から枠がリポジトリのツリーを出す
   const openEditorPanel = useCallback((replace: boolean) => {
     const isOpen = raiseLastSeen(containerId);
     if (panelOf(location.search) === "editor") return;

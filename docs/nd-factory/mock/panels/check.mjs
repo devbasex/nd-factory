@@ -176,14 +176,14 @@ check("スマートフォンでは分ける操作が無い", (await page.locator
 await page.setViewportSize({ width: 1280, height: 800 });
 await open("fresh");
 const ab = (k) => page.locator(`#abar [data-ab=${k}]`);
-// 作業場所はツリーの上の 1 行、ほかの中身は読み上げの領域の名前
+// リポジトリはツリーの上の 1 行、ほかの中身は読み上げの領域の名前
 const sideTitle = async () => ((await visible("[data-part=place]")) ? page.locator("[data-part=place]").innerText() : pane("side").getAttribute("aria-label"));
 const sideShown = () => page.locator(".group.side").isVisible();
-check("アイコンに名前とツールチップがある", (await ab("workspace").getAttribute("aria-label")) === "作業場所" && (await ab("workspace").getAttribute("title")) === "作業場所" && (await ab("settings").getAttribute("aria-label")) === "設定");
+check("アイコンに名前とツールチップがある", (await ab("workspace").getAttribute("aria-label")) === "リポジトリ" && (await ab("workspace").getAttribute("title")) === "リポジトリ" && (await ab("settings").getAttribute("aria-label")) === "設定");
 check("今の中身のアイコンを押した印", (await ab("sessions").getAttribute("aria-pressed")) === "true");
 check("要対応のセッションをアイコンの点で出す", (await page.locator("#abar [data-ab=sessions] .badge").count()) === 1);
 await ab("workspace").click();
-check("アイコンで作業場所に替わり、今見ている会話のセッションを出す", (await sideTitle()) === "作業場所: nd-factory: パネルの設計" && (await ab("workspace").getAttribute("aria-pressed")) === "true");
+check("アイコンでリポジトリに替わり、今見ている会話のセッションを出す", (await sideTitle()) === "リポジトリ: nd-factory: パネルの設計" && (await ab("workspace").getAttribute("aria-pressed")) === "true");
 const sideWidth = (await page.locator(".group.side").boundingBox()).width;
 await ab("workspace").click();
 check("今の中身のアイコンをもう一度押すと畳む", !(await sideShown()) && (await groups()) === 2);
@@ -210,38 +210,38 @@ check("エディターのパネルにツリーが無い", (await groupWith("エ�
 await ab("sessions").click();
 await page.click("[data-session=s2]");
 await ab("workspace").click();
-check("会話を替えると作業場所もそのセッションに替わる", (await sideTitle()) === "作業場所: ai-plugins: リリースの準備", await sideTitle());
+check("会話を替えるとリポジトリもそのセッションに替わる", (await sideTitle()) === "リポジトリ: ai-plugins: リリースの準備", await sideTitle());
 check("サイドバーにタブの列と「⋯」が無い", (await page.locator(".group.side :is([data-tabbar], [role=tab], [data-menu])").count()) === 0);
 check("サイドバーの中身はペインの上端から始まる", (await page.locator("[data-body=side]").boundingBox()).y - (await pane("side").boundingBox()).y <= 1);
 await dragTo(tab("ai-plugins").locator("xpath=.."), "side", 0.5, 0.5);
-check("サイドバーへは、ほかのパネルを落とせない", (await tabsIn("main")).join().includes("ai-plugins") && (await sideTitle()).startsWith("作業場所"));
+check("サイドバーへは、ほかのパネルを落とせない", (await tabsIn("main")).join().includes("ai-plugins") && (await sideTitle()).startsWith("リポジトリ"));
 await ab("settings").click();
 check("歯車で設定のパネルをメインペインに開く", (await tabsIn("main")).join().includes("設定"));
 await page.goto(base);
-check("読み直しても選んだ中身を覚えている", (await sideTitle()).startsWith("作業場所"));
+check("読み直しても選んだ中身を覚えている", (await sideTitle()).startsWith("リポジトリ"));
 await ab("workspace").click();
 await page.goto(base);
 check("読み直しても畳んだことを覚えている", !(await sideShown()));
-// 会話を閉じると、作業場所は選ぶ文を出す
+// 会話を閉じると、リポジトリは選ぶ文を出す
 await open("fresh");
 await page.click(`[aria-label="nd-factory: パネルの設計 を閉じる"]`);
 await ab("workspace").click();
-check("会話が無いとき、作業場所はセッションを選ぶ文を出す", await visible("text=会話を開くと、そのセッションの作業場所を出します"));
+check("会話が無いとき、リポジトリはセッションを選ぶ文を出す", await visible("text=会話を開くと、そのセッションのリポジトリを出します"));
 await page.locator(".group.side [data-ab=sessions]").click();
 check("「セッションを選ぶ」でセッションに替わる", (await sideTitle()) === "セッション");
 
-// 13. スマートフォン: アイコンの列を出さず、下端の帯に「セッション」「作業場所」
+// 13. スマートフォン: アイコンの列を出さず、下端の帯に「セッション」「リポジトリ」
 await page.setViewportSize({ width: 390, height: 844 });
 await open("fresh");
 check("390 px でアイコンの列が無い", !(await page.locator("#abar").isVisible()));
 await page.click("[data-act=ws]");
-check("下端の「作業場所」でツリーを 1 つで出す", (await visible("[data-single=workspace]")) && (await visible("[role=tree]")));
+check("下端の「リポジトリ」でツリーを 1 つで出す", (await visible("[data-single=workspace]")) && (await visible("[role=tree]")));
 await page.click("[data-file='README.md']");
 check("ファイルを押すとエディターを 1 つで出す", await visible("[data-single=editor]"));
 await page.click("[data-act=phone-back]");
-check("「戻る」で作業場所へ戻る", await visible("[data-single=workspace]"));
+check("「戻る」でリポジトリへ戻る", await visible("[data-single=workspace]"));
 await page.locator("[data-single=workspace] [data-ab=search]").click();
-check("作業場所の上の「検索」で検索を出す", await visible("[data-single=search]"));
+check("リポジトリの上の「検索」で検索を出す", await visible("[data-single=search]"));
 
 // 14. 承認待ちの一覧（サイドバー）と承認待ちの詳細（#2100）。PC の幅
 await page.setViewportSize({ width: 1280, height: 800 });
@@ -346,7 +346,7 @@ await page.evaluate(() => {
 await page.goto(base);
 check("前の配置は、会話のあった所をメイン、その右をサブへ移す", (await tabsIn("main")).join() === "nd-factory: パネルの設計,ai-plugins: リリースの準備,エディター: nd-factory: パネルの設計" && (await tabsIn("sub")).join() === "進捗,パネルの配置の比較", JSON.stringify([await tabsIn("main"), await tabsIn("sub")]));
 await ab("workspace").click();
-check("前に動かした作業場所はサイドバーへ戻る", (await sideTitle()).startsWith("作業場所") && (await groups()) === 3);
+check("前に動かしたリポジトリはサイドバーへ戻る", (await sideTitle()).startsWith("リポジトリ") && (await groups()) === 3);
 
 // 17. タブレットの幅: サイドバーの一覧と、1 つのペインの詳細のタブ
 await page.setViewportSize({ width: 800, height: 1000 });

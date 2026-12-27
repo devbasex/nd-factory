@@ -88,7 +88,7 @@ export const leftOn = ({ containers, followsMoves }: Held, machineId: string): r
 /** 今のセッションの、元の PC に残る分。何度も移していれば、複数の PC に残る。移した後の元の行からは引かない */
 export const leftBehind = ({ containers, followsMoves }: Held, container: ContainerRow): readonly ContainerRow[] => (followsMoves && !isMovedRow(container) ? containers.filter((c) => c.session_id === container.session_id && c.carry_settled !== undefined) : []);
 
-/** フロントに出す段階。受け取っています・作業場所を戻しています・会話を起動しています */
+/** フロントに出す段階。受け取っています・セッションのファイルを戻しています・会話を起動しています */
 export const MOVE_STAGES = ["receive", "restore", "wake"] as const;
 type MoveStage = (typeof MOVE_STAGES)[number];
 

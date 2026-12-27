@@ -862,6 +862,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/session_terminals/open",
+    "operation": "session_terminals.open",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/session_terminals/close",
+    "operation": "session_terminals.close",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/acceptance_tests/list",
     "operation": "acceptance_tests.list",
     "endpoint": "user"

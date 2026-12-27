@@ -45,7 +45,7 @@ async function useEveryItem(page: Page, menus: { file: string; edit: string; sea
 
 const WIDE = { file: "ファイル", edit: "編集", search: "検索" };
 const ONE = { file: "メニュー", edit: "メニュー", search: "メニュー" };
-const ALL_ITEMS = ["保存", "名前の変更", "パスのコピー", "閉じる", "元に戻す", "やり直す", "切り取り", "コピー", "貼り付け", "すべて選択", "ファイルの中の検索と置換", "作業場所の検索"];
+const ALL_ITEMS = ["保存", "名前の変更", "パスのコピー", "閉じる", "元に戻す", "やり直す", "切り取り", "コピー", "貼り付け", "すべて選択", "ファイルの中の検索と置換", "リポジトリの検索"];
 
 test("メニューから、保存・元に戻す・やり直す・切り取り・コピー・貼り付け・すべて選択・検索ができる", async ({ page }) => {
   const { files } = await open(page);
@@ -125,11 +125,11 @@ test("変更が無い・AI の変更とぶつかった・差分を見ている�
   expect(await itemStates(page)).toEqual(["元に戻す ×", "やり直す ×", "切り取り ×", "コピー ×", "貼り付け ×", "すべて選択 ×"]);
   await expect(reasons(page)).toHaveText(["差分を見ている間は使えません"]);
   await openMenu(page, "検索");
-  expect(await itemStates(page)).toEqual(["ファイルの中の検索と置換 ×", "作業場所の検索"]);
+  expect(await itemStates(page)).toEqual(["ファイルの中の検索と置換 ×", "リポジトリの検索"]);
   await expect(reasons(page)).toHaveText(["差分を見ている間は使えません"]);
 });
 
-test("パスのコピーは作業場所からの場所を写し、閉じるは変更があるときだけ聞き、作業場所の検索は名前の欄へ移る", async ({ page }) => {
+test("パスのコピーは作業場所からの場所を写し、閉じるは変更があるときだけ聞き、リポジトリの検索は名前の欄へ移る", async ({ page }) => {
   await open(page);
   await openList(page);
   await openMenu(page, "ファイル");
@@ -137,7 +137,7 @@ test("パスのコピーは作業場所からの場所を写し、閉じるは�
   await expect(menuItem(page, "コピーしました")).toBeVisible();
   expect(await clipboard(page)).toBe(PATH);
 
-  await choose(page, "検索", "作業場所の検索");
+  await choose(page, "検索", "リポジトリの検索");
   await expect(page.getByRole("searchbox", { name: "ファイルの名前" })).toBeFocused();
 
   await typeAtEnd(page, " // 書きかけ");
@@ -184,7 +184,7 @@ test("狭いサブペインでは、同じ項目を「⋯ メニュー」1 つ�
 test.describe("390 px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("題の行の「⋯」1 つから同じ項目を使え、押す所は 44 px 以上ある。作業場所の検索は検索のページの名前の欄へ移り、戻るとファイルに戻る", async ({ page }) => {
+  test("題の行の「⋯」1 つから同じ項目を使え、押す所は 44 px 以上ある。リポジトリの検索は検索のページの名前の欄へ移り、戻るとファイルに戻る", async ({ page }) => {
     await open(page);
     await openList(page);
     await expect(panel(page).locator('[data-part="editor-menu"]')).toHaveCount(0);
@@ -198,7 +198,7 @@ test.describe("390 px", () => {
     await page.keyboard.press("Escape");
     await useEveryItem(page, ONE);
 
-    await choose(page, "メニュー", "作業場所の検索");
+    await choose(page, "メニュー", "リポジトリの検索");
     await expect(page.getByRole("searchbox", { name: "ファイルの名前" })).toBeFocused();
     await page.goBack();
     await expect(code(page)).toContainText("// 追記");

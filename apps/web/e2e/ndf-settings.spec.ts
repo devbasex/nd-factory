@@ -18,6 +18,8 @@ async function sound(page: Page): Promise<void> {
   expect(await overflowingLabels(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include('[data-settings="ndf"]').analyze()).violations).toEqual([]);
 }
+// 帯とアクティビティバーの「リポジトリ」と分けるため、表示する場所の欄の中で探す
+const repositorySelect = (page: Page) => page.locator('[data-part="ndf-place"]').getByLabel("リポジトリ", { exact: true });
 const scopeButton = (page: Page, name: string) => page.getByRole("group", { name: "スコープ" }).getByRole("button", { name, exact: true });
 
 test("スコープを先に選び、ユーザーでは場所を選ばせず、リポジトリでは今効いている値と決めたスコープを出す。開くと使わなかった値と理由を出す（#1571）", async ({ page }) => {
@@ -33,11 +35,11 @@ test("スコープを先に選び、ユーザーでは場所を選ばせず、�
   await scopeButton(page, "リポジトリ").click();
   // リポジトリ・所有PC の順に、スコープより下に出す。PC は 1 台なので名前だけを書く。コンテナの名前と種類は出さない（#1374）
   const placeBox = page.locator('[data-part="ndf-place"]');
-  await expect(page.getByLabel("リポジトリ", { exact: true })).toHaveValue("acme/web");
-  await expect(page.getByLabel("リポジトリ", { exact: true }).locator("option")).toHaveText(["acme/api", "acme/web"]);
+  await expect(repositorySelect(page)).toHaveValue("acme/web");
+  await expect(repositorySelect(page).locator("option")).toHaveText(["acme/api", "acme/web"]);
   await expect(placeBox.locator('[data-part="ndf-only-choice"]')).toHaveText("所有PC: acme-pc");
   const scopeBox = (await page.getByRole("group", { name: "スコープ" }).boundingBox())!;
-  const repositoryBox = (await page.getByLabel("リポジトリ", { exact: true }).boundingBox())!;
+  const repositoryBox = (await repositorySelect(page).boundingBox())!;
   const machineBox = (await placeBox.locator('[data-part="ndf-only-choice"]').boundingBox())!;
   expect([scopeBox.y < repositoryBox.y, repositoryBox.y < machineBox.y]).toEqual([true, true]);
   await expect(placeBox).not.toContainText("コンテナ");

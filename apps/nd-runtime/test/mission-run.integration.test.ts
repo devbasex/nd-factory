@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAnswerRunner } from "../src/approval-answers.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { readSessionApprovals, type SessionPlace } from "../src/session-approvals.ts";
+import { createSessionJobs } from "../src/session-jobs.ts";
 
 // ミッションのセッションの作業場所で、本物の `ndf run` を実装からマージまで流し、承認をフロントで待つこと（#2422。docs/nd-factory/mission-freedom.md の
 // 「作りの Issue の分け方」の順 7）。取得は本物の session.sh の clone、承認の読み取りと答えの受け渡しは本物の nd ランタイムで行う。偽物にするのは、
@@ -174,7 +175,8 @@ describe("ミッションのセッションの ndf run（本物の NDF）", () =
     const runner = createAnswerRunner({
       dir: root,
       nowMs: () => Date.now(),
-      sessionPlace: async () => place,
+      isRunning: async () => true,
+      jobs: createSessionJobs({ runnerOf: (_id, command) => place.run(command) }),
       takesEvidence: async () => true,
       placeEvidence: async (_id, evidence) => {
         await writeFile(join(root, "approvals", `${evidence.request_id}.json`), JSON.stringify(evidence));

@@ -50,6 +50,15 @@ describe("redact", () => {
     expect(redact(`送った値は ${SECRET_SAMPLES["delegation_token"]} だった`)).toBe(R);
   });
 
+  it.each([" ", "\n", '"', "'"])("ポート番号の付いた URL の後ろに %j をはさんで @ があるだけの文は伏せない", (separator) => {
+    const text = `http://shop.localhost:18081${separator}taro@example.com`;
+    expect(redact(text)).toBe(text);
+  });
+
+  it.each(["exa/mple", "exa:mple"])("/ か : の入るパスワード %s を含む URL も伏せる", (password) => {
+    expect(redact(`接続先は postgres://acme:${password}@db.example.com/acme`)).toBe(R);
+  });
+
   it("秘密の形の鍵の名前も伏せる", () => {
     const secret = SECRET_SAMPLES["github_app_token"] ?? "";
     const out = redact({ [secret]: 1 });

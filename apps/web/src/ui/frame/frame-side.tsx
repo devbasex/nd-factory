@@ -19,12 +19,12 @@ type FrameSidePanelProps = Pick<FrameSideProps, "sidePane"> & {
   approvals: HTMLElement;
   // 文書の一覧の描き先
   documents: HTMLElement;
-  // 作業場所のツリーか検索。どちらも出していなければ null
+  // リポジトリのツリーか検索。どちらも出していなければ null
   files: ReactNode;
   paneled: boolean;
 };
 
-/** 作業場所のツリーか検索。題は、パネルの配置では出さず、アクティビティバーの選ばれたアイコンと、読み上げの領域の名前で分かるので渡さない */
+/** リポジトリのツリーか検索。題は、パネルの配置では出さず、アクティビティバーの選ばれたアイコンと、読み上げの領域の名前で分かるので渡さない */
 function SideFilesSlot({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="nd-side-files">

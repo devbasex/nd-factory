@@ -14663,6 +14663,40 @@
                       ]
                     },
 
+                    "terminals": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "open": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "ended": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "end_failed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "open",
+                            "ended",
+                            "end_failed"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+
                     "stop": {
                       "type": "object",
                       "properties": {
@@ -14941,6 +14975,7 @@
                     "runtime_update",
                     "node_switch_problem",
                     "own_service",
+                    "terminals",
                     "stop"
                   ],
 

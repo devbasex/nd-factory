@@ -4,7 +4,7 @@ import type { RouteClient } from "../src/app/operations.ts";
 import { EDITOR_EXTEND_INTERVAL_MS, EDITOR_LINGER_MS } from "../src/screens/local/editor-state.ts";
 import { sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 
-// 作業場所のツリー・検索・エディターのパネルが分け合う接続（docs/nd-factory/panel-layout.md の「作業場所と検索」）の、開く・閉じる・延ばすの数え方。
+// リポジトリのツリー・検索・エディターのパネルが分け合う接続（docs/nd-factory/panel-layout.md の「リポジトリと検索」）の、開く・閉じる・延ばすの数え方。
 // 中継は、つながらないままの偽にする。ファイルの操作の行き来は e2e（side-files.spec.ts・editor-panel.spec.ts）が見る
 
 class IdleSocket extends EventTarget {
