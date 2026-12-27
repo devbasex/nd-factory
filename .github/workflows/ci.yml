@@ -217,6 +217,8 @@ jobs:
     needs: [e2e-scope]
     if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}
     runs-on: ubuntu-26.04
+    # 時間切れの取り消しでは、下の成果物が残らない。Playwright の globalTimeout（8 分と 2 分）が先に当たるように、手順の見込みとの合計をこの値に収める
+    # （tools/test/ci-definition.test.ts が確かめる。#1954）
     timeout-minutes: 15
     # ブラウザーと、それが使うライブラリとフォントは、e2e-screens と同じイメージのものを使う。ランナーに apt で入れると、Ubuntu の置き場が遅い回に、テストの前に時間切れになる（#2149）。
     # nd ランタイムは root で動かないので、ランナーの利用者（1001）で動かす
