@@ -11,6 +11,7 @@ covers:
   - "apps/nd-runtime/src/context-extensions.ts"
   - "apps/api/src/modules/local/project-sessions.ts"
   - "apps/api/src/modules/local/session-carries.ts"
+  - "apps/api/src/modules/local/session-deletions.ts"
   - "apps/api/src/modules/local/session-moves.ts"
   - "apps/api/src/modules/local/session-names.ts"
   - "apps/api/src/modules/local/session-secrets.ts"
@@ -52,6 +53,7 @@ flowchart LR
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`src/project-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを、フロントの `screens/shared/theme-talk.ts` はテーマの相談かの見分けを持つ |
+| 削除のときに DB から消すもの | `modules/local/session-deletions.ts` | nd ランタイムが削除を終えたと知らせたときに、コンテナの行と同じトランザクションで消す行（キュー・ndf設定の値・引継ぎ文書の写しなど）と、その前に消す [実行の会話](session-queues.md#実行の会話の履歴)・受け入れテストの結果・相談の会話 |
 | ミッションの証明の決まり | `modules/local/missions.ts` | [ミッションの証明](../mission-freedom.md#受ける側でできていること) で呼ぶ操作のうち、要素ごとに断るものと、送る文に付ける送り元の印。印は、手元の Chrome のつないだタブから送る文にも付ける |
 | バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |

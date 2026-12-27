@@ -11,11 +11,11 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { repositoriesLine } from "./project-item.ts";
 import { type ProjectDraft, ProjectNewScreen } from "./project-new.tsx";
 import { ProjectSettingsScreen } from "./project-settings.tsx";
-import { type Transfer, TransferRow } from "./project-transfer-row.tsx";
+import { incomingTransfersSpec, TransferRow } from "./project-transfer-row.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
 import { SettingsFrame } from "./settings/settings-frame.tsx";
 import { FROM_LIST, usePaneFocus } from "./settings/settings-pane.tsx";
-import { type ReadSpec, useScreenRead } from "./shared/read.ts";
+import { useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, KeptNote, rowsOf } from "./shared/settings-parts.tsx";
 
@@ -35,16 +35,7 @@ function TeamTransfers({ client, io, team }: { client: RouteClient<"R27">; io: S
   const { t } = useI18n();
   const teamId = team.team_id;
   const returnTo = projectsPath(teamId);
-  const spec = useMemo(
-    (): ReadSpec<"R27", Transfer[]> => ({
-      reads: [{ op: "project_transfers.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      // ダミーは行を絞らないので、このチームへの移管だけを出す
-      select: (parts) => ((parts["project_transfers.list"] ?? []) as Transfer[]).filter((r) => r.to_team_id === teamId),
-    }),
-    [teamId, returnTo],
-  );
+  const spec = useMemo(() => incomingTransfersSpec<"R27">(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "screens.team.states.failed" });
   const rows = rowsOf(read);

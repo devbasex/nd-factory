@@ -174,6 +174,12 @@ const METERED = { ReturnConsumedCapacity: "TOTAL" } as const;
 const BATCH_GET_MAX = 100;
 
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
+  // 表か索引の 1 頁を読み、読んだ量を数える。only は、読む先ごとに違う指定
+  const queryPage = async (table: TableName, keyCond: KeyCondition, opts: QueryOptions, only: { ConsistentRead: boolean } | { IndexName: string }): Promise<Page> => {
+    const out = await client.send(new QueryCommand({ TableName: tableNameOf(names, table), ...only, ...keyConditionOf(keyCond), ...pageOptionsOf(opts), ...METERED }));
+    addReadUnits(out.ConsumedCapacity?.CapacityUnits);
+    return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
+  };
   return {
     async get(table, key, consistent) {
       const out = await client.send(new GetCommand({ TableName: tableNameOf(names, table), Key: keyOf(key), ConsistentRead: consistent, ...METERED }));
@@ -202,32 +208,9 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
       const batches = Array.from({ length: Math.ceil(keys.length / BATCH_GET_MAX) }, (_, i) => keys.slice(i * BATCH_GET_MAX, (i + 1) * BATCH_GET_MAX));
       return (await Promise.all(batches.map(read))).flat();
     },
-    async query(table, keyCond, opts) {
-      const out = await client.send(
-        new QueryCommand({
-          TableName: tableNameOf(names, table),
-          ...keyConditionOf(keyCond),
-          ConsistentRead: opts.consistent,
-          ...pageOptionsOf(opts),
-          ...METERED,
-        }),
-      );
-      addReadUnits(out.ConsumedCapacity?.CapacityUnits);
-      return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
-    },
-    async queryIndex(table, index, keyCond, opts) {
-      const out = await client.send(
-        new QueryCommand({
-          TableName: tableNameOf(names, table),
-          IndexName: index,
-          ...keyConditionOf(keyCond),
-          ...pageOptionsOf(opts),
-          ...METERED,
-        }),
-      );
-      addReadUnits(out.ConsumedCapacity?.CapacityUnits);
-      return { items: out.Items ?? [], lastKey: out.LastEvaluatedKey ?? null };
-    },
+    query: (table, keyCond, opts) => queryPage(table, keyCond, opts, { ConsistentRead: opts.consistent }),
+    // 索引は整合の読みを持たないので、ConsistentRead を送らない
+    queryIndex: (table, index, keyCond, opts) => queryPage(table, keyCond, opts, { IndexName: index }),
     async scan(table, opts) {
       const out = await client.send(
         new ScanCommand({

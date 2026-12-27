@@ -342,7 +342,15 @@ export function createRelayQueue<T extends { readonly request_id: string }>() {
       queue = [...queue, ...added];
       return added.length > 0;
     },
+    /** isReplaced に当たる依頼を、今読めたもので置き換える。送るものがあれば真 */
+    replace(isReplaced: (item: T) => boolean, found: readonly T[]): boolean {
+      const waiting = found.filter((item) => !done.has(item.request_id));
+      queue = [...queue.filter((item) => !isReplaced(item)), ...waiting];
+      return waiting.length > 0;
+    },
     next: (): T | null => queue[0] ?? null,
+    /** 先頭から max 件まで */
+    batch: (max: number): T[] => queue.slice(0, max),
     /** 結果を書き終えた依頼を外す */
     settle(item: T): void {
       done.add(item.request_id);
@@ -353,22 +361,13 @@ export function createRelayQueue<T extends { readonly request_id: string }>() {
 
 /** 受け取った返しの並びと、送り終えたもの。同じ返しを 2 回送らない */
 export function createTriageQueue() {
-  let queue: PlacedTriage[] = [];
-  const done = new Set<string>();
+  const { add, batch, settle } = createRelayQueue<PlacedTriage>();
   return {
-    /** 読めた返しを足す。新しく足したものがあれば真 */
-    add(found: readonly PlacedTriage[]): boolean {
-      const added = found.filter((item) => !done.has(item.request_id) && !queue.some((q) => q.request_id === item.request_id));
-      queue = [...queue, ...added];
-      return added.length > 0;
-    },
+    add,
     /** 次に送るもの */
-    next: (): PlacedTriage[] => queue.slice(0, APPROVAL_TRIAGES_MAX),
+    next: (): PlacedTriage[] => batch(APPROVAL_TRIAGES_MAX),
     /** 結果を書き終えた返しを外す */
-    settle(items: readonly PlacedTriage[]): void {
-      for (const item of items) done.add(item.request_id);
-      queue = queue.filter((q) => !done.has(q.request_id));
-    },
+    settle: (items: readonly PlacedTriage[]): void => items.forEach(settle),
   };
 }
 
