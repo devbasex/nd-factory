@@ -1,9 +1,11 @@
 import { ownIssuesResult, type OwnIssuesWanted } from "@nd-factory/contracts/machine-endpoint";
 import type { OwnIssuesFound } from "@nd-factory/contracts/rows/local";
+import type { PlanFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createOwnIssuesReader, readOwnIssues } from "../src/own-issues.ts";
-import { type PlanFacts, planFactsOf } from "../src/plan-facts.ts";
+import { planFactsOf } from "../src/plan-facts.ts";
+import { localJobs } from "./fixtures/session-jobs.ts";
 
 // 計画に無い自分の Issue / チケットを、コンテナの中で読む（#2615。own-issues.md）。コンテナの中のコマンドは偽物
 
@@ -93,7 +95,7 @@ async function read(world: World, plan: PlanFacts | null = planOf({ "/work/web":
   const { place, queries } = container(world);
   const parts: OwnIssuesFound[] = [];
   const wanted: OwnIssuesWanted = { session_id: SESSION, read_id: READ, github_user_ids: ["1001"], repositories };
-  const found = await readOwnIssues(wanted, { sessionPlace: async () => place, maskOf: async () => (text) => text.replaceAll("hunter2", "***"), planOf: () => plan, nowMs: () => NOW }, (part) => parts.push(part));
+  const found = await readOwnIssues(wanted, { jobs: localJobs((_id, command) => place.run(command)), isRunning: async () => true, maskOf: async () => (text) => text.replaceAll("hunter2", "***"), planOf: () => plan, nowMs: () => NOW }, (part) => parts.push(part));
   for (const one of [...parts, found]) expect(ownIssuesResult.safeParse({ session_id: SESSION, read_id: READ, found: one }).error).toBeUndefined();
   return { found, parts, queries, numbers: found.issues.map(({ number }) => number) };
 }
@@ -213,7 +215,7 @@ describe("読む頼みを受ける", () => {
   it("同じ頼みは、結果を送るまで読み直さない。読めた分は、続きの結果ができるまで印を付けて持つ", async () => {
     const { place, queries } = container({ github: { "acme/web": issues(1, 200) }, clones: [WEB] });
     const seen: (true | undefined)[] = [];
-    const reader = createOwnIssuesReader({ sessionPlace: async () => place, maskOf: async () => (text) => text, planOf: () => planOf({ "/work/web": { queue: range(101, 90) } }), nowMs: () => NOW, onDone: () => seen.push(...reader.results().map(({ more }) => more)) });
+    const reader = createOwnIssuesReader({ jobs: localJobs((_id, command) => place.run(command)), isRunning: async () => true, maskOf: async () => (text) => text, planOf: () => planOf({ "/work/web": { queue: range(101, 90) } }), nowMs: () => NOW, onDone: () => seen.push(...reader.results().map(({ more }) => more)) });
     const wanted: OwnIssuesWanted = { session_id: SESSION, read_id: READ, github_user_ids: ["1001"], repositories: ["acme/web"] };
     reader.accept([wanted]);
     reader.accept([wanted]);

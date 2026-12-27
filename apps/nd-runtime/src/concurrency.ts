@@ -1,7 +1,9 @@
 import type { NdfSupervisorName } from "@nd-factory/contracts/ndf-run";
 import { CONTAINER_CONCURRENCY_DEFAULT, MACHINE_CONCURRENCY_DEFAULT, type SessionQueue } from "@nd-factory/contracts/rows/local";
+import type { SessionJobParams, SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { CommandRunner } from "./command.ts";
 import { SESSION_ENV } from "./session-shell.ts";
+import { storageCap } from "./storage-cleanup.ts";
 
 // 同時実行の上限（docs/nd-factory/detail/runner.md の「同時実行の上限」。#628）。
 // 上限は、コンテナごと（ふだん調整する値）とマシン全体（使いすぎを防ぐ安全弁）の 2 段。数えるのは実行中の `ndf run` だけで、
@@ -66,7 +68,7 @@ export function loadOf(id: string, queue: SessionQueue | null): ContainerLoad {
 
 export type Allotment = {
   /** コンテナごとに渡す上限。NDF は 1 より小さい上限を受けないので、1 以上にする */
-  readonly limits: ReadonlyMap<string, number>;
+  readonly limits: Map<string, number>;
   /** 最後にスロットを渡したコンテナ。次の回は、その次のコンテナから渡す */
   readonly last: string | null;
 };
@@ -120,13 +122,19 @@ export async function readDockerMemory(docker: CommandRunner, signal?: AbortSign
   }
 }
 
+/** 上限の割り振り 1 回分を決める。ストレージの段階が抑制なら半分、停止なら今動いている数に固定する（disk-space.md の「段階と動き」） */
+export function allotSlots({ settings, memory_bytes, storage_stage, loads, previous, last }: SessionJobParams<"allot_slots">): SessionJobResult<"allot_slots"> {
+  const chosen = limitsOf(settings, memory_bytes);
+  return allot(loads, { ...chosen, machine: storageCap(storage_stage, chosen.machine) }, previous, last);
+}
+
 /**
- * コンテナのスーパーバイザーに上限を伝える。`command` は、キューを読めたときの `ndf supervisor` の名前。スーパーバイザーが居なければ伝えない（no_runner）。次の読み取りで、もう一度試す。
+ * コンテナのスーパーバイザーに上限を伝える。`sh` は、コンテナの中で sh を打つ実行器。`command` は、キューを読めたときの `ndf supervisor` の名前。スーパーバイザーが居なければ伝えない（no_runner）。次の読み取りで、もう一度試す。
  * 止める合図のほかでは投げない
  */
-export async function applyLimit(docker: CommandRunner, container: string, limit: number, command: NdfSupervisorName, signal?: AbortSignal): Promise<"applied" | "no_runner" | "failed"> {
+export async function applyLimit(sh: CommandRunner, limit: number, command: NdfSupervisorName, signal?: AbortSignal): Promise<"applied" | "no_runner" | "failed"> {
   try {
-    const result = await docker(["exec", container, "sh", "-c", APPLY, "sh", String(limit), command], { timeoutMs: APPLY_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+    const result = await sh(["-c", APPLY, "sh", String(limit), command], { timeoutMs: APPLY_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     return result.code === 0 ? "applied" : result.code === NO_RUNNER ? "no_runner" : "failed";
   } catch {
     signal?.throwIfAborted();

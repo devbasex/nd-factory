@@ -19,6 +19,7 @@ import { createSessionManager } from "../session-manager.ts";
 import { createSessionGenerations } from "../session-generations.ts";
 import { createHandoffReceiver } from "../session-handoffs.ts";
 import { createSecretReceiver } from "../session-secrets.ts";
+import { maskedRunner } from "../session-shell.ts";
 import type { RunBase } from "./base.ts";
 
 // セッションのコンテナと、始める途中のセッションへ渡すもの（シークレット・クラウドの証明・ミッションの証明・引継ぎ文書・PC の設定）の受け取り手
@@ -166,11 +167,13 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   /** 動いているセッションのコンテナ。会話のコンテナの ID は、セッションの ID と同じ */
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
+  const maskedRunnerOf = (sessionId: string, command: string): CommandRunner => maskedRunner(sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
   return {
     manager: sessionContainers,
     places: sessionPlaces,
+    isRunning: async (sessionId: string): Promise<boolean> => (await sessionPlaces()).some((place) => place.container_id === sessionId),
     /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
-    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, operate: async (operation) => await runtimeContainer.operate(operation), signal })),
+    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), signal })),
     /** セッションのコンテナの名前 */
     containerOf,
     generations,

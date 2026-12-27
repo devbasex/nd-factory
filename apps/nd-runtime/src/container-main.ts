@@ -3,7 +3,7 @@ import type { Readable, Writable } from "node:stream";
 import { collectRequest } from "@nd-factory/contracts/machine-endpoint";
 import { CHANNEL_PROTOCOL, type DockerOperation, RPC_ERROR, SESSION_JOBS, type SessionJobName } from "@nd-factory/contracts/runtime-channel";
 import { commandOutcome } from "@nd-factory/contracts/runtime-channel/command";
-import type { z } from "zod";
+import { z } from "zod";
 import { collectResponseOf, RELAY_ROOT } from "./collect.ts";
 import type { CommandRunner } from "./command.ts";
 import { createRpcPeer, RpcRefusal } from "./rpc-peer.ts";
@@ -36,18 +36,19 @@ export async function containerMain(argv: readonly string[], io: ContainerIo): P
   const sha256 = sha256Hex(await readFile(io.scriptPath));
   const operate = async (operation: DockerOperation, timeoutMs: number): Promise<unknown> => await peer.request("docker", operation, timeoutMs);
   /** セッションのコンテナの中のコマンドは、本体の Docker の決めた操作に頼んで打つ */
-  const runnerOf = (session_id: string, command: string): CommandRunner => async (args, { cwd, input, timeoutMs = EXEC_MS } = {}) => {
-    const operation: DockerOperation = { name: "session_exec", session_id, command, args: [...args], timeout_ms: timeoutMs, ...(cwd === undefined ? {} : { cwd }), ...(input === undefined ? {} : { input }) };
+  const execOf = (session_id: string, command: string, extra: { masked?: true } = {}): CommandRunner => async (args, { cwd, input, timeoutMs = EXEC_MS } = {}) => {
+    const operation: DockerOperation = { name: "session_exec", session_id, command, args: [...args], timeout_ms: timeoutMs, ...extra, ...(cwd === undefined ? {} : { cwd }), ...(input === undefined ? {} : { input }) };
     const outcome = commandOutcome.parse(await operate(operation, timeoutMs + EXEC_MARGIN_MS));
     if ("error" in outcome) throw Object.assign(new Error("コマンドが終わりませんでした"), { code: outcome.error });
     return outcome;
   };
-  const jobs = createSessionJobs({ runnerOf, operate });
+  const jobs = createSessionJobs({ runnerOf: (sessionId, command) => execOf(sessionId, command), maskedRunnerOf: (sessionId, command) => execOf(sessionId, command, { masked: true }), operate });
   const peer = createRpcPeer(io.stdin, io.stdout, async (method, params) => {
     if (method === "collect") return await collectResponseOf(io.relayRoot ?? RELAY_ROOT, paramsOf(collectRequest, params));
     if (!isSessionJob(method)) throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");
     const job = jobs[method] as (params: unknown) => Promise<unknown>;
-    return await job(paramsOf<unknown>(SESSION_JOBS[method].params, params));
+    const { params: given, result } = SESSION_JOBS[method] as { params: z.ZodType; result: z.ZodType };
+    return z.encode(result, await job(paramsOf(given, params)));
   });
   try {
     await peer.request("hello", { sha256, protocol: CHANNEL_PROTOCOL, jobs: Object.keys(SESSION_JOBS) }, HELLO_TIMEOUT_MS);

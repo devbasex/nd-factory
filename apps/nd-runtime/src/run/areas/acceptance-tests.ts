@@ -1,8 +1,7 @@
 import { join } from "node:path";
 import { type AcceptanceSummaries, type AcceptanceTestsCreateRequest, acceptanceTestsCreateResponse } from "@nd-factory/contracts/machine-endpoint";
-import { type AcceptanceList, acceptanceListsOf, requestsOf, savedAcceptanceLists, summariesOf } from "../../acceptance-tests.ts";
-import { cloneOf } from "../../session-approvals.ts";
-import { readAsks } from "../../session-asks.ts";
+import type { AcceptanceList } from "@nd-factory/contracts/runtime-channel/queues";
+import { requestsOf, savedAcceptanceLists, summariesOf } from "../../acceptance-tests.ts";
 import { readTextOrNull, writeSmall } from "../../state.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
@@ -23,7 +22,7 @@ async function readSaved(dir: string): Promise<Map<string, AcceptanceList[]>> {
 }
 
 /** 受け入れテストの一覧の要約値と数をハートビートに載せ、サーバーが求めた一覧を送る（docs/nd-factory/detail/acceptance-tests.md） */
-export function createArea({ base: { dir, log, signal, status }, link: { exchange, finish }, sessions, queues }: RunContext): RunArea {
+export function createArea({ base: { dir, log, status }, link: { exchange, finish }, sessions, queues }: RunContext): RunArea {
   /** セッションごとの一覧。止まったセッションの分も持つ。初めて読むまでは null */
   let lists: Map<string, AcceptanceList[]> | null = null;
   /** 知らせる要約値と数。行を持つ NDF から読めた、動いているセッションの分だけ */
@@ -37,14 +36,6 @@ export function createArea({ base: { dir, log, signal, status }, link: { exchang
   let sending: AcceptanceTestsCreateRequest[][] = [];
 
   const summariesNow = (): AcceptanceSummaries[] => [...summaries].map(([session_id, listed]) => ({ session_id, lists: listed }));
-
-  /** 回答を待つ検証依頼の行の ID。読めなければ null */
-  const readAsked = async (sessionId: string): Promise<ReadonlySet<string> | null> => {
-    const place = (await sessions.places()).find(({ container_id }) => container_id === sessionId);
-    const clone = place === undefined ? null : await cloneOf(place, signal);
-    const asks = place === undefined || clone === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
-    return asks === null ? null : new Set(asks.waiting.flatMap(({ material }) => material.verify?.acceptance_test_id ?? []));
-  };
 
   /** キューと一緒に読んだ行を一覧にする。知らせるものが変わったら真 */
   const readSessions = async (): Promise<boolean> => {
@@ -60,13 +51,7 @@ export function createArea({ base: { dir, log, signal, status }, link: { exchang
         continue;
       }
       if (readAt.get(session_id) === read.at) continue;
-      const built = await acceptanceListsOf({
-        rows: read.rows,
-        readAt: new Date(read.at).toISOString(),
-        previous: known.get(session_id) ?? [],
-        githubOf: (path) => facts.origins.get(path) ?? null,
-        readAsked: async () => await readAsked(session_id),
-      });
+      const built = await sessions.jobs.build_acceptance_lists({ session_id, rows: read.rows, read_at: new Date(read.at).toISOString(), previous: known.get(session_id) ?? [], origins: facts.origins });
       if (built === null) continue;
       readAt.set(session_id, read.at);
       known.set(session_id, built.lists);

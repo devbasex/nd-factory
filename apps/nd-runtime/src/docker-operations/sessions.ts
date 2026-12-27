@@ -1,5 +1,5 @@
 import { sessionNames } from "../session-containers.ts";
-import { sessionRunner } from "../session-shell.ts";
+import { maskedRunner, sessionRunner } from "../session-shell.ts";
 import { type AreaOperations, DOCKER_SHORT_MS, type DockerOperationDeps, outcomeOf, ownContainerId, refuse, SESSION_USER } from "./area.ts";
 
 // セッションの範囲の、Docker の決めた操作
@@ -17,10 +17,12 @@ export const OPERATIONS: AreaOperations<"sessions"> = {
       return id === "" ? [] : [{ id, running: state === "running" }];
     });
   },
-  session_exec: async (deps, { session_id, command, args, cwd, input, timeout_ms }) => {
+  session_exec: async (deps, { session_id, command, args, cwd, input, masked, timeout_ms }) => {
     const id = await ownSessionId(deps, session_id);
     const target = [...(input === undefined ? [] : ["--interactive"]), "--user", SESSION_USER, id];
-    const run = sessionRunner(deps.docker, target, command, async () => await deps.maskOf(session_id));
+    const maskOf = async () => await deps.maskOf(session_id);
+    const plain = sessionRunner(deps.docker, target, command, maskOf);
+    const run = masked === true ? maskedRunner(plain, maskOf) : plain;
     return await outcomeOf(run(args, { timeoutMs: timeout_ms, signal: deps.signal, ...(cwd === undefined ? {} : { cwd }), ...(input === undefined ? {} : { input }) }));
   },
 };

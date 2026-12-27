@@ -124,14 +124,14 @@ describe("コマンド", () => {
 
   it("スーパーバイザーが居るときだけ、上限を引数で渡す", async () => {
     const calls: (readonly string[])[] = [];
-    const docker = (code: number): CommandRunner => async (args) => (calls.push(args), { code, stdout: "", stderr: "" });
-    expect(await applyLimit(docker(0), "nd-abc", 3, "supervisor")).toBe("applied");
+    const sh = (code: number): CommandRunner => async (args) => (calls.push(args), { code, stdout: "", stderr: "" });
+    expect(await applyLimit(sh(0), 3, "supervisor")).toBe("applied");
     const args = calls[0]!;
-    expect(args.slice(0, 4)).toEqual(["exec", "nd-abc", "sh", "-c"]);
-    expect(args[4]).toContain('"$2" --concurrency "$1" --detach');
-    expect(args[4]).toContain(".metrics.runner != null");
-    expect(args.slice(5)).toEqual(["sh", "3", "supervisor"]);
-    expect(await applyLimit(docker(3), "nd-abc", 3, "supervisor")).toBe("no_runner");
-    expect(await applyLimit(docker(1), "nd-abc", 3, "supervisor")).toBe("failed");
+    expect(args[0]).toBe("-c");
+    expect(args[1]).toContain('"$2" --concurrency "$1" --detach');
+    expect(args[1]).toContain(".metrics.runner != null");
+    expect(args.slice(2)).toEqual(["sh", "3", "supervisor"]);
+    expect(await applyLimit(sh(3), 3, "supervisor")).toBe("no_runner");
+    expect(await applyLimit(sh(1), 3, "supervisor")).toBe("failed");
   });
 });

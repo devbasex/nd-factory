@@ -1,15 +1,9 @@
 import { isOrderable } from "@nd-factory/contracts/queue-order";
+import type { PlanFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { z } from "zod";
 
 // `ndf supervisor --status` の結果のうち、計画に無い自分の Issue / チケットを決めるのに使う値（#2615。docs/nd-factory/detail/own-issues.md）。
-// フロントへ送るキューは上限で切るので、切る前の番号を手元だけで持つ。送らない
-
-/** 計画のリポジトリ 1 つ。outside は流してよい範囲の外にある番号、queued は順番待ちの項目の名前（並び順） */
-type PlannedRepo = { readonly leaving: boolean; readonly numbers: ReadonlySet<number>; readonly outside: ReadonlySet<number>; readonly queued: readonly string[] };
-/** `ndf supervisor --ask` の要望 1 つを NDF が判断した結果 */
-type WishOutcome = { readonly repo: string; readonly text: string; readonly at: string; readonly refused: boolean; readonly reasons: readonly string[] };
-/** repos のキーは clone の場所。at は読んだ時刻（ミリ秒） */
-export type PlanFacts = { readonly at: number; readonly repos: ReadonlyMap<string, PlannedRepo>; readonly wishes: readonly WishOutcome[] };
+// フロントへ送るキューは上限で切るので、切る前の番号を手元だけで持つ。サーバーへは送らない
 
 const numbers = z.array(z.int()).catch([]);
 const planOutput = z.looseObject({

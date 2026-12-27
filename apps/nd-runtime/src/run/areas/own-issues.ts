@@ -10,7 +10,8 @@ export function createArea({ base: { dir, now, signal, status, waker }, sessions
     if (hasResults()) waker.wake();
   };
   const deps: OwnIssuesDeps = {
-    sessionPlace: async (sessionId) => (await sessions.places()).find((place) => place.container_id === sessionId) ?? null,
+    jobs: sessions.jobs,
+    isRunning: sessions.isRunning,
     maskOf: sessions.manager.maskOf,
     planOf: (sessionId) => queues.issueFacts.get(sessionId)?.plan ?? null,
     nowMs: now,

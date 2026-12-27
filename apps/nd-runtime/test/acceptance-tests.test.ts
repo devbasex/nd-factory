@@ -1,6 +1,7 @@
 import { acceptanceTestsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
 import { describe, expect, it } from "vitest";
-import { type AcceptanceList, acceptanceListsOf, type ListsRead, requestsOf } from "../src/acceptance-tests.ts";
+import type { AcceptanceList } from "@nd-factory/contracts/runtime-channel/queues";
+import { acceptanceListsOf, type ListsRead, requestsOf } from "../src/acceptance-tests.ts";
 
 // NDF の受け入れテストの行を、送る一覧にする（docs/nd-factory/detail/acceptance-tests.md の「nd ランタイムの読み取り」）
 

@@ -25,3 +25,13 @@ export const sessionRunner =
     const result = await docker(["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), ...target, ...inside], rest);
     return command === "ndf" && result.code !== 0 ? maskedResult(result, (await maskOf()) ?? (() => "")) : result;
   };
+
+/** 出力の全部から、渡したシークレットの値を伏せて返す実行器。渡した値が分からなければ、出力を返さずに投げる */
+export const maskedRunner =
+  (run: CommandRunner, maskOf: () => Promise<Mask | null>): CommandRunner =>
+  async (args, opts) => {
+    const result = await run(args, opts);
+    const mask = await maskOf();
+    if (mask === null) throw Object.assign(new Error("渡したシークレットの値が分かりません"), { code: "EMASK" });
+    return maskedResult(result, mask);
+  };

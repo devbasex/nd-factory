@@ -18,6 +18,8 @@ export const OPERATIONS = [
     cwd: commandCwd.optional(),
     // 標準入力へ渡す文
     input: z.string().max(8_388_608).optional(),
+    // 出力の全部から、渡したシークレットの値を伏せて返す
+    masked: z.literal(true).optional(),
     timeout_ms: z.int().min(1).max(120_000),
   }),
 ] as const;

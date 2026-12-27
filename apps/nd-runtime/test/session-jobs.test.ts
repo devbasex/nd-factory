@@ -8,9 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { createRuntimeContainer, type RuntimeContainer } from "../src/runtime-container.ts";
 import { sessionNames } from "../src/session-containers.ts";
-import { createSessionJobs, delegateJobs } from "../src/session-jobs.ts";
+import { delegateJobs } from "../src/session-jobs.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { type FakePartDocker, fakePartDocker, noOperationTargets, speaking } from "./fixtures/runtime-container.ts";
+import { localJobs } from "./fixtures/session-jobs.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // セッションの仕事をコンテナの部分へ任せ、動かなければ本体で行う（#1766）。偽の Docker の中で本物のコンテナの部分を動かす
@@ -75,12 +76,9 @@ beforeEach(async () => {
     now: () => NOW,
     log: (kind) => void logs.push(kind),
   });
-  local = createSessionJobs({
-    runnerOf: (_id, command) => async (args) => {
-      direct.push([command, ...args]);
-      return inside([command, ...args]);
-    },
-    operate: async (operation) => await container.operate(operation),
+  local = localJobs((_id, command) => async (args) => {
+    direct.push([command, ...args]);
+    return inside([command, ...args]);
   });
   jobs = delegateJobs(container, local);
 });

@@ -319,7 +319,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       const { peer } = channel ?? {};
       if (peer === undefined) throw new Error("通り道が開いていません");
       try {
-        return SESSION_JOBS[name].result.parse(await peer.request(name, params, SESSION_JOB_MS)) as SessionJobResult<typeof name>;
+        return SESSION_JOBS[name].result.parse(await peer.request(name, z.encode(SESSION_JOBS[name].params as z.ZodType, params), SESSION_JOB_MS)) as SessionJobResult<typeof name>;
       } catch (error) {
         // 仕事を行えないコンテナの部分は、通り道を閉じて数え、続けば前の実装へ戻す。もう閉じていれば、数え終えている
         if (channel?.peer === peer) {
