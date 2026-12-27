@@ -51,9 +51,9 @@ import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkSession, readContainers } from "./consultations.ts";
-import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
+import { ownMachine, ownSession, readInputs, sharedOwnMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
-import { ANY, isMovedAway, type ListedSessionRow, readSessions } from "./rows.ts";
+import { ANY, isMovedAway, type ListedSessionRow, readContainerSessions, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
@@ -273,7 +273,8 @@ export async function readQueue(db: Db, machineId: string, sessionId: string, no
 // run は、フロントが詳細を開いている実行。人が読んだときだけ残し、nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
 const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as { readonly machine_id: string; readonly session_id: string; readonly run?: QueueRunTarget };
-  const own = await ownSession(ctx, item);
+  // フロントは、すべてのセッションの分を 1 回の要求で読む
+  const own = await ownSession(ctx, item, sharedOwnMachine);
   if (own === null) return EMPTY_LIST;
   const { machine, sessionId } = own;
   const nowMs = ctx.clock.epochMs();
@@ -288,7 +289,7 @@ const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
 async function failureTriageOf(db: Db, machineId: Id<"mch">, { session_id, queue }: SessionQueueRow, nowMs: number) {
   const stops = queueStops(queue, nowMs);
   if (stops.length === 0) return { asked: [] };
-  const [container, sessions, inputs] = await Promise.all([load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id }), "local"), readSessions(db, machineId), readInputs(db, machineId, nowMs)]);
+  const [container, sessions, inputs] = await Promise.all([load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id }), "local"), readContainerSessions(db, machineId, [session_id]), readInputs(db, machineId, nowMs, false)]);
   const escalated = (container?.row.escalated_failures ?? []).filter((e) => stops.some((s) => s.repo === e.repo && s.name === e.name && s.reason === e.reason && isEscalated(s.since, e.at)));
   return { asked: askedFailures(session_id, stops, inputs, sessions), triager: container === null ? null : triagerOf(container.row, sessions, nowMs), escalated };
 }

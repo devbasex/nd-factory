@@ -95,7 +95,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
   const db: Db = {
     ...table.db,
     async queryIndex(name, index, key) {
-      if (index === "local-sessions") return table.db.queryIndex(name, index, key, {});
+      if (index === "local-sessions" || index === "container-sessions") return table.db.queryIndex(name, index, key, {});
       const column = KEYS[index];
       const { partition, sort } = key;
       return { items: table.rows(name).filter((r) => column === partition.column && r[column] === partition.value && (sort === undefined || (sort.op === "=" && r[sort.column] === sort.value)) && (index !== "waiting" || r["waiting_since"] !== undefined)) as never, lastKey: null };

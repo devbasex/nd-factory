@@ -804,7 +804,7 @@ describe("localSessionsListHandler", () => {
         { container_id: "dev-1", container_name: "dev-1", state: "running", last_seen_at: "2026-12-11T03:00:00.000Z" },
         { container_id: "dev-2", container_name: null, state: "removed", last_seen_at: "2026-12-01T03:00:00.000Z", removed_at: "2026-12-02T00:00:00.000Z" },
         { container_id: "dev-3", container_name: null, state: "stopped", last_seen_at: "2026-12-10T03:00:00.000Z" },
-      ] })),
+      ], status_keys: { "dev-9#run-9": NOW } })),
     );
     const sesOf = (n: number) => id("ses", n);
     // セッションのコンテナは、マシンが届けた置き場の状態でなくコンテナの状態で分ける
@@ -816,11 +816,13 @@ describe("localSessionsListHandler", () => {
     seedSession(e, { container_id: "dev-2", session_id: "run-2" });
     seedSession(e, { container_id: "dev-3", session_id: "run-3" });
     seedSession(e, { container_id: "dev-9", session_id: "run-9" });
-    for (const n of [1, 2, 3, 4]) seedSession(e, { container_id: sesOf(n), session_id: `org-${n}` });
+    // dev-8 は置き場も会話の状態も届いていない。5 番のセッションは、削除してコンテナの行が無い（#2940）
+    seedSession(e, { container_id: "dev-8", session_id: "run-8" });
+    for (const n of [1, 2, 3, 4, 5]) seedSession(e, { container_id: sesOf(n), session_id: `org-${n}` });
     const keys = async (item: Record<string, unknown>) => (await listSessions(e, item)).items.map(keyOf).sort();
     expect(await keys({ state: "active" })).toEqual(["dev-1/run-0", "dev-1/run-1", "dev-9/run-9", `${sesOf(1)}/org-1`].sort());
-    expect(await keys({ state: "ended" })).toEqual(["dev-2/run-2", "dev-3/run-3", `${sesOf(2)}/org-2`, `${sesOf(3)}/org-3`, `${sesOf(4)}/org-4`].sort());
-    expect(await keys({})).toHaveLength(9);
+    expect(await keys({ state: "ended" })).toEqual(["dev-2/run-2", "dev-3/run-3", "dev-8/run-8", `${sesOf(2)}/org-2`, `${sesOf(3)}/org-3`, `${sesOf(4)}/org-4`, `${sesOf(5)}/org-5`].sort());
+    expect(await keys({})).toHaveLength(11);
     expect(await keys({ state: "active", machine_id: MCH, container_id: "dev-3", session_id: "run-3" })).toEqual([]);
     expect(firstOf(await dispatch(callOf("local_sessions.list", { state: "stopped" }, human(OWNER)), e.deps))).toMatchObject({ ok: false, status: 400 });
   });

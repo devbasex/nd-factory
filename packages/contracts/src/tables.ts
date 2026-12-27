@@ -216,6 +216,8 @@ export const TABLES = defineTables([
     indexes: [
       { name: "purge-pending", partitionKey: "purge_pending", sortKey: "sk", projection: ["machine_id", "user_id"] },
       { name: "local-sessions", partitionKey: "pk", sortKey: "started_at", projection: ["container_id"] },
+      // 同じ会話の行を、コンテナごとに引く索引。動いているセッションの一覧が、終わった会話の数によらず読むために使う（#2940）
+      { name: "container-sessions", partitionKey: "container_id", sortKey: "started_at", projection: ["machine_id"] },
     ],
     rows: [
       { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
