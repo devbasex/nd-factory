@@ -20,18 +20,21 @@ export type PanelDock = {
   pinPanel: (id: string) => void;
   // 開いている文書のタブを、前に出さずに URL（to）の版に替える
   retargetDocument: (id: string, to: string) => void;
+  // システムメッセージの履歴を開く。もう開いていれば、そのタブへ移る。配置を描き終える前なら、描き終えてから開く
+  openMessages: () => void;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
 
 // carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ。currentOf は、つながる会話の今の会話を引く口。
 // pinning は、開いたら固定する詳細（承認待ちの詳細・実行の詳細）か文書のタブの id。
+// opensMessages は、配置を描き終えたらシステムメッセージの履歴を開くか。
 // focused は、1 つずつ出す幅（パネルの配置で描かない幅）との間を移るときに、前の並べ方の本文にあったフォーカス
-export type DockState = { api: DockviewApi | null; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; pinning: string | null; layout: (api: DockviewApi) => void };
+export type DockState = { api: DockviewApi | null; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; pinning: string | null; opensMessages: boolean; layout: (api: DockviewApi) => void; openMessages: (api: DockviewApi) => void };
 
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, carried: null, focused: null, currentOf: (ids) => ids, pinning: null, layout: () => {} };
+  const state: DockState = { api: null, carried: null, focused: null, currentOf: (ids) => ids, pinning: null, opensMessages: false, layout: () => {}, openMessages: () => {} };
   return {
     state,
     reset() {
@@ -58,6 +61,10 @@ export function createPanelDock(): PanelDock & { state: DockState } {
     },
     retargetDocument(id, to) {
       state.api?.getPanel(id)?.api.updateParameters({ to });
+    },
+    openMessages() {
+      if (state.api === null) state.opensMessages = true;
+      else state.openMessages(state.api);
     },
     bound: () => state.api !== null,
   };

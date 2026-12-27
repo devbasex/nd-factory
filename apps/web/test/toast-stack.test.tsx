@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useLocation } from "react-router";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { createSystemMessages, type SystemMessage, SystemMessagesContext } from "../src/ui/system-messages.ts";
 import { NOTICE_MS, ToastStack } from "../src/ui/toast-stack.tsx";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
@@ -17,12 +19,25 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+let place: unknown;
+function Place() {
+  place = useLocation().state;
+  return null;
+}
+
+/** フィーチャートグル message_history。既定は、読めていないのと同じ Off */
+let flags = new Map<string, boolean>();
+afterEach(() => void (flags = new Map()));
+
 function open(...messages: SystemMessage[]) {
   const store = createSystemMessages();
   const { host } = render(
     <SystemMessagesContext value={store}>
       <button type="button" id="before" />
-      <ToastStack />
+      <Place />
+      <FeatureFlagsContext value={flags}>
+        <ToastStack />
+      </FeatureFlagsContext>
     </SystemMessagesContext>,
   );
   const sync = (...next: SystemMessage[]) => act(() => store.sync(["pc-1"], next));
@@ -89,6 +104,18 @@ describe("ToastStack", () => {
     expect(kinds()).toEqual(["a", "b", "c", "d", "update"]);
     click(buttonNamed(host, "まとめて表示"));
     expect(kinds()).toEqual(["a", "b", "c"]);
+  });
+
+  it("履歴のトグルが On なら、「ほか N 件」は履歴を開き、期限のある問いだけを残して、出ていたものを閉じる", () => {
+    flags = new Map([["message_history", true]]);
+    const { host, kinds } = open(updated, message("a"), message("b"), message("c"), message("ask", { first: true }));
+    expect(kinds()).toEqual(["ask", "a", "b"]);
+    const more = buttonNamed(host, "ほか 2 件")!;
+    expect(more.hasAttribute("aria-expanded")).toBe(false);
+    click(more);
+    expect(kinds()).toEqual(["ask"]);
+    // パネルの配置の無い所では、1 つのページで開く
+    expect(place).toMatchObject({ messages: true });
   });
 
   it("まとめて隠れている間は、消えるまでの時間を数えない", () => {

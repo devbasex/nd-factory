@@ -108,7 +108,10 @@ const live = (rows: readonly ListedSession[]): readonly ListedSession[] => rows.
 export const waitingPath = (key?: string): string => (key === undefined ? routePath("R16") : `${routePath("R16")}?${new URLSearchParams({ item: key })}`);
 
 /** ベル・アクティビティバーのアイコン・人のマークに重ねる件数。0 件と、読めていない間（null）は出さない */
-export const badgeCount = (items: readonly unknown[] | null): string | null => (items === null || items.length === 0 ? null : items.length > 99 ? "99+" : String(items.length));
+export const badgeCount = (items: readonly unknown[] | null): string | null => (items === null || items.length === 0 ? null : countText(items.length));
+
+/** 小さく添える件数の文字 */
+export const countText = (count: number): string => (count > 99 ? "99+" : String(count));
 
 /** 承認と `ndf ask` の質問の行の鍵 */
 export const approvalKey = (approvalId: string): string => `approval:${approvalId}`;

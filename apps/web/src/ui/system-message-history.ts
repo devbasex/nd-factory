@@ -1,4 +1,5 @@
 import type { Clock } from "@nd-factory/core/clock";
+import { createContext, useSyncExternalStore } from "react";
 import { type ScreenDevice, STATE_TARGET } from "../app/device-view.ts";
 import { messageId, type MessageRecord, type MessageStyle, type SyncedMessages, type SystemMessage } from "./system-messages.ts";
 
@@ -12,7 +13,7 @@ export const HISTORY_LIMIT = 200;
 const LOCK = "nd-system-message-history";
 
 /** 同じ知らせの続きをまとめた 1 行。時刻は UTC のミリ秒 */
-type HistoryRow = {
+export type HistoryRow = {
   scope: string;
   kind: string;
   mark: string;
@@ -28,6 +29,16 @@ type HistoryRow = {
 };
 type Rows = readonly HistoryRow[];
 type Change = (rows: Rows) => Rows;
+
+/** 行の見分け。同じ知らせでも、消した後や「解消」の後に起きたものは別の行になる */
+export const historyRowId = (row: Pick<HistoryRow, "scope" | "kind" | "firstAt">): string => `${messageId(row)}:${row.firstAt}`;
+
+/** まとめて消せる行。直ったものと、対処の要らないもの */
+export const isClearable = ({ style, resolvedAt }: Pick<HistoryRow, "style" | "resolvedAt">): boolean => style === "notice" || resolvedAt !== null;
+
+/** 端末のデータとのつながり。reading は端末の行を読んでいる間、saved は残せている、unsaved は開いている間だけ覚えている */
+export type HistoryStorage = "reading" | "saved" | "unsaved";
+
 type Occurrence = Pick<HistoryRow, "scope" | "kind" | "mark" | "style" | "record">;
 
 // 残すものだけを写す。題と文と部品（title・text・detail）は落とす
@@ -75,8 +86,8 @@ function pruned(rows: Rows, now: number): Rows {
 type Device = Pick<ScreenDevice, "readSnapshot" | "remember">;
 
 export type SystemMessageHistory = {
-  /** 端末のデータを使えるようになったら渡す。渡すまでと、使えない端末では、開いている間だけ覚える */
-  attach: (device: Device | null) => void;
+  /** 端末のデータを使えるようになったら渡す。渡すまでと、使えない端末では、開いている間だけ覚える。opening は、端末のデータを開いている途中か */
+  attach: (device: Device | null, opening?: boolean) => void;
   /** システムメッセージの口（createSystemMessages）に渡す */
   record: (synced: SyncedMessages) => void;
   /** 新しい順。変わるまで同じ値を返す */
@@ -85,8 +96,9 @@ export type SystemMessageHistory = {
   /** まだ見ていない行の数 */
   unseen: () => number;
   markSeen: () => void;
-  /** まとめて消す。出したままのトーストは消さない */
-  clear: () => void;
+  /** 選んだ行（historyRowId）のうち、消せるものを消す。出したままのトーストは消さない。返す関数で元に戻す。消した後に届いた行は残す */
+  clear: (ids: ReadonlySet<string>) => () => void;
+  storage: () => HistoryStorage;
   /** @internal 端末への書き込みが終わるのを待つ */
   idle: () => Promise<void>;
 };
@@ -95,6 +107,7 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
   let rows: Rows = [];
   let device: Device | null = null;
   let isLoaded = false;
+  let storage: HistoryStorage = "unsaved";
   // 端末にまだ書いていない変更。ほかのタブが書いた行を消さないよう、書くときに端末の今の行へ当て直す
   let pending: readonly Change[] = [];
   // 端末の行を読む前に直っていた出どころ。読んだ行を「解消」にするために覚える
@@ -108,12 +121,19 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
     for (const listener of listeners) listener();
   };
 
+  const setStorage = (next: HistoryStorage) => {
+    if (next === storage) return;
+    storage = next;
+    for (const listener of listeners) listener();
+  };
+
   async function write(): Promise<void> {
     const target = device;
     if (target === null || (isLoaded && pending.length === 0)) return;
     const found = await target.readSnapshot("system-messages", STATE_TARGET);
     // 今は読めないだけなら、残したものを上書きしない。次の変更で書き直す
-    if (target !== device || (found.kind !== "value" && found.kind !== "none")) return;
+    if (target !== device) return;
+    if (found.kind !== "value" && found.kind !== "none") return setStorage("unsaved");
     const stored = found.kind === "value" ? (found.value as { rows: Rows }).rows : [];
     const taken = [...pending];
     const settled = [...early.values()];
@@ -122,6 +142,7 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
     if (target !== device) return;
     pending = pending.filter((change) => !taken.includes(change));
     isLoaded = true;
+    setStorage("saved");
     show(pending.reduce((before, change) => change(before), next));
     // 書いている間に届いたもの
     const late = [...early.values()].filter((change) => !settled.includes(change));
@@ -132,7 +153,7 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
   const flush = () => {
     if (device === null) return;
     // 読めないときは、開いている間だけ覚える
-    writing = writing.then(() => navigator.locks.request(LOCK, write)).catch(() => {});
+    writing = writing.then(() => navigator.locks.request(LOCK, write)).catch(() => setStorage("unsaved"));
   };
 
   const apply = (change: Change) => {
@@ -145,7 +166,8 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
   };
 
   return {
-    attach(next) {
+    attach(next, opening = false) {
+      if (next === null) setStorage(opening ? "reading" : "unsaved");
       if (next === device) return;
       // 前の端末のデータの持ち主の行を、次の持ち主へ渡さない
       if (device !== null) {
@@ -155,6 +177,7 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
       }
       device = next;
       isLoaded = false;
+      if (next !== null) setStorage("reading");
       flush();
     },
     record({ scopes, alive, shown }) {
@@ -170,7 +193,36 @@ export function createSystemMessageHistory(clock: Pick<Clock, "epochMs">): Syste
     },
     unseen: () => rows.filter(({ seen }) => !seen).length,
     markSeen: () => apply((before) => (before.every(({ seen }) => seen) ? before : before.map((row) => ({ ...row, seen: true })))),
-    clear: () => apply(() => []),
+    clear(ids) {
+      const from = device;
+      const gone = rows.filter((row) => ids.has(historyRowId(row)) && isClearable(row));
+      const goneIds = new Set(gone.map(historyRowId));
+      // ほかのタブで、また起きて直っていない行になっていれば残す
+      apply((before) => (before.some((row) => goneIds.has(historyRowId(row)) && isClearable(row)) ? before.filter((row) => !(goneIds.has(historyRowId(row)) && isClearable(row))) : before));
+      return () => {
+        // 端末のデータの持ち主が替わっていれば、前の持ち主の行を戻さない
+        if (from !== null && from !== device) return;
+        apply((before) => {
+          const left = new Set(before.map(historyRowId));
+          return pruned([...before, ...gone.filter((row) => !left.has(historyRowId(row)))], clock.epochMs());
+        });
+      };
+    },
+    storage: () => storage,
     idle: () => writing,
   };
+}
+
+/** ログインの間に 1 つだけ置く。枠の無い所では null */
+export const SystemMessageHistoryContext = createContext<SystemMessageHistory | null>(null);
+
+const NO_ROWS: Rows = [];
+const noSubscribe = () => () => {};
+
+/** 履歴の今の値。履歴の無い所では、空の値を返す */
+export function useHistoryValue(history: SystemMessageHistory | null): { rows: Rows; storage: HistoryStorage; unseen: number } {
+  const subscribe = history?.subscribe ?? noSubscribe;
+  const rows = useSyncExternalStore(subscribe, history?.snapshot ?? (() => NO_ROWS));
+  const storage = useSyncExternalStore(subscribe, history?.storage ?? (() => "unsaved" as const));
+  return { rows, storage, unseen: history?.unseen() ?? 0 };
 }
