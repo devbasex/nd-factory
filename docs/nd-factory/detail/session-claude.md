@@ -87,7 +87,7 @@ covers:
 
 ## セッションの Claude への案内
 
-`session.sh` は、Claude Code の起動と再開で、`--append-system-prompt` で次の案内を足す。正本は `guide` である。
+`session.sh` は、Claude Code の起動と再開で、`--append-system-prompt` で次の案内を足す。文の正本は `session/parts/guides/` の [手順の断片](session-images.md#コンテナの中の手順の組み立て) で、どの会話にも渡す分は `0100-base.sh` の `guide` にある。
 
 - 利用者はフロントから見ている。`!` の文は実行されない。`!` の入力を頼まない。`/` の文は会話の Skill なら起動する
 - ログインや権限の追加のコマンドは自分で起動し、開く URL とコードを会話に出す
