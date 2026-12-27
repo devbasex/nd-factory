@@ -3,7 +3,7 @@ import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, se
 import { smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// PC の知らせを、システムメッセージとしてトーストで出す（#2224・docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）。
+// PC の知らせを、システムメッセージとしてトーストで出す（#2224・docs/nd-factory/detail/system-messages.md の「システムメッセージとトースト」）。
 // 発言の多い会話を末尾で開いたまま確かめる。
 // まとめ方・閉じ方・キーボード・避ける幅・複数の PC の更新は、単体テスト（toast-stack・system-messages・machine-messages）が見る
 

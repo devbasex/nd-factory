@@ -306,7 +306,7 @@ flowchart LR
 
 まだ作っていないのは、次のとおりである。
 
-- 2 の残り: `machine_stops.create` での「終了する」と、フロントの「nd-factory を終了する」。「Docker が止まっています」は、今は PC の行でなく、会話を開いた PC の [トースト](detail/web-ui.md#システムメッセージとトースト) と PC 別の一覧に出す
+- 2 の残り: `machine_stops.create` での「終了する」と、フロントの「nd-factory を終了する」。「Docker が止まっています」は、今は PC の行でなく、会話を開いた PC の [トースト](detail/system-messages.md#システムメッセージとトースト) と PC 別の一覧に出す
 - 5 の残りのうち PC の側（[無くした・壊れた PC](#無くした壊れた-pc) の「後で見つかったとき」を含む）: [PC の側でまだ作っていないもの](detail/pc-stops.md#pc-の側でまだ作っていないもの)
 - 5 の残りのうちフロント: つながっている PC で変更の扱いを選ぶ「この PC を切り離す」と e2e
 - 6 の残り: 終了するの、利用者向けのマニュアル（休ませる・戻すは [PC を休ませる・戻す](manual/pc-stop.md)、切り離すは [マニュアル](manual/detach-pc.md) にある）
