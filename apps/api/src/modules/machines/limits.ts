@@ -86,7 +86,7 @@ export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
 }
 
 // ハートビートで受けた、マシンの今の様子の列のうち、まだ受けていなければ null にするもの
-const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "storage", "offline_reason", "node_switch_problem", "own_service", "container_concurrency", "machine_concurrency"] as const;
+const REPORTED_OR_NULL = ["last_heartbeat_at", "key_storage", "collector_state", "runtime_version", "clock_skew_seconds", "enabled_team_ids", "containers", "free_memory_bytes", "storage", "offline_reason", "node_switch_problem", "own_service", "terminals", "container_concurrency", "machine_concurrency"] as const;
 
 type OrNull<T, K extends keyof T> = { [P in K]-?: Exclude<T[P], undefined> | null };
 
@@ -149,6 +149,7 @@ export function machineView(row: MachineRow, limits: LocalLimits, nowMs: number,
     runtime_update: runtimeUpdateView(row, release, nowMs),
     node_switch_problem: reported.node_switch_problem,
     own_service: reported.own_service,
+    terminals: reported.terminals,
     stop: stopView(row),
   };
 }

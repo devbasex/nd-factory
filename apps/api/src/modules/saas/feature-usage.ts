@@ -35,6 +35,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   // 一覧の受け取りと読み取りは、ひとりでに呼ばれる。使ったことになるのは「テスト開始」と「このテストは要らない」
   acceptance_tests: ["acceptance_tests.start"],
   message_history: "unmeasured",
+  terminal_panel: ["session_terminals.open"],
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

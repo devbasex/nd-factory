@@ -94,7 +94,7 @@ describe("ターミナルパネルの通し", () => {
     await new Promise<void>((resolve) => relay.on("listening", resolve));
     const log = (kind: string, fields?: Record<string, unknown>): void => void logged.push(JSON.stringify({ kind, fields }));
     const runner = createCommandRunner("docker");
-    terminals = createSessionTerminals({ openShell: async (_session, folder, size) => await openTerminalShell(runner, CONTAINER, folder, size), log });
+    terminals = createSessionTerminals({ onUnlinked: () => undefined, openShell: async (_session, folder, size) => await openTerminalShell(runner, CONTAINER, folder, size), log });
     links = createEditorLinks({
       exec: () => Promise.reject(new Error("ファイルの操作は使わない")),
       container: () => CONTAINER,

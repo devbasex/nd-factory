@@ -10,13 +10,18 @@ import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
-export function createArea({ base: { deps, dir, io, log, now, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
+export function createArea({ base: { deps, dir, io, log, now, persist, waker }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
   const docker = deps.sessionDocker ?? createIsolatedDockerRunner(dir, io.env, io.home);
   const terminals = createSessionTerminals({
     openShell: async (sessionId, folder, size) => await openTerminalShell(docker, sessions.containerOf(sessionId), folder, size),
     log,
+    // サインアウトなどで切られたのなら、応答に close が載っている
+    onUnlinked: () => {
+      sessionInstructionsDue = true;
+      waker.wake();
+    },
   });
   /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const linkDeps: EditorLinkDeps = {
@@ -39,7 +44,7 @@ export function createArea({ base: { deps, dir, io, log, now, persist }, link: {
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, browsers: true, handovers: true, materials: true, forces: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, terminals: true, browsers: true, handovers: true, materials: true, forces: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -71,6 +76,7 @@ export function createArea({ base: { deps, dir, io, log, now, persist }, link: {
   return {
     steps: { session_instructions: doSessionInstructions, session_reports: doSessionReports },
     due: () => ({ sessionInstructionsDue, sessionReportsDue: sessionContainers.reports().length > 0 }),
+    heartbeat: () => ({ terminals: terminals.report() }),
     heard: (response) => {
       if (response.has_session_instructions === true) sessionInstructionsDue = true;
     },

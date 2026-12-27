@@ -192,6 +192,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "session_editors.open",
   "session_editors.close",
   "session_editors.extend",
+  "session_terminals.open",
+  "session_terminals.close",
   "browser_connections.list",
   "browser_connections.get_session",
   "browser_connections.open",

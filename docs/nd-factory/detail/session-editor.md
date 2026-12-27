@@ -7,6 +7,8 @@ covers:
   - "apps/nd-runtime/src/terminal-shell.ts"
   - "apps/api/src/modules/editors/**"
   - "apps/api/src/modules/local/editors.ts"
+  - "apps/api/src/modules/local/terminal-rows.ts"
+  - "apps/api/src/modules/local/terminals.ts"
   - "apps/api/src/entries/editor-relay-fn.ts"
   - "packages/core/src/browser-relay.ts"
   - "packages/core/src/editor-relay.ts"
@@ -166,7 +168,7 @@ sequenceDiagram
 | セッションの停止・削除 | そのセッションのもの |
 | フロントで、開いているファイルが無くなり、[作業場所と検索](side-files.md)も出さなくなって 3 分たった・ブラウザーのタブを閉じた | そのエディター。閉じる合図が届かなければ、15 分の期限で止まる |
 
-最後の行のほかは、[手元の Chrome への接続](browser-connections.md) も同じ条件で切る（`modules/local/relay-links.ts`）。
+最後の行のほかは、[手元の Chrome への接続](browser-connections.md) も同じ条件で切り、[ターミナルパネル](../terminal-panel.md#api-の操作) のシェルも終えさせる（`modules/local/relay-links.ts`）。
 
 ### コンテナの中
 
@@ -269,4 +271,5 @@ sequenceDiagram
 | --- | --- | --- |
 | セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
 | ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントと API はまだ無い |
+| ターミナルを開く・閉じる操作 | `modules/local/terminals.ts`・`modules/local/terminal-rows.ts` | 持ち主本人のログインかを確かめて ID を渡すこと、切る条件でシェルを終えさせる指示、終わったターミナルの行の片付け（[API の操作](../terminal-panel.md#api-の操作)） |
 | 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。中継が途切れても続きから運ぶ [流れ](nd-browser.md#途切れをまたぐ流れ) と、操作が続いているとみなす条件も持つ。条件は、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が共に使う |

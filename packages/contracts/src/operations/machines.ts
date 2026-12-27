@@ -3,6 +3,7 @@ import { idOf } from "../ids.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { machineTerminals } from "../rows/local/session-terminals.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineOwnService, machineStopMark, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -120,6 +121,8 @@ const machineRow = z.strictObject({
   node_switch_problem: nodeSwitchProblem.nullable(),
   // 最後のハートビートの値。起動の設定を利用者が自分で管理している PC の、設定の Node.js を替える先（#2202）。そうでないか、見分けない前の版では null
   own_service: machineOwnService.nullable(),
+  // 最後のハートビートの値。ターミナルパネルの、今動いているシェルの数と、nd ランタイムが起動してから終えた数・終え損ねた数。知らせない前の版では null
+  terminals: machineTerminals.nullable(),
   // PC を休ませる・戻す（docs/nd-factory/pc-stop.md の「フロントと操作の形」）。supported は、この PC の版が指示を受けられるか。
   // reported は PC から最後に届いた、止めた印の写し・止める途中の進み・届いた時刻で、休ませていなければ null。委任に見せないセッションの ID は除く。
   // wanted は PC がまだ受けていない指示で、無ければ null。force は今すぐ止める
@@ -182,6 +185,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   node_switch_problem: null,
   own_service: null,
+  terminals: null,
   stop: { supported: true, reported: null, wanted: null },
   ...over,
 });

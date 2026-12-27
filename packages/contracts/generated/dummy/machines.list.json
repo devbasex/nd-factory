@@ -73,6 +73,7 @@
           },
           "node_switch_problem": null,
           "own_service": null,
+          "terminals": null,
           "stop": {
             "supported": true,
             "reported": null,
@@ -125,6 +126,7 @@
           },
           "node_switch_problem": null,
           "own_service": null,
+          "terminals": null,
           "stop": {
             "supported": true,
             "reported": null,
@@ -199,6 +201,7 @@
           },
           "node_switch_problem": null,
           "own_service": null,
+          "terminals": null,
           "stop": {
             "supported": true,
             "reported": null,
@@ -266,6 +269,7 @@
           },
           "node_switch_problem": null,
           "own_service": null,
+          "terminals": null,
           "stop": {
             "supported": true,
             "reported": null,
@@ -346,6 +350,7 @@
           },
           "node_switch_problem": null,
           "own_service": null,
+          "terminals": null,
           "stop": {
             "supported": true,
             "reported": {
@@ -438,6 +443,7 @@
           },
           "node_switch_problem": null,
           "own_service": null,
+          "terminals": null,
           "stop": {
             "supported": true,
             "reported": {
@@ -545,6 +551,7 @@
         },
         "node_switch_problem": null,
         "own_service": null,
+        "terminals": null,
         "stop": {
           "supported": true,
           "reported": null,
@@ -597,6 +604,7 @@
         },
         "node_switch_problem": null,
         "own_service": null,
+        "terminals": null,
         "stop": {
           "supported": true,
           "reported": null,
@@ -649,6 +657,7 @@
         },
         "node_switch_problem": null,
         "own_service": null,
+        "terminals": null,
         "stop": {
           "supported": true,
           "reported": null,
@@ -701,6 +710,7 @@
         },
         "node_switch_problem": null,
         "own_service": null,
+        "terminals": null,
         "stop": {
           "supported": true,
           "reported": null,
@@ -753,6 +763,7 @@
         },
         "node_switch_problem": null,
         "own_service": null,
+        "terminals": null,
         "stop": {
           "supported": true,
           "reported": null,
