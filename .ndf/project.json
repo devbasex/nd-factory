@@ -18,6 +18,7 @@
         "paths": [
           "packages/contracts/generated/**",
           "packages/contracts/src/operations/machine-endpoint.generated.ts",
+          "apps/api/src/modules/local/parts.generated.ts",
           "packages/contracts/schema/settings.schema.json",
           "packages/contracts/schema/approval-evidence.schema.json",
           "infra/settings.example.json",
