@@ -13,6 +13,7 @@ import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultat
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
+import { localEnvCodec } from "./rows/local/local-envs.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
 import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
 import { sessionCarryCodec } from "./rows/local/session-carries.ts";
@@ -238,6 +239,7 @@ export const TABLES = defineTables([
       { name: "answered_digest", skPattern: new RegExp(`^ANSWERED#${ID}#[0-9a-f]{64}$`), codec: answeredDigestCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
       { name: "session_editor", skPattern: new RegExp(`^EDITOR#${ID}$`), codec: sessionEditorCodec, writes: "overwrite" },
+      { name: "local_env", skPattern: new RegExp(`^LOCAL_ENV#${ID}$`), codec: localEnvCodec, writes: "overwrite" },
       { name: "session_terminal", skPattern: new RegExp(`^TERMINAL#${ID}$`), codec: sessionTerminalCodec, writes: "overwrite" },
       { name: "browser_connection", skPattern: new RegExp(`^BROWSER#${ID}$`), codec: browserConnectionCodec, writes: "overwrite" },
       { name: "session_handoff", skPattern: new RegExp(`^HANDOFF#${ID}#${ID}$`), codec: sessionHandoffCodec, writes: "overwrite" },

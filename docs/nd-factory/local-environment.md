@@ -2,7 +2,7 @@
 
 クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が開いて試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。動くのは必要なときだけで、同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワードが最初で、すでに入っている Tailscale が次になる。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は設計の承認を待つ。ほか（#2791 の分）は [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。
+nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。作ってあるのは、フィーチャートグル `local_environment` で隠した [API](detail/local-environments.md) だけである。
 
 ## 今の姿
 

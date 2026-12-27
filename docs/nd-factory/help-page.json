@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "61fc922709aae156b47b03039fa1d9347b7a203e",
-    "tag": "ndf--v12.20.3"
+    "commit": "cede5cd938efb60fa4498da80ce5a8e88f29ad4c",
+    "tag": "ndf--v12.20.4"
   },
   "sections": [
     {
@@ -89,6 +89,16 @@
       "en": {
         "title": "Answer the approval before work starts",
         "summary": "Read the request, then approve it, ask for changes, or cancel it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-approval.md",
+      "id": "ndf-design-approval",
+      "audience": "user",
+      "en": {
+        "title": "Answer the design approval",
+        "summary": "Look at the design or mockup, answer, and see what happens after you approve"
       }
     },
     {
@@ -353,6 +363,16 @@
       "en": {
         "title": "Get help with checks only a person can do",
         "summary": "Let the AI start the remaining checks, then answer with the result"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/local-env.md",
+      "id": "ndf-local-env",
+      "audience": "user",
+      "en": {
+        "title": "Run and check your app on your own computer",
+        "summary": "Ask the AI to start the app you are building, check it in your browser, and stop it"
       }
     },
     {

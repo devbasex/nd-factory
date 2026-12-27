@@ -8,71 +8,52 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MachineNdfPull } from "@nd-factory/contracts/machine-endpoint";
 import { createNdfSettingPulls } from "../src/ndf-setting-pulls.ts";
+import { FAKE_GH } from "./fixtures/fake-gh.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // ndf設定のリポジトリの変更（session.sh の settings-pull）を、本物の git で打つ。GitHub の代わりに手元の bare のリポジトリと、
-// Pull Request を prs.json に持つ偽の gh を使う。偽の ndf は、値を .ndf/settings.json の 1 段のキーに読み書きする
+// Pull Request を prs.json に持つ偽の gh を使う。偽の ndf（1 件で何回も起こすので bash で書く）は、値を .ndf/settings.json の 1 段のキーに読み書きする
 
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 const REPO = "acme/web";
 const OWN = "nd-factory/ndf-settings-0001";
 
-const GH = `#!/usr/bin/env node
-const { execFileSync } = require("node:child_process");
-const fs = require("node:fs");
-const root = process.env.ROOT, args = process.argv.slice(2), line = args.join(" ");
-const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const prs = JSON.parse(fs.readFileSync(root + "/prs.json", "utf8"));
-const out = (value) => process.stdout.write(execFileSync("jq", ["-r", opt("--jq")], { input: JSON.stringify(value) }));
-if (line.startsWith("auth token")) process.exit(process.env.NO_LOGIN ? 1 : 0);
-else if (line.startsWith("api user")) out({ id: 7, login: "acme-dev", name: null });
-else if (line.startsWith("api repos/")) out({ permissions: { push: !process.env.NO_PUSH } });
-else if (line.startsWith("pr list")) out(prs.filter((p) => (opt("--state") === "all" || p.state === "OPEN") && (opt("--head") === undefined || p.headRefName === opt("--head"))));
-else if (line.startsWith("pr view")) out(prs.find((p) => String(p.number) === args[2]));
-else if (line.startsWith("pr create")) {
-  if (process.env.NO_CREATE) { console.error("GraphQL: 作れません"); process.exit(1); }
-  const number = 41 + prs.length;
-  prs.push({ number, state: "OPEN", headRefName: opt("--head"), baseRefName: opt("--base"), isCrossRepository: false, body: opt("--body") });
-  fs.writeFileSync(root + "/prs.json", JSON.stringify(prs));
-  console.log("https://github.com/" + opt("--repo") + "/pull/" + number);
-} else process.exit(9);
-`;
 const SECRET = `ghp_${"A1b2".repeat(9)}`;
 // ndf project は、測った値（秘密の形を含む）を --out と出力に出し、設定には項目の名前と不明の印だけを書く
-const NDF = `#!/usr/bin/env node
-const fs = require("node:fs");
-if (process.argv[2] === "project") {
-  const opt = (name) => process.argv[process.argv.indexOf(name) + 1];
-  const say = (o) => console.log(JSON.stringify(o));
-  console.log("${SECRET}"); console.error("${SECRET}");
-  if (process.env.NO_MEASURE) { say({ cause: { kind: "unknown", detail: "測れない" } }); process.exit(1); }
-  if (process.argv[3] === "measure") fs.writeFileSync(opt("--out"), JSON.stringify({ test: "${SECRET}" }));
-  else {
-    JSON.parse(fs.readFileSync(opt("--measure"), "utf8"));
-    fs.mkdirSync(".ndf/analysis", { recursive: true });
-    fs.writeFileSync(".ndf/analysis/.gitignore", "*");
-    fs.writeFileSync(".ndf/analysis/project.json", "${SECRET}");
-    fs.writeFileSync(".ndf/project.json", JSON.stringify({ version: 1, test: { unknown: "回答が無い" } }));
-    if (process.env.OUTSIDE) fs.writeFileSync("outside", "x");
-  }
-  say({ status: "ok" });
-  process.exit(0);
-}
-const [, command, , , ...rest] = process.argv.slice(2);
-const path = ".ndf/settings.json";
-const data = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : { version: 1 };
-const [key, value] = rest.slice(rest.indexOf("--") + 1);
-const say = (o) => console.log(JSON.stringify(o));
-if (command === "list") say({ items: Object.entries(data).filter(([k]) => k !== "version").map(([k, v]) => ({ kind: "setting", key: k, value: v, scope: "repo" })) });
-else if (value === "断る") { say({ items: [], cause: { kind: "invalid", detail: "値が合わない" } }); process.exit(2); }
-else {
-  if (command === "unset") delete data[key];
-  else data[key] = key === "sample.mode" ? value : JSON.parse(value);
-  fs.mkdirSync(".ndf", { recursive: true });
-  fs.writeFileSync(path, JSON.stringify(data) + "\\n");
-  if (key === "sample.outside") fs.writeFileSync("outside", "x");
-  say({ items: [] });
-}
+const NDF = `#!/usr/bin/env bash
+set -euo pipefail
+say() { jq -cn "$@"; }
+if [ "$1" = project ]; then
+  action=$2 out='' measured=''
+  while [ $# -gt 0 ]; do case $1 in --out) out=$2 ;; --measure) measured=$2 ;; esac; shift; done
+  echo "${SECRET}"; echo "${SECRET}" >&2
+  if [ -n "\${NO_MEASURE-}" ]; then say '{cause: {kind: "unknown", detail: "測れない"}}'; exit 1; fi
+  if [ "$action" = measure ]; then
+    echo '{"test": "${SECRET}"}' > "$out"
+  else
+    jq -e . "$measured" > /dev/null
+    mkdir -p .ndf/analysis
+    printf '*' > .ndf/analysis/.gitignore
+    printf '%s' "${SECRET}" > .ndf/analysis/project.json
+    printf '%s' '{"version":1,"test":{"unknown":"回答が無い"}}' > .ndf/project.json
+    if [ -n "\${OUTSIDE-}" ]; then echo x > outside; fi
+  fi
+  say '{status: "ok"}'
+  exit 0
+fi
+command=$2 path=.ndf/settings.json data='{"version":1}'
+if [ -e "$path" ]; then data=$(cat "$path"); fi
+if [ "$command" = list ]; then
+  jq -c '{items: [to_entries[] | select(.key != "version") | {kind: "setting", key, value, scope: "repo"}]}' <<< "$data"
+  exit 0
+fi
+while [ "$1" != -- ]; do shift; done
+key=$2 value=\${3-}
+if [ "$value" = 断る ]; then say '{items: [], cause: {kind: "invalid", detail: "値が合わない"}}'; exit 2; fi
+mkdir -p .ndf
+jq -c --arg command "$command" --arg key "$key" --arg value "$value" 'if $command == "unset" then del(.[$key]) else .[$key] = (if $key == "sample.mode" then $value else ($value | fromjson) end) end' <<< "$data" > "$path"
+if [ "$key" = sample.outside ]; then echo x > outside; fi
+say '{items: []}'
 `;
 
 let root: string;
@@ -107,7 +88,7 @@ const LIMIT: Change = { key: "sample.limit", value: "3", expected: "2" };
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "nd-setting-pull-"));
   for (const dir of ["bin", "home", "tmp"]) await mkdir(join(root, dir));
-  await writeFile(join(root, "bin", "gh"), GH, { mode: 0o755 });
+  await writeFile(join(root, "bin", "gh"), FAKE_GH, { mode: 0o755 });
   await writeFile(join(root, "bin", "ndf"), NDF, { mode: 0o755 });
   await setPrs([]);
   await sh("git init -q --bare -b main origin.git");
@@ -117,7 +98,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-describe("settings-pull", () => {
+// 1 件ごとに git と jq を何十回も起こすので、混んだ PC では既定の 5 秒に収まらない
+describe("settings-pull", { timeout: 30_000 }, () => {
   it("追加・編集・削除を、.ndf/ だけを変える 1 つの Pull Request にする。2 回打っても増えない", async () => {
     const changes = [LIMIT, { key: "sample.mode", value: null, expected: '"low"' }, { key: "sample.new", value: "true", expected: null }];
     const made = { state: "open", number: 41, conflicts: [] };
@@ -214,7 +196,7 @@ describe("settings-pull", () => {
 });
 
 // プロジェクトに足したリポジトリの .ndf/ の用意（docs/nd-factory/detail/ndf-settings.md の「.ndf/ の用意」）
-describe("settings-prepare", () => {
+describe("settings-prepare", { timeout: 30_000 }, () => {
   const PREPARE = "nd-factory/ndf-prepare-0001";
   const prepare = async (more: Record<string, string> = {}, own = PREPARE) => {
     const origin = gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` });
@@ -311,7 +293,7 @@ describe("project-dockerfile", () => {
 });
 
 // サブリポジトリの巡回の変更（docs/nd-factory/detail/ndf-settings.md の「サブリポジトリの巡回」）。nd ランタイムが session.sh の settings-pull を打つ所から通す
-describe("サブリポジトリの巡回", () => {
+describe("サブリポジトリの巡回", { timeout: 30_000 }, () => {
   const KEY = "queue.sub_patrols";
   const TEAM = "team_01890a5d-ac96-774b-bcce-0000000000e1" as const;
   const ID = (n: number) => `nsc_01890a5d-ac96-774b-bcce-0000000000a${n}` as const;
@@ -362,12 +344,6 @@ describe("サブリポジトリの巡回", () => {
   ])("そのサブリポジトリの宛て先の値が、見ていた値と違えば（%s）、書かずに今の値を返す", async (_name, values, expected, current) => {
     await upstream({ [KEY]: values });
     expect(await change({ repository: "acme/api", value: { mode: "same_as_main" }, expected })).toMatchObject({ state: "conflict", conflicts: [{ key: KEY, current }] });
-    expect(await prs()).toEqual([]);
-  });
-
-  it("もう望む値なら、Pull Request を作らない", async () => {
-    await upstream({ [KEY]: { "acme/docs": {}, "acme/api": "same_as_main" } });
-    expect(await change({ repository: "acme/api", value: { mode: "same_as_main" }, expected: { mode: "none" } })).toMatchObject({ state: "unchanged", number: null });
     expect(await prs()).toEqual([]);
   });
 

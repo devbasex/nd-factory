@@ -1,0 +1,32 @@
+{
+  "features": {
+    "F49": "ローカル検証環境の操作（#2792）"
+  },
+  "operations": {
+    "local_envs.list": {},
+    "local_envs.open": {
+      "sameTarget": [
+        "machine_id",
+        "project_id"
+      ]
+    },
+    "local_envs.start": {
+      "sameTarget": [
+        "machine_id",
+        "project_id"
+      ]
+    },
+    "local_envs.stop": {
+      "sameTarget": [
+        "machine_id",
+        "project_id"
+      ]
+    },
+    "local_envs.remove": {
+      "sameTarget": [
+        "machine_id",
+        "project_id"
+      ]
+    }
+  }
+}

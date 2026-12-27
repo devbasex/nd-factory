@@ -2,6 +2,7 @@ import { z } from "zod";
 import { docPaths } from "../../document-outline.ts";
 import { idOf } from "../../ids.ts";
 import { branchName, consultation, CONSULTATION_MATERIALS_MAX, dockerProblem, HANDOVER_ISSUES_MAX, handoverTexts, issueUrl, projectImageProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueItem, queueRun, repositoryFacts, SESSION_CONTAINERS_MAX, sessionInstructionKind, sessionProblem, sessionStep, stopLeft, unsavedWork } from "../../rows/local.ts";
+import { localEnvName } from "../../rows/local/local-envs.ts";
 import { TERMINALS_PER_SESSION } from "../../rows/local/session-terminals.ts";
 import { commitSha, conversationLanguage, githubRepo } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
@@ -96,7 +97,7 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),
   // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない。
   // left は、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無いか、支度をしない強制と前の版の nd ランタイムなら付けない
-  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional(), left: stopLeft.optional() }),
+  z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional(), left: stopLeft.optional(), local_env: localEnvName.optional() }),
   z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   // hand の結果。urls は作った Issue（作った順）、problem は途中で止まった理由で、全部を作れたら null

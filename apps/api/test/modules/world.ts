@@ -2,6 +2,7 @@ import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, WaitingPlac
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCodec, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { localEnvCodec, type LocalEnvRow } from "@nd-factory/contracts/rows/local/local-envs";
 import { projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec, teamCodec } from "@nd-factory/contracts/rows/teams";
 import { cognitoSubjectCodec, loginCodec, userCodec } from "@nd-factory/contracts/rows/users";
@@ -55,6 +56,8 @@ export const [PRJ, OTHER_PRJ] = [id("prj", 1), id("prj", 2)];
 export const [MCH, MCH2, MEMBER_MCH] = [id("mch", 1), id("mch", 2), id("mch", 3)];
 export const SES = `ses_${uuid(0x51)}` as const;
 /** 配っている nd ランタイム */
+// 検証環境の合言葉（作り物）
+export const GATE_KEY = "EXAMPLE-".repeat(5);
 export const RELEASE = { version: "2026.1210.1200", manifest: null };
 const REPOS = ["acme/Web", "acme/api", "acme/docs"];
 
@@ -198,7 +201,30 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
   const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
-  return { deps, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session };
+  /** 検証環境を 1 つ置き、それを指す要素を返す */
+  const localEnv = (over: Partial<LocalEnvRow> = {}) => {
+    const row: LocalEnvRow = {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: MCH,
+      project_id: PRJ,
+      name: "shop",
+      state: "running",
+      reason: null,
+      memory_mb: { total: 540, db: 60 },
+      storage_mb: { data: 1229, rebuildable: 4505 },
+      urls: { local: "http://shop.localhost:18081", tailnet: null },
+      code_at: AT,
+      gate_key: GATE_KEY,
+      request: null,
+      reported_at: AT,
+      ...over,
+    };
+    table.seed("local", writeRow(localEnvCodec, row));
+    return { machine_id: row.machine_id, project_id: row.project_id };
+  };
+  return { deps, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session, localEnv };
 }
 
 /** 本人に GitHub のアカウントをつなぐ */

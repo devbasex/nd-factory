@@ -36,6 +36,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   acceptance_tests: ["acceptance_tests.start"],
   message_history: "unmeasured",
   terminal_panel: ["session_terminals.open"],
+  local_environment: ["local_envs.open"],
   machine_detach: ["machine_detaches.create"],
 };
 
