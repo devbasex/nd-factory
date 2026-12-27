@@ -74,6 +74,12 @@ async function readMarker(dir: string): Promise<UpdateMarker | null> {
 const writeMarker = (dir: string, marker: UpdateMarker): Promise<void> => writeFileAtomic(join(dir, UPDATE_FILE), `${JSON.stringify(marker)}\n`, 0o600);
 const removeMarker = (dir: string): Promise<void> => rm(join(dir, UPDATE_FILE), { force: true });
 
+/** この版へ入れ替えて、まだサーバーの応答を受けていないか。この間に終われば、見張りが前の版へ戻す */
+export async function isStartingAfterUpdate(dir: string, version: string): Promise<boolean> {
+  const marker = await readMarker(dir);
+  return marker?.state === "restarting" && marker.to === version;
+}
+
 /** `1.2.3` の形の版の比べ。`a` が新しければ正、等しければ 0、古ければ負 */
 export function compareVersions(a: string, b: string): number {
   const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);

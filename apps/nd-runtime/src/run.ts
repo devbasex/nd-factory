@@ -7,6 +7,7 @@ import { type CollectorContext, createCollectorContext, createDockerRunner, mess
 import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
 import { createFeatureFlagHolder } from "./feature-flags.ts";
 import type { Io } from "./io.ts";
+import { failureNameOf, openLog } from "./logs.ts";
 import { SigningError } from "./keystore.ts";
 import { RUNNING_NODE } from "./node-switch.ts";
 import { isMachineStopped } from "./pc-stops.ts";
@@ -27,14 +28,14 @@ import { createQueues } from "./run/queues.ts";
 import { createReadings } from "./run/readings.ts";
 import { createSessions } from "./run/sessions.ts";
 import { PUBLISHED_SESSION_IMAGE, readSessionFiles } from "./session-image.ts";
-import { createSnapshot } from "./run/snapshot.ts";
+import { createSnapshot, takePreviousRun } from "./run/snapshot.ts";
 import { createStops } from "./run/stops.ts";
 import { createStorage } from "./run/storage.ts";
 import { createUpdates } from "./run/updates.ts";
 import { createWakeSocket } from "./run/wake-socket.ts";
 import { createWaker } from "./run/waker.ts";
 import { createRuntimeContainer } from "./runtime-container.ts";
-import { compareVersions, createRuntimeUpdater } from "./runtime-update.ts";
+import { compareVersions, createRuntimeUpdater, isStartingAfterUpdate } from "./runtime-update.ts";
 import { DISCONNECTED_INTERVAL_MS, type DueFlags, nextSend, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { acquireLock, updateState, withoutHostRecords } from "./state.ts";
 import { PAUSE_LOG_FILE, PAUSED_FILE } from "./status.ts";
@@ -60,12 +61,26 @@ const SEND_WINDOW_MAX = 301;
 /** 1 周の間に壁時計がこれより動いたら、PC がスリープしていたか、時計が直されたとみる（ハートビートの間隔の 3 倍） */
 const CLOCK_JUMP_MS = 180_000;
 
+/**
+ * 起動の段階。lock はロックを取る、state は状態を読む、version は版の不足を見る、base は端末キーの読み手とログを用意する、
+ * container は nd ランタイムのコンテナを用意する、update は更新の印を読む、areas は残りの領域を作る
+ */
+type StartStep = "lock" | "state" | "version" | "base" | "container" | "update" | "areas";
+type EnterStep = (step: StartStep) => void;
+
+/** 更新で入れ替えた版が起動の途中で落ちたことを残す。それ以外の起動の失敗は書かない（常駐サービスが起こし直すたびに増え、ほかの行を押し出す） */
+async function noteStartFailure(dir: string, deps: RunDeps, step: StartStep, error: string): Promise<void> {
+  if (!(await isStartingAfterUpdate(dir, deps.version))) return;
+  (deps.logger ?? openLog(dir, deps.nowMs ?? createClock().epochMs)).error("run_start_failed", { version: deps.version, step, error });
+}
+
 /** 終了コード: 0 正常・1 手元で直せる失敗・3 登録し直しが要る・4 更新が要る・5 新しい版に入れ替えたので起こし直す */
 export async function runCommand(dir: string, io: Io, deps: RunDeps): Promise<number> {
   let release: () => Promise<void>;
   try {
     release = await acquireLock(dir);
-  } catch {
+  } catch (error) {
+    await noteStartFailure(dir, deps, "lock", failureNameOf(error));
     io.err("別の nd ランタイムが動いています");
     return 1;
   }
@@ -102,26 +117,42 @@ function createClockWatch(): (at: number) => number | null {
 }
 
 async function runLocked(dir: string, io: Io, deps: RunDeps): Promise<number> {
+  let step: StartStep = "state";
+  const started = await start(dir, io, deps, (next) => {
+    step = next;
+  }).catch(async (error: unknown) => {
+    await noteStartFailure(dir, deps, step, failureNameOf(error));
+    throw error;
+  });
+  return typeof started === "number" ? started : await repeat(started.run, started.startup, started.updatable);
+}
+
+/** 起動する。動かさずに終わるときは終了コードを返す */
+async function start(dir: string, io: Io, deps: RunDeps, enter: EnterStep) {
   // 書き換えるのは、状態を持つ `run` だけにする（`install` が書くと、差し替え中の token を古い値で戻しうる）
   const initial = await updateState(dir, withoutHostRecords);
   if (!isRegistered(initial)) {
+    await noteStartFailure(dir, deps, "state", "not_registered");
     io.err("登録を終えていません。先に register を実行してください");
     return 1;
   }
 
   // 配布キーを固定していなければ、新しい版を確かめられない
   const updatable = initial.response_trust !== undefined;
+  enter("version");
   const startup = await startupOf(dir, deps.version, updatable);
   if (startup === "stop") return 0;
 
-  const run = await assemble(createBase(dir, io, deps, initial));
-  return await repeat(run, startup, updatable);
+  enter("base");
+  const base = createBase(dir, io, deps, initial);
+  return { run: await assemble(base, enter), startup, updatable };
 }
 
 type Run = Awaited<ReturnType<typeof assemble>>;
 
 /** 領域を作り、つなぐ。前の領域は後の領域を関数で受け、呼ばれたときに引く */
-async function assemble(base: RunBase) {
+async function assemble(base: RunBase, enter: EnterStep) {
+  enter("container");
   const { ctx, deps, dir, io, log, logger, machineId, now, signal, sleep, waker } = base;
   /** 予備タンクを確かめるまで通常のコンテナを起こさない判定（disk-space.md の「予備タンクが無い間」）。コンテナを起こす `docker` はすべてこれを通す */
   const reserve: { keeper: ReserveKeeper | null } = { keeper: typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null };
@@ -130,7 +161,7 @@ async function assemble(base: RunBase) {
   const rawSessionDocker = deps.sessionDocker ?? (deps.collector === undefined ? createIsolatedDockerRunner(dir, io.env, io.home) : baseCollector.docker);
   const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   const startedAtIso = new Date(now()).toISOString();
-  logger.info("run_started", { version: deps.version });
+  logger.info("run_started", { version: deps.version, ...(await takePreviousRun(base)) });
   /** 会話の収集を受け持つ nd ランタイムのコンテナ（runtime-container.ts）。動かない間は、収集コンテナへ `docker exec` を打つ */
   const runtimeContainer = await createRuntimeContainer({
     dir,
@@ -163,14 +194,20 @@ async function assemble(base: RunBase) {
     ctx,
     busy: () => sessions.manager.busy() || areas.some((area) => area.busy?.() === true),
     now,
-    sleep: updateWaker.wait,
+    // 版が足りず更新を待つ間は回が回らないので、待つたびに、動いている時刻を写しに残す
+    sleep: async (ms) => {
+      await saveSnapshot();
+      await updateWaker.wait(ms);
+    },
     signal,
     watch: deps.updateWatch,
     node: deps.node,
     container: runtimeContainer,
     log,
   });
+  enter("update");
   const updateDue = await updater.begin();
+  enter("areas");
 
   const link = createLink(base, await readSendTimes(dir), (state) => socket.afterOk(state));
   const updates = createUpdates(link, updater, updateDue);

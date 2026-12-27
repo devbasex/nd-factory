@@ -3,6 +3,7 @@ import type * as FsPromises from "node:fs/promises";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createLogger } from "@nd-factory/core/log";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
@@ -439,6 +440,67 @@ describe("計測と推移の記録", () => {
     release();
     await first;
     expect(monitor.unmeasured()).toBe(false);
+  });
+
+  it("測れない間は最後に測れた時刻と止まっている段階を、測れたら途切れた長さをログに残す。誤りの文とパスは書かない（#2894）", async () => {
+    const lines: Record<string, unknown>[] = [];
+    const log = createLogger({ request_id: "test", fn: "nd-runtime", endpoint: "run" }, (line) => void lines.push(JSON.parse(line) as Record<string, unknown>));
+    const rows = (name: string) => lines.filter((line) => line["msg"] === name).map(({ time: _time, level: _level, msg: _msg, request_id: _id, fn: _fn, endpoint: _endpoint, ...fields }) => fields);
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: linuxEngine, df };
+    let hold: Promise<void> | null = null;
+    let release = (): void => undefined;
+    let reached = (): void => undefined;
+    const { monitor } = monitorOf(fake, {
+      logger: log,
+      statfs: async () => {
+        reached();
+        await hold;
+        return { bavail: (100 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 };
+      },
+      // 計測の途中で、パスと認証の値の入った文の失敗を起こす
+      offline: () => {
+        if (fake.now === T0 + 5 * MIN) throw Object.assign(new Error("open /home/u/.secret token=abc123"), { code: "EACCES" });
+        return false;
+      },
+    });
+    await monitor.tick();
+    expect(rows("storage_unmeasured")).toEqual([]);
+
+    fake.now = T0 + 5 * MIN;
+    await monitor.tick();
+    const last_measured_at = new Date(T0).toISOString();
+    expect(rows("storage_unmeasured")).toEqual([{ reason: "EACCES", last_measured_at, step: "vdisk" }]);
+
+    hold = new Promise<void>((resolve) => (release = resolve));
+    fake.now = T0 + 10 * MIN;
+    const atSpace = new Promise<void>((resolve) => (reached = resolve));
+    const stuck = monitor.tick();
+    await atSpace;
+    fake.now = T0 + 21 * MIN;
+    await monitor.tick();
+    expect(rows("storage_unmeasured").slice(1)).toEqual([{ reason: "timeout", last_measured_at, step: "space" }]);
+    expect(rows("storage_measured")).toEqual([]);
+
+    fake.now = T0 + 25 * MIN;
+    release();
+    await stuck;
+    expect(rows("storage_measured")).toEqual([{ gap_ms: 25 * MIN }]);
+    expect(JSON.stringify(lines)).not.toMatch(/secret|abc123|\/home|\/var/);
+  });
+
+  it("起きてから 1 度も測れていなければ、最後に測れた時刻は null で、途切れた長さは測り始めてからにする（#2894）", async () => {
+    const lines: [string, unknown][] = [];
+    const log = (name: string, fields?: unknown): void => void lines.push([name, fields]);
+    const fake: Fake = { now: T0, free: new Map([["/var/lib/docker", 100 * GB]]), info: null, df };
+    const { monitor } = monitorOf(fake, { logger: { info: log, warn: log } });
+    await monitor.tick();
+    fake.now = T0 + 16 * MIN;
+    await monitor.tick();
+    expect(lines).toEqual([["storage_unmeasured", { reason: "timeout", last_measured_at: null, step: "target" }]]);
+    fake.info = linuxEngine;
+    fake.now = T0 + 21 * MIN;
+    await monitor.tick();
+    expect(lines.filter(([name]) => name === "storage_measured")).toEqual([["storage_measured", { gap_ms: 21 * MIN }]]);
   });
 
   it("PC のスリープなどで計測の間が空いただけでは、測れていないとしない", async () => {
