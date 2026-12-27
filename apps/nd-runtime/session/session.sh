@@ -547,10 +547,10 @@ consultation=$work/.nd/consultation
 mission=$work/.nd/mission
 # プロジェクトの設定の写し（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。nd ランタイムが root で置き、値は入っていない
 project=${ND_PROJECT:-/opt/nd-session/project.json}
-# 写しにあるリポジトリ（主が先）。写しが無いか、テーマの相談なら何も出さない。$1 が sub なら、サブリポジトリだけ
+# 写しにあるリポジトリ（主が先）。写しが無いか、テーマの相談なら何も出さない。$1 が sub ならサブリポジトリだけ、main なら主リポジトリだけ
 project_repos() {
   [ -s "$project" ] || return 0
-  jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only != "sub" or (.primary | not)) | .github_repo' "$project" 2> /dev/null || true
+  jq -r --arg only "${1-}" 'select(.consultation == false) | .repositories[] | select($only == "" or .primary == ($only == "main")) | .github_repo' "$project" 2> /dev/null || true
 }
 # 対話の言語（docs/nd-factory/detail/session-claude.md の「対話の言語」）。nd ランタイムが始めるたびに root で置く。`claude` の手順が、人と話す会話の language 設定にする
 language=${ND_LANGUAGE:-/opt/nd-session/language.json}
@@ -693,12 +693,62 @@ mark_sub() {
   [ "$(cd "$1" && ndf settings get queue.sub_repository 2> /dev/null < /dev/null | jq -r '.items[0].scope' 2> /dev/null)" != local ] || return 0
   (cd "$1" && ndf settings set queue.sub_repository true --scope local --by nd-factory) >> "$work/.nd/join.log" 2>&1 < /dev/null || true
 }
+# 巡回の値がメインのリポジトリに入るのを待って、計画に加えていないサブリポジトリ $1 の印。人が計画から外したものと見分ける。中身は、値を書く Pull Request の番号（まだ作れていなければ空）
+awaiting_mark() { echo "$work/.nd/awaiting-patrol-${1##*/}"; }
+# 主リポジトリの clone $1 の queue.sub_patrols（無ければ null）。読めなければ失敗する
+read_sub_patrols() { (cd "$1" && ndf settings get queue.sub_patrols) 2> /dev/null < /dev/null | jq -ce '[.items[0] | select(has("value")) | .value | select(. == null or type == "object")] | if length == 1 then . else empty end' | jq -c '.[0]'; }
+# 標準入力のリポジトリ（1 行 1 つ）のうち、queue.sub_patrols の値 $1 に名前の無いもの。NDF と同じく、大文字と小文字を区別しない
+without_patrol() { jq -Rr --argjson values "$1" '. as $repo | select($values // {} | keys | any(ascii_downcase == ($repo | ascii_downcase)) | not)'; }
+# サブリポジトリ（$2 から後）のうち、メインのリポジトリ $1 に名前を書いてよいもの。メインが private なら全部、そうでなければ public と確かめられたものだけ。公開の範囲を読めなければ、書かない側に倒す
+nameable_subs() {
+  local main repo
+  main=$(gh api "repos/$1" --jq .visibility) || main=''
+  for repo in "${@:2}"; do
+    if [ "$main" = private ] || [ "$(gh api "repos/$repo" --jq .visibility)" = public ]; then
+      echo "$repo"
+    else
+      echo "$1 が private と確かめられず、$repo も public と確かめられないので、「巡回しない」を自動では書きません。名前を公開してよければ、人が queue.sub_patrols に値を書きます" >&2
+    fi
+  done
+}
+# 計画に加えないサブリポジトリ（1 行 1 つ）と、そのうち計画から外せなかったものがあるか
+held='' unleft=''
+# 巡回の設定を受ける NDF で、値の無いサブリポジトリを held に入れて計画に加えず、「巡回しない」を書く Pull Request を裏で作る（session-claude.md の「プロジェクトの設定の写し」）。
+# NDF は値の無いサブリポジトリでも棚卸しと文書の巡回を始めるので、計画を起こす前に打つ。値を読めなければ、どれも加えないだけにする
+hold_subs() {
+  local main values repo pulls=()
+  held=$(project_repos sub) unleft=''
+  if [ -z "$held" ] || ! takes_sub_patrols; then held=''; return 0; fi
+  main=$(project_repos main)
+  values=$(read_sub_patrols "$(clone_dir "$main")") || { echo "$main の queue.sub_patrols を読めないので、サブリポジトリを計画へ加えません" >&2; return 0; }
+  held=$(without_patrol "$values" <<< "$held")
+  [ -n "$held" ] || return 0
+  leave_held
+  while IFS= read -r repo; do
+    [ -s "$(awaiting_mark "$repo")" ] || pulls+=("$repo")
+  done <<< "$held"
+  [ "${#pulls[@]}" = 0 ] || setsid -f bash "$0" sub-patrols-request "$main" "${pulls[@]}" > /dev/null 2>&1 < /dev/null
+}
+# held のうち、計画にあるものを外し、値を待つ印を置く。人が外したもの（外している途中を含む）には置かない
+leave_held() {
+  local supervisor status repo dir mark
+  unleft='' supervisor=$(supervisor_name)
+  status=$(ndf "$supervisor" --status 2> /dev/null) || { unleft=yes; return 0; }
+  while IFS= read -r repo; do
+    dir=$(clone_dir "$repo") mark=$(awaiting_mark "$repo")
+    case "$(jq -r --arg d "$dir" '[.metrics.repos[]? | select(.repo == $d)][0] | if . == null then "out" elif .leaving == true then "leaving" else "in" end' <<< "$status")" in
+    in) if (cd "$dir" && ndf "$supervisor" --leave) >> "$work/.nd/join.log" 2>&1 < /dev/null; then touch "$mark"; else unleft=yes; fi ;;
+    out) [ -e "$work/.nd/planned-${dir##*/}" ] || touch "$mark" ;;
+    esac
+  done <<< "$held"
+}
 # 写しにある主リポジトリとサブリポジトリのうち、取得してあり、計画に無いものを ndf supervisor の計画へ加える（session-claude.md の「プロジェクトの設定の写し」）。
 # 計画が回っているときだけ加え、計画が無ければ始めない。回すプロセスが起動の途中なら、2 本目を起動しないよう、立ち上がるまで待つ。
 # 計画に入ったことのある印（planned-<clone の名前>。nd ランタイムも session-queues.ts の IN_SUB_REPO で置く）のあるサブリポジトリが計画に無ければ、
-# 人が外したもの（ndf supervisor --leave）なので加え直さない（#2191）
+# 人が外したもの（ndf supervisor --leave）なので加え直さない（#2191）。先に打った hold_subs が held に入れたものは加えない。
+# 値を待っていたもの（awaiting_mark）は、値が入ったら、計画に入ったことがあっても加える。外している途中のこともあるので、計画にあっても打つ
 join_plan() {
-  local supervisor status repo dir subs scope seen marking
+  local supervisor status repo dir subs scope seen marking awaiting
   [ -n "$(project_repos)" ] || return 0
   supervisor=$(supervisor_name)
   for _ in $(seq 30); do
@@ -708,20 +758,24 @@ join_plan() {
     sleep 1
   done
   jq -e '.metrics.runner != null' <<< "$status" > /dev/null || return 0
+  # 計画を起こす前には、周が終わっていて外せなかったもの
+  [ -z "$unleft" ] || leave_held
+  [ -z "$unleft" ] || echo "巡回をまだ選んでいないサブリポジトリを、計画から外せませんでした" >&2
   subs=$(project_repos sub) marking=
   [ -z "$subs" ] || takes_sub_patrols || marking=1
   while IFS= read -r repo; do
     dir=$(clone_dir "$repo")
     [ -d "$dir/.git" ] || continue
-    scope=() seen=$work/.nd/planned-${dir##*/}
+    ! grep -Fqx -- "$repo" <<< "$held" || continue
+    scope=() seen=$work/.nd/planned-${dir##*/} awaiting=$(awaiting_mark "$repo")
     if grep -Fqx -- "$repo" <<< "$subs"; then
       scope=(--scope "$sub_scope")
       # 計画に既にあるもの（前の版で加えたか、AI が加えたもの）にも伝える
       [ -z "$marking" ] || mark_sub "$dir"
     fi
     # 計画のリポジトリは {repo, priority, scope, ...} の形で、repo が場所
-    jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; continue; }
-    if [ "${#scope[@]}" -gt 0 ] && [ -e "$seen" ]; then
+    [ ! -e "$awaiting" ] && jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; continue; }
+    if [ "${#scope[@]}" -gt 0 ] && [ -e "$seen" ] && [ ! -e "$awaiting" ]; then
       echo "$repo は人が計画から外したので、加え直しません。戻すには $dir で ndf $supervisor --detach を打ちます" >&2
       continue
     fi
@@ -731,6 +785,7 @@ join_plan() {
     fi
     if (cd "$dir" && with_secrets ndf "$supervisor" --detach "${scope[@]}") >> "$work/.nd/join.log" 2>&1 < /dev/null; then
       touch "$seen"
+      rm -f "$awaiting"
     else
       echo "$repo を計画へ加えられませんでした" >&2
     fi
@@ -760,6 +815,31 @@ answer_made() {
 }
 # リポジトリ $1 の、名前が $2 で始まるブランチの開いている Pull Request のうち最も新しいもの（番号とブランチ）。フォークのものは除く
 opened_pull() { gh pr list --repo "$1" --state open --limit 1000 --json number,headRefName,isCrossRepository --jq "[.[] | select((.isCrossRepository | not) and (.headRefName | startswith(\"$2\")))] | max_by(.number) // empty | \"\\(.number) \\(.headRefName)\"" 2>&1; }
+# 呼ぶ側の repo のブランチ $1（空なら既定のブランチ）を tree へ取り出す
+checkout() { ndf_checkout "$repo" "$tree" "$1"; }
+# tree で ndf settings を打ち、答えの JSON を out に入れる
+settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
+# 宛て先のブランチの名前を base に入れ、tree へ取り出す
+checkout_base() {
+  local default configured
+  checkout ''
+  default=$(quiet_git -C "$tree" symbolic-ref --short HEAD)
+  settings list --scope repo
+  configured=$(jq -r "$branch_base_jq" <<< "$out")
+  base=${configured:-$default}
+  [ "$base" = "$default" ] || checkout "$base"
+}
+# push した後、Pull Request を作る前に落ちていれば、そのブランチ own を続ける
+continue_own() {
+  [ -n "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ] || return 0
+  branch=$own
+  checkout "$own"
+}
+# 足している間に Pull Request $1 がマージされたか閉じられていたら、次に打ったときに新しく作る
+answer_opened() {
+  [ "$(gh pr view "$1" --repo "$repo" --json state --jq .state 2> /dev/null)" = OPEN ] || fail 19 "Pull Request #$1 が開いていません"
+  pull_answer open "$1"
+}
 # .ndf/ の変更だけをステージする。外のファイルが変わっていれば止める
 stage_ndf() {
   ! quiet_git -C "$1" status --porcelain --untracked-files=all | cut -c4- | grep -v '^"\{0,1\}\.ndf/' >&2 || fail 21 ".ndf/ の外のファイルが変わりました"
@@ -896,8 +976,6 @@ settings-pull)
   changes=$(jq -c 'if type == "array" then . else .changes end' <<< "$given")
   dockerfile=$(jq -c 'if type == "array" then null else .dockerfile // null end' <<< "$given")
   dockerfile_path=.ndf/session.Dockerfile
-  checkout() { ndf_checkout "$repo" "$tree" "$1"; }
-  settings() { out=$(cd "$tree" && ndf settings "$@" < /dev/null | tail -n 1) || fail 21 "$(jq -r '.cause.detail // .summary // empty' <<< "$out" 2> /dev/null || true)"; }
   must_be_writable "$repo"
   answer_made "$repo" "$own"
   opened=$(opened_pull "$repo" nd-factory/ndf-settings-) || fail 22 "$opened"
@@ -905,18 +983,8 @@ settings-pull)
     number=${opened%% *} branch=${opened#* }
     checkout "$branch"
   else
-    checkout ''
-    base=$(quiet_git -C "$tree" symbolic-ref --short HEAD) default=$base
-    settings list --scope repo
-    configured=$(jq -r "$branch_base_jq" <<< "$out")
-    base=${configured:-$base}
-    # push した後、Pull Request を作る前に落ちていれば、そのブランチを続ける
-    if [ -n "$(quiet_git -C "$tree" ls-remote --heads origin "refs/heads/$own")" ]; then
-      branch=$own
-      checkout "$own"
-    elif [ "$base" != "$default" ]; then
-      checkout "$base"
-    fi
+    checkout_base
+    continue_own
   fi
   settings list --scope repo
   # 望む値と違うものだけを書く。フロントで見ていた値と違うものが 1 つでもあれば、何も書かない
@@ -966,12 +1034,74 @@ settings-pull)
   elif [ -z "$branch" ]; then
     pull_answer unchanged
   fi
-  if [ -n "$number" ]; then
-    # 足している間にマージされたか閉じられていたら、次に打ったときに新しく作る
-    [ "$(gh pr view "$number" --repo "$repo" --json state --jq .state 2> /dev/null)" = OPEN ] || fail 19 "Pull Request #$number が開いていません"
-    pull_answer open "$number"
-  fi
+  [ -z "$number" ] || answer_opened "$number"
   create_pull "$repo" "$own" "$base" "ndf設定を変更する" "$(jq -r --argjson dockerfile "$dockerfile" --arg path "$dockerfile_path" '"nd-factory のフロントの ndf設定で変えた、リポジトリの設定です。マージすると効きます。\n\n変えたキーとファイル:\n\n" + ([(.[] | "- `" + .key + "`" + (if .value == null then "（削除）" else "" end)), ($dockerfile | select(. != null) | "- `" + $path + "`" + (if .content == null then "（削除）" else "（プロジェクトのイメージ。新しいセッションと次の再開から効きます）" end))] | join("\n"))' <<< "$changes")"
+  ;;
+
+# メインのリポジトリ $2 の queue.sub_patrols に、値の無いサブリポジトリ（$3 から後）の「巡回しない」を足す Pull Request を作る（docs/nd-factory/detail/ndf-settings.md の「値の無いサブリポジトリ」）。
+# 宛て先か、nd-factory の開いている Pull Request に値があれば、だれが書いたものでも書き換えない。ndf設定の変更と同じ Pull Request に足し、同じキーを変える Pull Request を並べない。
+# ブランチはサブリポジトリごとに決まるので、そのブランチの Pull Request が前にあれば、閉じられていても作り直さない
+sub-patrols-pull)
+  repo=$2 number='' branch='' own='' out='' tree=$(mktemp -d)/repo wanted=()
+  # tree の queue.sub_patrols（無ければ null）
+  written() { settings list --scope repo; jq -c '[.items[] | select(.kind == "setting" and .key == "queue.sub_patrols") | .value][0]' <<< "$out"; }
+  must_be_writable "$repo"
+  checkout_base
+  missing=$(written) || fail 21 "$repo の ndf設定を読めません"
+  missing=$(printf '%s\n' "${@:3}" | without_patrol "$missing")
+  [ -n "$missing" ] || pull_answer unchanged
+  opened=$(opened_pull "$repo" nd-factory/ndf-settings-) || fail 22 "$opened"
+  if [ -n "$opened" ]; then
+    number=${opened%% *} branch=${opened#* }
+    checkout "$branch"
+    missing=$(written) || fail 21 "$repo の ndf設定を読めません"
+    missing=$(printf '%s\n' "${@:3}" | without_patrol "$missing")
+    [ -n "$missing" ] || pull_answer open "$number"
+  fi
+  while IFS= read -r sub; do
+    name=nd-factory/ndf-settings-sub-$(printf %s "${sub,,}" | sha256sum | cut -c1-12)
+    made=$(gh pr list --repo "$repo" --head "$name" --state all --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty' 2>&1) || fail 22 "$made"
+    if [ -n "$made" ]; then past=$made; else wanted+=("$sub") own=${own:-$name}; fi
+  done <<< "$missing"
+  [ "${#wanted[@]}" -gt 0 ] || pull_answer unchanged "$past"
+  [ -n "$branch" ] || continue_own
+  values=$(written) || fail 21 "$repo の ndf設定を読めません"
+  adding=$(printf '%s\n' "${wanted[@]}" | without_patrol "$values")
+  if [ -n "$adding" ]; then
+    settings set --scope repo --by nd-factory -- queue.sub_patrols "$(jq -Rnc --argjson values "$values" 'reduce inputs as $sub ($values // {}; .[$sub] = {})' <<< "$adding")"
+    stage_ndf "$tree"
+    commit_ndf "$tree" "サブリポジトリを「巡回しない」にする" "${adding//$'\n'/, }"
+    push_to "$tree" HEAD "${branch:-$own}" 20
+  fi
+  [ -z "$number" ] || answer_opened "$number"
+  create_pull "$repo" "$own" "$base" "サブリポジトリを「巡回しない」にする" "巡回をまだ選んでいないサブリポジトリの値（\`queue.sub_patrols\`）を、nd-factory が自動で「巡回しない」にする Pull Request です。
+
+$(printf -- '- `%s`\n' "${wanted[@]}")
+
+マージすると、nd-factory がこのサブリポジトリを開発の計画に加えます。マージするまでは加えません。巡回させるときは、値を書き換えてからマージしてください。"
+  ;;
+
+# 上の手順を打ち、作れたか前にあった Pull Request の番号を、値を待つ印に残す。hold_subs が裏で打つ。作れなければ番号の無いまま残り、次に見直すときに試し直す。
+# 非公開のリポジトリの名前を公開しないよう、名前を書いてよいサブリポジトリだけを上の手順に渡す。上の手順は、渡された名前を設定・コミット・Pull Request に書いて push する
+sub-patrols-request)
+  exec 2> "$work/.nd/sub-patrols.log"
+  nameable=$(nameable_subs "${@:2}")
+  [ -n "$nameable" ] || exit 0
+  mapfile -t subs <<< "$nameable"
+  answer=$(bash "$0" sub-patrols-pull "$2" "${subs[@]}" | tail -n 1) || exit 0
+  number=$(jq -r '.number // empty' <<< "$answer")
+  [ -n "$number" ] || exit 0
+  for sub in "${subs[@]}"; do
+    mark=$(awaiting_mark "$sub")
+    [ ! -e "$mark" ] || echo "$number" > "$mark"
+  done
+  ;;
+
+# 値を待っているサブリポジトリを見直す。butler が裏で打つ。メインのリポジトリに値が入っていれば計画へ加え、会話が先に加えていれば外す
+sub-patrols)
+  find "$work/.nd" -maxdepth 1 -name 'awaiting-patrol-*' -exec touch {} +
+  hold_subs
+  join_plan
   ;;
 
 # プロジェクトに足したリポジトリ $2 の既定のブランチに .ndf/ が無ければ、NDF に調べさせて作った設定を足す Pull Request をブランチ $3 で出す
@@ -1838,6 +1968,7 @@ start)
   [ -z "$consulting" ] || exit 0
   # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
   start_butler "$dir" || true
+  hold_subs
   # 待機モードのまま止めたセッションの再開。印を消し、人の中断を保って計画を起こす（session-restarts.md の「待機モード」の「停止・再開」）
   if [ -e "$standby_mark" ] || [ -e "$standby_plan" ]; then
     rm -f "$standby_mark"
@@ -1864,6 +1995,8 @@ butler)
   [ -e "$consultation" ] || exit 0
   read -r theme _ < "$consultation" || true
   [ -z "$theme" ] || exit 0
+  # 値を待っているサブリポジトリがあれば、5 分ごとに見直す
+  [ -z "$(find "$work/.nd" -maxdepth 1 -name 'awaiting-patrol-*' -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
   rows=$(ndf relay ls) || fail 14 "ndf relay ls を読めません"
   [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" != true ] || exit 0
   dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")
@@ -1910,6 +2043,7 @@ wake)
   [ -d "$dir" ] || exit 0
   cd "$dir"
   start_butler "$dir" || true
+  hold_subs
   wake_plan || { printf '%s\n' "$at" > "$standby_mark"; fail 14 "$(tail -c 800 "$work/.nd/queue.log")"; }
   join_plan
   # 承認への答えだけで起きたときは、オーガナイザーに文が届かない。待たせたままだと計画の見張りが付かないので、続きを頼む
@@ -1922,6 +2056,7 @@ wake)
 # 置き直したプロジェクトの設定の写しに合わせる。増えたサブリポジトリを取得し、計画へ加える。テーマの相談では何もしない
 project)
   clone_subs
+  hold_subs
   join_plan
   ;;
 

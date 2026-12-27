@@ -31,7 +31,7 @@ NDF の設定を、スコープ（ユーザー・所有PC・リポジトリ）�
 | PC の書く処理 | `apps/nd-runtime/src/ndf-setting-changes.ts` | 変更を PC のファイルへ書き、PC の設定をコンテナへ渡す |
 | PC のリポジトリの変更 | `apps/nd-runtime/src/ndf-setting-pulls.ts` | 変更を定義と使用するチームで照らし、一時のコンテナで Pull Request にする |
 | サブリポジトリの巡回 | `packages/contracts/src/rows/local/sub-patrols.ts`（値の形）・`packages/core/src/sub-patrols.ts`（NDF の形との変換）・`apps/api/src/modules/local/sub-patrols.ts` | [サブリポジトリの巡回](#サブリポジトリの巡回) の値を返す・変える |
-| 一時のコンテナの手順 | `apps/nd-runtime/session/session.sh` の `settings`・`settings-pull`・`settings-prepare`・`settings-pull-state` | 「PC だけ」の値を、イメージの NDF に読ませる。リポジトリの値か [`.ndf/` の用意](#ndf-の用意) を書いて Pull Request を出し、その状態を読む |
+| 一時のコンテナの手順 | `apps/nd-runtime/session/session.sh` の `settings`・`settings-pull`・`sub-patrols-pull`（セッションのコンテナで打つ）・`settings-prepare`・`settings-pull-state` | 「PC だけ」の値を、イメージの NDF に読ませる。リポジトリの値か [`.ndf/` の用意](#ndf-の用意) を書いて Pull Request を出し、その状態を読む |
 
 ## フロント
 
@@ -301,6 +301,19 @@ Pull Request の作り方・宛て先のブランチ・開いている Pull Requ
 | `runtime_outdated` | nd ランタイムが、使える機能に `sub_patrols` を知らせない |
 
 理由があるときは、`sub_patrols.update` も同じ理由で断り（409）、変更を残さない。
+
+#### 値の無いサブリポジトリ
+
+メインのリポジトリに値の無いサブリポジトリには、「巡回しない」を書く Pull Request を、利用者が操作しなくても作る。NDF は値の無いサブリポジトリでも巡回を始めるためである。マージまで計画に加えない扱いは [プロジェクトの設定の写し](session-claude.md#プロジェクトの設定の写し) にある。
+
+- **作るのは、メインのリポジトリのセッションの開始・再開・待機モードからの復帰と、サブリポジトリを足したことが動いているセッションに届いたとき**である。足したばかりのものも、前から登録してあるものも同じに扱う。セッションのコンテナの中で `session.sh` の `sub-patrols-pull` が作り、API を通さない。値が無いかは主リポジトリの clone で決まり、サーバーは正本の写しを持たないためである。テーマの相談と、この設定を受けない NDF では作らない
+- **宛て先か、nd-factory の開いている Pull Request に値があれば、書かない**。NDF が書いたか人が選んだ値を上書きしないためである。書くのは値の無いサブリポジトリの分だけで、ほかの値は知らない形でも残す
+- **メインのリポジトリが private でなければ、public と確かめられたサブリポジトリの分だけを書く**。公開の範囲は、作る前に毎回 GitHub から読み、読めなければ書かない。値・コミット・Pull Request の本文に名前が入り、push した時点で非公開のリポジトリの名前が公開され、閉じても消せないためである。書かなかったものは計画に加えないまま残し、5 分ごとの見直しで確かめ直す。名前を公開してよければ、人が値を書く Pull Request を作ってマージする
+- **ndf設定の変更と同じ Pull Request に足す**。開いているものが無いときだけ、値の無いサブリポジトリをまとめて 1 つ作る。同じキーを変える Pull Request を並べると、行き違いになる
+- **新しく作るブランチの名前は、まとめた中の先頭のサブリポジトリから決める**（`nd-factory/ndf-settings-sub-<名前の SHA-256 の先頭 12 桁>`）。そのブランチの Pull Request が前にあれば、閉じられていても作り直さない。ただし、まとめたほかのサブリポジトリと、ndf設定の変更の Pull Request に足したものは、ブランチの名前から見分けられない。閉じられた後に別のセッションを始めると、改めて Pull Request ができてしまう制限が残っている
+- 閉じると、サブリポジトリは計画に加わらないまま残る。値を書く Pull Request をマージすると加わる
+- この Pull Request は `sub_patrols.get` の変更中（`change`）には出ない。開いている間に `sub_patrols.update` で値を変えるときは、見ていた値（`expected`）が `none` でなければ `conflict` になり、今の値が返る
+- 作れなければ理由をコンテナの `/work/.nd/sub-patrols.log` に残し、5 分ごとの見直しで試し直す
 
 ### .ndf/ の用意
 

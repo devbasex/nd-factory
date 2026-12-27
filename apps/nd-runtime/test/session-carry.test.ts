@@ -222,6 +222,8 @@ describe("運ぶもの", () => {
     await put(join(work, "web/.ndf/tmp/x"), "x");
     await symlink("organizer.md", join(work, "web/.ndf/handoff/latest.md"));
     await symlink("/etc/passwd", join(work, "web/.ndf/handoff/outside.md"));
+    await put(join(work, ".nd/planned-plugins"), "");
+    await put(join(work, ".nd/awaiting-patrol-docs"), "41\n");
     await put(join(work, HOME, ".local/state/ndf/ask/q1/question.json"), "{}\n");
     await put(join(work, HOME, ".local/state/ndf/test-slots/slot-0.json"), "{}\n");
     await put(join(work, ".nd/triage/ledger.jsonl"), "{}\n");
@@ -236,7 +238,7 @@ describe("運ぶもの", () => {
     expect(first.manifest).toMatchObject({ ...FACTS, format: 1, conversations: [{ role: "organizer", conversation_id: TALK }, { role: "butler", conversation_id: butler }] });
     const at = `${HOME}/.claude/projects/-work-web`;
     expect(first.manifest.files.map(({ kind, path }) => `${kind} ${path}`).sort()).toEqual(
-      [`conversation ${at}/${TALK}.jsonl`, `conversation ${at}/${butler}.jsonl`, "ndf web/.ndf/handoff/organizer.md", "ndf web/.ndf/run/queue-run-1.json", "state .nd/conversation", "state .nd/triage/ledger.jsonl", `state ${HOME}/.local/state/ndf/ask/q1/question.json`].sort(),
+      [`conversation ${at}/${TALK}.jsonl`, `conversation ${at}/${butler}.jsonl`, "ndf web/.ndf/handoff/organizer.md", "ndf web/.ndf/run/queue-run-1.json", "state .nd/awaiting-patrol-docs", "state .nd/conversation", "state .nd/planned-plugins", "state .nd/triage/ledger.jsonl", `state ${HOME}/.local/state/ndf/ask/q1/question.json`].sort(),
     );
     expect(await first.read("web/.ndf/handoff/organizer.md")).toBe("続き\n");
     expect(first.manifest.links).toEqual([{ path: "web/.ndf/handoff/latest.md", target: "organizer.md" }]);

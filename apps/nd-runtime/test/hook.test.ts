@@ -645,7 +645,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
   beforeEach(async () => {
     projectFile = join(home, "project.json");
     await writeFile(projectFile, JSON.stringify(PROJECT));
-    patrols = null;
+    patrols = { "acme/plugins": {} };
     schemaKeys = ["queue.sub_patrols"];
     asked = [];
   });
@@ -698,8 +698,8 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     ["メインと同じ", { "acme/plugins": "same_as_main" }, "- acme/plugins: メインと同じ"],
     ["巡回しない", { "acme/plugins": {} }, "- acme/plugins: 巡回しない"],
     ["選んだ種類と頻度", { "Acme/Plugins": { discover: { interval_seconds: 86400 }, docs: {} } }, "- acme/plugins: 選んだ種類だけ: 課題発見（interval_seconds=86400）、文書の巡回"],
-    ["ほかのサブリポジトリだけを選んである", { "acme/docs": {} }, "- acme/plugins: まだ選んでいない（NDF は、棚卸しと文書の巡回だけを行う）"],
-    ["主リポジトリに設定が無い", null, "- acme/plugins: まだ選んでいない（主リポジトリに設定が無い"],
+    ["ほかのサブリポジトリだけを選んである", { "acme/docs": {} }, "- acme/plugins: まだ選んでいない（「巡回しない」を書く Pull Request のマージを待つ間は、計画に加えていない）"],
+    ["主リポジトリに設定が無い", null, "- acme/plugins: まだ選んでいない（「巡回しない」を書く Pull Request のマージを待つ間は、計画に加えていない）"],
   ])("サブリポジトリの巡回を、主リポジトリの設定から伝える: %s（#2684）", async (_name, values, line) => {
     patrols = values;
     const text = (await contextOf(input()))?.text ?? "";
@@ -707,6 +707,19 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     expect(text).toContain("「メインと同じ」のサブリポジトリは、主リポジトリと同じに扱い");
     expect(text).not.toContain("queue.sub_repository");
     expect(asked).toContain("/work/web settings get queue.sub_patrols");
+  });
+
+  it("値の無いサブリポジトリは計画へ加えないと伝え、値のあるものだけを、問わずに加えてよいと伝える（#2842）", async () => {
+    await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
+    patrols = { "acme/docs": {} };
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("サブリポジトリ acme/docs は、利用者の許可が出ているものとみなし、利用者に問わずに");
+    expect(text).toContain("サブリポジトリ acme/plugins は、巡回をまだ選んでいないので、ndf supervisor の計画へ加えない");
+    expect(text).toContain("名前を公開してよければ人が値を書く");
+    patrols = null;
+    expect((await contextOf(input()))?.text).not.toContain("問わずに");
+    patrols = "refused";
+    expect((await contextOf(input()))?.text).not.toContain("問わずに");
   });
 
   it("マージされて巡回の値が変わったら、動いている会話の次の発言で 1 回だけ知らせ、再開の後も同じ値を伝える（#2684）", async () => {
