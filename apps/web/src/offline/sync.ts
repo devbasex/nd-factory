@@ -126,12 +126,8 @@ function overlayQueued(item: OutboxItem, value: unknown): unknown {
   return rows === null ? value : overlayQueuedItem(rows, item);
 }
 
-export function createSync(d: SyncDeps): Sync {
-  const idempotentOf = (operation: string) =>
-    (d.ops ?? (OPERATIONS as readonly OperationDef[])).some((op) => op.name === operation && op.idempotencyKey);
-
-  const overlay = d.overlay ?? overlayQueued;
-
+// 見られる範囲の読み直しと、回を止める照合。どの段からも使う
+function createScope(d: SyncDeps) {
   async function guardOf(owner: Owner): Promise<Guard> {
     const guard = await prepareGuard(d.db, owner);
     if (guard === null) throw new Stop("持ち主の照合が外れた");
@@ -208,6 +204,24 @@ export function createSync(d: SyncDeps): Sync {
     return { mismatch: new Set(plan.authz.mismatchProjectIds) };
   }
 
+  return {
+    guardOf,
+    checked,
+    noteDate,
+    refresh,
+    roundDate: () => roundDate,
+    startRound: () => {
+      roundDate = null;
+    },
+  };
+}
+type Scope = ReturnType<typeof createScope>;
+
+// 段 1（見られる範囲をそろえ、送れない件を保留へ移す）
+function createStage1(d: SyncDeps, { checked, noteDate, refresh }: Scope) {
+  const idempotentOf = (operation: string) =>
+    (d.ops ?? (OPERATIONS as readonly OperationDef[])).some((op) => op.name === operation && op.idempotencyKey);
+
   async function hold(item: OutboxItem, reason: "unknown-result" | "transfer-unavailable"): Promise<void> {
     await d.outbox.settle(item, { kind: "hold", reason });
     if (reason === "unknown-result") d.onEvent({ kind: "unknown", answerTag: item.answerTag, operation: item.operation });
@@ -219,8 +233,8 @@ export function createSync(d: SyncDeps): Sync {
     return item.sendStarted && !idempotentOf(item.operation) && !(cls.class === "queued" && cls.resendableWithoutKey);
   }
 
-  // 段 1。受け入れの確定待ちは、受け入れ先のチームの受け入れ待ちの一覧で決める
-  async function stage1(owner: Owner, batch: OutboxItem[]) {
+  // 受け入れの確定待ちは、受け入れ先のチームの受け入れ待ちの一覧で決める
+  return async function stage1(owner: Owner, batch: OutboxItem[]) {
     const accepts = batch.filter((item) => item.transfer !== undefined && !item.sendStarted);
     const unavailable: OutboxItem[] = [];
     const deniedTeams: string[] = [];
@@ -246,7 +260,12 @@ export function createSync(d: SyncDeps): Sync {
     for (const item of unavailable) await hold(item, "transfer-unavailable");
     if (deniedTeams.length > 0) await refresh(owner);
     return { ...refreshed, unverified };
-  }
+  };
+}
+
+// 読み出しの結果を写しへ置く（段 3〜5 とフロントの読み出しの入口）
+function createSnapshots(d: SyncDeps, { guardOf, checked, refresh }: Scope) {
+  const overlay = d.overlay ?? overlayQueued;
 
   // 読み直した値に送る列の件を重ねて書く。読んだ後に送る列が変わっていれば書かない。古い番号か見られない対象で
   // 退けたら old、別の書き込みと重なって書けなければ stale。
@@ -326,6 +345,12 @@ export function createSync(d: SyncDeps): Sync {
     return true;
   }
 
+  return { replace, holdProject, applyRead, reload };
+}
+type Snapshots = ReturnType<typeof createSnapshots>;
+
+// フロントの読み出しと書き込みの入口
+function createEntrances(d: SyncDeps, { refresh }: Scope, { holdProject, applyRead }: Snapshots): Pick<Sync, "begin" | "apply" | "deny"> {
   // フロントの入口が受けた番号のセッションが、このタブの今のセッションか
   function ownerOf(ticket: ReadTicket): Owner | null {
     const owner = d.owner();
@@ -389,12 +414,20 @@ export function createSync(d: SyncDeps): Sync {
     return result;
   }
 
+  return { begin, apply, deny };
+}
+
+// 段 1〜4 を順に打つ 1 回。1 つのタブだけが錠を取って打つ
+function createRounds(d: SyncDeps, scope: Scope, { replace, reload }: Snapshots): Pick<Sync, "runOnce"> {
+  const { guardOf, refresh } = scope;
+  const stage1 = createStage1(d, scope);
+
   function roundOf(owner: Owner, mismatch: Set<string>): Round {
     const round: Round = {
       owner,
       mismatchProjectIds: mismatch,
       // 段 1 で受けた最後の Date から始める。段 2 の応答を受けるたびに送る側が書き換える
-      apiNow: roundDate,
+      apiNow: scope.roundDate(),
       // 先映しした値を、反映されたかのように出し続けない
       async revert(item) {
         const fetchSeq = await nextSeq(d.db);
@@ -419,7 +452,7 @@ export function createSync(d: SyncDeps): Sync {
     let reloadFailedAt: number | null = null;
     let stage = 1;
     try {
-      roundDate = null;
+      scope.startRound();
       // この回の対象は段 1 の初めに決める。後から足された件は次の回に回す
       const batch = (await d.outbox.readBatch()).items;
       const first = await stage1(owner, batch);
@@ -467,6 +500,14 @@ export function createSync(d: SyncDeps): Sync {
       }
     });
 
+  return { runOnce };
+}
+
+export function createSync(d: SyncDeps): Sync {
+  const scope = createScope(d);
+  const snapshots = createSnapshots(d, scope);
+  const { runOnce } = createRounds(d, scope, snapshots);
+
   let running: Promise<void> = Promise.resolve();
   const tick = () => {
     const next = runOnce().then(
@@ -478,9 +519,7 @@ export function createSync(d: SyncDeps): Sync {
 
   return {
     runOnce,
-    begin,
-    apply,
-    deny,
+    ...createEntrances(d, scope, snapshots),
     idle: () => running,
     start() {
       const visible = () => {
