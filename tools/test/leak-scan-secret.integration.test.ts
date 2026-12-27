@@ -11,6 +11,7 @@ import {
   hex,
   fakeAccount,
   fakeWord,
+  addedAndRemoved,
   fakeToken,
   git,
   commitAll,
@@ -604,6 +605,24 @@ describe("秘密を使う探し（leak-scan-secret.sh）", () => {
     const result = secretScan(root, ["dir"], { pattern: fakeWord() });
     expect(result.status).toBe(1);
     expect(result.output).toContain("leak-scan: 当たり nd-aws-account-id file-");
+  }, TIMEOUT);
+
+  it.each<[string, (realWord: string) => string, string, number]>([
+    ["既定の規則", () => `token ${fakeToken()}`, "leak-scan: 当たり github-pat file-1:1", 0],
+    [".gitleaks.toml", () => `アカウント ${fakeAccount()}`, "leak-scan: 当たり nd-aws-account-id file-1:1", 0],
+    ["実際の値の規則", (realWord) => `名前 ${realWord}`, countLine(1), 1],
+  ])("過去のコミットだけにある値を、範囲を渡さない git --count-only が%sで当てて 1 で終える", (_label, line, shown, count) => {
+    const realWord = fakeWord();
+    const { root } = addedAndRemoved({ "docs/a.md": `${line(realWord)}\n` });
+    const tree = tempDir("secret-tree-");
+    git(root, "checkout-index", "-a", `--prefix=${tree}/`);
+    expect(secretScan(root, ["dir", tree, "--count-only"], { pattern: realWord, require: true }).status).toBe(0);
+    const result = secretScan(root, ["git", "--count-only"], { pattern: realWord, require: true });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(shown);
+    expect(result.output).toContain(countLine(count));
+    expect(result.output.match(/当たり [a-z]/g) ?? []).toHaveLength(1 - count);
+    expect(result.output).not.toContain(realWord);
   }, TIMEOUT);
 
   it("木の根に .gitleaksignore があると 2 で、件数を読めない行を出す", () => {

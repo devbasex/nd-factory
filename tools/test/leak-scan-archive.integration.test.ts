@@ -86,6 +86,10 @@ for kind in spec["kinds"]:
         files["clean.tar"] = out.getvalue()
         files["notes.zip"] = b"just text\\n"
         files["notes.br"] = b"just text\\n"
+    elif kind == "names":
+        files["names.zip"] = zipped([('q"b\\\\s.txt', body), ("sp ace.txt", body), ("日本.txt", body)])
+    elif kind == "dotgit":
+        files["dotgit.zip"] = zipped([(".git/config", body), ("m.txt", body)])
     elif kind.startswith("bad:"):
         name = kind[4:]
         z = zipped([("m.txt", body * 20)])
@@ -186,6 +190,24 @@ describe("アーカイブと圧縮ファイル（#98 の 4・決定 8）", () =>
     expect(scan(treeOf(files), ["dir", config]).findings.map((f) => f.File)).toContain("a.zip!app.env");
     const { root, base } = addedAndRemoved(files);
     expect(gitScan(root, config, base).findings.map((f) => f.File)).toContain("a.zip!app.env");
+  }, TIMEOUT);
+
+  it("引用符・逆斜線・空白・日本語の名前のメンバーが、木と履歴で元の名前のまま当たる", () => {
+    const files = archives(["names"]);
+    const expected = ['names.zip!q"b\\s.txt', "names.zip!sp ace.txt", "names.zip!日本.txt"];
+    const { root, base } = addedAndRemoved(files);
+    for (const result of [scan(treeOf(files), ["dir", DEFAULT_CONFIG]), gitScan(root, DEFAULT_CONFIG, base)]) {
+      expect([...new Set(result.findings.map((f) => f.File))].sort()).toEqual(expected);
+      expect(result.output).not.toContain(HISTORY_MESSAGE);
+    }
+  }, TIMEOUT);
+
+  it("Git の木に置けない名前のメンバーがあると失敗の行を出し、ほかのメンバーの当たりは残す", () => {
+    const { root, base } = addedAndRemoved(archives(["dotgit"]));
+    const result = gitScan(root, DEFAULT_CONFIG, base);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(HISTORY_MESSAGE);
+    expect(result.findings.map((f) => f.File)).toContain("dotgit.zip!m.txt");
   }, TIMEOUT);
 
   it("秘密の無いアーカイブと、名前だけがアーカイブのテキストは、木と履歴で 0", () => {
