@@ -1,6 +1,6 @@
 // 何を送るかの選び方。時計と状態だけを受ける関数にして、単体テストで規則を確認する（詳細設計の「分岐の条件と結果」）
 
-/** 要求と要求の間の下限（ミリ秒）。`$connect` も同じ列に並べる */
+/** 要求と要求の間の下限（ミリ秒）。`$connect` も同じ列に並べる。セッションのコンテナの指示の受け取りだけは空けない */
 export const REQUEST_SPACING_MS = 2_000;
 /** ハートビートの間隔（ミリ秒）。送っていないバイト列があっても、70 秒までは後に回す */
 const HEARTBEAT_INTERVAL_MS = 60_000;
@@ -61,7 +61,7 @@ export type SendView = {
   browserConnectionsDue?: boolean;
   /** まだ送っていない、セッションの中の `nd-feature-usage` の頼みがある。`sessionMessagesDue` と同じ扱いにする */
   featureUsageDue?: boolean;
-  /** セッションのコンテナの指示があると知らされて、まだ受け取っていない。承認への答えと同じ扱いにする */
+  /** セッションのコンテナの指示か、エディターを開く指示があると知らされて、まだ受け取っていない。前の要求から 2 秒を空けず、次の 1 本で受け取る。会話を送らない設定でも送る。一時停止の間は偽にして渡す */
   sessionInstructionsDue?: boolean;
   /** まだ送っていない、セッションのコンテナの知らせがある */
   sessionReportsDue?: boolean;
@@ -138,6 +138,8 @@ type SendOrder = readonly (readonly [DueFlag, RequestKind])[];
 const BEFORE_CONVERSATIONS: SendOrder = [
   // フロントの人が 3 分の期限の中で答える（docs/nd-factory/context-extension.md の「時間の割り当て」）
   ["contextExtensionsDue", "heartbeat"],
+  // フロントの人が、エディターがつながるのを待っている。始める・止める指示も同じ要求で受ける。2 秒の間隔も空けない（nextSend）
+  ["sessionInstructionsDue", "session_instructions"],
   ["answerResultsDue", "answer_results"],
   ["answersDue", "answers"],
   // コンテナの中のコマンドが、結果を 60 秒まで待っている
@@ -151,8 +153,7 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   ["sessionSecretsDue", "session_secrets"],
   ["cloudTokensDue", "cloud_tokens"],
   ["sessionHandoffDue", "session_handoff"],
-  ["sessionInstructionsDue", "session_instructions"],
-  // 始めた会話が、nd-factory の API を呼ぶのに使う。始める・止める指示より後にする
+  // 始めた会話が、nd-factory の API を呼ぶのに使う
   ["missionTokensDue", "mission_tokens"],
   // フロントの人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],
@@ -208,6 +209,8 @@ const waitUntil = (s: SendView, atMs: number, nowMs: number): SendDecision => ({
 
 /** 次に送るものと、送ってよい時刻。`wait` 以外は `atMs` が今の時刻（すぐに送る） */
 export function nextSend(s: SendView, nowMs: number): SendDecision {
+  const first = firstDue(s, BEFORE_CONVERSATIONS, nowMs);
+  if (first === "session_instructions" && nowMs >= s.blockedUntilMs) return { kind: first, atMs: nowMs };
   if (s.lastRequestAtMs !== null && nowMs < s.lastRequestAtMs + REQUEST_SPACING_MS) return { kind: "wait", atMs: s.lastRequestAtMs + REQUEST_SPACING_MS };
   if (nowMs < s.blockedUntilMs) return { kind: "wait", atMs: s.blockedUntilMs };
 
@@ -215,7 +218,7 @@ export function nextSend(s: SendView, nowMs: number): SendDecision {
     nextAt: nextAt(s, "heartbeat", s.lastHeartbeatAtMs, HEARTBEAT_INTERVAL_MS, nowMs),
     latestAt: nextAt(s, "heartbeat", s.lastHeartbeatAtMs, HEARTBEAT_MAX_DELAY_MS, nowMs),
   };
-  const urgent = nowMs < heartbeat.latestAt ? firstDue(s, BEFORE_CONVERSATIONS, nowMs) : undefined;
+  const urgent = nowMs < heartbeat.latestAt ? first : undefined;
   if (urgent !== undefined) return { kind: urgent, atMs: nowMs };
   if (s.paused) return nowMs >= heartbeat.nextAt ? { kind: "heartbeat", atMs: nowMs } : waitUntil(s, heartbeat.nextAt, nowMs);
   return nextForConversations(s, nowMs, heartbeat);

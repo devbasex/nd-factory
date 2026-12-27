@@ -106,12 +106,17 @@ describe("中継へのつなぎ", () => {
 
   it("中継が nd ランタイムの接続を切ると、そのエディターの docker exec を止める", async () => {
     const browser = await linked();
-    browser.endpoint.send({ channel: 1, kind: RELAY_KINDS.files, data: new TextEncoder().encode(JSON.stringify({ op: "find", query: "a" })) });
-    await until(() => execs.length === 1);
+    await until(() => links?.size() === 1);
     expect(links?.size()).toBe(1);
     browser.runtime.close();
     await until(() => execs[0]?.killed === true);
     await until(() => links?.size() === 0);
+  });
+
+  it("ファイルの操作を待たずに、中継へつなぐのと並べて docker exec を 1 本だけ打つ", async () => {
+    start().accept([instruction()]);
+    // 中継へはまだつながっていない
+    expect([execs.map(({ args }) => args), relay.clients.size]).toEqual([[editorFilesArgs(`nd-${SESSION}`, "acme/web")], 0]);
   });
 
   it("中継に断られたら（期限の切れた・使い終えたチケット）、つながずに忘れる。ログにはチケットを書かない", async () => {
@@ -121,6 +126,8 @@ describe("中継へのつなぎ", () => {
     start({ log: (kind, fields) => logs.push([kind, fields]) }).accept([instruction()]);
     await until(() => logs.some((one) => (one as [string])[0] === "editor_refused"));
     await until(() => links?.size() === 0);
+    // 先に始めた docker exec も残さない
+    await until(() => execs[0]?.killed === true);
     expect(logs).toContainEqual(["editor_refused", { status: 401 }]);
     expect(JSON.stringify(logs)).not.toContain(TICKET);
   });
@@ -134,7 +141,7 @@ describe("中継へのつなぎ", () => {
     expect(relay.clients.size).toBe(1);
   });
 
-  it("ファイルの操作でない種類の項目（前の版のフロントが送る VS Code の通信）は捨て、docker exec を打たない", async () => {
+  it("ファイルの操作でない種類の項目（前の版のフロントが送る VS Code の通信）は捨て、コンテナへ渡さない", async () => {
     const browser = await linked();
     // 開く（1）・HTTP の要求（5）・ファイルの行を開く（7）
     for (const kind of [1, 5, 7]) browser.endpoint.send({ channel: kind, kind, data: new TextEncoder().encode("/") });
@@ -142,7 +149,6 @@ describe("中継へのつなぎ", () => {
     browser.endpoint.send({ channel: 9, kind: RELAY_KINDS.files, data: new TextEncoder().encode("{}") });
     await until(() => browser.got.length > 0);
     expect(browser.got.map((item) => item.channel)).toEqual([9]);
-    expect(execs).toEqual([]);
   });
 });
 
@@ -158,7 +164,7 @@ describe("引き継がなかったものの一覧", () => {
     return JSON.parse(new TextDecoder().decode(item?.data));
   }
 
-  it("接続を開いたセッションの一覧だけを答え、コンテナの中のプログラムを打たない。名前は中継にもログにも平文で出ない", async () => {
+  it("接続を開いたセッションの一覧だけを答える。名前は中継にもログにも平文で出ない", async () => {
     const store = createCarryOmittedStore(root, "received");
     const own: CarryOmitted[] = [{ path: SECRET_NAME, bytes: 60_000_000, reason: "file_limit" }];
     await store.write(SESSION, own);
@@ -173,7 +179,6 @@ describe("引き継がなかったものの一覧", () => {
     await store.remove(SESSION);
     expect(await ask(browser, 3, { op: "omitted" })).toEqual({ ok: false, error: "not_found" });
 
-    expect(execs).toEqual([]);
     const seen = [...browser.frames, ...logged].join("\n");
     for (const text of [SECRET_NAME, Buffer.from(SECRET_NAME).toString("base64")]) expect(seen).not.toContain(text);
   });
@@ -240,12 +245,12 @@ describe("ファイルの操作", () => {
     }
   }, 20_000);
 
-  it("形の違う要求は、コンテナの中のプログラムを打たずに invalid で答える", async () => {
-    const calls: (readonly string[])[] = [];
-    const browser = await linked({ exec: inProcess(root, calls) });
+  it("形の違う要求は、コンテナの中のプログラムへ渡さずに invalid で答える", async () => {
+    const input = new PassThrough();
+    const browser = await linked({ exec: async () => ({ stream: Duplex.from({ readable: new PassThrough(), writable: input }), kill: () => undefined }) });
     expect(await request(browser, 5, { op: "read", path: "../etc/passwd" })).toEqual({ ok: false, error: "invalid" });
     expect(await request(browser, 6, { op: "write", path: "a.txt", content: "x" })).toEqual({ ok: false, error: "invalid" });
-    expect(calls).toEqual([]);
+    expect(input.read()).toBeNull();
   });
 
   it("コンテナの中のプログラムが止まったら、待っている要求に failed を返し、次の要求で打ち直す", async () => {
@@ -258,7 +263,8 @@ describe("ファイルの操作", () => {
         calls.push(args);
         const input = new PassThrough();
         const output = new PassThrough();
-        stop = () => output.end();
+        // 要求を受けてから止める
+        input.once("data", () => (stop = () => output.end()));
         return { stream: Duplex.from({ readable: output, writable: input }), kill: () => undefined };
       },
     });
