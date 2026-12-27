@@ -882,6 +882,12 @@
         "physical"
       ]
     },
+    "docs/nd-factory/manual/secrets-and-logins.md": {
+      "lines": 4,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "docs/nd-factory/mission-mode.md": {
       "lines": 5,
       "reasons": [

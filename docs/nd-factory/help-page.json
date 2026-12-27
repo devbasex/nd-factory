@@ -226,6 +226,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/mission.md",
+      "id": "mission",
+      "audience": "user",
+      "en": {
+        "title": "Think and change settings in mission mode",
+        "summary": "Talk through ideas, keep your decisions, and confirm the setting changes the AI proposes"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/scenarios.md",
       "id": "scenarios",
       "audience": "user",
@@ -250,6 +259,15 @@
       "en": {
         "title": "Add a project and start its first session",
         "summary": "Answer questions to choose a team and repositories, create the project from a card, then start its first session"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/teams-and-projects.md",
+      "id": "teams-and-projects",
+      "audience": "user",
+      "en": {
+        "title": "Teams and projects",
+        "summary": "Invite people, connect GitHub, create projects, and hand them to another team"
       }
     },
     {
@@ -286,6 +304,15 @@
       "en": {
         "title": "Choose which Redmine tickets to work on",
         "summary": "Check the filter and ticket count that AI chose from Redmine, and ask in the conversation to choose again when it no longer fits"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/secrets-and-logins.md",
+      "id": "secrets-and-logins",
+      "audience": "user",
+      "en": {
+        "title": "Secrets and logins",
+        "summary": "Register secrets in the settings, and log in to GitHub, Claude, and your cloud"
       }
     },
     {
@@ -439,6 +466,15 @@
       "en": {
         "title": "Choose automatic checks for a sub repository",
         "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/troubleshooting.md",
+      "id": "troubleshooting",
+      "audience": "user",
+      "en": {
+        "title": "Troubleshooting by symptom",
+        "summary": "When a conversation is missing, your PC is offline, or a login has expired"
       }
     },
     {

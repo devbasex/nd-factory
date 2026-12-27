@@ -165,7 +165,7 @@ nd-factory が回す開発（B）のための製品の機能である。文書�
 
 - **組み立て**: Vite のプラグイン（`apps/web/scripts/help-plugin.ts`）が 2 つのデータと文書を読み、`virtual:nd-help` として、目次（`catalog`・`page`）と、文書の `id` から引く本文（`bodies`）と、画像の URL（`images`）を渡す
 - **ai-plugins の本文**: `commit` の中身を、組み立てのときに公開のリポジトリから Git で取る。取るのはファイルの一覧と、読む文書の中身だけで、`node_modules/.cache` に置いて使い回す。取れなければ組み立てを失敗させ、欠けたまま配らない。`virtual:nd-help` を読むコードが無くても、組み立ての初めに読んで確かめる。反映の準備の段は、今も組み立ての前に同じリポジトリを読んでいる（NDF の契約の照合）ので、届く先は増えない
-- **読み込み**: 本文は 1 つの塊にして、ヘルプを開いたときだけ読む。今の文書 58 本（nd-factory の 35 本と ai-plugins の 23 本）の本文は 1,580 KB で、gzip では 370 KB である。目次とヘルプのコードを含む塊は、gzip で 388 KB になる（2026-12-27 に、組み立てて測った）。**塊が gzip で 500 KB を超えたら、本文を文書ごとに分ける。** まだ無い 8 本（[足りない文書](#足りない文書)）が今のマニュアルの平均（1 本 6 KB）なら約 440 KB で収まり、いちばん大きい `workspace.md`（19 KB）ほどになると超える
+- **読み込み**: 本文は 1 つの塊にして、ヘルプを開いたときだけ読む。今の文書 65 本（nd-factory の 42 本と ai-plugins の 23 本）の本文は 1,734 KB で、gzip では 404 KB である。目次とヘルプのコードを含む塊は、gzip で 426 KB になる（2026-12-27 に、組み立てて測った）。**塊が gzip で 500 KB を超えたら、本文を文書ごとに分ける。** まだ無い 1 本（[足りない文書](#足りない文書) の `machines.md`）が、いちばん大きい `workspace.md`（21 KB）ほどでも、約 450 KB で収まる
 - **つながらないとき**: 本文の塊は、フロントのほかのファイルと一緒に端末に保存するので、読める（Value 3）。公開の文章なので、暗号化もサインアウトでの消去も要らない。画像は保存せず、代わりの文を出す
 - **API と MCP**: 操作は足さない。読むだけの公開の文書で、AI は同じファイルをリポジトリから読める（Value 4）
 
@@ -223,7 +223,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 ## 足りない文書
 
-設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）・`approvals.md`（承認待ち・問い合わせに答える）・`documents.md`（プロジェクトの文書を読む）・`conversation.md`（会話で頼む・止める・続ける）・`sessions.md`（セッションを始める・止める・続ける）・`progress.md`（進捗を見る・順番を変える）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 10 本は目次に載せてある。ai-plugins の分は、下の表の 4 本と、`change-order.md`（進む順番を変える）・`acceptance-check.md`（人にしかできない確認）・`slack-reading.md`（Slack を AI に読んでもらう）もでき、目次に載せてある（NDF 12.19.0）。
+設計の後に、nd-factory の `workspace.md`・`own-issues.md`（自分の Issue とチケットを計画に入れる）・`help.md`（ヘルプの使い方）・`secret-entry.md`（会話の中のカードでのシークレットの登録と接続の確認）・`approvals.md`（承認待ち・問い合わせに答える）・`documents.md`（プロジェクトの文書を読む）・`conversation.md`（会話で頼む・止める・続ける）・`sessions.md`（セッションを始める・止める・続ける）・`progress.md`（進捗を見る・順番を変える）・`mission.md`（ミッションモードで相談し、設定の案を確定する）・`teams-and-projects.md`（招待・プロジェクトの作成と移管）・`secrets-and-logins.md`（設定でのシークレットの登録とログイン）・`troubleshooting.md`（症状から直し方を探す）、ai-plugins の `requirement-approval.md`（作り始める前の承認に答える）ができた。この 14 本は目次に載せてある。ai-plugins の分は、下の表の 4 本と、`change-order.md`（進む順番を変える）・`acceptance-check.md`（人にしかできない確認）・`slack-reading.md`（Slack を AI に読んでもらう）もでき、目次に載せてある（NDF 12.19.0）。
 
 フロントのルートの表・設定の項目・[パネルの種類](panel-layout.md#パネルの種類) と、今ある文書を照らした（2026-12-26）。題と 1 行の説明は、目次のデータにある。
 
@@ -231,13 +231,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 | ファイル | 書くこと | 今ある説明 |
 | --- | --- | --- |
-| `workspace.md` | ファイルとエディター、パネルの動かし方、狭い幅での形 | 無い |
-| `documents.md` | できている。残りは、版の選び方 | nd ランタイムの手順に、開発コンテナから出す方法だけ |
-| `mission.md` | ミッションのセッションの始め方、頼めること、本人が確定するもの、ndf-home の使い方 | セットアップマニュアルに ndf-home の作り方だけ |
-| `teams-and-projects.md` | 招待、リポジトリの追加、プロジェクトの割り当てと移管 | [セットアップマニュアル](../operations/setup-manual.md) に最初の 1 回だけ |
-| `secrets-and-logins.md` | 設定のページでのシークレットの登録、Claude・GitHub・クラウドのログイン、サインイン方法 | セットアップマニュアルに最初の 1 回だけ。会話の中での登録は `secret-entry.md` |
 | `machines.md` | PC の登録と更新、休ませる・終了する・切り離すの違い（[#1772](https://github.com/devbasex/nd-factory/issues/1772) が書く） | nd ランタイムの手順に、コマンドの一部だけ |
-| `troubleshooting.md` | 会話が出ない、PC につながらない、ログインの期限が切れた | 3 つの文書の末尾に分かれている。各文書の表は残し、ここから引く |
 
 ### ai-plugins に書く（`docs/ndf/manual/`）
 
@@ -290,7 +284,7 @@ ai-plugins の巡回は、ai-plugins の `.ndf/project.json` の設定で始ま�
 | 2 | nd-factory | ヘルプのパネル、ヘッダーの入口、R30、サインインの前のページ、画像とリンク | 1 |
 | 3 | nd-factory | 検索 | 2 |
 | 4 | nd-factory | 会話まわりの 4 本（`conversation`・`sessions`・`approvals`・`progress`）。できた | 1 |
-| 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`） | 1 |
+| 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`）。できた | 1 |
 | 6 | nd-factory | `machines.md`（#1772 をこの置き場に合わせる） | 1 と、#1772 が待つもの |
 | 7 | ai-plugins | `docs/ndf/manual/` の 4 本 | 設計の承認 |
 | 8 | nd-factory | 7 の文書を目次に載せ、NDF の版を上げる。巡回の設定を入れる | 1・7 と、devbasex/ai-plugins#7224 |
@@ -313,4 +307,4 @@ ai-plugins の巡回は、ai-plugins の `.ndf/project.json` の設定で始ま�
 | 何を | 確かめる所 | 問題が起きたときの影響 |
 | --- | --- | --- |
 | Renovate が、同じリポジトリの 2 つの固定を別の Pull Request に分けるか | 順 1 の後の、最初の NDF の正式版 | 分かれなければ、ヘルプの NDF の版も `ndf-pin.json` と一緒に止まる。今は依存の名前で分けている。足りなければ `groupName` でも分ける |
-| 文書を全部足した後の本文の量 | 順 4〜6 の 8 本を足した後。58 本の時点の値は[文書の出し方](#文書の出し方)にある | 端末に保存する量が増える。gzip で 500 KB を超えたら、本文を文書ごとに分ける |
+| 文書を全部足した後の本文の量 | 順 6 の `machines.md` を足した後。65 本の時点の値は[文書の出し方](#文書の出し方)にある | 端末に保存する量が増える。gzip で 500 KB を超えたら、本文を文書ごとに分ける |
