@@ -117,6 +117,8 @@
 | `session_containers.stop` | `/v1/session_containers/stop` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.resume` | `/v1/session_containers/resume` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.restart` | `/v1/session_containers/restart` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.pause` | `/v1/session_containers/pause` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_containers.unpause` | `/v1/session_containers/unpause` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.rename` | `/v1/session_containers/rename` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_containers.delete` | `/v1/session_containers/delete` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_runs.continue` | `/v1/session_runs/continue` | F31 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
@@ -232,6 +234,8 @@
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
 | `machine_detaches.create` | 閉じる | `/me/machines?machine={machine_id}` |
+| `session_containers.pause` | 閉じる | `/sessions` |
+| `session_containers.unpause` | 閉じる | `/sessions` |
 | `session_containers.delete` | 要素ごと | `/sessions` |
 | `session_editors.open` | 要素ごと | `/sessions` |
 | `session_editors.close` | 要素ごと | `/sessions` |
@@ -274,6 +278,8 @@
 | `/v1/machine/heartbeats/create` |
 | `/v1/machine/local_inputs/list` |
 | `/v1/machine/local_input_results/create` |
+| `/v1/machine/detach_changes/update` |
+| `/v1/machine/registrations/delete` |
 | `/v1/machine/mission_tokens/create` |
 | `/v1/machine/ndf_setting_reports/create` |
 | `/v1/machine/ndf_settings/list` |
@@ -340,6 +346,7 @@
 | F18 の停止したときの再開用のコピーの切り替え（`machine_session_carry.*`） | #2251 |
 | F18 の PC を休ませる・戻す指示（`machine_stops.*`・`machine_starts.*`） | #1923 |
 | F18 の無くした・壊れた PC の切り離し（`machine_detaches.*`） | #2814 |
+| F18 のつながっている PC の切り離しで、変更の一覧と登録の解除の頼みを受ける 2 つのルート（`/v1/machine/detach_changes/update`・`/v1/machine/registrations/delete`） | #2815 |
 | F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |

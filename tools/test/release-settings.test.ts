@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// リリースの承認は、次の設定がそろったときだけ NDF が求める（docs/nd-factory/release-from-main.md の「NDF の設定」）。
+// リリースの承認は、次の設定がそろったときだけ NDF が求める（docs/nd-factory/detail/pipeline.md の「決めたことと理由」）。
 // production の approval が無いと承認なしでリリースでき、本番の行が auto だと main へのマージが承認を求めて止まる。
 
 interface Declaration {

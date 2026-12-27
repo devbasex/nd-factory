@@ -1,5 +1,5 @@
 /**
- * e2e を打つかを決めるスクリプト（#1779・#1824・#2031。設計は docs/nd-factory/detail/ci.md の「e2e に関わらない Pull Request」）。
+ * e2e を打つかを決めるスクリプト（#1779・#1824・#2031。設計は docs/nd-factory/detail/ci-e2e.md の「e2e に関わらない Pull Request」）。
  *
  *     node tools/checks/src/e2e-scope.ts <基点のコミット> <先端のコミット>
  *

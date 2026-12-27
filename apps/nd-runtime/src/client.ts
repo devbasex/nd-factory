@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { machineProblem, RUNTIME_FEATURES, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { createClock } from "@nd-factory/core/clock";
 import { createDpopProof, type DpopSigner } from "@nd-factory/core/dpop";
@@ -51,6 +52,12 @@ export type ClientContext = {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/**
+ * 受けた応答のうち、ログに残してよいもの。`reason` は API が返した理由の名前（名前の形でない値は null。本文は残さない）、
+ * `signed` は API の署名があったか（API の手前が返した応答には無い）
+ */
+type ResponseNote = { readonly status: number; readonly reason: string | null; readonly signed: boolean };
+
 export type SendResult =
   | { kind: "ok"; status: number; body: unknown }
   /** 426: nd ランタイムの更新が要る。終了コード 4 */
@@ -59,10 +66,10 @@ export type SendResult =
   | { kind: "limited"; limited: "request_limit" | "storage_limit"; retryAfterSeconds: number }
   /** 止める。終了コード 3（登録し直しが要る）か 1（手元で直せる） */
   | { kind: "stopped"; exitCode: 1 | 3; status: number; reason: string }
-  /** つながらない・5xx・409 など。状態を進めず、同じ token で送り直せる */
-  | { kind: "retry"; reason: string }
+  /** つながらない・5xx・409 など。状態を進めず、同じ token で送り直せる。`response` は、応答を受けたときだけ持つ */
+  | { kind: "retry"; reason: string; response?: ResponseNote }
   /** そのほかの拒み（400 など）。送り直さない */
-  | { kind: "rejected"; status: number; reason: string };
+  | { kind: "rejected"; status: number; reason: string; response?: ResponseNote };
 
 /** サーバーの値から、リクエストの間隔（秒）を決める。2 秒より短い値と読めない値は 2 秒 */
 export function normalizeInterval(value: unknown): number {
@@ -88,22 +95,32 @@ async function exchange(doFetch: typeof fetch, url: string, signed: Readonly<Rec
   }
 }
 
-/** 応答の署名を確かめ、信じる配布キーを進める。受けられなければ、その扱いを返す */
-async function unverified(ctx: ClientContext, state: RuntimeState, got: Received, nowMs: number): Promise<SendResult | null> {
+/** 理由の名前の長さの上限。長い値は名前とみなさない */
+const REASON_MAX = 64;
+
+function noteOf({ status, json }: Received, signed: boolean): ResponseNote {
+  const reason = reasonOf(json);
+  return { status, reason: reason !== null && reason.length <= REASON_MAX && REASON_CODE.test(reason) ? reason : null, signed };
+}
+
+/** 応答の署名を確かめ、信じる配布キーを進める。受けられなければ、その扱いを `refused` に返す。`signed` は、API の署名があったか */
+async function verified(ctx: ClientContext, state: RuntimeState, got: Received, nowMs: number): Promise<{ refused: SendResult | null; signed: boolean }> {
   const { status } = got;
   const trust = state.response_trust ?? null;
   const verdict = await verifyResponse({ url: got.url, requestNonce: got.requestNonce, status, body: got.bytes, header: (name) => got.headers.get(name) }, trust, nowMs);
   if (verdict.ok) {
     if (verdict.trust !== trust) await updateState(ctx.dir, (current) => ({ ...current, response_trust: verdict.trust }));
-    return null;
+    return { refused: null, signed: true };
   }
-  if (trust === null && verdict.reason === "unsigned") return null;
+  // 時計のずれと前の配布キーは、署名そのものは API のもの
+  const signed = verdict.reason === "clock" || verdict.reason === "previous_key";
+  if (trust === null && verdict.reason === "unsigned") return { refused: null, signed };
   // 手元の時計がずれていると、正しい応答も時刻の検査を通らない。利用者が直せるので、時計のずれとして止める
-  if (verdict.reason === "clock" && status === 401 && isClockSkew(got.json)) return { kind: "stopped", exitCode: 1, status, reason: "clock_skew" };
+  if (verdict.reason === "clock" && status === 401 && isClockSkew(got.json)) return { refused: { kind: "stopped", exitCode: 1, status, reason: "clock_skew" }, signed };
   // 5xx と 429 は、API の手前（API Gateway）が署名なしで返すことがあるので、報告しない
-  if (status >= 500 || status === 429) return { kind: "retry", reason: String(status) };
+  if (status >= 500 || status === 429) return { refused: { kind: "retry", reason: String(status) }, signed };
   if (verdict.reason !== "previous_key") await updateState(ctx.dir, (current) => ({ ...current, response_unverified: true }));
-  return { kind: "retry", reason: "response_unverified" };
+  return { refused: { kind: "retry", reason: "response_unverified" }, signed };
 }
 
 /** 426。求められた最小の版を残す */
@@ -131,7 +148,7 @@ async function settled(ctx: ClientContext, state: RuntimeState, got: Received, n
     const limited = parsed.success && parsed.data.status === 429 ? parsed.data.reason : "request_limit";
     return { kind: "limited", limited, retryAfterSeconds: parseRetryAfter(got.headers.get("retry-after")) };
   }
-  return status === 409 || status >= 500 ? { kind: "retry", reason: String(status) } : { kind: "rejected", status, reason: reasonOf(got.json) };
+  return status === 409 || status >= 500 ? { kind: "retry", reason: String(status) } : { kind: "rejected", status, reason: reasonOf(got.json) ?? "unknown" };
 }
 
 /** 登録し直しが要る 401 の理由と、状態に残すマシンの状態（null は送る前の値のまま） */
@@ -144,7 +161,7 @@ const REREGISTER_REASONS: ReadonlyMap<string, "suspended" | "deleted" | null> = 
 /** 401。止めるなら結果を、proof を作り直して送り直すなら null を返す */
 async function unauthorized(ctx: ClientContext, state: RuntimeState, got: Received, retries: Retries, nowMs: number): Promise<SendResult | null> {
   const { status } = got;
-  const reason = reasonOf(got.json);
+  const reason = reasonOf(got.json) ?? "unknown";
   if (reason === "use_dpop_nonce") {
     const nonce = got.headers.get(SERVER_NONCE_HEADER);
     retries.nonce += 1;
@@ -189,10 +206,9 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
     const got = await exchange(doFetch, url, signed, bytes);
     if (got === null) return { kind: "retry", reason: "network" };
 
-    const refused = await unverified(ctx, state, got, now());
-    if (refused !== null) return refused;
-    const result = got.status === 401 ? await unauthorized(ctx, state, got, retries, now()) : await settled(ctx, state, got, now());
-    if (result !== null) return result;
+    const { refused, signed: isSigned } = await verified(ctx, state, got, now());
+    const result = refused ?? (got.status === 401 ? await unauthorized(ctx, state, got, retries, now()) : await settled(ctx, state, got, now()));
+    if (result !== null) return result.kind === "retry" || result.kind === "rejected" ? { ...result, response: noteOf(got, isSigned) } : result;
     await pause(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
   }
 }
@@ -288,12 +304,12 @@ function parseJson(body: Uint8Array): unknown {
   }
 }
 
-function reasonOf(json: unknown): string {
+function reasonOf(json: unknown): string | null {
   if (typeof json === "object" && json !== null) {
     const reason = (json as Record<string, unknown>)["reason"];
     if (typeof reason === "string") return reason;
   }
-  return "unknown";
+  return null;
 }
 
 function isClockSkew(json: unknown): boolean {

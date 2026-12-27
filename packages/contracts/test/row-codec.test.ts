@@ -728,20 +728,25 @@ describe("表の行の種類の RowCodec", () => {
 
   // U3b で version を新しく足した行の種類（行の書き手の設計の決定 2。委任の使った時刻の行は U3b で足した種類）
   const NEW_VERSION = ["login", "login_subject", "login_link", "idempotency", "answer", "delegation_used"];
-  // U3b より後に足した行の種類。U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない（解除の予約は #106 の詳細設計、手元のマシンと手元の会話は #399 の詳細設計、相談の差分は #819。
-  // 手元のマシンの行は teams から db-local へ移した新しい形で、移行も無い）
-  const AFTER_U3B = ["local_env", "login_delete", "machine", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_queue", "session_editor", "session_terminal", "browser_connection", "browser_presence", "plugin", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_transfer", "secret_check", "setting_plan", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull", "github_flow", "github_installation", "primary_repository", "approval_ref", "approval_material", "open_approval", "answered_digest", "allowed_domain", "local_browser", "secret", "secret_value", "secret_name", "secret_deleted", "global_flag", "user_flag", "notice_flag_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day", "connector_connection", "connector_value", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
-  const identityCases = Object.entries(ROW_CASES).filter(([name]) => name !== "audit" && !AFTER_U3B.includes(name));
+  // U3b までにあった行の種類（記録の行 audit は incarnation を持たないので、下で別に確かめる）。U3b は済んだので、もう増えない。
+  // ここに無い行の種類は U3b より後に足したものとみなすので、行の種類を足すときにこの一覧を変えない
+  const UP_TO_U3B = [
+    "user", "login", "login_subject", "cognito_subject", "session_revocation", "github_code", "login_link", "delegation", "delegation_used",
+    "team", "seat", "invitation", "usage_month", "project", "assignment", "repository",
+    "sprint", "lane", "lane_slots", "issue_run", "sprint_ref", "progress_event", "approval", "answer", "notice", "destination", "cost_record", "idempotency",
+  ];
+  // U3b より前の書き手が保存した行が無いため、旧形式の補いを持たない
+  const AFTER_U3B = Object.keys(ROW_CASES).filter((name) => name !== "audit" && !UP_TO_U3B.includes(name));
 
   it.each(AFTER_U3B)("%s: U3b より後に足した行の種類は旧形式の補いを持たない", (name) => {
     expect(ROW_CODECS[name]?.repair).toBeNull();
   });
 
-  it.each(identityCases)("%s: U3b より前の書き手が保存した行（incarnation と新しく足した version の無い行）を repairIdentity の補いで読める", (name, c) => {
+  it.each(UP_TO_U3B)("%s: U3b より前の書き手が保存した行（incarnation と新しく足した version の無い行）を repairIdentity の補いで読める", (name) => {
     const codec = ROW_CODECS[name];
     if (codec === undefined) throw new Error(`RowCodec が無い: ${name}`);
     expect(codec.repair).not.toBeNull();
-    const written = writeRow(codec, codec.latest.schema.parse(c.sample));
+    const written = writeRow(codec, codec.latest.schema.parse(ROW_CASES[name]?.sample));
     const newVersion = NEW_VERSION.includes(name);
     const { incarnation: _inc, version: storedVersion, ...rest } = written;
     const old = newVersion || storedVersion === undefined ? rest : { ...rest, version: storedVersion };

@@ -5,7 +5,7 @@ import type { RunContext } from "../context.ts";
 import { isSettled, type Step } from "../link.ts";
 
 /** 相談の、push していない差分の送り（consultation-diffs.ts） */
-export function createArea({ link: { exchange, finish }, sessions: { manager: sessionContainers } }: RunContext): RunArea {
+export function createArea({ link: { exchange, finish }, sessions: { jobs, manager: sessionContainers } }: RunContext): RunArea {
   const diffSender = createDiffSender();
 
   /** 動いている相談の、push していない差分を読む。相談でないセッションと、読めなかった相談は前の値のまま */
@@ -14,8 +14,8 @@ export function createArea({ link: { exchange, finish }, sessions: { manager: se
     diffSender.keep(new Set(sessions.map((s) => s.session_id)));
     let changed = false;
     for (const { session_id } of sessions.filter((s) => s.state === "running")) {
-      const diff = await sessionContainers.consultationDiff(session_id);
-      if (diff !== undefined && diffSender.update(session_id, diff)) changed = true;
+      const read = await jobs.read_consultation_diff({ session_id });
+      if (read !== null && diffSender.update(session_id, read.diff)) changed = true;
     }
     return changed;
   };
@@ -24,7 +24,7 @@ export function createArea({ link: { exchange, finish }, sessions: { manager: se
   const doConsultationDiffs = async (): Promise<Step> => {
     const request = diffSender.next();
     if (request === null) return {};
-    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse);
+    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse, [request.session_id]);
     if (isSettled(failed)) diffSender.sent(request);
     return await finish(failed);
   };

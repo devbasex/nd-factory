@@ -78,6 +78,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -131,6 +135,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -206,6 +214,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 }
 ],
@@ -274,6 +286,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 }
 ],
@@ -373,6 +389,10 @@
 "force": false,
 "at": "2026-01-02T23:59:30.000Z"
 }
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -476,6 +496,127 @@
 "force": true,
 "at": "2026-01-02T23:59:30.000Z"
 }
+},
+"detach": {
+"supported": false,
+"progress": null
+}
+},
+{
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e207",
+"name": "acme-pc-7",
+"state": "online",
+"last_heartbeat_at": "2026-01-02T23:59:00.000Z",
+"key_storage": "secure_enclave",
+"collector_state": "running",
+"suspended_reason": null,
+"runtime_version": "2026.1216.2230",
+"clock_skew_seconds": 0,
+"paused": false,
+"runtime_outdated": false,
+"min_runtime_version": "0.3.0",
+"cloud_tokens": true,
+"handoff": true,
+"session_move": true,
+"secret_check": false,
+"session_carry": true,
+"quota_state": "none",
+"stored_bytes_30d": 1048576,
+"max_stored_bytes": 1073741824,
+"places": [
+{
+"container_id": "dev-1-a1b2c3",
+"container_name": "dev-1",
+"state": "running",
+"last_seen_at": "2026-01-02T23:58:00.000Z",
+"removed_at": null
+}
+],
+"enabled_team_ids": null,
+"containers": "ready",
+"free_memory_bytes": 8589934592,
+"storage": {
+"stage": "normal",
+"reasons": [],
+"kind": "docker_desktop_mac",
+"free_bytes": 90000000000,
+"total_bytes": 1000000000000,
+"forecast_seconds": null,
+"top": [
+{
+"name": "outside",
+"bytes": 85000000000
+}
+],
+"measured_at": "2026-01-02T23:58:00.000Z"
+},
+"reserve_missing": false,
+"offline_reason": null,
+"storage_alert": null,
+"storage_silence": null,
+"storage_unmeasured": false,
+"container_concurrency": null,
+"machine_concurrency": null,
+"dev_container_input": false,
+"input_images": true,
+"input_cancel": true,
+"editor_rename": true,
+"response_unverified_at": null,
+"runtime_update": {
+"available_version": null,
+"supported": true,
+"auto": true,
+"state": null
+},
+"node_switch_problem": null,
+"own_service": null,
+"terminals": null,
+"stop": {
+"supported": true,
+"reported": {
+"mark": {
+"kind": "rest",
+"generation": 1767398280000,
+"stopped_at": "2026-01-02T23:58:00.000Z",
+"from": "front",
+"sessions": [
+"ses_01935b4e-7c2a-7d10-8f3e-00000000e301"
+],
+"phase": "stopped",
+"left": []
+},
+"progress": null,
+"received_at": "2026-01-02T23:59:00.000Z"
+},
+"wanted": null
+},
+"detach": {
+"supported": true,
+"progress": {
+"detach_id": "01935b4e-7c2a-7d10-8f3e-00000000e401",
+"phase": "choosing",
+"problem": null,
+"at": "2026-01-02T23:59:00.000Z",
+"changes": [
+{
+"change_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e301",
+"repository": "acme/web",
+"kind": "repo",
+"path": "web",
+"choices": [
+"push",
+"export",
+"discard"
+],
+"unknown": false,
+"changes": 2,
+"commits": 1,
+"stashes": 0,
+"digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+]
+}
 }
 }
 ],
@@ -556,6 +697,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -609,6 +754,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -662,6 +811,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -715,6 +868,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 },
 {
@@ -768,6 +925,10 @@
 "supported": true,
 "reported": null,
 "wanted": null
+},
+"detach": {
+"supported": false,
+"progress": null
 }
 }
 ]

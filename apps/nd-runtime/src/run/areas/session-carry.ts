@@ -18,8 +18,8 @@ export function createArea({ base: { waker, status, signal }, link, sessions: { 
   const doSessionCarry = async (): Promise<Step> => {
     link.mark("session_carry");
     let failed: SendFailure | null = null;
-    await carryAsks.exchange(async (route, body, shape) => {
-      const answer = await link.request(route, body, shape);
+    await carryAsks.exchange(async (sessionId, route, body, shape) => {
+      const answer = await link.request(route, body, shape, [sessionId]);
       failed = answer.failed;
       return { data: answer.data, settled: isSettled(answer.failed) };
     });

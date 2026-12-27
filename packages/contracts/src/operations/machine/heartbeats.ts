@@ -13,6 +13,8 @@ import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
 import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
 import { checkStatuses, statusList } from "./conversations.ts";
+import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
+import { detachWanted } from "./machine-detaches.ts";
 import { projectDocumentPlace, sessionDocumentPlace, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
 import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
 import { containerIdent, requestIntervalSeconds } from "./shared.ts";
@@ -62,8 +64,9 @@ export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 export const heartbeatContainers = z.strictObject({
   state: containerHostState,
   // standby_at は、動いているセッションが待機モードに入った時刻（入っていなければ null。session-restarts.md の「待機モード」）。
+  // state の paused は、一時停止で凍ったコンテナ（docker ps の State が paused）。機能 pause を知らせない版は載せない。
   // nd ランタイムがまだ確かめていないセッションと、この項目を知らない前の版は載せない（サーバーは前の値を残す）
-  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
+  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped", "paused"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
   // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
   free_memory_bytes: z.int().min(0).optional(),
 });
@@ -119,6 +122,10 @@ export const heartbeatRequest = z
     context_extensions: z.array(contextExtensionReport).max(SESSION_CONTAINERS_MAX).optional(),
     // 延長の答えを NDF へ渡した結果。2xx を受けるまで載せる。一時停止の間も載せる
     context_extension_results: z.array(contextExtensionOutcome).max(SESSION_CONTAINERS_MAX).optional(),
+    // ローカル検証環境の状態と、済んだ頼み（#2947）。載せない検証環境は、サーバーが前の値を保つ。消し終えた知らせと済んだ頼みは、2xx を受けるまで載せる。
+    // 一時停止の間も載せる。使える機能 local_environment を知らせない版は載せない
+    local_envs: z.array(localEnvReport).max(LOCAL_ENVS_MAX).optional(),
+    local_env_results: z.array(localEnvAsk).max(LOCAL_ENVS_MAX).optional(),
     // セッションに置いたプラグインの名前と SHA（plugins.md の「API と記録」）。置いたものが変わったセッションだけ、置いてあるものの全部を載せる。上限を超えた分は次の回に載せる。
     // 2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
     placed_plugins: auditPlacedPlugins.optional(),
@@ -200,6 +207,9 @@ export const heartbeatResponse = z.object({
   acceptance_tests_wanted: z.array(acceptanceWanted).max(SESSION_CONTAINERS_MAX * ACCEPTANCE_REPOSITORIES_MAX).optional(),
   // 延長の待ちへの答えのうち、まだ結果を受けていないもの（#2333）。期限の 60 秒後まで毎回載せる
   context_extension_answers: z.array(contextExtensionAnswered).max(SESSION_CONTAINERS_MAX).optional(),
+  // ローカル検証環境への本人の頼みのうち、まだ結果を受けていないもの（#2947）。使える機能 local_environment を知らせた nd ランタイムにだけ、結果を受けるまで毎回載せる。
+  // nd ランタイムは、済ませた頼みを覚え、同じ頼みを 2 回行わない
+  local_envs_wanted: z.array(localEnvAsk).max(LOCAL_ENVS_MAX).optional(),
   // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す
   resumes_settled: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
   // 持ち主が ndf設定のページで見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
@@ -235,6 +245,8 @@ export const heartbeatResponse = z.object({
   stop_seen: z.int().min(1).optional(),
   // フロントから受けて、まだ PC が受けていない休ませる・戻す操作（pc-stop.md の「止めた印」）。受けた ID が届くまで毎回載せる
   stop_wanted: machineStopOrder.optional(),
+  // つながっている PC の切り離しの指示（#2815）。機能 machine_detach を知らせた nd ランタイムにだけ、切り離しが終わるか取りやめるまで毎回載せる
+  detach_wanted: detachWanted.optional(),
   // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
   // この項目を知らない前の API は載せず、nd ランタイムはどのフラグも Off として扱う
   feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),

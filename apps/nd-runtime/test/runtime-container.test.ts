@@ -49,6 +49,7 @@ const create = async (over: Partial<RuntimeContainerDeps> = {}): Promise<Runtime
     maskOf: async () => null,
     ...noOperationTargets,
     startable: async () => true,
+    inUse: () => false,
     removeCollector: async () => void collectors.push("remove"),
     restoreCollector: async () => void collectors.push("restore"),
     now: () => now,

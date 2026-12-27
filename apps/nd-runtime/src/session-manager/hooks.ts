@@ -60,7 +60,7 @@ export function createHooks(deps: ManagerDeps, { run }: SessionHost, { replaceSc
   /** 動いているコンテナの hook と手順を今の版にする。会話が切り替わると、中継が起動し直す `claude` に今の案内が渡る（#1099） */
   const refreshRunning = async (sessionId: string): Promise<void> => {
     await refreshHook(sessionId);
-    const done = await replaceScript(sessionNames(sessionId, machineId).container).then((result) => result.code === 0, () => false);
+    const done = await replaceScript(sessionId);
     if (done) return;
     refreshed.delete(sessionId);
     if (signal?.aborted !== true) deps.onProblem("session_guide_not_refreshed");

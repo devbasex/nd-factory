@@ -53,6 +53,11 @@
 {
 "ok": false,
 "status": 409,
+"reason": "session_paused"
+},
+{
+"ok": false,
+"status": 409,
 "reason": "browser_relay_unavailable"
 },
 {

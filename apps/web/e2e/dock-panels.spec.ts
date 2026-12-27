@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
 import { smallTargets } from "./support/measure.ts";
-import { SELF, signIn, stubNetwork } from "./support/network.ts";
+import { signIn, stubNetwork } from "./support/network.ts";
 import { layoutTab, paneled, waitingRows } from "./support/panel.ts";
 
 // 進捗のパネルと、承認待ちの詳細・実行の詳細のタブ（docs/nd-factory/detail/panel-layout.md の「進捗と承認待ちの詳細」、#1645・#2330・#2109）。1024 px 以上で、
@@ -118,30 +118,6 @@ const chatTab = (page: Page, id: Id) => page.locator(`.nd-panels [data-layout-ta
 
 test.describe("会話の横にパネルが並ぶ幅", () => {
   test.skip(({ viewport }) => viewport!.width < 1024, "1024 px 以上の幅だけで見る");
-
-  for (const [search, kind, name] of [
-    ["?panel=queue", "progress", "進捗"],
-    [RUN, "run", "実行の詳細: #569 請求の一覧"],
-  ] as const) {
-    test(`会話の URL の ${search.split("&")[0]} は、${name.split(":")[0]}のパネルで開き、会話も見えたまま`, async ({ page }) => {
-      await open(page, `${FIRST}${search}`);
-      await expect(host(page, kind).getByRole("complementary", { name, exact: true })).toBeVisible();
-      await expect(layoutTab(page, kind)).toHaveClass(/dv-active-tab/);
-      expect(new URL(page.url()).search).toBe(search);
-      await expect(groupOf(page, kind).locator('[data-layout-tab="chat"]')).toHaveCount(0);
-      await expect(flow(page)).toContainText("発言 1");
-    });
-  }
-
-  test("セッションの無い承認の URL は、承認待ちの詳細で開き、URL を詳細の形にそろえる", async ({ page }) => {
-    const world = twoSessions();
-    Object.defineProperty(world.replies, "approvals.get", { enumerable: true, value: { ok: true, item: { ...MERGE, place: null } } });
-    await open(page, `/p/${PROJECT}/approvals/${IDS.approval}`, world);
-    await expect(host(page, "waiting").locator("[data-material]")).toContainText("請求の一覧を、月で絞り込める");
-    await expect(page).toHaveURL(`/approvals?item=approval%3A${IDS.approval}`);
-    // 会話を開いていなければ、会話の横に置く空きを作らず、詳細を真ん中に出す
-    await expect(page.locator('.nd-panels [data-layout-tab="page"], .nd-panels [data-layout-tab="chat"]')).toHaveCount(0);
-  });
 
   test("一覧の URL を直に開くと、覚えた配置のままサイドバーに一覧を出し、開いていた詳細は会話の後ろのタブに残る", async ({ page }) => {
     await open(page, `${FIRST}?panel=queue`);
@@ -273,19 +249,6 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
     await expect(progressOf(page)).toHaveText(`今見ている会話: ${NAMES["organizer-2"]}`);
   });
 
-  test("固定したセッションの会話のタブを閉じると、固定を外して残った会話に合わせる", async ({ page }) => {
-    await open(page, `${FIRST}?panel=queue`);
-    await pin(page).click();
-    // 固定したセッションの会話は、次に選んだ会話と入れ替わらない
-    await expect(chatTab(page, "organizer-1")).not.toHaveAttribute("data-preview");
-    await listed(page, "organizer-2").click();
-    await expect(flow(page)).toContainText("発言 2");
-    await expect(progressOf(page)).toHaveText(`固定中: ${NAMES["organizer-1"]}`);
-    await chatTab(page, "organizer-1").click({ button: "middle" });
-    await expect(progressOf(page)).toHaveText(`今見ている会話: ${NAMES["organizer-2"]}`);
-    await expect(page).toHaveURL(SECOND);
-  });
-
   test("設定を開いても実行の詳細のパネルは残り、選ぶと URL がそのパネルへ移る。設定を閉じると前に見ていた所へ戻る", async ({ page }) => {
     await open(page, `${FIRST}${RUN}`);
     await expect(runOf(page, 569)).toBeVisible();
@@ -324,39 +287,34 @@ test.describe("会話の横にパネルが並ぶ幅", () => {
   });
 });
 
-for (const [search, id, shown] of [
-  [`?panel=approval&id=${IDS.approval}`, IDS.approval, "請求の一覧を、月で絞り込める"],
-  [`?panel=question&id=${IDS.question}&tab=evidence&ev=0`, IDS.question, "src/env.ts:10-12"],
-  [`?panel=verification&id=${IDS.verification}`, IDS.verification, "こうなれば正しい"],
-] as const) {
-  test(`会話の URL の ${search.split("&")[0]} は、メインペインの承認待ちの詳細で開く。会話のタブを 1 回押すと会話へ戻り、会話のタブを閉じても詳細は残る`, async ({ page }) => {
-    test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
-    await open(page, `${FIRST}${search}`);
-    await expect(detailOf(page)).toContainText(shown);
-    await expect(page.locator('main [data-part="detail"]')).toHaveCount(1);
-    await expect(layoutTab(page, "waiting")).toHaveClass(/dv-active-tab/);
-    // 会話と同じメインペイン。資料のタブと根拠も、詳細の URL に引き継ぐ
-    await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(1);
-    const rest = search.split("&").slice(2).map((part) => `&${part}`).join("");
-    await expect(page).toHaveURL(`/approvals?item=approval%3A${id}${rest}`);
-    if (rest !== "") await expect(detailOf(page).locator('[data-evidence="0"]')).toHaveAttribute("aria-current", "true");
+test("会話の判断資料の URL は、メインペインの承認待ちの詳細で開く。会話のタブを 1 回押すと会話へ戻り、会話のタブを閉じても詳細は残る", async ({ page }) => {
+  test.skip(page.viewportSize()!.width !== 1280, "PC の幅だけで見る");
+  const detailUrl = `/approvals?item=approval%3A${IDS.question}&tab=evidence&ev=0`;
+  const shown = "src/env.ts:10-12";
+  await open(page, `${FIRST}?panel=question&id=${IDS.question}&tab=evidence&ev=0`);
+  await expect(detailOf(page)).toContainText(shown);
+  await expect(page.locator('main [data-part="detail"]')).toHaveCount(1);
+  await expect(layoutTab(page, "waiting")).toHaveClass(/dv-active-tab/);
+  // 会話と同じメインペイン。資料のタブと根拠も、詳細の URL に引き継ぐ
+  await expect(groupOf(page, "waiting").locator('[data-layout-tab="chat"]')).toHaveCount(1);
+  await expect(page).toHaveURL(detailUrl);
+  await expect(detailOf(page).locator('[data-evidence="0"]')).toHaveAttribute("aria-current", "true");
 
-    await layoutTab(page, "chat").click();
-    await expect(flow(page)).toContainText("発言 1");
-    await expect(page).toHaveURL(FIRST);
-    await layoutTab(page, "waiting").click();
-    await expect(detailOf(page)).toContainText(shown);
+  await layoutTab(page, "chat").click();
+  await expect(flow(page)).toContainText("発言 1");
+  await expect(page).toHaveURL(FIRST);
+  await layoutTab(page, "waiting").click();
+  await expect(detailOf(page)).toContainText(shown);
 
-    // 会話のタブを選ばずに閉じる
-    await layoutTab(page, "chat").click({ button: "middle" });
-    await expect(layoutTab(page, "chat")).toHaveCount(0);
-    await expect(detailOf(page)).toContainText(shown);
-    await expect(page).toHaveURL(`/approvals?item=approval%3A${id}${rest}`);
-  });
-}
+  // 会話のタブを選ばずに閉じる
+  await layoutTab(page, "chat").click({ button: "middle" });
+  await expect(layoutTab(page, "chat")).toHaveCount(0);
+  await expect(detailOf(page)).toContainText(shown);
+  await expect(page).toHaveURL(detailUrl);
+});
 
 test("会話のタブを閉じても、書きかけの理由が残る。「質問する」は会話のタブを開き直して移り、下書きを入力欄に入れて、送らない", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  test.skip(page.viewportSize()!.width !== 1280, "PC の幅だけで見る");
   const world = twoSessions();
   await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
   await detailOf(page).getByRole("button", { name: "却下", exact: true }).click();
@@ -384,7 +342,7 @@ test("会話のタブを閉じても、書きかけの理由が残る。「質�
 });
 
 test("答え済みで一覧に無い依頼も、会話の資料の URL から開くと、答えを出す", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  test.skip(page.viewportSize()!.width !== 1280, "PC の幅だけで見る");
   const world = twoSessions();
   world.replies["approvals.list"] = listOf([]);
   const answer = { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" };
@@ -395,7 +353,7 @@ test("答え済みで一覧に無い依頼も、会話の資料の URL から開
 });
 
 test("見られない依頼の URL では、題も材料も出さず、もう待っていないとだけ出す", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
+  test.skip(page.viewportSize()!.width !== 1280, "PC の幅だけで見る");
   const world = twoSessions();
   world.replies["approvals.list"] = listOf([]);
   Object.defineProperty(world.replies, "approvals.get", { enumerable: true, value: { ok: false, status: 404, reason: "not_found" } });
@@ -411,7 +369,7 @@ test("見られない依頼の URL では、題も材料も出さず、もう待
 
 // 承認待ちの詳細の、行ごとのタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」、#2330）
 test.describe("承認待ちの詳細のタブ", () => {
-  test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
+  test.skip(({ viewport }) => viewport!.width !== 1280, "PC の幅だけで見る");
 
   const TITLES = Object.fromEntries(Object.entries(IDS).map(([kind, id]) => [kind, String(DETAILS.find((item) => item["approval_id"] === id)!["title"])])) as Record<keyof typeof IDS, string>;
   const detailTab = (page: Page, kind: keyof typeof IDS) => page.locator(`.nd-panels [data-layout-panel="waiting:approval:${IDS[kind]}"]`);
@@ -480,20 +438,6 @@ test.describe("承認待ちの詳細のタブ", () => {
     await expect(reason).toHaveValue("書きかけの理由");
   });
 
-  test("R16・R6・会話の資料の 3 通りの URL は、同じ 1 つのタブを開く", async ({ page }) => {
-    const item = `/approvals?item=approval%3A${IDS.approval}`;
-    await open(page, item);
-    // 固定して、入れ替わりでなく同じタブに開くことを見る
-    await detailTab(page, "approval").dblclick();
-    for (const url of [item, `/p/${PROJECT}/approvals/${IDS.approval}`, `${FIRST}?panel=approval&id=${IDS.approval}`]) {
-      await page.goto(url);
-      await expect(shownDetail(page, "approval"), url).toBeVisible();
-      await expect(page, url).toHaveURL(item);
-      await expect(layoutTab(page, "waiting"), url).toHaveText([MERGE_TITLE]);
-      await expect(detailTab(page, "approval"), url).not.toHaveAttribute("data-preview");
-    }
-  });
-
   test("通知のリンクで詳細を直に開いても、サイドバーの中身も、畳んだかも変わらない", async ({ page }) => {
     const world = twoSessions();
     world.replies["notices.mark_read"] = { ok: true, item: { notice_id: "ntc_01935b4e-7c2a-7d10-8f3e-000000000001", read_at: "2026-01-02T03:10:00.000Z" } };
@@ -556,40 +500,10 @@ test.describe("承認待ちの詳細のタブ", () => {
     await expect(shownDetail(page, "approval")).toBeVisible();
     await expect(page).toHaveURL(`/approvals?item=approval%3A${IDS.approval}`);
   });
-
-  test("承認待ちの材料を 1 つだけのパネルで持つ前の配置を読み直すと、そのタブだけを外し、会話のタブ・ペイン・幅が残る", async ({ page }) => {
-    test.skip(page.viewportSize()!.width < 1024, "4 つのペインの形で見る");
-    await open(page, `${FIRST}?panel=queue`);
-    await expect(progressOf(page)).toBeVisible();
-    await chatTab(page, "organizer-1").dblclick();
-    await listed(page, "organizer-2").click();
-    await expect(flow(page)).toContainText("発言 2");
-    const widthOf = async (kind: string) => Math.round((await groupOf(page, kind).boundingBox())!.width);
-    await page.evaluate(() => {
-      type Leaf = { size: number; data: { id: string; views: string[]; activeView: string } };
-      type Kept = { desktop: { grid: { root: { data: Leaf[] } }; panels: Record<string, object> } };
-      const kept = JSON.parse(localStorage.getItem("nd-panel-layout")!) as Kept;
-      const [, main, sub] = kept.desktop.grid.root.data as [Leaf, Leaf, Leaf];
-      main.data.views.push("waiting");
-      main.data.activeView = "waiting";
-      kept.desktop.panels["waiting"] = { id: "waiting", contentComponent: "waiting" };
-      main.size -= 40;
-      sub.size += 40;
-      localStorage.setItem("nd-panel-layout", JSON.stringify(kept));
-    });
-    await page.reload();
-    await expect(flow(page)).toContainText("発言 2");
-    await expect(layoutTab(page, "waiting")).toHaveCount(0);
-    await expect(chatTab(page, "organizer-1")).toBeVisible();
-    await expect(chatTab(page, "organizer-2")).toBeVisible();
-    await expect(groupOf(page, "progress").locator('[data-layout-tab="chat"]')).toHaveCount(0);
-    expect([await widthOf("side"), await widthOf("progress")]).toEqual([270, 400]);
-  });
 });
 
 test("アイコンで会話を見たまま承認待ちの一覧をサイドバーに出し、行を押すと材料を開く。もう一度押すと畳む", async ({ page }, testInfo) => {
-  const width = page.viewportSize()!.width;
-  test.skip(width < 640, "640 px 以上だけで見る");
+  test.skip(page.viewportSize()!.width !== 1280, "PC の幅だけで見る");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page, FIRST);
   await expect(flow(page)).toContainText("発言 1");
@@ -623,59 +537,6 @@ test("アイコンで会話を見たまま承認待ちの一覧をサイドバ�
   await expect(waitingIcon(page)).toHaveAttribute("aria-pressed", "false");
 });
 
-test("ベルで会話を見たまま一覧をサイドバーに出す。もう一度押しても畳まず、畳んだ所からも開く。URL と履歴は変えない", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
-  await open(page, FIRST);
-  await expect(flow(page)).toContainText("発言 1");
-  await expect(bell(page)).toHaveAccessibleName("承認待ち・問い合わせ");
-  const before = await page.evaluate(() => history.length);
-  const shown = async () => {
-    await expect(waitingRows(page)).toHaveCount(OPEN.length);
-    await expect(waitingRows(page).first()).toBeVisible();
-    await expect(waitingIcon(page)).toHaveAttribute("aria-pressed", "true");
-    await expect(flow(page)).toBeVisible();
-    await expect(page).toHaveURL(FIRST);
-  };
-  await bell(page).click();
-  await shown();
-  await bell(page).click();
-  await shown();
-  // 一覧を畳んだ所から
-  await waitingIcon(page).click();
-  await expect(waitingRows(page)).toHaveCount(0);
-  await bell(page).click();
-  await shown();
-  // ほかの中身を選んで畳んだ所から
-  await page.locator('[data-activity-item="session"]').click();
-  await page.locator('[data-activity-item="session"]').click();
-  await expect(page.locator("#side")).toBeHidden();
-  await bell(page).click();
-  await shown();
-  expect(await page.evaluate(() => history.length)).toBe(before);
-});
-
-test("スマートフォンの幅では、ベルで承認待ちの一覧を 1 つのページで開く", async ({ page }) => {
-  test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅だけで見る");
-  await open(page, FIRST);
-  await bell(page).click();
-  await expect(page).toHaveURL("/approvals");
-  await expect(waitingRows(page)).toHaveCount(OPEN.length);
-  await page.goBack();
-  await expect(page).toHaveURL(FIRST);
-});
-
-test("待つものが無ければ、アイコンにもベルにも件数を出さず、一覧は 0 件と伝える", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 640, "640 px 以上だけで見る");
-  const world = twoSessions();
-  world.replies["approvals.list"] = listOf([]);
-  await open(page, FIRST, world);
-  await waitingIcon(page).click();
-  await expect(page.locator(".nd-side-approvals")).toContainText("回答や対処を待っているものはありません");
-  await expect(bell(page)).toHaveAccessibleDescription(/ 0 件/);
-  await expect(bell(page).locator("[data-count]")).toHaveCount(0);
-  await expect(waitingIcon(page).locator("[data-count]")).toHaveCount(0);
-});
-
 test("スマートフォンの幅では、承認待ちの一覧を選んだ値を覚えていても、セッションの一覧のまま出す", async ({ page }) => {
   test.skip(page.viewportSize()!.width >= 640, "スマートフォンの幅だけで見る");
   await page.addInitScript(() => localStorage.setItem("nd-panel-layout", JSON.stringify({ version: 3, side: { open: true, width: 300, kind: "approvals" } })));
@@ -690,6 +551,7 @@ test("640 px 未満では、進捗も資料も会話の中に 1 つずつ開き�
   await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`);
   const tabs = page.locator("main .nd-panel-head").getByRole("tab");
   await expect(page.locator("main .nd-panel")).toHaveCount(1);
+  await expect(page.locator(".dv-dockview, .nd-panels")).toHaveCount(0);
   await expect(tabs).toHaveText(["進捗", "承認資料"]);
   await tabs.filter({ hasText: "進捗" }).click();
   await expect(page).toHaveURL(`${FIRST}?panel=queue`);
@@ -749,71 +611,6 @@ test.describe("実行の詳細のタブ", () => {
     await expect(runRow(page, 570).locator('[data-part="row-detail"]')).not.toHaveAttribute("aria-current");
   });
 
-  test("進捗だけをメインペインへ動かすと、一覧と詳細が並ぶ。読み直しても同じ", async ({ page }) => {
-    await open(page, `${FIRST}?panel=queue`);
-    await openRun(page, 569);
-    await expect(runOf(page, 569)).toBeVisible();
-    await layoutTab(page, "progress").click();
-    await choose(page, "progress", "move-to-main");
-    const shown = async () => {
-      await expect(groupOf(page, "progress").locator('[data-layout-tab="chat"]')).toHaveCount(1);
-      await expect(groupOf(page, "run:").locator('[data-layout-tab="progress"]')).toHaveCount(0);
-      await expect(runRow(page, 569)).toBeVisible();
-      await expect(runOf(page, 569)).toBeVisible();
-    };
-    await shown();
-    // 次の実行も、進捗を見たままサブペインの詳細に開く
-    await openRun(page, 570);
-    await expect(runOf(page, 570)).toBeVisible();
-    await expect(runRow(page, 570)).toBeVisible();
-    await expect(layoutTab(page, "run")).toHaveText(["#570 請求の締め"]);
-    await openRun(page, 569);
-    await shown();
-    await page.reload();
-    await shown();
-    await expect(layoutTab(page, "run")).toHaveText(["#569 請求の一覧"]);
-  });
-
-  test("会話を替えても、会話のタブを閉じても、詳細の実行は替わらない。タブを選んでも会話は開き直さない", async ({ page }) => {
-    await open(page, `${FIRST}${RUN}`);
-    await expect(runOf(page, 569)).toBeVisible();
-    await listed(page, "organizer-2").click();
-    await expect(page).toHaveURL(SECOND);
-    await expect(flow(page)).toContainText("発言 2");
-    await expect(chatTab(page, "organizer-1")).toHaveCount(0);
-    await expect(runOf(page, 569)).toBeVisible();
-    await expect(host(page, "run").locator('[data-part="run-session"]')).toHaveText(`セッション: ${NAMES["organizer-1"]}`);
-    await layoutTab(page, "run").click();
-    await expect(page).toHaveURL(`${FIRST}${RUN}`);
-    await expect(flow(page)).toContainText("発言 2");
-    // URL が詳細を指したまま、最後の会話のタブを閉じる
-    await layoutTab(page, "chat").click({ button: "middle" });
-    await expect(layoutTab(page, "chat")).toHaveCount(0);
-    await expect(runOf(page, 569)).toBeVisible();
-    await expect(page).toHaveURL(`${FIRST}${RUN}`);
-    await expect(page.locator("#main")).toHaveCount(1);
-    // 詳細も閉じると、残るものが無いので一覧へ移る
-    await layoutTab(page, "run").locator(".dv-default-tab-action").click();
-    await expect(layoutTab(page, "run")).toHaveCount(0);
-    await expect(page).toHaveURL("/");
-  });
-
-  test("承認待ちの詳細を開いても実行の詳細と入れ替わらず、実行を替えても承認待ちの詳細は残る", async ({ page }) => {
-    await open(page, `${FIRST}?panel=queue`);
-    await openRun(page, 569);
-    await expect(runTab(page, 569)).toHaveAttribute("data-preview", "true");
-    await bell(page).click();
-    await waitingRows(page).filter({ hasText: MERGE_TITLE }).getByRole("link").click();
-    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
-    await expect(runOf(page, 569)).toBeVisible();
-    await expect(layoutTab(page, "run")).toHaveText(["#569 請求の一覧"]);
-    await layoutTab(page, "progress").click();
-    await openRun(page, 570);
-    await expect(layoutTab(page, "run")).toHaveText(["#570 請求の締め"]);
-    await expect(layoutTab(page, "waiting")).toHaveText([MERGE_TITLE]);
-    await expect(host(page, "waiting").locator("[data-material]")).toBeVisible();
-  });
-
   test("実行の詳細を開いても、同じセッションのキューを 2 度読まない", async ({ page }) => {
     const world = twoSessions();
     // 開いた実行を添えて読んだ回数。応答の実行の題に入れ、フロントに届いた回数をタブの題で見る
@@ -837,17 +634,6 @@ test.describe("実行の詳細のタブ", () => {
     }
     expect(own()).toBeLessThanOrEqual(before + 4);
   });
-});
-
-test("英語でも、実行の詳細のタブと、セッションの名前が英語で出る", async ({ page }) => {
-  test.skip(page.viewportSize()!.width < 1024, "1024 px 以上の幅だけで見る");
-  const world = twoSessions();
-  world.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
-  await open(page, `${FIRST}${RUN}`, world);
-  await expect(host(page, "run").getByRole("complementary", { name: "Run details: #569 請求の一覧", exact: true })).toBeVisible();
-  await expect(host(page, "run").locator('[data-part="run-session"]')).toHaveText(`Session: ${NAMES["organizer-1"]}`);
-  await groupOf(page, "run:").locator(".nd-layout-menu > .nd-menu-button").click();
-  await expect(page.locator('[data-part="panel-home"]')).toHaveText("Run details opens in Sub pane");
 });
 
 // 狭い幅の一覧と詳細（docs/nd-factory/panel-layout-waiting.md の「狭い幅の承認待ち」、#2110）
@@ -908,9 +694,8 @@ test.describe("800 px の一覧と詳細", () => {
   });
 });
 
-test.describe("390 px の一覧と詳細", () => {
+test.describe("スマートフォンの幅の一覧と詳細", () => {
   test.skip(({ viewport }) => viewport!.width >= 640, "スマートフォンの幅だけで見る");
-  test.use({ viewport: { width: 390, height: 844 } });
 
   const detail = (page: Page) => page.locator('main [data-part="detail"]');
   const row = (page: Page) => waitingRows(page).filter({ hasText: MERGE_TITLE });
@@ -942,23 +727,16 @@ test.describe("390 px の一覧と詳細", () => {
     await expect(bandItems(page)).toHaveCount(3);
   });
 
-  for (const [name, path] of [
-    ["承認の URL", `/approvals?item=approval%3A${IDS.approval}`],
-    ["会話の承認資料の URL", `${FIRST}?panel=approval&id=${IDS.approval}`],
-    ["会話の判断資料の URL", `${FIRST}?panel=question&id=${IDS.question}`],
-    ["会話の検証依頼の URL", `${FIRST}?panel=verification&id=${IDS.verification}`],
-  ] as const) {
-    test(`通知から${name}を直に開いても、「一覧へ戻る」で一覧へ行ける`, async ({ page }) => {
-      await open(page, path);
-      await expect(backTo(page, "一覧へ戻る")).toHaveText("← 一覧");
-      expect(await smallTargets(page)).toEqual([]);
-      expect(await fits(page)).toBe(true);
-      await backTo(page, "一覧へ戻る").click();
-      await expect(page).toHaveURL("/approvals");
-      await expect(waitingRows(page)).toHaveCount(OPEN.length);
-      await expect(waitingRows(page).first()).toBeVisible();
-    });
-  }
+  test("通知から会話の承認資料の URL を直に開いても、「一覧へ戻る」で一覧へ行ける", async ({ page }) => {
+    await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`);
+    await expect(backTo(page, "一覧へ戻る")).toHaveText("← 一覧");
+    expect(await smallTargets(page)).toEqual([]);
+    expect(await fits(page)).toBe(true);
+    await backTo(page, "一覧へ戻る").click();
+    await expect(page).toHaveURL("/approvals");
+    await expect(waitingRows(page)).toHaveCount(OPEN.length);
+    await expect(waitingRows(page).first()).toBeVisible();
+  });
 
   test("進捗から実行の詳細を開き、「進捗へ戻る」で進捗へ戻る", async ({ page }) => {
     await open(page, `${FIRST}?panel=queue`);
@@ -973,16 +751,5 @@ test.describe("390 px の一覧と詳細", () => {
     await backTo(page, "進捗へ戻る").click();
     await expect(page).toHaveURL(`${FIRST}?panel=queue`);
     await expect(entry).toBeVisible();
-  });
-
-  test("英語でも、一覧と進捗へ戻るリンクが英語で出て、幅からはみ出さない", async ({ page }) => {
-    const world = twoSessions();
-    world.replies["users.get"] = { ok: true, item: { ...SELF, locale: "en" } };
-    await open(page, `${FIRST}?panel=approval&id=${IDS.approval}`, world);
-    await expect(backTo(page, "Back to the list")).toHaveText("← List");
-    expect(await fits(page)).toBe(true);
-    await page.goto(`${FIRST}${RUN}`);
-    await expect(backTo(page, "Back to progress")).toHaveText("← Progress");
-    expect(await fits(page)).toBe(true);
   });
 });

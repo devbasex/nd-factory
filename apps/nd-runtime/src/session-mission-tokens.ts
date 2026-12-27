@@ -1,14 +1,11 @@
 import { missionTokenPlain } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
-import { openSealed, REFRESH_BEFORE_MS, RETRY_MS } from "./session-cloud-tokens.ts";
+import { openSealed, REFRESH_BEFORE_MS, REFUSED_RETRY_MS, RETRY_MS } from "./session-cloud-tokens.ts";
 
 // 動いているミッションのセッションに渡す、ミッションの証明の受け取りと差し替え（docs/nd-factory/detail/mission-tokens.md）。
 // サーバーは動いているセッションにだけ発行するので、始めたと知らせた後に受け取る。期限の 15 分前に次の分を受け取る。
 // 証明はセッションのコンテナの置き場にだけ書き、状態ディレクトリとログに出さない
-
-/** サーバーが発行しないか、置き場に書けなかったときの、次に頼むまでの間。差し替えの 15 分のうちに 2 回やり直せる */
-export const REFUSED_RETRY_MS = 5 * 60_000;
 
 type Entry = { readonly sessionId: string; nextAtMs: number };
 type Request = { readonly session_id: string; readonly generation: number; readonly public_key: string };

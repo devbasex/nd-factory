@@ -1,21 +1,18 @@
 import { sessionInstructionsResponse, sessionReportsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
-import { createIsolatedDockerExec, createIsolatedDockerRunner } from "../../docker-config.ts";
 import { createBrowserLinks } from "../../browser-links.ts";
 import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
 import { createSessionTerminals } from "../../session-terminals.ts";
-import { openTerminalShell } from "../../terminal-shell.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
-export function createArea({ base: { deps, dir, io, log, now, persist, waker }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
+export function createArea({ base: { deps, log, now, persist, waker }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
-  const docker = deps.sessionDocker ?? createIsolatedDockerRunner(dir, io.env, io.home);
   const terminals = createSessionTerminals({
-    openShell: async (sessionId, folder, size) => await openTerminalShell(docker, sessions.containerOf(sessionId), folder, size),
+    links: sessions.links,
     log,
     // サインアウトなどで切られたのなら、応答に close が載っている
     onUnlinked: () => {
@@ -25,9 +22,8 @@ export function createArea({ base: { deps, dir, io, log, now, persist, waker }, 
   });
   /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const linkDeps: EditorLinkDeps = {
-    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    links: sessions.links,
     ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
-    container: (sessionId) => sessions.containerOf(sessionId),
     // フィーチャートグルが Off の間は、置いてある一覧も無いものとして答える
     omitted: async (sessionId, from) => {
       if (!featureFlags.isOn("session_move")) return { ok: false, error: "not_found" };
@@ -63,7 +59,7 @@ export function createArea({ base: { deps, dir, io, log, now, persist, waker }, 
   /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
   const doSessionReports = async (): Promise<Step> => {
     const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
-    const { data, failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse);
+    const { data, failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse, reports.map((r) => r.session_id));
     if (isSettled(failed)) sessionContainers.sent(reports);
     // 止まったとサーバーが受けてから、別の PC で再開するためのコピーを裏で作る
     for (const [at, report] of reports.entries()) if (report.kind === "stopped" && data?.results[at] === "recorded") sessions.carries.make(report.session_id, report.generation);
@@ -84,6 +80,8 @@ export function createArea({ base: { deps, dir, io, log, now, persist, waker }, 
       if (type === "session") sessionInstructionsDue = true;
     },
     busy: () => browserLinks.busy(),
+    // コンテナの部分が替わると、その中で開いているシェルが終わる
+    usesPart: () => browserLinks.busy() || terminals.report().open > 0,
     close: () => {
       terminals.closeAll();
       editorLinks.closeAll();

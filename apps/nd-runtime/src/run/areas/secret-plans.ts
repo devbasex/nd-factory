@@ -24,7 +24,7 @@ export function createArea({ base: { io, log, signal }, link: { exchange, finish
       secretPlans.settle(item);
       return {};
     }
-    const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse);
+    const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse, [item.container_id]);
     const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.candidates, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: `サーバーが受けませんでした（${failed.status}）` } : null;
     if (outcome !== null) {
       if (place !== undefined) await writeSecretPlanOutcome(place, item.request_id, outcome, signal);

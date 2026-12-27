@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
+import { createPanelDock, PanelDockContext } from "../src/screens/frame/panel-dock.ts";
 import { useSidePane } from "../src/screens/frame/side-pane.ts";
 import { NO_FEED, type SessionFeed } from "../src/screens/local/session-feed.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
@@ -91,6 +92,49 @@ describe("アクティビティバー", () => {
     expect(shownFor(0)).toEqual([null, null]);
     expect(shownFor(99)).toEqual(["99", "承認待ち・問い合わせ 回答や対処を待っているもの 99 件"]);
     expect(shownFor(100)[0]).toBe("99+");
+  });
+
+  it("要対応のセッションがある間だけ、セッションのアイコンに点を出し、読み上げでも伝える。ほかの中身でも、畳んでも残る", () => {
+    const feedOf = (...states: string[]) => ({ ...NO_FEED, rows: states.map((state) => ({ state })) }) as unknown as SessionFeed;
+    const { host } = render(<Pane feed={feedOf("idle", "attention")} />);
+    const dots = () => [...host.querySelectorAll(".nd-activity-dot")].map((e) => e.closest("[data-activity-item]")!.getAttribute("data-activity-item"));
+    const note = () => document.getElementById(icon(host, "session").getAttribute("aria-describedby")!)!.textContent;
+    expect([dots(), note()]).toEqual([["session"], "セッション（Ctrl B で開閉） 要対応のセッションがあります"]);
+    click(icon(host, "workspace"));
+    expect([dots(), note()]).toEqual([["session"], "セッション 要対応のセッションがあります"]);
+    click(icon(host, "workspace"));
+    expect([shown(host), dots()]).toEqual(["false 270 workspace", ["session"]]);
+    unmountAll();
+    const quiet = render(<Pane feed={feedOf("idle", "running")} />).host;
+    expect(quiet.querySelector(".nd-activity-dot")).toBeNull();
+    expect(icon(quiet, "session").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("どのアイコンにも名前とツールチップがあり、今の中身だけに開閉のキーを添える", () => {
+    const { host } = render(<Pane />);
+    const names = [...host.querySelectorAll('[role="toolbar"] > button')].map((e) => [e.getAttribute("aria-label"), e.getAttribute("title")]);
+    expect(names).toEqual([
+      ["セッション", "セッション（Ctrl B で開閉）"],
+      ["承認待ち・問い合わせ", "承認待ち・問い合わせ"],
+      ["リポジトリ", "リポジトリ"],
+      ["検索", "検索"],
+      ["文書", "文書"],
+      ["新しいセッション", "新しいセッション"],
+    ]);
+  });
+
+  it("最大化したペインの後ろに隠れていれば、今の中身のアイコンは畳まずにサイドバーを見せ、もう一度押すと畳む", () => {
+    let hidden = true;
+    const dock = { ...createPanelDock(), revealSide: () => hidden && !(hidden = false) };
+    const { host } = render(
+      <PanelDockContext value={dock}>
+        <Pane />
+      </PanelDockContext>,
+    );
+    click(icon(host, "session"));
+    expect([shown(host), hidden]).toEqual(["true 270 session", false]);
+    click(icon(host, "session"));
+    expect(shown(host)).toBe("false 270 session");
   });
 
   it("端末に読み書きできなくても、既定の幅で開き、開いている間は操作が効く", () => {

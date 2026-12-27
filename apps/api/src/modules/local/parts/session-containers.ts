@@ -52,4 +52,4 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
 
 export const handlers = (deps: LocalDeps) => sessionContainersHandlers(deps);
 
-export const TARGETLESS_OPERATIONS = ["session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.delete", "session_queues.list", "session_secrets.give", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "consultations.create", "consultations.push", "consultations.hand"] as const;
+export const TARGETLESS_OPERATIONS = ["session_containers.list", "session_containers.create", "session_containers.stop", "session_containers.resume", "session_containers.restart", "session_containers.pause", "session_containers.unpause", "session_containers.delete", "session_queues.list", "session_secrets.give", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "consultations.create", "consultations.push", "consultations.hand"] as const;

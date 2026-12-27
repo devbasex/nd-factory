@@ -12,7 +12,7 @@ export function createArea({ base: { persist }, link, sessions: { missionTokenKe
     let sent = false;
     await missionTokenKeeper.exchange(async (request) => {
       sent = true;
-      const answer = await link.request("mission_tokens/create", request, missionTokensResponse);
+      const answer = await link.request("mission_tokens/create", request, missionTokensResponse, [request.session_id]);
       failed = answer.failed;
       return answer.data;
     });

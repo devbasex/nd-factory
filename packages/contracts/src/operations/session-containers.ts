@@ -74,6 +74,10 @@ const sessionContainer = z.strictObject({
   restarting: z.literal(true).optional(),
   // 待機モード（計画の見張りとバトラーを止めて休んでいる）に入った時刻（#1568。session-restarts.md の「待機モード」）。動いていて待機モードにいるときだけある
   standby_at: at.optional(),
+  // 一時停止した時刻（docs/nd-factory/session-pause.md）。一時停止の途中と一時停止中だけある
+  paused_at: at.optional(),
+  // 今 session_containers.pause を受けるか。持ち主本人が読んだ、動いていて指示の途中でないセッションのうち、nd ランタイムが一時停止を扱え、フィーチャートグル session_pause が On のものだけにある
+  pausable: z.literal(true).optional(),
   // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
   force: z.literal(true).optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。フロントの「シークレットを渡す」が、まだ渡していないものを選ばせ、再開のダイアログが初めの選択に使う
@@ -162,6 +166,8 @@ const EXTENDING: SessionContainer[] = [
   container(9, { context_extension: { ...WAIT, answer: "extend", result: null } }),
   container(10, { context_extension: { ...WAIT, answer: "extend", result: "extended" } }),
 ];
+// 一時停止できるセッションと、一時停止中のセッション
+const PAUSING: SessionContainer[] = [container(11, { pausable: true }), container(12, { state: "paused", paused_at: "2026-01-02T23:59:00.000Z" })];
 // push していない差分。received_at は nd ランタイムから受けた時刻
 const consultationDiffView = z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses"), theme_id: idOf("thm"), ...consultationDiff.shape, received_at: at });
 const DIFF: z.infer<typeof consultationDiffView> = {
@@ -337,6 +343,9 @@ const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "alwa
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
+// 一時停止の途中か一時停止中で、コンテナが凍っている（docs/nd-factory/session-pause.md の「止める順と戻す順」）
+export const SESSION_PAUSED = { code: "session_paused", status: 409, when: "always" } as const;
+
 // 利用者が PC を休ませている（pc-stop.md の「自動では動き出さない」）
 const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always" } as const;
 
@@ -363,7 +372,7 @@ const RELAY_URL = "wss://relay.example.com/acme-dev-ws";
 // 見本のチケット（作り物の値）
 const EXAMPLE_TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 // 中継の無い設置か、マシンがつながっていない・一時停止中か、nd ランタイムがエディターを受けない版
-const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "always" }, UNAVAILABLE, TEAM_NOT_ENABLED, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD] as const;
+const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "always" }, UNAVAILABLE, TEAM_NOT_ENABLED, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD, SESSION_PAUSED] as const;
 
 // ターミナルパネル。持ち主でない人には、マシンとセッションがあるかも同じ理由で隠す
 const TERMINAL = `trm_${uuid(0x7e01)}`;
@@ -395,7 +404,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch").optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
-    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING]), list(MOVABLE), list(EXTENDING)], after: { "session_containers.create": CREATED } },
+    examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING]), list(MOVABLE), list(EXTENDING), list(PAUSING)], after: { "session_containers.create": CREATED } },
   }),
   // 自分のマシンの 1 つのセッションのキュー。まだ届いていなければ空の一覧。run は、フロントが詳細を開いている実行で、人が読むと、
   // nd ランタイムにその 1 件の工程ごとの経過を読むよう頼む（#1371）
@@ -471,6 +480,23 @@ export const SESSION_CONTAINER_OPERATIONS = [
     reasons: [...START_REASONS, RUNTIME_TOO_OLD],
     examples: { normal: [target(1, "stopping")], edge: [] },
   }),
+  // 一時停止（docs/nd-factory/session-pause.md）。動いているセッションだけが受け、支度をせずに凍らせる。フィーチャートグル session_pause が Off の間は 404 feature_disabled、
+  // 機能 pause を知らせない nd ランタイムのマシンには 409 runtime_outdated で断る。一時停止中の停止・削除・再起動は、それぞれの操作が受ける
+  human("session_containers.pause", ["F30"], "session_containers.list", missionClosed("/sessions"), {
+    item: z.strictObject(TARGET),
+    sameTarget: ["session_id"],
+    result,
+    reasons: [RUNTIME_TOO_OLD, FEATURE_DISABLED],
+    examples: { normal: [target(1, "pausing")], edge: [] },
+  }),
+  // 一時停止中のセッションを、凍った所から続ける。停止中のセッションの再開（resume）とは別の操作
+  human("session_containers.unpause", ["F30"], "session_containers.list", missionClosed("/sessions"), {
+    item: z.strictObject(TARGET),
+    sameTarget: ["session_id"],
+    result,
+    reasons: [RUNTIME_TOO_OLD, FEATURE_DISABLED],
+    examples: { normal: [target(12, "unpausing")], edge: [] },
+  }),
   // 名前（タイトル）を変える。マシンへの指示を残さないので、止めたセッションとマシンがつながっていないセッションも変えられる。削除の途中は断る
   human("session_containers.rename", ["F30"], "session_containers.list", {}, {
     fields: RENAME_FIELDS,
@@ -493,7 +519,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: RUN_ITEM,
     sameTarget: ["session_id", "issue"],
     result,
-    reasons: [...START_REASONS, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, RUNTIME_TOO_OLD, SESSION_PAUSED],
     examples: { normal: [target(1, "running")], edge: [] },
   }),
   // 実行の記録・Issue・PR は変えない。同じ実行がもう一度動いて止まれば、また出る

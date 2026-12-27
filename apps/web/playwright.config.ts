@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // フロントの e2e。本番の mode とダミーの mode の 2 組の配信物を vite preview で出す。
-// 既定の spec は desktop の枠だけで打ち、phone と tablet の枠は NARROW_SPECS だけを打つ（docs/nd-factory/detail/ci.md の「幅の枠」）。
+// 既定の spec は desktop の枠だけで打ち、phone と tablet の枠は NARROW_SPECS だけを打つ（docs/nd-factory/detail/ci-e2e.md の「幅の枠」）。
 // スマートフォンの機種の枠（mobile）は、フロントの崩れの検査（MOBILE_SPECS）だけを打つ。スクリーンショットの比べは playwright.screens.config.ts で打つ。
 // 利用者プールと API は試験の中でネットワークの手前で差し替える
 const PORT = 4173;

@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// セッションのコンテナの中の手順（session/session.sh）を、session/parts/ の断片から組み立てる（docs/nd-factory/detail/session-images.md の「コンテナの中の手順の組み立て」）。
+// セッションのコンテナの中の手順（session/session.sh）を、session/parts/ の断片から組み立てる（docs/nd-factory/detail/session-scripts.md の「コンテナの中の手順の組み立て」）。
 // コンテナへは 1 つのファイルで渡すので、分けたまま読み込まない
 
 const SESSION_DIR = fileURLToPath(new URL("../session", import.meta.url));

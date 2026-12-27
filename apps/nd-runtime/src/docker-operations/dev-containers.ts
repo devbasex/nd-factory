@@ -7,7 +7,7 @@ export const OPERATIONS: AreaOperations<"dev_containers"> = {
   dev_containers: async ({ devContainers }): Promise<DevContainersFound> => {
     const scan = await devContainers.scan();
     if (scan === null) throw new Error("開発コンテナを調べられません");
-    return { listed: [...scan.listed], unreadable: scan.excluded.flatMap(({ id, reason }) => (reason === "unreadable" ? [id] : [])) };
+    return { listed: [...scan.listed], chosen: [...scan.chosen], unreadable: scan.excluded.flatMap(({ id, reason }) => (reason === "unreadable" ? [id] : [])) };
   },
   dev_container_exec: async ({ devContainers }, { docker_container_id, command }) => {
     const outcome = await outcomeOf(devContainers.run(docker_container_id, command));

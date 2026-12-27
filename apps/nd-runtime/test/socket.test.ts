@@ -117,7 +117,7 @@ describe("connectWake", () => {
     await waitUntil(() => first.connected());
     server.dropAll();
     await waitUntil(() => closed.length === 1);
-    expect(closed[0]).toEqual({ everOpened: true, reason: "closed" });
+    expect(closed[0]).toMatchObject({ everOpened: true, reason: "closed" });
     expect(first.connected()).toBe(false);
 
     const second = connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
@@ -126,6 +126,35 @@ describe("connectWake", () => {
     await waitUntil(() => server.closes === 1);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(closed).toHaveLength(1);
+  });
+
+  it("相手が終了の番号を付けて切ると、その番号を知らせる", async () => {
+    await seed();
+    const closed: WakeClosed[] = [];
+    const handle = connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
+    await waitUntil(() => handle.connected());
+    server.closeAll(1001);
+    await waitUntil(() => closed.length === 1);
+    expect(closed[0]).toEqual({ everOpened: true, reason: "closed", closeCode: 1001 });
+  });
+
+  it("つながった後の回線の誤りは、誤りの名前を知らせる", async () => {
+    await seed();
+    const closed: WakeClosed[] = [];
+    const handle = connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
+    await waitUntil(() => handle.connected());
+    server.resetAll();
+    await waitUntil(() => closed.length === 1);
+    expect(closed[0]).toEqual({ everOpened: true, reason: "closed", closeCode: 1006, error: "ECONNRESET" });
+  });
+
+  it("つながらない回線の誤りは、誤りの名前だけを知らせる", async () => {
+    await server.close();
+    await seed();
+    const closed: WakeClosed[] = [];
+    connectWake(context(), () => undefined, { onClosed: (info) => closed.push(info) });
+    await waitUntil(() => closed.length === 1);
+    expect(closed[0]).toEqual({ everOpened: false, reason: "error", error: "ECONNREFUSED" });
   });
 
   it("握手が 401・426・429 で拒まれると、状態コードと Retry-After を知らせる", async () => {

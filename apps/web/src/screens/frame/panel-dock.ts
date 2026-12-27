@@ -1,8 +1,8 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import type { SessionIds, SideKindId } from "../../ui/panels.ts";
-import type { CarriedPanels } from "./carried-panels.ts";
-import { type CurrentOf, pinTab, tabOfTalk } from "./session-tabs.ts";
+import { type DockState, initialDockState } from "./dock-state.ts";
+import { pinTab, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
 
 // 枠とパネルの配置（panel-layout.tsx）の間の口。枠はパネルの配置で描かない幅でも作るので、Dockview のコードを読まない（型だけを使う）。
@@ -26,15 +26,9 @@ export type PanelDock = {
   readonly bound: () => boolean;
 };
 
-// carried は、最後に描いた配置が外れるときに残したパネルで、次に描く形が違えば引き継ぐ。currentOf は、つながる会話の今の会話を引く口。
-// pinning は、開いたら固定する詳細（承認待ちの詳細・実行の詳細）か文書のタブの id。
-// opensMessages は、配置を描き終えたらシステムメッセージの履歴を開くか。
-// focused は、1 つずつ出す幅（パネルの配置で描かない幅）との間を移るときに、前の並べ方の本文にあったフォーカス
-export type DockState = { api: DockviewApi | null; carried: CarriedPanels | null; focused: Element | null; currentOf: CurrentOf; pinning: string | null; opensMessages: boolean; layout: (api: DockviewApi) => void; openMessages: (api: DockviewApi) => void };
-
 /** 枠が 1 度だけ作る口 */
 export function createPanelDock(): PanelDock & { state: DockState } {
-  const state: DockState = { api: null, carried: null, focused: null, currentOf: (ids) => ids, pinning: null, opensMessages: false, layout: () => {}, openMessages: () => {} };
+  const state = initialDockState();
   return {
     state,
     reset() {
@@ -72,11 +66,6 @@ export function createPanelDock(): PanelDock & { state: DockState } {
 
 /** パネルの配置を描いている間の口。描いていない幅では null */
 export const PanelDockContext = createContext<PanelDock | null>(null);
-
-/** サイドバーの検索の名前の欄を開く口。take は、開いた後にその欄がフォーカスを受けてよいかを 1 度だけ返す */
-export type FileSearchEntry = { open: () => void; take: () => boolean };
-/** エディターの Ctrl P と検索・コマンドが使う。サイドバーを出さない幅では null */
-export const FileSearchContext = createContext<FileSearchEntry | null>(null);
 
 /** サイドバーの中身を出す。最大化したペインの後ろに隠れていれば見せる。もう出していても畳まない */
 export function showSideKind(dock: Pick<PanelDock, "revealSide"> | null, side: Pick<SidePane, "show">, kind: SideKindId): void {

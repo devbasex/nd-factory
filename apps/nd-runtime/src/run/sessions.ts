@@ -2,12 +2,13 @@ import type { CommandRunner } from "../command.ts";
 import { createIsolatedDockerExec } from "../docker-config.ts";
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
-import type { RuntimeContainer } from "../runtime-container.ts";
+import { RUNTIME_CONTAINER, type RuntimeContainer } from "../runtime-container.ts";
 import { createNdfSettingsDelivery } from "../ndf-setting-changes.ts";
 import { readPcSettings, sessionSettingsReceiver } from "../ndf-settings.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { SessionPlace } from "../session-approvals.ts";
 import { createSessionJobs, delegateJobs } from "../session-jobs.ts";
+import { createSessionLinks } from "../session-links.ts";
 import { createCarryAsks } from "../session-carry-asks.ts";
 import { createCarryOmittedStore } from "../session-carry-omitted.ts";
 import { createCarryReceiver } from "../session-carry-receiver.ts";
@@ -17,7 +18,7 @@ import { createMissionTokenKeeper } from "../session-mission-tokens.ts";
 import { IMAGE_RUNTIME, sessionNames } from "../session-containers.ts";
 import { createSessionManager } from "../session-manager.ts";
 import { createSessionGenerations } from "../session-generations.ts";
-import { createHandoffReceiver } from "../session-handoffs.ts";
+import { createHandoffReceiver, createRelayFileReader } from "../session-handoffs.ts";
 import { createSecretReceiver } from "../session-secrets.ts";
 import { maskedRunner } from "../session-shell.ts";
 import type { RunBase } from "./base.ts";
@@ -44,11 +45,17 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const secretReceiver = createSecretReceiver(() => waker.wake());
   /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取り（session-handoffs.ts） */
   const handoffReceiver = createHandoffReceiver(() => waker.wake());
+  const generations = createSessionGenerations(initial.session_generations ?? []);
   // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
   const cloudTokenKeeper = createCloudTokenKeeper(
     {
       now,
       onDue: () => waker.wake(),
+      generationOf: generations.of,
+      isStopped: async (sessionId) => {
+        const { sessions } = await sessionContainers.state();
+        return sessions !== undefined && !sessions.some((s) => s.session_id === sessionId && s.state === "running");
+      },
       place: async (sessionId, tokens) => await sessionContainers.placeCloudTokens(sessionId, tokens),
       onChange: () => {
         cloudTokensChanged = true;
@@ -58,7 +65,6 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
-  const generations = createSessionGenerations(initial.session_generations ?? []);
   const missionTokenKeeper = createMissionTokenKeeper(
     {
       now,
@@ -122,6 +128,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     machineId,
     docker,
     operate: runtimeContainer.operate,
+    jobs: { place_documents: async (params) => await jobs.place_documents(params), renew_cloud_tokens: async (params) => await jobs.renew_cloud_tokens(params) },
     collectorName: collector.name,
     collectorReplaced: runtimeContainer.open,
     bundlePath: collector.bundlePath,
@@ -168,12 +175,18 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const sessionPlaces = async (): Promise<SessionPlace[]> =>
     ((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "running" ? [{ container_id: s.session_id, run: (command: string) => sessionContainers.runnerOf(s.session_id, command) }] : []));
   const maskedRunnerOf = (sessionId: string, command: string): CommandRunner => maskedRunner(sessionContainers.runnerOf(sessionId, command), async () => await sessionContainers.maskOf(sessionId));
+  // ボリュームは、通り道の開いている間は nd ランタイムのコンテナに、ほかは収集コンテナにある
+  const readRelayFile = createRelayFileReader(collector.docker, () => (runtimeContainer.open() ? RUNTIME_CONTAINER : collector.name), signal);
+  const localJobs = createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), readRelayFile, signal });
+  /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
+  const jobs = delegateJobs(runtimeContainer, localJobs);
   return {
     manager: sessionContainers,
     places: sessionPlaces,
     isRunning: async (sessionId: string): Promise<boolean> => (await sessionPlaces()).some((place) => place.container_id === sessionId),
-    /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
-    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), signal })),
+    jobs,
+    /** セッションのコンテナの中のプログラムとシェルへのつなぎ。同じくコンテナの部分に任せ、動かない間は本体で行う */
+    links: createSessionLinks(runtimeContainer, localJobs),
     /** セッションのコンテナの名前 */
     containerOf,
     generations,

@@ -1667,19 +1667,19 @@
       "term": "機種の枠",
       "context": "platform",
       "meaning": "e2e の枠（Playwright の project）のうち、スマートフォンの機種の設定（幅・モバイルの表示・タッチ・端末の倍率）を真似るもの。幅だけを変える枠と分ける。今は mobile（Pixel 7）の 1 つで、崩れの検査だけを打つ",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-e2e.md"
     },
     {
       "term": "崩れの検査",
       "context": "platform",
       "meaning": "主なページを機種の枠で開き、文字の省略・画面の幅の外へのはみ出し・押せる要素の重なり・タッチの大きさ・留めた見出しと帯の透けを一律に調べる e2e",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-e2e.md"
     },
     {
       "term": "スクリーンショットの比べ",
       "context": "platform",
       "meaning": "主なページを機種の枠でライトとダークの両方で撮り、リポジトリに置いた前のスクリーンショットと画素で比べる検査。差が出たら CI が落ち、差の画像を成果物に残す。端末のキャッシュの写しとは別のもの",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-e2e.md"
     },
     {
       "term": "運用の見張り",
@@ -2041,7 +2041,7 @@
       "term": "定期の全体の実行",
       "context": "platform",
       "meaning": "既定のブランチ `main` の先頭で、CI のワークフロー `ci` のすべてのジョブを 1 日 3 回の定期（UTC の 0・5・10 時台）と手動で流すこと。`main` への push では流さない。先頭のコミットで既に成功していれば最初のジョブだけで終え、定期の回が落ちたら Issue を起票する",
-      "source": "docs/nd-factory/detail/ci.md"
+      "source": "docs/nd-factory/detail/ci-schedule.md"
     }
   ]
 }

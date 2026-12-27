@@ -42,6 +42,7 @@ import { PAUSE_LOG_FILE, PAUSED_FILE } from "./status.ts";
 import { type ReserveKeeper, guardDocker } from "./storage-recovery.ts";
 import { startsStopped } from "./storage-cleanup.ts";
 import { watchFiles } from "./tail.ts";
+import { openTerminalShell } from "./terminal-shell.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
@@ -178,6 +179,8 @@ async function assemble(base: RunBase, enter: EnterStep) {
     },
     devContainers: { scan: async () => await dev.scan(), run: async (id, command) => await dev.run(id, command) },
     sessionParts: { containersAllowed, dir, bundlePath: baseCollector.bundlePath, files: readSessionFiles, published: PUBLISHED_SESSION_IMAGE, values: () => sessions.manager.values },
+    openShell: openTerminalShell,
+    inUse: () => areas.some((area) => area.usesPart?.() === true),
     startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
     removeCollector: async () => await sessions.manager.removeCollector(),
     restoreCollector: async () => await sessions.manager.restoreCollector(),
@@ -212,7 +215,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   const link = createLink(base, await readSendTimes(dir), (state) => socket.afterOk(state));
   const updates = createUpdates(link, updater, updateDue);
   const readings = createReadings(base);
-  const dev = await createDevWatch(base, collector, readings);
+  const dev = await createDevWatch(base, collector, readings, () => sessions.jobs);
   const featureFlags = createFeatureFlagHolder();
   const sessions = createSessions(base, {
     docker: sessionDocker,

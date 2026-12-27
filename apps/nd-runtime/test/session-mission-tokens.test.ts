@@ -9,8 +9,8 @@ import { sealCode } from "@nd-factory/core/sealed-code";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
-import { REFRESH_BEFORE_MS, RETRY_MS } from "../src/session-cloud-tokens.ts";
-import { createMissionTokenKeeper, REFUSED_RETRY_MS } from "../src/session-mission-tokens.ts";
+import { REFRESH_BEFORE_MS, REFUSED_RETRY_MS, RETRY_MS } from "../src/session-cloud-tokens.ts";
+import { createMissionTokenKeeper } from "../src/session-mission-tokens.ts";
 import type { Harness } from "./fixtures/run-harness.ts";
 import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
@@ -181,6 +181,8 @@ describe("runCommand: ミッションの証明", { timeout: RUN_TIMEOUT_MS }, ()
         return ok("");
       }
       if (args[0] === "stop") alive = false;
+      // 決めた操作が、止める相手を確かめる
+      if (args[1] === "inspect" && args.includes("--format")) return ok(`${args.at(-1)} ${MACHINE_ID} ${args.at(-1)?.endsWith("-docker") === true ? "docker" : "session"}`);
       if (args[0] === "inspect" || args[1] === "inspect") return alive ? ok(JSON.stringify([{ State: { Running: true }, Config: { Labels: labels } }])) : { code: 1, stdout: "", stderr: "No such container" };
       return ok("");
     };

@@ -55,6 +55,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   own_service: null,
   terminals: null,
   stop: { supported: true, reported: null, wanted: null },
+  detach: { supported: false, progress: null },
   places: [],
   ...over,
 });

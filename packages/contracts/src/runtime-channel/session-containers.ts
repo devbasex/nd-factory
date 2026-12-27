@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { consultationMaterial, handoverInstruction, projectDocumentPlace, sessionCli } from "../operations/machine-endpoint.ts";
+import { consultationMaterial, handoverInstruction, sessionCli, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
 import { branchName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
 import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
@@ -43,8 +43,8 @@ const oneOffTask = z.discriminatedUnion("kind", [
   // 相談の材料を読んで受け渡しのボリュームへ置く・そこから作業場所へ移す
   z.strictObject({ kind: z.literal("consult_material"), ...session, project_id: idOf("prj"), repository: githubRepo, primary: z.boolean(), branch: branchName.nullable(), since: z.iso.date(), doc_paths: material.doc_paths }),
   z.strictObject({ kind: z.literal("consult_materials"), ...session, project_ids: z.array(idOf("prj")).max(100) }),
-  // 相談の書く前の差分
-  z.strictObject({ kind: z.literal("consult_diff"), ...session, repository: githubRepo, branch: branchName.nullable() }),
+  // 相談の書く前の差分。リポジトリとブランチは、本体がコンテナのラベルから読む。相談でないか、共通のイメージがまだ無ければ打たない
+  z.strictObject({ kind: z.literal("consult_diff"), ...session }),
   // 人が読んだ文を、既存のプロジェクトの Issue にする
   z.strictObject({ kind: z.literal("consult_issue"), handover: handoverInstruction }),
   // 会話の受け渡しの場所から、セッションの分を消す
@@ -103,7 +103,7 @@ export const OPERATIONS = [
   // 動いているセッションのコンテナの、決まった場所にファイルを置く
   z.strictObject({ name: z.literal("session_file_place"), ...session, file: placedFile, text: placedText }),
   z.strictObject({ name: z.literal("session_bundle_place"), ...session, bundle: bundledFile }),
-  z.strictObject({ name: z.literal("session_documents_place"), ...session, place: projectDocumentPlace.nullable() }),
+  z.strictObject({ name: z.literal("session_documents_place"), ...session, place: sharedDocumentPlace.nullable() }),
   // 置いてある clis_script で CLI を今の版にする。空なら手順の既定のもの
   z.strictObject({ name: z.literal("session_clis_update"), ...session, clis: z.array(z.enum(["claude", "codex", ...sessionCli.options])).max(8) }),
 
@@ -114,6 +114,8 @@ export const OPERATIONS = [
   z.strictObject({ name: z.literal("session_secrets_give"), ...received, revision: z.int().min(1) }),
   z.strictObject({ name: z.literal("session_cloud_tokens_place"), ...received }),
   z.strictObject({ name: z.literal("session_cloud_tokens_remove"), ...session }),
+  // 動いている間の入れ替え。本体が受け取って持っている証明を書く（received）か、置いた証明を空にする（none）
+  z.strictObject({ name: z.literal("session_cloud_tokens_renew"), ...session, tokens: z.enum(["received", "none"]) }),
   // ミッションの証明の呼び方だけを置く・置いた証明を消す
   z.strictObject({ name: z.literal("session_mission_token_prepare"), ...session }),
   z.strictObject({ name: z.literal("session_mission_token_remove"), ...session }),

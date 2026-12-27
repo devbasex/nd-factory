@@ -90,7 +90,7 @@ covers:
 
 ## セッションの Claude への案内
 
-`session.sh` は、Claude Code の起動と再開で、`--append-system-prompt` で次の案内を足す。文の正本は `session/parts/guides/` の [手順の断片](session-images.md#コンテナの中の手順の組み立て) で、どの会話にも渡す分は `0100-base.sh` の `guide` にある。
+`session.sh` は、Claude Code の起動と再開で、`--append-system-prompt` で次の案内を足す。文の正本は `session/parts/guides/` の [手順の断片](session-scripts.md#コンテナの中の手順の組み立て) で、どの会話にも渡す分は `0100-base.sh` の `guide` にある。
 
 - 利用者はフロントから見ている。`!` の文は実行されない。`!` の入力を頼まない。`/` の文は会話の Skill なら起動する
 - ログインや権限の追加のコマンドは自分で起動し、開く URL とコードを会話に出す
@@ -173,7 +173,7 @@ covers:
 
 | 段 | すること |
 | --- | --- |
-| 置き場を伝える | ハートビートの応答の `shared_document_places` に、始めるか動いているセッションごとの置き場・プロジェクトとチームの ID・フロントの URL を載せる。nd ランタイムは、変わったときだけ root で `/opt/nd-session/nd-doc.json` と `/usr/local/bin/nd-doc` を置く。動いている間に置き場を決めても、次のハートビートで届く |
+| 置き場を伝える | ハートビートの応答の `shared_document_places` に、始めるか動いているセッションごとの置き場・プロジェクトとチームの ID・フロントの URL を載せる。nd ランタイムは、変わったときだけ [認証と文書の範囲の仕事](machine-inputs.md#認証と文書の範囲の仕事) に頼み、root で `/opt/nd-session/nd-doc.json` と `/usr/local/bin/nd-doc` を置く。動いている間に置き場を決めても、次のハートビートで届く |
 | 伝えない相手 | テーマの相談・`mission_development` を知らせない nd ランタイムのミッションのセッション・席を失ったチーム・ほかのチームへ移ったプロジェクト。応答の一覧に載せず、nd ランタイムは載っていないコンテナから消す |
 | 伝えられないとき | API が置き場を読めないか、API の関数にフロントの URL の環境変数が無いか形が違えば、一覧だけを応答から省き、ほかの項目は返す。nd ランタイムは、前に置いたものを残す。フロントの URL が原因のときは、応答だけでは設定の誤りに気づけないので、API が関数の実行環境ごとに 1 回、エラーのログを残す。コンテナに置けなければ、記録に `session_documents_not_placed` を残し、次のハートビートで試し直す |
 | 出す・消す | GitHub に `private` かを聞き、本文を除いた浅い clone を一時の場所に作り、その文書のフォルダだけを替えたコミットを push する。ぶつかったら `private` の確かめからやり直し、3 回まで出し直す |

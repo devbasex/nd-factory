@@ -53,6 +53,11 @@ export const sessionProblemCode = z.enum([
   "carry_invalid",
   "carry_failed",
   "claim_failed",
+  // 一時停止・一時停止からの再開の失敗（docs/nd-factory/session-pause.md の「止める順と戻す順」）。pause_failed は動いている形へ、unpause_failed は一時停止中へ戻した。
+  // pause_partial は、コンテナとサイドカーの片方だけが凍ったまま戻せなかった
+  "pause_failed",
+  "unpause_failed",
+  "pause_partial",
 ]);
 export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;

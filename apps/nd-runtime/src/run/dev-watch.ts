@@ -1,18 +1,19 @@
+import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import type { DevContainer } from "@nd-factory/contracts/rows/local";
 import type { CollectorContext } from "../collect.ts";
 import type { CommandResult } from "../command.ts";
-import { createDevContainerRelay } from "../dev-container-relay.ts";
+import { type ChosenScan, createDevContainerRelay } from "../dev-container-relay.ts";
 import { DEV_CONTAINERS_POLL_MS, type DevContainerDeps, type DevContainerScan, type ProbeCache, readDevContainerChoices, scanDevContainers } from "../dev-containers.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import type { Readings } from "./readings.ts";
 
-// 開発コンテナの調べと、フロントで選んだ開発コンテナの中継
+// 開発コンテナの調べと、フロントで選んだ開発コンテナの中継。一覧の組み立てと会話の読み書きは仕事（session-jobs/dev-containers.ts）に頼み、持ち主の選びと送信の許しはここが持つ
 
 export type DevWatch = Awaited<ReturnType<typeof createDevWatch>>;
 
-export async function createDevWatch({ dir, initial, io, keep, log, muted, now, signal, status, waker }: RunBase, collector: CollectorContext, readings: Readings) {
+export async function createDevWatch({ dir, initial, io, keep, log, muted, now, signal, status, waker }: RunBase, collector: CollectorContext, readings: Readings, jobs: () => Pick<SessionJobs, "ask_dev_container" | "list_dev_containers">) {
   /** 最後に調べた開発コンテナの一覧（調べ終えるまでは null）と、最後に 2xx を受けた一覧（メモリ。起動の後に 1 回は送る） */
   let devContainers: readonly DevContainer[] | null = null;
   let sentDevContainers: string | null = null;
@@ -30,6 +31,7 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
     ...devDeps,
     bundlePath: collector.bundlePath,
     choices: initial.dev_container_choices ?? [],
+    ask: async (docker_container_id, request) => await jobs().ask_dev_container({ docker_container_id, request }),
     onRecreated: (containerId) => {
       // 作り直したコンテナでは、同じ会話ログでもファイルの番号が変わる。中身の続きかは、直前の要約値で確かめる
       for (const record of readings.records) if (record.container_id === containerId) Object.assign(record, { dev: 0, ino: 0 });
@@ -55,11 +57,11 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
     devPollAtMs = at + DEV_CONTAINERS_POLL_MS;
     devPolling = true;
     void (async () => {
-      const found = await scan();
+      const found = await jobs().list_dev_containers({});
       if (found === null) return;
-      devContainers = await relay.apply(found, devAdded);
+      devContainers = relay.accept(found.listed);
       // 中を一時的に見られなかったコンテナは、忘れずに残す
-      const unread = seenDevContainers.filter((c) => found.excluded.some((e) => e.id === c.docker_container_id && e.reason === "unreadable"));
+      const unread = seenDevContainers.filter((c) => found.unreadable.includes(c.docker_container_id));
       seenDevContainers = [...devContainers.map((c) => ({ docker_container_id: c.docker_container_id, shown: c.state === "shown" })), ...unread];
       if (devContainersDue()) waker.wake();
     })()
@@ -101,9 +103,12 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
   const dev = {
     relay,
     added: (): ReadonlySet<string> => devAdded,
-    /** nd ランタイムのコンテナのために調べる。一時停止の間と、会話を送らない設定では調べず、null */
-    scan: async (): Promise<DevContainerScan | null> => (muted || status.paused ? null : await scan()),
-    /** nd ランタイムのコンテナが頼んだ、決まったコマンドを打つ。相手が許したものでなければ null */
+    /** 一覧を組み立てる仕事のために調べ、持ち主の選びを当てる。一時停止の間と、会話を送らない設定では調べず、null */
+    scan: async (): Promise<ChosenScan | null> => {
+      const found = muted || status.paused ? null : await scan();
+      return found && { ...found, chosen: relay.choose(found) };
+    },
+    /** 開発コンテナの範囲の仕事が頼んだ、決まったコマンドを打つ。相手が許したものでなければ null */
     run: async (dockerId: string, command: DevContainerCommand): Promise<CommandResult | null> => await relay.run(devAdded, dev.input, dockerId, command),
     /** フロントで選んだ開発コンテナを読む。その会話は、収集コンテナの状態によらずに扱う */
     used: (): boolean => relay.choices().length > 0,

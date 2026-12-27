@@ -2,11 +2,12 @@ import { type AreaOperation, type ChannelArea, RPC_ERROR } from "@nd-factory/con
 import type { CommandOutcome } from "@nd-factory/contracts/runtime-channel/command";
 import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import type { CommandResult, CommandRunner } from "../command.ts";
-import type { DevContainerScan } from "../dev-containers.ts";
+import type { ChosenScan } from "../dev-container-relay.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { LABEL, type SessionManager } from "../session-containers.ts";
 import type { SessionFiles } from "../session-image.ts";
 import type { Mask, SessionValues } from "../session-secrets.ts";
+import type { openTerminalShell } from "../terminal-shell.ts";
 import type { ExecStreams } from "./streams.ts";
 
 // Docker の決めた操作の、機能のまとまりごとのファイルが使う形と、相手の確かめ方
@@ -36,13 +37,17 @@ export type DockerOperationDeps = {
   maskOf: (sessionId: string) => Promise<Mask | null>;
   /** 開いたままの実行。通り道ごとに持つ */
   streams: ExecStreams;
+  /** 端末の口のあるシェルを起こす */
+  openShell: typeof openTerminalShell;
   /** ログインの待ちのコンテナのひな形と、残っているものの名前 */
   loginContainers: Pick<SessionManager, "authHoldArgs" | "authExecArgs" | "authHolds">;
   /** 開発コンテナの調べと、決まったコマンドの実行。null は、調べられないか、相手が許したものでない */
-  devContainers: { scan: () => Promise<DevContainerScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
+  devContainers: { scan: () => Promise<ChosenScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
   sessionParts: SessionOperationParts;
   /** 本体の中で直に行うときに、コマンドの出力を出るたびに受ける */
   onOutput?: (text: string) => void;
+  /** 本体の中で直に行うときに、置き場のイメージを取り始めたことを受ける */
+  onPull?: () => void;
   /** 通り道が閉じた。打っている途中のコマンドを止める */
   signal: AbortSignal;
 };
@@ -56,7 +61,7 @@ export const refuse = (message: string): never => {
 };
 
 /** 自分のマシンの、役目が `role` のコンテナの ID。無いか違うコンテナなら null。名前は後から別のコンテナを指しうるので、ID で打つ */
-export async function ownContainerId({ docker, machineId }: DockerOperationDeps, container: string, role: string): Promise<string | null> {
+export async function ownContainerId({ docker, machineId }: Pick<DockerOperationDeps, "docker" | "machineId">, container: string, role: string): Promise<string | null> {
   const format = `{{.Id}} {{index .Config.Labels "${LABEL}.machine"}} {{index .Config.Labels "${LABEL}.role"}}`;
   const found = await docker(["container", "inspect", "--format", format, container], { timeoutMs: DOCKER_SHORT_MS });
   const [id = "", machine, itsRole] = found.stdout.trim().split(" ");
