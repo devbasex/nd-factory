@@ -16,6 +16,8 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_runtime.update",
   "machine_auto_update.update",
   "machine_session_carry.update",
+  "machine_stops.create",
+  "machine_starts.create",
   "machine_storage_alerts.acknowledge",
   "machine_downloads.list",
   "machine_registrations.create",

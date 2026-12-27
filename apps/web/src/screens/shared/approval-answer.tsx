@@ -17,6 +17,7 @@ import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
+import { DeveloperMark } from "./developer-mark.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
@@ -189,7 +190,14 @@ function Answered({ approval, acceptance }: { approval: Approval; acceptance: Ac
       <DetailList
         items={[
           word!,
-          { name: t("screens.decision.items.answeredBy"), value: answer.answered_by_name },
+          {
+            name: t("screens.decision.items.answeredBy"),
+            value: (
+              <>
+                {answer.answered_by_name} <DeveloperMark mark={answer.developer_mode} />
+              </>
+            ),
+          },
           { name: t("screens.decision.items.answeredAt"), value: <TimeText iso={answer.answered_at} mode="absolute" /> },
           ...rest,
         ]}

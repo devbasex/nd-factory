@@ -1,4 +1,4 @@
-import { act, useState } from "react";
+import { act, type ComponentProps, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version as latest } from "virtual:nd-browser-extension";
 import type { RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
@@ -114,7 +114,7 @@ const until = (check: () => void) =>
   });
 
 function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as Record<string, string>, page = false, asks = true, past = [] as Row[], presence = false }: { presence?: boolean; past?: Row[]; locale?: "ja" | "en"; registered?: boolean; refuse?: Record<string, string>; page?: boolean; asks?: boolean } = {}) {
-  const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, ...over };
+  const row: Row = { ...PLACE, purpose: "注文の一覧の表示を確認する", origins: [SITE], state: "requested", challenge: CHALLENGE, end_reason: null, created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), local_browser_id: null, opened_at: null, developer_mode: false, ...over };
   const browsers: Row[] = registered ? [{ local_browser_id: BROWSER, public_key: KEY, name: "macOS の Chrome", presence: "ready", chosen_connection_id: null }] : [];
   const calls: { name: string; item: Row }[] = [];
   const time = { now: NOW };
@@ -145,11 +145,11 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
       case "browser_connections.open":
         opened += 1;
         Object.assign(row, { state: "open", challenge: String(opened).padStart(43, "d"), end_reason: null, local_browser_id: item["local_browser_id"] });
-        return { ok: true, item: { connection_id: row["connection_id"], session_id: SES, origins: row["origins"], relay_url: RELAY_URL, ticket: TICKET } };
+        return { ok: true, item: { connection_id: row["connection_id"], session_id: SES, origins: row["origins"], relay_url: RELAY_URL, ticket: TICKET, developer_mode: row["developer_mode"] } };
       case "browser_connections.close":
         Object.assign(row, { state: "closed", end_reason: item["reason"] });
     }
-    return { ok: true, item };
+    return { ok: true, item: name === "browser_connections.extend" ? { ...item, developer_mode: row["developer_mode"] } : item };
   };
   const client = {
     call: async (name: string, items: readonly Row[]) => {
@@ -180,10 +180,10 @@ function open(over: Row = {}, { locale = "ja", registered = true, refuse = {} as
   const kept = new Map<string, string>();
   const store = createSystemMessages(() => ({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }));
   function Session() {
-    const [elsewhere, setElsewhere] = useState<string | null>(null);
+    const [elsewhere, setElsewhere] = useState<ComponentProps<typeof BrowserBar>["elsewhere"]>(null);
     return (
       <SystemMessagesContext value={store}>
-        <BrowserBar {...place} elsewhere={elsewhere as never} />
+        <BrowserBar {...place} elsewhere={elsewhere} />
         <BrowserBar {...place} sessionId="ses_01935b4e-7c2a-7d10-8f3e-00000000e266" elsewhere={null} />
         {presence ? <BrowserPresence client={client as unknown as RouteClient<"R29">} io={io} /> : null}
         <BrowserCard {...place} onShown={() => {}} onElsewhere={setElsewhere} />
@@ -1099,6 +1099,118 @@ it("英語でも、カードと帯とトーストの文を出す", async () => {
   worker().say({ type: "closed" });
   expect(toasts()[0]!.textContent).toContain("The Chrome connection was lost");
   expect(buttonNamed(host, "Reconnect")).toBeDefined();
+});
+
+describe("開発者モードの接続", () => {
+  const TAG = "開発者モード";
+  const GUIDE = "サインアウトしてください";
+  const DEVELOPER = { developer_mode: true };
+
+  it("カードと、範囲を待つ間と、帯に「開発者モード」と出す", async () => {
+    const { card, bars, press } = open(DEVELOPER);
+    await until(() => expect(card()?.textContent).toContain(TAG));
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    expect(card()!.textContent).toContain(TAG);
+    scoped();
+    await until(() => expect(bars()[0]?.textContent).toContain(TAG));
+  });
+
+  it("別のページでつながっている間の帯にも出し、そこから切ると案内を 1 回出す", async () => {
+    const { host, bars, toasts, reread } = open({ ...DEVELOPER, state: "open" });
+    await until(() => expect(bars()[0]?.textContent).toContain(TAG));
+    click(buttonNamed(host, "切断"));
+    await until(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.textContent).toContain(GUIDE);
+    click(toasts()[0]!.querySelector('[data-part="toast-close"]'));
+    await reread();
+    expect(toasts()).toEqual([]);
+  });
+
+  it("つないだ後に開発者モードになると、期限を延ばしたときから帯に出す", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { row, bars, connect } = open();
+      await connect();
+      expect(bars()[0]!.textContent).not.toContain(TAG);
+      row["developer_mode"] = true;
+      act(() => void vi.advanceTimersByTime(5 * 60_000));
+      await until(() => expect(bars()[0]!.textContent).toContain(TAG));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each<[string, () => void]>([
+    ["本人が「切断」を押す", () => act(() => disconnectBrowser("page"))],
+    ["AI が使い終わる", () => worker().say({ type: "request", channel: 1, request: { op: "finish" } })],
+    ["途中で切れる", () => worker().say({ type: "closed" })],
+  ])("%s と、取り出された token は止まらないことと、疑わしければサインアウトすることを、閉じるまで出す", async (_name, cut) => {
+    const { toasts, connect } = open(DEVELOPER);
+    await connect();
+    expect(toasts()).toEqual([]);
+    cut();
+    await until(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.textContent).toContain("接続を切っても使えます");
+    expect(toasts()[0]!.textContent).toContain(GUIDE);
+    // 数秒で消えるトースト（notice）では、読み終えられない
+    expect(toasts()[0]!.getAttribute("data-style")).toBe("action");
+  });
+
+  it("開発者モードでない接続では、印も案内も出さない", async () => {
+    const { host, card, toasts, connect } = open();
+    await until(() => expect(card()).not.toBeNull());
+    expect(host.textContent).not.toContain(TAG);
+    await connect();
+    expect(host.textContent).not.toContain(TAG);
+    worker().say({ type: "closed" });
+    await until(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()[0]!.textContent).not.toContain("token");
+    expect(toasts()[0]!.textContent).not.toContain(GUIDE);
+    expect(toasts()[0]!.getAttribute("data-style")).toBe("notice");
+  });
+
+  it("操作できるようになる前に断ったら、案内を出さない", async () => {
+    const { host, bars, toasts, press, reread } = open(DEVELOPER);
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    await press("接続しない");
+    await reread();
+    expect([host.textContent!.includes(GUIDE), bars().length, toasts().length]).toEqual([false, 0, 0]);
+  });
+
+  it("英語でも、印と案内を出す", async () => {
+    const { card, toasts, press } = open(DEVELOPER, { locale: "en" });
+    await until(() => expect(card()?.textContent).toContain("Developer mode"));
+    await press("Connect");
+    await until(() => expect(got("connect")).toHaveLength(1));
+    scoped();
+    act(() => disconnectBrowser("page"));
+    await until(() => expect(toasts()[0]?.textContent).toContain("sign out"));
+  });
+
+  it("接続専用のページにも「開発者モード」と出し、切れた後は案内を出し続ける", async () => {
+    const { host, status, press, reread } = open(DEVELOPER, { page: true });
+    await until(() => expect(status()).toContain(TAG));
+    expect(host.textContent).not.toContain(GUIDE);
+    await press();
+    await until(() => expect(got("connect")).toHaveLength(1));
+    scoped();
+    expect(status()).toBe(`AI が Chrome を操作できます ○${TAG}`);
+    await press("切断");
+    await reread();
+    expect(host.querySelector('[data-part="developer-ended"]')?.textContent).toContain(GUIDE);
+  });
+
+  it.each([
+    [true, "finished", true],
+    [true, "refused", false],
+    [false, "finished", false],
+  ])("接続専用のページを切れた後に開くと、操作できた開発者モードの接続でだけ案内を出す（%s・%s）", async (developer_mode, end_reason, isShown) => {
+    const { host, status } = open({ developer_mode, state: "closed", end_reason }, { page: true });
+    await until(() => expect(status()).toContain("切断しました"));
+    expect(host.querySelector('[data-part="developer-ended"]') !== null).toBe(isShown);
+  });
 });
 
 describe("アプリの窓（display-mode: standalone）の会話", () => {

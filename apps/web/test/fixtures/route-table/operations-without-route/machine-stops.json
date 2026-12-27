@@ -1,0 +1,7 @@
+{
+  "reason": "PC を休ませる・戻す。フロントのボタンは #1769 を分けた次の課題で作り、所有PC のページ（R19）へ載せる",
+  "operations": [
+    "machine_stops.create",
+    "machine_starts.create"
+  ]
+}

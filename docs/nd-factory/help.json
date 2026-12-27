@@ -511,7 +511,7 @@
     },
     {
       "title": "「開発者モード」を切り替えるマニュアル",
-      "summary": "プロジェクトごとに入れる・切る操作と、切り替えた記録の確かめ方",
+      "summary": "プロジェクトごとに入れる・切る操作と、切り替えた記録・AI が行った操作の確かめ方",
       "section": "nd-factory と NDF を直す",
       "path": "docs/nd-factory/manual/saas-admin.md",
       "covers": [

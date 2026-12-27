@@ -35,6 +35,8 @@ export type BrowserLink = {
   readonly scope: { readonly origins: readonly string[]; readonly tabs: number } | null;
   /** 本人が押さずにつないだか */
   readonly isAutomatic: boolean;
+  /** 開発者モードの接続か。延ばすたびに API が判定し直す */
+  readonly isDeveloper: boolean;
 };
 
 /** つないでいる間、操作が無くても期限（15 分）を延ばす間隔。1 回か 2 回の失敗では切れない */
@@ -77,6 +79,8 @@ export type BrowserEnd = ConnectionPlace & {
   readonly reason: EndReason;
   /** 途切れをまたげる nd ランタイムと、一度でもつながったか */
   readonly wasLinked: boolean;
+  /** 開発者モードで Chrome を操作できたか */
+  readonly wasDeveloper: boolean;
 };
 let lastEnd: BrowserEnd | null = null;
 const listeners = new Set<() => void>();
@@ -516,7 +520,8 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
   let closingReason: Disconnected | null = null;
   const extend = async () => {
     try {
-      await call(client, "browser_connections.extend", place);
+      const { item } = await call<{ item: OneItem<"browser_connections.extend"> }>(client, "browser_connections.extend", place);
+      if (item.developer_mode !== mine.link.isDeveloper) update(mine, { isDeveloper: item.developer_mode });
     } catch (error) {
       // 通信の失敗なら、次の回にもう一度延ばす
       if (!(error instanceof ConnectError) || error.reason === null || live !== mine) return;
@@ -532,6 +537,7 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
       const next = await reopen();
       // 待つ間に終わらせていたら、開いた接続を残さない
       if (live !== mine) return void (await call(client, "browser_connections.close", { ...place, reason: closingReason ?? "failed" }).catch(() => undefined));
+      update(mine, { isDeveloper: next.developer_mode });
       relay(next);
     },
     isBusy: () => waiting.size > 0,
@@ -559,7 +565,7 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
     }
   });
   const mine: Live = {
-    link: { session_id, connection_id, scope: null, isAutomatic },
+    link: { session_id, connection_id, scope: null, isAutomatic, isDeveloper: opened.developer_mode },
     tell(origins) {
       const added = origins.filter((origin) => !told.has(origin));
       if (added.length === 0) return;
@@ -575,7 +581,7 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
       extension.send({ type: "nd-extension:disconnect" });
       extension.stop();
       rest();
-      lastEnd = { ...place, reason, wasLinked };
+      lastEnd = { ...place, reason, wasLinked, wasDeveloper: mine.link.isDeveloper && mine.link.scope !== null };
       // 送る前に控える。送り終える前に読み直しても、本人が切ったことを失わない
       if (reason !== "lost" && STOPPED_REASONS.has(reason)) keepStop(connection_id, { ...place, local_browser_id, reason });
       // 続きを運べる相手と一度もつながらずに切れた。自動で繰り返すと、つながっては切れ続ける
