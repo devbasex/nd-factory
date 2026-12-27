@@ -231,26 +231,40 @@
     },
     {
       "title": "リポジトリのファイルを見る・探す・直す",
-      "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存する",
+      "summary": "仕事のファイルを、ブラウザーの中で開いて読み、直して保存し、会話と並べて見る",
       "section": "使い方",
       "path": "docs/nd-factory/manual/workspace.md",
       "covers": [
         "apps/web/src/screens/local/editor-*",
         "apps/web/src/screens/local/side-files.tsx",
-        "apps/nd-runtime/src/editor*.ts"
+        "apps/nd-runtime/src/editor*.ts",
+        "apps/web/src/screens/frame/panel-layout.tsx"
       ]
     },
     {
       "title": "プロジェクトの文書を読む",
-      "summary": "計画や設計などの文書を一覧から選んで読み、一覧へ戻って次の文書を開く",
+      "summary": "計画や設計などの文書を一覧から選んで読み、前の版や、反映する前の版も読む",
       "section": "使い方",
       "path": "docs/nd-factory/manual/documents.md",
       "covers": [
+        "apps/web/src/screens/documents/document-ref.tsx",
         "apps/web/src/screens/documents/document-list.tsx",
         "apps/web/src/screens/documents/documents.tsx",
         "apps/web/src/screens/documents/shared-documents.tsx",
         "apps/web/src/screens/documents/side-documents.tsx",
         "apps/web/src/ui/frame/frame-documents.tsx"
+      ]
+    },
+    {
+      "title": "ミッションモードで相談し、設定の案を確定するマニュアル",
+      "summary": "作るものの相談や設定の変更を AI に頼み、考えたことを残して続きから考える",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/mission.md",
+      "covers": [
+        "apps/web/src/screens/mission/mission-start.tsx",
+        "apps/web/src/screens/mission/material*",
+        "apps/web/src/screens/work/**",
+        "apps/web/src/screens/local/setting-plans.tsx"
       ]
     },
     {
@@ -284,6 +298,21 @@
         "apps/web/src/screens/local/setting-plans.tsx",
         "apps/web/src/screens/local/plan-github.tsx",
         "packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md"
+      ]
+    },
+    {
+      "title": "チームに人を招き、プロジェクトを整えるマニュアル",
+      "summary": "人を招き、GitHub とつなぎ、プロジェクトを作って、別のチームへ渡す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/teams-and-projects.md",
+      "covers": [
+        "apps/web/src/screens/team.tsx",
+        "apps/web/src/screens/team-create.tsx",
+        "apps/web/src/screens/projects.tsx",
+        "apps/web/src/screens/project-new*.tsx",
+        "apps/web/src/screens/project-repositories.tsx",
+        "apps/web/src/screens/project-settings.tsx",
+        "apps/web/src/screens/project-transfer-row.tsx"
       ]
     },
     {
@@ -327,6 +356,17 @@
       "covers": [
         "apps/nd-runtime/session/session.sh",
         "packages/contracts/data/mission-scenarios/skills/setup/SKILL.md"
+      ]
+    },
+    {
+      "title": "シークレットとログインを管理するマニュアル",
+      "summary": "パスワードのような値を設定から登録し、GitHub・Claude・クラウドにログインする",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/secrets-and-logins.md",
+      "covers": [
+        "apps/web/src/screens/secret*.tsx",
+        "apps/web/src/screens/me-ndf-auth*",
+        "apps/web/src/screens/cloud-federation.tsx"
       ]
     },
     {
@@ -507,6 +547,18 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "うまくいかないときに、症状から直し方を探すマニュアル",
+      "summary": "会話が出ない、PC につながらない、ログインの期限が切れたときの直し方",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/troubleshooting.md",
+      "covers": [
+        "apps/web/src/screens/local/machine-status.tsx",
+        "apps/web/src/screens/local/machine-notices.ts",
+        "apps/web/src/screens/waiting-detail.tsx",
+        "apps/web/src/screens/signin.tsx"
       ]
     },
     {
