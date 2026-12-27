@@ -42,6 +42,14 @@ export const readOnlyPart = new Compartment();
 /** 言語の色分けの部品。ファイルの名前から遅れて読む */
 export const languagePart = new Compartment();
 
+/** 本文の読み上げの名前の部品。ファイルの名前を変えると替わる */
+const labelPart = new Compartment();
+const labelOf = (label: string): Extension => EditorView.contentAttributes.of({ "aria-label": label });
+/** 本文の読み上げの名前を替える。同じなら何もしない */
+export function setLabel(view: EditorView, label: string): void {
+  if (view.contentDOM.getAttribute("aria-label") !== label) view.dispatch({ effects: labelPart.reconfigure(labelOf(label)) });
+}
+
 /** 読むだけの間も本文がフォーカスを受けられるようにし、コピー・すべて選択・検索のキーを効かせる */
 export const readOnlyOf = (readOnly: boolean): Extension => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly), readOnly ? EditorView.contentAttributes.of({ tabindex: "0" }) : []];
 
@@ -110,7 +118,7 @@ export function codeState(doc: string, options: { readonly readOnly: boolean; re
       syntaxHighlighting(highlight),
       theme,
       keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (options.onSave(), true) }, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
-      EditorView.contentAttributes.of({ "aria-label": options.label }),
+      labelPart.of(labelOf(options.label)),
       EditorView.updateListener.of((update) => {
         if (update.state !== update.startState) options.onUpdate(update);
       }),

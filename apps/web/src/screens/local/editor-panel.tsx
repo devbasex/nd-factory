@@ -9,14 +9,15 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import type { EditorPanelId } from "../../ui/panels.ts";
-import { isShortcut } from "../frame/shortcut.ts";
-import { goToLine, languagePart, mergeSideExtensions, setReadOnly } from "./editor-code.ts";
+import { isRenameKey, isShortcut } from "../frame/shortcut.ts";
+import { goToLine, languagePart, mergeSideExtensions, setLabel, setReadOnly } from "./editor-code.ts";
 import { EditorBlockNotice } from "./editor-block.tsx";
 import { useSessionFiles } from "./editor-connection.ts";
 import { useSessionWorking } from "./editor-files.tsx";
 import { EditorMenu, type EditorNotice } from "./editor-menu.tsx";
+import { RenameFileDialog } from "./editor-rename.tsx";
 import { type FileTab, isRead, openFileAt, type OpenFiles, openFilesOf } from "./editor-open-files.ts";
-import { editorPathLabel, menuBlocksOf } from "./editor-state.ts";
+import { editorPathLabel, menuBlocksOf, takesRename } from "./editor-state.ts";
 
 // ファイルのタブ 1 つの中身（docs/nd-factory/detail/web-panels.md の「エディターのパネル」）。
 // 開く操作で接続チケットを受け、フロントのオリジンから中継へ直につなぎ、ファイルの操作（読む・書く・見張る）で CodeMirror 6 の本文を描く。
@@ -185,6 +186,7 @@ function EditorDoc({ tab, open, name, main, working, canSave, view }: EditorDocP
     const shown = (view.current ??= new EditorView({ state: tab.state, parent, ...(tab.scroll === null ? {} : { scrollTo: tab.scroll as ReturnType<EditorView["scrollSnapshot"]> }) }));
     if (shown.state !== tab.state) shown.setState(tab.state);
     if (shown.state.readOnly !== working) setReadOnly(shown, working);
+    setLabel(shown, editorPathLabel(tab.path));
     if (languagePart.get(shown.state) !== tab.language) shown.dispatch({ effects: languagePart.reconfigure(tab.language) });
     tab.state = shown.state;
     if (tab.line === null) return;
@@ -234,35 +236,45 @@ export function EditorPanel({ client, machine, container, id, name, resume, onFi
   const working = useSessionWorking(container);
   const view = useRef<EditorView | null>(null);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
+  const [isRenaming, setRenaming] = useState(false);
   const file = openFileAt(id)?.file;
   if (file === undefined) return null;
   const onKeyDown = (event: KeyboardEvent) => {
+    if (isRenameKey(event)) {
+      event.preventDefault();
+      if (blocks.rename === null) setRenaming(true);
+      return;
+    }
     if (!isShortcut(event.nativeEvent, "p")) return;
     event.preventDefault();
     onFind();
   };
   const read = isRead(file) ? file : null;
-  const blocks = menuBlocksOf({ isRead: read !== null, working, linked: connection.linked, conflicted: read !== null && read.conflict !== null, dirty: read?.dirty === true, diffing: read !== null && read.diff !== null });
-  const menu = <EditorMenu file={file} open={open} blocks={blocks} view={view} isPhone={menuHost !== undefined} onFind={onFind} onNotice={setNotice} />;
+  const blocks = menuBlocksOf({ isRead: read !== null, takes: takesRename(machine), working, linked: connection.linked, conflicted: read !== null && read.conflict !== null, dirty: read?.dirty === true, diffing: read !== null && read.diff !== null });
+  const menu = <EditorMenu file={file} open={open} blocks={blocks} view={view} isPhone={menuHost !== undefined} onFind={onFind} onRename={() => setRenaming(true)} onNotice={setNotice} />;
   const isWaiting = !isRead(file) && file.note === null && (block === null || block === "dropped");
   return (
-    <div className="nd-editor" data-part="editor" onKeyDown={onKeyDown}>
-      {menuHost === undefined ? menu : menuHost === null ? null : createPortal(menu, menuHost)}
-      {/* 切り取りと貼り付けの知らせは、本文が変わったら（Ctrl V で貼り付けたら）消す */}
-      <EditorNotes working={working} note={file.note} notice={notice !== null && notice.doc === read?.state.doc ? notice : null} />
-      {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
-      {isWaiting && !connection.linked ? (
-        <p className="nd-editor-empty" data-part="editor-connecting">
-          {t("local.editor.connecting")}
-        </p>
-      ) : null}
-      {isWaiting && connection.linked ? <Loading /> : null}
-      {/* セッションが止まっている間も、中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
-      {read !== null ? (
-        <div className="nd-editor-doc">
-          <EditorDoc key={read.path} tab={read} open={open} name={name} main={connection.others.length === 0 ? null : container.repository} working={working} canSave={blocks.save === null} view={view} />
-        </div>
-      ) : null}
-    </div>
+    <>
+      <div className="nd-editor" data-part="editor" onKeyDown={onKeyDown}>
+        {menuHost === undefined ? menu : menuHost === null ? null : createPortal(menu, menuHost)}
+        {/* 切り取りと貼り付けの知らせは、本文が変わったら（Ctrl V で貼り付けたら）消す */}
+        <EditorNotes working={working} note={file.note} notice={notice !== null && notice.doc === read?.state.doc ? notice : null} />
+        {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
+        {isWaiting && !connection.linked ? (
+          <p className="nd-editor-empty" data-part="editor-connecting">
+            {t("local.editor.connecting")}
+          </p>
+        ) : null}
+        {isWaiting && connection.linked ? <Loading /> : null}
+        {/* セッションが止まっている間も、中継が切れて戻らない間も、開いているファイルと書きかけは残す（つなぎ直せば続きから使える） */}
+        {read !== null ? (
+          <div className="nd-editor-doc">
+            {/* 名前を変えても描き直さず、読んでいた位置とカーソルを残すよう、key を付けない。プレビューのファイルが入れ替わると tab が別のものになり、本文の欄を作り直す */}
+            <EditorDoc tab={read} open={open} name={name} main={connection.others.length === 0 ? null : container.repository} working={working} canSave={blocks.save === null} view={view} />
+          </div>
+        ) : null}
+      </div>
+      {isRenaming ? <RenameFileDialog open={open} path={file.path} block={blocks.rename} onClose={() => setRenaming(false)} /> : null}
+    </>
   );
 }

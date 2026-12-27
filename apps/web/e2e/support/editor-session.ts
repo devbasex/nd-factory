@@ -62,7 +62,7 @@ export async function open(page: Page, { sessionState = "waiting", containerStat
   const world = newWorld({
     session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1", open_questions: [QUESTION], state: { kind: sessionState, at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: talkRepository, commit: "4e1c9a7" } } }),
     others: [sessionRow({ ...OTHER, name: "beta-organizer", place: { name: "dev" }, open_questions: [QUESTION], state: { kind: "waiting", at: ago(0), since: ago(5) }, status: { schema: 1, workspace: { repository: "acme/web-app", commit: "4e1c9a7" } } })],
-    machine: { ...newWorld().machine, free_memory_bytes: 8 * 1024 ** 3 },
+    machine: { ...newWorld().machine, editor_rename: true, free_memory_bytes: 8 * 1024 ** 3 },
     replies: {
       "session_containers.list": listOf([containerOf(containerState), containerOf("running", OTHER_SES)]),
       "projects.list": PROJECTS,

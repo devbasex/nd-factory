@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import { undoDepth } from "@codemirror/commands";
+import { language } from "@codemirror/language";
+import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { EditorFileEvent, EditorFileReply, EditorFileRequest } from "@nd-factory/core/editor-files";
+import { type EditorFileEvent, type EditorFileReply, type EditorFileRequest, renamedEditorPath } from "@nd-factory/core/editor-files";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetSessionFiles, type SessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
@@ -17,12 +20,18 @@ function newFiles(contents: Record<string, string>, session_id = "ses_1") {
   const disk = new Map(Object.entries(contents));
   const requests: EditorFileRequest[] = [];
   const watchers = new Set<() => void>();
-  let state = { opened: true, linked: true, others: [] };
+  let state = { opened: true, linked: true, others: [], changed: new Set<string>() };
+  // 次の要求を、答える前に止めるか（hold）、行ってから答えを返さずに接続を切る（drop）
+  let held: { readonly op: string; readonly wait: Promise<void> } | null = null;
+  let dropped: string | null = null;
   let listener: (event: EditorFileEvent) => void = () => {};
   const files = {
     place: { machine_id: "mch_1", session_id },
     getState: () => state,
-    subscribe: (one: () => void) => watchers.add(one),
+    subscribe: (one: () => void) => {
+      watchers.add(one);
+      return () => void watchers.delete(one);
+    },
     listen: (one: typeof listener) => (listener = one),
     mark: () => {},
     set onForget(forget: () => void) {
@@ -30,24 +39,54 @@ function newFiles(contents: Record<string, string>, session_id = "ses_1") {
     },
     async request(request: EditorFileRequest): Promise<EditorFileReply> {
       requests.push(request);
-      if (!state.linked) return { ok: false, error: "failed" };
-      const now = "path" in request ? disk.get(request.path) : undefined;
-      if (request.op === "read") return now === undefined ? { ok: false, error: "not_found" } : { ok: true, content: now, sha256: await digestOf(now) };
-      if (request.op !== "write") return { ok: true } as EditorFileReply;
-      const sha256 = now === undefined ? null : await digestOf(now);
-      if (sha256 !== request.base) return { ok: false, error: "conflict", sha256 };
-      disk.set(request.path, request.content);
-      return { ok: true, sha256: await digestOf(request.content) };
+      if (held?.op === request.op) await held.wait;
+      const reply = await answer(request);
+      if (dropped !== request.op) return reply;
+      dropped = null;
+      set({ linked: false });
+      return { ok: false, error: "failed" };
     },
   };
+  const set = (next: Partial<typeof state>) => {
+    state = { ...state, ...next };
+    for (const one of [...watchers]) one();
+  };
+  async function answer(request: EditorFileRequest): Promise<EditorFileReply> {
+    if (!state.linked) return { ok: false, error: "failed" };
+    const now = "path" in request ? disk.get(request.path) : undefined;
+    if (request.op === "read") return now === undefined ? { ok: false, error: "not_found" } : { ok: true, content: now, sha256: await digestOf(now) };
+    if (request.op === "rename") {
+      const to = renamedEditorPath(request.path, request.name)!;
+      if (now === undefined || disk.has(to)) return { ok: false, error: now === undefined ? "not_found" : "exists" };
+      disk.delete(request.path);
+      disk.set(to, now);
+      return { ok: true };
+    }
+    if (request.op !== "write") return { ok: true } as EditorFileReply;
+    const sha256 = now === undefined ? null : await digestOf(now);
+    if (sha256 !== request.base) return { ok: false, error: "conflict", sha256 };
+    disk.set(request.path, request.content);
+    return { ok: true, sha256: await digestOf(request.content) };
+  }
   return {
+    files,
     open: openFilesOf(files as unknown as SessionFiles),
     disk,
     requests,
-    set(next: Partial<typeof state>) {
-      state = { ...state, ...next };
-      for (const one of watchers) one();
+    set,
+    /** 次からの op の要求を、返す関数を呼ぶまで答えずに待たせる */
+    hold(op: string) {
+      let release = () => {};
+      held = { op, wait: new Promise<void>((resolve) => (release = resolve)) };
+      return () => {
+        held = null;
+        release();
+      };
     },
+    /** 次の op の要求を行い、答えを返さずに接続を切る */
+    drop: (op: string) => void (dropped = op),
+    /** そのファイルが消えた知らせを送る */
+    vanish: (path: string) => listener({ event: "changed", path, sha256: null }),
     async change(path: string, content: string) {
       disk.set(path, content);
       listener({ event: "changed", path, sha256: await digestOf(content) });
@@ -262,6 +301,159 @@ describe("見張り", () => {
     tab.diff!.mine = tab.diff!.mine.append(tab.diff!.mine);
     await open.saveMine(tab, tab.diff!);
     expect([disk.get("a"), tab.dirty, tab.conflict]).toEqual(["1!1!", false, null]);
+  });
+});
+
+describe("名前の変更", () => {
+  const sent = (requests: readonly EditorFileRequest[]) => requests.filter(({ op }) => op === "rename" || op === "write").map((one) => ("path" in one ? `${one.op} ${one.path}` : one.op));
+  /** 開いて末尾に打ち、カーソルを先頭へ動かしたファイル */
+  async function drafted(contents: Record<string, string>, path: string) {
+    const made = newFiles(contents);
+    await openFile(made.open, path, true);
+    const view = new EditorView({ state: tabOf(made.open).state });
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "!" } });
+    view.dispatch({ selection: { anchor: 1 } });
+    view.destroy();
+    return made;
+  }
+
+  it("タブの名前が替わり、本文・書きかけ・元に戻す履歴・カーソルが残り、新しい名前へ保存する。並びとタブの id は変わらない", async () => {
+    const { open, disk } = await drafted({ "src/a.ts": "one", b: "2" }, "src/a.ts");
+    await openFile(open, "b");
+    open.show("src/a.ts");
+    const { id } = tabOf(open);
+    expect(await open.rename("src/a.ts", "z.md")).toBeNull();
+    const tab = tabOf(open);
+    expect([paths(open), tab.id, tab.dirty, tab.preview, tab.state.doc.toString(), tab.state.selection.main.head, undoDepth(tab.state)]).toEqual([["src/z.md", "b"], id, true, false, "one!", 1, 1]);
+    // 名前の変更は保存をしない
+    expect(disk.get("src/z.md")).toBe("one");
+    // 変えた後に打った文字も、同じタブに届く
+    type(tab, "?");
+    await open.save("src/z.md");
+    expect([disk.get("src/z.md"), disk.has("src/a.ts"), tab.dirty]).toEqual(["one!?", false, false]);
+  });
+
+  it("拡張子を変えると、色分けが新しい名前の言語に替わり、言語の無い名前では色分けを外す", async () => {
+    const { open } = newFiles({ "a.json": "{}" });
+    await openFile(open, "a.json");
+    const nameOf = () => EditorState.create({ extensions: tabOf(open).language }).facet(language)?.name;
+    await vi.waitFor(() => expect(nameOf()).toBe("json"));
+    await open.rename("a.json", "a.css");
+    await vi.waitFor(() => expect(nameOf()).toBe("css"));
+    await open.rename("a.css", "plain");
+    await vi.waitFor(() => expect(nameOf()).toBeUndefined());
+  });
+
+  it("新しい名前を見張り、元の名前のファイルが消えた知らせが来ても、AI の変更と取り違えない", async () => {
+    const { open, requests, hold, vanish } = newFiles({ a: "1", b: "2" });
+    await openFile(open, "a");
+    await openFile(open, "b");
+    const release = hold("rename");
+    const renamed = open.rename("a", "c");
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+    // 答えを待つ間と、変えた後
+    vanish("a");
+    release();
+    await renamed;
+    vanish("a");
+    expect(lastWatch(requests)).toEqual(["c", "b"]);
+    expect(open.list().filter(isRead).map(({ path, conflict }) => [path, conflict])).toEqual([["c", null], ["b", null]]);
+  });
+
+  it("名前を変えている間に AI が変えた中身を、変えた後に読み直す", async () => {
+    const { open, disk, requests, hold } = newFiles({ a: "1" });
+    await openFile(open, "a");
+    const release = hold("rename");
+    const renamed = open.rename("a", "b");
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+    disk.set("a", "AI");
+    release();
+    await renamed;
+    await vi.waitFor(() => expect(tabOf(open).state.doc.toString()).toBe("AI"));
+  });
+
+  it("保存の答えを待つ間は名前の変更を送らず、名前の変更の答えを待つ間は保存を送らない。保存は新しい名前へ書く", async () => {
+    const { open, disk, requests, hold } = await drafted({ a: "1" }, "a");
+    const saved = hold("write");
+    const saving = open.save("a");
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["write a"]));
+    const renaming = open.rename("a", "b");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent(requests)).toEqual(["write a"]);
+    saved();
+    await Promise.all([saving, renaming]);
+
+    type(tabOf(open), "?");
+    const release = hold("rename");
+    const second = open.rename("b", "c");
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["write a", "rename a", "rename b"]));
+    const later = open.save("b");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent(requests)).toEqual(["write a", "rename a", "rename b"]);
+    release();
+    await Promise.all([second, later]);
+    expect(sent(requests).at(-1)).toBe("write c");
+    expect([...disk]).toEqual([["c", "1!?"]]);
+  });
+
+  it("使えない名前と、タブで開いている名前は、要求を送らずに断る。同じ名前があれば、その理由を返してタブを変えない", async () => {
+    const { open, requests } = newFiles({ a: "1", b: "2", c: "3" });
+    await openFile(open, "a");
+    await openFile(open, "b");
+    for (const name of ["", "x/y", "x\\y", "x\u0007", "-x", ".", "..", ".git", "あ".repeat(86)]) expect(await open.rename("a", name), name).toBe("local.editor.rename.invalid");
+    expect(await open.rename("a", "b")).toBe("local.editor.rename.opened");
+    expect(sent(requests)).toEqual([]);
+    expect(await open.rename("a", "c")).toBe("local.editor.rename.exists");
+    expect(paths(open)).toEqual(["a", "b"]);
+  });
+
+  it("nd ランタイムが invalid を返したら、コンテナが古いことを返す", async () => {
+    const { open, files } = newFiles({ a: "1" });
+    vi.spyOn(files, "request").mockResolvedValue({ ok: false, error: "invalid" });
+    expect(await open.rename("a", "b")).toBe("local.editor.rename.oldContainer");
+  });
+
+  it("答えが届く前に切れても、つなぎ直した後に、変わっていればタブの名前を替え、元の名前の消えた知らせを出さない", async () => {
+    const { open, set, drop, requests } = await drafted({ a: "1" }, "a");
+    drop("rename");
+    const renaming = open.rename("a", "b");
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+    // つながるまでは、どちらとも決めない
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(paths(open)).toEqual(["a"]);
+    set({ opened: false });
+    set({ opened: true, linked: true });
+    expect(await renaming).toBeNull();
+    expect([paths(open), tabOf(open).dirty, tabOf(open).conflict, lastWatch(requests)]).toEqual([["b"], true, null, ["b"]]);
+  });
+
+  it("切れる前に変わっていなければ、タブの名前を変えずに、変えられなかったことを返す。新しい名前の中身が違うときも同じ", async () => {
+    for (const after of [{ a: "1" }, { b: "ほかの中身" }]) {
+      const { open, set, drop, disk, requests } = newFiles({ a: "1" }, `ses_${Object.keys(after)[0]}`);
+      await openFile(open, "a");
+      drop("rename");
+      const renaming = open.rename("a", "b");
+      await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      disk.clear();
+      for (const [path, content] of Object.entries(after)) disk.set(path, content);
+      set({ linked: true });
+      expect(await renaming).toBe("local.editor.rename.failed");
+      expect(paths(open)).toEqual(["a"]);
+    }
+  });
+
+  it("開いていないファイルも変えられ、変えた後に元の path と新しい path を知らせる。読めなかったタブは、新しい名前で読み直す", async () => {
+    const { open, disk } = newFiles({ "/acme/api/a": "1" });
+    const heard: string[][] = [];
+    open.onRenamed((...one) => heard.push(one));
+    expect(await open.rename("/acme/api/a", "b")).toBeNull();
+    expect([heard, paths(open)]).toEqual([[["/acme/api/a", "/acme/api/b"]], []]);
+    await openFile(open, "c");
+    expect(isRead(open.current()!)).toBe(false);
+    disk.set("c", "3");
+    await open.rename("c", "d");
+    await vi.waitFor(() => expect([tabOf(open).path, tabOf(open).state.doc.toString()]).toEqual(["d", "3"]));
   });
 });
 

@@ -43,12 +43,25 @@
         "find": "Find and replace in file",
         "findFiles": "Search workspace",
         "unread": "Not available until the file is loaded",
+        "unlinked": "Not available while the session is not connected",
         "clean": "No unsaved changes",
         "conflict": "First choose which changes to keep in the notice above the text",
         "diffing": "Not available while viewing the diff",
         "copyFailed": "Couldn't copy to the clipboard",
         "cutFailed": "Couldn't copy to the clipboard, so the text was not cut",
         "pasteDenied": "Your browser doesn't allow pasting from here. Press {{keys}} to paste"
+      },
+      "rename": {
+        "open": "Rename",
+        "body": "Only the file name changes. Unsaved changes are kept as they are, without being saved.",
+        "label": "New name",
+        "save": "Rename file",
+        "invalid": "This name can't be used. Names can't contain “/”, “\\” or control characters, start with “-”, be “.”, “..” or “.git”, or be longer than 255 bytes",
+        "exists": "A file or folder with this name already exists. Choose another name",
+        "opened": "A file with this name is open in a tab. Close that tab first, or choose another name",
+        "oldContainer": "This session's container is too old for this. Restart the session",
+        "outdated": "Update the nd runtime on this PC to use this",
+        "failed": "Couldn't rename the file. Check the connection and that the file hasn't been moved or deleted"
       },
       "close": {
         "title": "“{{name}}” has unsaved changes",

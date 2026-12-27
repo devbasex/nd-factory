@@ -1,5 +1,5 @@
 import type { EditorState, Extension, StateEffect, Text } from "@codemirror/state";
-import { EDITOR_FILE_LIMITS, type EditorFileEvent, type EditorFileReply, splitEditorPath } from "@nd-factory/core/editor-files";
+import { EDITOR_FILE_LIMITS, type EditorFileError, type EditorFileEvent, type EditorFileReply, renamedEditorPath, splitEditorPath } from "@nd-factory/core/editor-files";
 import type { EditorFileTarget } from "@nd-factory/core/editor-relay";
 import { useSyncExternalStore } from "react";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -8,7 +8,7 @@ import type { EditorPanelId } from "../../ui/panels.ts";
 import type * as EditorCode from "./editor-code.ts";
 import { digestOf } from "../shared/digest.ts";
 import type { SessionFiles } from "./editor-connection.ts";
-import { editorPathLabel, type OpenPlan, placeNoteOf } from "./editor-state.ts";
+import { editorPathLabel, fileNameOf, type OpenPlan, placeNoteOf } from "./editor-state.ts";
 
 // 開いているファイルの置き場（docs/nd-factory/detail/panel-layout.md の「ファイルのタブ」）。セッションごとに 1 つで、本文の状態・要約値・書きかけ・AI の変更とのぶつかりを持つ。
 // 描く部品の外に置くので、タブを隠しても、動かしても、会話のタブを閉じても、幅を跨いで作り直しても残る。このページのメモリの外へは残さない。
@@ -28,10 +28,10 @@ type OpeningFile = {
   note: MessageKey | null;
 };
 
-/** 開いているファイル 1 つ。path は作業場所からの相対の path（実行の作業場所なら `.worktrees/run/<番号>/` から）で、サブリポジトリのファイルなら `/<owner>/<name>/` から始まる */
+/** 開いているファイル 1 つ。path は、名前を変えると替わる。作業場所からの相対の path（実行の作業場所なら `.worktrees/run/<番号>/` から）で、サブリポジトリのファイルなら `/<owner>/<name>/` から始まる */
 export type FileTab = {
   readonly id: EditorPanelId;
-  readonly path: string;
+  path: string;
   state: EditorState;
   /** 次に本文を出すときに移る行。移ったら null に戻す */
   line: number | null;
@@ -74,8 +74,14 @@ function adoptOwnWrite(tab: FileTab, sha: string | null): boolean {
   return true;
 }
 
+/** その要約値の中身を、このタブで読んだか書いたことがあるか */
+const isKnown = (tab: FileTab, sha: string): boolean => sha === tab.base || sha === tab.conflict?.sha || tab.unconfirmed.has(sha);
+
 /** ブラウザーのタブを閉じる・読み直すときに、ブラウザーの標準の確認を出す */
 const warnUnload = (event: BeforeUnloadEvent): void => event.preventDefault();
+
+/** 名前の変更を断った理由ごとの文。前の版のコンテナの中のプログラムは、知らない操作に invalid を返す（名前は送る前に確かめている） */
+const RENAME_REFUSED: Partial<Record<EditorFileError, MessageKey>> = { exists: "local.editor.rename.exists", invalid: "local.editor.rename.oldContainer" };
 
 // 本文の組み立て。初めてファイルを開くときに読み、FileTab があれば読み終えている
 let code: typeof EditorCode | null = null;
@@ -186,6 +192,12 @@ function createOpenFiles(files: SessionFiles) {
   let wasLinked = files.getState().linked;
   /** 中身を読んでいるファイル */
   const reading = new Set<OpeningFile>();
+  /** 書けたかの答えを待つ保存 */
+  const writing = new Set<Promise<void>>();
+  /** 答えを待つ名前の変更と、その元の path */
+  let renaming: { readonly from: string; readonly done: Promise<unknown> } | null = null;
+  /** 名前を変えた後に、元の path と新しい path を受ける */
+  const renameListeners = new Set<(from: string, to: string) => void>();
   let version = 0;
   const watchers = new Set<() => void>();
   let release: (() => void) | null = null;
@@ -228,15 +240,15 @@ function createOpenFiles(files: SessionFiles) {
     void files.request({ op: "watch", paths });
   };
 
-  /** 本文の状態を作る。保存とカーソルの動きを、この置き場へ返す */
-  const stateOf = (path: string, doc: string): EditorState =>
+  /** 本文の状態を作る。保存とカーソルの動きを、この置き場へ返す。名前が変わっても同じファイルへ返せるよう、path でなくファイルを引く */
+  const stateOf = (path: string, doc: string, tabOf: () => FileTab): EditorState =>
     code!.codeState(doc, {
       readOnly: working,
       label: editorPathLabel(path),
-      onSave: () => void save(path),
+      onSave: () => void save(tabOf().path),
       onUpdate: (update) => {
-        const tab = readAt(path);
-        if (tab === undefined) return;
+        const tab = tabOf();
+        if (tabs.get(tab.path) !== tab) return;
         tab.state = update.state;
         if (!update.docChanged && !update.selectionSet) return;
         tab.dirty = !update.state.doc.eq(tab.saved);
@@ -300,7 +312,7 @@ function createOpenFiles(files: SessionFiles) {
   /** 読んだ中身でファイルを置き換える（AI の変更を読む）。保存していない変更は捨てる */
   const replace = (tab: FileTab, content: string, sha: string): void => {
     tab.line = tab.state.doc.lineAt(tab.state.selection.main.head).number;
-    tab.state = stateOf(tab.path, content);
+    tab.state = stateOf(tab.path, content, () => tab);
     tab.base = sha;
     tab.saved = tab.state.doc;
     tab.unconfirmed.clear();
@@ -310,8 +322,20 @@ function createOpenFiles(files: SessionFiles) {
     notify();
   };
 
-  /** 書く。読んだときの要約値が今の中身と合わなければ書かずに、AI が変えたことを出す。答えの届かなかった自分の保存だったときは、それに重ねて書き直す */
+  /** 名前の変更の答えを待ってから書く。元の名前へ書くと、ファイルが 2 つになる */
   const write = async (tab: FileTab, text: Text, base: string | null): Promise<void> => {
+    while (renaming !== null) await renaming.done;
+    const done = writeNow(tab, text, base);
+    writing.add(done);
+    try {
+      await done;
+    } finally {
+      writing.delete(done);
+    }
+  };
+
+  /** 書く。読んだときの要約値が今の中身と合わなければ書かずに、AI が変えたことを出す。答えの届かなかった自分の保存だったときは、それに重ねて書き直す */
+  const writeNow = async (tab: FileTab, text: Text, base: string | null): Promise<void> => {
     const content = text.toString();
     const sha = await digestOf(content);
     // 送った順に並べる。書けたと分かったら、それより前に送ったものも片付ける（後から送って答えを待つものは残す）
@@ -322,7 +346,7 @@ function createOpenFiles(files: SessionFiles) {
     if (reply.ok) {
       // 差分から自分の方を保存したときは、保存した中身を本文にする。保存を待つ間に打った文字は、保存していない変更として残す
       if (tab.diff !== null) {
-        tab.state = stateOf(tab.path, content);
+        tab.state = stateOf(tab.path, content, () => tab);
         tab.diff = null;
       }
       tab.base = shaOf(reply);
@@ -349,7 +373,8 @@ function createOpenFiles(files: SessionFiles) {
   /** 開いているファイルが変わった。保存していない変更が無ければ読み直し、あれば黙って上書きせずに知らせる */
   const changed = async ({ path, sha256 }: Pick<EditorFileEvent, "path" | "sha256">): Promise<void> => {
     const tab = readAt(path);
-    if (tab === undefined || sha256 === tab.base) return;
+    // 名前を変えている間は、元の名前が消えたことを AI の変更と取り違えない。変え終えてから照らし直す
+    if (tab === undefined || sha256 === tab.base || path === renaming?.from) return;
     if (adoptOwnWrite(tab, sha256)) return notify();
     // 本文を差し替えても、人が開き直すまでは印を残す
     files.mark(path, true);
@@ -369,6 +394,91 @@ function createOpenFiles(files: SessionFiles) {
     const reply = await files.request({ op: "read", path });
     if (readOk(reply)) await changed({ path, sha256: reply.sha256 });
     else if (!reply.ok && reply.error === "not_found") await changed({ path, sha256: null });
+  };
+
+  /** 接続がつながるまで待つ */
+  const untilLinked = (): Promise<void> =>
+    new Promise((resolve) => {
+      if (files.getState().linked) return resolve();
+      const stop = files.subscribe(() => {
+        if (!files.getState().linked) return;
+        stop();
+        resolve();
+      });
+    });
+
+  /** 名前の変更の答えが届かなかったときに、変わっていたかを、つながった後の実際のファイルで確かめる。確かめる間にまた切れたら、やり直す */
+  const wasRenamed = async (from: string, to: string, tab: FileTab | undefined): Promise<boolean> => {
+    for (;;) {
+      await untilLinked();
+      const now = await files.request({ op: "read", path: to });
+      const old = await files.request({ op: "read", path: from });
+      if (!files.getState().linked) continue;
+      if (old.ok || old.error !== "not_found") return false;
+      if (tab !== undefined) return readOk(now) && isKnown(tab, now.sha256);
+      // 開いていないファイルは比べる中身が無い。大きすぎるか文字でなくても、新しい名前のファイルがある
+      return now.ok || now.error === "too_large" || now.error === "binary";
+    }
+  };
+
+  /** 言語の色分けを、ファイルの名前から読む。読む間にまた名前が変わったら、何もしない */
+  const colour = async (tab: FileTab): Promise<void> => {
+    const { path } = tab;
+    const language = await code!.languageOf(path);
+    if (tab.path !== path) return;
+    tab.language = language ?? [];
+    notify();
+  };
+
+  /** 開いているファイルを新しい名前に替える。本文・書きかけ・元に戻す履歴・カーソルは残す。まだ読めていないファイルは、新しい名前で読む */
+  const move = (from: string, to: string): void => {
+    const file = tabs.get(from);
+    if (file === undefined) return;
+    const isMarked = files.getState().changed.has(from);
+    const moved: OpenFile = isRead(file) ? file : { ...file, path: to, plan: { issue: null, candidates: [{ path: to, place: "main" }] }, note: null };
+    if (isRead(moved)) moved.path = to;
+    moved.preview = false;
+    const renamed = (path: string): string => (path === from ? to : path);
+    tabs.delete(from);
+    tabs.set(to, moved);
+    order = order.map(renamed);
+    seen = seen.map(renamed);
+    if (current === from) current = to;
+    files.mark(from, false);
+    files.mark(to, isMarked);
+    watch();
+    notify();
+    void (isRead(moved) ? colour(moved) : read(moved));
+  };
+
+  /** 名前を変える要求を送り、変わっていれば true、断られたら理由を返す */
+  const sendRename = async (path: string, to: string, tab: FileTab | undefined): Promise<true | MessageKey> => {
+    const reply = await files.request({ op: "rename", path, name: fileNameOf(to) });
+    if (reply.ok || (reply.error === "failed" && (await wasRenamed(path, to, tab)))) return true;
+    return RENAME_REFUSED[reply.error] ?? "local.editor.rename.failed";
+  };
+
+  /** ファイルの名前を変える。開いていないファイルも変えられる。変えられなければ、その理由を返す。保存の答えを待ってから送る */
+  const rename = async (path: string, name: string): Promise<MessageKey | null> => {
+    const to = renamedEditorPath(path, name);
+    if (to === null) return "local.editor.rename.invalid";
+    if (tabs.has(to)) return "local.editor.rename.opened";
+    while (renaming !== null || writing.size > 0) await Promise.all([renaming?.done, ...writing]);
+    const tab = readAt(path);
+    const done = sendRename(path, to, tab);
+    renaming = { from: path, done };
+    let result: true | MessageKey;
+    try {
+      result = await done;
+      if (result === true) move(path, to);
+    } finally {
+      renaming = null;
+    }
+    // 名前を変えている間の、変わった知らせの分
+    if (tab !== undefined) void recheck(tab);
+    if (result !== true) return result;
+    for (const one of renameListeners) one(path, to);
+    return null;
   };
 
   /** 開いているファイル（opening が探していたもの）へ移り、opening のタブを外す */
@@ -403,7 +513,7 @@ function createOpenFiles(files: SessionFiles) {
         code ??= await import("./editor-code.ts");
         if (isGone()) return;
         const { id, preview, line } = opening;
-        const state = stateOf(path, reply.content);
+        const state = stateOf(path, reply.content, () => opened);
         const opened: FileTab = { id, path, state, line, scroll: null, note: placeNoteOf(issue, place), language: [], base: reply.sha256, saved: state.doc, unconfirmed: new Map(), dirty: false, preview, conflict: null, diff: null };
         tabs.delete(opening.path);
         tabs.set(path, opened);
@@ -414,11 +524,7 @@ function createOpenFiles(files: SessionFiles) {
         files.mark(path, false);
         watch();
         notify();
-        void code.languageOf(path).then((language) => {
-          if (language === null) return;
-          opened.language = language;
-          notify();
-        });
+        void colour(opened);
         return;
       }
       setNote(opening, placeNoteOf(issue, null));
@@ -506,12 +612,19 @@ function createOpenFiles(files: SessionFiles) {
       await read(opening);
     },
     save,
+    rename,
+    /** 名前を変えた後に、元の path と新しい path を受ける */
+    onRenamed(one: (from: string, to: string) => void) {
+      renameListeners.add(one);
+      return () => void renameListeners.delete(one);
+    },
     close,
     /** 保存し、書けたと分かったら閉じる。保存できないか、待つ間に変わったら、閉じずに残す */
     async saveAndClose(path: string) {
-      await save(path);
       const tab = readAt(path);
-      if (tab !== undefined && !tab.dirty && tab.conflict === null) close(path);
+      await save(path);
+      // 保存を待つ間に、名前が変わったか閉じたことがある
+      if (tab !== undefined && tabs.get(tab.path) === tab && !tab.dirty && tab.conflict === null) close(tab.path);
     },
     async showDiff(tab: FileTab) {
       const reply = await files.request({ op: "read", path: tab.path });
