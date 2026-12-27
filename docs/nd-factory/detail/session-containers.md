@@ -64,7 +64,7 @@ flowchart LR
 | 再開用のコピー | `modules/local/session-carries.ts`・`modules/local/containers.ts` | コピーの [受け渡し](../session-move.md#コピーの受け渡し) と、[消す時](../session-move.md#置き場と消える時)。[PC ごとの切り替え](machines.md#読み出し) を切ったときの消去と、定期ジョブの仕事もここに持つ |
 | 会話の量の上限の延長 | `modules/local/context-extensions.ts`・`src/context-extensions.ts`・`src/run/areas/context-extensions.ts` | API は、切り替えの待ちをコンテナの行に最新の 1 つだけ持ち、持ち主の答えと NDF の結果を受け渡す。nd ランタイムは、コンテナの NDF の待ちを見つけて送り、答えを渡す（[渡す値の形](../context-extension.md#渡す値の形)） |
 | 最初の文 | `modules/local/containers.ts` | 始めるときに添えた [最初の文](api.md#最初の文) をコンテナの行に残し、会話ができたら 1 回だけ送ること |
-| セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡し（[ミッションのセッション](secrets.md#ミッションのセッションへ渡す) には、本人のアカウントの全部）と伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
+| セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡し（[ミッションのセッション](secrets.md#ミッションのセッションへ渡す) には、本人のアカウントの全部）と伏せ字。[無くした・壊れた PC の切り離し](pc-stops.md#無くした壊れた-pc-の切り離し) で替える値の名前もここで集める。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | ミッションの証明 | `modules/local/mission-tokens.ts`・`src/session-mission-tokens.ts` | 証明の [発行](../mission-freedom.md#証明の発行) と、示された証明の行の読み出し。nd ランタイムの [受け取りと差し替え](mission-tokens.md) |
 | コネクタの証明 | `modules/local/connector-proofs.ts` | 証明の発行と、呼び出しごとの確かめ（[コネクタの証明](../connectors.md#コネクタの証明)） |
 | 外から打つコマンドの環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡し、失敗の出力からは渡した値を伏せる。本体が直に打つときも、nd ランタイムのコンテナが [Docker の決めた操作](../runtime-split.md#docker-の決めた操作) で頼むときも、同じ実装を通す。経路によって環境や伏せ方が変わらないようにするためである。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |

@@ -18,7 +18,8 @@ const KEPT = [
   "screens/local/past-sessions.tsx local.past.confirm.title",
   "screens/local/session-left.tsx local.move.left.confirm.title",
   "screens/local/session-control.tsx local.control.confirm.${title}.title",
-  "screens/me-machines.tsx screens.me.machines.removeTitle",
+  // PC の登録の解除と、無くした・壊れた PC の切り離し
+  "screens/me-machines.tsx removal.title",
   "screens/me.tsx screens.me.delegations.revokeTitle",
   "screens/me.tsx screens.me.link.title",
   "screens/me.tsx settings.me.deleteTitle",

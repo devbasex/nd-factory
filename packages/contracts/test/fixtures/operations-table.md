@@ -88,6 +88,7 @@
 | `machines.list` | `/v1/machines/list` | F18 | ツール | — | 読む（read） |
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_detaches.create` | `/v1/machine_detaches/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_teams.update` | `/v1/machine_teams/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
@@ -225,6 +226,7 @@
 | `users.delete` | 閉じる | `/me?item=delete` |
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
+| `machine_detaches.create` | 閉じる | `/me/machines?machine={machine_id}` |
 | `session_containers.delete` | 要素ごと | `/sessions` |
 | `session_editors.open` | 要素ごと | `/sessions` |
 | `session_editors.close` | 要素ごと | `/sessions` |
@@ -330,6 +332,7 @@
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
 | F18 の停止したときの再開用のコピーの切り替え（`machine_session_carry.*`） | #2251 |
 | F18 の PC を休ませる・戻す指示（`machine_stops.*`・`machine_starts.*`） | #1923 |
+| F18 の無くした・壊れた PC の切り離し（`machine_detaches.*`） | #2814 |
 | F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |

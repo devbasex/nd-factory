@@ -36,6 +36,7 @@ import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { DetachButton, type DetachedMachine, DetachedSteps } from "./shared/machine-detach.tsx";
 import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -70,6 +71,13 @@ const SUSPENDED_KEYS: Record<NonNullable<Machine["suspended_reason"]>, MessageKe
 };
 const REMOVAL_KINDS: readonly RemovalKind[] = ["no_longer_used", "compromised"];
 const REMOVAL_DEFAULT: RemovalKind = "no_longer_used";
+// 登録を解除する 2 つの操作。無くした・壊れた PC の切り離しは、盗難・紛失を選んでおく（同じキーで登録し直せなくする、守る側）
+type RemovalOp = "machines.delete" | "machine_detaches.create";
+const REMOVALS: Record<RemovalOp, { kind: RemovalKind; title: MessageKey; body: MessageKey; confirm: MessageKey; done: MessageKey }> = {
+  "machines.delete": { kind: REMOVAL_DEFAULT, title: "screens.me.machines.removeTitle", body: "screens.me.machines.removeBody", confirm: "screens.me.machines.remove", done: "screens.me.machines.removed" },
+  "machine_detaches.create": { kind: "compromised", title: "local.detach.title", body: "local.detach.body", confirm: "local.detach.button", done: "local.detach.done" },
+};
+const removalOpOf = (op: string | undefined): RemovalOp => (op === "machine_detaches.create" ? op : "machines.delete");
 const REMOVAL_KEYS: Record<RemovalKind, MessageKey> = {
   no_longer_used: "screens.me.machines.removalKinds.no_longer_used",
   compromised: "screens.me.machines.removalKinds.compromised",
@@ -116,13 +124,15 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
   const stored = useContext(SessionFeedContext).teams;
   const teams = frame.teams ?? stored;
   const [updating, setUpdating] = useState(false);
-  const [removing, setRemoving] = useState<Machine | null>(null);
+  const [removing, setRemoving] = useState<{ op: RemovalOp; machine: Machine } | null>(null);
+  // 切り離した PC の残りの手順。閉じるまで出す
+  const [detached, setDetached] = useState<DetachedMachine | null>(null);
   // 理由の種類は「使わなくなった」を選んでおく。紛失・盗難は選び直す（fewer-actions.md の M5）
   const [kind, setKind] = useState<RemovalKind>(REMOVAL_DEFAULT);
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   // 最後に押した登録解除。残った件があるときの「新しく送る」は、この押下の値を送る
-  const [pressed, setPressed] = useState<{ machineId: string; values: Record<string, unknown> } | null>(null);
+  const [pressed, setPressed] = useState<{ op: RemovalOp; machineId: string; values: Record<string, unknown> } | null>(null);
   const [anew, setAnew] = useState(false);
   const value = valueOf(read);
   // 写しは前に読んだ一覧なので、マシンが消えたかの判定には使わない
@@ -141,21 +151,31 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
     setReason("");
     setErrors({});
   };
+  const startRemoval = (op: RemovalOp, target: Machine) => {
+    setKind(REMOVALS[op].kind);
+    setRemoving({ op, machine: target });
+  };
+  // 確定したら、切り離しだけ残りの手順を出す。PC は一覧から消えるので、名前は今の一覧から取る
+  const showSteps = (item: Record<string, unknown>) => {
+    const { machine_id, secret_names } = item;
+    if (Array.isArray(secret_names)) setDetached({ name: value?.machines.find((m) => m.machine_id === machine_id)?.name ?? String(machine_id), secretNames: secret_names.map(String) });
+  };
   const remove = () => {
     if (removing === null) return;
+    const { op, machine: target } = removing;
     const values = { removal_kind: kind, ...(reason === "" ? {} : { reason }) };
-    const invalid = fieldErrorsOf(checkFields("machines.delete", values));
+    const invalid = fieldErrorsOf(checkFields(op, values));
     if (invalid !== null) {
       setErrors(invalid);
       return;
     }
-    const machineId = removing.machine_id;
+    const machineId = target.machine_id;
     close();
-    setPressed({ machineId, values });
-    action.run("machines.delete", values, { ids: { machine_id: machineId } }, "screens.me.machines.removed");
+    setPressed({ op, machineId, values });
+    action.run(op, values, { ids: { machine_id: machineId } }, REMOVALS[op].done, showSteps);
   };
   const removeAnew = () => {
-    if (pressed !== null) action.runAnew("machines.delete", pressed.values, { ids: { machine_id: pressed.machineId } }, "screens.me.machines.removed");
+    if (pressed !== null) action.runAnew(pressed.op, pressed.values, { ids: { machine_id: pressed.machineId } }, REMOVALS[pressed.op].done, showSteps);
   };
   const choose = (machineId: string) =>
     setSearch(
@@ -206,7 +226,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         title: "settings.machines.environment",
         state: environmentState(machine),
         value: machine.state === "suspended" ? t("settings.machines.suspended") : restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />,
-        body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} />,
+        body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} detach={<DetachButton machine={machine} online={online} busy={action.busy} onPress={() => startRemoval("machine_detaches.create", machine)} />} />,
       },
       {
         id: "auth",
@@ -274,7 +294,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         body: (
           <>
             <p>{t("settings.machines.removalLead")}</p>
-            <Button needsConnection={!online} disabled={action.busy} onClick={() => setRemoving(machine)}>
+            <Button needsConnection={!online} disabled={action.busy} onClick={() => startRemoval("machines.delete", machine)}>
               {t("screens.me.machines.remove")}
             </Button>
           </>
@@ -283,6 +303,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
     ];
   }
 
+  const removal = REMOVALS[removing?.op ?? "machines.delete"];
   const selector =
     value === null || value.machines.length === 0 ? null : (
       <div className="nd-settings-selector" data-part="machine-select">
@@ -304,7 +325,8 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         notice={
           <>
             {state}
-            <WriteNotes action={{ ...action, recheck: () => action.recheckAs("screens.me.machines.removed") }} online={online} onAnew={() => setAnew(true)} />
+            {detached === null ? null : <DetachedSteps detached={detached} onClose={() => setDetached(null)} />}
+            <WriteNotes action={{ ...action, recheck: () => action.recheckAs(REMOVALS[removalOpOf(action.left?.operation)].done, showSteps) }} online={online} onAnew={() => setAnew(true)} />
           </>
         }
         items={items}
@@ -313,9 +335,9 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
       <ConfirmDialog
         reason="lost"
         open={removing !== null}
-        title={t("screens.me.machines.removeTitle")}
-        body={t("screens.me.machines.removeBody", { name: removing?.name ?? "" })}
-        confirmLabel={t("screens.me.machines.remove")}
+        title={t(removal.title)}
+        body={t(removal.body, { name: removing?.machine.name ?? "" })}
+        confirmLabel={t(removal.confirm)}
         onConfirm={remove}
         onClose={close}
       >
@@ -347,7 +369,7 @@ function MachineSeen({ machine }: { machine: Machine }) {
 type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
 
 // 動作環境。休ませる・戻す（#1924）・キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
-function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
+function Environment({ machine, client, io, reload, onUpdate, detach }: EnvironmentProps & { onUpdate: () => void; detach: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="nd-machine-item">
@@ -358,6 +380,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
         <MachineSeen machine={machine} />
       </p>
       <MachineStop key={machine.machine_id} machine={machine} client={client} io={io} reload={reload} />
+      {detach}
       {machine.key_storage === null ? null : <p className="nd-note">{t(KEY_STORAGE_KEYS[machine.key_storage])}</p>}
       {machine.key_storage === "file" ? <p className="nd-note">{t("screens.me.machines.keyInFile")}</p> : null}
       {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}
