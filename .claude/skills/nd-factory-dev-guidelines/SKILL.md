@@ -43,4 +43,4 @@ description: nd-factory の開発の指針（オーガナイザーが使う手�
 ## 検証
 
 - フロントのモックは `docs/nd-factory/mock/`。利用者に見せるときはプロジェクト Skill `mock-viewer`（`npm run mock:up` で http://ndf-mock.localhost/）を使う
-- フロントと API より後に届く変更（nd ランタイム・拡張機能・手で反映するスタック）の Issue には、「届くまで待ち、届いたことを見る」の `check:` の行を 1 つ置く。NDF が見る「届いた」は [検証環境の API のコミット](../../../docs/nd-factory/detail/repository.md#検証環境に届いたかの調べ方) なので、後から届くものは、この行で待つ。例: `check: session-container: nd ランタイムにこの変更が届くまで待ち、届いたことを見る`
+- フロントと API より後に届く変更（nd ランタイム・拡張機能・手で反映するスタック）の Issue には、「届くまで待ち、届いたことを見る」の `check:` の行を 1 つ置く。NDF が見る「届いた」は [検証環境の API のコミット](../../../docs/nd-factory/detail/verify-environments.md#検証環境に届いたかの調べ方) なので、後から届くものは、この行で待つ。例: `check: session-container: nd ランタイムにこの変更が届くまで待ち、届いたことを見る`

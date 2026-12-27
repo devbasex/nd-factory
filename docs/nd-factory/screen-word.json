@@ -612,8 +612,14 @@
         "physical"
       ]
     },
+    "docs/nd-factory/detail/ci-e2e.md": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/detail/ci.md": {
-      "lines": 6,
+      "lines": 4,
       "reasons": [
         "physical",
         "definition"
