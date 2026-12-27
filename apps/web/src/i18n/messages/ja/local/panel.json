@@ -2,6 +2,7 @@
   "local": {
     "panel": {
       "queue": "進捗",
+      "scenarios": "シナリオ",
       "run": "実行の詳細",
       "test": "受け入れテストの詳細",
       "approval": "承認資料",

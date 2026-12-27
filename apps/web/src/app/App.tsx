@@ -31,6 +31,7 @@ import { withPanel } from "../screens/local/side-panel.tsx";
 import { useLastOpened } from "../screens/shared/last-opened.ts";
 import type { SideFilesProps } from "../screens/local/side-files.tsx";
 import { ContextExtensionMessages } from "../screens/local/context-extension.tsx";
+import { hasScenarioPanel } from "../screens/mission/mission-scenarios.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { conversationKey, hasKeptDraft } from "../screens/local/kept-draft.ts";
 import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
@@ -826,6 +827,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
   const paned = useMedia(PANED_MEDIA);
+  const flags = useContext(FeatureFlagsContext);
   const signout = useContext(SignoutContext);
   const stale = useContext(StaleContext);
   const watched = useContext(WatchedContext);
@@ -978,6 +980,8 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
         file: (id, name) => <FileTabScreen deps={deps} state={state} io={io} id={id} name={name} />,
         nameOf: (ids) => sessionNameOf([...feed.rows, ...feed.movedAway], currentOf(ids), i18n),
         currentOf,
+        // 一覧とトグルを読み終えるまでは分からない
+        hasScenarios: (ids) => (feed.kind === "loading" || flags.size === 0 ? null : hasScenarioPanel(feed.containers.find((c) => c.machine_id === ids.machine_id && c.session_id === ids.container_id), flags)),
         linksKnown: feed.kind !== "loading",
         hasDraft: (ids) => hasKeptDraft(window.sessionStorage, selfIdOf(state), conversationKey(ids)),
         pageTitle: i18n.t(pageShown?.route.titleKey ?? "routes.home.title"),

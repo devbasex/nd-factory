@@ -3,18 +3,20 @@ import missionScenarios from "@nd-factory/contracts/generated/mission-scenarios.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { createI18n } from "../src/i18n/context.ts";
+import type { MessageKey } from "../src/i18n/translate.ts";
 import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
-import { MissionStartPanel } from "../src/screens/mission/mission-start.tsx";
+import { hasScenarioPanel, ScenarioPanel } from "../src/screens/mission/mission-scenarios.tsx";
 import { SetupContext } from "../src/screens/setup/setup-feed.ts";
 import { SetupScreen } from "../src/screens/setup/setup.tsx";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
-// 「設定を進める」（#2200。docs/nd-factory/mission-scenarios.md）。開始のページと「⋯」に出す条件と、押すまで何も送らないこと。値はすべて作り物
+// 「設定を進める」（#2200。docs/nd-factory/mission-scenarios.md）。サブパネルの「シナリオ」と「⋯」に出す条件と、押すまで何も送らないこと。値はすべて作り物
 
 const MACHINE = "mch_example";
 const SESSION = "ses_example";
 const ON = new Map([["mission_scenarios", true]]);
+const BOTH = new Map([["onboarding", true], ["mission_scenarios", true]]);
 const OFF = new Map([["mission_scenarios", false]]);
 
 // 読み出しは返事を待たせたままにする。書く操作が呼ばれれば calls に残る
@@ -25,24 +27,24 @@ const EN = createI18n("en", "UTC", () => NOW);
 
 afterEach(unmountAll);
 
-type StartOptions = { flags?: ReadonlyMap<string, boolean>; busy?: boolean; i18n?: typeof EN };
-function openStart({ flags = ON, busy = false, i18n }: StartOptions = {}) {
+type PanelOptions = { flags?: ReadonlyMap<string, boolean>; blocked?: MessageKey | null; sending?: boolean; i18n?: typeof EN };
+function openPanel({ flags = ON, blocked = null, sending = false, i18n }: PanelOptions = {}) {
   const onSend = vi.fn();
-  const calls: string[] = [];
   const { host } = render(
     <FeatureFlagsContext value={flags}>
-      <MissionStartPanel client={clientOf(calls)} io={IO} projectId="prj_example" onFill={vi.fn()} onSend={onSend} busy={busy} />
+      <ScenarioPanel blocked={blocked} sending={sending} onSend={onSend} />
     </FeatureFlagsContext>,
     i18n,
   );
-  return { host, onSend, calls, section: () => host.querySelector('[data-part="mission-scenarios"]') };
+  const row = (id: string) => host.querySelector<HTMLButtonElement>(`:is([data-mission-scenario="${id}"], [data-scenario="${id}"]) > .nd-scenario-row`)!;
+  return { host, onSend, row, setup: () => host.querySelector('[data-part="mission-scenarios"]'), making: () => host.querySelector('[data-part="new-making"]') };
 }
 
-type HeadOptions = { flags?: ReadonlyMap<string, boolean>; consultation?: { mission: boolean } | null; sendable?: boolean };
-function openMenu({ flags = ON, consultation = { mission: true }, sendable = true }: HeadOptions = {}) {
-  const onSend = vi.fn();
+type HeadOptions = { flags?: ReadonlyMap<string, boolean>; opens?: boolean };
+function openMenu({ flags = ON, opens = true }: HeadOptions = {}) {
+  const onScenarios = vi.fn();
   const session = { machine_id: MACHINE, container_id: SESSION, session_id: "organizer-1", name: "来期の方針", role: "organizer", started_at: "2026-01-02T00:00:00.000Z", last_chunk_at: null, place: { name: "ndf-home" }, state: null, status: null };
-  const container = { machine_id: MACHINE, session_id: SESSION, project_id: "prj_example", repository: "acme/ndf-home", branch: null, name: "来期の方針", short_id: null, state: "running", consultation };
+  const container = { machine_id: MACHINE, session_id: SESSION, project_id: "prj_example", repository: "acme/ndf-home", branch: null, name: "来期の方針", short_id: null, state: "running", consultation: { mission: true } };
   const { host } = render(
     <FeatureFlagsContext value={flags}>
       <LocalSessionHead
@@ -59,24 +61,23 @@ function openMenu({ flags = ON, consultation = { mission: true }, sendable = tru
         reload={() => {}}
         panelToggle={null}
         detailToggle={null}
-        onSend={sendable ? onSend : null}
-        sending={false}
+        onScenarios={opens ? onScenarios : null}
       />
     </FeatureFlagsContext>,
   );
   click(host.querySelector(".nd-head-menu .nd-menu-button"));
   // メニューが開いている印。ツールの項目はどのセッションにもある
   expect(buttonNamed(host, "ターミナルに接続")).toBeDefined();
-  return { host, onSend, item: () => buttonNamed(host, "設定を進める") };
+  return { onScenarios, item: (name = "設定を進める") => buttonNamed(host, name) };
 }
 
 describe("送る文", () => {
   it("一覧のどれを押しても、コンテナに置くプラグインの Skill を起動する文を送る", () => {
     const files: Readonly<Record<string, string>> = missionScenarioFiles;
     const plugin = (JSON.parse(files[".claude-plugin/plugin.json"]!) as { name: string }).name;
-    const { host, onSend } = openStart();
+    const { host, onSend } = openPanel();
     for (const { id } of missionScenarios) {
-      click(host.querySelector(`[data-mission-scenario="${id}"] button`));
+      click(host.querySelector(`[data-mission-scenario="${id}"] > .nd-scenario-row`));
       expect(onSend).toHaveBeenLastCalledWith(`/${plugin}:${id}`, "mission_scenarios");
       expect(files[`skills/${id}/SKILL.md`]).toBeDefined();
     }
@@ -84,54 +85,88 @@ describe("送る文", () => {
   });
 });
 
-describe("開始のページ", () => {
-  it("トグルが On なら一覧を出し、押すまで何も送らず、書く操作も呼ばない", () => {
-    const { section, onSend, calls } = openStart();
-    expect(section()?.textContent).toContain("設定を進める");
-    expect(section()?.textContent).toContain("残っている設定を 1 つずつ案内します");
+describe("「シナリオ」のパネル", () => {
+  it("トグルごとに一覧を出し、押すまで何も送らない", () => {
+    const both = openPanel({ flags: BOTH });
+    expect(both.making()?.getAttribute("aria-label")).toBe("新しく作成");
+    expect(both.setup()?.textContent).toContain("残っている設定を 1 つずつ案内します");
+    expect(both.onSend).not.toHaveBeenCalled();
+    const setupOnly = openPanel({ flags: ON });
+    expect([setupOnly.making(), setupOnly.setup() !== null]).toEqual([null, true]);
+    const makingOnly = openPanel({ flags: new Map([["onboarding", true], ["mission_scenarios", false]]) });
+    expect([makingOnly.making() !== null, makingOnly.setup()]).toEqual([true, null]);
+  });
+
+  it("「新しく作成」は、選んだ行にだけ作りたいものの欄を出し、「始める」で今と同じ文を送る", () => {
+    const { host, onSend, row } = openPanel({ flags: BOTH });
+    expect(host.querySelector("textarea")).toBeNull();
+    click(row("browser-game"));
+    click(row("free"));
+    expect(host.querySelectorAll("textarea")).toHaveLength(1);
     expect(onSend).not.toHaveBeenCalled();
-    expect(calls.filter((name) => !name.endsWith(".list"))).toEqual([]);
+    click(buttonNamed(host, "始める"));
+    typeInto(host.querySelector("textarea")!, " 岩をよけるゲーム ");
+    click(buttonNamed(host, "始める"));
+    expect(onSend.mock.calls).toEqual([
+      ["シナリオ「自由」（free）で始める", "onboarding"],
+      ["シナリオ「自由」（free）で始める\n作りたいもの: 岩をよけるゲーム", "onboarding"],
+    ]);
   });
 
   it("英語で使う人には、英語の見出しと名前を出す", () => {
-    const { section } = openStart({ i18n: EN });
-    expect(section()?.textContent).toContain("Continue the setup");
-    expect(section()?.textContent).toContain("Initial setup");
+    const { setup } = openPanel({ i18n: EN });
+    expect(setup()?.textContent).toContain("Continue the setup");
+    expect(setup()?.textContent).toContain("Initial setup");
   });
 
-  it("送っている途中は押せない", () => {
-    const { host, onSend } = openStart({ busy: true });
-    click(buttonNamed(host, "初期設定"));
+  it.each<[MessageKey, string]>([
+    ["screens.mission.blocked.working", "応答中のため、始められません"],
+    ["screens.mission.blocked.stopped", "停止中のため、始められません"],
+    ["screens.mission.blocked.offline", "オフラインのため、始められません"],
+  ])("%s の間は押せず、理由を出して行の説明にもする", (blocked, reason) => {
+    const { host, onSend, row } = openPanel({ flags: BOTH, blocked });
+    for (const id of ["setup", "browser-game"]) {
+      expect(row(id).disabled).toBe(true);
+      expect(host.querySelector(`#${CSS.escape(row(id).getAttribute("aria-describedby")!)}`)?.textContent).toContain(reason);
+      click(row(id));
+    }
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it.each([["Off", OFF], ["まだ読めていない", new Map<string, boolean>()]])("トグルが%sなら出さない", (_, flags) => {
-    const { host, section } = openStart({ flags });
-    // 開始のページそのものは出ている
-    expect(host.querySelector('[data-part="new-thinking"]')).not.toBeNull();
-    expect(section()).toBeNull();
+  it("送っている途中は押せない", () => {
+    expect(openPanel({ sending: true }).row("setup").disabled).toBe(true);
+  });
+});
+
+describe("「シナリオ」を出す会話", () => {
+  const MISSION = { consultation: { mission: true } };
+  it.each<[string, Parameters<typeof hasScenarioPanel>[0], ReadonlyMap<string, boolean>, boolean]>([
+    ["ミッションのセッション", MISSION, ON, true],
+    ["新しく作成だけが On のミッションのセッション", MISSION, new Map([["onboarding", true]]), true],
+    ["両方のトグルが Off のミッションのセッション", MISSION, new Map([["onboarding", false], ["mission_scenarios", false]]), false],
+    ["プロジェクトのセッション", { consultation: null }, BOTH, false],
+    ["テーマの相談", { consultation: { mission: false } }, BOTH, false],
+    ["一覧に無いセッション", undefined, BOTH, false],
+  ])("%s", (_, container, flags, expected) => {
+    expect(hasScenarioPanel(container, flags)).toBe(expected);
   });
 });
 
 describe("会話の見出しの「⋯」", () => {
-  it("項目を押すと一覧を開くだけで、一覧から選ぶと閉じて 1 回だけ送る", () => {
-    const { host, onSend, item } = openMenu();
+  it("「設定を進める」を押すと、パネルを開くだけ", () => {
+    const { onScenarios, item } = openMenu();
+    expect(onScenarios).not.toHaveBeenCalled();
     click(item());
-    const dialog = host.querySelector<HTMLElement>("dialog");
-    expect(dialog?.textContent).toContain("残っている設定を 1 つずつ案内します");
-    expect(onSend).not.toHaveBeenCalled();
-    click(buttonNamed(dialog!, "初期設定"));
-    expect(host.querySelector("dialog")).toBeNull();
-    expect(onSend.mock.calls).toEqual([["/nd-factory:setup", "mission_scenarios"]]);
+    expect(onScenarios).toHaveBeenCalledTimes(1);
   });
 
-  it.each<[string, HeadOptions]>([
-    ["プロジェクトのセッション", { consultation: null }],
-    ["テーマの相談", { consultation: { mission: false } }],
-    ["トグルが Off のミッションのセッション", { flags: OFF }],
-    ["文を渡せない（停止中など）ミッションのセッション", { sendable: false }],
-  ])("%sには出さない", (_, options) => {
-    expect(openMenu(options).item()).toBeUndefined();
+  it("「設定を進める」が Off なら、パネルの名前で出す", () => {
+    const { item } = openMenu({ flags: OFF });
+    expect([item(), item("シナリオ") !== undefined]).toEqual([undefined, true]);
+  });
+
+  it("パネルを出さない会話には出さない", () => {
+    expect(openMenu({ opens: false }).item()).toBeUndefined();
   });
 });
 

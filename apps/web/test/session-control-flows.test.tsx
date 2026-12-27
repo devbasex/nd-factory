@@ -30,7 +30,7 @@ const DETAIL = <MenuToggle icon="detail" checked={false} onChange={() => {}}>{"å
 
 function Head({ client, container, machine }: { client: RouteClient<"R17">; container: ContainerRow; machine: MachineRow }) {
   const control = useSessionControl({ client, io, container, machine, teamId: "team_a", returnTo: "/", reload: () => {} });
-  const rest = { session: SESSION, branch: null, state: "idle", ended: false, reload: () => {}, panelToggle: null, detailToggle: DETAIL, onSend: null, sending: false } as unknown as HeadProps;
+  const rest = { session: SESSION, branch: null, state: "idle", ended: false, reload: () => {}, panelToggle: null, detailToggle: DETAIL, onScenarios: null } as unknown as HeadProps;
   return (
     <div data-docked={control !== null && isProgressDocked(control)}>
       <LocalSessionHead {...rest} client={client} io={io} machine={machine} container={container} control={control} noticesDocked={false} />

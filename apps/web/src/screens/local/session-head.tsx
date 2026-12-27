@@ -1,4 +1,3 @@
-import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { type ReactNode, useContext, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
@@ -11,7 +10,6 @@ import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
-import { MissionScenarioDialog } from "../mission/mission-scenarios.tsx";
 import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
@@ -126,10 +124,8 @@ type HeadProps = {
   editorButton?: ReactNode;
   // 内部の行と思考を出すかの切り替え。「⋯」の中に置く
   detailToggle: ReactNode;
-  // 会話へ文をすぐ送る。文を渡せない会話（停止中・読むだけ）では null
-  onSend: ((text: string, feature: MessageFeature) => void) | null;
-  // 会話へ文を送っている途中か
-  sending: boolean;
+  // サブパネルの「シナリオ」を開く。出さない会話では null
+  onScenarios: (() => void) | null;
 };
 
 // ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
@@ -173,7 +169,7 @@ function PlaceLine({ project = null, machine, session, branch, folder, now }: Pi
   );
 }
 
-export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onSend, sending }: HeadProps) {
+export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const now = useStatusNow(io.clock);
@@ -182,10 +178,9 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
   const narrow = useMedia(NARROW_MEDIA);
   const [terminal, setTerminal] = useState(false);
   const [github, setGithub] = useState(false);
-  const [scenarios, setScenarios] = useState(false);
   const mission = container?.consultation?.mission === true;
-  // 「設定を進める」は、ミッションのセッションだけに出す。ほかのセッションには手順書を置かない
-  const sendScenario = useContext(FeatureFlagsContext).get("mission_scenarios") === true && mission ? onSend : null;
+  // 「設定を進める」の一覧を出さない間も、「新しく作成」の一覧を開けるよう、パネルの名前で出す
+  const setsUp = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
   // GitHub への書き込みの依頼は、ミッションのセッションだけにある
   const githubProps = mission ? { client, io, machineId: session.machine_id, sessionId: container.session_id, returnTo: sessionPath(session) } : null;
   return (
@@ -222,15 +217,15 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
                   >
                     {t("local.session.terminal")}
                   </MenuItem>
-                  {sendScenario === null ? null : (
+                  {onScenarios === null ? null : (
                     <MenuItem
                       icon="move"
                       onSelect={() => {
                         close();
-                        setScenarios(true);
+                        onScenarios();
                       }}
                     >
-                      {t("screens.mission.setupTitle")}
+                      {t(setsUp ? "screens.mission.setupTitle" : "local.panel.scenarios")}
                     </MenuItem>
                   )}
                   {githubProps === null ? null : (
@@ -262,7 +257,6 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
       </div>
       {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
       {terminal ? <TerminalDialog machine={machine} session={session} container={container} onClose={() => setTerminal(false)} /> : null}
-      {scenarios && sendScenario !== null ? <MissionScenarioDialog online={io.online()} busy={sending} onSend={sendScenario} onClose={() => setScenarios(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
       <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
     </header>

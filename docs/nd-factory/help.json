@@ -144,6 +144,15 @@
       ]
     },
     {
+      "title": "「シナリオ」の一覧から作業を始めるマニュアル",
+      "summary": "ミッションモードのセッションで、作るものの相談や設定の案内を一覧から選んで始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/scenarios.md",
+      "covers": [
+        "apps/web/src/screens/mission/mission-scenarios.tsx"
+      ]
+    },
+    {
       "title": "会話から、新しく作るもののリポジトリとプロジェクトを用意するマニュアル",
       "summary": "作るものの種類と名前を選び、非公開のリポジトリとプロジェクトを作って、開発を頼む",
       "section": "使い方",

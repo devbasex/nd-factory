@@ -12,7 +12,7 @@ import type { DockPanelId } from "../../ui/panels.ts";
 // 会話から開くパネルの枠（docs/nd-factory/detail/web-panels.md の「会話から開くパネル」）。承認資料・判断資料・検証依頼の中身は approval-panel.tsx、
 // セッションのエディターの中身は editor-panel.tsx にある
 
-const KINDS = ["queue", "run", "test", "talk", "approval", "question", "verification", "editor"] as const;
+const KINDS = ["queue", "scenarios", "run", "test", "talk", "approval", "question", "verification", "editor"] as const;
 export type PanelKind = (typeof KINDS)[number];
 /** 依頼の資料を出すパネル */
 export type MaterialPanel = Extract<PanelKind, "approval" | "question" | "verification">;
@@ -128,13 +128,13 @@ export function ProgressOpen({ open }: { open: () => void }) {
 export type PanelTab = { kind: PanelKind; search: string };
 
 /**
- * 見出しに並べるタブ。進捗はいつも出し、進捗のほかに開いている中身（content は、それを開いた URL の後ろの値）があれば隣に出す。
+ * 見出しに並べるタブ。進捗はいつも、シナリオは出す会話（scenarios が真）で出し、進捗のほかに開いている中身（content は、それを開いた URL の後ろの値）があれば隣に出す。
  * 資料のタブは開いていた値を保つので、進捗から同じ資料へ戻れる
  */
-export function panelTabs(search: string, content: string): PanelTab[] {
+export function panelTabs(search: string, content: string, scenarios = false): PanelTab[] {
   const kind = panelOf(content);
-  const queue: PanelTab = { kind: "queue", search: withPanel(search, { panel: "queue" }) };
-  return kind === null || kind === "queue" ? [queue] : [queue, { kind, search: withSeenPanel(search, content) }];
+  const fixed: PanelTab[] = (scenarios ? (["queue", "scenarios"] as const) : (["queue"] as const)).map((panel) => ({ kind: panel, search: withPanel(search, { panel }) }));
+  return kind === null || kind === "queue" || kind === "scenarios" ? fixed : [...fixed, { kind, search: withSeenPanel(search, content) }];
 }
 
 /** 読んでいる途中の会話を指すパネルに出す、読み込み中の表示。パネルの配置で描く幅だけで出す */

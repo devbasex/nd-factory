@@ -584,7 +584,7 @@ describe("開始のページ", () => {
     const { host } = render(
       <SessionFeedContext value={feed}>
         <SessionCleanupContext value={{ kept: [], discard: () => {}, cancel: () => {}, dismiss: () => {}, ...cleanup }}>
-          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} onSend={vi.fn()} sending={false} />
+          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
         </SessionCleanupContext>
       </SessionFeedContext>,
     );
@@ -616,7 +616,7 @@ describe("開始のページ", () => {
       const facts = { ndf: true, branches: [], ...(login === undefined ? {} : { github_login: login }) };
       const { host } = render(
         <SessionFeedContext value={feedOf({ containers: [container(SELF, { repository_facts: facts })] as never })}>
-          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} onSend={vi.fn()} sending={false} />
+          <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} />
         </SessionFeedContext>,
       );
       return { host, onFill };
@@ -707,7 +707,7 @@ describe("開始のページ", () => {
       const { host } = render(
         <SessionFeedContext value={feed}>
           <SessionCleanupContext value={{ kept: [], discard, cancel: () => {}, dismiss: () => {} }}>
-            <SessionStartPanel client={client as never} io={screenIo} machineId={MACHINE} containerId={SELF} onFill={vi.fn()} onSend={vi.fn()} sending={false} />
+            <SessionStartPanel client={client as never} io={screenIo} machineId={MACHINE} containerId={SELF} onFill={vi.fn()} />
             <Where />
           </SessionCleanupContext>
         </SessionFeedContext>,

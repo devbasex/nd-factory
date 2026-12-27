@@ -19,7 +19,7 @@ type PanelKind = {
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // files は作業場所のツリーと検索
-  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "run" | "test" | "waiting" | "editor" | "settings" | "help";
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "settings" | "help";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -63,6 +63,8 @@ export const PANEL_KINDS = {
   page: { title: "local.session.flow", name: "frame.panels.page", draws: "page", home: "main", widths: ALL_WIDTHS, movable: true, closable: false, one: "panel", content: true },
   document: { title: "routes.documents.title", name: "frame.panels.document", draws: "documents", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "document", content: true },
   progress: { title: "local.panel.queue", draws: "progress", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  // ミッションのセッションで選べるシナリオの一覧（docs/nd-factory/mission-scenarios.md の「フロントの一覧」）。ほかのセッションでは出さない
+  scenarios: { title: "local.panel.scenarios", draws: "scenarios", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
   // 実行の詳細と、その実行の会話。題は、読めたらその実行の題にする
   run: { title: "local.panel.run", draws: "run", home: "sub", widths: ALL_WIDTHS, movable: true, closable: true, one: "run", content: true },
   // 受け入れテストの詳細（docs/nd-factory/human-checks.md の「詳細」）。題は、読めたらそのテストの Issue の番号と題にする
@@ -132,7 +134,7 @@ export const DOCUMENTS_PAGE_STATE = { showList: true, side: "workspace", documen
 export const isBandDocuments = (state: unknown): boolean => (state as { documents?: unknown } | null)?.documents === true;
 
 /** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
-export const DOCK_KINDS = ["progress", "run", "test", "waiting"] as const satisfies readonly PanelKindId[];
+export const DOCK_KINDS = ["progress", "scenarios", "run", "test", "waiting"] as const satisfies readonly PanelKindId[];
 export type DockKind = (typeof DOCK_KINDS)[number];
 
 /** ファイルのタブ（エディターのパネル）の id。開いているファイルごとに 1 つで、ファイルの名前も場所も含めない通し番号にする */
@@ -149,8 +151,8 @@ export type TestPanelId = `test:${string}`;
 export type TalkDetailId = RunPanelId | TestPanelId;
 /** 詳細のタブ（docs/nd-factory/panel-layout-waiting.md の「詳細のタブ」）の id。会話のタブから離して枠が描き、次に開いた同じ種類の詳細と入れ替わるプレビューのタブで開く */
 export type DetailTabId = DetailPanelId | TalkDetailId;
-/** 会話とは別の場所を覚えて開くパネルの id。進捗は 1 つだけで、種類の id と同じ */
-export type DockPanelId = "progress" | DetailTabId;
+/** 会話とは別の場所を覚えて開くパネルの id。進捗とシナリオは 1 つだけで、種類の id と同じ */
+export type DockPanelId = "progress" | "scenarios" | DetailTabId;
 
 export const sessionFilesId = ({ container_id }: Pick<SessionIds, "container_id">): SessionFilesId => `files:${container_id}`;
 
@@ -185,10 +187,10 @@ export const isDetailTabId = (id: string): id is DetailTabId => isDetailPanelId(
 /** やめたパネルの id。前は、承認待ちの材料を 1 つだけのパネル（waiting）に、文書の一覧を文書のパネルの先頭のタブ（documents）に出していた。覚えた配置から、これらのパネルだけを外す（kept-layout.ts） */
 export const RETIRED_PANEL_IDS: readonly string[] = ["waiting", "documents"];
 
-export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || isDetailTabId(id);
+export const isDockPanelId = (id: string): id is DockPanelId => id === "progress" || id === "scenarios" || isDetailTabId(id);
 
 /** そのパネルの種類 */
-export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" ? id : isDetailPanelId(id) ? "waiting" : isTestPanelId(id) ? "test" : "run");
+export const dockKindOfPanel = (id: DockPanelId): DockKind => (id === "progress" || id === "scenarios" ? id : isDetailPanelId(id) ? "waiting" : isTestPanelId(id) ? "test" : "run");
 
 /** ペインをこれより小さくしない大きさ（px）。2 列の形では、640 px でもサイドバーと横に並ぶよう、会話を置くペインもほかのパネルの下限にする */
 export function paneLimits(id: PaneId, form: LayoutForm): { minimumWidth: number; minimumHeight: number } {

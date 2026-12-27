@@ -128,7 +128,7 @@ const ASKS: ReadonlyArray<[string, string, (page: Page) => Promise<void>]> = [
   ["「設定を進める」から選ぶ", "/nd-factory:register-secret", async (page) => {
     await page.locator(".nd-head-menu .nd-menu-button").click();
     await page.locator(".nd-head-menu").getByRole("button", { name: "設定を進める", exact: true }).click();
-    await page.getByRole("dialog", { name: "設定を進める" }).getByRole("button", { name: "シークレットの登録とテスト" }).click();
+    await page.locator('[data-mission-scenario="register-secret"] > button').click();
   }],
 ];
 for (const [name, text, ask] of ASKS) {

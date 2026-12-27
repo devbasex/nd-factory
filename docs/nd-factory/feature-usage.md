@@ -31,7 +31,7 @@
 | `mission_token` | 証明の発行（`machine.mission_tokens.create`）。セッションが動くとひとりでに呼ばれるので、本人が使った数ではない |
 | `connectors` | コネクタの証明の発行（`machine.connector_proofs.create`） |
 | `element_pick` | `recorded`: 選んだ要素を添えた文を送った（`local_inputs.create`） |
-| `onboarding` | `recorded`: 「新しく作る」のシナリオを押して送った（`local_inputs.create`） |
+| `onboarding` | `recorded`: 「新しく作る」のシナリオを選び、「始める」で送った（`local_inputs.create`） |
 | `mission_scenarios` | `recorded`: 「設定を進める」の一覧から選んで送った（`local_inputs.create`）。会話に自分で書いて起動した分は数えない |
 | `notice.web_push`・`notice.slack` | `recorded`: その種類の通知から開いて、通知を初めて読んだ（`notices.mark_read`）。届いただけでは数えない。既読にする通知を持たない、まとめての通知とストレージの通知から開いた分も数えない |
 | `connectors.notion` | `recorded`: Notion の道具を呼び、相手が答えた |

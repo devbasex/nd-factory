@@ -53,7 +53,7 @@ export function AppFrame(props: AppFrameProps) {
   const hosts = usePanelHosts();
   const [dock] = useState(createPanelDock);
   const tabbed = paneled && sessions !== undefined;
-  const panels = useDockPanels(tabbed);
+  const panels = useDockPanels(tabbed, sessions?.hasScenarios);
   const dockPanels = useMemo(() => ({ ...panels, hosts }), [panels, hosts]);
   const shownDock = paneled ? dock : null;
   // パネルの配置が描き先を付け終えたか。付ける前の描き先は文書の外にあるので、それまで中身を描かない
