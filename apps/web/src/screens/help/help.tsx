@@ -1,11 +1,12 @@
 import { helpKey } from "@nd-factory/contracts/help";
-import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, NavigationType, useLocation, useNavigationType } from "react-router";
 import { bodies, catalog, images, page } from "virtual:nd-help";
 import { serviceVersion } from "../../app/service-version.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { helpPath } from "../../routes/route-table.ts";
+import { Button } from "../../ui/button.tsx";
 import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { Contents, useWideBody } from "../documents/document-view.tsx";
@@ -13,7 +14,9 @@ import { ID_PREFIX } from "../documents/links.ts";
 import { MarkdownView } from "../documents/markdown-view.tsx";
 import { markdownTree } from "../documents/markdown.ts";
 import { decoded, relativeTarget } from "../documents/repo-path.ts";
+import { wordsOf } from "../frame/search-candidates.ts";
 import { type HelpEntry, helpLinks, helpSections, type HelpSection } from "./catalog.ts";
+import { excerptOf, findHelp, type HelpPart, helpParts, markWords } from "./search.ts";
 
 // ヘルプの目次と文書（R30。docs/nd-factory/help.md の「開き方」）。ヘルプのパネルと、サインインの前の 1 枚のページの、どちらにも同じ中身を出す。
 // 文書は組み立てのときに入れたもので、API を呼ばない
@@ -113,6 +116,98 @@ function HelpContentsList({ sections, missing }: { sections: readonly HelpSectio
   );
 }
 
+// 検索で見る本文。文書は組み立てのときに決まるので、1 回だけ作る
+const searchedParts = new Map<string, readonly HelpPart[]>();
+function partsOf(id: string): readonly HelpPart[] {
+  const parts = searchedParts.get(id) ?? helpParts(bodies[id] ?? "");
+  searchedParts.set(id, parts);
+  return parts;
+}
+
+/** 検索で見る本文を、ヘルプを開いている間に 1 本ずつ作っておく。最初の 1 文字で全部を作ると、入力が止まって見える */
+function usePreparedParts(entries: readonly HelpEntry[]): void {
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const prepare = ([entry, ...rest]: readonly HelpEntry[]) => {
+      if (entry === undefined) return;
+      timer = setTimeout(() => {
+        partsOf(entry.id);
+        prepare(rest);
+      });
+    };
+    prepare(entries.filter(({ id }) => !searchedParts.has(id)));
+    return () => clearTimeout(timer);
+  }, [entries]);
+}
+
+/** text は欄の文字、query は絞っている語。変換の途中の文字は text にだけ入る */
+type Search = { text: string; query: string };
+const NO_SEARCH: Search = { text: "", query: "" };
+
+function SearchField({ input, search, onSearch }: { input: RefObject<HTMLInputElement | null>; search: Search; onSearch: (search: Search) => void }) {
+  const { t } = useI18n();
+  return (
+    <input
+      ref={input}
+      type="search"
+      autoComplete="off"
+      maxLength={200}
+      aria-label={t("help.search.label")}
+      placeholder={t("help.search.label")}
+      value={search.text}
+      onChange={({ target: { value }, nativeEvent }) => onSearch({ text: value, query: (nativeEvent as InputEvent).isComposing ? search.query : value })}
+      onCompositionEnd={({ currentTarget: { value } }) => onSearch({ text: value, query: value })}
+    />
+  );
+}
+
+function Marked({ text, words }: { text: string; words: readonly string[] }) {
+  return markWords(text, words).map((piece, at) => (piece.hit ? <mark key={at}>{piece.text}</mark> : piece.text));
+}
+
+function HelpResults({ entries, query, onClear }: { entries: readonly HelpEntry[]; query: string; onClear: () => void }) {
+  const { t } = useI18n();
+  const words = wordsOf(query);
+  const hits = useMemo(() => findHelp(entries, partsOf, query), [entries, query]);
+  return (
+    <>
+      <TopBar title={t("routes.help.title")} />
+      <p role="status" className="nd-note">
+        {hits.length === 0 ? t("help.search.none", { query: query.trim() }) : t("help.search.count", { count: hits.length })}
+      </p>
+      {hits.length === 0 ? <Button onClick={onClear}>{t("help.search.contents")}</Button> : null}
+      <ul className="nd-help-rows">
+        {hits.map(({ entry, part }) => (
+          <li key={entry.id}>
+            <Link to={helpPath(entry.id, part?.slug)} data-help={entry.id}>
+              <b>
+                <Marked text={entry.title} words={words} />
+              </b>{" "}
+              <Tags entry={entry} />
+              {part === undefined ? (
+                <span className="nd-note">
+                  <Marked text={entry.summary} words={words} />
+                </span>
+              ) : (
+                <>
+                  {part.slug === undefined ? null : (
+                    <span className="nd-help-heading">
+                      <Marked text={part.heading.text} words={words} />
+                    </span>
+                  )}
+                  <span className="nd-note">
+                    <Marked text={excerptOf(part.body.text, words)} words={words} />
+                  </span>
+                </>
+              )}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function HelpDocument({ entry, entries }: { entry: HelpEntry; entries: readonly HelpEntry[] }) {
   const { t, locale } = useI18n();
   const columns = useRef<HTMLDivElement>(null);
@@ -173,20 +268,29 @@ export function HelpScreen({ documentId, exit }: { documentId: string | undefine
   const sections = useMemo(() => helpSections({ catalog, page }, locale), [locale]);
   const entries = useMemo(() => sections.flatMap((section) => section.entries), [sections]);
   const entry = entries.find(({ id }) => id === documentId);
+  // 文書から目次へ戻っても語が残るよう、目次の外で持つ
+  const [search, setSearch] = useState(NO_SEARCH);
+  const input = useRef<HTMLInputElement>(null);
   useReadingPlace(content);
+  usePreparedParts(entries);
+  const clear = () => {
+    setSearch(NO_SEARCH);
+    input.current?.focus();
+  };
+  const contents = wordsOf(search.query).length === 0 ? <HelpContentsList sections={sections} missing={documentId !== undefined} /> : <HelpResults entries={entries} query={search.query} onClear={clear} />;
   return (
     <div className="nd-help" data-state="rows" ref={content}>
-      {entry === undefined && exit === null ? null : (
-        <div className="nd-help-bar">
-          {entry === undefined ? null : (
-            <Link className="nd-button" to={helpPath()} state={BACK} data-help-back>
-              {t("help.back")}
-            </Link>
-          )}
-          {exit}
-        </div>
-      )}
-      {entry === undefined ? <HelpContentsList sections={sections} missing={documentId !== undefined} /> : <HelpDocument key={entry.id} entry={entry} entries={entries} />}
+      <div className="nd-help-bar">
+        {entry === undefined ? (
+          <SearchField input={input} search={search} onSearch={setSearch} />
+        ) : (
+          <Link className="nd-button" to={helpPath()} state={BACK} data-help-back>
+            {t("help.back")}
+          </Link>
+        )}
+        {exit}
+      </div>
+      {entry === undefined ? contents : <HelpDocument key={entry.id} entry={entry} entries={entries} />}
     </div>
   );
 }

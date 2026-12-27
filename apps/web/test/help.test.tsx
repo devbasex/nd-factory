@@ -3,7 +3,7 @@ import { act } from "react";
 import { Route, Routes, useParams } from "react-router";
 import { createI18n } from "../src/i18n/context.ts";
 import { HelpScreen } from "../src/screens/help/help.tsx";
-import { NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // ヘルプの目次と文書（docs/nd-factory/help.md）。目次と本文は見本で、GitHub から取らない
 
@@ -136,5 +136,42 @@ describe("文書", () => {
   it("英語では、本文が日本語だけであることを添える", () => {
     expect(open("/help/start", "en").textContent).toContain("This guide is available in Japanese only.");
     expect(open("/help/start").textContent).not.toContain("日本語だけ");
+  });
+});
+
+describe("検索", () => {
+  const field = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  const found = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("[data-help]")].map((row) => row.dataset["help"]);
+  const compose = (input: HTMLInputElement, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    });
+
+  it("当たりが無ければそう出し、目次へ戻ると語が消えて欄へ戻る", () => {
+    const host = open("/help");
+    typeInto(field(host), "請求書");
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("「請求書」に当たる文書がありません。別の語か、短い語で試してください。");
+    expect(found(host)).toEqual([]);
+    click(buttonNamed(host, "目次へ戻る"));
+    expect(found(host)).toEqual(["start", "ndf", "setup"]);
+    expect([field(host).value, document.activeElement]).toEqual(["", field(host)]);
+  });
+
+  it("変換の途中では絞らず、確定したら絞る", () => {
+    const host = open("/help");
+    compose(field(host), "じゅんび");
+    expect([field(host).value, found(host)]).toEqual(["じゅんび", ["start", "ndf", "setup"]]);
+    compose(field(host), "準備");
+    expect(found(host)).toHaveLength(3);
+    act(() => void field(host).dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "準備" })));
+    expect(found(host)).toEqual(["start"]);
+    expect(host.querySelector(".nd-help-heading mark")?.textContent).toBe("準備");
+  });
+
+  it("英語でも、日本語の本文を探し、件数を英語で出す", () => {
+    const host = open("/help", "en");
+    typeInto(field(host), "準備");
+    expect([host.querySelector('[role="status"]')?.textContent, host.querySelector("b")?.textContent]).toEqual(["1 guide", "Title start"]);
   });
 });

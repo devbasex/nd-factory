@@ -5193,8 +5193,15 @@ li[data-step-state="done"] .nd-setup-no {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
+  margin-block-end: var(--space-3);
 }
 .nd-help-bar > [data-help-back] {
+  margin-inline-end: auto;
+}
+.nd-help-bar > input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: var(--size-field-max);
   margin-inline-end: auto;
 }
 .nd-help-bar > a.nd-button {
@@ -5216,7 +5223,8 @@ li[data-step-state="done"] .nd-setup-no {
   background: var(--color-side);
 }
 .nd-help-first > *,
-.nd-help-rows .nd-note {
+.nd-help-rows .nd-note,
+.nd-help-heading {
   display: block;
 }
 .nd-help-first > b {

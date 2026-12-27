@@ -15,6 +15,13 @@
     "audience": {
       "operator": "設置・運用する人",
       "contributor": "直す人"
+    },
+    "search": {
+      "label": "ヘルプを検索",
+      "count_one": "{{count}} 件の文書",
+      "count_other": "{{count}} 件の文書",
+      "none": "「{{query}}」に当たる文書がありません。別の語か、短い語で試してください。",
+      "contents": "目次へ戻る"
     }
   }
 }

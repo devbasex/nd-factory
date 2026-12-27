@@ -120,6 +120,51 @@ test("検索・コマンドの「ヘルプを開く」でも開き、見出し�
   await expect(help(page).locator("article").getByRole("heading", { name: heading, exact: true })).toBeInViewport();
 });
 
+for (const [name, size] of Object.entries({ "PC の幅": PC, "390 px": PHONE })) {
+  test(`${name}: 語で絞ると題に当たった文書が先に並び、当たった見出しへ移れる。目次へ戻っても語が残る`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto(`${DUMMY}/help`);
+    const field = help(page).getByRole("searchbox", { name: "ヘルプを検索" });
+    const rows = help(page).locator("[data-help]");
+    await field.fill("シークレット");
+    await expect(help(page).getByRole("status")).toHaveText(/^\d+ 件の文書$/);
+    // 目次では、本文だけに当たる文書（自分の Issue のマニュアル）が、題に当たる文書より先に並んでいる
+    const inTitle = (await rows.locator("b").allTextContents()).map((name) => name.includes("シークレット"));
+    expect(inTitle).toEqual([...inTitle].sort((a, b) => Number(b) - Number(a)));
+    expect([...new Set(inTitle)]).toEqual([true, false]);
+    expect(await fits(page)).toBe(true);
+    expect(await smallTargets(page)).toEqual([]);
+    expect((await new AxeBuilder({ page }).include(".nd-help").withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+
+    await field.fill("サインインの前に読む");
+    await expect(row(page, "help").locator(".nd-help-heading mark")).toHaveText("サインインの前に読む");
+    await row(page, "help").click();
+    await expect(help(page).locator("article").getByRole("heading", { name: "サインインの前に読む", exact: true })).toBeInViewport();
+    await expect.poll(() => pathOf(page)).toBe("/help/help#サインインの前に読む");
+
+    await help(page).getByRole("link", { name: "← 目次" }).click();
+    await expect(field).toHaveValue("サインインの前に読む");
+    await expect(row(page, "help")).toBeVisible();
+    expect(await rows.count()).toBeLessThan(documents.length);
+  });
+}
+
+test("検索は nd-factory と ai-plugins の両方の文書に当たり、どちらもヘルプの中で開く", async ({ page }) => {
+  await page.setViewportSize(PC);
+  await page.goto(`${DUMMY}/help`);
+  const field = help(page).getByRole("searchbox", { name: "ヘルプを検索" });
+  const idsOf = (ndf: boolean) => documents.filter(({ repository }) => (repository !== undefined) === ndf).map(({ id }) => id);
+  await field.fill("Issue");
+  for (const ids of [idsOf(false), idsOf(true)]) {
+    const shown = await help(page).locator("[data-help]").evaluateAll((rows) => rows.map((element) => (element as HTMLElement).dataset["help"]!));
+    const id = shown.find((each) => ids.includes(each))!;
+    const name = (await row(page, id).locator("b").textContent())!;
+    await row(page, id).click();
+    await expect(title(page)).toHaveText(name);
+    await help(page).getByRole("link", { name: "← 目次" }).click();
+  }
+});
+
 test("サインインせず、外への通信を止めたまま、サインインのページから目次のすべての文書を読める。API は呼ばない", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   await page.setViewportSize(PHONE);

@@ -15,6 +15,13 @@
     "audience": {
       "operator": "For operators",
       "contributor": "For contributors"
+    },
+    "search": {
+      "label": "Search help",
+      "count_one": "{{count}} guide",
+      "count_other": "{{count}} guides",
+      "none": "No guides match “{{query}}”. Try another word or a shorter one.",
+      "contents": "Back to contents"
     }
   }
 }
