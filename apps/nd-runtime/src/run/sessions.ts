@@ -44,11 +44,17 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   const secretReceiver = createSecretReceiver(() => waker.wake());
   /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取り（session-handoffs.ts） */
   const handoffReceiver = createHandoffReceiver(() => waker.wake());
+  const generations = createSessionGenerations(initial.session_generations ?? []);
   // 入れ替える相手だけを状態ディレクトリへ残し、起こし直しても入れ替えを続ける。証明は残さない
   const cloudTokenKeeper = createCloudTokenKeeper(
     {
       now,
       onDue: () => waker.wake(),
+      generationOf: generations.of,
+      isStopped: async (sessionId) => {
+        const { sessions } = await sessionContainers.state();
+        return sessions !== undefined && !sessions.some((s) => s.session_id === sessionId && s.state === "running");
+      },
       place: async (sessionId, tokens) => await sessionContainers.placeCloudTokens(sessionId, tokens),
       onChange: () => {
         cloudTokensChanged = true;
@@ -58,7 +64,6 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
   );
   /** PC の設定を、コンテナの NDF へ渡す（ndf-setting-changes.ts） */
   const settingsDelivery = createNdfSettingsDelivery();
-  const generations = createSessionGenerations(initial.session_generations ?? []);
   const missionTokenKeeper = createMissionTokenKeeper(
     {
       now,
