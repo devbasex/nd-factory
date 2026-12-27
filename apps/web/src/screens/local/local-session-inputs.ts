@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ScreenIo } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { Place } from "../shared/place.tsx";
-import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
+import type { SettingsAction } from "../shared/settings-action.ts";
+import { useTalkAction } from "./local-session-action.tsx";
 import type { LocalClient, TalkIds, TalkRead } from "./local-session-types.ts";
 import type { ComposerPreset } from "./message-composer.tsx";
 import { isMessage } from "./message-history.ts";
@@ -85,8 +86,7 @@ export type Withdraw = (inputId: string, done: MessageKey, onWithdrawn?: () => v
 
 /** 渡した入力の一覧と、取り下げ・取り消し・応答の停止 */
 export function useTalkInputs({ client, io, read, ids, returnTo, cancelsHanded, appendDraft }: InputsSource) {
-  // 問いへの答えと会話の文。どのカードと欄からの操作も、フロントに 1 つの書き込みの入口を通す
-  const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload: () => void read.readInputs().catch(() => {}) });
+  const action = useTalkAction(client, io, read, returnTo);
   // 取り下げが確定した入力。一覧を読み直すまでの間に、送信中の行へ戻したり、もう一度取り下げたりしない
   const [withdrawnIds, setWithdrawnIds] = useState<ReadonlySet<string>>(new Set());
   const inputs = useMemo(() => read.inputs.map((input) => (withdrawnIds.has(input.input_id) ? { ...input, state: "withdrawn" as const } : input)), [read.inputs, withdrawnIds]);

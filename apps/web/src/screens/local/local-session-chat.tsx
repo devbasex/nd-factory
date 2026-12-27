@@ -9,10 +9,10 @@ import { Loading } from "../../ui/loading.tsx";
 import { ConversationFlow, type ConversationFlowProps } from "../conversation.tsx";
 import { openDocks } from "../frame/dock-places.ts";
 import { DevContainerInputNote } from "../shared/dev-container-input.tsx";
-import { AskDialog } from "../shared/settings-parts.tsx";
 import { keepFieldFocus, passFieldFocus } from "./composer-press.ts";
 import { GithubRequests } from "./github-requests.tsx";
 import type { ImageLoader } from "./image-view.tsx";
+import { TalkActionDialog } from "./local-session-action.tsx";
 import { TalkDock } from "./local-session-dock.tsx";
 import type { TalkState } from "./local-session-state.ts";
 import type { Talk } from "./local-session-talk.ts";
@@ -247,7 +247,7 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
           <TailCards talk={talk} onDeleted={onDeleted} />
         </ConversationFlow>
       </TalkContexts>
-      <AskDialog action={writing.action} />
+      <TalkActionDialog action={writing.action} />
     </section>
   );
 }
