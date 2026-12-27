@@ -127,17 +127,16 @@ describe("runCommand: 設定の案", () => {
     expect(h.server.paths.filter((path) => path.endsWith("/setting_plans/create"))).toHaveLength(1);
   });
 
-  it("コマンドを通さずに書かれた秘密の形の値も、サーバーが断り、ログにもコマンドへの結果にも出ない", async () => {
+  it("秘密の形の値を書いた案も、断らずにサーバーへ送る。値はログにも結果にも出ない（#2823）", async () => {
     const { server, io } = h;
-    server.settingPlanResult = () => ({ result: "refused", reason: "secret_like", index: 0 });
-    const id = "01890a5d-ac96-474b-8cce-000000000001";
-    const dir = join(relayRoot, SES, "setting-plans");
-    await mkdir(dir);
-    await writeFile(join(dir, `${id}.request`), JSON.stringify({ request_id: id, changes: [{ kind: "project_create", team_id: TEAM, name: SECRET, primary_repository: "acme/docs" }] }));
+    server.settingPlanResult = () => ({ result: "planned", plan_id: PLAN });
     h.start({ sessionDocker: docker });
-    await h.runUntil(() => server.settingPlans.length > 0);
+    const changes = [{ kind: "project_create", team_id: TEAM, name: SECRET, primary_repository: "acme/docs" }];
+    const planned = await command("plan", "--file", await planFile(...changes));
+    expect(planned.code).toBe(0);
+    expect(server.settingPlans).toEqual([{ session_id: SES, changes }]);
     await h.runFor(10_000);
-    expect(await readdir(dir)).toContain(`${id}.result`);
-    expect(JSON.stringify([io.err, io.out, server.heartbeats])).not.toContain(SECRET);
+    expect(JSON.stringify([io.err, io.out])).toContain("settings_planned");
+    expect(JSON.stringify([planned, io.err, io.out, server.heartbeats])).not.toContain(SECRET);
   });
 });

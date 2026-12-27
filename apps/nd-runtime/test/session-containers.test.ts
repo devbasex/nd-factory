@@ -4179,7 +4179,7 @@ esac
 
     it("start: 資料は theme.md と同じフォルダの Markdown に作り、theme.md からリンクし、どちらも ndf-home に push すると案内する", async () => {
       const line = guideOf((await spawned({ more: MISSION })).args).split("\n").find((text) => text.startsWith("- テーマの資料"));
-      for (const part of [/theme\.md と同じフォルダに Markdown のファイルで作る/, /theme\.md の本文に.*リンクを書/, /資料と theme\.md の両方を.*ndf-home に push する/]) expect(line).toMatch(part);
+      for (const part of [/theme\.md と同じフォルダの Markdown のファイル/, /theme\.md の本文から.*リンクし/, /資料と theme\.md の両方を.*ndf-home に push する/]) expect(line).toMatch(part);
     });
 
     it("start: MCP・コネクタ・claude.ai の道具を断つ環境変数を渡さず、使うことを禁じる文を案内に置かない", async () => {
@@ -4207,7 +4207,7 @@ esac
       execFile("bash", [script, "claude", "claude", "--append-system-prompt", given], { env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: real, ND_LANGUAGE: join(root, "none"), ...vars } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
     );
     for (const guide of [given, rebuilt]) {
-      for (const part of [/nd-doc publish/, /nd-browser connect/, /\.ndf\/session\.Dockerfile/, /共通のイメージで始まった（理由: build_failed）/, /ndf-ask:session-restart/, /Issue を作るときは、本人を担当者に付ける.*--assignee @me.*利用者がほかの担当者を挙げたら、それに従う/, /nd-session-message/, /Docker・ndf run・ndf supervisor を、開発のセッションと同じに使える/, new RegExp(`始まりのブランチは mission/${SES} で`), /ID thm_01890a5d-ac96-774b-bcce-0000000000c2 の theme\.md/]) expect(guide).toMatch(part);
+      for (const part of [/nd-doc publish/, /nd-browser connect/, /\.ndf\/session\.Dockerfile/, /共通のイメージで始まった（理由: build_failed）/, /ndf-ask:session-restart/, /Issue を作るときは、本人を担当者に付ける.*--assignee @me.*利用者がほかの担当者を挙げたら、それに従う/, /nd-session-message/, /Docker・ndf run・ndf supervisor を、開発のセッションと同じに使える/, new RegExp(`始まりのブランチは mission/${SES}。`), /theme\.md で、このセッションのテーマの ID は thm_01890a5d-ac96-774b-bcce-0000000000c2 である/]) expect(guide).toMatch(part);
       expect(guide).not.toMatch(/ndf supervisor は使わない/);
       expect(guide.split("\n").filter((line) => line.startsWith("- Issue を作るときは"))).toHaveLength(1);
     }

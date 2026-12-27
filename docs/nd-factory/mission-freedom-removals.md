@@ -10,7 +10,7 @@
 
 「消す」は、どのセッションからも使われなくなるコードを指す。テストの場所は、`apps/nd-runtime/test`（nd）・`apps/api/test/modules`（api）・`apps/web/e2e` と `apps/web/test`（web）・`packages`（pkg）と略す。
 
-**1・3・4・5・6・8・9・15・19〜24・28 の行はできた。** この 15 の行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
+**1・3・4・5・6・8・9・13・15・19〜24・26・28 の行はできた。** この 17 の行の「消すコード」と「今の場所」は、外す前の形を指す。このうち API の `missionPushWrites` だけは、前の版の nd ランタイムのために、最後の Issue まで残す。2 の行のうち、nd の `run/areas/github-requests.ts` とテスト `github-requests-run` も、仲立ちと一緒に消した。
 
 ## Issue の表の行
 
@@ -28,7 +28,7 @@
 | 10 | 手元の Chrome のサイトの許可・nd-factory と GitHub のページ・Cookie・送信などの案内 | [手元の Chrome](mission-freedom.md#手元の-chrome-で外すこと) に書く | 拡張機能の `guard.ts` と窓・`nd-browser.ts`・`browser-connections.ts`・`session.sh`（`browser_guide`） | 外した。どのセッションの接続でも、足した nd-factory のページを開ける | 拡張機能: `guard.spec`・`mark.spec`（どのセッションの接続でも通る）、api: `browser-connections`、web: `browser-connection` |
 | 11 | ndf-home が `private` でないと止める（I38） | 開始・再開・文の送信・push を止めない。会話の見出しに 1 行だけ知らせる | `containers.ts`・`consultations.ts`・`inputs.ts`・`session-messages.ts`・nd の `prepareAccess` | `repository_not_private` を返す所のうち、登録と設定の控えのほか。`must_be_private` | api: `consultations`・`mission-sessions`・`session-messages`（止まることから、続くことへ逆にする） |
 | 12 | 別のセッションとのやり取り（I48） | 本人のどのセッションとも、ミッションのセッションから両方向に送れる。開発のセッションどうしは、今のまま送れない。送る条件の案内を消す。送り元の印は残す（K8） | `session-messages.ts`（API・nd）・`containers.ts`（`sessionNumberLists`）・`session.sh` | `not_mission`・`text_blocked`・`repository_not_private` の断り | api と nd: `session-messages`、web: `session-messages`・`session-message-send` |
-| 13 | `consult_guide` の行いの縛り | [新しい案内](mission-freedom.md#新しい案内) に書き直す | `session.sh` | `consult_guide` の相談の文、`onboarding_guide` の縛り | nd: `mission-git`（案内のテスト）・`session-containers` |
+| 13 | `consult_guide` の行いの縛り | できた。ミッションの文を [新しい案内](mission-freedom.md#新しい案内) の事実だけに書き直し、`onboarding_guide` は進め方とコマンドの説明だけにした。テーマの相談の文は、30 の行と一緒に消す | `session.sh` | `consult_guide` のミッションの文の縛り、`onboarding_guide` の縛り | nd: `mission-git`（案内のテスト）・`onboarding-command`・`session-containers` |
 | 14 | NDF の hook と Skill の縛り | [ai-plugins で要る変更](mission-freedom.md#ai-plugins-で要る変更) と、`NDF_HOOK_OFF` で止める | `session.sh`（`start`） | 無し | nd: `run`（渡す環境変数） |
 
 ## 数え直しで見つけた行
@@ -46,7 +46,7 @@
 | 23 | 引継ぎの写しを受けない | `session-handoffs.ts`（API・nd） | 分岐を外す。中身は本人だけに見せる（I36）。api と nd: `session-handoffs` |
 | 24 | NDF の設定の取り込み（`ndf_setting_pulls`）を断る・設定の一覧から外す | `ndf-setting-pulls.ts`・`ndf-settings-view.ts` | 分岐を外す。api: `ndf-setting-pulls`、web: `ndf-settings-view` |
 | 25 | PC から転送の案に書けるプロジェクトを、選んだ材料と ndf-home に絞る | `secret-scans.ts` の `allowedProjects` | できた。ミッションのセッションでは、本人が書けるすべてにし、確定を待たずに [その場で送る](secret-transfer.md#確定を待たずに送る)。ミッションでないセッションの案では、絞ったままにする。api: `secret-transfers`・`setting-plans-create` |
-| 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | ミッションでは案内も断りも外す。ログと操作の記録に値を書かない決まりは、nd-factory の側の守りなので変えない。オンボーディングの分（`onboarding-command.ts`）はできた。nd: `onboarding-command`、api: `setting-plans-create` |
+| 26 | 会話・ファイル・コミットに秘密の値を書かない案内と、秘密の形を見つけて断る検査 | `consult_guide`・`session-project.ts`・`onboarding-command.ts`・`setting-plans.ts` の `hasSecretShape`・`session-messages.ts` の `isBlockedText` | できた。ミッションでは案内も断りも外した。設定の案は、nd ランタイムも API も秘密の形で断らない。シークレットの用途（`description`）だけは、どのセッションにも掛かる [登録の決まり](detail/secrets.md#登録する操作) で断る。ログと操作の記録に値を書かない決まりと、設定の控えの取り込みと書き出しで秘密の形を除く検査は、nd-factory の側の守りなので変えない。nd: `onboarding-command`・`setting-plans`・`setting-plans-run`・`hook`、api: `setting-plans-create`・`setting-plans-secret-entry` |
 | 27 | 手元の Chrome の接続を、操作の無い 15 分と、つないでから 8 時間で切る | `browser-connections.ts` | 外した。どのセッションの接続も、[動いている間は時間で切らない](detail/browser-connections.md#期限と切れた理由)。中継の 1 本の長さの上限では、自動でつなぎ直す。api: `browser-connections`、web: `browser-connection` |
 | 28 | ミッションシナリオとオンボーディングの「守ること」と、確定を待つ手順 | `packages/contracts/data/mission-scenarios/skills/*/SKILL.md`・`onboarding_guide`・シナリオの定義 | できた。[シナリオへの当たり](mission-freedom.md#ミッションシナリオへの当たり) に書いた。`onboarding_guide` の秘密の形の案内は、断る検査と一緒に外した（26 の行）。pkg: `contracts/mission-scenarios`、nd: `mission-scenarios.integration` |
 | 29 | Google の中継を、相談のセッションでは使わない（設計だけで、まだ無い） | [Google アカウント](google-account.md) | 作るときに、アカウントの連携ならミッションでも使えるようにする |
