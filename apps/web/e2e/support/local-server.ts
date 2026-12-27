@@ -86,6 +86,7 @@ export function machineRow(over: Row = {}): Row {
     own_service: null,
     terminals: null,
     stop: { supported: true, reported: null, wanted: null },
+    detach: { supported: false, progress: null },
     container_concurrency: null,
     storage: null,
     reserve_missing: false,

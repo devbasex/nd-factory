@@ -181,6 +181,8 @@ describe("runCommand: ミッションの証明", { timeout: RUN_TIMEOUT_MS }, ()
         return ok("");
       }
       if (args[0] === "stop") alive = false;
+      // 決めた操作が、止める相手を確かめる
+      if (args[1] === "inspect" && args.includes("--format")) return ok(`${args.at(-1)} ${MACHINE_ID} ${args.at(-1)?.endsWith("-docker") === true ? "docker" : "session"}`);
       if (args[0] === "inspect" || args[1] === "inspect") return alive ? ok(JSON.stringify([{ State: { Running: true }, Config: { Labels: labels } }])) : { code: 1, stdout: "", stderr: "No such container" };
       return ok("");
     };

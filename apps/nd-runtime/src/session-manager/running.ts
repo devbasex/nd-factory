@@ -1,25 +1,24 @@
 import { freemem } from "node:os";
-import { approvalEvidenceFile } from "@nd-factory/contracts/approval-evidence";
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
+import { placeApprovalFile } from "../docker-operations/session-files.ts";
 import { sessionRunner } from "../session-shell.ts";
 import { LABEL, type SessionManager, sessionNames } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
-import type { ContainerFiles } from "./container-files.ts";
 import type { Standbys } from "./standby.ts";
 import type { SecretPlacer } from "./secrets.ts";
 
 // 動いているセッションの様子と、その中で打つ手順の入口
 
 /** 動いているセッション */
-export function createRunning(deps: ManagerDeps, { run, version, inspectContainer }: SessionHost, { standbyAt }: Standbys, { maskOf }: SecretPlacer, { writeApprovalFile }: ContainerFiles) {
+export function createRunning(deps: ManagerDeps, { run, version, inspectContainer }: SessionHost, { standbyAt }: Standbys, { maskOf }: SecretPlacer) {
   const { docker, machineId } = deps;
 
   const runnerOf: SessionManager["runnerOf"] = (sessionId, command) => sessionRunner(docker, [sessionNames(sessionId, machineId).container], command, async () => await maskOf(sessionId));
 
   const takesApprovalEvidence: SessionManager["takesApprovalEvidence"] = async (sessionId) => (await inspectContainer(sessionNames(sessionId, machineId).container, sessionId))?.mission === true;
 
-  const placeApprovalEvidence: SessionManager["placeApprovalEvidence"] = async (sessionId, evidence) => await writeApprovalFile(sessionNames(sessionId, machineId).container, approvalEvidenceFile(evidence), `${JSON.stringify(evidence)}\n`);
+  const placeApprovalEvidence: SessionManager["placeApprovalEvidence"] = async (sessionId, evidence) => await placeApprovalFile(deps, sessionId, evidence).then(({ code }) => code === 0, () => false);
 
   const state: SessionManager["state"] = async () => {
     const state = await version();

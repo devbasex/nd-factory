@@ -2,7 +2,7 @@ import { useContext } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import type { EditorPanelId } from "../../ui/panels.ts";
 import { idsOfPath } from "../frame/dock-places.ts";
-import { FileSearchContext } from "../frame/panel-dock.ts";
+import { FileSearchContext } from "../frame/file-search.ts";
 import { useOpenFiles } from "./editor-open-files.ts";
 import { EditorPanel } from "./editor-panel.tsx";
 import { SessionFeedContext } from "./session-feed.ts";

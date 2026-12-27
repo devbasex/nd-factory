@@ -258,6 +258,8 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["teams.delete", { team_id: TEAM, version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
   ["machine_detaches.create", { machine_id: MCH2, removal_kind: "compromised" }],
+  ["session_containers.pause", on(DEV)],
+  ["session_containers.unpause", on(DEV)],
   ["session_containers.delete", on(DEV, { confirmed: WORKING })],
   ["session_editors.open", on(DEV)],
   ["session_editors.close", async (w) => on(DEV, { editor_id: await editorOf(w, DEV) })],

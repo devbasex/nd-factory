@@ -123,29 +123,36 @@ export const teamsUnchanged = (machine: Pick<MachineRow, "enabled_team_ids">): C
 // 登録の解除の理由の種類（machines.delete の入力の 2 つに、利用者を消したときの owner_deleted を足す）
 export type RemovalKind = NonNullable<MachineRow["removal_kind"]>;
 
-// 値の有無によらず通る条件（接続の行の削除に使う。行が無くても通る）
-const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
+// 値の有無によらず通る条件（接続の行などの削除に使う。行が無くても通る）
+export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 // 登録を解除する書き込み: [マシンの行を deleted にする（行の版と、解除していないことを条件にする）, 削除待ちのフラグを作る,
 // 接続の行を消す, 持ち主のマシンの数を 1 引く, 止めたキーの行を作る（止めたか、盗まれた疑いで解除したときだけ）]。1 回のトランザクションで確定する。
 // フラグを作る書き込みと接続の行を消す書き込みを同じトランザクションにするので、フラグが立った後に接続の行が残らない
 export function buildRetire(row: MachineRow, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
-  const at = new Date(nowMs).toISOString();
-  const mark: Omit<PurgeMarkRow, "incarnation" | "schema_version"> = { machine_id: row.machine_id, user_id: row.user_id, deleted_at: at, purge_pending: PURGE_PENDING };
   return [
     {
       table: "local",
       op: "update",
       key: machineKey(row),
       update: [
-        { kind: "set", path: "state", value: "deleted" },
-        { kind: "set", path: "deleted_at", value: at },
-        { kind: "set", path: "removal_kind", value: kind },
+        ...Object.entries(retiredColumns(kind, nowMs)).map(([path, value]): UpdateAction => ({ kind: "set", path, value })),
         { kind: "increment", path: "version", by: 1 },
       ],
       condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.ne("state", "deleted")),
       onConflict: "state_mismatch",
     },
+    ...retireAlso(row, kind, nowMs),
+  ];
+}
+
+/** 登録を解除したマシンの行に書く列。PC が自分で解除するときは、要求の照合の書き込みに重ねる */
+export const retiredColumns = (kind: RemovalKind, nowMs: number) => ({ state: "deleted", deleted_at: new Date(nowMs).toISOString(), removal_kind: kind }) as const;
+
+/** 登録を解除するときに、マシンの行と同じトランザクションで書くもの */
+export function retireAlso(row: MachineRow, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
+  const mark: Omit<PurgeMarkRow, "incarnation" | "schema_version"> = { machine_id: row.machine_id, user_id: row.user_id, deleted_at: new Date(nowMs).toISOString(), purge_pending: PURGE_PENDING };
+  return [
     putIfAbsent({ table: "local", item: rowToCreate(purgeMarkCodec, mark), onConflict: "fail" }),
     { table: "local", op: "delete", key: { pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` }, condition: ANY, onConflict: "fail" },
     // 数の行は、登録したマシンの分があるので 0 より大きい。足りなければ（行が壊れている）確定せず 503 にする

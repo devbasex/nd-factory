@@ -1,18 +1,17 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type UnsavedWork } from "@nd-factory/contracts/rows/local";
-import { RELAY_ROOT } from "../collect.ts";
-import { RELAY_VOLUME, sessionNames, volume } from "../session-containers.ts";
+import { sessionNames } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
-import type { Stops } from "./stop.ts";
+import { type Stops, UNCOUNTED } from "./stop.ts";
 
 // セッションを削除する。保存していない作業が、人の確かめたものと違えば消さない
 
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 /** 削除の手順 */
-export function createRemoval(deps: ManagerDeps, { must, launch, inspect, inspectContainer, oneOff }: SessionHost, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops) {
+export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect, inspectContainer }: SessionHost, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops) {
   const { machineId } = deps;
 
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
@@ -26,9 +25,10 @@ export function createRemoval(deps: ManagerDeps, { must, launch, inspect, inspec
     const images = await inspect("volume", names.images, i.session_id);
     const exchange = await inspect("volume", names.exchange, i.session_id);
     if (work !== null) {
-      const tag = container?.image ?? (await ensureImage().catch(() => null));
+      // 数える一時のコンテナは、コンテナが無ければ共通のイメージで動く。用意できなければ数えられない
+      const countable = container !== null || (await ensureImage().then(() => true, () => false));
       const check = async (running: boolean): Promise<SessionReport | null> => {
-        const unsaved = await countUnsaved(names.work, tag);
+        const unsaved = countable ? await countUnsaved(i.session_id) : UNCOUNTED;
         return !hasUnsavedWork(unsaved) || sameUnsaved(unsaved, i.confirmed) ? null : { ...ident, kind: "unsaved", state: running ? "running" : "stopped", unsaved };
       };
       const refused = await check(container?.running === true);
@@ -41,13 +41,17 @@ export function createRemoval(deps: ManagerDeps, { must, launch, inspect, inspec
         if (changed !== null) return changed;
       }
     }
-    if (sidecar !== null) await must("delete_failed", ["rm", "--force", names.sidecar]);
-    if (container !== null) await must("delete_failed", ["rm", "--force", names.container]);
-    if (images !== null) await must("delete_failed", ["volume", "rm", names.images]);
-    if (exchange !== null) await must("delete_failed", ["volume", "rm", names.exchange]);
-    // 相談の会話は、サーバーからも消える。残りを送り直さないよう、受け渡しの場所を先に消す
-    if (i.consultation !== undefined) await script(await launch(oneOff(container?.image ?? (await ensureImage()), ["--user", "0", "--network", "none", ...volume(RELAY_VOLUME, RELAY_ROOT)], ["forget", i.session_id])), "delete_failed");
-    if (work !== null) await must("delete_failed", ["volume", "rm", names.work]);
+    const { session_id } = i;
+    if (sidecar !== null) await mustOperate("delete_failed", { name: "session_part_remove", session_id, part: "sidecar" });
+    // 相談の会話は、サーバーからも消える。残りを送り直さないよう、受け渡しの場所を先に消す。止めたコンテナのイメージで動くので、コンテナより前に消す
+    if (i.consultation !== undefined) {
+      if (container === null) await ensureImage();
+      await script(await operate({ name: "one_off_run", task: { kind: "forget_relay", session_id } }), "delete_failed");
+    }
+    if (container !== null) await mustOperate("delete_failed", { name: "session_part_remove", session_id, part: "session" });
+    if (images !== null) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "images" });
+    if (exchange !== null) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "exchange" });
+    if (work !== null) await mustOperate("delete_failed", { name: "session_volume_remove", session_id, volume: "work" });
     await deps.carryIn?.forget(i.session_id);
     await deps.forgetLeft?.(i.session_id);
     return { ...ident, kind: "deleted" };

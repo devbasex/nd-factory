@@ -14,6 +14,7 @@ import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
 import { createCarryReceiver } from "../src/session-carry-receiver.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import type { Harness } from "./fixtures/run-harness.ts";
+import { createOwned } from "./fixtures/session-manager.ts";
 import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -49,10 +50,10 @@ const turn = (on: boolean): void => {
 };
 const ready = (part: CarryPart): object => ({ result: "ready", url: URLS[part], bytes: sealed[part].length, machine_id: OTHER, generation: 3, created_at: CREATED, expires_at: "2026-12-10T01:10:00.000Z" });
 
+let owned = createOwned();
 /** 始める手順がどれも成功し、始まると動いているコンテナが 1 つある docker */
 const docker: CommandRunner = async (args) => {
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
-  const missing = { code: 1, stdout: "", stderr: "Error: No such container" };
   const at = args.indexOf("/opt/nd-session/session.sh");
   if (at !== -1) {
     scripts.push(args.slice(at + 1).join(" "));
@@ -63,15 +64,14 @@ const docker: CommandRunner = async (args) => {
   if (args[0] === "version") return ok("29.0.0");
   if (args[0] === "start") running = true;
   if (args[0] === "ps") return ok(running ? `${SES} running` : "");
-  if (args[0] === "container" && args.at(-1) === NAMES.container && running) return ok(JSON.stringify([{ Config: { Labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": SES } }, State: { Running: true }, Image: "sha256:made", HostConfig: {} }]));
-  if (args[0] === "container") return missing;
-  if (args[0] === "volume" && args[1] === "inspect") return { ...missing, stderr: "Error: no such volume" };
-  return ok("sha256:made");
+  if (args[0] === "container" && args.at(-1) === NAMES.container && running && !args.includes("--format")) return ok(JSON.stringify([{ Config: { Labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": SES } }, State: { Running: true }, Image: "sha256:made", HostConfig: {} }]));
+  return owned.answer(args) ?? ok("sha256:made");
 };
 
 beforeEach(async () => {
   h = await createStridedHarness({ server: { interval: 2 } });
   [restored, scripts, running, preparing] = [[], [], false, async () => undefined];
+  owned = createOwned();
   answers = { first: { runs: "continue", interrupted: [], kept: 0, omitted: OMITTED.first }, rest: { runs: "none", interrupted: [], kept: 0, omitted: OMITTED.rest } };
   const identity = await generateHybridIdentity();
   await writeFile(join(h.dir, RECEIVING_KEY_FILE), `${identity}\n`);

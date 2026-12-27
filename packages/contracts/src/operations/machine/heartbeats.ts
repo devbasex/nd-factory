@@ -14,6 +14,7 @@ import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
 import { checkStatuses, statusList } from "./conversations.ts";
 import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
+import { detachWanted } from "./machine-detaches.ts";
 import { projectDocumentPlace, sessionDocumentPlace, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
 import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
 import { containerIdent, requestIntervalSeconds } from "./shared.ts";
@@ -63,8 +64,9 @@ export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 export const heartbeatContainers = z.strictObject({
   state: containerHostState,
   // standby_at は、動いているセッションが待機モードに入った時刻（入っていなければ null。session-restarts.md の「待機モード」）。
+  // state の paused は、一時停止で凍ったコンテナ（docker ps の State が paused）。機能 pause を知らせない版は載せない。
   // nd ランタイムがまだ確かめていないセッションと、この項目を知らない前の版は載せない（サーバーは前の値を残す）
-  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
+  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped", "paused"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
   // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
   free_memory_bytes: z.int().min(0).optional(),
 });
@@ -243,6 +245,8 @@ export const heartbeatResponse = z.object({
   stop_seen: z.int().min(1).optional(),
   // フロントから受けて、まだ PC が受けていない休ませる・戻す操作（pc-stop.md の「止めた印」）。受けた ID が届くまで毎回載せる
   stop_wanted: machineStopOrder.optional(),
+  // つながっている PC の切り離しの指示（#2815）。機能 machine_detach を知らせた nd ランタイムにだけ、切り離しが終わるか取りやめるまで毎回載せる
+  detach_wanted: detachWanted.optional(),
   // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
   // この項目を知らない前の API は載せず、nd ランタイムはどのフラグも Off として扱う
   feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),

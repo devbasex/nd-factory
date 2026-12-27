@@ -69,6 +69,11 @@
       "ok": false,
       "status": 409,
       "reason": "runtime_outdated"
+    },
+    {
+      "ok": false,
+      "status": 409,
+      "reason": "session_paused"
     }
   ],
   "byRole": null,

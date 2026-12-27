@@ -25,6 +25,7 @@ const CLOSED = refuse(409, "terminal_closed");
 const REFUSALS: Readonly<Record<string, HandlerOutput>> = {
   not_found: NOT_OWNER,
   state_mismatch: refuse(409, "session_not_running"),
+  session_paused: refuse(409, "session_not_running"),
   containers_unavailable: refuse(409, "machine_offline"),
 };
 const refusalOf = (output: HandlerOutput): HandlerOutput => (output.result.ok ? undefined : REFUSALS[String(output.result["reason"])]) ?? output;

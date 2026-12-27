@@ -62,7 +62,7 @@ export async function createLinkWorld(side: LinkSide, sessions: readonly string[
     now: Date.now,
     log: () => undefined,
   });
-  const local = createSessionJobs({ runnerOf: () => refuse, maskedRunnerOf: () => refuse, operate: async (operation) => await container.operate(operation) });
+  const local = createSessionJobs({ runnerOf: () => refuse, maskedRunnerOf: () => refuse, operate: async (operation) => await container.operate(operation), readRelayFile: async () => null });
   const renew = async (source = PART): Promise<void> => {
     await container.update({ version: `2026.1227.${901 + source.length}`, sha256: sha256Hex(source), protocol: CHANNEL_PROTOCOL }, true, async () => Buffer.from(source));
     await container.keep();

@@ -5,7 +5,7 @@ import { type AreaOperations, DOCKER_SHORT_MS, type DockerOperationDeps, outcome
 // セッションの範囲の、Docker の決めた操作
 
 /** 自分のマシンのセッションのコンテナの ID。違うコンテナなら断る */
-export const ownSessionId = async (deps: DockerOperationDeps, sessionId: string): Promise<string> =>
+export const ownSessionId = async (deps: Pick<DockerOperationDeps, "docker" | "machineId">, sessionId: string): Promise<string> =>
   (await ownContainerId(deps, sessionNames(sessionId, deps.machineId).container, "session")) ?? refuse("このマシンのセッションのコンテナではありません");
 
 export const OPERATIONS: AreaOperations<"sessions"> = {

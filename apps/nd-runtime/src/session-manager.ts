@@ -1,5 +1,5 @@
 import { createClock } from "@nd-factory/core/clock";
-import { type SessionManager, type SessionManagerDeps, sessionNames } from "./session-containers.ts";
+import { type SessionManager, type SessionManagerDeps } from "./session-containers.ts";
 import { createSessionHost, type ManagerDeps } from "./session-manager/host.ts";
 import { createInstructionQueue } from "./session-manager/queue.ts";
 import { createImageBuilder, createSessionImages } from "./session-manager/images.ts";
@@ -39,19 +39,19 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
 
   const builder = createImageBuilder(deps, host);
   const images = createSessionImages(deps, host, builder);
-  const projectImages = createProjectImages(deps, host, images, createProjectBuilds(deps, host, builder, images));
+  const projectImages = createProjectImages(deps, host, images, createProjectBuilds(deps, host, builder));
   const upkeep = createImageUpkeep(deps, host, images, projectImages);
 
-  const files = createContainerFiles(deps);
+  const files = createContainerFiles(deps, host);
   const tools = createContainerTools(deps, host, files);
   const hooks = createHooks(deps, host, files);
   const standbys = createStandbys(deps, host, queue);
   const placedLists = createPlacedLists(deps, files);
   const placedProjects = createPlacedProjects(deps, host, queue, files);
-  const secrets = createSecretPlacer(deps, host, queue, tools);
+  const secrets = createSecretPlacer(deps, host, queue);
   const tokens = createTokenPlacer(deps, files, secrets);
   const collector = createCollector(deps, host);
-  const sidecars = createSidecars(deps, host, files, secrets);
+  const sidecars = createSidecars(deps, host, secrets);
 
   const consultations = createConsultations(deps, host, images);
   const stops = createStops(deps, host, queue, files);
@@ -64,14 +64,13 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   });
   const removal = createRemoval(deps, host, images, stops);
   const instructions = createInstructions(deps, host, queue, files, secrets, { start, stops, removal, consultations });
-  const running = createRunning(deps, host, standbys, secrets, files);
+  const running = createRunning(deps, host, standbys, secrets);
 
   return {
     ...running,
     ...createOneOffArgs(deps, host, images),
-    consultationDiff: consultations.consultationDiff,
     missions: consultations.missions,
-    placeCloudTokens: async (sessionId, sent) => await tokens.cloudScript(sessionNames(sessionId, deps.machineId).container, sent === null ? "empty" : "write", sent ?? undefined),
+    placeCloudTokens: tokens.renewCloudTokens,
     placeMissionToken: tokens.placeMissionToken,
     maskOf: secrets.maskOf,
     values: {
@@ -79,6 +78,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
       takeGivenSecrets: secrets.takeGivenSecrets,
       secretsPlaced: (sessionId) => deps.onSecretsPlaced?.(sessionId),
       takeCloudTokens: tokens.takeCloudTokens,
+      receivedCloudTokens: tokens.receivedCloudTokens,
       missionApi: () => deps.missionApi?.() ?? null,
     },
     giveSecrets: secrets.giveSecrets,

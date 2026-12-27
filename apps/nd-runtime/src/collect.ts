@@ -45,6 +45,8 @@ export const PROJECTS_LINKS = "projects-links";
 
 const DAY_MS = 86_400_000;
 const CONTAINER_JSON_MAX_BYTES = 4_096;
+/** セッションの共有ディレクトリから 1 回に読むファイルの上限。引継ぎ文書の写し（64 KB が 16 個）は、JSON の書き方で膨らんでも収まる */
+const RELAY_FILE_MAX_BYTES = 8 * 1_048_576;
 const ACCOUNT_NAME_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
 export type DockerResult = CommandResult;
@@ -342,6 +344,25 @@ async function realDirectory(path: string): Promise<string | null> {
   const info = await lstat(path).catch(() => null);
   if (info === null || !info.isDirectory()) return null;
   return await realpath(path).catch(() => null);
+}
+
+/**
+ * コンテナの部分が、`root` の下のセッションの共有ディレクトリのファイルを読む。中身はセッションが書くので、リンク・パイプ・上限を超えるものは読まない。
+ * 無いか読めなければ null
+ */
+export async function readRelayFile(root: string, sessionId: string, file: string): Promise<string | null> {
+  const dir = await realDirectory(join(root, sessionId));
+  if (dir === null) return null;
+  const handle = await open(join(dir, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (handle === null) return null;
+  try {
+    const info = await handle.stat();
+    return info.isFile() && info.size <= RELAY_FILE_MAX_BYTES ? await handle.readFile("utf8") : null;
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
 }
 
 type ContainerJson = { dockerContainerId: string | null; name: string | null };

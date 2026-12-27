@@ -5,7 +5,7 @@ import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/ma
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { sessionNames, type SessionManager } from "../src/session-containers.ts";
-import { createSessionManager } from "../src/session-manager.ts";
+import { createOperatingManager, createOwned } from "./fixtures/session-manager.ts";
 import { PROJECT_IMAGE_NAME } from "../src/project-image.ts";
 import { COLLECTOR_IMAGE } from "../src/session-image.ts";
 import { MACHINE_ID } from "./support.ts";
@@ -31,18 +31,19 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-/** `answer` が答えないコマンドは成功にする。コンテナとボリュームは、`answer` が答えなければ無い */
-function make(answer: Answer, over: object = {}) {
+/** `answer` が答えないコマンドは成功にする。コンテナとボリュームは、`answer` が答えなければ、作ったものだけがある */
+function make(answer: Answer, over: object = {}, operating: (docker: CommandRunner) => CommandRunner = (docker) => docker, running: ReadonlySet<string> = new Set()) {
+  const owned = createOwned(running);
   const lines: string[] = [];
   const problems: string[] = [];
   const docker: CommandRunner = async (args) => {
     const line = args.join(" ");
     lines.push(line);
     if (args[0] === "version") return ok("29.4.3\n");
-    return answer(args, line) ?? (/^(?:container|volume) inspect /.test(line) ? bad("Error: no such container") : ok());
+    return answer(args, line) ?? owned.answer(args) ?? ok();
   };
-  const m: SessionManager = createSessionManager({
-    dir: root, machineId: MACHINE_ID, docker, collectorName: COLLECTOR, bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined,
+  const m: SessionManager = createOperatingManager({
+    dir: root, machineId: MACHINE_ID, docker, operationDocker: operating(docker), collectorName: COLLECTOR, bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined,
     receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined,
     onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: (reason) => void problems.push(reason), ...over,
   });
@@ -114,6 +115,55 @@ describe("始める手順の途中の失敗", () => {
     const { m, problems } = make((_args, line) => (line.includes("/opt/nd-session/project-image.json") ? bad() : undefined));
     expect(await reportsOf(m, instruction())).toMatchObject([{ kind: "running", project_image: { code: "unreadable", text: "" } }]);
     expect(problems).toContain("project_image_not_noted");
+  });
+});
+
+describe("決めた操作の呼び出し", () => {
+  /** 組み立てが直に打つ `docker` と、決めた操作が打つ `docker` を分けて記録する。サイドカーを使うミッションのセッションで、材料も渡す */
+  const separated = (over: object = {}) => {
+    const operated: string[][] = [];
+    const running = new Set<string>();
+    const answer: Answer = (args, line) => {
+      if (args[0] === "start") running.add(String(args[1]));
+      if (args[0] === "stop") running.delete(String(args[1]));
+      if (line.includes("session.sh unsaved")) return ok(JSON.stringify({ changes: 0, commits: 0, stashes: 0, unknown: false }));
+      if (line.startsWith("image inspect nd-session")) return bad();
+      return undefined;
+    };
+    const made = make(answer, { collectorReplaced: () => true, ...over }, (docker) => async (args, opts) => {
+      operated.push([...args]);
+      return await docker(args, opts);
+    }, running);
+    return { ...made, operated };
+  };
+  const mission = (over: Partial<SessionInstruction> = {}): SessionInstruction =>
+    instruction({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000e1", web: false, mission: true }, materials: [{ project_id: "prj_01890a5d-ac96-774b-bcce-0000000000c1", name: "web", progress: { items: [], runs: [] }, repositories: [{ github_repo: "acme/web", primary: true, branch: null, doc_paths: ["docs"] }] }], ...over });
+  /** コンテナ・ボリューム・イメージを作り、始め、止め、消すコマンド */
+  const changes = (args: readonly string[]): boolean => /^(?:create|run|start|stop|rm|build|pull|update|cp|volume (?:create|rm))\b/.test(args.join(" "));
+
+  it("開始・停止・削除のどれも、コンテナとイメージを変えるコマンドは決めた操作だけが打ち、ホストのパスと Docker のソケットをマウントしない", async () => {
+    const { m, lines, operated } = separated();
+    expect((await reportsOf(m, mission())).at(-1)).toMatchObject({ kind: "running" });
+    expect((await reportsOf(m, mission({ generation: 2, kind: "stop" }))).at(-1)).toMatchObject({ kind: "stopped" });
+    expect((await reportsOf(m, mission({ generation: 3, kind: "delete" }))).at(-1)).toMatchObject({ kind: "deleted" });
+
+    const byOperation = operated.filter(changes);
+    expect(lines.filter((line) => changes(line.split(" ")))).toEqual(byOperation.map((args) => args.join(" ")));
+    // 一時のコンテナは、始める・止める・消すのどの手順のものも通る
+    for (const step of ["init", "access", "share", "consult-material", "consult-materials", "unsaved", "forget"]) expect(byOperation.some((args) => args[0] === "run" && args.includes(step)), step).toBe(true);
+    expect(new Set(byOperation.map(([first]) => first))).toEqual(new Set(["volume", "run", "build", "create", "pull", "start", "stop", "rm"]));
+    const mounts = byOperation.flatMap((args) => args.filter((_, i) => args[i - 1] === "--mount"));
+    expect(mounts.length).toBeGreaterThan(0);
+    for (const mount of mounts) expect(mount).toMatch(/^type=volume,src=nd-/);
+  });
+
+  it("始める途中で通常のコンテナを動かせなくなったら、決めた操作が作らずに断る", async () => {
+    let allowed = true;
+    const { m, operated } = separated({ containersAllowed: () => allowed, deliverSettings: async () => undefined, onReport: () => {
+      if (m.reports().some((r) => r.kind === "step" && r.step === "container")) allowed = false;
+    } });
+    expect((await reportsOf(m, instruction())).at(-1)).toMatchObject({ kind: "failed", step: "container", problem: { code: "storage_reserving" } });
+    expect(operated.some(([first]) => first === "create" || first === "start")).toBe(false);
   });
 });
 

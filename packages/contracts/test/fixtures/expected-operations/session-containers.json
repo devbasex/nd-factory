@@ -9,6 +9,8 @@
     "session_containers.stop": { "sameTarget": ["session_id"] },
     "session_containers.resume": { "sameTarget": ["session_id"] },
     "session_containers.restart": { "sameTarget": ["session_id"] },
+    "session_containers.pause": { "sameTarget": ["session_id"] },
+    "session_containers.unpause": { "sameTarget": ["session_id"] },
     "session_containers.rename": { "sameTarget": ["session_id"] },
     "session_containers.delete": { "sameTarget": ["session_id"] },
     "machine.session_instructions.list": { "pending": true },
