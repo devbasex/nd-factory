@@ -132,10 +132,11 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
 /** 1 つの種類に出す候補の上限。1 つの種類が多くても、ほかの種類が見えるようにする */
 export const MAX_PER_KIND = 8;
 
-// 全角と半角、大文字と小文字を分けない
-const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
+/** 全角と半角、大文字と小文字を分けない形にそろえる */
+export const fold = (text: string): string => text.normalize("NFKC").toLowerCase();
 
-const wordsOf = (query: string): readonly string[] => fold(query).split(/\s+/).filter((word) => word !== "");
+/** 空白で区切った語。形はそろえてある */
+export const wordsOf = (query: string): readonly string[] => fold(query).split(/\s+/).filter((word) => word !== "");
 
 /** 空白で区切った語を、すべて含むか */
 export const includesWords = (text: string, query: string): boolean => wordsOf(query).every((word) => fold(text).includes(word));
