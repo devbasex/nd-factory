@@ -53,7 +53,7 @@ import { HomeScreen } from "../screens/frame/home.tsx";
 import { ActivityBar, type BarStop } from "../screens/frame/activity-bar.tsx";
 import { HelpLink } from "../screens/frame/help-link.tsx";
 import { WaitingLink } from "../screens/frame/waiting-link.tsx";
-import { waitingPath } from "../screens/frame/bell-items.ts";
+import { approvalIdOf, waitingPath } from "../screens/frame/bell-items.ts";
 import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
@@ -83,6 +83,7 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { writingHere } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
+import { createSystemMessageHistory } from "../ui/system-message-history.ts";
 import { createSystemMessages, type SystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
 import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
@@ -1142,7 +1143,9 @@ function useNoticePage({ deps, state, feed, route, go, messages }: NoticePageInp
       };
       // 印を毎回変え、閉じた後に同じ通知を押しても、また出す
       const mark = `${to} ${(deps.clock ?? createClock()).epochMs()}`;
-      messages.sync([NOTICE_SCOPE], [{ scope: NOTICE_SCOPE, kind: "kept", mark, style: "action", title: t("systemMessages.noticeKept.title"), text: t("systemMessages.noticeKept.text"), detail: <Button onClick={leave}>{t("systemMessages.noticeKept.go")}</Button> }]);
+      const approvalId = approvalIdOf(new URLSearchParams(to.split("?")[1]).get("item") ?? "");
+      const record = { title: { key: "systemMessages.noticeKept.title" }, lines: [{ key: "systemMessages.noticeKept.text" }], targets: approvalId === null ? [] : [{ approval_id: approvalId }] } as const;
+      messages.sync([NOTICE_SCOPE], [{ scope: NOTICE_SCOPE, kind: "kept", mark, style: "action", title: t(record.title.key), text: t("systemMessages.noticeKept.text"), record, detail: <Button onClick={leave}>{t("systemMessages.noticeKept.go")}</Button> }]);
     },
   });
 }
@@ -1178,7 +1181,9 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
   const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
   const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
-  const [systemMessages] = useState(() => createSystemMessages());
+  const [history] = useState(() => createSystemMessageHistory(clock));
+  const [systemMessages] = useState(() => createSystemMessages(undefined, history.record));
+  useEffect(() => history.attach(device?.screen ?? null), [history, device]);
   const [watched, setWatched] = useState<WatchedMachines>(new Map());
   const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
   useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });

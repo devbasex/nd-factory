@@ -12,8 +12,8 @@ const oneStorage = () => {
   const storage = memory();
   return () => storage;
 };
-const docker: SystemMessage = { scope: "pc-1", kind: "collector", mark: "docker", style: "action", title: "acme-pc", text: "Docker が止まっています" };
-const done: SystemMessage = { scope: "pc-1", kind: "update", mark: "done:1", style: "notice", title: "acme-pc", text: "更新しました" };
+const docker: SystemMessage = { scope: "pc-1", kind: "collector", mark: "docker", style: "action", title: "acme-pc", text: "Docker が止まっています", record: { lines: [], targets: [] } };
+const done: SystemMessage = { scope: "pc-1", kind: "update", mark: "done:1", style: "notice", title: "acme-pc", text: "更新しました", record: { lines: [], targets: [] } };
 const kinds = (store: ReturnType<typeof createSystemMessages>) => store.snapshot().map(({ scope, kind }) => `${scope}/${kind}`);
 
 describe("システムメッセージの口", () => {

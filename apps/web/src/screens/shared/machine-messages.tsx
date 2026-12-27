@@ -4,7 +4,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
-import { messageId, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
+import { messageId, type MessageLine, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
 import { UPDATE_GROUP_SCOPE, updateGroups, updateMessage } from "./runtime-update.tsx";
 
@@ -44,6 +44,8 @@ const NOTICE_STYLES: Readonly<Record<Exclude<MachineNotice["kind"], "outdated">,
   node: "action",
 };
 
+const lineOf = ({ key, values }: MachineNotice): MessageLine => ({ key, ...(values === undefined ? {} : { values }) });
+
 type Props = {
   machines: readonly Machine[];
   /** machines が今の値か。端末の写しと、読み直せていない間の値では、出しも消しもしない */
@@ -69,7 +71,7 @@ export function MachineMessages({ machines, current, watched, client, io, reload
       const textOf = ({ key, values }: MachineNotice) => t(key, { ...values, ...(values?.at === undefined ? {} : { at: formatDateTime(values.at, { locale, timeZone }) }) });
       const notices = machineNotices(machine);
       const outdated = notices.find(({ kind }) => kind === "outdated");
-      const update = updateMessage({ machine, client, io, returnTo: routePath("R19"), reload, steps: link("local.notices.updateSteps") }, i18n, outdated === undefined ? null : textOf(outdated));
+      const update = updateMessage({ machine, client, io, returnTo: routePath("R19"), reload, steps: link("local.notices.updateSteps") }, i18n, outdated === undefined ? null : lineOf(outdated));
       const others = notices.flatMap((notice): SystemMessage[] => {
         const { kind, key, steps, values } = notice;
         if (kind === "outdated") return [];
@@ -81,6 +83,7 @@ export function MachineMessages({ machines, current, watched, client, io, reload
             mark: kind === "offline" ? `${key}:${values?.at ?? ""}` : key,
             style: NOTICE_STYLES[kind],
             text: textOf(notice),
+            record: { lines: [lineOf(notice)], targets: [{ machine_id: machine.machine_id }] },
             detail: link(steps === true ? "local.notices.updateSteps" : "systemMessages.openEnvironment"),
             quiet: kind === "offline" && saysOffline,
           },

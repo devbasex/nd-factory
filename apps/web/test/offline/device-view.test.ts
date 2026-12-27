@@ -2,11 +2,14 @@
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeviceView, type DeviceViewDeps, STATE_TARGET } from "../../src/app/device-view.ts";
+import { createSystemMessageHistory } from "../../src/ui/system-message-history.ts";
+import { createSystemMessages } from "../../src/ui/system-messages.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
+import { deleteDeviceData, settleForSignout } from "../../src/offline/erase.ts";
 import { lockNameOf } from "../../src/offline/direct-records.ts";
 import type { ListResult, ScreenRead } from "../../src/offline/sync.ts";
 import { NOW, OPS, sendSetup } from "./send-support.ts";
-import { freshIndexedDb } from "./support.ts";
+import { freshIndexedDb, openDb } from "./support.ts";
 import { drafted } from "./drafts.ts";
 
 // フロントと端末のデータをつなぐ部品。押す・送る・確定と食い違い・取り下げ・保留の件数を、フロントが読む形で確かめる
@@ -83,6 +86,34 @@ const approval: Extract<ScreenRead, { kind: "ok" }> = {
   snapshots: [{ kind: "approval", targetId: "s1", value: { project_id: "p-example", name: "example" } }],
   missing: [],
 };
+
+describe("システムメッセージの履歴の置き場", () => {
+  it("暗号化した写しに置いて読み直せ、サインアウトですべて消える", async () => {
+    const t = await setup();
+    const open = async () => {
+      const history = createSystemMessageHistory({ epochMs: () => NOW });
+      history.attach(t.view.screen);
+      await history.idle();
+      return history;
+    };
+    const history = await open();
+    createSystemMessages(() => ({ getItem: () => null, setItem: () => {} }), history.record).sync(
+      ["pc-1"],
+      [{ scope: "pc-1", kind: "collector", mark: "docker", style: "action", title: "acme-pc", record: { lines: [{ key: "local.notices.dockerUnavailable" }], targets: [{ machine_id: "pc-1" }] } }],
+    );
+    await history.idle();
+    expect((await open()).snapshot()).toEqual(history.snapshot());
+    expect(history.snapshot()).toHaveLength(1);
+    const [row] = await t.db.getAll("snapshots");
+    expect(new TextDecoder().decode(row!.data)).not.toContain("dockerUnavailable");
+
+    await settleForSignout(t.db, "signout-example");
+    await expect(deleteDeviceData(t.db, "signout-example", { onBlocked: () => {} })).resolves.toBe("deleted");
+    const next = await openDb();
+    expect(await next.count("snapshots")).toBe(0);
+    next.close();
+  });
+});
 
 describe("フロントと端末のデータ", () => {
   it("つながっていないときに押すと確定待ちになり、送らず、確定と出さない。期限は押してから 24 時間", async () => {

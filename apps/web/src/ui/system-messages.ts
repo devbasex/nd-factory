@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useSyncExternalStore } from "react";
+import type { MessageKey } from "../i18n/translate.ts";
 
 // システムメッセージ（nd-factory がトーストで出すメッセージ。docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）を出す口。
 // 出すものはどれもここの sync を通し、描くのは toast-stack.tsx だけにする
@@ -8,6 +9,23 @@ import { createContext, type ReactNode, useSyncExternalStore } from "react";
  * progress は進んでいるもので、終わるまで 1 つのトーストの文を書き替え、結果に替わる
  */
 export type MessageStyle = "action" | "notice" | "progress";
+
+/** 言語に依らない 1 行。values の at は時刻（ISO 8601）で、描く側が利用者の言語と時刻帯の形にする */
+export type MessageLine = { key: MessageKey; values?: Readonly<Record<string, string | number>> };
+
+/** どの PC・セッション・依頼のことか。名前は、描くときに ID から引く */
+type MessageTarget = { machine_id: string; session_id?: string } | { approval_id: string };
+
+/**
+ * システムメッセージの履歴（system-message-history.ts）として端末に残す中身。残すのはここに書いたものだけである。
+ * セッションの名前は依頼の文から付くことがあるので、値に入れず targets で指す。会話の本文とシークレットも入れない
+ */
+export type MessageRecord = {
+  /** 題が PC かセッションの名前なら渡さない */
+  title?: MessageLine;
+  lines: readonly MessageLine[];
+  targets: readonly MessageTarget[];
+};
 
 export type SystemMessage = {
   /** 出どころ（PC の ID など）。sync が、直ったものを出どころごとに見分ける */
@@ -20,6 +38,8 @@ export type SystemMessage = {
   title: string;
   /** 題だけで足りるなら渡さない */
   text?: string;
+  /** 履歴に残す中身。title と text は今の言語の文で名前も含むので、履歴には残さない */
+  record: MessageRecord;
   /** 手順へのリンク・ボタン・進み具合。無ければ文だけを出す */
   detail?: ReactNode;
   /** 期限のある問いとその結果。どの出し方のものより先に出す */
@@ -56,7 +76,16 @@ export type SystemMessages = {
   snapshot: () => readonly SystemMessage[];
 };
 
-export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "setItem"> = () => window.localStorage): SystemMessages {
+/** 1 回の sync で分かったこと。履歴が受け取る */
+export type SyncedMessages = {
+  scopes: readonly string[];
+  /** まだ直っていないものの ID。出していないもの（閉じたもの・quiet）も入る */
+  alive: ReadonlySet<string>;
+  /** 出しているもの。isNew は、この sync で出し始めた出来事か */
+  shown: readonly { message: SystemMessage; isNew: boolean }[];
+};
+
+export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "setItem"> = () => window.localStorage, onSynced: (synced: SyncedMessages) => void = () => {}): SystemMessages {
   let current: readonly SystemMessage[] = [];
   // 端末に書けないときは、開いている間だけ覚える
   let done: Done = {};
@@ -89,9 +118,11 @@ export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "s
       const wasShown = (message: SystemMessage) => current.some((one) => messageId(one) === messageId(message) && one.mark === message.mark);
       const groupDone = ({ group }: SystemMessage) => group !== undefined && marks[group] !== undefined;
       const fresh = messages.filter((message) => message.quiet !== true && !groupDone(message) && (wasShown(message) || marks[messageId(message)] !== message.mark));
+      const shown = fresh.map((message) => ({ message, isNew: !wasShown(message) }));
       // 出ているものの順を変えず、新しいものを後ろに足す
       const kept = current.flatMap((one) => (scopes.includes(one.scope) ? fresh.filter((message) => messageId(message) === messageId(one)) : [one]));
       show([...kept, ...fresh.filter((message) => !kept.includes(message))]);
+      onSynced({ scopes, alive: ids, shown });
     },
     close(id) {
       finish(id);
