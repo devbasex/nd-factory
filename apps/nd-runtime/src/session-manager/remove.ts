@@ -16,7 +16,6 @@ export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect
 
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("delete");
-    deps.forgetCloudTokens(i.session_id);
     const ident = { session_id: i.session_id, generation: i.generation };
     const names = sessionNames(i.session_id, machineId);
     const container = await inspectContainer(names.container, i.session_id);
@@ -24,16 +23,19 @@ export function createRemoval(deps: ManagerDeps, { operate, mustOperate, inspect
     const work = await inspect("volume", names.work, i.session_id);
     const images = await inspect("volume", names.images, i.session_id);
     const exchange = await inspect("volume", names.exchange, i.session_id);
+    const running = container?.running === true;
+    // 動いているセッションは、下で断れば動き続ける。クラウドの証明の入れ替えは、断らないと決めて止めるとき（halt）にやめる
+    if (!running || work === null) deps.forgetCloudTokens(i.session_id);
     if (work !== null) {
       // 数える一時のコンテナは、コンテナが無ければ共通のイメージで動く。用意できなければ数えられない
       const countable = container !== null || (await ensureImage().then(() => true, () => false));
-      const check = async (running: boolean): Promise<SessionReport | null> => {
+      const check = async (alive: boolean): Promise<SessionReport | null> => {
         const unsaved = countable ? await countUnsaved(i.session_id) : UNCOUNTED;
-        return !hasUnsavedWork(unsaved) || sameUnsaved(unsaved, i.confirmed) ? null : { ...ident, kind: "unsaved", state: running ? "running" : "stopped", unsaved };
+        return !hasUnsavedWork(unsaved) || sameUnsaved(unsaved, i.confirmed) ? null : { ...ident, kind: "unsaved", state: alive ? "running" : "stopped", unsaved };
       };
-      const refused = await check(container?.running === true);
+      const refused = await check(running);
       if (refused !== null) return refused;
-      if (container?.running === true) {
+      if (running) {
         // 数えてから止まるまでの間にも、作業は進む。止めた後にもう一度数える
         await halt(i, step);
         step("delete");

@@ -150,9 +150,23 @@ describe("割り当てを移す・プロジェクトを永久にアーカイブ�
     expect(await w.move(human(OWNER), { to_team_id: id("team", 0xdead) })).toMatchObject(refusal(404, "not_found"));
     expect(await w.move(human(OWNER), { version: 9 })).toMatchObject(refusal(409, "version_mismatch"));
     expect(await w.move(human(MEMBER))).toMatchObject(refusal(403, "role_insufficient"));
-    w.project(PRJ, TEAM, { progress_db_rotation_pending: true });
-    expect(await w.move()).toMatchObject(refusal(409, "credential_rotation_in_progress"));
     expect(w.table.row("projects", PROJECT_KEY)?.["transfer_in_progress"]).toBeUndefined();
+  });
+
+  it.each([
+    ["廃した進行テーブルの DB の列を持つ前の形", { progress_db_state: "ready", progress_db_name: "acme", progress_db_role: "acme", progress_db_prep_id: "prep-1", progress_db_rotation_seq: 1, progress_db_rotation_pending: true, progress_db_rotation_attempts: 2, progress_db_secret: "acme", progress_db_secret_version: "v1" }],
+    ["廃した進行テーブルの DB の列が無い形", {}],
+  ])("%sのプロジェクトの行も、読めて、移せて、永久にアーカイブできる（#2732）", async (_, columns) => {
+    const seeded = () => {
+      const w = transferWorld();
+      const row = Object.entries(w.table.row("projects", PROJECT_KEY)!).filter(([column]) => !column.startsWith("progress_db_"));
+      w.table.seed("projects", { ...Object.fromEntries(row), ...columns } as never);
+      return w;
+    };
+    const w = seeded();
+    expect(await w.projectView()).toMatchObject({ project_id: PRJ, name: "acme-web", team_id: TEAM });
+    expect(await w.move()).toMatchObject({ ok: true });
+    expect(await seeded().archive()).toMatchObject({ ok: true });
   });
 
   it("取り下げると、止め終えていれば印がすぐ消え、まだなら止め終えた後に定期の処理が消す", async () => {

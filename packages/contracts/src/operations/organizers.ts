@@ -108,7 +108,6 @@ const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", 
 const START_REASONS = [
   { code: "organizer_limit", status: 409, when: "always" },
   { code: "project_transfer_in_progress", status: 409, when: "always" },
-  { code: "credential_rotation_in_progress", status: 409, when: "always" },
   { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
 ] as const;
 // 状態を変えた後に読み直すもの

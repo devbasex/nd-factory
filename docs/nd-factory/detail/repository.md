@@ -61,7 +61,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
 | `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/disk-space.md`・`docs/nd-factory/mission-freedom.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
-| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md`・`session-containers.md`・`work-repository.md`・`api.md`・`panel-layout.md`・`app-stack.md`・`saas-admin.md`・`runtime-update.md`・`browser-card.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`system-messages.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md`・`session-containers.md`・`work-repository.md`・`api.md`・`panel-layout.md`・`app-stack.md`・`saas-admin.md`・`runtime-update.md`・`browser-card.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
 | 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
@@ -140,7 +140,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | `nd-feature-usage <ファイル>` | `ndf supervisor` を回している間、1 日 1 回、[使われ方の少ない機能](../feature-usage.md#セッションの中で読む) を NDF の見張りが読むファイルに書く | — |
 | `npm run deploy-notice` | `ndf supervisor` の結果を受けるたびに、検証環境への [反映の失敗の知らせ](pipeline.md#反映の失敗の知らせ) を受け取る | — |
 | `nd-doc publish` | 人に見せる報告・比較・図を共有文書に出す | — |
-| `nd-doc get` の後に `nd-doc publish --url` | 出した共有文書を直す。人の作業（`human:` の行）が増えたら、オーナーの確認の一覧を直す | 人の作業 |
+| `nd-doc get` の後に `nd-doc publish --url` | 出した共有文書を直す | — |
 | `session.sh update-ndf` | NDF の新しいバージョンで計画が止まったら、コンテナの NDF を上げる | 新しいバージョン |
 
 - **手順の文書に書かず、目録へ足す**。文書に書いた手段は、会話の中で使う時機に思い出されない。目録に足すと、hook が出来事のときにその手段を 1 行で添える
@@ -192,4 +192,4 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
     - 衝突の割合は下がっていない。前の期間を数え直すと衝突が 13 回多く、前の値との差（83% と 95%）には数え方の違いが混ざる。違いの原因は分かっていない。取り込みのマージは衝突を解くときに作ることが多く、割合は高く出やすい。#1845 の後に作ってマージした Pull Request 54 件のうち 43 件は、取り込みのマージが 1 回も無い
     - 同じ期間に次の変更も入ったので、差を断片に分けた効果だけとは読めない（日時は UTC）。devbasex/ai-plugins#6980（実際に衝突する組だけをマージの列に並べる）は 2026-12-22 13:37、#1916（設計の Pull Request は断片だけを足す）は 13:47、#1915（共有のコードのファイルを分ける）は 14:33 から 19:13 までで、翻訳のファイルの残りは 21:24。`main` への切り替え（#1914）は、切り替えの Pull Request のマージが 2026-12-23 02:27、`develop` を消したのが 03:10。すべてが入った後の取り込みのマージは 1 回だけである
 - **使わない語の一覧を持つ**。同じものを違う語で呼ぶと、AI は別のものとして作る
-- **フロントの確かめは人の確認の条件（`human:`）にせず、同じ Pull Request の e2e で確かめる**。見え方・幅ごとの配置・操作の流れは e2e が assert できる。人へ回すと、確認の Issue とオーナーの確認の一覧が持ち主の手元に溜まり続ける。人に残す条件の線引きは [プロジェクトの指針](../../../.ndf/policy.md) に、e2e の置き方は [CI と手元の検査](ci.md) にある
+- **フロントの確かめは人の確認の条件（`human:`）にせず、同じ Pull Request の e2e で確かめる**。見え方・幅ごとの配置・操作の流れは e2e が assert できる。人へ回すと、確認の Issue と [受け入れテスト](../human-checks.md) が持ち主の手元に溜まり続ける。人に残す条件の線引きは [プロジェクトの指針](../../../.ndf/policy.md) に、e2e の置き方は [CI と手元の検査](ci.md) にある

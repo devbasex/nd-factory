@@ -12652,35 +12652,6 @@
 },
 "reason": {
 "type": "string",
-"const": "credential_rotation_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
 "const": "team_solo"
 },
 "fields": {
@@ -13402,35 +13373,6 @@
 "reason": {
 "type": "string",
 "const": "project_transfer_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "credential_rotation_in_progress"
 },
 "fields": {
 "type": "array",
@@ -16699,35 +16641,6 @@
 },
 "reason": {
 "type": "string",
-"const": "credential_rotation_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
 "const": "sessions_not_stopped"
 },
 "fields": {
@@ -16958,35 +16871,6 @@
 "reason": {
 "type": "string",
 "const": "project_transfer_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "credential_rotation_in_progress"
 },
 "fields": {
 "type": "array",
@@ -68057,36 +67941,6 @@
 },
 "reason": {
 "type": "string",
-"const": "credential_rotation_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
 "const": "sessions_not_stopped"
 },
 "fields": {
@@ -73602,35 +73456,6 @@
 },
 "status": {
 "type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "credential_rotation_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
 "const": 403
 },
 "reason": {
@@ -74317,35 +74142,6 @@
 "reason": {
 "type": "string",
 "const": "project_transfer_in_progress"
-},
-"fields": {
-"type": "array",
-"items": {
-"type": "string"
-}
-}
-},
-"required": [
-"ok",
-"status",
-"reason"
-],
-"additionalProperties": false
-},
-{
-"type": "object",
-"properties": {
-"ok": {
-"type": "boolean",
-"const": false
-},
-"status": {
-"type": "number",
-"const": 409
-},
-"reason": {
-"type": "string",
-"const": "credential_rotation_in_progress"
 },
 "fields": {
 "type": "array",

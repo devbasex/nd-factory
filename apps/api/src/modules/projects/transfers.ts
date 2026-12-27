@@ -113,9 +113,8 @@ export const transfersListHandler =
     return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
   };
 
-// 差し替えと移しの途中は、次の移しもアーカイブも始めない（I20）
-const blockedBy = (row: ProjectRow): string | null =>
-  row.progress_db_rotation_pending ? "credential_rotation_in_progress" : row.transfer_in_progress !== undefined ? "project_transfer_in_progress" : null;
+// 移しの途中は、次の移しもアーカイブも始めない（I20）
+const blockedBy = (row: ProjectRow): string | null => (row.transfer_in_progress !== undefined ? "project_transfer_in_progress" : null);
 
 // 移しの印を先に書き、確定した後にセッションを止める。逆の順では、間に始まったセッションが停止から漏れる
 export const transfersCreateHandler =

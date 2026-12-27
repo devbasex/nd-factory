@@ -39,13 +39,11 @@
         "events": []
       },
       "nd-doc-update": {
-        "when": "出した共有文書を直す。人の作業（human: の行）が増えたら、オーナーの確認の一覧の共有文書を直す（今の版を取り出してから出す。URL は変わらない）",
+        "when": "出した共有文書を直す（今の版を取り出してから出す。URL は変わらない）",
         "command": "nd-doc get <URL> <フォルダ> && nd-doc publish <ファイル> --url <URL>",
         "avoid": "取り出さずに古い版から上書きする",
         "window": "screen",
-        "events": [
-          "human_work"
-        ]
+        "events": []
       },
       "update-ndf": {
         "when": "NDF の新しいバージョンが出て計画が止まったときに、セッションのコンテナの NDF を公開のリポジトリの新しい版にする（続けて ndf supervisor --detach で計画を回し直す）",
