@@ -1,0 +1,2684 @@
+[
+ {
+  "id": "M1",
+  "name": "PC を登録する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「所有PC」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「PC を登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "コマンドの「コピー」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "コマンドを PC のターミナルへ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "移る",
+    "label": "PC のターミナルへ移る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "ターミナルで Enter を押す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "確認コードがフロントに出るのを待って戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "フロントの確認コードをターミナルへ写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "ターミナルで確認コードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "インストールが終わるのを待ってページへ戻る",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M1",
+  "name": "PC を登録する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「所有PC」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「PC を登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "コマンドの「コピー」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "コマンドを PC のターミナルへ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "移る",
+    "label": "PC のターミナルへ移る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "ターミナルで Enter を押す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "確認コードがフロントに出るのを待って戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "フロントの確認コードをターミナルへ写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "ターミナルで確認コードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "インストールが終わるのを待ってページへ戻る",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M2",
+  "name": "登録した PC の NDF の認証（GitHub と Claude 1 件）を許可する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "登録のページの「次へ: NDF の認証を設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の「コードをコピーして許可の画面を開く」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "写したコードを GitHub へ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "GitHub の画面でコードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "許可を終えて nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の「許可の画面を開く」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "写す",
+    "label": "Claude の画面の認証コードを写して戻る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "認証コードを持って nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "認証コードを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M2",
+  "name": "登録した PC の NDF の認証（GitHub と Claude 1 件）を許可する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "登録のページの「次へ: NDF の認証を設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の「コードをコピーして許可の画面を開く」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "写したコードを GitHub へ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "GitHub の画面でコードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "許可を終えて nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の「許可の画面を開く」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "写す",
+    "label": "Claude の画面の認証コードを写して戻る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "認証コードを持って nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "認証コードを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M3",
+  "name": "PC で使用するチームを 1 つオフにする",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「所有PC」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「使用するチーム」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "チームのチェックを外す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M3",
+  "name": "PC で使用するチームを 1 つオフにする",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「所有PC」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「使用するチーム」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "チームのチェックを外す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M4",
+  "name": "nd ランタイムを更新する（自動の更新がオフのとき）",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「PC の動作環境に対応が必要です」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「更新」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M4",
+  "name": "nd ランタイムを更新する（自動の更新がオフのとき）",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「PC の動作環境に対応が必要です」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「更新」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M5",
+  "name": "使わなくなった PC の登録を解除する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「所有PC」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「登録の解除」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「登録を解除」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "確かめる",
+    "label": "確かめのダイアログで「登録を解除」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "M5",
+  "name": "使わなくなった PC の登録を解除する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「所有PC」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「登録の解除」を開く",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「登録を解除」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "確かめる",
+    "label": "確かめのダイアログで「登録を解除」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A1",
+  "name": "自分のシークレットを 1 件登録する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「シークレットを登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "検索の欄に名前を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "何のキーかを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A1",
+  "name": "自分のシークレットを 1 件登録する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「シークレットを登録」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "検索の欄に名前を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "何のキーかを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A2",
+  "name": "自分のシークレットの値を変える",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「値を入れ替える」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「入れ替える」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A2",
+  "name": "自分のシークレットの値を変える",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「値を入れ替える」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「入れ替える」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A3",
+  "name": "自分のシークレットを削除する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行を押して詳細を開く",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "詳細の終わりの「削除」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "確かめる",
+    "label": "確かめのダイアログで「削除」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A3",
+  "name": "自分のシークレットを削除する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行を押して詳細を開く",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "詳細の終わりの「削除」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "確かめる",
+    "label": "確かめのダイアログで「削除」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A4",
+  "name": "Slack の通知先を追加する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「通知」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「Slack を追加」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "Webhook の URL を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "Webhook の URL を Slack の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「追加」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A4",
+  "name": "Slack の通知先を追加する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「通知」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「Slack を追加」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "Webhook の URL を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "Webhook の URL を Slack の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「追加」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A5",
+  "name": "通知に詳しい内容を出す",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「通知」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「詳しい内容を表示する」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A5",
+  "name": "通知に詳しい内容を出す",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「通知」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「詳しい内容を表示する」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A6",
+  "name": "許可されたドメインを追加する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「許可されたドメイン」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "ドメインを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「追加」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A6",
+  "name": "許可されたドメインを追加する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「許可されたドメイン」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "ドメインを入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「追加」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A7",
+  "name": "サインイン方法をもう 1 つつなぐ",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「サインイン方法」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「GitHub と連携する」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   }
+  ]
+ },
+ {
+  "id": "A7",
+  "name": "サインイン方法をもう 1 つつなぐ",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「サインイン方法」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「GitHub と連携する」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   }
+  ]
+ },
+ {
+  "id": "A8",
+  "name": "自分のシークレットを渡すプロジェクトを足す",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行を押して詳細を開く",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "プロジェクトを選ぶ",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "A8",
+  "name": "自分のシークレットを渡すプロジェクトを足す",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「シークレット」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行を押して詳細を開く",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "プロジェクトを選ぶ",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T1",
+  "name": "チームに人を招待する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「チーム」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「メンバーと招待」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "メールアドレスを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「招待してリンクをコピー」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "リンクを相手へ送る画面に貼る",
+    "scrolled": false,
+    "outside": true
+   }
+  ]
+ },
+ {
+  "id": "T1",
+  "name": "チームに人を招待する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「チーム」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「メンバーと招待」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "メールアドレスを入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「招待してリンクをコピー」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "リンクを相手へ送る画面に貼る",
+    "scrolled": false,
+    "outside": true
+   }
+  ]
+ },
+ {
+  "id": "T2",
+  "name": "チームを GitHub と接続する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「チーム」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「GitHub App 連携」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「GitHub App インストール」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面で組織を選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面でリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で「Install」を押す",
+    "scrolled": false,
+    "outside": true
+   }
+  ]
+ },
+ {
+  "id": "T2",
+  "name": "チームを GitHub と接続する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「チーム」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「GitHub App 連携」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「GitHub App インストール」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面で組織を選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面でリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で「Install」を押す",
+    "scrolled": false,
+    "outside": true
+   }
+  ]
+ },
+ {
+  "id": "T3",
+  "name": "プロジェクトを作成する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "ヘッダーのチームの切り替えを開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「acme にプロジェクトを作成」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "メインのリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "名前が入ったまま「作成」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T3",
+  "name": "プロジェクトを作成する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "ヘッダーのチームの切り替えを開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「acme にプロジェクトを作成」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "メインのリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "名前が入ったまま「作成」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T4",
+  "name": "プロジェクトにリポジトリを追加する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「リポジトリを追加」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "追加するリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T4",
+  "name": "プロジェクトにリポジトリを追加する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「リポジトリを追加」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "追加するリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T5",
+  "name": "プロジェクトのシークレットを 1 件登録する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "検索の欄に名前を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "何のキーかを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T5",
+  "name": "プロジェクトのシークレットを 1 件登録する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "検索の欄に名前を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "何のキーかを入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T6",
+  "name": "プロジェクトに AWS の連携を設定する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「クラウドの連携」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "AWS の画面で ID プロバイダーとロールを作る（手の数は数えない）",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "写す",
+    "label": "ロールの ARN を AWS の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "ロールの ARN を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「保存」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T6",
+  "name": "プロジェクトに AWS の連携を設定する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "項目「クラウドの連携」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "AWS の画面で ID プロバイダーとロールを作る（手の数は数えない）",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "写す",
+    "label": "ロールの ARN を AWS の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "ロールの ARN を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「保存」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T7",
+  "name": "プロジェクトの共有文書の置き場を決める",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「選ぶ」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "候補から選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「このリポジトリを使用」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T7",
+  "name": "プロジェクトの共有文書の置き場を決める",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「選ぶ」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "候補から選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「このリポジトリを使用」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T8",
+  "name": "プロジェクトのシークレットをツールから 1 件登録する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "ツールを選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "T8",
+  "name": "プロジェクトのシークレットをツールから 1 件登録する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "会話の見出しのプロジェクトの名前を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "行の「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "ツールを選ぶ",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "値を発行元の画面から写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "N1",
+  "name": "ndf 設定の値を、自分のすべての PC で変える（ユーザー）",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「ndf設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "キーの一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「保存」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "N1",
+  "name": "ndf 設定の値を、自分のすべての PC で変える（ユーザー）",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「ndf設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "キーの一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「保存」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "N2",
+  "name": "ndf 設定の値を、リポジトリで変える（Pull Request）",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「ndf設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "スコープ「リポジトリ」を選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "キーの一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "値の横の「Pull Request を作成」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "N2",
+  "name": "ndf 設定の値を、リポジトリで変える（Pull Request）",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「ndf設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "スコープ「リポジトリ」を選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "キーの一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "値を入れる",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "値の横の「Pull Request を作成」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "N3",
+  "name": "ndf 設定のユーザーの値を削除する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「ndf設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "キーの一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「値を削除」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "N3",
+  "name": "ndf 設定のユーザーの値を削除する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "アカウント欄を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「ndf設定」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "キーの一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「値を削除」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "F1",
+  "name": "サインインから最初のセッションを始めるまで",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "「Google でサインイン」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "Google の画面でアカウントを選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "チームの名前が入ったまま「作成」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「GitHub App インストール」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面で組織を選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面でリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で「Install」を押す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "コマンドの「コピー」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "コマンドを PC のターミナルへ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "移る",
+    "label": "PC のターミナルへ移る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "ターミナルで Enter を押す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "確認コードがフロントに出るのを待って戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "フロントの確認コードをターミナルへ写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "ターミナルで確認コードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "インストールが終わるのを待ってページへ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「認証を設定する」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の「コードをコピーして許可の画面を開く」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "写したコードを GitHub へ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "GitHub の画面でコードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "許可を終えて nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の「許可の画面を開く」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "写す",
+    "label": "Claude の画面の認証コードを写して戻る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "認証コードを持って nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "認証コードを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「プロジェクトを作成してセッションを開始」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "F1",
+  "name": "サインインから最初のセッションを始めるまで",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "「Google でサインイン」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "Google の画面でアカウントを選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "チームの名前が入ったまま「作成」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「GitHub App インストール」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面で組織を選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "選ぶ",
+    "label": "GitHub の画面でリポジトリを選ぶ",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で「Install」を押す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "コマンドの「コピー」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "コマンドを PC のターミナルへ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "移る",
+    "label": "PC のターミナルへ移る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "ターミナルで Enter を押す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "確認コードがフロントに出るのを待って戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "フロントの確認コードをターミナルへ写す",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "ターミナルで確認コードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "インストールが終わるのを待ってページへ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "「認証を設定する」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の「コードをコピーして許可の画面を開く」を押す",
+    "scrolled": true,
+    "outside": false
+   },
+   {
+    "kind": "写す",
+    "label": "写したコードを GitHub へ貼る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "入れる",
+    "label": "GitHub の画面でコードを入れる",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "押す",
+    "label": "GitHub の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "許可を終えて nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の「許可の画面を開く」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "Claude の画面で許可する",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "写す",
+    "label": "Claude の画面の認証コードを写して戻る",
+    "scrolled": false,
+    "outside": true
+   },
+   {
+    "kind": "待つ",
+    "label": "認証コードを持って nd-factory へ戻る",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "認証コードを入れる",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「登録」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「プロジェクトを作成してセッションを開始」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S1",
+  "name": "新しいセッションを始める",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "「新しいセッション」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「開始」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S1",
+  "name": "新しいセッションを始める",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "「新しいセッション」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「開始」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S2",
+  "name": "承認待ちの 1 件を承認する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「承認待ち・問い合わせ」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "行を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「承認」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S2",
+  "name": "承認待ちの 1 件を承認する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「承認待ち・問い合わせ」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "行を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「承認」を押す",
+    "scrolled": true,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S3",
+  "name": "質問に選択肢で答える",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「承認待ち・問い合わせ」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "行を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "選択肢を選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「回答を送信」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S3",
+  "name": "質問に選択肢で答える",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「承認待ち・問い合わせ」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "行を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "選択肢を選ぶ",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「回答を送信」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S4",
+  "name": "動いているセッションにシークレットを渡す",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "見出しの「⋯」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「シークレットを渡す」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "候補の 1 件が選ばれたまま「渡す」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S4",
+  "name": "動いているセッションにシークレットを渡す",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "見出しの「⋯」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「シークレットを渡す」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "候補の 1 件が選ばれたまま「渡す」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S5",
+  "name": "セッションを停止する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "見出しの「⋯」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「停止」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S5",
+  "name": "セッションを停止する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "見出しの「⋯」を開く",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「停止」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S6",
+  "name": "停止中のセッションを再開する（いつも渡すシークレットだけ）",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "「再開」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S6",
+  "name": "停止中のセッションを再開する（いつも渡すシークレットだけ）",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "押す",
+    "label": "「再開」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S7",
+  "name": "過去のセッションを 1 つ探して開く",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「過去のセッション」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "名前の一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "行を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S7",
+  "name": "過去のセッションを 1 つ探して開く",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「過去のセッション」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "入れる",
+    "label": "名前の一部で検索する",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "移る",
+    "label": "行を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S8",
+  "name": "過去のセッションを 1 つ削除する",
+  "width": "pc",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「過去のセッション」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "行のチェックを付ける",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「選んだセッションを削除」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "確かめる",
+    "label": "確かめのダイアログで「削除する」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ },
+ {
+  "id": "S8",
+  "name": "過去のセッションを 1 つ削除する",
+  "width": "phone",
+  "steps": [
+   {
+    "kind": "移る",
+    "label": "「過去のセッション」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "選ぶ",
+    "label": "行のチェックを付ける",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "押す",
+    "label": "「選んだセッションを削除」を押す",
+    "scrolled": false,
+    "outside": false
+   },
+   {
+    "kind": "確かめる",
+    "label": "確かめのダイアログで「削除する」を押す",
+    "scrolled": false,
+    "outside": false
+   }
+  ]
+ }
+]

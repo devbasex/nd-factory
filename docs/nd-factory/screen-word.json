@@ -896,6 +896,12 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/mock/fewer-actions/counts-after.json": {
+      "lines": 56,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "docs/nd-factory/mock/fewer-actions/counts.json": {
       "lines": 58,
       "reasons": [
