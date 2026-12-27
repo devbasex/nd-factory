@@ -7,7 +7,7 @@ import { Server } from "node:net";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OUTDATED_FILE, REREGISTER_FLAG_FILE } from "../src/client.ts";
+import { OUTDATED_FILE, REREGISTER_FLAG_FILE, SEND_AT_FILE } from "../src/client.ts";
 import { tailDigest } from "../src/tail.ts";
 import { loadSigner, SigningError } from "../src/keystore.ts";
 import { CONTAINER_ID, createHarness, readRunState, type Harness } from "./fixtures/run-harness.ts";
@@ -2051,6 +2051,57 @@ describe("runCommand: 一時停止（pause・resume）", () => {
     const written = JSON.parse(await readFile(join(h.dir, RUNTIME_STATUS_FILE), "utf8")) as { signing_failed: unknown; last_ok_at: string | null };
     expect(written.signing_failed).toBeNull();
     expect(written.last_ok_at).not.toBeNull();
+  });
+
+  it("起きたとき、前に動いていた最後の時刻と、前の回が run_stopped を残して終わったかをログに残す（#2894）", async () => {
+    h = await createHarness();
+    const started = (): Record<string, unknown>[] =>
+      h!.io.err.filter((line) => line.includes('"run_started"')).map((line) => {
+        const { time: _time, request_id: _id, fn: _fn, endpoint: _endpoint, ...fields } = JSON.parse(line) as Record<string, unknown>;
+        return fields;
+      });
+    const row = (last_alive_at: string | null, previous_stopped: boolean | null) => ({ level: "info", msg: "run_started", version: "0.1.0", last_alive_at, previous_stopped });
+    const path = join(h.dir, RUNTIME_STATUS_FILE);
+
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    await h.runFor(10 * 60_000, 60_000);
+    const running = await readFile(path, "utf8");
+    const aliveAt = (JSON.parse(running) as { alive_at: string }).alive_at;
+    expect(h.clock.now() - Date.parse(aliveAt)).toBeLessThanOrEqual(2 * 60_000);
+    await h.stop();
+    const stoppedAt = (JSON.parse(await readFile(path, "utf8")) as { alive_at: string }).alive_at;
+
+    // 前の回が止まる合図で終わった
+    h.clock.advanceTo(h.clock.now() + 60 * 60_000);
+    h.start();
+    await h.runUntil(() => started().length === 2);
+    await h.stop();
+
+    // 前の回が、何も残せずに切れた（動いている間の写しだけが残る）
+    await writeFile(path, running);
+    h.start();
+    await h.runUntil(() => started().length === 3);
+    await h.stop();
+    expect(started()).toEqual([row(null, null), row(stoppedAt, true), row(aliveAt, false)]);
+  });
+
+  it("起動の途中で落ちた回の次は、その前の回の終わり方でなく、落ちた回の時刻と run_stopped が無いことを残す（#2894）", async () => {
+    h = await createHarness();
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 1);
+    await h.stop();
+    h.clock.advanceTo(h.clock.now() + 60 * 60_000);
+    const crashedAt = new Date(h.clock.now()).toISOString();
+    await rm(join(h.dir, SEND_AT_FILE), { force: true });
+    await mkdir(join(h.dir, SEND_AT_FILE));
+    h.start();
+    await expect(h.finished()).rejects.toThrow();
+    await rm(join(h.dir, SEND_AT_FILE), { recursive: true });
+    h.clock.advanceTo(h.clock.now() + 60 * 60_000);
+    h.start();
+    await h.runUntil(() => heartbeatCount(h!) >= 2);
+    expect(h.io.err.filter((line) => line.includes('"run_started"')).map((line) => JSON.parse(line) as unknown).at(-1)).toMatchObject({ last_alive_at: crashedAt, previous_stopped: false });
   });
 
   it("回ごとに状態の写しを書き、status がそれを読んで出す。写しに token と会話の中身が無い", async () => {

@@ -396,6 +396,9 @@ export type StorageMonitor = {
   unmeasured(): boolean;
 };
 
+/** 計測の段階。target は測る場所を決める（`docker info` など）、space は空きを読む、samples は推移の記録を読み直す、vdisk は仮想ディスクのファイルを読む、breakdown は内訳を読む、record は推移の記録に書く */
+type MeasureStep = "target" | "space" | "samples" | "vdisk" | "breakdown" | "record";
+
 /** 空きを 5 分ごとに測り、推移の記録に残し、段階を決める */
 export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   const fsStat: StatFs = deps.statfs ?? (async (path) => await statfs(path));
@@ -416,6 +419,10 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
   let lastPruneDate: string | null = null;
   /** まだ測り終えていない計測を始めた時刻。測り終えたら null（失敗をくり返す間は、最初の回の時刻のまま） */
   let attemptingSinceMs: number | null = null;
+  /** 最後に測り終えた時刻。起きてからまだなら null */
+  let lastMeasuredAtMs: number | null = null;
+  /** 計測の、今いる段階。終わらない・失敗したときは、止まった段階が残る */
+  let step: MeasureStep = "target";
   let unmeasuredLogged = false;
   // launchd から起きると言語の設定が無く、`ps` が ASCII でない文字を別の表し方に替えるので、UTF-8 を渡す
   const ps = deps.ps ?? createCommandRunner("/bin/ps", { LC_ALL: "en_US.UTF-8" });
@@ -608,21 +615,29 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     }
   };
 
+  /** 測れないことをログに書く。最後に測れた時刻と、止まっている段階を添える */
+  const logUnmeasured = (fields: { kind?: string; reason?: string }): void =>
+    deps.logger.warn("storage_unmeasured", { ...fields, last_measured_at: lastMeasuredAtMs === null ? null : new Date(lastMeasuredAtMs).toISOString(), step });
+
   const measure = async (nowMs: number): Promise<void> => {
+    step = "target";
     const target = await resolveTarget();
     if (target === null) return;
     lastTarget = target;
+    step = "space";
     const values = (await Promise.all(target.paths.map(measurePath))).filter((v) => v !== null);
     const smallest = values.reduce<{ free: number; total: number } | null>((min, v) => (min === null || v.free < min.free ? v : min), null);
     if (smallest === null) {
-      deps.logger.warn("storage_unmeasured", { kind: target.kind });
+      logUnmeasured({ kind: target.kind });
       return;
     }
     reading = { target, freeBytes: smallest.free, totalBytes: smallest.total, atMs: nowMs };
+    step = "samples";
     samples ??= await readSamples(deps.dir, nowMs - FORECAST_WINDOW_MS, nowMs);
     const previous = samples.at(-1);
     samples = [...samples.filter((s) => s.atMs >= nowMs - FORECAST_WINDOW_MS), { atMs: nowMs, freeBytes: smallest.free }];
     const at = new Date(nowMs).toISOString();
+    step = "vdisk";
     const vdisk = await vdiskBytes(target.vdisk);
     // 測った場所に `Docker.raw` が無ければ、違うディスクを測っているかもしれない
     const missing = target.kind === "docker_desktop_mac" && vdisk === null;
@@ -643,6 +658,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     const dropped = previous !== undefined && previous.freeBytes - smallest.free >= BREAKDOWN_DROP_BYTES;
     if (lastBreakdownAtMs === null || nowMs - lastBreakdownAtMs >= BREAKDOWN_EVERY_MS || dropped) {
       lastBreakdownAtMs = nowMs;
+      step = "breakdown";
       const items = await readBreakdown(smallest.total - smallest.free, vdisk);
       if (items !== null) {
         breakdowns = [...breakdowns.filter((b) => b.atMs >= nowMs - 2 * HOUR_MS), { atMs: nowMs, items }];
@@ -659,9 +675,13 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     memory = next;
     measured = true;
     latest = { atMs: nowMs, target, free: smallest.free, total: smallest.total, vdisk, forecast };
+    step = "record";
     await write(lines, nowMs);
+    const doneAtMs = deps.now();
+    // 起きてから 1 度も測れていなければ、測り始めてからの長さにする
+    if (unmeasuredLogged) deps.logger.info("storage_measured", { gap_ms: doneAtMs - (lastMeasuredAtMs ?? attemptingSinceMs ?? nowMs) });
+    lastMeasuredAtMs = doneAtMs;
     attemptingSinceMs = null;
-    if (unmeasuredLogged) deps.logger.info("storage_measured");
     unmeasuredLogged = false;
   };
 
@@ -673,7 +693,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     try {
       await measure(nowMs);
     } catch (error) {
-      deps.logger.warn("storage_unmeasured", { reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
+      logUnmeasured({ reason: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "error" });
     }
   };
   const start = (nowMs: number): Promise<void> => {
@@ -689,7 +709,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
       const nowMs = deps.now();
       if (!unmeasuredLogged && unmeasured()) {
         unmeasuredLogged = true;
-        deps.logger.warn("storage_unmeasured", { reason: "timeout" });
+        logUnmeasured({ reason: "timeout" });
       }
       if (running !== null || (lastSampleAtMs !== null && nowMs - lastSampleAtMs < SAMPLE_EVERY_MS)) return;
       await start(nowMs);

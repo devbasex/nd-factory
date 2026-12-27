@@ -2,7 +2,7 @@
 
 セッションが立ち上がらない・送った文が届かない・更新が前の版へ戻るといった問題の理由は、PC の nd ランタイムのログと `nd-runtime status` にだけあり、セッションの中の AI からは読めない。この設計では、セッションのコンテナに読むだけのコマンド `nd-diagnose` を足し、自分のセッションと nd ランタイム全体の記録だけを、期間と種類で絞って読めるようにする。今のログに足りない行もあわせて足す。採らなかった案は [決めたことと理由](#決めたことと理由) にある。
 
-**できているのは、[ログの行の対応表](#ログの種類とだれに出すか) と、行の持つ ID の意味をそろえるところ（[#2874](https://github.com/devbasex/nd-factory/issues/2874)）、[足りない行](#今のログに足りない行) のうちサーバーへの要求の失敗と起こす合図の切断（[#2893](https://github.com/devbasex/nd-factory/issues/2893)）までである。** 残りは [作る順](#作る順) の Issue で作る。依頼は [#2816](https://github.com/devbasex/nd-factory/issues/2816)、位置づけは [開発中の問題を nd-factory の中だけで調べて直す](self-diagnosis.md) の手段 1 にある。変えるのは nd-factory のコード（A）で、使うのは nd-factory が回す開発（B）のすべてのセッションである。フロントは変えないので、モックは無い。
+**できているのは、[ログの行の対応表](#ログの種類とだれに出すか) と、行の持つ ID の意味をそろえるところ（[#2874](https://github.com/devbasex/nd-factory/issues/2874)）、[足りない行](#今のログに足りない行) のうち、サーバーへの要求の失敗と起こす合図の切断（[#2893](https://github.com/devbasex/nd-factory/issues/2893)）、更新が前の版へ戻った理由と見張りが途切れた長さ（[#2894](https://github.com/devbasex/nd-factory/issues/2894)）である。** 残りは [作る順](#作る順) の Issue で作る。依頼は [#2816](https://github.com/devbasex/nd-factory/issues/2816)、位置づけは [開発中の問題を nd-factory の中だけで調べて直す](self-diagnosis.md) の手段 1 にある。変えるのは nd-factory のコード（A）で、使うのは nd-factory が回す開発（B）のすべてのセッションである。フロントは変えないので、モックは無い。
 
 ## 承認で見てほしいこと
 
@@ -110,16 +110,19 @@ sequenceDiagram
 
 ### 今のログに足りない行
 
-4 つの場面をコードに照らした。サーバーへの要求の失敗（503 が続く場面）と起こす合図の切断は、理由を絞れる項目まで残るようにした。残りの `runtime_rolled_back`・`storage_unmeasured`・`session_start_trouble` は、行はあるが理由を絞りきれない。
+場面をコードに照らした。サーバーへの要求の失敗（503 が続く場面）・起こす合図の切断・更新が前の版へ戻る場面・見張りが途切れる場面は、理由を絞れる項目まで残るようにした。残りの始める工程の失敗は、`session_start_trouble` の行はあるが、理由を絞りきれない。
 
 | 場面 | 今残るもの | 足すもの |
 | --- | --- | --- |
 | 503 が続く（#1265） | `send_failed` に要求の種類・状態コード・API が返した理由の名前・応答の署名の有無・失敗が始まった時刻・続いた回数。通ると `send_recovered` に、始まった時刻・続いた長さ・回数。署名が無ければ、API の手前（API Gateway）が返したかもしれないと分かる。API につながらなかったときは応答が無いので、状態コード・理由の名前・署名の有無は入らない | 無し |
 | 起こす合図が切れた（#1337） | `wake_closed` に時刻・理由の種類・つながっていた長さ。理由が `closed` なら WebSocket の終了の番号（終了の知らせの無いまま切れたら 1006）、回線の誤りなら誤りの名前、`rejected` なら状態コードも残る。応えなくなったときの理由は `pong_timeout` になる | 無し |
-| 更新が前の版へ戻る（#1902） | `runtime_rolled_back` に戻した版と戻された版、`old_not_exited` か `new_not_started` | 新しい版が起動の途中で落ちたときの `run_start_failed`（版・段階・誤りの名前）。今は常駐サービスの記録にしか残らない |
-| 見張りが途切れる（#1902） | `storage_unmeasured`（15 分を過ぎた）と `storage_measured`（測れた） | `storage_unmeasured` に最後に測れた時刻と止まっている段階、`storage_measured` に途切れた長さ。`run_started` に、前に動いていた最後の時刻と、前の回が `run_stopped` を残して終わったか |
+| 更新が前の版へ戻る（#1902） | `runtime_rolled_back` に戻した版と戻された版、`old_not_exited` か `new_not_started`。新しい版が起動の途中で落ちたときは `run_start_failed` に版・段階・誤りの名前 | 無し |
+| 見張りが途切れる（#1902） | `storage_unmeasured`（15 分を過ぎた）に最後に測れた時刻と止まっている段階、`storage_measured`（測れた）に途切れた長さ。`run_started` に、前に動いていた最後の時刻と、前の回が `run_stopped` を残して終わったか | 無し |
 | 始める工程の失敗（#1886） | `session_start_trouble` に段階・理由の種類・出力の末尾（渡した値は伏せる） | 止める・削除・続きを流す指示の失敗の `session_instruction_failed`（同じ項目）。`session_container_problem` に、セッションの分かるものは ID、失敗したコマンドの終了コード |
 
+- `run_start_failed` は、更新で入れ替えた版が、サーバーの応答を受ける前に起動の途中で落ちたときだけ書く。段階は `lock`・`state`・`version`・`base`・`container`・`update`・`areas` のどれかである。ほかの起動の失敗は、常駐サービスが起こし直すたびに増えてほかの行を押し出すので書かない。配布物を読み込めずに落ちた版は自分では書けないので、`runtime_rolled_back` の `new_not_started` だけが残る
+- `storage_unmeasured` の段階は `target`・`space`・`samples`・`vdisk`・`breakdown`・`record` のどれかである。起きてから 1 度も測れていなければ、最後に測れた時刻は空（null）で、途切れた長さは測り始めてから数える
+- `run_started` の 2 つの項目は、前の回が残した状態の写し（`runtime-status.json`）から読む。動いていた時刻はおよそ 1 分ごとに残すので、突然切れたときはその分だけ早い時刻になる。写しが無ければ、どちらも空（null）にする
 - 足す行と項目の名前は、[対応表](#ログの種類とだれに出すか) に先に載せてある
 - 足す行にも、会話の中身・認証の値・パス・応答の本文は書かない。誤りは名前とコードだけにし、文を書くのは今の `session_start_trouble` と同じく、伏せ字を通した自分のセッションの手順の出力だけにする
 - 同じ行を 1 分に 1 回までにする今の間引きは変えない。間引いた分は、続いた回数で分かる。`send_recovered` も同じ間引きを通るので、1 分のうちに失敗と回復を繰り返すと、2 回目からの回復の行は残らない

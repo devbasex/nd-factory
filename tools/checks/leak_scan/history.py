@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 from collections import Counter
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import gitleaks
@@ -26,6 +27,33 @@ def git(root: Path, *args: str, data: bytes = b"") -> bytes:
 
 def _diff_args(entry_base: str, commit: str) -> list[str]:
     return [entry_base, commit] if entry_base else ["--root", commit]
+
+
+def _diff_trees(root: Path, pairs: Iterable[tuple[str, str]], form: str, width: int) -> Iterator[tuple[str, str, list[bytes]]]:
+    """（コミット、親）の組ごとの diff-tree の項目を、1 つの Git のプロセスで読む。親の無いコミットの親は空。
+
+    組ごとにプロセスを起こすと、履歴の長さに比例して起動の時間が積み上がる（#2645）。
+    width は、1 件の項目が NUL で区切られていくつに分かれるか。戻り値の項目は、分かれたものを平らに並べる。
+    """
+    pairs = list(pairs)
+    lines = "".join(f"{commit} {base}".rstrip() + "\n" for commit, base in pairs)
+    options = ("--stdin", "--root", "--always", "-r", "-z", form, "--no-abbrev", "--no-renames")
+    tokens = git(root, "diff-tree", *options, data=lines.encode()).split(b"\0")[:-1]
+    at = 0
+    for commit, base in pairs:
+        # 組の先頭にはコミットのハッシュだけの項目が付く。--always で、差の無い組にも付く
+        if at >= len(tokens) or tokens[at] != commit.encode():
+            raise GitError("diff-tree の出力を読めない")
+        at += 1
+        start = at
+        # 項目の先頭は、--raw なら `:`、--numstat ならタブを含む。どちらもハッシュだけの項目には無い
+        while at < len(tokens) and (tokens[at].startswith(b":") or b"\t" in tokens[at]):
+            at += width
+        if at > len(tokens):
+            raise GitError("diff-tree の出力を読めない")
+        yield commit, base, tokens[start:at]
+    if at != len(tokens):
+        raise GitError("diff-tree の出力を読めない")
 
 
 class Blobs:
@@ -60,40 +88,37 @@ class Blobs:
 def list_entries(root: Path, range_: str | None, config: Path) -> list[Entry]:
     """範囲の各コミットが親に対して足したか変えたファイルを、パッチの表示に頼らずに（コミット、親、パス）で並べる。"""
     empty = git(root, "hash-object", "--stdin").decode().strip()
-    entries: list[Entry] = []
-    for line in git(root, "rev-list", "--parents", range_ or "HEAD", "--").decode().split("\n"):
-        if not line:
-            continue
+    parents_of: dict[str, list[str]] = {}
+    for line in git(root, "rev-list", "--parents", range_ or "HEAD", "--").decode().splitlines():
         commit, *parents = line.split()
-        for base in parents or [""]:
-            raw = git(root, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", "--no-commit-id", *_diff_args(base, commit))
-            parts = raw.split(b"\0")[:-1]
-            if len(parts) % 2:
+        parents_of[commit] = parents
+    pairs = [(commit, base) for commit, parents in parents_of.items() for base in parents or [""]]
+    entries: list[Entry] = []
+    for commit, base, parts in _diff_trees(root, pairs, "--raw", 2):
+        for meta, name in zip(parts[::2], parts[1::2]):
+            fields = meta.decode().split()
+            if len(fields) != 5 or not fields[0].startswith(":"):
                 raise GitError("diff-tree の出力を読めない")
-            for meta, name in zip(parts[::2], parts[1::2]):
-                fields = meta.decode().split()
-                if len(fields) != 5 or not fields[0].startswith(":"):
-                    raise GitError("diff-tree の出力を読めない")
-                old_mode, mode, old_blob, blob, status = fields[0][1:], *fields[1:]
-                if status not in ("A", "M", "T") or mode == SUBMODULE:
-                    continue
-                path = os.fsdecode(name)
-                if is_excluded(path, config, root, None):
-                    continue
-                if old_mode == SUBMODULE or status == "A":
-                    old_blob = ""
-                entries.append(
-                    Entry(
-                        commit=commit,
-                        parent=base if len(parents) > 1 else "none",
-                        base=base,
-                        path=path,
-                        old_blob=old_blob,
-                        blob=blob,
-                        mode=mode,
-                        needs_marker=blob != empty and old_blob != blob,
-                    )
+            old_mode, mode, old_blob, blob, status = fields[0][1:], *fields[1:]
+            if status not in ("A", "M", "T") or mode == SUBMODULE:
+                continue
+            path = os.fsdecode(name)
+            if is_excluded(path, config, root, None):
+                continue
+            if old_mode == SUBMODULE or status == "A":
+                old_blob = ""
+            entries.append(
+                Entry(
+                    commit=commit,
+                    parent=base if len(parents_of[commit]) > 1 else "none",
+                    base=base,
+                    path=path,
+                    old_blob=old_blob,
+                    blob=blob,
+                    mode=mode,
+                    needs_marker=blob != empty and old_blob != blob,
                 )
+            )
     return entries
 
 
@@ -129,12 +154,12 @@ def check_markers(entries: list[Entry], relayed: set[Key], run: Run, config: Pat
 def numstat_binary(root: Path, entries: list[Entry]) -> set[Key]:
     """Git が行を数えられないファイル。"""
     result: set[Key] = set()
-    for commit, base, parent in {(e.commit, e.base, e.parent) for e in entries}:
-        raw = git(root, "diff-tree", "-r", "-z", "--numstat", "--no-renames", "--no-commit-id", *_diff_args(base, commit))
-        for record in raw.split(b"\0")[:-1]:
+    parent_of = {(entry.commit, entry.base): entry.parent for entry in entries}
+    for commit, base, records in _diff_trees(root, parent_of, "--numstat", 1):
+        for record in records:
             added, _, name = record.split(b"\t", 2)
             if added == b"-":
-                result.add(Key(commit, parent, os.fsdecode(name)))
+                result.add(Key(commit, parent_of[commit, base], os.fsdecode(name)))
     return result
 
 
@@ -153,8 +178,9 @@ def unset_diff(root: Path, entries: list[Entry]) -> set[tuple[str, str]]:
     return result
 
 
-def is_binary(entry: Entry, blob: bytes, numstat: set[Key], unset: set[tuple[str, str]]) -> bool:
-    return entry.key in numstat or (entry.commit, entry.path) in unset or b"\0" in blob
+def is_marked_binary(entry: Entry, numstat: set[Key], unset: set[tuple[str, str]]) -> bool:
+    """中身を読まずに、Git の数え方と属性からバイナリと分かるか。NUL を含むかは、中身を読む側が見る。"""
+    return entry.key in numstat or (entry.commit, entry.path) in unset
 
 
 def added_lines(root: Path, entry: Entry) -> list[range]:
