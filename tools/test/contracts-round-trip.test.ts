@@ -108,6 +108,7 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
   { receiver: "mcp", route: "GET /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
   { receiver: "mcp", route: "DELETE /mcp", why: "readMcpCall が 405 を返す（経路が無いと API Gateway が 404 を返し、Lambda に届かない）" },
   { receiver: "github", route: "POST /v1/github/webhooks", why: "GitHub の Webhook の受け口（docs/nd-factory/detail/api.md の「ほかに足すもの」）" },
+  { receiver: "version", route: "GET /version", why: "動いている API のバージョンを読む経路（docs/nd-factory/detail/api.md の「応答に載せるバージョン」）" },
 ];
 
 /**
@@ -1137,6 +1138,7 @@ const FAKE_EXCLUSIONS: readonly RouteExclusion[] = [
   { kind: "endpoint", endpoint: "machine", until: "#4", why: "作り物の受け口" },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "作り物の操作でない受け口" },
   { kind: "receiver", receiver: "github", until: "#4", why: "作り物の操作でない受け口" },
+  { kind: "receiver", receiver: "version", until: "#4", why: "作り物の操作でない受け口" },
 ];
 
 /** 作り物の除外の表の受け口 user の行に、反映済みの操作を持たせる */

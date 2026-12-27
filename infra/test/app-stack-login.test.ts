@@ -397,7 +397,7 @@ describe("AppStack の GitHub の IdP と仲介（client_id あり）", () => {
     // HTTP API のステージ。WebSocket API のステージ（手元のマシン）は別にある
     const [, stage] = one(b, "AWS::ApiGatewayV2::Stage", (p) => p.StageName === "$default");
     expect(stage.Properties?.RouteSettings).toEqual(
-      Object.fromEntries(GITHUB_ROUTES.map((key) => [key, { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }])),
+      Object.fromEntries(["GET /version", ...GITHUB_ROUTES].map((key) => [key, { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }])),
     );
     expect(stage.DependsOn).toEqual(expect.arrayContaining(githubRoutes(b).map(([id]) => id)));
   });
