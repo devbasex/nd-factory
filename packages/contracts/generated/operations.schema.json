@@ -71506,11 +71506,19 @@
       "not": {}
     },
 
-    "machine.heartbeats.create.item": {
+    "machine.acceptance_tests.create.item": {
       "not": {}
     },
 
-    "machine.heartbeats.create.result": {
+    "machine.acceptance_tests.create.result": {
+      "not": {}
+    },
+
+    "machine.approval_triages.create.item": {
+      "not": {}
+    },
+
+    "machine.approval_triages.create.result": {
       "not": {}
     },
 
@@ -71538,11 +71546,59 @@
       "not": {}
     },
 
-    "machine.approval_triages.create.item": {
+    "machine.auth_logins.list.item": {
       "not": {}
     },
 
-    "machine.approval_triages.create.result": {
+    "machine.auth_logins.list.result": {
+      "not": {}
+    },
+
+    "machine.auth_reports.create.item": {
+      "not": {}
+    },
+
+    "machine.auth_reports.create.result": {
+      "not": {}
+    },
+
+    "machine.browser_connections.create.item": {
+      "not": {}
+    },
+
+    "machine.browser_connections.create.result": {
+      "not": {}
+    },
+
+    "machine.browser_connections.get.item": {
+      "not": {}
+    },
+
+    "machine.browser_connections.get.result": {
+      "not": {}
+    },
+
+    "machine.cloud_tokens.list.item": {
+      "not": {}
+    },
+
+    "machine.cloud_tokens.list.result": {
+      "not": {}
+    },
+
+    "machine.connector_proofs.create.item": {
+      "not": {}
+    },
+
+    "machine.connector_proofs.create.result": {
+      "not": {}
+    },
+
+    "machine.consultation_diffs.create.item": {
+      "not": {}
+    },
+
+    "machine.consultation_diffs.create.result": {
       "not": {}
     },
 
@@ -71551,6 +71607,30 @@
     },
 
     "machine.local_messages.create.result": {
+      "not": {}
+    },
+
+    "machine.feature_usage.get.item": {
+      "not": {}
+    },
+
+    "machine.feature_usage.get.result": {
+      "not": {}
+    },
+
+    "machine.github_requests.update.item": {
+      "not": {}
+    },
+
+    "machine.github_requests.update.result": {
+      "not": {}
+    },
+
+    "machine.heartbeats.create.item": {
+      "not": {}
+    },
+
+    "machine.heartbeats.create.result": {
       "not": {}
     },
 
@@ -71570,59 +71650,11 @@
       "not": {}
     },
 
-    "machine.session_instructions.list.item": {
+    "machine.mission_tokens.create.item": {
       "not": {}
     },
 
-    "machine.session_instructions.list.result": {
-      "not": {}
-    },
-
-    "machine.session_reports.create.item": {
-      "not": {}
-    },
-
-    "machine.session_reports.create.result": {
-      "not": {}
-    },
-
-    "machine.registrations.create.item": {
-      "not": {}
-    },
-
-    "machine.registrations.create.result": {
-      "not": {}
-    },
-
-    "machine.registration_confirmations.create.item": {
-      "not": {}
-    },
-
-    "machine.registration_confirmations.create.result": {
-      "not": {}
-    },
-
-    "machine.auth_logins.list.item": {
-      "not": {}
-    },
-
-    "machine.auth_logins.list.result": {
-      "not": {}
-    },
-
-    "machine.auth_reports.create.item": {
-      "not": {}
-    },
-
-    "machine.auth_reports.create.result": {
-      "not": {}
-    },
-
-    "machine.runtime_updates.create.item": {
-      "not": {}
-    },
-
-    "machine.runtime_updates.create.result": {
+    "machine.mission_tokens.create.result": {
       "not": {}
     },
 
@@ -71650,94 +71682,6 @@
       "not": {}
     },
 
-    "machine.session_secrets.list.item": {
-      "not": {}
-    },
-
-    "machine.session_secrets.list.result": {
-      "not": {}
-    },
-
-    "machine.cloud_tokens.list.item": {
-      "not": {}
-    },
-
-    "machine.cloud_tokens.list.result": {
-      "not": {}
-    },
-
-    "machine.mission_tokens.create.item": {
-      "not": {}
-    },
-
-    "machine.mission_tokens.create.result": {
-      "not": {}
-    },
-
-    "machine.connector_proofs.create.item": {
-      "not": {}
-    },
-
-    "machine.connector_proofs.create.result": {
-      "not": {}
-    },
-
-    "machine.session_handoffs.create.item": {
-      "not": {}
-    },
-
-    "machine.session_handoffs.create.result": {
-      "not": {}
-    },
-
-    "machine.session_handoffs.get.item": {
-      "not": {}
-    },
-
-    "machine.session_handoffs.get.result": {
-      "not": {}
-    },
-
-    "machine.session_carries.claim.item": {
-      "not": {}
-    },
-
-    "machine.session_carries.claim.result": {
-      "not": {}
-    },
-
-    "machine.session_carries.create.item": {
-      "not": {}
-    },
-
-    "machine.session_carries.create.result": {
-      "not": {}
-    },
-
-    "machine.session_carries.complete.item": {
-      "not": {}
-    },
-
-    "machine.session_carries.complete.result": {
-      "not": {}
-    },
-
-    "machine.session_carries.get.item": {
-      "not": {}
-    },
-
-    "machine.session_carries.get.result": {
-      "not": {}
-    },
-
-    "machine.session_carries.settle.item": {
-      "not": {}
-    },
-
-    "machine.session_carries.settle.result": {
-      "not": {}
-    },
-
     "machine.receiving_keys.create.item": {
       "not": {}
     },
@@ -71754,11 +71698,51 @@
       "not": {}
     },
 
-    "machine.consultation_diffs.create.item": {
+    "machine.registrations.create.item": {
       "not": {}
     },
 
-    "machine.consultation_diffs.create.result": {
+    "machine.registrations.create.result": {
+      "not": {}
+    },
+
+    "machine.registration_confirmations.create.item": {
+      "not": {}
+    },
+
+    "machine.registration_confirmations.create.result": {
+      "not": {}
+    },
+
+    "machine.run_talk_messages.create.item": {
+      "not": {}
+    },
+
+    "machine.run_talk_messages.create.result": {
+      "not": {}
+    },
+
+    "machine.runtime_updates.create.item": {
+      "not": {}
+    },
+
+    "machine.runtime_updates.create.result": {
+      "not": {}
+    },
+
+    "machine.secret_checks.list.item": {
+      "not": {}
+    },
+
+    "machine.secret_checks.list.result": {
+      "not": {}
+    },
+
+    "machine.secret_checks.update.item": {
+      "not": {}
+    },
+
+    "machine.secret_checks.update.result": {
       "not": {}
     },
 
@@ -71802,43 +71786,75 @@
       "not": {}
     },
 
-    "machine.secret_checks.list.item": {
+    "machine.session_carries.claim.item": {
       "not": {}
     },
 
-    "machine.secret_checks.list.result": {
+    "machine.session_carries.claim.result": {
       "not": {}
     },
 
-    "machine.secret_checks.update.item": {
+    "machine.session_carries.create.item": {
       "not": {}
     },
 
-    "machine.secret_checks.update.result": {
+    "machine.session_carries.create.result": {
       "not": {}
     },
 
-    "machine.setting_plans.create.item": {
+    "machine.session_carries.complete.item": {
       "not": {}
     },
 
-    "machine.setting_plans.create.result": {
+    "machine.session_carries.complete.result": {
       "not": {}
     },
 
-    "machine.run_talk_messages.create.item": {
+    "machine.session_carries.get.item": {
       "not": {}
     },
 
-    "machine.run_talk_messages.create.result": {
+    "machine.session_carries.get.result": {
       "not": {}
     },
 
-    "machine.github_requests.update.item": {
+    "machine.session_carries.settle.item": {
       "not": {}
     },
 
-    "machine.github_requests.update.result": {
+    "machine.session_carries.settle.result": {
+      "not": {}
+    },
+
+    "machine.session_handoffs.create.item": {
+      "not": {}
+    },
+
+    "machine.session_handoffs.create.result": {
+      "not": {}
+    },
+
+    "machine.session_handoffs.get.item": {
+      "not": {}
+    },
+
+    "machine.session_handoffs.get.result": {
+      "not": {}
+    },
+
+    "machine.session_instructions.list.item": {
+      "not": {}
+    },
+
+    "machine.session_instructions.list.result": {
+      "not": {}
+    },
+
+    "machine.session_reports.create.item": {
+      "not": {}
+    },
+
+    "machine.session_reports.create.result": {
       "not": {}
     },
 
@@ -71850,27 +71866,19 @@
       "not": {}
     },
 
-    "machine.browser_connections.create.item": {
+    "machine.session_secrets.list.item": {
       "not": {}
     },
 
-    "machine.browser_connections.create.result": {
+    "machine.session_secrets.list.result": {
       "not": {}
     },
 
-    "machine.browser_connections.get.item": {
+    "machine.setting_plans.create.item": {
       "not": {}
     },
 
-    "machine.browser_connections.get.result": {
-      "not": {}
-    },
-
-    "machine.acceptance_tests.create.item": {
-      "not": {}
-    },
-
-    "machine.acceptance_tests.create.result": {
+    "machine.setting_plans.create.result": {
       "not": {}
     },
 
@@ -71887,14 +71895,6 @@
     },
 
     "machine.settings_backups.update.result": {
-      "not": {}
-    },
-
-    "machine.feature_usage.get.item": {
-      "not": {}
-    },
-
-    "machine.feature_usage.get.result": {
       "not": {}
     },
 

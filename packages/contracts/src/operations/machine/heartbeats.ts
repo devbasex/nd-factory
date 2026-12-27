@@ -1,0 +1,234 @@
+import { z } from "zod";
+import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../../feature-flags.ts";
+import { idOf } from "../../ids.ts";
+import { uuid } from "../../rows/common.ts";
+import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
+import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
+import { sessionCommands } from "../../session-commands.ts";
+import { utcDateTime } from "../../values.ts";
+import { ownedBy } from "../marks.ts";
+import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
+import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
+import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
+import { checkStatuses, statusList } from "./conversations.ts";
+import { projectDocumentPlace, sessionDocumentPlace, sessionNumbersOf, sessionProjectOf } from "./session-projects.ts";
+import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
+import { containerIdent, requestIntervalSeconds } from "./shared.ts";
+
+const { self } = ownedBy("#7");
+
+export const HEARTBEATS_OPERATIONS = [
+  self("machine", "machine.heartbeats.create", "write"),
+] as const;
+
+// ---- ハートビート ----
+
+// セッションファイルの 1 件（名前が分からなければ container_name を省く）
+export const heartbeatSession = z.strictObject({
+  container_id: containerId,
+  container_name: z.string().min(1).max(64).optional(),
+  session_id: wrapperId,
+  name: z.string().max(128),
+  role: localRole,
+  started_at: utcDateTime,
+  ndf_version: z.string().min(1).max(32).optional(),
+  // 今開いている問いの ID。無ければ省く（サーバーは空として書く）
+  open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX).optional(),
+  // 会話のタイトル。タイトルをやめる前の版の nd ランタイムだけが送る。サーバーは読まずに捨てる（前の版の要求を断らないために、項目は残す）
+  title: z.string().max(200).optional(),
+  // 会話の状態。分からなければ省く（サーバーは前の値を消す）
+  state: z.strictObject(localSessionStateShape).optional(),
+  // この会話が続きを受けた、前の会話の ID。続きでなければ省く（サーバーは前の値を残す）
+  continues: wrapperId.optional(),
+  // 会話で使える命令。変わったときだけ載せ、省けばサーバーは前の値を残す。送らない版の nd ランタイムは載せない
+  commands: sessionCommands.optional(),
+});
+
+export type HeartbeatSession = z.infer<typeof heartbeatSession>;
+
+// 置き場（コンテナ）の 1 件
+export const heartbeatPlace = z.strictObject({
+  container_id: containerId,
+  container_name: z.string().min(1).max(64).nullable(),
+  state: placeState,
+  last_seen_at: utcDateTime,
+});
+
+export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
+
+// ハートビートに載せる、このマシンにある自分の作ったコンテナ。sessions は Docker に聞けた回だけ載せる
+export const heartbeatContainers = z.strictObject({
+  state: containerHostState,
+  // standby_at は、動いているセッションが待機モードに入った時刻（入っていなければ null。session-restarts.md の「待機モード」）。
+  // nd ランタイムがまだ確かめていないセッションと、この項目を知らない前の版は載せない（サーバーは前の値を残す）
+  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
+  // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
+  free_memory_bytes: z.int().min(0).optional(),
+});
+export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
+
+// ハートビートに載せるセッションのキュー。動いているコンテナのうち、読めて前に送った値から変わったものだけ
+export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
+export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
+
+// 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
+// 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
+export const heartbeatRequest = z
+  .object({
+    sessions: z.array(heartbeatSession).max(50),
+    places: z.array(heartbeatPlace).max(PLACES_MAX).optional(),
+    statuses: statusList.optional(),
+    // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
+    approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
+    // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
+    containers: heartbeatContainers.optional(),
+    // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
+    // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
+    storage: machineStorage.optional(),
+    // 予備タンクを作れていない（disk-space.md の「予備タンクが無い間」）。起動の直後の、まだ確かめていない間は載せない。storage の中に足すと、
+    // 前の版の API が要求ごと断る（machineStorage は知らない項目を断る）ので、外に置く
+    reserve_missing: z.literal(true).optional(),
+    // これから連絡が途絶える理由（休ませている・スリープ・シャットダウン）。次のハートビートに無ければ消える
+    offline_reason: offlineReason.optional(),
+    // 推移の記録のうち、サーバーに届かない間の空きと、出来事。応答の storage_log_seen を受けるまで送り直す
+    storage_log: z.array(storageLogLine).min(1).max(STORAGE_LOG_MAX).optional(),
+    // PC の OS の通知の文に使う、持ち主の言語とマシンの名前を求める
+    owner_wanted: z.literal(true).optional(),
+    // PC 本体のストレージの空きを、決めた時間を過ぎても測れていない間だけ載せる（#1902）。一時停止の間も載せる
+    storage_unmeasured: z.literal(true).optional(),
+    // 同梱の Node.js へ移れていない間だけ、その理由を載せる（#2114）。一時停止の間も載せる。無ければサーバーは消す
+    node_switch_problem: nodeSwitchProblem.optional(),
+    // 起動の設定を利用者が自分で管理している間だけ載せる（#2202）。一時停止の間も載せる。無ければサーバーは消す
+    own_service: machineOwnService.optional(),
+    // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
+    queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
+    // 受け入れテストの一覧の要約値と数（#2520）。読めたセッションだけを載せる。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の一覧を保つ）
+    acceptance_tests: z.array(acceptanceSummaries).max(SESSION_CONTAINERS_MAX).optional(),
+    // 順番待ちの並び順の指示を打った結果（#1580）。まだ送っていないものだけ。この項目を知らない前の版は載せない
+    queue_order_results: z.array(queueOrderResult).max(SESSION_CONTAINERS_MAX).optional(),
+    // 計画に無い自分の Issue / チケットを読んだ結果と、計画に入れる頼みを打った結果（#2275）。2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
+    own_issues_results: z.array(ownIssuesResult).max(SESSION_CONTAINERS_MAX).optional(),
+    queue_add_results: z.array(queueAddResult).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+    // 会話の量の上限の延長の待ち（#2333）。始まったときと終わったとき（wait が null）に載せ、待つ間は毎回載せる。載せないセッションは、サーバーが前の値を保つ。
+    // この項目を知らない前の版と、一時停止の間は載せない
+    context_extensions: z.array(contextExtensionReport).max(SESSION_CONTAINERS_MAX).optional(),
+    // 延長の答えを NDF へ渡した結果。2xx を受けるまで載せる。一時停止の間も載せる
+    context_extension_results: z.array(contextExtensionOutcome).max(SESSION_CONTAINERS_MAX).optional(),
+    // 満杯で Docker が止まる前に動いていて、再開してほしいセッション（#1762。storage-reserve.md の「止まる前のセッションの再開」）。
+    // 応答の resumes_settled に載るまで毎回載せる。この項目を知らない前の版と、一時停止の間は載せない
+    resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
+    // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
+    dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
+    // 開発コンテナの会話へのフロントからの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
+    dev_container_input: z.boolean().optional(),
+    // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない
+    stop: machineStopMark.optional(),
+    // フロントから受けた休ませる・戻す操作の、止める途中の進みと失敗。印（stop）は strictObject で前の版の API が知らない項目を断るので、分けて載せる
+    stop_progress: machineStopProgress.optional(),
+    // 応答の stop_wanted を受けた ID。サーバーは、同じ ID の指示を消す
+    stop_taken: uuid.optional(),
+    paused: z.boolean(),
+    collector: collectorState,
+    no_organizer: z.boolean(),
+    rejected_sessions: z.int().min(0),
+    key_storage: keyStorage,
+    // 兆候の報告（machine-security.md の「兆候の報告」）。今は response_unverified だけで、サーバーは知らない値を読み飛ばす
+    reports: z.array(z.string().min(1).max(64)).max(16).optional(),
+    // 登録待ちの最初のハートビートだけ。端末キーの公開鍵
+    registration_jwk: z.record(z.string(), z.unknown()).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.paused && (v.sessions.length > 0 || (v.statuses?.length ?? 0) > 0 || v.places !== undefined || v.approvals_waiting !== undefined || v.containers !== undefined || v.queues !== undefined || v.acceptance_tests !== undefined || v.resume_sessions !== undefined || v.context_extensions !== undefined || v.dev_containers !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["paused"], message: "一時停止の間は sessions と statuses を空にし、places と approvals_waiting と containers と queues と acceptance_tests と resume_sessions と context_extensions と dev_containers を載せない" });
+    }
+    checkStatuses(v.statuses ?? [], ctx);
+  });
+export type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
+
+export const heartbeatResponse = z.object({
+  request_interval_seconds: requestIntervalSeconds,
+  // 持ち主の呼び名。登録待ちからの最初のハートビートの応答にだけ載せる（machines.md の決定 218）
+  owner_name: z.string().min(1).max(64).optional(),
+  // 要求の storage_log を記録した
+  storage_log_seen: z.literal(true).optional(),
+  // 持ち主が確認した、今のストレージの通知の段階。nd ランタイムは、その段階までの OS の通知の繰り返しを止める
+  storage_acknowledged: storageAlertLevel.optional(),
+  // 要求の owner_wanted への答え。持ち主のフロントの言語と、マシンの名前
+  owner: z.object({ language: z.enum(["ja", "en"]), machine_name: z.string().min(1).max(64) }).optional(),
+  // WebSocket API の URL
+  socket_url: z.string().min(1).optional(),
+  // 差し替えた token（送った未使用の値。登録の token と同じ形）。ハートビートの 2xx にだけ載せる。nd ランタイムは次の要求から使う
+  token: z.string().min(1).optional(),
+  // 渡していないか結果を受けていない手元の入力がある。nd ランタイムは machine.local_inputs.list を呼ぶ
+  has_inputs: z.literal(true).optional(),
+  // 依頼をまだ作っていない、セッションの承認
+  approvals_wanted: z.array(wantedApproval).max(WAITING_APPROVALS_MAX).optional(),
+  // まだ渡していない答えがある。nd ランタイムは machine.approval_answers.list を呼ぶ
+  has_approval_answers: z.literal(true).optional(),
+  // 終えていないセッションのコンテナの指示がある。nd ランタイムは machine.session_instructions.list を呼ぶ
+  has_session_instructions: z.literal(true).optional(),
+  // 始めるか、暗号文を受け取るか、止めるべき NDF の認証のログインか、認証を外す指示がある。nd ランタイムは machine.auth_logins.list を呼ぶ
+  has_auth_logins: z.literal(true).optional(),
+  // 持ち主が決めた同時実行の上限（#628）。決めていない段は null で、nd ランタイムが既定を使う。この項目を知らない前の API は載せず、
+  // nd ランタイムはそれまで上限を割り振らない
+  concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }).optional(),
+  // 持ち主が選んだ、開発コンテナの会話の表示（#793）。選んだ順に並べ、選び直すまで毎回載せる。nd ランタイムは自分の一覧に無い ID を読み飛ばす
+  dev_containers_wanted: z.array(devContainerRequest).max(DEV_CONTAINERS_MAX).optional(),
+  // 入れる新しい版がある。nd ランタイムは machine.runtime_updates.create を呼ぶ
+  has_runtime_update: z.literal(true).optional(),
+  // 持ち主が進捗のパネルで詳細を開いている実行。開いている間だけ載せる。nd ランタイムは、そのセッションの周期の読み取りで、その 1 件の工程ごとの経過を先に読む（#1371）
+  queue_run_viewed: queueRunTarget.extend({ session_id: idOf("ses") }).optional(),
+  // 持ち主が進捗のパネルで開いている実行の会話と、サーバーが次に受ける会話ログの位置。開いている間だけ載せる。nd ランタイムは、
+  // その会話ログの offset からの続きを machine.run_talk_messages.create で送る（#1458）
+  run_talk_viewed: z.strictObject({ session_id: idOf("ses"), talk: talkId, offset: z.int().min(0) }).optional(),
+  // 持ち主が進捗のパネルで決め、まだ結果を受けていない順番待ちの並び順（#1580）。セッションごとに最新の 1 つで、結果を受けるまで毎回載せる。
+  // nd ランタイムは、打った order_id を覚え、同じ指示を 2 回打たない
+  queue_orders_wanted: z.array(queueOrderWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  // 計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼み（#2275）。使える機能 own_issues を知らせた nd ランタイムにだけ、結果を受けるまで毎回載せる。
+  // nd ランタイムは、read_id と add_id を覚え、同じ頼みを 2 回行わない。前の版の nd ランタイムは、知らない項目として読み飛ばす
+  own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX).optional(),
+  queue_adds_wanted: z.array(queueAddWanted).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+  // 要求の acceptance_tests のうち、一覧を送ってほしいもの（要約値か数が違うか、残す期限が近い。#2520）。nd ランタイムは machine.acceptance_tests.create で送る
+  acceptance_tests_wanted: z.array(acceptanceWanted).max(SESSION_CONTAINERS_MAX * ACCEPTANCE_REPOSITORIES_MAX).optional(),
+  // 延長の待ちへの答えのうち、まだ結果を受けていないもの（#2333）。期限の 60 秒後まで毎回載せる
+  context_extension_answers: z.array(contextExtensionAnswered).max(SESSION_CONTAINERS_MAX).optional(),
+  // 要求の resume_sessions のうち、済んだもの（再開を指示した・断って理由を行に残した・再開しなくてよい）。無いものは、nd ランタイムが次のハートビートで頼み直す
+  resumes_settled: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
+  // 持ち主が ndf設定のページで見ている場所。見ている間だけ載せる。nd ランタイムはその場所を読み直して machine.ndf_setting_reports.create で送る
+  ndf_settings_viewed: containerId.optional(),
+  // まだ渡していないか、結果を受けていない ndf設定の変更がある。nd ランタイムは machine.ndf_settings.list を呼ぶ
+  has_ndf_setting_changes: z.literal(true).optional(),
+  // まだ候補を返していない、PC の認証情報を探す依頼がある。nd ランタイムは machine.secret_scans.list を呼ぶ
+  has_secret_scans: z.literal(true).optional(),
+  // まだマシンへ渡していない、GitHub への書き込みの依頼への答えがある。nd ランタイムは machine.github_requests.update を呼ぶ
+  has_github_requests: z.literal(true).optional(),
+  // マシンがまだ値を送っていない、期限の内の転送の確定がある。nd ランタイムは machine.secret_transfers.list を呼ぶ
+  has_secret_transfers: z.literal(true).optional(),
+  // 打てるセッションのある、まだ渡していないシークレットの接続の確認がある。使える機能 secret_check を知らせた nd ランタイムにだけ載せる。nd ランタイムは machine.secret_checks.list を呼ぶ
+  has_secret_checks: z.literal(true).optional(),
+  // 設定の控えをまだ書いていない（#2119）。nd ランタイムは machine.settings_backups.get を呼ぶ
+  has_settings_backup: z.literal(true).optional(),
+  // 始めるか動いているセッションの、共有文書の置き場の全部。相談のセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
+  shared_document_places: z.array(sessionDocumentPlace).max(SESSION_CONTAINERS_MAX).optional(),
+  // 会話を表示している開発コンテナの、共有文書の置き場の全部。持ち主に見える、使用するチームのプロジェクトの分で、表示している開発コンテナが無ければ載せない
+  dev_container_document_places: z.array(projectDocumentPlace).optional(),
+  // 動いているセッションごとの、短いセッション ID と一覧の全部。番号の無いセッションは載せない。nd ランタイムは、載っていないセッションのコンテナから消す
+  session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 始めるか動いているセッションごとの、プロジェクトの設定の写しの全部。nd ランタイムは、開始と再開のたびと、変わったときにコンテナへ置き、載っていないセッションのコンテナから消す
+  session_projects: z.array(sessionProjectOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。revision は届ける組の版。
+  // nd ランタイムは machine.session_secrets.list で今の組を受け取って置き場を入れ替え、置けたら知らせ secrets_placed を送る。同じ版で置けなかったものは、版が上がるまで試し直さない
+  session_secrets_wanted: z.array(z.strictObject({ ...containerIdent, revision: z.int().min(1) })).max(SESSION_CONTAINERS_MAX).optional(),
+  // 受けた止めた印の世代。戻している途中（starting）の印は、Docker の状態を読めた回にだけ、止めたセッションの再開を書いてから載せる。
+  // nd ランタイムは、自分の印の世代と同じなら印を消す（違えば、受けた後に印を書き換えたので残す）
+  stop_seen: z.int().min(1).optional(),
+  // フロントから受けて、まだ PC が受けていない休ませる・戻す操作（pc-stop.md の「止めた印」）。受けた ID が届くまで毎回載せる
+  stop_wanted: machineStopOrder.optional(),
+  // マシンの持ち主に効くフィーチャートグルの名前と真偽（#1750）。API が評価した結果だけで、ほかの利用者の値は載せない。
+  // この項目を知らない前の API は載せず、nd ランタイムはどのフラグも Off として扱う
+  feature_flags: z.array(evaluatedFlag).max(FEATURE_FLAGS_MAX).optional(),
+  // マシンの持ち主のユーザーのスコープに書く NDF のフラグの全部（#1701）。決めていないフラグは載せない。nd ランタイムは、前に受けて今は無いフラグを消す。
+  // 一時停止の間と、値を読めなかった回は、項目ごと載せない（nd ランタイムは前の値を保つ）
+  ndf_features: z.array(ndfFlag).max(FEATURE_FLAGS_MAX).optional(),
+});
+export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;

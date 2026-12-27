@@ -41,11 +41,11 @@ it("束ねた中身の変わらない変更ではバージョンが変わらず�
   // フロントだけの変更、nd ランタイムのテスト、nd ランタイムが読む契約の注釈、使わない依存
   await change("apps/web.ts", () => "フロント");
   await change("apps/nd-runtime/example.test.ts", () => "テスト");
-  await change("packages/contracts/src/operations/machine-endpoint.ts", (text) => `${text}\n// 注釈\nexport const UNUSED_BY_RUNTIME = 1;\n`);
+  await change("packages/contracts/src/operations/machine/protocol.ts", (text) => `${text}\n// 注釈\nexport const UNUSED_BY_RUNTIME = 1;\n`);
   await change("package-lock.json", (text) => JSON.stringify({ ...JSON.parse(text), example: 1 }));
   expect(await runtimeVersion(repo)).toBe("2026.1216.900");
 
-  await change("packages/contracts/src/operations/machine-endpoint.ts", (text) => text.replace('"ND-Runtime-Features"', '"ND-Runtime-Example"'));
+  await change("packages/contracts/src/operations/machine/protocol.ts", (text) => text.replace('"ND-Runtime-Features"', '"ND-Runtime-Example"'));
   expect(await runtimeVersion(repo)).toBe("2026.1216.1400");
   await change("apps/nd-runtime/session/tmux.conf", (text) => `${text}\n# 変更\n`);
   expect(await runtimeVersion(repo)).toBe("2026.1216.1500");

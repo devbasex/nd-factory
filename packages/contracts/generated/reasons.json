@@ -5830,7 +5830,30 @@
       }
     ],
 
-    "machine.heartbeats.create": [
+    "machine.acceptance_tests.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.approval_triages.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -5922,7 +5945,149 @@
       }
     ],
 
-    "machine.approval_triages.create": [
+    "machine.auth_logins.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.auth_reports.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.browser_connections.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.browser_connections.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.cloud_tokens.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.connector_proofs.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
+    "machine.consultation_diffs.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -5946,6 +6111,75 @@
     ],
 
     "machine.local_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.feature_usage.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.github_requests.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.heartbeats.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6014,145 +6248,7 @@
       }
     ],
 
-    "machine.session_instructions.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_reports.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.registrations.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.registration_confirmations.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.auth_logins.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.auth_reports.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.runtime_updates.create": [
+    "machine.mission_tokens.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6244,263 +6340,6 @@
       }
     ],
 
-    "machine.session_secrets.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.cloud_tokens.list": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.mission_tokens.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.connector_proofs.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      },
-      {
-        "code": "feature_disabled",
-        "status": 404
-      }
-    ],
-
-    "machine.session_handoffs.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_handoffs.get": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_carries.claim": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_carries.create": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_carries.complete": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_carries.get": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.session_carries.settle": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
     "machine.receiving_keys.create": [
       {
         "code": "item_invalid",
@@ -6547,7 +6386,122 @@
       }
     ],
 
-    "machine.consultation_diffs.create": [
+    "machine.registrations.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.registration_confirmations.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.run_talk_messages.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.runtime_updates.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.secret_checks.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.secret_checks.update": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6685,7 +6639,7 @@
       }
     ],
 
-    "machine.secret_checks.list": [
+    "machine.session_carries.claim": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6708,7 +6662,7 @@
       }
     ],
 
-    "machine.secret_checks.update": [
+    "machine.session_carries.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6731,7 +6685,7 @@
       }
     ],
 
-    "machine.setting_plans.create": [
+    "machine.session_carries.complete": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6754,7 +6708,7 @@
       }
     ],
 
-    "machine.run_talk_messages.create": [
+    "machine.session_carries.get": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6777,7 +6731,99 @@
       }
     ],
 
-    "machine.github_requests.update": [
+    "machine.session_carries.settle": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_handoffs.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_handoffs.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_instructions.list": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      }
+    ],
+
+    "machine.session_reports.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6823,7 +6869,7 @@
       }
     ],
 
-    "machine.browser_connections.create": [
+    "machine.session_secrets.list": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6846,30 +6892,7 @@
       }
     ],
 
-    "machine.browser_connections.get": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.acceptance_tests.create": [
+    "machine.setting_plans.create": [
       {
         "code": "item_invalid",
         "status": 400
@@ -6916,29 +6939,6 @@
     ],
 
     "machine.settings_backups.update": [
-      {
-        "code": "item_invalid",
-        "status": 400
-      },
-      {
-        "code": "not_found",
-        "status": 404
-      },
-      {
-        "code": "role_insufficient",
-        "status": 403
-      },
-      {
-        "code": "version_mismatch",
-        "status": 409
-      },
-      {
-        "code": "state_mismatch",
-        "status": 409
-      }
-    ],
-
-    "machine.feature_usage.get": [
       {
         "code": "item_invalid",
         "status": 400

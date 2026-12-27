@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "プロジェクトに足したリポジトリの .ndf/ の用意（#1601。知らせない版は prepare を知らず、応答の全体を読めない）"
+}
