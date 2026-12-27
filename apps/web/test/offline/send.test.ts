@@ -857,6 +857,153 @@ describe("取り下げ", () => {
     expect((await t.outbox.readBatch()).items).toMatchObject([{ operation: "organizer_messages.withdraw", targetId: "msg-1" }]);
     t.db.close();
   });
+
+  // NOTE: 現状固定。投稿の成功の反映と取り下げの構造を変える前に、いまの出力で固定する（#2926）
+  describe("途中でほかの処理が割り込んだときの扱い（現状固定）", () => {
+    const conversation = { organizerId: "org-1", projectId: "p-example" };
+    const waiting = { retryUntil: NOW - 1_000, backoffMs: 60_000 };
+
+    async function posted() {
+      const t = await setup();
+      const item = await t.enqueue("organizer_messages.create", "hello", { targetId: "org-1" });
+      await project(t, item.answerTag);
+      return { ...t, item };
+    }
+
+    // 成功が返した ID を件に書いて、送る列に残した状態
+    async function noted() {
+      const t = await posted();
+      const also = async () => true;
+      expect(await t.outbox.noteSentItem(t.owner, t.item.answerTag, t.item.iv, "msg-1", also)).toBe("noted");
+      return t;
+    }
+
+    // 取り下げのアイテムを組めない操作の表で組んだ送る側
+    const withoutWithdraw = (t: Omit<SendSetup, "sender">) => {
+      const ops = OPS.map((o) => (o.name === "organizer_messages.withdraw" ? testWrite(o.name, { item: pendingShape("#1") }) : o));
+      // 取り下げは API へ送らない
+      const send = () => Promise.reject(new Error("取り下げが API へ送った"));
+      return assembleSender({ ...t, sender: send }, { ops }).sender;
+    };
+
+    it("成功を反映する前に別のタブが件を消していれば、待機だけを解いて後続へ進む", async () => {
+      const t = await posted();
+      await t.enqueue("users.update", "after");
+      await t.wait.write(t.owner, waiting);
+      t.hooks.afterApiTime = () => t.db.delete("outbox", t.item.answerTag);
+      expect(await t.run()).toBe("done");
+      expect(t.sent()).toEqual(["hello", "after"]);
+      expect(await t.wait.read()).toBeNull();
+      expect(await t.db.count("outbox")).toBe(0);
+      t.db.close();
+    });
+
+    it("保留へ移った投稿の成功は、写しの照合が外れたら読み直し、最後の回は写しを諦めて取り下げを足す", async () => {
+      const t = await posted();
+      t.hooks.conversationConflicts = 3;
+      t.replies.push(async () => {
+        expect(await t.sender.withdraw(t.owner, t.item.answerTag)).toBe("held");
+        return ok("msg-1");
+      });
+      expect(await t.run()).toBe("done");
+      expect(t.hooks.conversationConflicts).toBe(1);
+      expect(await t.db.count("held")).toBe(0);
+      expect((await t.outbox.readBatch()).items).toMatchObject([{ operation: "organizer_messages.withdraw", targetId: "msg-1" }]);
+      expect((await t.cache.read("organizer-messages", "org-1"))?.value).toEqual([{ answer_tag: t.item.answerTag }]);
+      t.db.close();
+    });
+
+    it("返った ID を件に書く途中でセッションが替われば、件に ID を書かずに止める", async () => {
+      const t = await posted();
+      t.hooks.conversationConflicts = 3;
+      t.replies.push(() => {
+        t.hooks.afterNoteRead = async () => void (t.state.flagged = true);
+        return ok("msg-1");
+      });
+      expect(await t.run()).toBe("stopped");
+      t.state.flagged = false;
+      const [left] = (await t.outbox.readBatch()).items;
+      expect(left).toMatchObject({ answerTag: t.item.answerTag });
+      expect(left!.sentItemId).toBeUndefined();
+      t.db.close();
+    });
+
+    it("返った ID を件に書く途中で別のタブが件を消したら、待機だけを解いて後続へ進む", async () => {
+      const t = await posted();
+      await t.wait.write(t.owner, waiting);
+      t.hooks.conversationConflicts = 3;
+      t.replies.push(() => {
+        t.hooks.afterNoteRead = () => t.db.delete("outbox", t.item.answerTag);
+        return ok("msg-1");
+      });
+      expect(await t.run()).toBe("done");
+      expect(await t.wait.read()).toBeNull();
+      expect(await t.db.count("outbox")).toBe(0);
+      t.db.close();
+    });
+
+    it.each([
+      [401, 1, false],
+      [429, 0, true],
+    ])("時刻の読み出しが %i なら、件を送らずに止める（認証の回復 %i 回・待機の期限 %s）", async (status, auth, waits) => {
+      const t = await setup();
+      await t.enqueue("project_transfers.create");
+      t.setTime(() => json({}, { status }));
+      expect(await t.run()).toBe("stopped");
+      expect(t.writes()).toEqual([]);
+      expect(t.counts.auth).toBe(auth);
+      expect((await t.wait.read()) !== null).toBe(waits);
+      expect((await t.outbox.readBatch()).items).toMatchObject([{ sendStarted: false }]);
+      t.db.close();
+    });
+
+    it("返った ID を持つ件が取り下げの途中で書き換わったら、読み直してその ID の取り下げを足す", async () => {
+      const t = await noted();
+      t.hooks.afterFind = () => rewriteQueued(t, t.item.answerTag);
+      expect(await t.sender.withdraw(t.owner, t.item.answerTag)).toBe("enqueued");
+      expect((await t.outbox.readBatch()).items).toMatchObject([{ operation: "organizer_messages.withdraw", targetId: "msg-1" }]);
+      t.db.close();
+    });
+
+    it("返った ID を持つ件の取り下げでセッションが替われば、件を変えずに失敗を投げる", async () => {
+      const t = await noted();
+      t.hooks.afterFind = async () => void (t.state.flagged = true);
+      await expect(t.sender.withdraw(t.owner, t.item.answerTag)).rejects.toThrow();
+      t.state.flagged = false;
+      expect((await t.outbox.readBatch()).items).toMatchObject([{ answerTag: t.item.answerTag, sentItemId: "msg-1" }]);
+      t.db.close();
+    });
+
+    it("返った ID を持つ件の取り下げのアイテムを組めなければ、元の件を保留の件にする", async () => {
+      const t = await noted();
+      const sender = withoutWithdraw(t);
+      expect(await sender.withdraw(t.owner, t.item.answerTag)).toBe("held");
+      expect(await t.held()).toEqual(["unknown-result"]);
+      expect(await t.db.count("outbox")).toBe(0);
+      // 保留の件になった後も、同じ答えを返して何も変えない
+      expect(await sender.withdraw(t.owner, t.item.answerTag)).toBe("held");
+      expect(await t.held()).toEqual(["unknown-result"]);
+      t.db.close();
+    });
+
+    it("返った ID を持つ保留の件は、その ID の取り下げを足して保留から消す", async () => {
+      const t = await noted();
+      await withoutWithdraw(t).withdraw(t.owner, t.item.answerTag);
+      expect(await t.sender.withdraw(t.owner, t.item.answerTag)).toBe("enqueued");
+      expect(await t.held()).toEqual([]);
+      expect((await t.outbox.readBatch()).items).toMatchObject([{ operation: "organizer_messages.withdraw", targetId: "msg-1" }]);
+      t.db.close();
+    });
+
+    it("写しの項目 ID で取り下げるアイテムを組めなければ、確かめられないとし、会話が無くても同じに返す", async () => {
+      const t = await posted();
+      await t.run();
+      expect(await withoutWithdraw(t).withdraw(t.owner, t.item.answerTag, conversation)).toBe("unconfirmed");
+      expect(await t.sender.withdraw(t.owner, t.item.answerTag)).toBe("unconfirmed");
+      expect(await t.db.count("outbox")).toBe(0);
+      t.db.close();
+    });
+  });
 });
 
 // 件のアイテム（#28 の設計書の決定 4 の「冪等キーの発行元」）。アイテムの形を厳しくした操作の表で送る
