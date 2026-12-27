@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 秘密の正規表現を重ねた設定を組み、規則ごとに leak-scan.sh を打つ
-# （#96 #101 の決定 3・5・8。設計は docs/nd-factory/detail/leak-check.md の「非公開の検査の流れ」）。
+# （#96 #101 の決定 3・8。設計は docs/nd-factory/detail/leak-check.md の「いつ、どの規則で探すか」）。
 # 重ねた規則 nd-real-value の名前と、重ねた設定を組む処理を持つのは、このスクリプトだけである。
 # 受けた対象を、既定の規則（tools/checks/gitleaks-default.toml）と、秘密を重ねた設定（.gitleaks.toml を [extend] path で読み、
 # 規則 nd-real-value を足したもの。秘密が無く必須でなければ .gitleaks.toml）で 1 回ずつ探す。
@@ -11,9 +11,8 @@
 # 設定は、このスクリプトの在るチェックアウトの根から組む。探す木の中の設定は読まない。
 # 秘密の値は leak-scan.sh へ渡す前に環境から消し、gitleaks に渡さない。
 #
-# 使い方: leak-scan-secret.sh <dir|history|git> [<木>] [--range <範囲>] [--count-only] [--details]
-#   dir: <木>（省けば今のディレクトリ）を探す。history: export-tree.sh --history の出力先 <木> の paths/ と各層を、
-#   1 つずつ探す木の根として探す。git: 今のディレクトリの git のリポジトリの履歴を探す（--range を渡せばその範囲）
+# 使い方: leak-scan-secret.sh <dir|git> [<木>] [--range <範囲>] [--count-only] [--details]
+#   dir: <木>（省けば今のディレクトリ）を探す。git: 今のディレクトリの git のリポジトリの履歴を探す（--range を渡せばその範囲）
 #   --count-only: nd-real-value の当たりを件数だけで出し、その探しが失敗したときは失敗の固定の行も出す（main への push の探し）
 #   --details: leak-scan.sh に --paths を渡し、実際のファイルの名前を出す。手元で当たりのファイルを特定するときだけ使う
 #   環境変数 LEAK_CHECK_PATTERN: 秘密の正規表現。LEAK_CHECK_REQUIRE_PATTERN: 1 なら秘密を必須にする
@@ -41,7 +40,7 @@ DEFAULT_CONFIG="$checkout_root/tools/checks/gitleaks-default.toml"
 ND_CONFIG="$checkout_root/.gitleaks.toml"
 
 usage() {
-  echo "leak-scan-secret: 使い方: leak-scan-secret.sh <dir|history|git> [<木>] [--range <範囲>] [--count-only] [--details]" >&2
+  echo "leak-scan-secret: 使い方: leak-scan-secret.sh <dir|git> [<木>] [--range <範囲>] [--count-only] [--details]" >&2
   exit 2
 }
 
@@ -55,7 +54,7 @@ details=false
 parse_args() {
   mode="${1:-}"
   case "$mode" in
-    dir | history | git) shift ;;
+    dir | git) shift ;;
     *) usage ;;
   esac
   if (($# > 0)) && [[ "$1" != --* ]]; then
@@ -72,14 +71,11 @@ parse_args() {
     esac
   done
   [[ "$count_only" == false || "$details" == false ]] || usage
-  if [[ "$mode" == history && -z "$tree" ]]; then
-    usage
-  fi
   if [[ "$mode" == dir && -z "$tree" ]]; then
     tree="."
   fi
   if [[ -n "$tree" ]]; then
-    if [[ ! -d "$tree" ]] || { [[ "$mode" == history ]] && [[ ! -d "$tree/paths" ]]; }; then
+    if [[ ! -d "$tree" ]]; then
       echo "leak-scan-secret: 探す木のディレクトリが無い" >&2
       exit 2
     fi
@@ -160,18 +156,15 @@ run_scan() {
   return "$status"
 }
 
-# nd-real-value を探した報告から nd-real-value の件数を合わせて数え、件数の行を 1 つ出す
-report_counts() {
-  local report total=0 count
-  for report in "$@"; do
-    if [[ ! -s "$report" ]] || ! count="$(jq -e --arg id "$RULE_ID" 'if type == "array" then [.[] | select(.RuleID == $id)] | length else error end' "$report" 2>/dev/null)"; then
-      echo "leak-scan-secret: ${RULE_ID} の件数を読めない"
-      return 1
-    fi
-    total=$((total + count))
-  done
-  echo "leak-scan-secret: ${RULE_ID}: ${total} 件"
-  ((total == 0))
+# nd-real-value を探した報告から nd-real-value の件数を数え、件数の行を 1 つ出す
+report_count() {
+  local report="$1" count
+  if [[ ! -s "$report" ]] || ! count="$(jq -e --arg id "$RULE_ID" 'if type == "array" then [.[] | select(.RuleID == $id)] | length else error end' "$report" 2>/dev/null)"; then
+    echo "leak-scan-secret: ${RULE_ID} の件数を読めない"
+    return 1
+  fi
+  echo "leak-scan-secret: ${RULE_ID}: ${count} 件"
+  ((count == 0))
 }
 
 parse_args "$@"
@@ -185,26 +178,9 @@ else
   build_overlay "$work" extend
 fi
 
-# 探す木の根の並び。history は paths/ と、layers/ と binary-text/ の層を番号の順に
-roots=()
-labels=()
-if [[ "$mode" == history ]]; then
-  roots+=("$tree/paths")
-  labels+=(paths)
-  for kind in layers binary-text; do
-    [[ -d "$tree/$kind" ]] || continue
-    while IFS= read -r layer; do
-      roots+=("$tree/$kind/$layer")
-      labels+=("$kind/$layer")
-    done < <(find "$tree/$kind" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[1-9][0-9]*$' | sort -n)
-  done
-elif [[ "$mode" == git ]]; then
-  roots+=("$PWD")
-  labels+=("")
-else
-  roots+=("$tree")
-  labels+=("")
-fi
+# 探す木の根。git は今のディレクトリのリポジトリ
+root="$tree"
+[[ "$mode" != git ]] || root="$PWD"
 
 final=0
 # 悪い方の終了コードを残す（2 が最も悪い）
@@ -224,33 +200,23 @@ scan_merge() {
   worse "$status"
 }
 
-reports=()
-index=0
-for i in "${!roots[@]}"; do
-  root="${roots[$i]}"
-  if [[ -n "${labels[$i]}" ]]; then
-    echo "leak-scan-secret: 履歴 ${labels[$i]} を探す"
-  fi
-  scan_merge "$root" "$DEFAULT_CONFIG" "" pass
-  index=$((index + 1))
-  report=""
+report=""
+if [[ "$has_secret" == true ]]; then
+  report="$work/report.json"
+fi
+scan_merge "$root" "$DEFAULT_CONFIG" "" pass
+if [[ "$count_only" == true ]]; then
+  scan_merge "$root" "$ND_CONFIG" "" pass
   if [[ "$has_secret" == true ]]; then
-    report="$work/report-${index}.json"
-    reports+=("$report")
+    scan_merge "$root" "$overlay" "$report" count
   fi
-  if [[ "$count_only" == true ]]; then
-    scan_merge "$root" "$ND_CONFIG" "" pass
-    if [[ "$has_secret" == true ]]; then
-      scan_merge "$root" "$overlay" "$report" count
-    fi
-  else
-    scan_merge "$root" "$overlay" "$report" pass
-  fi
-done
+else
+  scan_merge "$root" "$overlay" "$report" pass
+fi
 
 if [[ "$has_secret" == true ]]; then
   status=0
-  report_counts "${reports[@]}" || status=$?
+  report_count "$report" || status=$?
   worse "$status"
 fi
 if [[ "$nd_failed" == true ]]; then

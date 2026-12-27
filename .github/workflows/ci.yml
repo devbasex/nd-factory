@@ -359,8 +359,7 @@ jobs:
         run: npm run ref-check
 
   # Pull Request の漏れの検査。秘密と環境を持たず、既定の規則と .gitleaks.toml だけで探す（#96 #101 の決定 3）。
-  # 実際の値の規則での Pull Request の探しは、NDF がマージの直前に検査用の非公開リポジトリで起動する
-  # leak-check-secret.yml が行う（docs/operations/ci-checks.md）
+  # 実際の値の規則では、main への push の後に leak-check-push.yml が探す（docs/operations/ci-checks.md）
   leak-check:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04

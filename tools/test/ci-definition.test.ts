@@ -98,30 +98,17 @@ export function triggersPullRequest(doc: Workflow): boolean {
   return triggerNames(doc).includes("pull_request");
 }
 
-/** 秘密を受ける再利用できるワークフローと、検査用の非公開リポジトリへ写す呼び出しのワークフローの見本のパス */
-const SECRET_WORKFLOW_PATH = join(".github", "workflows", "leak-check-secret.yml");
-export const CALLER_PATH = join("docs", "operations", "leak-check-caller.yml");
-
 /**
- * ワークフローごとに許す起動（#96 #101 の決定 4）。禁止の起動ではなく許す起動を挙げ、点検していない起動
+ * ワークフローに許す起動（#96 #101 の決定 4）。禁止の起動ではなく許す起動を挙げ、点検していない起動
  * （`pull_request_target`・`workflow_run`・`issue_comment` など）を足すと落とす
  */
-const ALLOWED_TRIGGERS: { secret: string[]; caller: string[]; others: string[] } = {
-  secret: ["workflow_call"],
-  caller: ["workflow_dispatch"],
-  others: ["push", "pull_request", "schedule", "workflow_dispatch"],
-};
+const ALLOWED_TRIGGERS = ["push", "pull_request", "schedule", "workflow_dispatch"];
 
 /** 許す起動に無い起動を `<パス>#on.<起動>` の形で返す */
-export function triggerViolations(workflows: LoadedWorkflow[], caller: LoadedWorkflow): string[] {
-  const allowedFor = (workflow: LoadedWorkflow) => {
-    if (workflow === caller) return ALLOWED_TRIGGERS.caller;
-    if (workflow.path === SECRET_WORKFLOW_PATH) return ALLOWED_TRIGGERS.secret;
-    return ALLOWED_TRIGGERS.others;
-  };
-  return [...workflows, caller].flatMap((workflow) =>
+export function triggerViolations(workflows: LoadedWorkflow[]): string[] {
+  return workflows.flatMap((workflow) =>
     triggerNames(workflow.doc)
-      .filter((name) => !allowedFor(workflow).includes(name))
+      .filter((name) => !ALLOWED_TRIGGERS.includes(name))
       .map((name) => `${workflow.path}#on.${name}`),
   );
 }
@@ -651,221 +638,7 @@ export function leakJobViolations(ci: LoadedWorkflow, pushWorkflow: LoadedWorkfl
   return found;
 }
 
-/** 秘密を受けるワークフローの `run:` で動かしてよいコマンド（各コマンドの最初の語） */
-const SECRET_WORKFLOW_COMMANDS = [
-  "git",
-  "tools/checks/install-gitleaks.sh",
-  "tools/checks/export-tree.sh",
-  "tools/checks/leak-scan-secret.sh",
-  "echo",
-  "exit",
-  "[[",
-];
-
-/** 秘密を受けるワークフローの `run:` に置かない語 */
-const SECRET_WORKFLOW_FORBIDDEN_WORDS = ["git archive", "tar ", "--details", "setup-node", "npm", "npx"];
-
-/** コマンドの最初の語として読み飛ばす語 */
-const SHELL_KEYWORDS = ["if", "then", "else", "fi", "!"];
-
-/**
- * `run:` の文字列を行と `;`・`&&`・`||`・`|`・`$(` で区切り、各コマンドの最初の語を返す。
- * 変数の代入と `if`・`then`・`else`・`fi`・`!` は読み飛ばし、`#` で始まる行は読まない。
- * 決まった形の `run:` だけを読む簡単な区切りで、シェルの構文を解かない（ヒアドキュメントと関数の定義は呼ぶ側が落とす）
- */
-export function runCommandWords(run: string): string[] {
-  return run
-    .split("\n")
-    .filter((line) => !line.trim().startsWith("#"))
-    .flatMap((line) => line.split(/&&|\|\||\||;|\$\(/))
-    .flatMap((segment) => {
-      const words = segment.trim().split(/\s+/).filter((word) => word !== "");
-      const first = words.find((word) => !SHELL_KEYWORDS.includes(word) && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word));
-      return first === undefined ? [] : [first];
-    });
-}
-
-/** 秘密を受ける手順の名前 */
-const SECRET_STEP = "秘密の規則を重ねて探す";
-
-/** ジョブの表示名に入れる 6 つの入力 */
-const SCAN_INPUTS = ["pr_number", "head_sha", "base_sha", "merge_sha", "code_sha", "generation"];
-
-/**
- * `leak-check-secret.yml` が設計の決定 4 の形を外れた所を、印（`<パス>#<印>`）で返す。
- * 印は箇条ごとに 1 つで、1 つの箇条だけを壊せば、その印だけが出る
- */
-export function secretWorkflowViolations(workflow: LoadedWorkflow, _ci: LoadedWorkflow): string[] {
-  const marks = new Set<string>();
-  const doc = workflow.doc;
-  const jobs = Object.entries(doc.jobs ?? {});
-  const steps = jobs.flatMap(([, job]) => job?.steps ?? []);
-  const runs = steps.filter((step) => step.name !== GITLEAKS_STEP).flatMap((step) => (typeof step.run === "string" ? [step.run] : []));
-  const allRuns = jobs.flatMap(([, job]) => runsOf(job));
-  const runText = runs.join("\n");
-
-  if (JSON.stringify(triggerNames(doc)) !== JSON.stringify(ALLOWED_TRIGGERS.secret)) marks.add("on");
-
-  if (jobs.some(([, job]) => job?.uses !== undefined)) marks.add("uses");
-  for (const step of steps) {
-    if (step.uses === undefined) continue;
-    if (typeof step.uses !== "string" || !/^actions\/checkout@[0-9a-f]{40}$/.test(step.uses)) {
-      marks.add("uses");
-      continue;
-    }
-    const options = step.with ?? {};
-    if (
-      options.repository !== "devbasex/nd-factory" ||
-      options.ref !== "${{ inputs.code_sha }}" ||
-      options["persist-credentials"] !== false ||
-      Object.hasOwn(options, "allow-unsafe-pr-checkout")
-    ) {
-      marks.add("checkout");
-    }
-  }
-  if (!steps.some((step) => typeof step.uses === "string" && step.uses.startsWith("actions/checkout@"))) marks.add("checkout");
-
-  const words = runs.flatMap((run) => runCommandWords(run));
-  if (
-    words.some((word) => !SECRET_WORKFLOW_COMMANDS.includes(word)) ||
-    SECRET_WORKFLOW_FORBIDDEN_WORDS.some((word) => runText.includes(word)) ||
-    runText.includes("<<") ||
-    /\w+\s*\(\)\s*\{/.test(runText)
-  ) {
-    marks.add("run");
-  }
-
-  if (!isGitleaksInstalledOnce(steps)) marks.add("gitleaks-install");
-  if (
-    jobs.some(([, job]) => envNamesOf(job).some((name) => name.startsWith("GITLEAKS_"))) ||
-    workflow.text.includes("github.com/gitleaks/gitleaks/releases")
-  ) {
-    marks.add("gitleaks-env");
-  }
-
-  if (allRuns.some((run) => /GITHUB_ENV|GITHUB_OUTPUT|GITHUB_PATH/.test(run))) marks.add("github-files");
-  if (allRuns.some((run) => run.includes("${{ inputs."))) marks.add("run-inputs");
-
-  if (jobs.some(([, job]) => hasConditions(job)) || steps.some((step) => hasConditions(step))) marks.add("conditions");
-
-  if (!isReadOnly(doc.permissions) || jobs.some(([, job]) => job?.permissions !== undefined)) marks.add("permissions");
-
-  const readsSecret = (env: Record<string, unknown> | null | undefined) => JSON.stringify(env ?? {}).includes("secrets.LEAK_CHECK_PATTERN");
-  if (
-    jobs.some(([, job]) => readsSecret(job?.env)) ||
-    steps.some((step) => step.name !== SECRET_STEP && readsSecret(step.env)) ||
-    !steps.some((step) => step.name === SECRET_STEP && readsSecret(step.env))
-  ) {
-    marks.add("secret-steps");
-  }
-  // 必須の指定は変数で決めず、常に 1 にする（秘密が空なら Pull Request の出所によらず落とす）
-  const scanSteps = steps.filter((step) => step.name === SECRET_STEP);
-  if (scanSteps.length !== 1 || scanSteps[0]?.env?.LEAK_CHECK_REQUIRE_PATTERN !== "1") marks.add("require");
-
-  const names = jobs.map(([, job]) => (typeof job?.name === "string" ? job.name : ""));
-  if (names.length !== 1 || SCAN_INPUTS.some((input) => !names[0]?.includes(`\${{ inputs.${input} }}`))) marks.add("name");
-
-  // 分岐点は、表示名に入る base と head の SHA からだけ求める
-  const mergeBases = runText.split("git merge-base").length - 1;
-  const fromInputs = runText.split('git merge-base "$BASE_SHA" "$HEAD_SHA"').length - 1;
-  if (mergeBases === 0 || mergeBases !== fromInputs) marks.add("fork-point");
-  if (!runText.includes("git rev-list --parents")) marks.add("parents");
-
-  const required = [
-    /tools\/checks\/export-tree\.sh "\$MERGE_SHA" "\$RUNNER_TEMP\/merge-tree"/,
-    /tools\/checks\/export-tree\.sh --history "\$fork_point" "\$HEAD_SHA" "\$RUNNER_TEMP\/history"/,
-    /tools\/checks\/leak-scan-secret\.sh dir "\$RUNNER_TEMP\/merge-tree"/,
-    /tools\/checks\/leak-scan-secret\.sh history "\$RUNNER_TEMP\/history"/,
-    /tools\/checks\/leak-scan-secret\.sh git --range "\$fork_point\.\.\$HEAD_SHA"/,
-  ];
-  if (required.some((pattern) => !pattern.test(runText))) marks.add("scans");
-
-  return [...marks].map((mark) => `${workflow.path}#${mark}`);
-}
-
-/**
- * 呼び出しのワークフローの見本が呼ぶ、公開のリポジトリの再利用できるワークフロー。`@` の後は 40 桁のコミットの SHA だけを許す。
- * `@main` のような名前は、同じ名前のタグを作れる人に、秘密を受けるワークフローを差し替えさせる（#159）
- */
-const CALLER_USES = /^devbasex\/nd-factory\/\.github\/workflows\/leak-check-secret\.yml@([0-9a-f]{40})$/;
-
-/** 呼び出しのワークフローの見本が設計の決定 4 の形を外れた所を、印（`<パス>#<印>`）で返す */
-export function callerViolations(caller: LoadedWorkflow): string[] {
-  const marks: string[] = [];
-  const doc = caller.doc;
-  const scan = doc.jobs?.scan;
-  const generation = doc.jobs?.generation;
-  if (JSON.stringify(triggerNames(doc)) !== JSON.stringify(ALLOWED_TRIGGERS.caller)) marks.push("on");
-  const pinned = typeof scan?.uses === "string" ? CALLER_USES.exec(scan.uses)?.[1] : undefined;
-  if (!pinned) marks.push("uses");
-  if (Object.values(doc.jobs ?? {}).some((job) => job?.secrets === "inherit")) marks.push("secrets-inherit");
-  else if (JSON.stringify(scan?.secrets) !== JSON.stringify({ LEAK_CHECK_PATTERN: "${{ secrets.LEAK_CHECK_PATTERN }}" })) {
-    marks.push("secrets");
-  }
-  if (!needsOf(scan).includes("generation")) marks.push("needs");
-  const generationText = JSON.stringify(generation ?? {});
-  if (!generationText.includes("vars.LEAK_CHECK_GENERATION") || !generationText.includes("inputs.generation")) {
-    marks.push("generation");
-  }
-  // 再利用できるワークフローは入力の code_sha のスクリプトを動かすので、秘密を渡す前に code_sha を呼ぶ先と同じ SHA に限る
-  if (!pinned || !generationText.includes("inputs.code_sha") || !generationText.includes(`"PINNED_CODE_SHA":"${pinned}"`)) {
-    marks.push("code-sha");
-  }
-  if (!isReadOnly(doc.permissions)) marks.push("permissions");
-  marks.push(...reportViolations(doc.jobs?.report));
-  return marks.map((mark) => `${caller.path}#${mark}`);
-}
-
-/**
- * 成功のステータスを付ける報告のジョブ（#198）が外れた所の印。探しと世代の確かめの両方が成功したときだけ動き（条件を付けない）、
- * 秘密の規則を受けず、付けるのは `leak-check-secret` の成功だけで、公開の側に失敗も当たりも返さない
- */
-function reportViolations(report: Job | null | undefined): string[] {
-  if (!report) return ["report"];
-  const marks: string[] = [];
-  const needs = needsOf(report);
-  if (!needs.includes("scan") || !needs.includes("generation")) marks.push("report-needs");
-  if (hasConditions(report) || (report.steps ?? []).some((step) => hasConditions(step))) marks.push("report-conditions");
-  const text = JSON.stringify(report);
-  if (text.includes("LEAK_CHECK_PATTERN") || report.secrets !== undefined) marks.push("report-secrets");
-  const posts = text.match(/state=[a-z]+/g) ?? [];
-  if (JSON.stringify(posts) !== JSON.stringify(["state=success"]) || !text.includes("context=leak-check-secret") || text.includes("target_url")) {
-    marks.push("report-status");
-  }
-  if (report.permissions !== undefined) marks.push("report-permissions");
-  return marks;
-}
-
-/** 報告のジョブが、秘密を受けて動くコードと設定の一覧の変更を見る正規表現（環境変数 `RULE_FILES`）を返す */
-export function reportRuleFiles(caller: LoadedWorkflow): RegExp {
-  const step = (caller.doc.jobs?.report?.steps ?? []).find((item) => typeof item.env?.RULE_FILES === "string");
-  if (!step) throw new Error("報告のジョブに RULE_FILES が無い");
-  return new RegExp(String(step.env?.RULE_FILES));
-}
-
-/** 起動の見本。非公開リポジトリへ呼び出しのワークフローと並べて写す（#198） */
-export const DISPATCHER_PATH = join("docs", "operations", "leak-check-dispatch.yml");
-
-/** 起動の見本が、秘密を受けずに同じリポジトリのブランチからの main 向けの Pull Request だけを起動する形を外れた所を返す */
-export function dispatcherViolations(dispatcher: LoadedWorkflow, caller: LoadedWorkflow): string[] {
-  const marks: string[] = [];
-  const doc = dispatcher.doc;
-  if (JSON.stringify(triggerNames(doc).sort()) !== JSON.stringify(["schedule", "workflow_dispatch"])) marks.push("on");
-  if (!isReadOnly(doc.permissions)) marks.push("permissions");
-  const jobs = Object.entries(doc.jobs ?? {});
-  const [only] = jobs;
-  if (jobs.length !== 1 || JSON.stringify(only?.[1]?.permissions) !== JSON.stringify({ actions: "write", contents: "read" })) {
-    marks.push("job-permissions");
-  }
-  if (dispatcher.text.includes("secrets.")) marks.push("secrets");
-  const text = JSON.stringify(doc.jobs ?? {});
-  if (!text.includes("base=main") || !dispatcher.text.includes('select(.head.repo.full_name == \\"$repo\\")')) marks.push("select");
-  const pinned = typeof caller.doc.jobs?.scan?.uses === "string" ? CALLER_USES.exec(caller.doc.jobs.scan.uses)?.[1] : undefined;
-  if (!pinned || !text.includes(`"CODE_SHA":"${pinned}"`)) marks.push("code-sha");
-  return marks.map((mark) => `${dispatcher.path}#${mark}`);
-}
-
-/** 起動した人で分ける条件の語。漏れの検査のワークフローと見本は持たない（#96 #101 の決定 2） */
+/** 起動した人で分ける条件の語。漏れの検査のワークフローは持たない（#96 #101 の決定 2） */
 const ACTOR_WORDS = ["github.actor", "github.triggering_actor", "dependabot"];
 
 /** ワークフローの文字列に、起動した人で分ける条件の語がある所を `<パス>#<語>` で返す */
@@ -1132,120 +905,14 @@ describe("triggerNames・triggerViolations", () => {
     expect(triggerNames(docOf(`${text}jobs:\n  a:\n    runs-on: ubuntu-24.04\n`))).toEqual(expected);
   });
 
-  const real = () => ({ workflows: loadWorkflows(ROOT), caller: loadWorkflowFile(ROOT, CALLER_PATH) });
-
   it.each([
-    ["leak-check-secret.yml に pull_request_target を足す", SECRET_WORKFLOW_PATH, "pull_request_target"],
-    ["leak-check-secret.yml に workflow_run を足す", SECRET_WORKFLOW_PATH, "workflow_run"],
-    ["ci.yml に pull_request_target を足す", join(".github", "workflows", "ci.yml"), "pull_request_target"],
+    ["ci.yml に pull_request_target を足す", CI_PATH, "pull_request_target"],
+    ["leak-check-push.yml に workflow_run を足す", LEAK_PUSH_PATH, "workflow_run"],
   ])("%s と当たる", (_label, path, trigger) => {
-    const { workflows, caller } = real();
-    const changed = workflows.map((workflow) =>
+    const changed = loadWorkflows(ROOT).map((workflow) =>
       workflow.path === path ? replacedWorkflow(workflow, ["\non:\n", `\non:\n  ${trigger}:\n`]) : workflow,
     );
-    expect(triggerViolations(changed, caller)).toEqual([`${path}#on.${trigger}`]);
-  });
-
-  it("見本に push を足すと当たる", () => {
-    const { workflows, caller } = real();
-    expect(triggerViolations(workflows, replacedWorkflow(caller, ["\non:\n", "\non:\n  push:\n"]))).toEqual([`${CALLER_PATH}#on.push`]);
-  });
-});
-
-describe("runCommandWords", () => {
-  it.each([
-    ["a && b | c", ["a", "b", "c"]],
-    ['x="$(git rev-parse y)"', ["git"]],
-    ["if [[ -n \"$x\" ]]; then\n  echo a\nfi", ["[[", "echo"]],
-    ["if ! git fetch origin; then exit 1; fi", ["git", "exit"]],
-    ["# 注\nstatus=0\ntools/checks/export-tree.sh a b || status=1", ["tools/checks/export-tree.sh"]],
-  ])("%s の最初の語を返す", (run, expected) => {
-    expect(runCommandWords(run)).toEqual(expected);
-  });
-});
-
-describe("secretWorkflowViolations・callerViolations", () => {
-  const secret = () => loadWorkflowFile(ROOT, SECRET_WORKFLOW_PATH);
-  const ci = () => loadWorkflowFile(ROOT, CI_PATH);
-  const SCAN_STEP = "      - name: 秘密の規則を重ねて探す\n";
-
-  it.each<[string, string | RegExp, string, string]>([
-    ["ref を head にする", "ref: ${{ inputs.code_sha }}", "ref: ${{ inputs.head_sha }}", "checkout"],
-    ["allow-unsafe-pr-checkout を渡す", "          persist-credentials: false\n", "          persist-credentials: false\n          allow-unsafe-pr-checkout: true\n", "checkout"],
-    ["npm ci を足す", SCAN_STEP, `      - run: npm ci\n${SCAN_STEP}`, "run"],
-    ["actions/setup-node を足す", SCAN_STEP, `      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0\n${SCAN_STEP}`, "uses"],
-    ["run: に ${{ inputs.head_sha }} を書く", 'tools/checks/leak-scan-secret.sh dir "$RUNNER_TEMP/merge-tree"', 'echo "${{ inputs.head_sha }}"\n          tools/checks/leak-scan-secret.sh dir "$RUNNER_TEMP/merge-tree"', "run-inputs"],
-    ["continue-on-error: true を足す", SCAN_STEP, `${SCAN_STEP}        continue-on-error: true\n`, "conditions"],
-    ["表示名から head の SHA を外す", " head ${{ inputs.head_sha }}", "", "name"],
-    ["親の確かめを外す", 'git rev-list --parents -n 1 "$MERGE_SHA"', 'git rev-parse "$MERGE_SHA"', "parents"],
-    ["分岐点を別の値から求める", 'fork_point="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"\n          tools/checks/leak-scan-secret.sh', 'fork_point="$(git merge-base "$MERGE_SHA" "$HEAD_SHA")"\n          tools/checks/leak-scan-secret.sh', "fork-point"],
-    ["export-tree.sh --history の呼び出しを外す", /\n {10}tools\/checks\/export-tree\.sh --history [^\n]*/, "", "scans"],
-    ["履歴の history の探しを外す", /\n {10}tools\/checks\/leak-scan-secret\.sh history [^\n]*/, "", "scans"],
-    ["git archive を使う", 'tools/checks/export-tree.sh "$MERGE_SHA" "$RUNNER_TEMP/merge-tree"', 'git archive "$MERGE_SHA" -o "$RUNNER_TEMP/merge.tar"\n          tools/checks/export-tree.sh "$MERGE_SHA" "$RUNNER_TEMP/merge-tree"', "run"],
-    ["--details を足す", 'tools/checks/leak-scan-secret.sh dir "$RUNNER_TEMP/merge-tree"', 'tools/checks/leak-scan-secret.sh dir "$RUNNER_TEMP/merge-tree" --details', "run"],
-    ["GITHUB_OUTPUT に書く", 'tools/checks/leak-scan-secret.sh dir "$RUNNER_TEMP/merge-tree"', 'echo "fork_point=$fork_point" >>"$GITHUB_OUTPUT"\n          tools/checks/leak-scan-secret.sh dir "$RUNNER_TEMP/merge-tree"', "github-files"],
-    ["pull-requests: write を足す", "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  pull-requests: write\n", "permissions"],
-    ["ジョブの env に GITLEAKS_VERSION を足す", "    timeout-minutes: 20\n", "    timeout-minutes: 20\n    env:\n      GITLEAKS_VERSION: 8.30.1\n", "gitleaks-env"],
-    ["gitleaks を置く手順に curl を直に書く", 'run: tools/checks/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"', "run: curl -fsSL -o g.tar.gz https://example.com/g.tar.gz", "gitleaks-install"],
-    ["秘密をほかの手順でも受ける", "      - name: マージコミットの木と履歴の項目を取り出す\n        env:\n", "      - name: マージコミットの木と履歴の項目を取り出す\n        env:\n          LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}\n", "secret-steps"],
-    ["pull_request_target を足す", "\non:\n", "\non:\n  pull_request_target:\n", "on"],
-    ["必須の指定を変数にする", 'LEAK_CHECK_REQUIRE_PATTERN: "1"', "LEAK_CHECK_REQUIRE_PATTERN: ${{ vars.LEAK_CHECK_REQUIRE_PATTERN }}", "require"],
-  ])("%s と、その印だけが出る", (_label, from, to, mark) => {
-    expect(secretWorkflowViolations(replacedWorkflow(secret(), [from, to]), ci())).toEqual([`${SECRET_WORKFLOW_PATH}#${mark}`]);
-  });
-
-  const caller = () => loadWorkflowFile(ROOT, CALLER_PATH);
-  it.each<[string, string | RegExp, string, string]>([
-    ["secrets: inherit を使う", / {4}secrets:\n {6}LEAK_CHECK_PATTERN: .*\n/, "    secrets: inherit\n", "secrets-inherit"],
-    ["@main で呼ぶ", /leak-check-secret\.yml@[0-9a-f]{40}/, "leak-check-secret.yml@main", "uses"],
-    ["タグの名前で呼ぶ", /leak-check-secret\.yml@[0-9a-f]{40}/, "leak-check-secret.yml@v1.0.0", "uses"],
-    ["短い SHA で呼ぶ", /(leak-check-secret\.yml@[0-9a-f]{7})[0-9a-f]{33}/, "$1", "uses"],
-    ["呼ぶ先と世代の確かめで SHA が違う", /(leak-check-secret\.yml@)[0-9a-f]{40}/, `$1${"a".repeat(40)}`, "code-sha"],
-    ["code_sha を固定の SHA と照らさない", "          INPUT_CODE_SHA: ${{ inputs.code_sha }}\n", "", "code-sha"],
-    ["世代の確かめを外す", "    needs: generation\n", "", "needs"],
-    ["世代の変数を読まない", "${{ vars.LEAK_CHECK_GENERATION }}", "1", "generation"],
-    ["報告を探しの成功に結ばない", "    needs: [generation, scan]\n", "    needs: [generation]\n", "report-needs"],
-    ["報告を失敗でも動かす", "    needs: [generation, scan]\n", "    needs: [generation, scan]\n    if: ${{ always() }}\n", "report-conditions"],
-    ["報告に秘密の規則を渡す", "          GH_TOKEN: ${{ steps.token.outputs.token }}\n", "          GH_TOKEN: ${{ steps.token.outputs.token }}\n          LEAK_CHECK_PATTERN: ${{ secrets.LEAK_CHECK_PATTERN }}\n", "report-secrets"],
-    ["失敗のステータスを付ける", "-f state=success", "-f state=failure", "report-status"],
-    ["ステータスに実行の場所を付ける", "-f state=success", "-f state=success -f target_url=x", "report-status"],
-    ["報告に GITHUB_TOKEN の権限を足す", "    needs: [generation, scan]\n", "    needs: [generation, scan]\n    permissions:\n      statuses: write\n", "report-permissions"],
-  ])("見本で %s と当たる", (_label, from, to, mark) => {
-    expect(callerViolations(replacedWorkflow(caller(), [from, to]))).toContain(`${CALLER_PATH}#${mark}`);
-  });
-
-  it("報告のジョブが無ければ report と当たる", () => {
-    expect(callerViolations(replacedWorkflow(caller(), [/\n {2}report:\n[\s\S]*$/, "\n"]))).toContain(`${CALLER_PATH}#report`);
-  });
-
-  it("報告のジョブの RULE_FILES は、秘密を受けて動くコードと設定の一覧のパスに当たり、ほかに当たらない", () => {
-    const rule = reportRuleFiles(caller());
-    const listed = [
-      ".github/workflows/leak-check-secret.yml",
-      "tools/checks/export-tree.sh",
-      "tools/checks/leak-scan-secret.sh",
-      "tools/checks/leak-scan.sh",
-      "tools/checks/install-gitleaks.sh",
-      "tools/checks/leak_scan/scan.py",
-      "tools/checks/leak_scan/sub/new.py",
-      ".gitleaks.toml",
-      "tools/checks/gitleaks-default.toml",
-    ];
-    const others = [".github/workflows/ci.yml", "tools/checks/staged-leak-scan.sh", "docs/operations/leak-check-caller.yml", "x/.gitleaks.toml", "tools/checks/leak_scan"];
-    expect(listed.filter((path) => !rule.test(path))).toEqual([]);
-    expect(others.filter((path) => rule.test(path))).toEqual([]);
-  });
-
-  const dispatcher = () => loadWorkflowFile(ROOT, DISPATCHER_PATH);
-  it.each<[string, string | RegExp, string, string]>([
-    ["pull_request_target を足す", "\non:\n", "\non:\n  pull_request_target:\n", "on"],
-    ["秘密を受ける", "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ github.token }}\n          P: ${{ secrets.LEAK_CHECK_PATTERN }}\n", "secrets"],
-    ["fork の Pull Request も起動する", ' | select(.head.repo.full_name == \\"$repo\\")', "", "select"],
-    ["main 以外へ向けた Pull Request も起動する", "&base=main", "", "select"],
-    ["呼び出しの見本と違う SHA を渡す", /CODE_SHA: "[0-9a-f]{40}"/, `CODE_SHA: "${"a".repeat(40)}"`, "code-sha"],
-    ["ジョブに書き込みの権限を足す", "      actions: write\n", "      actions: write\n      statuses: write\n", "job-permissions"],
-  ])("起動の見本で %s と当たる", (_label, from, to, mark) => {
-    expect(dispatcherViolations(replacedWorkflow(dispatcher(), [from, to]), caller())).toEqual([`${DISPATCHER_PATH}#${mark}`]);
+    expect(triggerViolations(changed)).toEqual([`${path}#on.${trigger}`]);
   });
 });
 
@@ -1848,10 +1515,8 @@ describe("CI の定義", () => {
     ]);
   });
 
-  it("秘密 LEAK_CHECK_PATTERN を読むジョブは leak-check-push と leak-check-secret だけ", () => {
-    expect(patternSecretReaders(workflows).sort()).toEqual(
-      [`${LEAK_PUSH_PATH}#jobs.leak-check-push`, `${SECRET_WORKFLOW_PATH}#jobs.leak-check-secret`].sort(),
-    );
+  it("秘密 LEAK_CHECK_PATTERN を読むジョブは leak-check-push だけ", () => {
+    expect(patternSecretReaders(workflows)).toEqual([`${LEAK_PUSH_PATH}#jobs.leak-check-push`]);
   });
 
   it("Docker Hub の秘密を読むのは、synth の npm run build:web を打つ 2 つの手順だけ（#2216）", () => {
@@ -1871,38 +1536,17 @@ describe("CI の定義", () => {
     expect(added).toEqual([expected]);
   });
 
-  const caller = loadWorkflowFile(ROOT, CALLER_PATH);
-
-  it("起動した人で分ける条件の語が、ワークフローにも見本にも無い", () => {
-    expect(actorConditions([...workflows, caller])).toEqual([]);
+  it("起動した人で分ける条件の語が、どのワークフローにも無い", () => {
+    expect(actorConditions(workflows)).toEqual([]);
   });
 
   it("漏れの検査のワークフローが直に打つスクリプトは、実行の権限を持つ", () => {
-    const scripts = SECRET_WORKFLOW_COMMANDS.filter((command) => command.startsWith("tools/"));
+    const scripts = ["install-gitleaks.sh", "leak-scan.sh", "leak-scan-secret.sh"].map((name) => join("tools", "checks", name));
     expect(scripts.filter((script) => (statSync(join(ROOT, script)).mode & 0o100) === 0)).toEqual([]);
   });
 
-  it("どのワークフローと見本も、許す起動だけを持つ", () => {
-    expect(triggerViolations(workflows, caller)).toEqual([]);
-  });
-
-  it("leak-check-secret.yml が決定 4 の形を外れない", () => {
-    const secret = workflows.find((workflow) => workflow.path === SECRET_WORKFLOW_PATH);
-    if (!secret || !ci) throw new Error("leak-check-secret.yml か ci.yml を読めない");
-    expect(secretWorkflowViolations(secret, ci)).toEqual([]);
-  });
-
-  it("呼び出しのワークフローの見本が決定 4 の形を外れず、permissions が { contents: read } だけ", () => {
-    expect(callerViolations(caller)).toEqual([]);
-    expect(permissionViolations(caller.doc)).toEqual([]);
-    expect(credentialWords(caller.text)).toEqual([]);
-  });
-
-  it("起動の見本が #198 の形を外れず、起動した人で分けず、AWS の資格情報を持たない", () => {
-    const dispatcher = loadWorkflowFile(ROOT, DISPATCHER_PATH);
-    expect(dispatcherViolations(dispatcher, caller)).toEqual([]);
-    expect(actorConditions([dispatcher])).toEqual([]);
-    expect(credentialWords(dispatcher.text)).toEqual([]);
+  it("どのワークフローも、許す起動だけを持つ", () => {
+    expect(triggerViolations(workflows)).toEqual([]);
   });
 
   it("最上位の permissions が { contents: read } だけで、ジョブの permissions は、Pages の公開のジョブと定期の 2 つのジョブのほかは持たないか同じ", () => {

@@ -91,26 +91,6 @@ export const PIN_EXCEPTIONS: { file: string; line: string; reason: string }[] = 
     line: "FROM node:24-alpine",
     reason: "手元でだけ組むモックのビューアー。組むたびに 24 系の最新を取る（Lambda の Node.js のメジャー版に合わせる）",
   },
-  {
-    file: "docs/operations/leak-check-caller.yml",
-    line: "leak-check-secret.yml@",
-    reason: "秘密を渡す再利用のワークフローを、照らしたコミットに縛る（#96 #101 の決定 4）。人が検査用の非公開リポジトリへ写す見本",
-  },
-  {
-    file: "docs/operations/leak-check-caller.yml",
-    line: "PINNED_CODE_SHA:",
-    reason: "上の再利用のワークフローのコミットと同じ値でなければならない（決定 4）",
-  },
-  {
-    file: "docs/operations/leak-check-caller.yml",
-    line: "actions/create-github-app-token@",
-    reason: "人が検査用の非公開リポジトリへ写す見本。ここを上げても写しは変わらないので、写した先で上げる",
-  },
-  {
-    file: "docs/operations/leak-check-dispatch.yml",
-    line: "CODE_SHA:",
-    reason: "呼び出しの見本の再利用のワークフローのコミットと同じ値でなければならない（決定 4）",
-  },
 ];
 
 /** Renovate が上げず、例外にも無い固定を `<ファイル>: <行>` で返す */
