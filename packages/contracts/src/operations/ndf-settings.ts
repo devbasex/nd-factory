@@ -3,8 +3,10 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { containerId, NDF_CHANGES_SHOWN_MAX, NDF_PC_PLACE, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfChangeState, ndfDefinitions, NDF_PULL_CHANGES_MAX, ndfPullOutcome, ndfPullState, ndfRepositoryChange, ndfDockerfileChange, type NdfSettingDefinition, ndfPcFileScope, ndfSettingKey, ndfSettingReading, type NdfSettingValue, ndfWrittenSetting, ndfWrittenValue } from "../rows/local.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { subPatrolReading, subPatrolTimes, subPatrolValue } from "../rows/local/sub-patrols.ts";
+import { githubRepo } from "../values.ts";
 import { at } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, ownedBy, OWNER_ONLY_IDEMPOTENT } from "./marks.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F39: ndf設定（#752。detail/ndf-settings.md）。持ち主が、自分の所有PC の見る場所 1 つで、NDF の今効いている値と決めたスコープを読み、
@@ -118,6 +120,30 @@ const pullOf = (n: number, over: Partial<z.infer<typeof pull>>): z.infer<typeof 
 const PULL_FIELDS = z.strictObject({ changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX), dockerfile: ndfDockerfileChange.optional() });
 // value が null なら、そのスコープの値を消す
 const VALUE_FIELDS = z.strictObject({ value: ndfWrittenValue.nullable() });
+// サブリポジトリの巡回（docs/nd-factory/detail/ndf-settings.md の「サブリポジトリの巡回」）。
+// 選べない理由は、どのサブリポジトリにも同じように当たる。session_not_running はメインのリポジトリの動いている自分のセッションが無い、
+// sub_patrols_unsupported は NDF がこの設定を受けない、ndf_setting_not_read は NDF の答えがまだ届いていないか読めない、runtime_outdated は nd ランタイムがこの変更を扱えない
+const subPatrolUnavailable = z.enum(["session_not_running", "sub_patrols_unsupported", "ndf_setting_not_read", "runtime_outdated"]);
+// 最後の変更。pending・handed・open・merged は変更中（merged は、マージした値を NDF がまだ読んでいない間）、conflict・failed・expired は Pull Request にできなかった。
+// 終わった変更と、今効いている値と同じになった変更は返さない。current は conflict のときの、宛て先の今の値
+const subPatrolPull = z.strictObject({
+  change_id: idOf("nsc"),
+  value: subPatrolValue,
+  state: z.enum(["pending", "handed", "open", "merged", "conflict", "failed", "expired"]),
+  number: ndfPullOutcome.number,
+  problem: ndfPullOutcome.problem,
+  current: subPatrolReading.nullable(),
+  updated_at: at,
+});
+const subPatrols = z.strictObject({
+  project_id: idOf("prj"),
+  unavailable: subPatrolUnavailable.nullable(),
+  // メインでないリポジトリごと。value は NDF の答えた今効いている値で、届いていないか知らない形なら null。
+  // times は次の巡回の時期で、計画が動いていないか、NDF が返していなければ null
+  repositories: z.array(z.strictObject({ repository: githubRepo, value: subPatrolReading.nullable(), change: subPatrolPull.nullable(), times: subPatrolTimes.nullable() })),
+});
+const PROJECT = `prj_${uuid(0xe801)}` as const;
+const SUB_PATROL_PULL: z.infer<typeof subPatrolPull> = { change_id: CHANGE(0x50), value: { mode: "same_as_main" }, state: "open", number: 42, problem: null, current: null, updated_at: "2026-01-02T23:58:30.000Z" };
 // 変更を受け付けないとき。1 つのキーの変更と、まとめた Pull Request の両方で確かめる
 const WRITE_REASONS = [
   { code: "ndf_setting_not_allowed", when: "always", status: 409 },
@@ -180,5 +206,43 @@ export const NDF_SETTING_OPERATIONS = [
       { code: "project_transfer_in_progress", when: "always", status: 409 },
     ],
     examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x30 + k), state: "pending" })), edge: [] },
+  }),
+  // プロジェクトのサブリポジトリごとの巡回。プロジェクトを見られる人が読める。今の値と時期は、読む人の自分のセッションに届いた NDF の答えで、変更中の値はチームで同じ
+  read("sub_patrols.get", ["F39"], {
+    item: z.strictObject({ project_id: idOf("prj") }),
+    result: okItem(subPatrols),
+    examples: {
+      normal: [
+        one({
+          project_id: PROJECT,
+          unavailable: null,
+          repositories: [
+            { repository: "acme/api", value: { mode: "none" }, change: SUB_PATROL_PULL, times: [] },
+            { repository: "acme/docs", value: { mode: "chosen", kinds: [{ kind: "discover", frequency: [{ trigger: "interval_seconds", every: 86_400 }] }, { kind: "docs", frequency: [] }] }, change: null, times: [{ kind: "discover", triggers: [{ trigger: "interval_seconds", every: 86_400, at: "2026-01-03T09:00:00.000Z", left: null }] }, { kind: "docs", triggers: [{ trigger: "changed_lines", every: 500, at: null, left: 120 }] }] },
+          ],
+        }),
+      ],
+      edge: [
+        one({ project_id: PROJECT, unavailable: null, repositories: [] }),
+        one({ project_id: PROJECT, unavailable: "sub_patrols_unsupported", repositories: [{ repository: "acme/api", value: null, change: null, times: null }] }),
+        one({ project_id: PROJECT, unavailable: "session_not_running", repositories: [{ repository: "acme/api", value: { mode: "unset" }, change: { ...SUB_PATROL_PULL, state: "conflict", number: null, current: { mode: "none" } }, times: null }] }),
+      ],
+    },
+  }),
+  // 1 つのサブリポジトリの巡回を変える Pull Request を、メインのリポジトリに作る。変えられるのはチームのオーナーだけで、効くのはマージの後。
+  // expected は、見ていた値（変更中の値があれば、それ）。宛て先の値がこれと違えば書かない
+  human("sub_patrols.update", ["F39"], "sub_patrols.get", { ...OWNER_ONLY_IDEMPOTENT, auditKeys: ["project_id", "change_id"] }, {
+    item: z.strictObject({ project_id: idOf("prj"), repository: githubRepo, value: subPatrolValue, expected: subPatrolReading, idempotency_key: uuidValue }),
+    sameTarget: ["project_id", "repository"],
+    result: okItem(z.strictObject({ change_id: idOf("nsc"), state: ndfPullState })),
+    reasons: [
+      // 同じ種類か同じ契機を 2 回書いた
+      { code: "ndf_setting_invalid", when: "always", status: 409 },
+      ...subPatrolUnavailable.options.map((code) => ({ code, when: "always" as const, status: 409 as const })),
+      { code: "team_not_enabled", when: "always", status: 409 },
+      { code: "repo_not_in_project", when: "always", status: 409 },
+      { code: "project_transfer_in_progress", when: "always", status: 409 },
+    ],
+    examples: { normal: Array.from({ length: AFTER_ROWS }, (_, k) => one({ change_id: CHANGE(0x60 + k), state: "pending" })), edge: [] },
   }),
 ] as const;

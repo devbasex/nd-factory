@@ -26,6 +26,8 @@ const DAY_MS = 86_400_000;
 const KEEP_MS = 30 * DAY_MS;
 // 開いている Pull Request の状態を確かめ直すまで（ミリ秒）。フロントを見ている間だけ確かめる
 const RECHECK_MS = 60_000;
+// サブリポジトリの巡回の Pull Request だけは、見ていなくても確かめ直す間隔。変更中の値をチームのほかの人も読むので、変えた人が見ていなくても、マージと閉じたことを知る
+const SUB_PATROL_RECHECK_MS = 600_000;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
@@ -48,11 +50,11 @@ const patched = (row: NdfPullRow, patch: Patch & Pick<NdfPullRow, "state">, nowM
 
 export const withdrawnPull = (row: NdfPullRow, nowMs: number): TransactItem => patched(row, { state: "withdrawn" }, nowMs, "state_mismatch");
 
-const newPull = (clock: Clock, userId: Id<"usr">) => {
+export const newPull = (clock: Clock, userId: Id<"usr">) => {
   const now = clock.iso();
   return { version: 1, change_id: newId("nsc", clock), user_id: userId, state: "pending" as const, number: null, conflicts: [], problem: null, text: "", created_at: now, updated_at: now, expire_at: expireAt(clock.epochMs() + 2 * KEEP_MS) };
 };
-const pullToCreate = (row: Omit<NdfPullRow, "schema_version" | "incarnation">): TransactItem => putIfAbsent({ table: "local", item: rowToCreate(ndfPullCodec, row), onConflict: "fail" });
+export const pullToCreate = (row: Omit<NdfPullRow, "schema_version" | "incarnation">): TransactItem => putIfAbsent({ table: "local", item: rowToCreate(ndfPullCodec, row), onConflict: "fail" });
 
 // プロジェクトにリポジトリを足すときに残す、.ndf/ の用意（#1601。detail/ndf-settings.md の「.ndf/ の用意」）。.ndf/ があるかは、渡した PC がリポジトリを読んで決める
 export const prepareToCreate = (clock: Clock, { userId, projectId, repository }: { readonly userId: Id<"usr">; readonly projectId: string; readonly repository: string }): TransactItem =>
@@ -133,10 +135,11 @@ export async function duePulls(db: Db, machine: Owned, nowMs: number): Promise<N
   const all = await readPulls(db, machine);
   const prepares = all.filter((row) => row.prepare === true && isWaiting(row));
   const refused = new Set(await unpreparable(db, machine, prepares));
-  const rows = all.filter((row) => !refused.has(row));
+  const patrols = supportsFeature(machine, "sub_patrols");
+  const rows = all.filter((row) => !refused.has(row) && (patrols || row.sub_patrol === undefined));
   const stale = rows.filter((row) => row.state === "open" && nowMs - Date.parse(row.updated_at) >= RECHECK_MS);
   const viewed = stale.length > 0 && (await ndfSettingsViewed(db, machine.machine_id, nowMs)) !== null;
-  return [...rows.filter((row) => isWaiting(row) && !isExpiredPull(row, nowMs)), ...(viewed ? stale : [])].sort((a, b) => (a.change_id < b.change_id ? -1 : 1));
+  return [...rows.filter((row) => isWaiting(row) && !isExpiredPull(row, nowMs)), ...stale.filter((row) => viewed || (row.sub_patrol !== undefined && nowMs - Date.parse(row.updated_at) >= SUB_PATROL_RECHECK_MS))].sort((a, b) => (a.change_id < b.change_id ? -1 : 1));
 }
 
 // 渡す前に、リポジトリをまだ変えてよいかを確かめ直す。外れた変更は閉じる
@@ -151,7 +154,7 @@ export async function pullsForMachine(db: Db, machine: Owned, nowMs: number): Pr
     }
     if (row.state === "pending" && !(await writeAtomically(db, [patched(row, { state: "handed", ...(row.prepare === true ? { machine_id: machine.machine_id } : {}) }, nowMs, "fail")])).ok) continue;
     const open = row.state === "open";
-    pulls.push({ change_id: row.change_id, team_id: allowed.teamId, repository: row.repository, number: open ? row.number : null, changes: open ? [] : row.changes, ...(open || row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile }), ...(open || row.prepare === undefined ? {} : { prepare: row.prepare }) });
+    pulls.push({ change_id: row.change_id, team_id: allowed.teamId, repository: row.repository, number: open ? row.number : null, changes: open ? [] : row.changes, ...(open || row.dockerfile === undefined ? {} : { dockerfile: row.dockerfile }), ...(open || row.prepare === undefined ? {} : { prepare: row.prepare }), ...(open || row.sub_patrol === undefined ? {} : { sub_patrol: row.sub_patrol }) });
   }
   return pulls.length === 0 ? null : { enabled_team_ids: [...new Set(pulls.map((p) => p.team_id))], pulls };
 }

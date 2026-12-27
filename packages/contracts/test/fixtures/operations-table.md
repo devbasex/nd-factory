@@ -157,6 +157,8 @@
 | `ndf_setting_changes.create` | `/v1/ndf_setting_changes/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
 | `ndf_setting_changes.withdraw` | `/v1/ndf_setting_changes/withdraw` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
 | `ndf_setting_pulls.create` | `/v1/ndf_setting_pulls/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
+| `sub_patrols.get` | `/v1/sub_patrols/get` | F39 | ツール | — | 読む（read） |
+| `sub_patrols.update` | `/v1/sub_patrols/update` | F39 | 依頼と材料の読み出しだけ（`sub_patrols.get`） | `human_only` | 書く |
 | `secrets.list` | `/v1/secrets/list` | F44 | ツール | — | 読む（read） |
 | `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
@@ -338,7 +340,7 @@
 | F47 の機能の使われ方を、SaaS オーナーの PC のセッションの中で読むルート（`/v1/machine/feature_usage/get`） | #2635 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
-| F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
+| F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`・`sub_patrols.*`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |

@@ -1,3 +1,4 @@
+import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
@@ -895,6 +896,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: ndfViewKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), place: "pc", viewed_at: AT, expire_at: 1_900_000_000 },
+  },
+  sub_patrol_pointer: {
+    schema: subPatrolPointerRow,
+    keyOf: subPatrolPointerKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, project_id: id("prj", 9), repository: "acme/API", machine_id: id("mch", 9), change_id: id("nsc", 9), expire_at: 1_900_000_000 },
   },
   own_issues: {
     schema: ownIssuesRow,

@@ -60,6 +60,8 @@ import ndfSettingChangesCreate from "@nd-factory/contracts/generated/dummy/ndf_s
 import ndfSettingChangesGet from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.get.json";
 import ndfSettingChangesWithdraw from "@nd-factory/contracts/generated/dummy/ndf_setting_changes.withdraw.json";
 import ndfSettingPullsCreate from "@nd-factory/contracts/generated/dummy/ndf_setting_pulls.create.json";
+import subPatrolsGet from "@nd-factory/contracts/generated/dummy/sub_patrols.get.json";
+import subPatrolsUpdate from "@nd-factory/contracts/generated/dummy/sub_patrols.update.json";
 import secretScansCreate from "@nd-factory/contracts/generated/dummy/secret_scans.create.json";
 import secretScansList from "@nd-factory/contracts/generated/dummy/secret_scans.list.json";
 import secretChecksCreate from "@nd-factory/contracts/generated/dummy/secret_checks.create.json";
@@ -380,6 +382,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "ndf_setting_changes.create": ndfSettingChangesCreate as DummyDoc,
   "ndf_setting_changes.withdraw": ndfSettingChangesWithdraw as DummyDoc,
   "ndf_setting_pulls.create": ndfSettingPullsCreate as DummyDoc,
+  "sub_patrols.get": subPatrolsGet as DummyDoc,
+  "sub_patrols.update": subPatrolsUpdate as DummyDoc,
   "secret_scans.list": secretScansList as DummyDoc,
   "secret_scans.create": secretScansCreate as DummyDoc,
   "secret_checks.list": secretChecksList as DummyDoc,

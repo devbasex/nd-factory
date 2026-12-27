@@ -80,6 +80,8 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "ndf_setting_changes.create",
   "ndf_setting_changes.withdraw",
   "ndf_setting_pulls.create",
+  "sub_patrols.get",
+  "sub_patrols.update",
   "secret_scans.list",
   "secret_scans.create",
   "secret_transfers.list",

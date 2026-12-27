@@ -1044,6 +1044,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/sub_patrols/get",
+    "operation": "sub_patrols.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/sub_patrols/update",
+    "operation": "sub_patrols.update",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/secrets/list",
     "operation": "secrets.list",
     "endpoint": "user"

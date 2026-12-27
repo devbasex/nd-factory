@@ -2,6 +2,7 @@ import { type MachineNdfPull, NDF_CHANGE_BATCH_MAX, type NdfPullResult, type Ndf
 import { NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, type NdfPullProblem, ndfPullOutcome, ndfPullState, type NdfSettingDefinition } from "@nd-factory/contracts/rows/local";
 import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { redact } from "@nd-factory/core/redact";
+import { isSameSubPatrol, ndfSubPatrolOf, readSubPatrol, SUB_PATROLS_KEY, subPatrolsWritable, withSubPatrol } from "@nd-factory/core/sub-patrols";
 import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { z } from "zod";
 import { cut } from "./approvals.ts";
@@ -15,6 +16,8 @@ import { readNdfSettings, type SettingsRunner, shortPath } from "./ndf-settings.
 const PULL_TIMEOUT_MS = 300_000;
 /** 今だけ打てなかった変更を、試し直すまで */
 const RETRY_MS = 60_000;
+/** 宛て先の今の値を読んで重ねる試みの上限。読んだ後にほかの変更が入ったときだけ、2 回より多く打つ */
+const MERGE_TRIES = 3;
 /** 変更の ID の末尾。ブランチの名前が変更ごとに決まるので、打ち直しても Pull Request は増えない */
 const BRANCH_ID_LENGTH = 12;
 
@@ -34,10 +37,12 @@ function shownValue(value: string | null): string | null {
   return shown === null || shown.length > NDF_SETTING_VALUE_MAX ? null : shown;
 }
 
+const answerOf = (stdout: string): z.infer<typeof answer> => answer.parse(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""));
+
 /** session.sh の答え。今だけ打てなければ null */
 function outcomeOf({ code, stdout, stderr }: CommandResult): Judged | null {
   if (code === 0) {
-    const { state, number, conflicts, dockerfile_conflict } = answer.parse(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""));
+    const { state, number, conflicts, dockerfile_conflict } = answerOf(stdout);
     return { state, number, conflicts: conflicts.map(({ key, current }) => ({ key, current: shownValue(current) })), ...(dockerfile_conflict === undefined ? {} : { dockerfile_conflict }) };
   }
   return TEMPORARY.has(code) ? null : failed(PROBLEMS[code] ?? "pull_request_failed", cut(shortPath(String(redact(stderr.trim()))), NDF_SETTING_TEXT_MAX));
@@ -73,7 +78,38 @@ export function createNdfSettingPulls(deps: {
     return (run === null ? null : await readNdfSettings(run, null))?.definitions?.items ?? null;
   };
 
-  const apply = async ({ change_id, team_id, repository, number, changes, dockerfile, prepare }: MachineNdfPull): Promise<Judged | null> => {
+  /** session.sh を、一時のコンテナで 1 回打つ。イメージがまだ無ければ null */
+  const send = async (command: readonly string[], input: object): Promise<CommandResult | null> => {
+    const argsOf = await deps.argsOf();
+    return argsOf === null ? null : await deps.docker(argsOf(command), { input: JSON.stringify(input), timeoutMs: PULL_TIMEOUT_MS, ...(deps.signal === undefined ? {} : { signal: deps.signal }) });
+  };
+
+  /**
+   * サブリポジトリの巡回の変更。`queue.sub_patrols` は全部のサブリポジトリの値を 1 つのキーに持つので、宛て先の今の値に、変えるサブリポジトリの値だけを重ねて書く。
+   * サーバーが前に受け取った値は使わない。今の値は、settings-pull が「見ていた値と違う」と断るときに返す `current` で読む（断るときは何も書かない）
+   */
+  const applySubPatrol = async (command: readonly string[], { repository, value, expected }: NonNullable<MachineNdfPull["sub_patrol"]>): Promise<Judged | null> => {
+    const known = await definitions();
+    if (known === null) return null;
+    if (!subPatrolsWritable(known)) return failed("setting_refused", SUB_PATROLS_KEY);
+    // 初めは、見ていた値だけが書いてあると見て打つ。違えば、断られて今の値が分かる
+    let current = expected.mode === "unset" ? null : JSON.stringify(withSubPatrol(null, repository, expected));
+    for (let tried = 0; tried < MERGE_TRIES; tried += 1) {
+      const merged = withSubPatrol(current === null ? null : JSON.parse(current), repository, value);
+      const result = await send(command, { changes: [{ key: SUB_PATROLS_KEY, value: JSON.stringify(merged), expected: current }] });
+      if (result === null) return null;
+      const conflict = result.code === 0 ? answerOf(result.stdout) : null;
+      if (conflict?.state !== "conflict") return outcomeOf(result);
+      current = conflict.conflicts.find(({ key }) => key === SUB_PATROLS_KEY)?.current ?? null;
+      const values: unknown = current === null ? null : JSON.parse(current);
+      const now = readSubPatrol(values, repository);
+      if (now === null) return failed("setting_refused", SUB_PATROLS_KEY);
+      if (!isSameSubPatrol(now, expected) && !isSameSubPatrol(now, value)) return { state: "conflict", conflicts: [{ key: SUB_PATROLS_KEY, current: now.mode === "unset" ? null : shownValue(JSON.stringify(ndfSubPatrolOf(now))) }] };
+    }
+    return null;
+  };
+
+  const apply = async ({ change_id, team_id, repository, number, changes, dockerfile, prepare, sub_patrol }: MachineNdfPull): Promise<Judged | null> => {
     if (!enabledTeams.includes(team_id)) return number === null ? failed("repo_not_allowed") : null;
     // プロジェクトの Dockerfile は、組み立てる前と同じ守りの検査に通す（project-images.md の「守り」）
     if (number === null && dockerfile?.content != null && sessionDockerfileViolations(dockerfile.content).length > 0) return failed("setting_refused", SESSION_DOCKERFILE_PATH);
@@ -83,11 +119,11 @@ export function createNdfSettingPulls(deps: {
       const refused = changes.find(({ key, value }) => ndfSettingRefusal(known.find((d) => d.key === key), "repo", value) !== null);
       if (refused !== undefined) return failed("setting_refused", refused.key);
     }
-    const argsOf = await deps.argsOf();
-    if (argsOf === null) return null;
     const [make, branch] = prepare === true ? ["settings-prepare", "nd-factory/ndf-prepare-"] : ["settings-pull", "nd-factory/ndf-settings-"];
     const command = number === null ? [make, repository, `${branch}${change_id.slice(-BRANCH_ID_LENGTH)}`] : ["settings-pull-state", repository, String(number)];
-    const judged = outcomeOf(await deps.docker(argsOf(command), { input: JSON.stringify({ changes, ...(dockerfile === undefined ? {} : { dockerfile }) }), timeoutMs: PULL_TIMEOUT_MS, ...(deps.signal === undefined ? {} : { signal: deps.signal }) }));
+    if (number === null && sub_patrol !== undefined) return applySubPatrol(command, sub_patrol);
+    const result = await send(command, { changes, ...(dockerfile === undefined ? {} : { dockerfile }) });
+    const judged = result === null ? null : outcomeOf(result);
     // 状態を読めなかっただけでは、開いている Pull Request を失敗にしない
     return number !== null && judged?.state === "failed" ? null : judged;
   };

@@ -25,7 +25,7 @@ const setup = (reply: CommandResult | Error) => {
       return state.reply;
     },
     argsOf: async () => (command) => command,
-    runner: async () => async (command) => (command === "schema" ? answer([definition("sample.limit"), definition("sample.hook", { class: "command" }), definition("sample.pc", { scopes: ["pc"] })]) : answer([])),
+    runner: async () => async (command) => (command === "schema" ? answer([definition("sample.limit"), definition("sample.hook", { class: "command" }), definition("sample.pc", { scopes: ["pc"] }), definition("sample.map", { type: "object", maximum: undefined })]) : answer([])),
     now: () => at.ms,
     onResult: () => undefined,
     onProblem: () => undefined,
@@ -88,6 +88,7 @@ describe("createNdfSettingPulls", () => {
     ["使用しないチーム", pull(), [], "repo_not_allowed"],
     ["実行を決めるキー", pull({ changes: [{ key: "sample.hook", value: "1", expected: null }] }), [TEAM], "setting_refused"],
     ["リポジトリに置けないキー", pull({ changes: [{ key: "sample.pc", value: "1", expected: null }] }), [TEAM], "setting_refused"],
+    ["値がオブジェクトのキー", pull({ changes: [{ key: "sample.map", value: '{"acme/api":{}}', expected: null }] }), [TEAM], "setting_refused"],
     ["範囲の外の値", pull({ changes: [{ key: "sample.limit", value: "10", expected: null }] }), [TEAM], "setting_refused"],
   ])("サーバーから届いても、%sの変更は打たない", async (_name, given, teams, problem) => {
     const s = setup(said("open", 42));

@@ -222,6 +222,33 @@ describe("readSessionQueue", () => {
     expect(queue?.outside_assignee).toEqual(expected);
   });
 
+  it("サブリポジトリの次の巡回の時期を、GitHub の名前で送る。決めないリポジトリ・読めなかったもの・返さない前の NDF では載せない（#2840）", async () => {
+    // NDF 12.20.2 の形
+    const time = { trigger: "interval_seconds", every: 86_400, at: "2026-12-15T09:00:00+00:00", left: null, text: "1 日ごと" };
+    const lines = { trigger: "changed_lines", every: 500, at: null, left: 120, text: "500 行ごと" };
+    const patrols = [{ kind: "discover", label: "課題発見", triggers: [time], note: null }, { kind: "docs", label: "文書の巡回", triggers: [lines], note: "最短の間隔" }];
+    const repos = [
+      { repo: "/work/acme-app", sub_patrols: null },
+      { repo: "/work/api", sub_patrols: { patrols, error: null } },
+      { repo: "/work/docs", sub_patrols: { patrols: [], error: "読めない" } },
+      { repo: "/work/old" },
+    ];
+    const { docker } = fakeDocker((_c, command) => {
+      if (command.some((part) => part.includes("remote get-url origin"))) return { code: 0, stdout: command.slice(4).map((path) => `https://github.com/acme/${path.split("/").at(-1)}.git`).join("\n"), stderr: "" };
+      return isQueue(command) ? ok({ ...OLD_QUEUE, metrics: { status_version: 1, state: "running", repos } }) : ok(RUNS);
+    });
+    const queue = await readSessionQueue(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore);
+    expect(queue?.sub_patrols).toEqual([
+      {
+        repository: "acme/api",
+        times: [
+          { kind: "discover", triggers: [{ trigger: "interval_seconds", every: 86_400, at: "2026-12-15T09:00:00.000Z", left: null }] },
+          { kind: "docs", triggers: [{ trigger: "changed_lines", every: 500, at: null, left: 120 }] },
+        ],
+      },
+    ]);
+  });
+
   it("始めたリリースの進み（ステップ・バージョン・PR・始めた時刻）を写す。出すかを問うだけの行と、返さない前の NDF の行には付けない（#1968）", async () => {
     const row = { kind: "release", name: "patch", repo: "/work/acme-app", reason: null };
     const items = [

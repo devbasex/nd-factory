@@ -5,6 +5,7 @@ import { githubRepo, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
 import { containerId } from "./conversation-ids.ts";
 import { NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfSettingKey } from "./ndf-settings.ts";
+import { subPatrolChange } from "./sub-patrols.ts";
 
 // ndf設定の、変更とリポジトリの変更の行
 
@@ -105,6 +106,9 @@ export const ndfPullRow = overwriteRow(1, {
   changes: z.array(ndfRepositoryChange).max(NDF_PULL_CHANGES_MAX),
   // プロジェクトの Dockerfile の変更。変えなければ無い
   dockerfile: ndfDockerfileChange.optional(),
+  // サブリポジトリの巡回の変更（sub_patrols.update）。この行は changes と dockerfile を持たない。
+  // conflict のときの conflicts は、キー `queue.sub_patrols` の、このサブリポジトリの今の値（NDF の形の JSON。書いていなければ null）を持つ
+  sub_patrol: subPatrolChange.optional(),
   state: ndfPullState,
   ...ndfPullOutcome,
   created_at: utcDateTime,
@@ -112,10 +116,9 @@ export const ndfPullRow = overwriteRow(1, {
   expire_at: expireAt,
 });
 export type NdfPullRow = z.infer<typeof ndfPullRow>;
-export const ndfPullKey = (row: Pick<NdfPullRow, "machine_id" | "change_id" | "user_id" | "prepare">): RowKey => ({
-  pk: row.prepare === true || row.machine_id === null ? `USER#${row.user_id}` : `MACHINE#${row.machine_id}`,
-  sk: `NDF_PULL#${row.change_id}`,
-});
+export const ndfMachinePullKey = (row: { readonly machine_id: string; readonly change_id: string }): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: `NDF_PULL#${row.change_id}` });
+export const ndfPullKey = ({ prepare, user_id, machine_id, change_id }: Pick<NdfPullRow, "machine_id" | "change_id" | "user_id" | "prepare">): RowKey =>
+  prepare === true || machine_id === null ? { pk: `USER#${user_id}`, sk: `NDF_PULL#${change_id}` } : ndfMachinePullKey({ machine_id, change_id });
 export const ndfUserSettingsCodec = rowCodec({ latest: { version: 1, schema: ndfUserSettingsRow }, writeVersion: 1, keyOf: ndfUserSettingsKey });
 export const ndfUserReceiptCodec = rowCodec({ latest: { version: 1, schema: ndfUserReceiptRow }, writeVersion: 1, keyOf: ndfUserReceiptKey });
 export const ndfChangeCodec = rowCodec({ latest: { version: 1, schema: ndfChangeRow }, writeVersion: 1, keyOf: ndfChangeKey });

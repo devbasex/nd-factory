@@ -235,8 +235,9 @@ const getHandler: Handler = async (raw, ctx) => {
       created_at: row.created_at,
       updated_at: row.updated_at,
     }));
+  // サブリポジトリの巡回の変更は、sub_patrols.get が返す
   const shown = pullRows
-    .filter((row) => row.expire_at * 1000 > nowMs && (row.place === undefined || !hidden.has(row.place)))
+    .filter((row) => row.sub_patrol === undefined && row.expire_at * 1000 > nowMs && (row.place === undefined || !hidden.has(row.place)))
     .sort((a, b) => (a.change_id < b.change_id ? 1 : -1))
     .slice(0, NDF_CHANGES_SHOWN_MAX);
   // Dockerfile の今の中身は大きいので、リポジトリごとに Dockerfile を変えた最も新しい変更にだけ付ける。フロントが読み直すのはそれだけである

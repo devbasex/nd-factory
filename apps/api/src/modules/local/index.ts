@@ -24,6 +24,7 @@ import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
 import { hasNdfSettingChanges, ndfFlagsForMachine, ndfSettingChangeHandlers, ndfSettingResultsCreate, ndfSettingsForMachine } from "./ndf-setting-changes.ts";
 import { ndfSettingReportsCreate, ndfSettingsListHandler, ndfSettingsViewed } from "./ndf-settings.ts";
+import { subPatrolsGetHandler, subPatrolsUpdateHandler } from "./sub-patrols.ts";
 import { ownIssuesAsks, ownIssuesHandlers, ownIssuesResults, queueAddResults } from "./own-issues.ts";
 import { queueRunViewed } from "./queue-views.ts";
 import { runTalkChunkCreate, runTalkMessagesListHandler, runTalkViewed } from "./run-talks.ts";
@@ -256,6 +257,8 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "dev_containers.update": devContainersUpdateHandler,
     "ndf_settings.list": ndfSettingsListHandler(deps),
     ...ndfSettingChangeHandlers(deps),
+    "sub_patrols.get": subPatrolsGetHandler(deps),
+    "sub_patrols.update": subPatrolsUpdateHandler(deps),
     ...githubRequestHandlers(deps),
     "session_messages.list": sessionMessagesListHandler,
     "session_messages.dismiss": sessionMessagesDismissHandler,
