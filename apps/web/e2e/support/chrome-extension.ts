@@ -1,9 +1,8 @@
-import { type BrowserContext, chromium, expect, type Locator, type Page } from "@playwright/test";
-import { unzipSync } from "fflate";
+import { type BrowserContext, chromium, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 // 手元の Chrome の拡張機能を入れた本物の Chromium
 
@@ -46,9 +45,6 @@ export async function openExtensionChrome({ baseURL, viewport, locale, args = []
   return context;
 }
 
-/** フォルダーに書けないブラウザーと同じにする。ページを開く前に呼ぶ */
-export const withoutFolderPicker = (page: Page): Promise<unknown> => page.addInitScript(() => Reflect.deleteProperty(window, "showDirectoryPicker"));
-
 /** Chrome の許可の窓はテストから押せないので、`folder` への書き込みを「アクセスのたびに許可」と答えたことを、プロファイルに書いておく */
 function allowFolder(profile: string, origin: string, folder: string): void {
   const path = join(profile, "Default", "Preferences");
@@ -61,15 +57,6 @@ function allowFolder(profile: string, origin: string, folder: string): void {
     file_system_access_extended_permission: { [`${origin},*`]: { last_modified, setting: 1 } },
   });
   writeFileSync(path, JSON.stringify(preferences));
-}
-
-/** 拡張機能の無い Chromium を、`folder` に書ける形で開く */
-export async function openFolderChrome(folder: string, { baseURL, viewport, locale }: Omit<Options, "args">): Promise<BrowserContext> {
-  const profile = mkdtempSync(join(tmpdir(), "nd-profile-"));
-  const options = { channel: "chromium", baseURL: baseURL!, viewport, locale: locale!, serviceWorkers: "block" as const };
-  await (await chromium.launchPersistentContext(profile, options)).close();
-  allowFolder(profile, new URL(baseURL!).origin, folder);
-  return chromium.launchPersistentContext(profile, options);
 }
 
 /** 次にフォルダーを選ぶ窓が開いたら `folder` を返す。窓だけを差し替え、渡すのは、落としたフォルダーから受けた本物のハンドルである */
@@ -96,23 +83,18 @@ export async function chooseFolder(page: Page, folder: string): Promise<void> {
   await page.waitForFunction(() => "ndFolderChosen" in window);
 }
 
-/** フォルダーのマニフェストのバージョンを書き替え、古い拡張機能にする */
-export function ageExtension(folder: string): void {
+function editManifest(folder: string, over: object): void {
   const manifest = join(folder, "manifest.json");
-  writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), version: "2020.101.1.1" }));
+  writeFileSync(manifest, JSON.stringify({ ...(JSON.parse(readFileSync(manifest, "utf8")) as object), ...over }));
 }
 
-/** 案内の「拡張機能をダウンロード」を押し、zip を展開したフォルダーを返す */
-export async function downloadExtension(guide: Locator): Promise<string> {
-  const downloading = guide.page().waitForEvent("download");
-  await guide.getByRole("link", { name: "拡張機能をダウンロード" }).click();
-  const download = await downloading;
-  expect(download.suggestedFilename()).toBe("nd-factory-chrome.zip");
-  const folder = newFolder();
-  for (const [name, content] of Object.entries(unzipSync(readFileSync(await download.path())))) {
-    mkdirSync(dirname(join(folder, name)), { recursive: true });
-    writeFileSync(join(folder, name), content);
-  }
+/** フォルダーのマニフェストのバージョンを書き替え、古い拡張機能にする */
+export const ageExtension = (folder: string): void => editManifest(folder, { version: "2020.101.1.1" });
+
+/** ストアが配るものと同じマニフェストにする。ストアは、ここに自分の更新の URL を足す */
+export function buildStoreExtension(): string {
+  const folder = buildExtension();
+  editManifest(folder, { update_url: "https://clients2.google.com/service/update2/crx" });
   return folder;
 }
 
@@ -125,7 +107,7 @@ type ExtensionSupport = {
  * `extension` のフォルダーを入れた、まだどの nd-factory も足していない Chromium を、そのフォルダーに書ける形で開く。
  * `allow` は、`page` で本物のアイコンの窓を開いて「この nd-factory を使う」を押す。Chrome の許可の窓はテストから押せないので、前に許したことにしておく
  */
-export async function openDownloadedChrome(extension: string, options: Omit<Options, "args">): Promise<{ context: BrowserContext; allow(page: Page): Promise<void> }> {
+export async function openUnaddedChrome(extension: string, options: Omit<Options, "args">): Promise<{ context: BrowserContext; allow(page: Page): Promise<void> }> {
   // apps/* どうしは import しないので、パスで渡す
   const { openChrome, addOrigin } = (await import(join(EXTENSION, "e2e/support/extension.ts"))) as ExtensionSupport;
   const { context, id } = await openChrome([`${options.baseURL!}/*`], { extension, prepare: (profile) => allowFolder(profile, new URL(options.baseURL!).origin, extension), ...options });

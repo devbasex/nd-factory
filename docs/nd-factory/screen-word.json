@@ -1041,6 +1041,12 @@
         "definition"
       ]
     },
+    "docs/nd-factory/test-procedure/local-browser.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "docs/nd-factory/verification-browser.md": {
       "lines": 2,
       "reasons": [

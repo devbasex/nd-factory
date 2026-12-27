@@ -239,6 +239,19 @@ describe("差し込むスクリプト", () => {
     expect(asked).toBe(1);
   });
 
+  it.each([
+    { name: "ストアから入れたもの", update_url: "https://clients2.google.com/service/update2/crx", store: true },
+    { name: "フォルダーから読み込んだもの", update_url: undefined, store: false },
+  ])("$nameに、ストアの印を付けるか: $store", async ({ update_url, store }) => {
+    // 前に差し込んだものの印が残っていても、今のものに合わせる
+    document.documentElement.toggleAttribute("data-nd-browser-extension-store", !store);
+    vi.resetModules();
+    vi.stubGlobal("chrome", { runtime: { id: "extension", getManifest: () => ({ ...manifest, update_url }) } });
+    await import("../src/page.ts");
+    expect(document.documentElement.hasAttribute("data-nd-browser-extension-store")).toBe(store);
+    expect(document.documentElement.dataset["ndBrowserExtension"]).toBe(manifest.version);
+  });
+
   it("2 回差し込まれても、つなぐ通を 1 回だけ運ぶ", async () => {
     const sent: unknown[] = [];
     const port = { onMessage: fakeEvent(), onDisconnect: fakeEvent(), postMessage: (body: unknown) => void sent.push(body), disconnect: () => undefined };

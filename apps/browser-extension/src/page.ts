@@ -2,7 +2,10 @@ import type { ConnectionAnswer, ConnectionRequest, ExtensionAnswer, ExtensionReq
 
 // 足したオリジンのページに差し込むスクリプト。差し込まれたことをページの印で示し、ページからの求めと拡張機能の答えを運ぶ。
 // 範囲も形も確かめない（確かめるのは background.ts）。Chrome はモジュールとして読まないので、型のほかを import しない
-document.documentElement.dataset.ndBrowserExtension = chrome.runtime.getManifest().version;
+const manifest = chrome.runtime.getManifest();
+document.documentElement.dataset.ndBrowserExtension = manifest.version;
+// ストアから入れたものにだけ、ストアが update_url を足す。Chrome が自分で更新するので、フロントは更新の案内を出さない
+document.documentElement.toggleAttribute("data-nd-browser-extension-store", manifest.update_url !== undefined);
 
 // 答えも同じ窓に送るので、求めだけを選ぶ
 const REQUESTS: Record<ExtensionRequest["type"], true> = { "nd-extension:public-key-request": true, "nd-extension:reload-request": true, "nd-extension:allowed-request": true };
