@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "56ce8b03ed2e09ff25b46230828335951c8c8b07",
-    "tag": "ndf--v12.20.2"
+    "commit": "61fc922709aae156b47b03039fa1d9347b7a203e",
+    "tag": "ndf--v12.20.3"
   },
   "sections": [
     {
@@ -119,6 +119,26 @@
       "en": {
         "title": "Split an approved issue",
         "summary": "List the new issues in the approved one so you are not asked the same question again"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/play-check.md",
+      "id": "ndf-play-check",
+      "audience": "user",
+      "en": {
+        "title": "Play your new game and say if it is right",
+        "summary": "Open a game made in kids mode, play it, then finish it or ask for changes"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/learning-question.md",
+      "id": "ndf-learning-question",
+      "audience": "user",
+      "en": {
+        "title": "Answer a learning question",
+        "summary": "Find, read, and answer the optional questions the AI leaves in beginner mode"
       }
     },
     {

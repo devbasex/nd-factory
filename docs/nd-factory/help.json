@@ -124,6 +124,28 @@
       ]
     },
     {
+      "title": "できたゲームを遊んで、思ったとおりかを答える",
+      "summary": "キッズモードで作ったゲームを開いて遊び、完成させるか、作り直してもらうかを答える",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/play-check.md",
+      "covers": [
+        "plugins/ndf/contracts/workflow/run/game.json",
+        "plugins/ndf/src/ndf/domains/ask/play.py",
+        "plugins/ndf/src/ndf/domains/run/play.py"
+      ]
+    },
+    {
+      "title": "学ぶ問いに答える",
+      "summary": "ビギナーモードで AI が残す、答えても答えなくてもよい質問を探し、読んで答える",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/learning-question.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/learn.py"
+      ]
+    },
+    {
       "title": "Slack の内容を AI に読んでもらう",
       "summary": "Slack を読むことを AI に許可し、会話を探して読んでもらう",
       "section": "使い方",
