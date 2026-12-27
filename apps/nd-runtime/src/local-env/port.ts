@@ -1,7 +1,7 @@
 import { createServer } from "node:net";
 import type { CommandRunner } from "../command.ts";
 import { SHORT_MS } from "../session-containers.ts";
-import { checked, envLabel, LOCAL_ENV_LABEL, LocalEnvFailure, localEnvNetwork } from "./containers.ts";
+import { checked, envLabel, linesOf, LOCAL_ENV_LABEL, LocalEnvFailure, localEnvNetwork } from "./containers.ts";
 
 // 受付のポート選び（docs/nd-factory/local-environment.md の「守り」）。選んだ番号は、検証環境のネットワークのラベルに残し、起こし直しても替えない
 
@@ -26,6 +26,12 @@ export async function freeHosts(port: number): Promise<readonly string[] | null>
   return found.some(({ state }) => state === "taken") ? null : found.filter(({ state }) => state === "free").map(({ host }) => host);
 }
 
+/** 検証環境のネットワークの名前と、選んである番号 */
+export async function gatePorts(docker: CommandRunner): Promise<ReadonlyMap<string, number>> {
+  const listed = checked(await docker(["network", "ls", "--filter", `label=${PORT_LABEL}`, "--format", `{{.Name}} {{.Label "${PORT_LABEL}"}}`], { timeoutMs: SHORT_MS }), "docker_failed");
+  return new Map(linesOf(listed).map((line) => [line.split(" ")[0]!, Number(line.split(" ")[1])]));
+}
+
 export type GatePort = { readonly port: number; readonly hosts: readonly string[] };
 
 /**
@@ -33,8 +39,7 @@ export type GatePort = { readonly port: number; readonly hosts: readonly string[
  * 無ければ、ほかの検証環境（停止中も）の番号を避けて選ぶ。受付を止めてから呼ぶ
  */
 export async function ensureGatePort(docker: CommandRunner, env: string, free: typeof freeHosts = freeHosts): Promise<GatePort> {
-  const listed = checked(await docker(["network", "ls", "--filter", `label=${PORT_LABEL}`, "--format", `{{.Name}} {{.Label "${PORT_LABEL}"}}`], { timeoutMs: SHORT_MS }), "start_failed");
-  const ports = new Map(listed.stdout.split("\n").filter((line) => line !== "").map((line) => [line.split(" ")[0]!, Number(line.split(" ")[1])]));
+  const ports = await gatePorts(docker);
   const network = localEnvNetwork(env);
   const kept = ports.get(network);
   if (kept !== undefined) {

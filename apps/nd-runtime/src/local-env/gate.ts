@@ -23,7 +23,8 @@ export const localEnvUrl = (env: string, port: number): string => `http://${env}
 
 /**
  * 受付の設定。指示は `route` の中に、調べる順に並べる。外に置くと Caddy が並べ替え、Cookie を消してから合言葉を調べる。
- * 名前と合言葉はそのまま埋めるので、形に合わなければ投げる。失敗の記録は URL を含むので出さない
+ * 名前と合言葉はそのまま埋めるので、形に合わなければ投げる。失敗の記録は URL を含むので出さない。
+ * 要求の記録は、使っているかを見るための時刻だけにする（lifetime.ts が読む）。URL・Cookie・応答のヘッダーは落とし、断った要求と、WebSocket とそのつなぎ直しは残さない
  */
 export function gateConfig({ env, port, key, target }: Gate): string {
   const name = localEnvName.parse(env);
@@ -38,13 +39,27 @@ export function gateConfig({ env, port, key, target }: Gate): string {
 	}
 }
 http://:${GATE_PORT} {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+			}
+		}
+	}
 	route {
+		@upgrade header Upgrade *
+		log_skip @upgrade
 		@other_host not host ${name}.localhost
+		log_skip @other_host
 		respond @other_host 421
 		@other_origin {
 			header Origin *
 			not header Origin ${localEnvUrl(name, port)}
 		}
+		log_skip @other_origin
 		respond @other_origin 403
 		@open path /__nd/open
 		route @open {
@@ -55,9 +70,11 @@ http://:${GATE_PORT} {
 				header Referrer-Policy no-referrer
 				redir * / 303
 			}
+			log_skip
 			respond 403
 		}
 		@no_key not vars {http.request.cookie.nd_gate_${name}} ${secret}
+		log_skip @no_key
 		respond @no_key 403
 		request_header Cookie "(^|;)\\s*nd_gate_[^=;]*=[^;]*" ""
 		request_header Cookie "^;\\s*" ""

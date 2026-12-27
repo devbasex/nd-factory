@@ -2,7 +2,7 @@
 
 クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が開いて試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。動くのは必要なときだけで、同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワードが最初で、すでに入っている Tailscale が次になる。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は設計の承認を待つ。ほか（#2791 の分）は [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。作ってあるのは、フィーチャートグル `local_environment` で隠した [API とフロント](detail/local-environments.md)と、まだどこからも呼ばない nd ランタイムの[立てる部品](detail/local-environments.md#立てる部品)だけである。
+nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。作ってあるのは、フィーチャートグル `local_environment` で隠した [API とフロント](detail/local-environments.md)と、まだどこからも呼ばない nd ランタイムの[立てる部品](detail/local-environments.md#立てる部品)と[寿命の部品](detail/local-environments.md#寿命の部品)だけである。
 
 ## 今の姿
 
@@ -197,7 +197,7 @@ nd ランタイムは、次の 1 つの決まりで判定する。セッショ�
 
 ### メモリ
 
-- 1 つの検証環境の合計は、Docker が使えるメモリの 4 分の 1 まで（2 GB より小さくはしない）。同時に動かすのは 2 つまでで、3 つ目は、動いている 2 つと「止める」を出して断る
+- 1 つの検証環境の `memory_mb` の合計は、Docker が使えるメモリの 4 分の 1 まで（2 GB より小さくはしない）。同時に動かすのは 2 つまでで、3 つ目は、動いている 2 つと「止める」を出して断る
 - フロントは、「動かす」「止める」のすぐ上に、いま使っているメモリと、そのうちの DB の分を出す。止まっているときは、前に動いたときの量を「動かすと約 0.5 GB」と出す。初めてなら「まだ測っていません」と出す
 
 **DB だけを先に止めることと、DB を 1 つにまとめることは、どちらも採らない。** 全体を 1 時間で止めれば、DB の分も戻るためである。
