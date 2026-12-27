@@ -48,25 +48,24 @@ async function checkHeaderAndSettings(page: Page): Promise<void> {
 test.describe("PC の幅", () => {
   test.skip(({ viewport }) => viewport!.width !== 1280, "幅は中で決める");
 
-  for (const width of [1280, 800]) {
-    test(`${width} px で、会話・進捗の「⋯」の面と項目が窓の中に収まる`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await openConversation(page);
-      for (const kind of ["progress", "chat"]) {
-        // 2 列の形では、会話と進捗が同じ組のタブになる
-        await layoutTab(page, kind).click();
-        await checkMenu(page, group(page, kind).locator(".nd-layout-menu"), kind);
-      }
-    });
-  }
+  test("800 px で、会話・進捗の「⋯」の面と項目が窓の中に収まる", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 800 });
+    await openConversation(page);
+    for (const kind of ["progress", "chat"]) {
+      // 2 列の形では、会話と進捗が同じ組のタブになる
+      await layoutTab(page, kind).click();
+      await checkMenu(page, group(page, kind).locator(".nd-layout-menu"), kind);
+    }
+  });
 
-  test("進捗の「⋯」は、ボタンの右端にそろえて左へ開き、axe の違反が無い", async ({ page }) => {
+  test("進捗の「⋯」は、ボタンの右端にそろえて左へ開き、窓の中に収まり、axe の違反が無い", async ({ page }) => {
     await openConversation(page);
     const menu = group(page, "progress").locator(".nd-layout-menu");
     await menu.locator(".nd-menu-button").click();
     const [button, panel] = [(await menu.locator(".nd-menu-button").boundingBox())!, (await menu.locator(".nd-menu-panel").boundingBox())!];
     expect(Math.abs(panel.x + panel.width - (button.x + button.width))).toBeLessThanOrEqual(1);
     expect(Math.abs(panel.y - (button.y + button.height))).toBeLessThanOrEqual(1);
+    expect(await menuOutside(menu.locator(".nd-menu-panel"))).toEqual([]);
     const { violations } = await new AxeBuilder({ page }).include(".nd-panels-root").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map((v) => v.id)).toEqual([]);
   });

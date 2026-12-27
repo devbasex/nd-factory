@@ -496,4 +496,47 @@ describe("一覧の一部だけを読めないとき", () => {
     await until(() => expect(host.querySelectorAll("[data-local-session]")).toHaveLength(1));
     expect(host.textContent).not.toContain("読み直せませんでした");
   });
+
+  it("読めない間は、読み直しをくり返しても「読み直せませんでした」を出し入れしない", async () => {
+    let reads = 0;
+    // 読み直すたびに、端末のキャッシュの写しを先に出す
+    const stored = new Map<string, unknown>();
+    const device = {
+      readSnapshot: async (kind: string, id: string) => (stored.has(`${kind}/${id}`) ? { kind: "value", value: stored.get(`${kind}/${id}`), receivedAt: NOW, generation: 0 } : { kind: "none" }),
+      begin: async () => ({ fetchSeq: 1, generation: 0, owner: SESSION }),
+      apply: async (_t: unknown, read: { snapshots: { kind: string; targetId: string; value: unknown }[] }, _projects: unknown, show: () => void) => {
+        for (const { kind, targetId, value } of read.snapshots) stored.set(`${kind}/${targetId}`, value);
+        show();
+        return "shown";
+      },
+      pendingOf: async () => null,
+      remember: async () => {},
+      subscribe: () => () => {},
+    } as unknown as ScreenDevice;
+    const base = clientOf([machineRow()], [sessionRow()], []);
+    const client = { call: async (name: string) => (name === "machines.list" && (reads += 1) > 1 ? reply({ ok: false, status: 503, reason: "unavailable" }) : base.client.call(name)) };
+    let reload = () => {};
+    function Nav() {
+      const [source] = useState(() => ({ client: client as unknown as RouteClient<"R2">, io: io(device), online: true, teams: [], projects: [] }));
+      const feed = useSessionFeed(source);
+      reload = feed.reload;
+      return <SessionNav feed={feed} teamId={null} onAllTeams={() => {}} mode="state" onMode={() => {}} owned={[]} />;
+    }
+    const { host } = render(<Nav />);
+    await until(() => expect(host.querySelectorAll("[data-local-session]")).toHaveLength(1));
+    await act(async () => reload());
+    await until(() => expect(host.textContent).toContain("読み直せませんでした"));
+    // 足したか外した要素を残す
+    const moved: string[] = [];
+    const watcher = new MutationObserver((all) => moved.push(...all.flatMap((one) => [...one.addedNodes, ...one.removedNodes].map((node) => node.textContent ?? ""))));
+    watcher.observe(host, { subtree: true, childList: true });
+    for (const count of [reads + 1, reads + 2]) {
+      await act(async () => reload());
+      await until(() => expect(reads).toBeGreaterThanOrEqual(count));
+    }
+    await act(async () => {});
+    watcher.disconnect();
+    expect(moved).toEqual([]);
+    expect([host.textContent!.includes("読み直せませんでした"), host.querySelectorAll("[data-local-session]").length]).toEqual([true, 1]);
+  });
 });
