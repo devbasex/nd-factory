@@ -18,9 +18,9 @@ type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
 
 /**
  * 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す。
- * lead があれば、語の代わりに lead を出し、その横に label（無ければ語）でリンクを出す
+ * lead があれば、語の代わりに lead を出し、その横に label（無ければ語）でリンクを出す。node は、行き先と開き方を自分で決める部品（番号のリンク）をそのまま出す
  */
-export type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string };
+type AutoLinkPart = string | { text: string; url: string; lead?: ReactNode; label?: string } | { node: ReactNode };
 type AutoLink = (text: string) => readonly AutoLinkPart[];
 
 // autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする。trackerUrl はチケットの管理先の URL で、その下のチケットだけは http: も開ける（#2359）
@@ -125,6 +125,7 @@ function linkedText(value: string, key: number, autolink: AutoLink, resolve: (hr
     <Fragment key={key}>
       {parts.map((part, i) => {
         if (typeof part === "string") return part;
+        if ("node" in part) return <Fragment key={i}>{part.node}</Fragment>;
         if (part.lead === undefined) return link(resolve(part.url), part.text, i, onFollow);
         return (
           <Fragment key={i}>
@@ -191,6 +192,9 @@ function renderer(resolve: (href: string) => ResolvedLink | null, onFollow: (hre
         return table(node, key, render);
       case "link":
         return link(resolve(node.url), plain === null ? children() : node.children.map(plain), key, onFollow);
+      case "linkReference":
+        // 書いた人が付けたリンクなので、中の番号を別の行き先のリンクにしない
+        return <Fragment key={key}>{node.children.map(plain ?? render)}</Fragment>;
       case "image":
       case "imageReference":
         // 外の資源は読まず、代わりの文だけを出す

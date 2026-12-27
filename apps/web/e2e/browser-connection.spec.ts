@@ -44,7 +44,7 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
   let used = 0;
   const challengeOf = (n: number) => String(n).padStart(43, "c");
   const past: Row[] = [];
-  const connection: Row = { machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, purpose: PURPOSE, origins, state: "requested", challenge: challengeOf(0), end_reason: null, created_at: CREATED_AT, updated_at: new Date().toISOString(), local_browser_id: null, opened_at: null };
+  const connection: Row = { machine_id: MACHINE, session_id: SES, connection_id: CONNECTION, purpose: PURPOSE, origins, state: "requested", challenge: challengeOf(0), end_reason: null, created_at: CREATED_AT, updated_at: new Date().toISOString(), local_browser_id: null, opened_at: null, developer_mode: false };
   const world = newWorld({ session: sessionRow({ container_id: SES, place: { name: "web" }, session_id: "claude-1" }) });
   const api: Api = {
     world,
@@ -91,9 +91,9 @@ function apiOf(on: boolean, origins: string[], relay: BrowserRelay | null, webOr
       Object.assign(connection, { state: "open", challenge: challengeOf(used), end_reason: null, local_browser_id, opened_at: CREATED_AT });
       api.container = relay!.instruct(SES, String(connection["connection_id"]));
       const soon = new Date(Date.now() + 60_000).toISOString();
-      return { ok: true, item: { connection_id: connection["connection_id"], session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon, developer_mode: false } };
+      return { ok: true, item: { connection_id: connection["connection_id"], session_id: SES, origins: connection["origins"], relay_url: relay!.url, ticket: TICKET, ticket_expires_at: soon, link_expires_at: soon, developer_mode: connection["developer_mode"] } };
     },
-    "browser_connections.extend": () => ({ ok: true, item: { connection_id: connection["connection_id"], link_expires_at: CREATED_AT, developer_mode: false } }),
+    "browser_connections.extend": () => ({ ok: true, item: { connection_id: connection["connection_id"], link_expires_at: CREATED_AT, developer_mode: connection["developer_mode"] } }),
     "browser_connections.close": ({ connection_id, reason }: Row) => {
       if (api.isCloseDown) return { ok: false, status: 503, reason: "unavailable" };
       // 本物の API と同じく、送られた ID の接続だけを切る。ほかのページが送り直した前の接続の「切断」で、新しい頼みを閉じない
@@ -944,6 +944,38 @@ test("フィーチャートグル local_browser が Off なら、頼みがあっ
   await expect(bar(page)).toHaveCount(0);
   await expect(page.locator('a[href*="chromewebstore"]')).toHaveCount(0);
   expect(api.world.calls.filter(({ name }) => /^(browser_connections|local_browsers)\./.test(name))).toEqual([]);
+});
+
+test("開発者モードの接続では、カードと帯に「開発者モード」と出し、切った後に、取り出された token への備えを閉じるまで出す", async ({ page, baseURL }) => {
+  const api = apiOf(true, ["https://staging.example.com"], null, baseURL!);
+  api.connection["developer_mode"] = true;
+  await page.clock.install();
+  await openSession(page, api);
+  await expect(card(page)).toContainText("開発者モード");
+  await compact(page);
+  // 別のページでつないだ
+  Object.assign(api.connection, { state: "open", challenge: "d".repeat(43) });
+  await nextRead(page);
+  await expect(bar(page)).toContainText("開発者モード");
+  await sound(page, "browser-bar");
+  await bar(page).getByRole("button", { name: "切断" }).click();
+  await expect(toast(page)).toContainText("疑わしいときは、サインアウトしてください");
+  await expect(toast(page)).toHaveAttribute("data-style", "action");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await toast(page).locator('[data-part="toast-close"]').click();
+  await expect(toast(page)).toHaveCount(0);
+});
+
+test("開発者モードの接続専用のページは、印を出し、切れた後に、取り出された token への備えを出す", async ({ page, baseURL }) => {
+  const api = apiOf(true, ["https://staging.example.com"], null, baseURL!);
+  api.connection["developer_mode"] = true;
+  await page.clock.install();
+  await openBrowserPage(page, api, signIn);
+  await expect(status(page)).toContainText("開発者モード");
+  Object.assign(api.connection, { state: "closed", end_reason: "finished" });
+  await nextRead(page);
+  await expect(page.locator('[data-part="developer-ended"]')).toContainText("疑わしいときは、サインアウトしてください");
+  await sound(page, "browser-page");
 });
 
 test("カードの案内がストアを示し、ストアと同じ形の拡張機能は、アイコンから許可すると、登録まで済んで「接続」が出る", async ({ baseURL, viewport, locale }) => {

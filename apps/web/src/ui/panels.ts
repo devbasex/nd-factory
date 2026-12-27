@@ -19,7 +19,7 @@ type PanelKind = {
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // files はリポジトリのツリーと検索
-  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "settings" | "help";
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "settings" | "help" | "messages";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -75,6 +75,8 @@ export const PANEL_KINDS = {
   settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
   // ヘルプ。設定と同じく、ヘルプのルートを開いたときに開く。文書を替えても同じタブの中で替わる（docs/nd-factory/help.md の「開き方」）
   help: { title: "routes.help.title", draws: "help", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
+  // システムメッセージの履歴（docs/nd-factory/detail/web-ui.md の「システムメッセージの履歴」）。URL は持たない。640 px 未満では、同じ中身を 1 つのページで開く
+  messages: { title: "systemMessages.history.title", draws: "messages", home: "sub", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 /**
@@ -132,6 +134,10 @@ export const isBandSearch = (state: unknown): boolean => (state as { search?: un
 /** スマートフォンの幅で、帯の「リポジトリ」の上から文書の一覧を開く履歴の値。プロジェクトが決まると、R22 の URL へ置き換わる */
 export const DOCUMENTS_PAGE_STATE = { showList: true, side: "workspace", documents: true } as const;
 export const isBandDocuments = (state: unknown): boolean => (state as { documents?: unknown } | null)?.documents === true;
+
+/** スマートフォンの幅で、システムメッセージの履歴を 1 つのページで開く履歴の値 */
+export const MESSAGES_PAGE_STATE = { showList: true, messages: true } as const;
+export const isMessagesPage = (state: unknown): boolean => (state as { messages?: unknown } | null)?.messages === true;
 
 /** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
 export const DOCK_KINDS = ["progress", "scenarios", "run", "test", "waiting"] as const satisfies readonly PanelKindId[];

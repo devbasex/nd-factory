@@ -5,6 +5,7 @@ import { rowCodec } from "../../row-codec.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, uuid } from "../common.ts";
 import { sessionProblem } from "./session-problems.ts";
+import { SUB_PATROL_REPOSITORIES_MAX, subPatrolTimes } from "./sub-patrols.ts";
 
 // セッションのキューの行
 
@@ -252,6 +253,9 @@ export const sessionQueue = z.strictObject({
   // 実行してよい範囲の外なので計画から外れた開いている Issue の数（計画のリポジトリの合計。担当者のための分を含む）。何も動いていない理由に使う。
   // 0 のときと、返さない前の NDF・前の nd ランタイムでは無い（#1968）
   outside: z.int().min(1).optional(),
+  // サブリポジトリごとの次の巡回の時期（docs/nd-factory/detail/ndf-settings.md の「サブリポジトリの巡回」）。リポジトリは GitHub の owner/name で持つ。
+  // 巡回の設定で決まるサブリポジトリが計画に無いときと、返さない前の NDF・前の nd ランタイムでは無い
+  sub_patrols: z.array(z.strictObject({ repository: githubRepo, times: subPatrolTimes })).min(1).max(SUB_PATROL_REPOSITORIES_MAX).optional(),
   // 開発の流れの指標。まだ 1 度も読めていないときと、前の nd ランタイムでは無い（#1834）
   delivery_flows: z.array(deliveryFlow).min(1).max(DELIVERY_FLOWS_MAX).optional(),
 });

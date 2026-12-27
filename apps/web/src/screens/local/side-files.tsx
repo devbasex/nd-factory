@@ -17,7 +17,7 @@ import { FileSearchContext } from "../frame/panel-dock.ts";
 import { isRenameKey, RENAME_KEYS } from "../frame/shortcut.ts";
 import { EditorBlockNotice } from "./editor-block.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
-import { type SessionFiles, useSessionFiles } from "./editor-connection.ts";
+import { type SessionFiles, type TreeRow, useSessionFiles } from "./editor-connection.ts";
 import { useSessionWorking } from "./editor-files.tsx";
 import { openFilesOf } from "./editor-open-files.ts";
 import { RenameFileDialog } from "./editor-rename.tsx";
@@ -93,9 +93,8 @@ type SessionSideFilesProps = Pick<SideFilesProps, "client" | "kind" | "name" | "
 function SessionSideFiles({ client, kind, name, talk, machine, container, resume, onOpenEditor }: SessionSideFilesProps) {
   const { files, state, block } = useSessionFiles(client, machine, container);
   const working = useSessionWorking(container);
-  // 1 度つながったら、つなぎ直す間もツリーと結果を残す
-  const [wasLinked, setWasLinked] = useState(false);
-  if (state.linked && !wasLinked) setWasLinked(true);
+  // 前に読んだツリーがあれば、つながるのを待たずに出す
+  const hasTree = state.linked || files.listings.size > 0;
   const openFile: OpenFile = (path, line, preview) => {
     void openFilesOf(files).open({ target: { path, line, issue: null }, preview, talk: sessionPath(talk) }, { issue: null, candidates: [{ path, place: "main" }] });
     onOpenEditor();
@@ -108,7 +107,7 @@ function SessionSideFiles({ client, kind, name, talk, machine, container, resume
       {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
       {isBlocked ? null : kind === "search" ? (
         <FileSearch files={files} linked={state.linked} main={main} name={name} onOpen={openFile} />
-      ) : wasLinked ? (
+      ) : hasTree ? (
         <FileTree files={files} main={container.repository} linked={state.linked} changed={state.changed} renameBlock={renameBlockOf({ takes: takesRename(machine), working, linked: state.linked })} onOpen={openFile} />
       ) : (
         <Loading />
@@ -119,8 +118,7 @@ function SessionSideFiles({ client, kind, name, talk, machine, container, resume
 
 // ツリーの根。リポジトリからの相対の path と重ならない名前にする
 const ROOT = "/";
-/** ツリーの 1 行。missing は、まだ clone の無いリポジトリ */
-type TreeEntry = { readonly name: string; readonly kind: EditorFileEntry["kind"] | "missing" };
+type TreeEntry = TreeRow["data"];
 const ROOT_ENTRY: TreeEntry = { name: "", kind: "directory" };
 
 /** フォルダーを先に、名前の順に並べる */
@@ -136,11 +134,12 @@ const rowHotkeysFeature: FeatureImplementation = {
 };
 
 /** リポジトリの行。主リポジトリ（main）を先に並べる */
-const repositoryRows = (main: string, others: readonly EditorRepository[]): { id: string; data: TreeEntry }[] =>
+const repositoryRows = (main: string, others: readonly EditorRepository[]): TreeRow[] =>
   [{ repo: main, cloned: true }, ...others].map(({ repo, cloned }) => ({ id: editorPathOf(repo, ""), data: { name: shortRepository(repo), kind: cloned ? "directory" : "missing" } }));
 
 /**
  * リポジトリのツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
+ * 前に読んだツリーがあれば、それを先に出し、つながったら読み直して替える。
  * リポジトリが 2 つ以上あれば、一番上にリポジトリの行を並べ、主リポジトリ（main）だけを開いて始める
  */
 function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files: SessionFiles; main: string; linked: boolean; changed: ReadonlySet<string>; renameBlock: MessageKey | null; onOpen: OpenFile }) {
@@ -171,7 +170,11 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
       async getChildrenWithData(parent) {
         // 主リポジトリのファイルは、リポジトリからの相対の path のまま指す
         const isMain = parent === ROOT || parent === mainRow;
-        const rowsOf = (entries: readonly EditorFileEntry[]) => [...entries].sort(byKindAndName).map((data) => ({ id: isMain ? data.name : `${parent}/${data.name}`, data }));
+        const keep = (rows: TreeRow[]) => {
+          files.remember(parent, rows);
+          return rows;
+        };
+        const rowsOf = (entries: readonly EditorFileEntry[]) => keep([...entries].sort(byKindAndName).map((data) => ({ id: isMain ? data.name : `${parent}/${data.name}`, data })));
         const known = mainEntries.current;
         if (parent === mainRow && known !== null) {
           mainEntries.current = null;
@@ -180,15 +183,17 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
         const reply = await files.request({ op: "list", path: isMain ? "" : parent });
         const entries = reply.ok && "entries" in reply ? reply.entries : null;
         setFailed((last) => [...last.filter((one) => one !== parent), ...(entries === null ? [parent] : [])]);
+        // 読めなければ、前に読んだ中身を残す
+        if (entries === null) return [...(files.listings.get(parent) ?? [])];
         const others = reply.ok ? (reply.others ?? []) : [];
-        if (parent !== ROOT || entries === null || others.length === 0) return rowsOf(entries ?? []);
+        if (parent !== ROOT || others.length === 0) return rowsOf(entries);
         if (!files.hasRepositories) {
           files.hasRepositories = true;
           files.expanded = [...files.expanded, mainRow];
           setExpanded(files.expanded);
         }
         if (files.expanded.includes(mainRow)) mainEntries.current = entries;
-        return repositoryRows(main, others);
+        return keep(repositoryRows(main, others));
       },
     },
     onPrimaryAction: (item) => {
@@ -197,10 +202,35 @@ function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files
       else if (item.isFolder() && !item.isExpanded() && item.getChildren().length > 0) void item.invalidateChildrenIds(true);
     },
   });
-  const reload = () => {
-    for (const path of failed) void tree.getItemInstance(path).invalidateChildrenIds();
+  // 前に読んだツリーのうち、開いて見えていたフォルダーを初めに出す。返すのは、まだ読み直していないフォルダー
+  const [stale] = useState(() => {
+    const shown = new Set<string>();
+    const show = (path: string) => {
+      const rows = files.listings.get(path);
+      if (rows === undefined) return;
+      shown.add(path);
+      for (const { id: row, data } of rows) {
+        tree.getItemInstance(row).updateCachedData(data, true);
+        if (files.expanded.includes(row)) show(row);
+      }
+      tree.getItemInstance(path).updateCachedChildrenIds(
+        rows.map((row) => row.id),
+        true,
+      );
+    };
+    show(ROOT);
+    return shown;
+  });
+  /** フォルダーの一覧を読み直してから、その中の、まだ読み直していないフォルダーへ進む。上から読むので、消えたフォルダーは読まない */
+  const readAgain = async (path: string): Promise<void> => {
+    stale.delete(path);
+    await tree.getItemInstance(path).invalidateChildrenIds(files.listings.has(path));
+    for (const { id: row } of files.listings.get(path) ?? []) if (stale.has(row)) void readAgain(row);
   };
-  // つなぎ直したら、読めなかった一覧を読み直す
+  const reload = () => {
+    for (const path of new Set([...(stale.has(ROOT) ? [ROOT] : []), ...failed])) void readAgain(path);
+  };
+  // つながったら、前に読んだままの一覧と、読めなかった一覧を読み直す
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   useEffect(() => {

@@ -210,6 +210,76 @@ await act("editName", "name").focus();
 await page.keyboard.press("Enter");
 same("欄へフォーカスが移る", await page.evaluate(() => document.activeElement.id), "f-name");
 
+// 10. サブの巡回（#2684）。どの状態でも崩れず、選んで Pull Request にでき、開き直すと同じ値が出る
+const patrol = (name) => app.locator(`[data-patrol="${name}"]`);
+const mode = (value) => app.locator(`[data-act="patrolMode"][data-arg="${value}"]`);
+const repositories = (query = {}) => open({ scene: "done", url: settings("acme-web", "?item=repositories"), ...query });
+const change = () => act("patrol", "acme/api").click();
+const FIGURES = [
+  ["set"], ["same-open", "set", change], ["pick", "pick"], ["pick-open", "pick", change],
+  ["choose-debt", "set", async () => { await change(); await mode("pick").click(); await act("patrolKind", "debt").click(); }],
+  ["none-chosen", "set", async () => { await change(); await mode("pick").click(); await act("savePatrol", "acme/api").click(); }],
+  ["created", "set", async () => { await act("patrol", "acme/legacy").click(); await mode("same").click(); await act("savePatrol", "acme/legacy").click(); await result.waitFor(); }],
+  ["waiting", "waiting"], ["unset", "unset"], ["idle", "idle"], ["stopped", "stopped"], ["old", "old"], ["loading", "loading"], ["unread", "unread"],
+  ["member", "set", change, "member"],
+  ["failed", "set", async () => { await change(); await mode("none").click(); await act("savePatrol", "acme/api").click(); await app.getByRole("alert").waitFor(); }, "failed"],
+];
+// README に載せる画像。390 はどの状態も、1280 は配置の変わるものだけ
+const WIDE = ["set", "same-open", "pick-open", "created", "unset", "member"];
+for (const [view, height] of [["1280", 800], ["800", 1000], ["390", 844]]) {
+  await page.setViewportSize({ width: Number(view), height });
+  for (const color of ["light", "dark"]) {
+    for (const lang of ["ja", "en"]) {
+      const found = [];
+      for (const [name, state = name, steps = async () => {}, scene = "done"] of FIGURES) {
+        await repositories({ scene, patrol: state, view, color, lang });
+        await steps();
+        for (const text of await broken(lang)) found.push(`${name}: ${text}`);
+        if (process.env.FIGURES && (view === "390" || (view === "1280" && WIDE.includes(name))) && color === "light" && lang === "ja") {
+          await page.addStyleTag({ content: ".tools { display: none !important }" });
+          await item("repositories").screenshot({ path: `${process.env.FIGURES}/issue-2684-${view}-${name}.png` });
+        }
+      }
+      check(`巡回が崩れない ${view} ${color} ${lang}`, found.length === 0, `${found.length} 件: ${found.slice(0, 4).join(" / ")}`);
+    }
+  }
+}
+await repositories();
+same("メインに巡回の行を出さない", await patrol("acme/web").count(), 0);
+check("今の値と次の時期", /メインと同じ[^]*次: 健全さの見張り 12\/28 15:00/.test(await patrol("acme/api").innerText()));
+await change();
+same("「メインと同じ」では種類の欄が出ない", await app.locator('[data-part="kinds"]').count(), 0);
+await mode("none").click();
+same("「巡回しない」では種類の欄が出ない", await app.locator('[data-part="kinds"]').count(), 0);
+await mode("pick").click();
+same("「選ぶ」で種類が 5 つ出る", await app.locator("[data-kind]").count(), 5);
+await act("savePatrol", "acme/api").click();
+check("種類が無ければ止める", (await app.getByRole("alert").innerText()).includes("1 つ以上"));
+await act("patrolKind", "discover").click();
+await page.locator("#f-discover-interval_seconds").fill("14");
+await act("savePatrol", "acme/api").click();
+await result.waitFor();
+check("変更中の値と今の値", /メインと同じ[^]*変更中: 課題発見（/.test(await patrol("acme/api").innerText()));
+await change();
+same("開き直しても同じ種類と頻度", [await mode("pick").isChecked(), await act("patrolKind", "discover").isChecked(), await page.locator("#f-discover-interval_seconds").inputValue()], [true, true, "14"]);
+await repositories();
+await press(["patrol", "acme/legacy"], ["patrolMode", "same"], ["savePatrol", "acme/legacy"], ["undo"]);
+check("巡回を元に戻す", !(await patrol("acme/legacy").innerText()).includes("変更中"));
+await press(["pick", "repositories"], ["addRepo", "acme/batch"]);
+await result.waitFor();
+check("追加したサブは「巡回しない」", (await patrol("acme/batch").innerText()).includes("巡回しない"));
+for (const [state, text] of [["unset", "巡回しない"], ["old", "今までどおり"]]) {
+  await repositories({ patrol: state });
+  check(`${state} の値`, (await patrol("acme/api").innerText()).includes(text));
+}
+for (const state of ["old", "stopped", "loading", "unread"]) {
+  await repositories({ patrol: state });
+  same(`${state} では変えられない`, await act("patrol", "acme/api").count(), 0);
+}
+await repositories({ scene: "member" });
+await change();
+same("メンバーは時期だけを読める", await app.locator('[data-act="patrolMode"], [data-act="savePatrol"]').count(), 0);
+
 console.log(failed === 0 ? "OK" : "NG", failed, "errors", errors);
 await browser.close();
 process.exit(failed === 0 && errors.length === 0 ? 0 : 1);

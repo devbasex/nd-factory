@@ -1,13 +1,13 @@
-import type { EditorFileEvent, EditorFileReply, EditorFileRequest, EditorRepository } from "@nd-factory/core/editor-files";
+import type { EditorFileEntry, EditorFileEvent, EditorFileReply, EditorFileRequest, EditorRepository } from "@nd-factory/core/editor-files";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { startEvery } from "../shared/poll.ts";
 import { containerKey } from "./session-list.ts";
 import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
-import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, type EditorBlock, editorBlockOf } from "./editor-state.ts";
+import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, EDITOR_LINGER_MS, type EditorBlock, editorBlockOf } from "./editor-state.ts";
 
 // リポジトリのツリー・検索・開いているファイルが分け合う、セッションごとに 1 本のファイルの操作の接続（docs/nd-factory/panel-layout.md の「リポジトリと検索」）。
-// どれかが使っている間だけつなぎ、どれも使わなくなったら切る。ファイルの名前も中身も、このページのメモリの外へ残さない
+// どれかが使っている間つなぎ、どれも使わなくなったら、しばらく残してから切る。ファイルの名前も中身も、このページのメモリの外へ残さない
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -24,6 +24,9 @@ type FilesState = {
   /** 主リポジトリのほかのリポジトリ。まだ答えを受けていないか、リポジトリが 1 つか、前の版の nd ランタイムなら空 */
   readonly others: readonly EditorRepository[];
 };
+
+/** ツリーの 1 行。id はファイルの操作の path。missing は、まだ clone の無いリポジトリ */
+export type TreeRow = { readonly id: string; readonly data: { readonly name: string; readonly kind: EditorFileEntry["kind"] | "missing" } };
 
 const INITIAL: FilesState = { refused: null, opened: false, linked: false, changed: new Set(), others: [] };
 const FAILED: EditorFileReply = { ok: false, error: "failed" };
@@ -43,6 +46,10 @@ function createSessionFiles(place: FilesPlace) {
   let link: FilesLink | null = null;
   let editorId: string | null = null;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
+  // 使う部品が無くなってから、接続を残している間のタイマー。残していなければ null
+  let lingerTimer: ReturnType<typeof setTimeout> | null = null;
+  // 前に読んだツリー。フォルダーの path から、その中の行を引く
+  const listings = new Map<string, readonly TreeRow[]>();
   let stopExtending: (() => void) | null = null;
 
   const set = (part: Partial<FilesState>): void => {
@@ -59,8 +66,14 @@ function createSessionFiles(place: FilesPlace) {
     editorId = null;
   };
 
+  const stopLingering = (): void => {
+    if (lingerTimer !== null) clearTimeout(lingerTimer);
+    lingerTimer = null;
+  };
+
   /** 接続を切り、エディターを閉じる */
   const disconnect = (): void => {
+    stopLingering();
     clearTimeout(dropTimer);
     stopExtending?.();
     stopExtending = null;
@@ -68,6 +81,15 @@ function createSessionFiles(place: FilesPlace) {
     link = null;
     closeEditor();
   };
+
+  /** 使う部品が無いまま、接続を終える。前に読んだツリーは残す */
+  const end = (): void => {
+    disconnect();
+    set({ ...INITIAL, others: state.others });
+  };
+
+  /** つながらない理由を出す。使う部品が無ければ、出さずに終える */
+  const refuse = (refused: EditorBlock): void => (holders > 0 ? set({ refused }) : end());
 
   // 切れたら新しいチケットを受けてつなぎ直し、30 秒戻らなければ、つながらないことを出す
   const connect = ({ relay_url, ticket }: Opened): void => {
@@ -81,9 +103,11 @@ function createSessionFiles(place: FilesPlace) {
         set({ linked: true, refused: state.refused === "dropped" ? null : state.refused });
       },
       onClosed: () => {
+        // 残しているだけの接続は、つなぎ直さない
+        if (holders === 0) return end();
         set({ linked: false });
         clearTimeout(dropTimer);
-        dropTimer = setTimeout(() => set({ refused: "dropped" }), EDITOR_DROP_WAIT_MS);
+        dropTimer = setTimeout(() => refuse("dropped"), EDITOR_DROP_WAIT_MS);
         void open();
       },
       onEvent: (event) => {
@@ -102,13 +126,12 @@ function createSessionFiles(place: FilesPlace) {
     const result = await openEditor(client, place).catch((): EditorBlock => "failed");
     opening = false;
     if (typeof result === "string") {
-      if (holders > 0) set({ refused: result });
-      return;
+      return refuse(result);
     }
     closeEditor();
     editorId = result.editor_id;
-    // 開くのを待つ間に、使う部品が無くなったか、開けなくなった
-    if (holders === 0 || !allowed) return disconnect();
+    // 開くのを待つ間に、残す長さを過ぎたか、開けなくなった
+    if ((holders === 0 && lingerTimer === null) || !allowed) return disconnect();
     set({ refused: null, opened: true, linked: false });
     connect(result);
   };
@@ -129,6 +152,12 @@ function createSessionFiles(place: FilesPlace) {
     place,
     /** ツリーの開いているフォルダー。ツリーを描き直しても、会話を行き来しても保つ */
     expanded: [] as string[],
+    /** 前に読んだツリー。開き直したときに、つながるのを待たずに出す */
+    listings: listings as ReadonlyMap<string, readonly TreeRow[]>,
+    /** 読んだフォルダーの中の行を覚える */
+    remember(path: string, rows: readonly TreeRow[]) {
+      listings.set(path, rows);
+    },
     /** リポジトリの行を 1 度でも並べたか。初めて並べるときだけ、主リポジトリを開いて始める */
     hasRepositories: false,
     /** 検索の 2 つの欄の文。結果の行を開いて戻っても保つ */
@@ -142,14 +171,15 @@ function createSessionFiles(place: FilesPlace) {
     },
     /** 部品が使い始める。返す関数で使い終える */
     hold(by: LocalClient) {
+      stopLingering();
       holders += 1;
       client = by;
       sync();
       return () => {
         holders -= 1;
         if (holders > 0) return;
-        disconnect();
-        set({ ...INITIAL, others: state.others });
+        if (!allowed || state.refused !== null) return end();
+        lingerTimer = setTimeout(end, EDITOR_LINGER_MS);
       };
     },
     allow(next: boolean) {
@@ -172,9 +202,15 @@ function createSessionFiles(place: FilesPlace) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    /** セッションが止まった。前に読んだツリーを捨て、残している接続を切る。使う部品があれば、その部品が切る。開いているファイルと書きかけは残す */
+    rest() {
+      listings.clear();
+      if (lingerTimer !== null) end();
+    },
     /** 接続を切り、ファイルの名前と中身を捨てる */
     forget() {
       allowed = false;
+      listings.clear();
       disconnect();
       set(INITIAL);
       this.onForget();
@@ -209,6 +245,11 @@ export function forgetSessionFiles(isGone: (key: string) => boolean = () => true
     kept.delete(key);
     files.forget();
   }
+}
+
+/** 止まったセッションの、前に読んだツリーと、残している接続を消す */
+export function restSessionFiles(isStopped: (key: string) => boolean): void {
+  for (const [key, files] of kept) if (isStopped(key)) files.rest();
 }
 
 /** 部品を描いている間、セッションの接続を使う。返すのは、接続と今の状態と、開けない理由 */

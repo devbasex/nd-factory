@@ -4,7 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
@@ -82,6 +82,7 @@ const sessionContainer = z.strictObject({
   // 最後に始めたか再開したときに、プロジェクトのイメージ（主リポジトリの .ndf/session.Dockerfile）を用意できず、共通のイメージで始めた理由。
   // フロントは「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
   project_image: projectImageProblem.optional(),
+  docker_problem: dockerProblem.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
   // 今進めている段階か、失敗した段階
@@ -326,10 +327,8 @@ const TRANSFERRING = { code: "project_transfer_in_progress", status: 409, when: 
 // マシンで始めてよいかの照らし。再開のときも同じものを見る
 const REPO_NOT_IN_PROJECT = { code: "repo_not_in_project", status: 409, when: "always" } as const;
 
-// GitHub で private と確かめられない（I38）。相談のセッションだけ
 // 登録を解除した ndf-home のセッション。会話は残るが、再開できない
 const WORK_REMOVED = { code: "work_repository_removed", status: 409, when: "always" } as const;
-const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
 // マシンの nd ランタイムが、相談のセッションを扱えない古い版
 const RUNTIME_TOO_OLD = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
@@ -449,7 +448,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     sameTarget: ["session_id"],
     result,
     // session_containers_full・carry_missing・carry_not_for_machine・feature_disabled: 移す先の PC を選んだときだけ
-    reasons: [...START_REASONS, WORK_REMOVED, NOT_PRIVATE, RUNTIME_TOO_OLD, CONTAINERS_FULL, CARRY_MISSING, CARRY_NOT_FOR_MACHINE, FEATURE_DISABLED],
+    reasons: [...START_REASONS, WORK_REMOVED, RUNTIME_TOO_OLD, CONTAINERS_FULL, CARRY_MISSING, CARRY_NOT_FOR_MACHINE, FEATURE_DISABLED],
     examples: { normal: [target(4, "resuming")], edge: [] },
   }),
   // 停止の指示を残し、止まった知らせを受けたら、今渡している組のまま再開を指示する。動いているセッションだけが受ける。止める前に再開と同じ照らしを通す
@@ -458,7 +457,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: itemWith(STOP_FIELDS, TARGET),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD],
+    reasons: [...START_REASONS, RUNTIME_TOO_OLD],
     examples: { normal: [target(1, "stopping")], edge: [] },
   }),
   // 名前（タイトル）を変える。マシンへの指示を残さないので、止めたセッションとマシンがつながっていないセッションも変えられる。削除の途中は断る
@@ -539,7 +538,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
-    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],
+    reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always" }, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always" }],
     examples: { normal: [target(5, "preparing")], edge: [] },
   }),
   // 人が差分を見て確かめたコミットだけを push する。結果は list の consultation.push で知らせる。
@@ -549,7 +548,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: z.strictObject({ ...TARGET, commit: commitSha }),
     sameTarget: ["session_id"],
     result,
-    reasons: [...START_REASONS, NOT_PRIVATE, RUNTIME_TOO_OLD, { code: "diff_changed", status: 409, when: "always" }, { code: "diff_behind", status: 409, when: "always" }, { code: "diff_incomplete", status: 409, when: "always" }],
+    reasons: [...START_REASONS, RUNTIME_TOO_OLD, { code: "diff_changed", status: 409, when: "always" }, { code: "diff_behind", status: 409, when: "always" }, { code: "diff_incomplete", status: 409, when: "always" }],
     examples: { normal: [target(5, "running")], edge: [] },
   }),
   // 人が読んだ文を、既存のプロジェクトの Issue にする。結果は list の consultation.handover で知らせる。動いている相談だけが受ける。

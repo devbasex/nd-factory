@@ -1,4 +1,6 @@
 import { createContext, type ReactNode, useSyncExternalStore } from "react";
+import type { I18n } from "../i18n/context.ts";
+import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 
 // システムメッセージ（nd-factory がトーストで出すメッセージ。docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）を出す口。
@@ -13,8 +15,12 @@ export type MessageStyle = "action" | "notice" | "progress";
 /** 言語に依らない 1 行。values の at は時刻（ISO 8601）で、描く側が利用者の言語と時刻帯の形にする */
 export type MessageLine = { key: MessageKey; values?: Readonly<Record<string, string | number>> };
 
+/** 1 行を、利用者の言語と時刻帯の文にする */
+export const lineText = ({ key, values }: MessageLine, { t, locale, timeZone }: Pick<I18n, "t" | "locale" | "timeZone">): string =>
+  t(key, { ...values, ...(values?.["at"] === undefined ? {} : { at: formatDateTime(String(values["at"]), { locale, timeZone }) }) });
+
 /** どの PC・セッション・依頼のことか。名前は、描くときに ID から引く */
-type MessageTarget = { machine_id: string; session_id?: string } | { approval_id: string };
+export type MessageTarget = { machine_id: string; session_id?: string } | { approval_id: string };
 
 /**
  * システムメッセージの履歴（system-message-history.ts）として端末に残す中身。残すのはここに書いたものだけである。
@@ -74,6 +80,8 @@ export type SystemMessages = {
   shown: (id: string) => void;
   subscribe: (listener: () => void) => () => void;
   snapshot: () => readonly SystemMessage[];
+  /** 今届いているものの全部。閉じて出していないものも入り、履歴が手順とボタンをここから引く */
+  known: () => readonly SystemMessage[];
 };
 
 /** 1 回の sync で分かったこと。履歴が受け取る */
@@ -87,12 +95,14 @@ export type SyncedMessages = {
 
 export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "setItem"> = () => window.localStorage, onSynced: (synced: SyncedMessages) => void = () => {}): SystemMessages {
   let current: readonly SystemMessage[] = [];
+  let known: readonly SystemMessage[] = [];
   // 端末に書けないときは、開いている間だけ覚える
   let done: Done = {};
   const listeners = new Set<() => void>();
-  const show = (next: readonly SystemMessage[]) => {
-    if (next.length === 0 && current.length === 0) return;
+  const show = (next: readonly SystemMessage[], nextKnown = known) => {
+    if (next.length === 0 && current.length === 0 && nextKnown.length === 0 && known.length === 0) return;
     current = next;
+    known = nextKnown;
     for (const listener of listeners) listener();
   };
   // ほかのタブで閉じたものも出さないよう、使うたびに読む
@@ -121,7 +131,7 @@ export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "s
       const shown = fresh.map((message) => ({ message, isNew: !wasShown(message) }));
       // 出ているものの順を変えず、新しいものを後ろに足す
       const kept = current.flatMap((one) => (scopes.includes(one.scope) ? fresh.filter((message) => messageId(message) === messageId(one)) : [one]));
-      show([...kept, ...fresh.filter((message) => !kept.includes(message))]);
+      show([...kept, ...fresh.filter((message) => !kept.includes(message))], [...known.filter((one) => !scopes.includes(one.scope)), ...messages]);
       onSynced({ scopes, alive: ids, shown });
     },
     close(id) {
@@ -134,6 +144,7 @@ export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "s
       return () => listeners.delete(listener);
     },
     snapshot: () => current,
+    known: () => known,
   };
 }
 
@@ -141,3 +152,5 @@ export function createSystemMessages(storage: () => Pick<Storage, "getItem" | "s
 export const SystemMessagesContext = createContext<SystemMessages>(createSystemMessages());
 
 export const useSystemMessages = (store: SystemMessages): readonly SystemMessage[] => useSyncExternalStore(store.subscribe, store.snapshot);
+
+export const useKnownMessages = (store: SystemMessages): readonly SystemMessage[] => useSyncExternalStore(store.subscribe, store.known);

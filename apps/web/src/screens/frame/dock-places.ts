@@ -273,6 +273,15 @@ export type HasScenarios = (ids: SessionIds) => boolean | null;
 /** シナリオを閉じたことを覚える鍵 */
 const SCENARIOS_CLOSED_KEY = "nd-scenarios-pane-closed";
 
+/** URL が進捗を指す間の、URL と違う進捗の場所。同じなら null */
+const movedProgress = ({ url, progress }: DockPlaces, pathname: string): Place | null => (url === "progress" && progress !== null && progress.pathname !== pathname ? progress : null);
+
+/** URL が指す詳細の、URL と違う場所。同じか、詳細を指していなければ null */
+function movedDetail(places: DockPlaces, pathname: string): Place | null {
+  const shown = places.url !== null && isDetailPanelId(places.url) ? dockPlace(places, places.url) : null;
+  return shown === null || shown.pathname === pathname ? null : shown;
+}
+
 /** 会話の横のパネルの場所を覚える。enabled は、パネルの配置で描く幅か。シナリオは、hasScenarios の会話を見ている間、利用者が閉じていなければいつも開く */
 export function useDockPanels(enabled: boolean, hasScenarios: HasScenarios = () => false): DockPanels {
   const location = useLocation();
@@ -318,7 +327,7 @@ export function useDockPanels(enabled: boolean, hasScenarios: HasScenarios = () 
   }, [setClosed, setScenariosClosed, setPlaces]);
   const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), [setPlaces]);
   const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
-  const { talk, url, progress } = now;
+  const { talk, url } = now;
   const close = useCallback(
     (id: DockPanelId) => {
       setPlaces((p) => ({ ...withDock(p, id, null), ...(id === "progress" ? { pinned: false } : {}) }));
@@ -337,13 +346,12 @@ export function useDockPanels(enabled: boolean, hasScenarios: HasScenarios = () 
     [setPlaces],
   );
   // 進捗を見ている間に出すセッションが替わったら（固定を外したときなど）、URL も合わせる
-  const moved = enabled && url === "progress" && progress !== null && progress.pathname !== location.pathname ? progress : null;
+  const moved = enabled ? movedProgress(now, location.pathname) : null;
   useEffect(() => {
     if (moved !== null) void navigate({ pathname: moved.pathname, search: moved.search }, { replace: true, state: BY_FOCUS });
   }, [moved, navigate]);
   // R6 か会話の資料の URL で開いたら、承認待ちの詳細の URL にそろえる。会話のタブを閉じても、読み直しても、同じ詳細を指し続ける
-  const shown = enabled && url !== null && isDetailPanelId(url) ? dockPlace(now, url) : null;
-  const aligned = shown !== null && shown.pathname !== location.pathname ? shown : null;
+  const aligned = enabled ? movedDetail(now, location.pathname) : null;
   useEffect(() => {
     if (aligned !== null) void navigate({ pathname: aligned.pathname, search: aligned.search }, { replace: true, state: aligned.state });
   }, [aligned, navigate]);

@@ -12,7 +12,7 @@ import { Menu, MenuGroup, MenuItem } from "../ui/menu.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { DocumentListLink } from "./documents/document-list-link.tsx";
 import { unregisteredRepos } from "./local/new-session.ts";
-import type { ProjectDetail, ProjectItemProps, Repository } from "./project-item.ts";
+import { type ProjectDetail, type ProjectItemProps, quickOf, type Repository } from "./project-item.ts";
 import { availableRepositories, installationsSpec } from "./project-new-github.tsx";
 import { isPlaceRefusal, PlaceList, PlaceRefusal, projectNames, useDocumentPlaces } from "./shared/document-places.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
@@ -72,12 +72,6 @@ export function useRepositoryEdits(client: RouteClient<"R28">, io: ScreenIo, { p
       ) : null,
   };
 }
-
-// 結果の「元に戻す」の後にフォーカスを返す所。候補も削除した行も消えるので、消えない行の「追加」にする
-const quickOf = (at: Element | null): { origin?: HTMLElement } => {
-  const origin = at?.closest("[data-item]")?.querySelector<HTMLElement>('[data-part="quick"] button');
-  return origin == null ? {} : { origin };
-};
 
 const idsOf = (project_id: string, state: Registered) => ({ project_id, repo_id: state?.repo_id ?? "" });
 const removeCall = (projectId: string, base: Registered) => ({ op: "repositories.remove", values: {}, ids: idsOf(projectId, base) });

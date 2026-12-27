@@ -110,6 +110,11 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "ndf_setting_changes.create": REPEATABLE,
   // 開いている Pull Request の値と同じなら、2 回目は何も足さない
   "ndf_setting_pulls.create": REPEATABLE,
+  // 開いている Pull Request の、そのサブリポジトリの値だけを同じ値に替えるので、2 回目は何も足さない
+  "sub_patrols.update": REPEATABLE,
+  // 同じ指示を PC がまだ受けていなければ、2 回目は残し直さない。受けた後の戻す指示は、印の世代が変わっていて断られる
+  "machine_stops.create": REPEATABLE,
+  "machine_starts.create": REPEATABLE,
   // まだ候補を返していない依頼があれば、2 回目はそれを返す
   "secret_scans.create": REPEATABLE,
   // まだ渡していない同じ依頼を置き換える。渡した後の 2 回目も、読むだけの確認をもう一度打つだけ

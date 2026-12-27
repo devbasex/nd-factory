@@ -28,7 +28,7 @@ export type Candidate = {
   // セッションの短いセッション ID の番号。付いていないセッションとほかの候補には無い
   shortId?: number;
   // 移る先の URL か、その場で開くもの・切り替えるもの。teamList は、そのチームのセッションの一覧、side はサイドバーに出す中身
-  go: { to: string } | { open: "newSession" | "fileSearch" } | { teamList: string } | { toggle: "side" } | { side: SideKindId } | { layout: "reset" };
+  go: { to: string } | { open: "newSession" | "fileSearch" | "messages" } | { teamList: string } | { toggle: "side" } | { side: SideKindId } | { layout: "reset" };
 };
 
 type Team = { team_id: string; name: string };
@@ -125,6 +125,7 @@ export function candidatesOf({ feed, teamId, owned, flags, sideOpen, search, lay
     ...(sideOpen === null ? [] : [{ id: "action:toggle-side", kind: "action", label: t(sideOpen ? "frame.side.close" : "frame.side.open"), detail: "", go: { toggle: "side" } } satisfies Candidate]),
     ...(sideOpen === null ? [] : [{ id: "action:open-file", kind: "action", label: t("frame.search.openFile"), detail: "", go: { open: "fileSearch" } } satisfies Candidate]),
     ...(layout ? [{ id: "action:reset-layout", kind: "action", label: t("frame.panels.reset"), detail: "", go: { layout: "reset" } } satisfies Candidate] : []),
+    ...(flags.get("message_history") === true ? [{ id: "action:messages", kind: "action", label: t("systemMessages.history.open"), detail: "", go: { open: "messages" } } satisfies Candidate] : []),
     ...(sideOpen === null ? [] : SIDE_KINDS.map((kind): Candidate => ({ id: `action:side-${kind}`, kind: "action", label: t("frame.side.show", { name: t(PANEL_KINDS[kind].title) }), detail: "", go: { side: kind } }))),
   ];
 }

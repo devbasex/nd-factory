@@ -10,6 +10,7 @@ import { reasonKey } from "../../i18n/translate.ts";
 import { browserPagePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { CopyButton } from "../../ui/copy-button.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
 import { messageId, SystemMessagesContext } from "../../ui/system-messages.ts";
 import { useMedia } from "../documents/media.ts";
 import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
@@ -46,8 +47,24 @@ import {
 const POLL_MS = 5_000;
 /** ページが裏にある間に、AI の頼みを読み直す間隔。AI の側が、つながるのを待つ 50 秒より短くする */
 const HIDDEN_POLL_MS = 15_000;
-/** 本人か AI が終わりにした切れ方。途中で切れたのではないので、何も出さない */
+/** 終わりにした接続を知らせる題。開発者モードの接続でだけ出す */
+const ENDED: MessageKey = "local.browser.ended.disconnected";
+/** 本人か AI が終わりにした切れ方。途中で切れたのではないので、開発者モードの接続のほかでは何も出さない */
 const FINISHED_REASONS: ReadonlySet<BrowserConnection["end_reason"]> = new Set([...STOPPED_REASONS, "finished"]);
+
+/** 開発者モードの接続が切れた後の案内。接続専用のページも出す */
+export const DEVELOPER_ENDED: MessageKey = "local.browser.developer.ended";
+
+/** 開発者モードの接続の印。開発者モードでなければ何も出さない */
+export function DeveloperTag({ on }: { on: boolean }) {
+  if (!on) return null;
+  return (
+    <>
+      {" "}
+      <StatusBadge tone="neutral" labelKey="local.browser.developer.tag" />
+    </>
+  );
+}
 
 const joined = (origins: readonly string[]): string => origins.join(" ・ ");
 
@@ -63,9 +80,10 @@ type CardProps = ConnectionTarget<"R17"> & {
   /** 出しているカードが変わったら呼ぶ。会話を末尾まで見ている人に、カードの全体を見せるため */
   onShown: (key: string) => void;
   /** 別のページでつながっている接続が変わったら呼ぶ。無ければ null。帯（BrowserBar）が出す */
-  onElsewhere: (connectionId: ConnectionId | null) => void;
+  onElsewhere: (connection: ElsewhereConnection | null) => void;
 };
 type ConnectionId = BrowserConnection["connection_id"];
+type ElsewhereConnection = Pick<BrowserConnection, "connection_id" | "developer_mode">;
 
 /** 出すもの。無ければ null。elsewhere はカードでなく帯に出す */
 type Shown = { kind: "ask" | "waiting" | "elsewhere"; row: BrowserConnection };
@@ -103,21 +121,42 @@ async function connectTo<R extends ConnectionRoute>(client: RouteClient<R>, io: 
   }
 }
 
-/** 途中で切れたことと、つなぎ直せなかったことを、トーストで出す関数と、つなぎ直せたら閉じる関数 */
-function useLostToast(client: CardProps["client"], io: ScreenIo) {
+type EndToast = {
+  title: MessageKey;
+  /** 開発者モードの接続だったか。取り出された token への備えも出し、読み終えて閉じるまで残す */
+  wasDeveloper: boolean;
+  /** 終わりにした接続なので、「再接続」を出さない */
+  isFinished?: boolean;
+};
+
+/** 切れたことと、つなぎ直せなかったことを、トーストで出す関数と、つなぎ直せたら閉じる関数 */
+function useEndToast(client: CardProps["client"], io: ScreenIo) {
   const { t } = useI18n();
   const store = useContext(SystemMessagesContext);
   const idOf = (sessionId: string) => ({ scope: `browser-connection:${sessionId}`, kind: "lost" });
   const close = (sessionId: string): void => store.close(messageId(idOf(sessionId)));
-  const raise = (place: ConnectionPlace, title: MessageKey): void => {
+  const raise = (place: ConnectionPlace, { title, wasDeveloper, isFinished = false }: EndToast): void => {
     const id = idOf(place.session_id);
     const reconnect = async () => {
       const failure = await connectTo(client, io, place, (os) => t("screens.me.browsers.defaultName", { os }));
       if (failure === null) close(place.session_id);
-      else raise(place, failure);
+      else raise(place, { title: failure, wasDeveloper });
     };
     // 印は毎回替える。同じ端末のほかのタブで見せ終えていても、このページで開いていた会話のことは出す
-    store.sync([id.scope], [{ ...id, mark: newIdempotencyKey(io.clock), style: "notice", title: t(title), record: { title: { key: title }, lines: [], targets: [{ machine_id: place.machine_id, session_id: place.session_id }] }, detail: <Reconnect io={io} onPress={reconnect} /> }]);
+    store.sync(
+      [id.scope],
+      [
+        {
+          ...id,
+          mark: newIdempotencyKey(io.clock),
+          style: wasDeveloper ? "action" : "notice",
+          title: t(title),
+          ...(wasDeveloper ? { text: t(DEVELOPER_ENDED) } : {}),
+          record: { title: { key: title }, lines: wasDeveloper ? [{ key: DEVELOPER_ENDED }] : [], targets: [{ machine_id: place.machine_id, session_id: place.session_id }] },
+          ...(isFinished ? {} : { detail: <Reconnect io={io} onPress={reconnect} /> }),
+        },
+      ],
+    );
   };
   return { raise, close };
 }
@@ -235,37 +274,46 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const { t } = useI18n();
   const { latest, link, end, isOwn, automatic, shown, connecting, failure, connect } = useSessionConnection({ client, io, machineId, sessionId, returnTo });
   const action = useSettingsAction(client, io, { returnTo, failed: "local.browser.failed" });
-  const { raise, close } = useLostToast(client, io);
+  const { raise, close } = useEndToast(client, io);
   const ready = useExtensionReady();
   const outdated = useExtensionOutdated();
   const inApp = useMedia(APP_WINDOW_MEDIA);
   const [guideOpen, setGuideOpen] = useState(false);
   const [choicesOpen, setChoicesOpen] = useState(false);
   const elsewhere = shown?.kind === "elsewhere" ? shown.row.connection_id : null;
+  const isElsewhereDeveloper = elsewhere !== null && latest?.developer_mode === true;
   const key = shown === null || elsewhere !== null ? "" : `${shown.row.connection_id}/${shown.kind}`;
   useEffect(() => onShown(key), [key, onShown]);
-  useEffect(() => onElsewhere(elsewhere), [elsewhere, onElsewhere]);
+  useEffect(() => onElsewhere(elsewhere === null ? null : { connection_id: elsewhere, developer_mode: isElsewhereDeveloper }), [elsewhere, isElsewhereDeveloper, onElsewhere]);
   const known = useRef(end);
   useEffect(() => {
     // 自動で戻せそうな間は、切れたと知らせない
     if (end === known.current || (end?.session_id === sessionId && automatic.reconnecting === "trying")) return;
     known.current = end;
-    if (automatic.reconnecting === "over") return;
-    if (end !== null && end.session_id === sessionId && !FINISHED_REASONS.has(end.reason)) raise(end, end.reason === "busy" ? "local.browser.ended.busy" : "local.browser.ended.lost");
+    if (end === null || end.session_id !== sessionId) return;
+    const { wasDeveloper } = end;
+    if (automatic.reconnecting !== "over" && !FINISHED_REASONS.has(end.reason)) {
+      raise(end, { title: end.reason === "busy" ? "local.browser.ended.busy" : "local.browser.ended.lost", wasDeveloper });
+    } else if (wasDeveloper && link?.connection_id !== end.connection_id) {
+      // 終わりにした接続でも、取り出された token への備えを知らせる。もうつなぎ直していれば、次に切れたときに知らせる
+      raise(end, { title: ENDED, wasDeveloper, isFinished: true });
+    }
     // raise は描くたびに作るが、出すのは切れたときの 1 回だけ
   }, [end, sessionId, automatic.reconnecting]);
-  // 知らせた後に自動で戻ったら、「再接続」を残さない
-  const isBack = link?.session_id === sessionId && link.isAutomatic && link.scope !== null;
+  // 知らせた後に自動で戻ったら、「再接続」を残さない。開発者モードの案内は、本人がつないだときも閉じ、次に切れたときに出し直す
+  const isBack = link?.session_id === sessionId && (link.isAutomatic || link.isDeveloper) && link.scope !== null;
   useEffect(() => {
     if (isBack) close(sessionId);
   }, [isBack, sessionId]);
   const watched = useRef<Watched | null>(null);
   useEffect(() => {
+    const wasElsewhere = watched.current !== null && watched.current.opens > 0 && watched.current.challenge === latest?.challenge;
     watched.current = latest === undefined || isOwn ? null : watchNext(watched.current, latest);
+    if (wasElsewhere && !isOwn && latest?.state === "closed" && latest.developer_mode && latest.end_reason !== "refused" && FINISHED_REASONS.has(latest.end_reason)) raise(latest, { title: ENDED, wasDeveloper: true, isFinished: true });
     const sure = RESUMABLE_REASONS.has(latest?.end_reason ?? null) ? RESUME_READS : SURE_READS;
     if (latest !== undefined && watched.current !== null && watched.current.losts >= sure) {
       watched.current = null;
-      raise(latest, "local.browser.ended.lost");
+      raise(latest, { title: "local.browser.ended.lost", wasDeveloper: latest.developer_mode });
     }
     // 読み直すたびに行の実体が替わるので、1 回の読み直しで 1 回だけ数える
   }, [latest]);
@@ -276,7 +324,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   const refuse = () => action.run("browser_connections.close", { reason: "refused" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: row.connection_id } }, "result.confirmed", () => action.setNote(null));
 
   if (shown.kind === "waiting") {
-    return <Card title="local.browser.waiting" row={row} actions={<Button onClick={() => disconnectBrowser("refused")}>{t("local.browser.refuse")}</Button>} />;
+    return <Card title="local.browser.waiting" row={row} isDeveloper={link?.isDeveloper === true} actions={<Button onClick={() => disconnectBrowser("refused")}>{t("local.browser.refuse")}</Button>} />;
   }
   const actions = (
     <>
@@ -301,7 +349,7 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
     </>
   );
   return (
-    <Card title="local.browser.asked" row={row} actions={actions}>
+    <Card title="local.browser.asked" row={row} isDeveloper={row.developer_mode} actions={actions}>
       {choicesOpen ? <BrowserChoices client={client} io={io} machineId={machineId} sessionId={sessionId} returnTo={returnTo} connectionId={row.connection_id} /> : null}
       {guideOpen && !ready ? <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
       {guideOpen ? <BrowserUpdateGuide io={io} /> : null}
@@ -329,15 +377,18 @@ function BrowserPageLinks({ path }: { path: string }) {
   );
 }
 
-type CardParts = { title: MessageKey; row: BrowserConnection; actions: ReactNode; children?: ReactNode };
+type CardParts = { title: MessageKey; row: BrowserConnection; isDeveloper: boolean; actions: ReactNode; children?: ReactNode };
 
 /** 見出しとボタンの 1 行と、目的の 1 行。サイトと、許すと AI ができることは「詳細」に畳む */
-function Card({ title, row, actions, children }: CardParts) {
+function Card({ title, row, isDeveloper, actions, children }: CardParts) {
   const { t } = useI18n();
   return (
     <section className="nd-browser-card" data-part="browser-card" aria-labelledby="browser-card-title">
       <div className="nd-browser-card-head">
-        <h2 id="browser-card-title">{t(title)}</h2>
+        <h2 id="browser-card-title">
+          {t(title)}
+          <DeveloperTag on={isDeveloper} />
+        </h2>
         <div className="nd-browser-card-actions">{actions}</div>
       </div>
       <div className="nd-browser-card-about">
@@ -353,18 +404,19 @@ function Card({ title, row, actions, children }: CardParts) {
   );
 }
 
-type BarProps = ConnectionTarget<"R17"> & { elsewhere: ConnectionId | null };
+type BarProps = ConnectionTarget<"R17"> & { elsewhere: ElsewhereConnection | null };
 
 /** 会話の上の帯。このセッションの AI が Chrome を操作できる間だけ出し、1 回で切る。別のページでつながっている間は、そのことだけを出す */
 export function BrowserBar({ elsewhere, ...place }: BarProps) {
   const { t } = useI18n();
   const link = useBrowserLink();
-  if (link === null || link.scope === null || link.session_id !== place.sessionId) return elsewhere === null ? null : <ElsewhereBar {...place} connectionId={elsewhere} />;
+  if (link === null || link.scope === null || link.session_id !== place.sessionId) return elsewhere === null ? null : <ElsewhereBar {...place} connection={elsewhere} />;
   const { origins, tabs } = link.scope;
   return (
     <div className="nd-browser-bar" role="status" data-part="browser-bar">
       <p>
-        <strong>{t("local.browser.on")}</strong> <span className="nd-note">{origins.length === 0 ? t("local.browser.tabs", { tabs }) : t("local.browser.scope", { origins: joined(origins), tabs })}</span>
+        <strong>{t("local.browser.on")}</strong>
+        <DeveloperTag on={link.isDeveloper} /> <span className="nd-note">{origins.length === 0 ? t("local.browser.tabs", { tabs }) : t("local.browser.scope", { origins: joined(origins), tabs })}</span>
       </p>
       <Button variant="primary" onClick={() => disconnectBrowser("page")}>
         {t("local.browser.disconnect")}
@@ -374,14 +426,17 @@ export function BrowserBar({ elsewhere, ...place }: BarProps) {
 }
 
 /** 別のページでつながっている接続の帯。このページは接続を持たないので、API から切る */
-export function ElsewhereBar<R extends ConnectionRoute>({ client, io, machineId, sessionId, returnTo, connectionId }: ConnectionTarget<R> & { connectionId: ConnectionId }) {
+export function ElsewhereBar<R extends ConnectionRoute>({ client, io, machineId, sessionId, returnTo, connection }: ConnectionTarget<R> & { connection: ElsewhereConnection }) {
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo, failed: "local.browser.disconnectFailed" });
   const online = io.online();
-  const disconnect = () => action.run("browser_connections.close", { reason: "page" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: connectionId } }, "result.confirmed", () => action.setNote(null));
+  const disconnect = () => action.run("browser_connections.close", { reason: "page" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: connection.connection_id } }, "result.confirmed", () => action.setNote(null));
   return (
     <div className="nd-browser-bar" role="status" data-part="browser-bar">
-      <p>{t("local.browser.elsewhere")}</p>
+      <p>
+        {t("local.browser.elsewhere")}
+        <DeveloperTag on={connection.developer_mode} />
+      </p>
       <Button needsConnection={!online} disabled={action.busy} onClick={disconnect}>
         {t("local.browser.disconnect")}
       </Button>

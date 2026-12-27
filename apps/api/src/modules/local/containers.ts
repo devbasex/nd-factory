@@ -23,8 +23,6 @@ import {
   sessionContainerCodec,
   sessionContainerKey,
   type SessionContainerRow,
-  ndfValuesKey,
-  ownIssuesKey,
   sessionQueueCodec,
   sessionQueueKey,
   type MachineStopMark,
@@ -32,7 +30,6 @@ import {
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
-import { acceptanceTestPrefix, acceptanceTestsPrefix } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { isSelf } from "@nd-factory/core/auth";
@@ -53,23 +50,23 @@ import { accountSecretRows } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConsultation, readContainers } from "./consultations.ts";
+import { hiddenContainers, isWorkSession, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
-import { ANY, isMovedAway, type ListedSessionRow, purgePrefix, readSessions } from "./rows.ts";
+import { ANY, isMovedAway, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
+import { deletedWrites, purgeSession } from "./session-deletions.ts";
 import { stillSeated } from "./session-givable.ts";
 import { accountDigest, addedSecrets, chooseSecrets, clisFor, givenSecrets, secretsAfterChange, secretsGivenText, takesAccountSecrets, takesLiveSecrets, wantsSecrets } from "./session-secrets.ts";
-import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
-import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
+import { continuedFrom } from "./session-handoffs.ts";
+import { diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { missionSender } from "./missions.ts";
 import { markQueueViewed } from "./queue-views.ts";
-import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, isMoveOn, usableCarries } from "./session-carries.ts";
@@ -92,7 +89,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
@@ -217,7 +214,7 @@ function listHandler(deps: LocalDeps): Handler {
     const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
     const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, docker_problem, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -241,6 +238,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(clouds === undefined || clouds.length === 0 ? {} : { clouds }),
       ...(live_secrets === true ? { live_secrets } : {}),
       ...(project_image === undefined ? {} : { project_image }),
+      ...(docker_problem === undefined ? {} : { docker_problem }),
       state,
       step,
       problem,
@@ -427,10 +425,10 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
 // 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。
 // 差分を送らない版では、人が差分を読めず、読んだ差分の元と GitHub の先端を照らさずに push してしまう
 // 材料を選んだ相談は、写しを作れない版では始めない（選んだ材料が黙って落ちる）
-async function consultationRefused(deps: LocalDeps, ctx: CheckContext, machine: MachineRow, projectId: string, materials: readonly string[] = []): Promise<HandlerOutput | null> {
+function consultationRefused(machine: MachineRow, materials: readonly string[] = []): HandlerOutput | null {
   if (!supportsFeature(machine, "consultation") || !supportsFeature(machine, "consultation_diff")) return refuse(409, "runtime_outdated");
   if (materials.length > 0 && !supportsFeature(machine, "consultation_materials")) return refuse(409, "runtime_outdated");
-  return (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, projectId)) ? null : refuse(409, "repository_not_private");
+  return null;
 }
 
 type Resumable = { readonly can: Startable; readonly secretIds: readonly string[]; readonly clouds: readonly CloudName[] };
@@ -442,7 +440,7 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const materials = item.materials ?? row.consultation?.materials ?? [];
-  const refused = row.consultation === undefined ? null : await consultationRefused(deps, ctx, machine, row.project_id, materials);
+  const refused = row.consultation === undefined ? null : consultationRefused(machine, materials);
   if (refused !== null) return refused;
   // ミッションのセッションには、選ばなくても本人のアカウントのものがすべて渡る。それ以外のシークレットとクラウドの証明は相談に渡さず、選んだ値が黙って落ちないよう断る
   const account = row.consultation?.mission === true && (item.secret_ids?.length ?? 0) > 0 ? await accountSecretRows(ctx.db, machine.user_id) : [];
@@ -594,12 +592,12 @@ const consultHandler =
     if ("result" in can) return can;
     const materials = item.materials ?? [];
     const theme = themeId === undefined ? { theme_id: newId("thm", ctx.clock), mission: true as const } : { theme_id: themeId };
-    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...(await accountSeen(ctx.db, machine.user_id, theme)), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
+    return consultationRefused(machine, materials) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...(await accountSeen(ctx.db, machine.user_id, theme)), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
 // GitHub のブランチが先へ進んでいれば、取り込んで作り直すまで書かない。nd ランタイムは、GitHub の先端が差分の元と同じときだけ push する
-const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) => {
+const push: Change = async (row, ctx, machine, { commit }) => {
   if (row.consultation === undefined || commit === undefined) return NOT_FOUND;
   if (row.instruction === "push" && row.push?.commit === commit) return accepted(row);
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
@@ -608,7 +606,7 @@ const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) 
   if (changed !== null || diff === null) return refuse(409, changed ?? "diff_changed");
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
-  const refused = await consultationRefused(deps, ctx, machine, row.project_id);
+  const refused = consultationRefused(machine);
   if (refused !== null) return refused;
   const out = instruct(row, { state: "running", step: "push", instruction: "push", push: { commit, base: diff.diff.base, state: "pushing", problem: null } }, ctx.clock.iso());
   return { ...out, writes: [...out.writes, ...can.checks] };
@@ -777,7 +775,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_queue_items.dismiss": changeHandler(dismissItem),
   "session_queue_order.update": changeHandler(orderQueue),
   "consultations.create": consultHandler(deps),
-  "consultations.push": changeHandler(push(deps)),
+  "consultations.push": changeHandler(push),
   "consultations.hand": changeHandler(hand(deps)),
 });
 
@@ -1214,7 +1212,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
       return { step: report.step };
     case "running":
       // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
-      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }) };
+      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
     case "stopped":
       return { ...ENDED, state: "stopped", problem: isRestartCancelled(row) ? row.problem : null, unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }) };
     case "deleted":
@@ -1281,54 +1279,56 @@ async function restartChecked(db: Db, row: SessionContainerRow, after: Patch, us
   return afterRestartStop(row, after, allowed, now) as Patch;
 }
 
+// 知らせ 1 つの後に、行へ当てる変更。前の世代の指示と、もう終わった指示の知らせは null
+async function reportedChange(db: Db, row: SessionContainerRow, report: SessionReport, userId: string | undefined, now: string): Promise<Patch | "deleted" | null> {
+  if (row.generation !== report.generation || row.instruction === null) return null;
+  const reported = afterReport(row, report, now);
+  if (reported === null || reported === "deleted") return reported;
+  const checked = row.restart_at === undefined ? reported : await restartChecked(db, row, reported, userId, now);
+  // 移動済みの行は、止めても消しそこねても移動済みのままにする
+  return row.moved_to === undefined || checked.state === undefined ? checked : { ...checked, state: "moved" };
+}
+
+// 動いたか失敗した知らせの、まだ起こしてよいかを確かめていない移す元。無ければ null
+const reportedSource = async (db: Db, row: SessionContainerRow, report: SessionReport): Promise<SessionContainerRow | null> => (report.kind === "running" || report.kind === "failed" ? await openSourceOf(db, row) : null);
+
+// 知らせで行から消す印。再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
+function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patch): (keyof Patch)[] {
+  const marks: (keyof Patch)[] = [];
+  if (report.kind === "running" && report.live_secrets !== true && row.live_secrets === true) marks.push("live_secrets");
+  if (report.kind === "running" && report.project_image === undefined && row.project_image !== undefined) marks.push("project_image");
+  if (report.kind === "running" && report.docker_problem === undefined && row.docker_problem !== undefined) marks.push("docker_problem");
+  if (row.restart_at !== undefined && after.state !== undefined) marks.push("restart_at");
+  return marks;
+}
+
+// 消さない知らせの書き込み。移す先の失敗は、移す元の行と一緒に書く
+const changedWrites = (row: SessionContainerRow, report: SessionReport, after: Patch, source: SessionContainerRow | null, now: string): readonly TransactItem[] =>
+  source === null ? [patched(row, after, now, endedMarks(row, report, after))] : failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now);
+
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
 export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger): Promise<("recorded" | "closed")[]> {
-  const results: ("recorded" | "closed")[] = [];
   const now = new Date(nowMs).toISOString();
-  for (const report of reports) {
+  const record = async (report: SessionReport): Promise<"recorded" | "closed"> => {
     const row = await readContainer(db, machineId, report.session_id);
+    if (row === null) return "closed";
     // 置けた知らせは指示に当てない。動いている間に届く
-    if (report.kind === "secrets_placed") {
-      results.push(row === null || row.generation !== report.generation ? "closed" : await placedSecrets(db, row, report, nowMs, notice));
-      continue;
-    }
-    const reported = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report, now);
-    const checked = row === null || reported === null || reported === "deleted" || row.restart_at === undefined ? reported : await restartChecked(db, row, reported, notice?.userId, now);
-    // 移動済みの行は、止めても消しそこねても移動済みのままにする
-    const after = row?.moved_to === undefined || checked === null || checked === "deleted" || checked.state === undefined ? checked : { ...checked, state: "moved" as const };
-    const source = row === null || (report.kind !== "running" && report.kind !== "failed") ? null : await openSourceOf(db, row);
+    if (report.kind === "secrets_placed") return row.generation === report.generation ? await placedSecrets(db, row, report, nowMs, notice) : "closed";
+    const after = await reportedChange(db, row, report, notice?.userId, now);
+    const source = await reportedSource(db, row, report);
     // 起こしてよいかを確かめていない移す先の、動いた知らせは受けない
-    if (row === null || after === null || (source !== null && report.kind === "running")) {
-      results.push("closed");
-      continue;
-    }
-    // 相談は会話も消す
-    if (after === "deleted" && row.consultation !== undefined) await purgeConsultation(db, notice?.userId, row);
-    // 実行の会話の会話ログも、セッションと一緒に消す（#1458）
-    if (after === "deleted") await purgeTalks(db, machineId, row.session_id);
-    // 受け入れテストの見出しと行も消す（#2520）
-    if (after === "deleted") for (const prefix of [acceptanceTestsPrefix(row.session_id), acceptanceTestPrefix(row.session_id)]) await purgePrefix(db, machineId, prefix);
-    // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す。
-    // 再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
-    const items: TransactItem[] =
-      after === "deleted"
-        ? [
-            { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
-            { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
-            { table: "local", op: "delete", key: ownIssuesKey(row), condition: ANY, onConflict: "fail" },
-            { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
-            ...(await handoffDeletes(db, row.machine_id, row.session_id)),
-            ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
-          ]
-        : source !== null
-          ? [...failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now)]
-        : [patched(row, after, now, [...(report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets" as const] : []), ...(report.kind === "running" && report.project_image === undefined && row.project_image !== undefined ? ["project_image" as const] : []), ...(row.restart_at !== undefined && after.state !== undefined ? ["restart_at" as const] : [])])];
+    if (after === null || (source !== null && report.kind === "running")) return "closed";
+    const isDeleted = after === "deleted";
+    if (isDeleted) await purgeSession(db, row, notice?.userId);
+    const items = isDeleted ? await deletedWrites(db, row) : changedWrites(row, report, after, source, now);
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
-    const ended = after === "deleted" ? null : restartEnd(row, after);
+    const ended = isDeleted ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });
     // 止まった・消えた・動かなくなったセッションのエディターと手元の Chrome への接続を切る（停止の経路によらない）
-    if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
-    results.push("recorded");
-  }
+    if (isDeleted || (after.state !== undefined && after.state !== "running")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
+    return "recorded";
+  };
+  const results: ("recorded" | "closed")[] = [];
+  for (const report of reports) results.push(await record(report));
   return results;
 }

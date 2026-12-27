@@ -41,6 +41,12 @@
         "waiting": "Connecting to {{name}}",
         "failed": "Could not connect to the Chrome you selected. Select it again"
       },
+      "developer": {
+        "tag": "Developer mode",
+        "agent": "AI action in developer mode",
+        "connected": "While connected in developer mode",
+        "ended": "This was a developer mode connection. Any token the AI took from a page still works after you disconnect. If anything looks suspicious, sign out"
+      },
       "page": {
         "session": "Session: {{name}}",
         "noName": "Unnamed session",

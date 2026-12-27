@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: devbasex/ai-plugins
-          ref: 22ab0373f5d9ffaa4d76722f0c4ee071bdf20835 # ndf--v12.20.1
+          ref: 61fc922709aae156b47b03039fa1d9347b7a203e # ndf--v12.20.3
           path: .ndf-tool
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

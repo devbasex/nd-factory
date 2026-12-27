@@ -64,6 +64,8 @@ metadata:
 
 登録するなら、Skill の `nd-factory:register-secret`（シークレットの登録とテスト）を呼ぶ。使うプロジェクトは、このプロジェクトに決まっていると伝え、聞き直さない。終わったら、ここへ戻って次へ進む。
 
+メインのリポジトリの設定を `gh api repos/<owner>/<repo>/contents/.ndf/project.json -H 'Accept: application/vnd.github.raw'` で読む。`issues.primary` が `redmine` なら、対象のチケットを決めるのに Redmine の URL と API アクセスキーが要る。`secrets` のこのプロジェクトで使えるものに、値の入った `REDMINE_API_KEY` と、`REDMINE_SERVER` か `REDMINE_URL` が無ければ、足りないものを 1 回だけ伝え、上と同じ手順書での登録を勧める。「あとで」なら、そのまま進む。`redmine` でないか、ファイルが無ければ、Redmine のことは何も伝えない。
+
 ## 6. 共有文書の置き場を決める
 
 `shared_documents` が `null` でなければ、決まっているので飛ばす。
@@ -81,6 +83,8 @@ metadata:
 1. その PC の `enabled_team_ids` にプロジェクトの `team_id` が無ければ、`machine_teams/update` に `"use": "on"` を渡して使えるようにし、そのことを伝える
 2. `session_containers/create` に `{"project_id": <ID>, "machine_id": <ID>, "repository": <メインのリポジトリ>, "name": <セッションの名前>, "first_message": <最初の文>, "idempotency_key": <UUID>}` を渡す。名前は「<プロジェクトの名前> の開発」にし、64 字に収める。渡すときが `ask` のシークレットも使うなら、`secret_ids` に、渡すものをすべて（「いつも渡す」のものも）並べる
 3. `session_containers/list` を読み、始めたセッションの `state` が `failed` でないことを確かめる。`failed` なら、`problem` の理由を伝える
+
+メインのリポジトリの管理先が Redmine で、設定に `issues.redmine.filter` が無ければ、始めたセッションの AI が、初めに Redmine を 1 回だけ走査して、対象のチケットの抽出条件を決める。条件・理由・当たる件数はそのセッションの会話に出て、条件はメインのリポジトリの `.ndf/` に Pull Request で入ると伝える。ここでは走査せず、条件も聞かない。
 
 5 で頼んだ接続の確認が待っていれば、セッションが始まると自動で行われ、結果がこの会話に届く。頼み直さず、届いたら伝える。
 

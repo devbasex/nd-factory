@@ -93,7 +93,6 @@ export const ACCEPTANCE_TEST_OPERATIONS = [
       { code: "no_organizer", status: 409, when: "always" },
       // 会話へ文を送るとき（local_inputs.create）と同じ
       { code: "local_machine_read_only", status: 409, when: "always" },
-      { code: "repository_not_private", status: 409, when: "always" },
     ],
     examples: { normal: [one({ started: START, delivery: { state: "pending", failure: null } })], edge: [] },
   }),

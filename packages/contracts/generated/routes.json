@@ -596,6 +596,20 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_stops/create",
+    "operation": "machine_stops.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine_starts/create",
+    "operation": "machine_starts.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_storage_alerts/acknowledge",
     "operation": "machine_storage_alerts.acknowledge",
     "endpoint": "user"
@@ -1025,6 +1039,20 @@
     "method": "POST",
     "path": "/v1/ndf_setting_pulls/create",
     "operation": "ndf_setting_pulls.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/sub_patrols/get",
+    "operation": "sub_patrols.get",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/sub_patrols/update",
+    "operation": "sub_patrols.update",
     "endpoint": "user"
   },
 

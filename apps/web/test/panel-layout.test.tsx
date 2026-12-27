@@ -3,6 +3,7 @@ import { act } from "react";
 import { createPortal } from "react-dom";
 import { type NavigateFunction, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { documentUrlOf, urlTextOf } from "../src/screens/documents/document-url.ts";
 import { type DockPanels, type DockPlaces, isSessionPath, NO_PLACES, restored } from "../src/screens/frame/dock-places.ts";
 import { keepLayout, keptLayout } from "../src/screens/frame/kept-layout.ts";
@@ -35,14 +36,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Shown = { waiting?: boolean; settings?: boolean; progress?: boolean; form?: LayoutForm };
+type Shown = { waiting?: boolean; settings?: boolean; progress?: boolean; form?: LayoutForm; flags?: ReadonlyMap<string, boolean> };
 
 /** 会話を開いた配置を描く。show は、横のパネルと設定を開き、形を替える。go は、URL を移す */
 function open(first: LayoutForm, start = TALK) {
   const dock = createPanelDock();
   let go: NavigateFunction = () => {};
   let pinned = false;
-  function Layout({ waiting = false, settings = false, progress = true, form = first }: Shown) {
+  function Layout({ waiting = false, settings = false, progress = true, form = first, flags = new Map() }: Shown) {
     const hosts = usePanelHosts();
     const location = useLocation();
     go = useNavigate();
@@ -53,7 +54,7 @@ function open(first: LayoutForm, start = TALK) {
     const places: DockPlaces = { ...NO_PLACES, pinned, url: onWaiting ? DETAIL : null, talk: talk ? location.pathname : onWaiting ? start : null, progress: talk && progress ? at(location.pathname) : null, details: waiting ? { [DETAIL]: at("/approvals") } : {} };
     const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
     return (
-      <>
+      <FeatureFlagsContext value={flags}>
       <PanelLayout
         key={form}
         form={form}
@@ -80,7 +81,7 @@ function open(first: LayoutForm, start = TALK) {
         onPlaced={() => {}}
       />
       {createPortal(<input name="answer" />, hosts.dock(DETAIL))}
-      </>
+      </FeatureFlagsContext>
     );
   }
   const { host, rerender } = render(<Layout />, {}, start);
@@ -559,5 +560,45 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
       shown.show({ form });
       expect(document.activeElement, form).toBe(main());
     }
+  });
+});
+
+describe("システムメッセージの履歴", () => {
+  const MESSAGES = "messages";
+  const ON = new Map([["message_history", true]]);
+  const openMessages = (view: ReturnType<typeof open>) => act(() => view.dock.openMessages());
+
+  it.each([
+    ["desktop", [["side"], [CHAT], ["progress", MESSAGES]]],
+    ["tablet", [["side"], [CHAT, "progress", MESSAGES]]],
+  ] as const)("%s の形では、開く場所が決まり、もう 1 度開いても増えずに前へ出る", (form, expected) => {
+    const view = open(form);
+    view.show({ flags: ON });
+    openMessages(view);
+    expect(view.groups()).toEqual(expected);
+    act(() => view.api.getPanel("progress")!.api.setActive());
+    openMessages(view);
+    expect(view.groups()).toEqual(expected);
+    expect(view.api.getPanel(MESSAGES)!.api.isActive).toBe(true);
+  });
+
+  it("別のペインへ動かして閉じると、次はそこに開く", () => {
+    const view = open("desktop");
+    view.show({ flags: ON });
+    openMessages(view);
+    act(() => moveToPane(view.api, [view.api.getPanel(MESSAGES)!], "main"));
+    const tab = view.host.querySelector(`[data-layout-panel="${MESSAGES}"]`)!;
+    click(tab.querySelector(".dv-default-tab-action"));
+    expect(view.api.getPanel(MESSAGES)).toBeUndefined();
+    openMessages(view);
+    expect(view.api.getPanel(MESSAGES)!.group.id).toBe("main");
+  });
+
+  it("トグルを読み終えて Off なら外し、読み終えるまでは残す", () => {
+    const view = open("desktop");
+    openMessages(view);
+    expect(view.api.getPanel(MESSAGES)).toBeDefined();
+    view.show({ flags: new Map([["message_history", false]]) });
+    expect(view.api.getPanel(MESSAGES)).toBeUndefined();
   });
 });

@@ -2,10 +2,10 @@ import { createContext, useContext, useEffect, useMemo } from "react";
 import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
-import { messageId, type MessageLine, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
+import { lineText, messageId, type MessageLine, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
+import { RestBack } from "./machine-stop.tsx";
 import { UPDATE_GROUP_SCOPE, updateGroups, updateMessage } from "./runtime-update.tsx";
 
 // 会話を開いた PC の知らせを、システムメッセージとして出す（docs/nd-factory/detail/local-conversation.md の「読むページの決まり」）。
@@ -35,6 +35,7 @@ export function WatchMachine({ machineId, saysOffline }: { machineId: string; sa
 
 // 知らせの種類ごとの出し方。種類を足すと、ここに足すまで型検査が落ちる。版の食い違い（outdated）は、更新のトーストが 1 つにまとめて出す
 const NOTICE_STYLES: Readonly<Record<Exclude<MachineNotice["kind"], "outdated">, MessageStyle>> = {
+  rest: "action",
   unverified: "action",
   offline: "action",
   paused: "action",
@@ -61,14 +62,13 @@ export function MachineMessages({ machines, current, watched, client, io, reload
   const i18n = useI18n();
   const store = useContext(SystemMessagesContext);
   const messages = useMemo(() => {
-    const { t, locale, timeZone } = i18n;
+    const { t } = i18n;
     const groups = updateGroups(machines, (id) => watched.has(id), i18n);
     const own = machines.flatMap((machine): SystemMessage[] => {
       const saysOffline = watched.get(machine.machine_id);
       if (saysOffline === undefined) return [];
       const base = { scope: machine.machine_id, title: machine.name };
       const link = (key: "local.notices.updateSteps" | "systemMessages.openEnvironment") => <Link to={machineSettingsPath(machine.machine_id)}>{t(key)}</Link>;
-      const textOf = ({ key, values }: MachineNotice) => t(key, { ...values, ...(values?.at === undefined ? {} : { at: formatDateTime(values.at, { locale, timeZone }) }) });
       const notices = machineNotices(machine);
       const outdated = notices.find(({ kind }) => kind === "outdated");
       const update = updateMessage({ machine, client, io, returnTo: routePath("R19"), reload, steps: link("local.notices.updateSteps") }, i18n, outdated === undefined ? null : lineOf(outdated));
@@ -79,12 +79,17 @@ export function MachineMessages({ machines, current, watched, client, io, reload
           {
             ...base,
             kind,
-            // 受信が途絶えた時刻が違えば、別の出来事である
-            mark: kind === "offline" ? `${key}:${values?.at ?? ""}` : key,
+            // 受信が途絶えた時刻・休ませた時刻が違えば、別の出来事である
+            mark: kind === "offline" || kind === "rest" ? `${key}:${values?.at ?? ""}` : key,
             style: NOTICE_STYLES[kind],
-            text: textOf(notice),
+            text: lineText(lineOf(notice), i18n),
             record: { lines: [lineOf(notice)], targets: [{ machine_id: machine.machine_id }] },
-            detail: link(steps === true ? "local.notices.updateSteps" : "systemMessages.openEnvironment"),
+            detail: (
+              <>
+                {kind === "rest" ? <RestBack machine={machine} client={client} io={io} returnTo={routePath("R19")} reload={reload} /> : null}
+                {link(steps === true ? "local.notices.updateSteps" : "systemMessages.openEnvironment")}
+              </>
+            ),
             quiet: kind === "offline" && saysOffline,
           },
         ];

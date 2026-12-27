@@ -1,0 +1,92 @@
+import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionProblemCode, SessionStep } from "@nd-factory/contracts/rows/local";
+import { SCRIPT, SessionFailure, type SessionManager, sessionNames, START_MS, Superseded } from "../session-containers.ts";
+import { type ManagerDeps, script, type SessionHost } from "./host.ts";
+import type { InstructionQueue, Step } from "./queue.ts";
+import type { ContainerFiles } from "./container-files.ts";
+import type { SecretPlacer } from "./secrets.ts";
+import type { Consultations } from "./consultations.ts";
+import type { Stops } from "./stop.ts";
+import type { Removal } from "./remove.ts";
+import type { Start } from "./start.ts";
+
+// フロントからの指示を受け取り、種類ごとの手順で進めて、結果を知らせる
+
+/** 指示の種類ごとの手順 */
+export type InstructionActions = {
+  readonly start: Start;
+  readonly stops: Stops;
+  readonly removal: Removal;
+  readonly consultations: Consultations;
+};
+
+/** 種類の分からない失敗で知らせる、指示の種類ごとの失敗の種類 */
+const UNEXPECTED: Readonly<Record<SessionInstruction["kind"], SessionProblemCode>> = { start: "container_failed", stop: "stop_failed", push: "push_failed", hand: "hand_failed", run: "run_not_started", delete: "delete_failed" };
+
+/** 指示の処理 */
+export function createInstructions(deps: ManagerDeps, { run, inspectContainer }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked }: SecretPlacer, actions: InstructionActions) {
+  const { machineId, signal } = deps;
+  const { report } = queue;
+  const { start } = actions.start;
+  const { stop, interrupt } = actions.stops;
+  const { remove } = actions.removal;
+  const { refusePush, hand } = actions.consultations;
+
+  /** 止まった実行の続きを流す。始まったことだけを知らせ、進みは次に読むキューで届く */
+  const continueRun = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
+    step("run");
+    queue.mustBeEnabled(i);
+    const { container } = sessionNames(i.session_id, machineId);
+    if (i.issue === undefined || (await inspectContainer(container, i.session_id))?.running !== true) throw new SessionFailure("run_not_started", "");
+    await replaceScript(container);
+    await script(await run(["exec", container, ...SCRIPT, "run", i.repository, String(i.issue)], START_MS), "run_not_started");
+    return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
+  };
+
+  const procedures: Readonly<Record<SessionInstruction["kind"], (i: SessionInstruction, step: Step) => Promise<SessionReport>>> = { start, stop, push: refusePush, hand, run: continueRun, delete: remove };
+
+  /** 指示の種類ごとの手順の前に、作業場所を空け、休ませている PC では始める指示を断る */
+  const clearTheWay = async ({ kind, session_id }: SessionInstruction): Promise<void> => {
+    await deps.releaseCarry?.(session_id);
+    // コンテナを止めるか作り直す指示の間は、後の分を戻さない
+    if (kind === "start" || kind === "stop" || kind === "delete") await deps.carryIn?.release(session_id);
+    // 利用者が PC を休ませている間は、始める指示を行わない（pc-stop.md の「自動では動き出さない」）。止める・消す指示は行う
+    if ((kind === "start" || kind === "run") && (await deps.machineStopped?.()) === true) throw new SessionFailure("machine_stopped", "");
+  };
+
+  /** 段階 `at` での失敗を知らせる。手順が落ちたときの出力には、渡した値が出ることがあるので、伏せてから載せる */
+  const reportFailure = (i: SessionInstruction, at: SessionStep, error: unknown): void => {
+    if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
+    const problem = error instanceof SessionFailure ? { code: error.code, text: masked(i.session_id, error.text) } : { code: UNEXPECTED[i.kind], text: "" };
+    if (i.kind === "start") deps.onStartTrouble?.(i.session_id, { step: at, problem: problem.code, text: problem.text, relaunched: false });
+    report({ session_id: i.session_id, generation: i.generation, kind: "failed", step: at, problem });
+  };
+
+  const handle = async (i: SessionInstruction): Promise<void> => {
+    let at: SessionStep = i.kind === "start" ? "image" : i.kind;
+    const step: Step = (next) => {
+      if (signal?.aborted === true || queue.overtaken(i)) throw new Superseded();
+      at = next;
+      report({ session_id: i.session_id, generation: i.generation, kind: "step", step: next });
+    };
+    try {
+      await clearTheWay(i);
+      report(await procedures[i.kind](i, step));
+    } catch (error) {
+      if (i.carry === true) await deps.carryIn?.release(i.session_id);
+      if (error instanceof Superseded || signal?.aborted === true) return;
+      reportFailure(i, at, error);
+    }
+  };
+
+  const accept: SessionManager["accept"] = (instructions, enabledTeams) => {
+    queue.enableTeams(enabledTeams);
+    for (const i of instructions) {
+      if (!queue.admit(i)) continue;
+      interrupt(i);
+      queue.enqueue(i, handle);
+    }
+  };
+
+  return { accept };
+}

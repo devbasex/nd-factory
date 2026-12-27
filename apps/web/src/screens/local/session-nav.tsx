@@ -16,6 +16,7 @@ import { placementLabel } from "./group-sessions.ts";
 import { pastCount, pastListOf } from "./past-list.ts";
 import { MovingMark } from "./session-activity-view.tsx";
 import { machineNotices } from "./machine-notices.ts";
+import { isRestedSession } from "./machine-rest.ts";
 import { MachineDot, MachineNotices } from "./machine-status.tsx";
 import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-session-dialog.tsx";
 import type { SessionFeed } from "./session-feed.ts";
@@ -229,11 +230,13 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   deleting: "local.control.state.deleting",
 };
 
-/** 行に添える、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
-function noteOf(container: ContainerRow | null): MessageKey | undefined {
+/** 行に添える、休止中か、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
+function noteOf({ container, machine }: Pick<ListedSession, "container" | "machine">): MessageKey | undefined {
   const failed = failedStateOf(container);
   if (failed !== null) return STATE_BADGES[failed].labelKey;
   if (container === null) return undefined;
+  // PC を休ませる操作で止めたセッション。人が止めたものと分ける
+  if (container.state === "stopped" && isRestedSession(machine, container.session_id)) return "local.machines.state.rested";
   // 待機モード（#1568）。動いているが、計画の見張りとバトラーを止めて休んでいる
   return container.state === "running" && container.standby_at !== undefined ? "local.control.state.standby" : CONTAINER_NOTES[container.state];
 }
@@ -316,15 +319,15 @@ type SessionLinkProps = {
   asOfAgo: string | null;
 };
 
-// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印だけを比べる
-const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), session, props]);
+// 行が描く値。マシンは受信のたびにハートビートの時刻が変わるので、描く名前と、動いている印と、行に添える状態だけを比べる
+const drawnOf = ({ session: { machine, ...session }, ...props }: SessionLinkProps): string => JSON.stringify([machine.name, isMoving({ machine, ...session }), noteOf({ machine, ...session }), session, props]);
 
 // 行の中身。一覧は受信のたびに新しい値になるので、描く値が変わった行だけを描き直す
 const SessionLink = memo(function SessionLink({ session, team, badge, pinned, lastAgo, asOfAgo }: SessionLinkProps) {
   const { t, locale, timeZone } = useI18n();
   const { pathname, search } = useLocation();
   const { row, earlier, state, machine, asOf, lastHuman, container } = session;
-  const note = noteOf(container);
+  const note = noteOf(session);
   const shortId = container?.short_id ?? null;
   const name = nameOf(session, { locale, timeZone });
   const to = sessionPath(row);

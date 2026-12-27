@@ -83,11 +83,6 @@
       "ok": false,
       "status": 409,
       "reason": "local_machine_read_only"
-    },
-    {
-      "ok": false,
-      "status": 409,
-      "reason": "repository_not_private"
     }
   ],
   "byRole": null,

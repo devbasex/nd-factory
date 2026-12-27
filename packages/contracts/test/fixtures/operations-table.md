@@ -93,6 +93,8 @@
 | `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_auto_update.update` | `/v1/machine_auto_update/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_session_carry.update` | `/v1/machine_session_carry/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_stops.create` | `/v1/machine_stops/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_starts.create` | `/v1/machine_starts/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_storage_alerts.acknowledge` | `/v1/machine_storage_alerts/acknowledge` | F18 | ツール | — | 書く（run） |
 | `machine_registrations.get` | `/v1/machine_registrations/get` | F33 | ツール | — | 読む（read） |
 | `machine_registrations.create` | `/v1/machine_registrations/create` | F33 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
@@ -155,6 +157,8 @@
 | `ndf_setting_changes.create` | `/v1/ndf_setting_changes/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
 | `ndf_setting_changes.withdraw` | `/v1/ndf_setting_changes/withdraw` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
 | `ndf_setting_pulls.create` | `/v1/ndf_setting_pulls/create` | F39 | 依頼と材料の読み出しだけ（`ndf_setting_changes.get`） | `human_only` | 書く |
+| `sub_patrols.get` | `/v1/sub_patrols/get` | F39 | ツール | — | 読む（read） |
+| `sub_patrols.update` | `/v1/sub_patrols/update` | F39 | 依頼と材料の読み出しだけ（`sub_patrols.get`） | `human_only` | 書く |
 | `secrets.list` | `/v1/secrets/list` | F44 | ツール | — | 読む（read） |
 | `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
@@ -321,6 +325,7 @@
 | F35 の同時実行の上限（`machine_concurrency.*`） | #628 |
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
 | F18 の停止したときの再開用のコピーの切り替え（`machine_session_carry.*`） | #2251 |
+| F18 の PC を休ませる・戻す指示（`machine_stops.*`・`machine_starts.*`） | #1923 |
 | F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |
@@ -335,7 +340,7 @@
 | F47 の機能の使われ方を、SaaS オーナーの PC のセッションの中で読むルート（`/v1/machine/feature_usage/get`） | #2635 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
-| F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
+| F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`・`sub_patrols.*`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
 | F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |

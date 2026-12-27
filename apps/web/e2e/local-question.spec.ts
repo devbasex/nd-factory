@@ -1,5 +1,5 @@
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { listOf, newWorld, pushLines, serveLocal, sessionRow, urlOf } from "./support/local-server.ts";
 import { oddChoices } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
@@ -54,9 +54,7 @@ test("説明と見本と直前の本文のリンクが出て、複数の問い�
   await expect(card).toContainText("src/invoice/list.ts:42 の今の実装に合わせる");
   await expect(card.locator('[data-part="preview"]')).toHaveText("2026-12-02\n2026-12-01");
   // 直前の本文はカードのすぐ上に続き、#番号はセッションのリポジトリの Issue を指す
-  await page.getByRole("button", { name: "#108" }).first().click();
-  await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/issues/108");
-  await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click();
+  await expect(page.getByRole("link", { name: "#108" }).first()).toHaveAttribute("href", "https://github.com/acme/web-app/issues/108");
   await card.getByRole("button", { name: "src/invoice/list.ts:42" }).click();
   await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
   await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click();
@@ -142,4 +140,37 @@ test("4 つまとめて届いた問いに 1 つずつ答え、「1 つ戻る」�
   await expect.poll(() => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item)).toEqual([
     expect.objectContaining({ question_id: FOUR_ID, answers: ["スマホのゲーム", "おまかせ（AI が決めてください。決めたことは、AI が決めたこととして示してください）", "水彩風", "セーブ"] }),
   ]);
+});
+
+test.describe("スマートフォンの幅", () => {
+  test.skip(({ viewport }) => viewport!.width >= 640, "狭い幅だけの形");
+
+  // 狭い幅では、入力欄に触れている間だけ帯とモデルの行を隠す。押した時に行が戻ると、離すまでに押す所が動き、押したことにならない（#1971）
+  test("入力欄に触れたまま、会話の中の質問の選択肢とボタンを 1 回押すと効き、書きかけの文は残る", async ({ page }) => {
+    const world = newWorld({ session: sessionRow({ open_questions: [QUESTION] }) });
+    world.replies["local_inputs.list"] = listOf([]);
+    pushLines(world, [asked]);
+    await serveLocal(page, world);
+    await signIn(page, urlOf());
+
+    const card = page.locator(".nd-question-card");
+    const field = page.locator(".nd-composer textarea");
+    // click は離すまでに描き直しが入るとは限らないので、押してから 2 コマ描かせて離す
+    const pressFromField = async (target: Locator) => {
+      await field.focus();
+      await target.hover();
+      await page.mouse.down();
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.mouse.up();
+    };
+    await field.fill("書きかけ");
+    await pressFromField(card.getByText("古い順", { exact: true }));
+    await expect(card.getByRole("radio", { name: "古い順" })).toBeChecked();
+    // 離した後は欄から離れ、隠した行が戻る
+    await expect(field).not.toBeFocused();
+    await expect(page.locator('[data-nav="list"]')).toBeVisible();
+    await pressFromField(card.getByRole("button", { name: "次へ" }));
+    await expect(card.locator('[data-part="question-step"]')).toHaveText("2 / 2");
+    await expect(field).toHaveValue("書きかけ");
+  });
 });

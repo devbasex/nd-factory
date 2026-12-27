@@ -5,7 +5,7 @@ import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { forgetSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 import { openFilesOf } from "../src/screens/local/editor-open-files.ts";
 import { EditorPanel } from "../src/screens/local/editor-panel.tsx";
-import { blockOfRefusal, EDITOR_DROP_WAIT_MS, editorBlockOf, editorPathLabel, fileTabHints, openPlanOf, placeNoteOf, saveBlockOf } from "../src/screens/local/editor-state.ts";
+import { blockOfRefusal, EDITOR_DROP_WAIT_MS, EDITOR_LINGER_MS, editorBlockOf, editorPathLabel, fileTabHints, openPlanOf, placeNoteOf, saveBlockOf } from "../src/screens/local/editor-state.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
@@ -314,11 +314,17 @@ describe("接続チケットの渡し方", () => {
     await vi.waitFor(() => expect(lastSocket().sent).toHaveLength(1));
   });
 
-  it("パネルを閉じたら、中継の接続を切り、エディターを閉じる", async () => {
+  it("パネルを閉じて、接続を残す長さを過ぎたら、中継の接続を切り、エディターを閉じる", async () => {
     const { client, call } = clientWith(opened());
     show({ client });
     await flush();
-    unmountAll();
+    vi.useFakeTimers();
+    try {
+      unmountAll();
+      vi.advanceTimersByTime(EDITOR_LINGER_MS);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(lastSocket().readyState).toBe(FakeSocket.CLOSED);
     expect(call).toHaveBeenCalledWith("session_editors.close", [{ machine_id: "mch_1", session_id: "ses_1", editor_id: "edt_1" }]);
   });

@@ -22,6 +22,40 @@
       "declined": "引継ぎと再起動を始めました",
       "late": "もう再起動を始めました。延長していません",
       "failed": "送れませんでした。もう一度押してください"
+    },
+    "history": {
+      "title": "システムメッセージの履歴",
+      "open": "システムメッセージの履歴を開く",
+      "unseen_one": "システムメッセージの履歴。まだ見ていないもの {{count}} 件",
+      "unseen_other": "システムメッセージの履歴。まだ見ていないもの {{count}} 件",
+      "filter": "種類で絞る",
+      "all": "すべて",
+      "kinds": {
+        "action": "対処",
+        "progress": "進行",
+        "notice": "お知らせ"
+      },
+      "clear": "まとめて消す",
+      "clearCount_one": "{{count}} 件をまとめて消す",
+      "clearCount_other": "{{count}} 件をまとめて消す",
+      "clearNone": "消せるものがありません。直っていないものと進行中のものは消えません",
+      "cleared_one": "{{count}} 件を消しました。",
+      "cleared_other": "{{count}} 件を消しました。",
+      "left_one": "まだ終わっていない {{count}} 件は残しています",
+      "left_other": "まだ終わっていない {{count}} 件は残しています",
+      "undo": "元に戻す",
+      "resolved": "解消 {{at}}",
+      "times_one": "{{count}} 回（最初 {{first}}・最後 {{last}}）",
+      "times_other": "{{count}} 回（最初 {{first}}・最後 {{last}}）",
+      "today": "今日",
+      "yesterday": "昨日",
+      "request": "承認の依頼",
+      "unknownMachine": "一覧に無い PC",
+      "empty": "システムメッセージはまだありません",
+      "emptyNote": "トーストに出たものを、7 日か 200 件まで、この端末に残します",
+      "none": "この種類のシステムメッセージはありません",
+      "showAll": "すべて表示",
+      "unsaved": "この端末に保存できません。ページを開いている間だけ残ります"
     }
   }
 }

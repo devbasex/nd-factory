@@ -103,6 +103,34 @@ test("ミッションのセッションの開始のページに、前回の続�
   expect(w.calls.filter((c) => c.name === "local_inputs.create")).toEqual([]);
 });
 
+test("ndf-home が公開に変わっても、見出しに 1 行だけ知らせ、文を送れて、再開もできる", async ({ page }) => {
+  const w = world();
+  opened(w);
+  w.replies["themes.list"] = listOf([{ ...THEMES.items[0]!, repository: "acme/ndf-home", private: false }]);
+  w.replies["local_inputs.create"] = { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e813" } };
+  w.replies["session_containers.resume"] = { ok: true, item: { session_id: SESSION, state: "resuming" } };
+  await serveLocal(page, w);
+  await signIn(page, `/m/${MACHINE}/c/${SESSION}/sessions/claude-1`);
+
+  const notice = page.locator('.nd-local-head > [data-part="exposed"]');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("acme/ndf-home は、今は GitHub で非公開（private）ではありません");
+  await expect(page.locator('[data-part="exposed"]')).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const field = page.locator(".nd-composer textarea");
+  await field.fill("続けて");
+  await page.locator(".nd-composer").getByRole("button", { name: "送る", exact: true }).click();
+  await expect.poll(() => w.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item["answers"])).toEqual([["続けて"]]);
+
+  w.replies["session_containers.list"] = listOf([mission({ state: "stopped" })]);
+  await page.reload();
+  await expect(notice).toHaveCount(1);
+  await page.locator(".nd-local-head").getByRole("button", { name: "再開" }).click();
+  await expect.poll(() => w.calls.filter((c) => c.name === "session_containers.resume")).toHaveLength(1);
+});
+
 // サブパネルの「シナリオ」（#2771。docs/nd-factory/mission-scenarios.md の「フロントの一覧」）。ミッションのセッションを見ている間だけ出す
 const scenariosOn = (w: LocalWorld, names: readonly string[] = ["onboarding", "mission_scenarios"]) => {
   w.replies["feature_flags.get"] = { ok: true, item: { flags: names.map((name) => ({ name, on: true })) } };

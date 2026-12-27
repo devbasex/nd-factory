@@ -33,6 +33,8 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
   // 下端の帯。出す値が無ければ null
   bar: ReactNode;
   banner?: ReactNode;
+  // トーストの置き場。「ほか N 件」からパネルを開けるよう、パネルの配置の口の中に描く
+  toasts?: ReactNode;
   // 設定とヘルプのパネル（docs/nd-factory/panel-layout.md の「設定のパネル」・docs/nd-factory/help.md の「開き方」）。
   // パネルの配置で描かない幅では、URL がそのパネルを指す間だけ children の代わりに描く
   routed?: RoutedPanels | null;
@@ -44,7 +46,7 @@ export type AppFrameProps = FrameHeaderProps & FrameSideProps & {
 // 枠。上のヘッダー・左の列・ページ・下端の帯を置く。幅ごとの並べ方は CSS が変え、広い幅（PANELS_MEDIA）では左の列・ページ・文書・会話の横のパネルをパネルの配置に描く（web-navigation.md の「ナビゲーション」）
 export function AppFrame(props: AppFrameProps) {
   // 領域だけが使う値はここで取り出さず、props のまま領域へ渡す。領域に値を足すときは、その領域のファイルだけを変える
-  const { view, sidePane, activity, bar, banner, routed = null, sessions, documents, children } = props;
+  const { view, sidePane, activity, bar, banner, toasts, routed = null, sessions, documents, children } = props;
   const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
@@ -271,6 +273,7 @@ export function AppFrame(props: AppFrameProps) {
       }
       {bar === null ? null : <footer className="nd-bar">{bar}</footer>}
     </div>
+    {toasts}
     </DocumentListContext>
     </FileSearchContext>
     </PanelDockContext>

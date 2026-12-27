@@ -16,8 +16,9 @@ import { readOwners } from "./owners.ts";
 // db-saas に 1 日 1 行で置く。読むのは SaaS オーナーとその委任だけ。利用者・チーム・プロジェクトの ID は行にも応答にもログにも出さない
 
 // トグルの機能を使ったことになる操作。recorded は、使っても専用の操作が呼ばれないので、機能を使った要求の記録の行に残した名前（列 feature）で数えるもの。
+// unmeasured は、端末の中だけで済んで API に何も届かないもの。数えられないので、使われ方を判定しない。
 // ひとりでに呼ばれる操作（停止のたびのコピーの作成・押さずにつなぎ直す browser_connections.open など）は、使ったことにならないので書かない
-const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[] | "recorded">> = {
+const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[] | "recorded" | "unmeasured">> = {
   "notice.web_push": "recorded",
   "notice.slack": "recorded",
   onboarding: "recorded",
@@ -33,6 +34,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   "connectors.notion": "recorded",
   // 一覧の受け取りと読み取りは、ひとりでに呼ばれる。使ったことになるのは「テスト開始」と「このテストは要らない」
   acceptance_tests: ["acceptance_tests.start"],
+  message_history: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、
@@ -42,13 +44,13 @@ const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
   "sessions", "users", "logins", "login_links", "allowed_domains", "local_browsers",
   "teams", "seats", "invitations", "projects", "project_transfers", "delegations",
   "github_installations", "repositories", "work_repositories", "shared_document_places", "cloud_federations", "settings_backups", "notification_targets",
-  "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_storage_alerts", "machine_registrations",
+  "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_stops", "machine_starts", "machine_storage_alerts", "machine_registrations",
   "ndf_auths", "ndf_auth_logins", "spend_caps", "saas_flags", "saas_owners", "saas_developer_modes",
 ]);
 
 const ALL: readonly OperationDef[] = OPERATIONS;
 const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
-const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (counted === "recorded" ? [] : counted)));
+const BY_FLAG: ReadonlySet<string> = new Set(Object.values(FLAG_OPERATIONS).flatMap((counted) => (typeof counted === "string" ? [] : counted)));
 // 日ごとに数える操作。利用者が呼び、受けるコードがあるもの
 const COUNTED: readonly OperationDef[] = ALL.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name));
 // 判定する操作。トグルの機能の操作は、トグルで判定する
@@ -105,7 +107,7 @@ function createUsageCounter() {
       operations: COUNTED.map(({ name }) => countOf(name, byOperation, [name])),
       flags: flagsOn.map((name) => {
         const counted = FLAG_OPERATIONS[name];
-        return counted === "recorded" ? countOf(name, byFeature, [name]) : countOf(name, byOperation, counted);
+        return typeof counted === "string" ? countOf(name, byFeature, [name]) : countOf(name, byOperation, counted);
       }),
     }),
   };
@@ -187,7 +189,7 @@ export async function readFeatureUsage(db: Db): Promise<FeatureUsageReport> {
     });
     return { kind, name, ...judgeUsage(counts, judged), days };
   };
-  const flags = FEATURE_FLAG_NAMES.map((name) => usageOf("flag", name, true));
+  const flags = FEATURE_FLAG_NAMES.map((name) => usageOf("flag", name, FLAG_OPERATIONS[name] !== "unmeasured"));
   const operations = COUNTED.map(({ name }) => usageOf("operation", name, JUDGED.has(name)));
   return { counted_days: rows.map((row) => row.day), judged_days: JUDGED_DAYS, low_below: LOW_BELOW, features: rows.length === 0 ? [] : [...flags, ...operations] };
 }

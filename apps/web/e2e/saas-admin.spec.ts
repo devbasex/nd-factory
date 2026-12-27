@@ -229,6 +229,15 @@ test("SaaS オーナー: 一覧に自分の印を出し、利用者を足し、�
   await expect(page.getByRole("navigation", { name: "設定の区分" }).getByRole("link", { name: "SaaS 管理" })).toHaveCount(0);
 });
 
+test("トグル local_browser が Off なら、開発者モードの接続の印を監査ログに出さない", async ({ page }) => {
+  const server = { ...serverOf([USER_ID]), localBrowser: false };
+  server.records = [{ record_id: "aud_01935b4e-7c2a-7d10-8f3e-00000000c004", occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation: "saas_owners.add", changes: [{ kind: "owner", user_id: ALICE, display_name: "Alice", action: "add" }], developer_mode: "connected" }];
+  await open(page, "/admin?item=history", server);
+  const rows = page.locator('[data-part="history"] li');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).not.toContainText("開発者モード");
+});
+
 test("操作の記録: 本番の種類を出し、新しい順に、何を・前と後の値・誰が（移行・人・ミッションのセッションの AI）を出す", async ({ page }) => {
   const server = serverOf([USER_ID]);
   const change = { kind: "owner", user_id: ALICE, display_name: "Alice", action: "add" };
@@ -236,7 +245,7 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
     server.records.push({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-00000000c00${n + 1}`, occurred_at: CREATED_AT, actor: { kind: "mission", user_id: USER_ID, display_name: "acme", session_short_id }, operation: "saas_owners.add", changes: [change], developer_mode: null });
   // 開発者モード（#2209）。読む人に見えないプロジェクトは、API が null で返す
   for (const [n, project] of [[3, { project_id: "prj_01935b4e-7c2a-7d10-8f3e-00000000c101", name: "acme-web" }], [4, null]] as const)
-    server.records.push({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-00000000c00${n + 1}`, occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation: "saas_developer_modes.update", changes: [{ kind: "developer_mode", user_id: USER_ID, display_name: "acme", project, before: false, after: true }], developer_mode: null });
+    server.records.push({ record_id: `aud_01935b4e-7c2a-7d10-8f3e-00000000c00${n + 1}`, occurred_at: CREATED_AT, actor: { kind: "human", user_id: USER_ID, display_name: "acme" }, operation: "saas_developer_modes.update", changes: [{ kind: "developer_mode", user_id: USER_ID, display_name: "acme", project, before: false, after: true }], developer_mode: n === 3 ? "connected" : null });
   await open(page, "/admin", server, "production");
   await expect(page.locator('[data-part="environment"]')).toHaveText("この環境: 本番");
   await page.locator('[data-flag="notice.slack"]').getByRole("switch").click();
@@ -253,6 +262,9 @@ test("操作の記録: 本番の種類を出し、新しい順に、何を・前
   await expect(rows.nth(3)).toContainText("acme（セッションの AI）");
   await expect(rows.nth(4)).toContainText("開発者モード: acme-web（acme）を Off → On");
   await expect(rows.nth(5)).toContainText("開発者モード: 表示できないプロジェクト（acme）を Off → On");
+  // 開発者モードの接続の印は、トグル local_browser が On のときだけ出す
+  await expect(rows.nth(4)).toContainText("開発者モードの接続中");
+  await expect(rows.filter({ hasText: "開発者モードの接続中" })).toHaveCount(1);
   await expectFits(page);
 });
 

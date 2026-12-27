@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../button.tsx";
-import { BAND_KINDS, bandKindOf, PANEL_KINDS } from "../panels.ts";
+import { BAND_KINDS, bandKindOf, isMessagesPage, PANEL_KINDS } from "../panels.ts";
 
 export type FrameHeaderProps = {
   // ヘッダーのチームの切り替え
@@ -25,7 +25,7 @@ export function FrameHeader({ teams, search, help, waiting, account, newSession 
   const { t } = useI18n();
   const { pathname, state } = useLocation();
   // 帯から開いた中身。会話などのほかのページでは、どれでもない
-  const current = pathname === routePath("R2") ? bandKindOf(state) : null;
+  const current = pathname === routePath("R2") && !isMessagesPage(state) ? bandKindOf(state) : null;
   return (
     <header className="nd-header">
       <Link className="nd-logo" to={routePath("R2")} aria-label={t("app.name")} data-nav="home">

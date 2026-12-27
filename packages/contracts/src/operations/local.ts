@@ -177,10 +177,9 @@ const ANSWER_FIELDS = z.strictObject({ question_id: inputQuestionId, answers: in
 const IMAGE_FIELDS = z.strictObject({ images: z.array(z.strictObject(inputImageFacts)).min(1).max(INPUT_IMAGES_MAX) });
 // 画像の送り先。url へ、fields を先に、画像を最後の file の欄に入れて、multipart/form-data の POST で送る
 const imageTarget = z.strictObject({ image_id: idOf("img"), url: z.string().min(1), fields: z.array(z.strictObject({ name: z.string().min(1), value: z.string() })), expires_at: at });
-// 開発コンテナの会話で持ち主が PC で許していないことと、相談のセッションで仕事のリポジトリを GitHub で private と確かめられないこと（I38）と、画像を受け取れない版の nd ランタイム
+// 開発コンテナの会話で持ち主が PC で許していないことと、画像を受け取れない版の nd ランタイム
 const READONLY = { code: "local_readonly", status: 403, when: "always", keepsAccess: true } as const;
 const MACHINE_READ_ONLY = { code: "local_machine_read_only", status: 409, when: "always" } as const;
-const NOT_PRIVATE = { code: "repository_not_private", status: 409, when: "always" } as const;
 const IMAGES_UNSUPPORTED = { code: "images_unsupported", status: 409, when: "always" } as const;
 const NO_FIELDS = z.strictObject({});
 
@@ -242,7 +241,6 @@ export const LOCAL_OPERATIONS = [
       READONLY,
       MACHINE_READ_ONLY,
       { code: "question_closed", status: 409, when: "always" },
-      NOT_PRIVATE,
       IMAGES_UNSUPPORTED,
       // 画像が置き場に無いか、求めたときと違うか、ほかの入力が使った
       { code: "image_mismatch", status: 409, when: "always" },
@@ -255,7 +253,7 @@ export const LOCAL_OPERATIONS = [
     item: itemWith(IMAGE_FIELDS, { ...SESSION_IDS, idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ images: z.array(imageTarget).min(1).max(INPUT_IMAGES_MAX) })),
-    reasons: [READONLY, MACHINE_READ_ONLY, NOT_PRIVATE, IMAGES_UNSUPPORTED],
+    reasons: [READONLY, MACHINE_READ_ONLY, IMAGES_UNSUPPORTED],
     examples: { normal: [one({ images: [{ image_id: `img_${uuid(0xe400)}`, url: "https://example.com/input-images", fields: [{ name: "key", value: "example" }], expires_at: "2026-01-03T00:05:00.000Z" }] })], edge: [] },
   }),
   // 渡す前の答えと文を取り下げる。渡せなかった会話の文は、フロントから消す

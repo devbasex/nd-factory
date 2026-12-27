@@ -1,6 +1,7 @@
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
@@ -46,6 +47,7 @@ type Options = {
   at?: string;
   // 枠の一覧にある会話
   sessions?: SessionFeed["rows"];
+  flags?: ReadonlyMap<string, boolean>;
 };
 
 // 今の場所。会話の横のパネルへ移ったことを確かめる
@@ -54,7 +56,7 @@ function Place() {
   return <i data-place={`${pathname}${search}`} />;
 }
 
-function screen({ rows, answer, device, online, at, sessions = [] }: Options) {
+function screen({ rows, answer, device, online, at, sessions = [], flags = new Map() }: Options) {
   const calls: { name: string; item: Row }[] = [];
   let read = 0;
   const client = {
@@ -69,7 +71,9 @@ function screen({ rows, answer, device, online, at, sessions = [] }: Options) {
   const view = render(
     <SessionFeedContext value={{ ...NO_FEED, kind: "ready", rows: sessions }}>
       <Place />
-      <ApprovalDetailScreen {...common} client={client as RouteClient<"R6">} params={{ projectId: first["project_id"] as string, approvalId: first["approval_id"] as string }} />
+      <FeatureFlagsContext value={flags}>
+        <ApprovalDetailScreen {...common} client={client as RouteClient<"R6">} params={{ projectId: first["project_id"] as string, approvalId: first["approval_id"] as string }} />
+      </FeatureFlagsContext>
     </SessionFeedContext>,
     {},
     at,
@@ -294,6 +298,21 @@ describe("承認の詳細（R6）", () => {
     expect(await reopen({ ...DESIGN, material_digest: "f".repeat(64) })).toBeUndefined();
     await reopen({ ...DESIGN, state: "answered", answer: { word: "approved", reason: null, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" } });
     expect(await reopen(DESIGN)).toBeUndefined();
+  });
+
+  it.each([
+    ["agent", true, "開発者モードの AI の操作"],
+    ["connected", true, "開発者モードの接続中"],
+    [null, true, null],
+    ["agent", false, null],
+  ])("答えに付いた開発者モードの印（%s）を、フィーチャートグル local_browser が On のときだけ出す（%s）", async (developer_mode, on, text) => {
+    const row = { ...DESIGN, state: "answered", answer: { ...ANSWERED_BY, word: "approved", reason: null, developer_mode } };
+    const { host } = screen({ rows: [row], flags: new Map([["local_browser", on]]) });
+    await until(() => expect(host.querySelector("[data-answered]")).not.toBeNull());
+    const answered = host.querySelector("[data-answered]")!.textContent!;
+    expect(answered).toContain("acme");
+    if (text === null) expect(answered).not.toContain("開発者モード");
+    else expect(answered).toContain(text);
   });
 
   it("答えは「承認」と「却下」だけ。Issue を外すのは、キューのページで行う", async () => {

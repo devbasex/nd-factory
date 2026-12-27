@@ -2557,6 +2557,76 @@
       }
     ],
 
+    "machine_stops.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      }
+    ],
+
+    "machine_starts.create": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      }
+    ],
+
     "machine_storage_alerts.acknowledge": [
       {
         "code": "item_invalid",
@@ -2771,10 +2841,6 @@
         "status": 409
       },
       {
-        "code": "repository_not_private",
-        "status": 409
-      },
-      {
         "code": "images_unsupported",
         "status": 409
       },
@@ -2819,10 +2885,6 @@
       },
       {
         "code": "local_machine_read_only",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       },
       {
@@ -3128,10 +3190,6 @@
         "status": 409
       },
       {
-        "code": "repository_not_private",
-        "status": 409
-      },
-      {
         "code": "runtime_outdated",
         "status": 409
       },
@@ -3196,10 +3254,6 @@
       },
       {
         "code": "too_many_secrets",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       },
       {
@@ -3546,10 +3600,6 @@
         "status": 409
       },
       {
-        "code": "repository_not_private",
-        "status": 409
-      },
-      {
         "code": "runtime_outdated",
         "status": 409
       },
@@ -3602,10 +3652,6 @@
       },
       {
         "code": "too_many_secrets",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       },
       {
@@ -3863,10 +3909,6 @@
       },
       {
         "code": "local_machine_read_only",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       }
     ],
@@ -4531,6 +4573,84 @@
       },
       {
         "code": "ndf_setting_changed",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_not_read",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      },
+      {
+        "code": "project_transfer_in_progress",
+        "status": 409
+      }
+    ],
+
+    "sub_patrols.get": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      }
+    ],
+
+    "sub_patrols.update": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "idempotency_key_reused",
+        "status": 422
+      },
+      {
+        "code": "in_progress",
+        "status": 409
+      },
+      {
+        "code": "ndf_setting_invalid",
+        "status": 409
+      },
+      {
+        "code": "session_not_running",
+        "status": 409
+      },
+      {
+        "code": "sub_patrols_unsupported",
         "status": 409
       },
       {

@@ -24,6 +24,7 @@ import { machineTeamsUpdateHandler } from "./machine-teams.ts";
 import { authLoginsList, authReportsCreate, hasAuthLogins, ndfAuthHandlers } from "./ndf-auths.ts";
 import { hasNdfSettingChanges, ndfFlagsForMachine, ndfSettingChangeHandlers, ndfSettingResultsCreate, ndfSettingsForMachine } from "./ndf-setting-changes.ts";
 import { ndfSettingReportsCreate, ndfSettingsListHandler, ndfSettingsViewed } from "./ndf-settings.ts";
+import { subPatrolsGetHandler, subPatrolsUpdateHandler } from "./sub-patrols.ts";
 import { ownIssuesAsks, ownIssuesHandlers, ownIssuesResults, queueAddResults } from "./own-issues.ts";
 import { queueRunViewed } from "./queue-views.ts";
 import { runTalkChunkCreate, runTalkMessagesListHandler, runTalkViewed } from "./run-talks.ts";
@@ -79,7 +80,7 @@ export type LocalDeps = {
   readonly operate?: Operate;
   // クラウドの 1 時間の証明の発行者と署名。設定のファイルに cloud_federation を書かない設置では無く、証明を出さない
   readonly cloudSigner?: CloudSigner;
-  // 仕事のリポジトリが今も private かを確かめる GitHub App（I38）。名前を変えたリポジトリは、導入の一覧で今の名前を引く。無ければ、相談と push を断る
+  // 設定の控えを渡す前に、仕事のリポジトリが今も private かを確かめる GitHub App（I38）。名前を変えたリポジトリは、導入の一覧で今の名前を引く。無ければ、控えを渡さない
   readonly github?: Pick<GithubApp, "contents" | "installation"> | null;
   // 会話の文に添える画像の一時置き場。無ければ、画像を受けない
   readonly images?: ImageStore;
@@ -256,6 +257,8 @@ export function createLocalHandlers(deps: LocalDeps): Readonly<Record<string, Ha
     "dev_containers.update": devContainersUpdateHandler,
     "ndf_settings.list": ndfSettingsListHandler(deps),
     ...ndfSettingChangeHandlers(deps),
+    "sub_patrols.get": subPatrolsGetHandler(deps),
+    "sub_patrols.update": subPatrolsUpdateHandler(deps),
     ...githubRequestHandlers(deps),
     "session_messages.list": sessionMessagesListHandler,
     "session_messages.dismiss": sessionMessagesDismissHandler,

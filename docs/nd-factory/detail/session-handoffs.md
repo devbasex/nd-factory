@@ -5,7 +5,7 @@ covers:
 ---
 # 前のセッションから続ける
 
-nd-factory が回す開発のための、製品の機能である。API・nd ランタイム・フロントがそろって動く。検証環境での実機の確かめはまだで、置けなかったことを開始のページに出す部分はまだ無い（下の「置く決まり」）。nd ランタイムの側は `src/session-handoffs.ts`（写す・送る・受け取る）と `src/session-containers.ts` の段階 `handoff`（置く）にある。フロントの側は [手元の会話のページ](local-conversation.md#前のセッションから続ける) にある。
+nd-factory が回す開発のための、製品の機能である。API・nd ランタイム・フロントがそろって動く。検証環境での実機の確かめはまだで、置けなかったことを開始のページに出す部分はまだ無い（下の「置く決まり」）。nd ランタイムの側は `src/session-handoffs.ts`（写す・送る・受け取る）と `src/session-manager/preparation.ts` の段階 `handoff`（置く）にある。フロントの側は [手元の会話のページ](local-conversation.md#前のセッションから続ける) にある。
 
 別のセッションのコンテナ（別の PC のものを含む）で新しいセッションを始めるとき、前のセッションの引継ぎ文書を新しいコンテナへ置き、その続きから始められるようにする（Value 1）。引継ぎ文書は、NDF の決まりで clone の `.ndf/handoff/` に置き、Git に入れない（[自動要約より先に中継を切り替える](#自動要約より先に中継を切り替える)）。セッションのコンテナは clone をコンテナごとに持つので、新しいセッションからは読めない。
 
@@ -107,7 +107,7 @@ sequenceDiagram
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 引継ぎ文書の写し | `src/session-handoffs.ts`・`src/hook.ts`・`src/session-containers.ts`・`modules/local/session-handoffs.ts`・`modules/local/containers.ts`・`apps/web/src/screens/local/session-handoffs.tsx` | [前のセッションから続ける](session-handoffs.md) の写しの受け取りと一覧と渡し方。hook がコンテナの中の文書を共有ディレクトリへ写し、nd ランタイムが変わったものを送り、始める段階 `handoff` で選ばれた文書を置く。始めるときに前のセッションへ停止の指示を残すのは `containers.ts` |
+| 引継ぎ文書の写し | `src/session-handoffs.ts`・`src/hook.ts`・`src/session-manager/preparation.ts`・`modules/local/session-handoffs.ts`・`modules/local/containers.ts`・`apps/web/src/screens/local/session-handoffs.tsx` | [前のセッションから続ける](session-handoffs.md) の写しの受け取りと一覧と渡し方。hook がコンテナの中の文書を共有ディレクトリへ写し、nd ランタイムが変わったものを送り、始める段階 `handoff` で選ばれた文書を置く。始めるときに前のセッションへ停止の指示を残すのは `containers.ts` |
 
 ## 自動要約より先に中継を切り替える
 

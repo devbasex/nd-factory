@@ -59,6 +59,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | 担当者のために計画から外れた Issue の数（`outside_assignee`） | `metrics.repos[].outside_why` の `no_assignee`（担当者がいない）と `other_assignee`（ほかの人の担当）の件数の合計。番号は送らない | 項目を付けない。どちらも 0 のときも付けない |
 | 始めたリリースの進み（`release_progress`。今のステップ・バージョン・PR・始めた時刻。キューの 1 件） | 種類が `release` の `items[]` の `step`・`version`・`pr`・`started_at`。出すかを問うだけの行（`step` が無い）には付けない | 項目を付けない。フロントは名前と状態だけを出す（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 実行してよい範囲の外なので計画から外れた Issue の数（`outside`） | `metrics.repos[].outside` の合計（担当者のための分を含む） | 項目を付けない。0 のときも付けない |
+| サブリポジトリごとの次の巡回の時期（`sub_patrols`） | `metrics.repos[].sub_patrols` の種類と契機（頻度・次の日時・残り）。リポジトリは、clone の origin から読んだ GitHub の owner/name で送る。文は送らない。使い方は [サブリポジトリの巡回](ndf-settings.md#サブリポジトリの巡回) | 項目を付けない。巡回の設定で決まるサブリポジトリが計画に無いときも付けない |
 | 確かめる元の Issue の番号の一覧（`verifies`。キューの 1 件） | `items[].verifies`（[確認の Issue](local-conversation.md#確認の-issue) だけ。確かめの Issue は順番待ち・流している間・待つステップのどれでも出る。版の確認の Issue は [NDF に求める口](runner.md#ndf-に求める口)）。1 以上の整数だけを、重ねず小さい順に 50 件まで写し、1 つも残らなければ付けない | 項目を付けない。NDF 12.4.33 までは出さず、フロントは普通の Issue と同じに出す |
 | スロットの状態とマージの工程の中の今（`slot`・`merge_phase`。キューの 1 件と実行） | `ndf supervisor --status` の `items[].slot`・`items[].merge_phase` と、`ndf run --status` の `items[].slot`・`items[].merge_phase`（流している間だけ）。語を訳さずに 32 字まで写す | 項目を付けない。NDF 12.4.41 までは出さず、フロントは工程で「開発」と「CI・マージ」を分ける（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 工程ごとの経過（工程・状態・秒・やり直し・失敗した工程の出力の末尾） | `ndf run --status <番号>` の `step_progress` | null。フロントは今の工程と状態だけを出す |
@@ -130,7 +131,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 リポジトリのチケットは、GitHub の Issue か Redmine にある（NDF の `.ndf/project.json` の `issues.primary`）。Redmine の番号を GitHub の Issue の番号として扱うと、同じ番号の無関係な題とリンクが出る。そのため、題と状態の読み先と、フロントのリンクの行き先を、リポジトリごとの管理先で決める。主リポジトリとサブリポジトリで管理先が違ってもよい。取り次ぎの資料での扱いは [取り次ぎの資料の並び](decisions.md#取り次ぎの資料の並び) にある。
 
 - **nd ランタイムが、読み取りのたびに clone の `.ndf/project.json` をコンテナの中で読む**。`issues.primary` が `redmine` なら管理先を Redmine とし、`issues.redmine.url` を添えて送る。設定が無い・読めない・ほかの値なら、NDF と同じく GitHub とみなして項目を付けない。NDF 12.10.0 の `ndf supervisor --status` と `ndf run --status` は管理先を返さないので、設定から読む。コンテナの中でコマンドを打てなければ、GitHub と取り違えないよう、その回のキューを送らず、`tracker:<理由>` をログに残す
-- **同じ設定を、[承認の依頼](machine-inputs.md#モジュールの構成) と [セッションの状態](machine-conversations.md#セッションの状態) にも付けて送る**。承認資料・判断資料・質問のカードの文の番号も、管理先に合わせて Redmine か GitHub へ向けるためである。承認の依頼で設定を読めないときの扱いは [セッションの承認](decisions.md#セッションの承認) にある
+- **同じ設定を、[承認の依頼](machine-inputs.md#モジュールの構成) と [セッションの状態](machine-conversations.md#セッションの状態) にも付けて送る**。承認資料・判断資料・会話の文の番号も、管理先に合わせて Redmine か GitHub へ向けるためである。承認の依頼で設定を読めないときの扱いは [セッションの承認](decisions.md#セッションの承認) にある
 - **URL は `https:` か `http:` で、資格情報・`?`・`#` を持たないものだけを送る**。無いか形が外れていれば null にし、フロントは番号をリンクにしない。URL はリポジトリに置かれ、公開してよいときだけ書く値なので、伏せない
 - **管理先が Redmine なら、題・閉じたか・NDF のマーカー（`ndf: waiting` など）を、コンテナの中の `ndf tickets show <番号>` で読む**。資格情報は redmine-cli が持ち、nd ランタイムは扱わない。会話の Bash と同じシークレットと `PATH` で打つ（[コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み)）。GitHub に尋ねるのは、止まった実行の PR の状態だけで、同じ番号の Issue は読まない
 - **1 件ごとに `ndf` を打つので、1 回の読み取りではリポジトリごとに 10 件までにする**。残りは次の回に読む。失敗が、チケットが見つからないか権限が無いためなら次のチケットへ進み、ほかの理由（つながらないなど）なら残りも読めないとみなして、その回はやめる。読めなかったチケットは 5 分空けて読み直す。シークレットを渡し直したら、その前に読めなかったものを、5 分も次の間隔も待たずに読み直す。前に Redmine から読んだ題も無ければ題を空にし、GitHub の題では埋めない

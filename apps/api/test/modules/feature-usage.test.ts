@@ -197,6 +197,8 @@ describe("saas_feature_usage.get", () => {
     expect(feature("local_inputs.create")).toMatchObject({ kind: "operation", status: "used", uses: 70 });
     expect([feature("teams.delete")?.status, feature("saas_flags.list")?.status, feature("saas_developer_modes.update")?.status]).toEqual(["not_judged", "not_judged", "not_judged"]);
     expect(feature("element_pick")).toEqual({ kind: "flag", name: "element_pick", status: "recent", uses: 0, days: [] });
+    // 端末の中だけで済む機能は数えられないので、使われていないとみなさない
+    expect(feature("message_history")).toEqual({ kind: "flag", name: "message_history", status: "not_judged", uses: 0, days: [] });
     expect(item?.features.filter((f) => f.kind === "flag").map((f) => f.name)).toEqual([...FEATURE_FLAG_NAMES]);
   });
 

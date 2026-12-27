@@ -558,7 +558,7 @@
     {
       "term": "Docker のサイドカー",
       "context": "execution",
-      "meaning": "docker を使うリポジトリのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
+      "meaning": "docker を使うリポジトリのセッションと、ミッションのセッションにだけ付ける、rootless の Docker を動かすコンテナ。セッションのコンテナとネットワークと作業場所を共有し、ホストの Docker には届かない",
       "source": "docs/nd-factory/detail/session-containers.md"
     },
     {

@@ -67,7 +67,7 @@ export const setupSessions = async (options: Parameters<typeof world>[0] = {}) =
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/ndf-home", installation_id: 1001, primary: true, added_at: AT }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: AT, work_project_id: WORK }));
-  for (const [machineId, userId] of [[MCH, OWNER], [MEMBER_MCH, MEMBER]] as const) w.machine(machineId, userId, { containers: "ready", runtime_version: "2026.1216.2230", runtime_features: ["own_issues", "editor", "repository_settings", "consultation", "consultation_diff", "mission", "account_secrets", "continue_run", "images"] });
+  for (const [machineId, userId] of [[MCH, OWNER], [MEMBER_MCH, MEMBER]] as const) w.machine(machineId, userId, { containers: "ready", runtime_version: "2026.1216.2230", runtime_features: ["own_issues", "editor", "repository_settings", "sub_patrols", "consultation", "consultation_diff", "mission", "account_secrets", "continue_run", "images"] });
   w.session({ project_id: WORK, repository: "acme/ndf-home", short_id: 1, consultation: MISSION_ROW });
   w.session({ session_id: DEV, short_id: 2, live_secrets: true });
   w.session({ machine_id: MEMBER_MCH, session_id: THEIRS, short_id: 1 });
@@ -109,7 +109,7 @@ export function setupAccount(options: Parameters<typeof world>[0] = {}) {
   w.table.seed("saas", writeRow(saasOwnerCodec, { ...base, user_id: OWNER, added_at: AT }));
   w.table.seed("saas", writeRow(saasOwnerMarkCodec, { ...base, owners: 1, assigned_at: AT }));
   for (const name of ["local_browser", "session_move"]) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
-  w.machine(MCH, OWNER, { runtime_version: "2026.1201.1200", runtime_features: ["runtime_update", "secret_transfer", "secret_check"] });
+  w.machine(MCH, OWNER, { runtime_version: "2026.1201.1200", runtime_features: ["runtime_update", "secret_transfer", "secret_check", "machine_stop"] });
   const row = (table: Parameters<typeof w.table.row>[0], pk: string, sk: string) => w.table.row(table, { pk, sk });
   const machine = () => row("local", `USER#${OWNER}`, `MACHINE#${MCH}`);
   const project = () => row("projects", `PROJECT#${PRJ}`, "PROJECT");

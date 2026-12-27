@@ -11,7 +11,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { useReloadOnChange, useReloadOnMark, useVisibleReload } from "../shared/visible-reload.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { lastBranchOf, lastHumanOf } from "./chunks.ts";
-import { forgetSessionFiles } from "./editor-connection.ts";
+import { forgetSessionFiles, restSessionFiles } from "./editor-connection.ts";
 import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
 import { failuresOf, hasMoving, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
@@ -294,7 +294,7 @@ function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
 }
 
 /**
- * セッションを削除したか、そのチームの席を失ったら、開いているファイルと書きかけを聞かずに消す。containers は今の値を読めた回だけ渡し、ほかは null。
+ * セッションを削除したか、そのチームの席を失ったら、開いているファイルと書きかけを聞かずに消す。止まったら、前に読んだツリーと残した接続だけを消す。containers は今の値を読めた回だけ渡し、ほかは null。
  * 前に見えていて今は見えないものだけを消すので、読めていない一覧や古い写しで書きかけを失わない @internal
  */
 export function useForgetGoneFiles(containers: readonly ContainerRow[] | null, teams: readonly TeamRow[] | null, projects: readonly ProjectRow[] | null): void {
@@ -307,6 +307,8 @@ export function useForgetGoneFiles(containers: readonly ContainerRow[] | null, t
     const projectIds = new Set(projects?.filter(({ team_id }) => teamIds.has(team_id)).map(({ project_id }) => project_id));
     const seated = teams === null || projects === null ? before.seated : new Set(containers.filter(({ project_id }) => projectIds.has(project_id)).map(containerKey));
     last.current = { listed, seated };
+    const stopped = new Set(containers.filter(({ state }) => state !== "running").map(containerKey));
+    restSessionFiles((key) => stopped.has(key));
     forgetSessionFiles((key) => (before.listed.has(key) && !listed.has(key)) || (before.seated.has(key) && !seated.has(key)));
   }, [containers, teams, projects]);
 }
