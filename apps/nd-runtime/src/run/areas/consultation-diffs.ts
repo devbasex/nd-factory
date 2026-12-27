@@ -24,7 +24,7 @@ export function createArea({ link: { exchange, finish }, sessions: { manager: se
   const doConsultationDiffs = async (): Promise<Step> => {
     const request = diffSender.next();
     if (request === null) return {};
-    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse);
+    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse, [request.session_id]);
     if (isSettled(failed)) diffSender.sent(request);
     return await finish(failed);
   };

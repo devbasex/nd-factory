@@ -12,7 +12,7 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   const doFeatureUsage = async (): Promise<Step> => {
     const item = asks.next();
     if (item === null) return {};
-    const { data, failed } = await exchange("feature_usage", "feature_usage/get", {}, featureUsageResponse);
+    const { data, failed } = await exchange("feature_usage", "feature_usage/get", {}, featureUsageResponse, [item.session_id]);
     const outcome: FeatureUsageOutcome | null = data !== null ? readOutcomeOf(data) : failed.kind === "rejected" ? { result: "failed", status: failed.status } : null;
     if (outcome !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.session_id);

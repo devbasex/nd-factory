@@ -24,6 +24,13 @@
         "window": "screen",
         "events": []
       },
+      "deploy-notice": {
+        "when": "ndf supervisor を回している間、結果（--wait の戻り）を受けるたびに前景で 1 回打ち、検証環境への反映の失敗と、成功に戻ったことを受け取る。「反映の途中の実行がある」と出たら次の結果のときに打ち、計画が空なら反映が終わる頃にもう一度打つ。失敗が出たら docs/operations/develop-with-nd-factory.md の「反映の結果を見る」で理由を調べて直す",
+        "command": "npm run --silent --prefix /work/nd-factory deploy-notice",
+        "avoid": "背景で繰り返し打つ（作業が残っているとみなされ、会話の引継ぎが進まない）。確認のロールの AWS の連携を選んでいないセッションで打つ",
+        "window": "screen",
+        "events": []
+      },
       "nd-doc-publish": {
         "when": "人に見せる報告・比較・図を共有文書に出し、返った URL を会話に書く（artifact は使わない）",
         "command": "nd-doc publish <ファイル>",

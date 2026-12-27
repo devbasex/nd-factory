@@ -209,7 +209,7 @@ flowchart LR
 | フロント | 所有PC の PC ごとのページの「動作環境」の下に、状態の行（動いている・止めています・休止中・終了しました・Docker が止まっています）と、状態に合うボタン（休ませる・終了する・戻す・今すぐ止める・この PC を切り離す）を置く。休止中の PC は、左の一覧のセッションの行にも「休止中」を出す |
 | API（[人に限る](detail/api.md#人に限る操作)） | `machine_stops.create`（休ませる・終了する・今すぐ止める）・`machine_starts.create`（戻す）。委任には開かない（[理由](#作った所)）。入出力は配列で、1 台でも要素 1 個の配列にする（Value 2） |
 | API（人に限る） | `machine_detaches.create`（切り離す。リポジトリごとの選び方と、確かめた数を持つ）。今の `machines.delete` と同じく [人に限る操作](detail/api.md#人に限る操作) にする。消したものは戻せない |
-| マシンの経路 | ハートビートの要求に `stop`（印の写し）、応答に `stop_wanted`。切り離しの一覧は `machine.detach_changes.update` で送る |
+| マシンの経路 | ハートビートの要求に `stop`（印の写し）、応答に `stop_wanted`。切り離しの指示と選んだ答えは応答の `detach_wanted` で渡し、変更の一覧は `machine.detach_changes.update` で送る |
 | PC のコマンド | `nd-runtime stop [--now]`・`start`・`quit`・`detach`。`status` に印を出す。`detach` は端末で一覧と選び方を出し、フロントで選んだ答えがあればそれを使う |
 
 ## 似た製品から取り込んだこと

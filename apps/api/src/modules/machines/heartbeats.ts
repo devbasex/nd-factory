@@ -235,11 +235,17 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   await settle("計画に無い自分の Issue の結果を書けない", undefined, () => local.ownIssuesResults(deps.db, auth.machineId, request.own_issues_results ?? [], nowMs));
   await settle("計画に入れる頼みの結果を書けない", undefined, () => local.queueAddResults(deps.db, auth.machineId, request.queue_add_results ?? [], nowMs));
 
+  // nd ランタイムが使える機能として知らせ、同じ名前のフィーチャートグルが持ち主に On か
+  const isServed = async (name: "context_extension" | "local_environment"): Promise<boolean> => supportsFeature(context.runtime, name) && (await deps.featureFlags?.isOn(name, auth.userId)) === true;
   // 会話の量の上限の延長（#2333）。前の版の nd ランタイムとトグルが Off の間は、受けず、渡さない。結果は一時停止の間も受ける
-  const isExtendable = supportsFeature(context.runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
+  const isExtendable = await isServed("context_extension");
   if (isExtendable) await settle("延長の待ちを書けない", undefined, () => local.contextExtensionsHeartbeat(deps.db, auth.machineId, request.context_extensions ?? [], request.context_extension_results ?? [], nowMs));
   // 読めなければ載せず、次のハートビートで渡す
   const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
+  // ローカル検証環境（#2947）。扱えない版とトグルが Off の間は、受けず、渡さない。状態と結果は一時停止の間も受ける
+  const hasLocalEnvs = await isServed("local_environment");
+  if (hasLocalEnvs) await settle("ローカル検証環境の状態を書けない", undefined, () => local.localEnvsHeartbeat(deps.db, row, request.local_envs ?? [], request.local_env_results ?? [], nowMs));
+  const localEnvsWanted = hasLocalEnvs && !request.paused ? await settle("ローカル検証環境への頼みを読めない", [], () => local.localEnvsWanted(deps.db, row)) : [];
 
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(auth, deps, local, settle);
@@ -298,6 +304,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...(ownAsks.adds.length === 0 ? {} : { queue_adds_wanted: ownAsks.adds }),
       ...(testsWanted.length === 0 ? {} : { acceptance_tests_wanted: testsWanted }),
       ...(extensionAnswers.length === 0 ? {} : { context_extension_answers: extensionAnswers }),
+      ...(localEnvsWanted.length === 0 ? {} : { local_envs_wanted: localEnvsWanted }),
       ...(resumes.settled.length === 0 ? {} : { resumes_settled: resumes.settled }),
       ...flagged("has_ndf_setting_changes", hasNdfChanges),
       ...flagged("has_secret_scans", hasSecretScans),

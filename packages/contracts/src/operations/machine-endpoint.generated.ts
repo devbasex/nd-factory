@@ -45,6 +45,7 @@ export * from "./machine/conversations.ts";
 export * from "./machine/feature-usage.ts";
 export * from "./machine/github-requests.ts";
 export * from "./machine/heartbeats.ts";
+export * from "./machine/local-envs.ts";
 export * from "./machine/local-inputs.ts";
 export * from "./machine/machine-detaches.ts";
 export * from "./machine/mission-tokens.ts";
@@ -144,4 +145,5 @@ export const RUNTIME_FEATURES = [
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
+  | "local_environment"
   | "machine_detach";

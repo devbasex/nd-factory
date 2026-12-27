@@ -1,0 +1,6 @@
+{
+  "term": "反映の失敗の知らせ",
+  "context": "platform",
+  "meaning": "検証環境への反映が失敗したコミットと段を、オーガナイザーが 1 回だけ受け取る知らせ。成功に戻ったことも 1 回出す。オーガナイザーが `npm run deploy-notice` を打ち、確認のロールで読む。運用者のメールへ送る「反映の止まりの警告」とは別のもの",
+  "source": "docs/nd-factory/detail/pipeline.md"
+}

@@ -11,7 +11,7 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
   const doSessionMessages = async (): Promise<Step> => {
     const item = messages.next();
     if (item === null) return {};
-    const { data, failed } = await exchange("session_messages", "session_messages/create", item, sessionMessageResponse);
+    const { data, failed } = await exchange("session_messages", "session_messages/create", item, sessionMessageResponse, [item.session_id]);
     // 応答が届かなければ、同じ依頼の ID で送り直す。API は二重に残さない
     const outcome: SessionMessageOutcome | null = data !== null ? outcomeOf(data.result) : failed.kind === "rejected" ? { result: "failed", status: failed.status } : null;
     if (outcome !== null) {
