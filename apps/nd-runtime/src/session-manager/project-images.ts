@@ -1,13 +1,12 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type ProjectImageProblem, SESSION_PROBLEM_TEXT_MAX } from "@nd-factory/contracts/rows/local";
-import { redact } from "@nd-factory/core/redact";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { commitSha } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { PROJECT_DOCKERFILE_NONE, projectBuildArgs, projectDockerfileDigest, projectImageTag } from "../project-image.ts";
 import { contentTag, readSessionFiles, writeImageContext } from "../session-image.ts";
-import { authMounts, BuildTimedOut, IMAGE_DIR, LABEL, LONG_MS, PREPARE_RETRY_MS, REPOSITORY_LABEL, SessionFailure, sessionNames, START_MS, Superseded, textOf } from "../session-containers.ts";
+import { authMounts, BuildTimedOut, IMAGE_DIR, LABEL, LONG_MS, maskLines, PREPARE_RETRY_MS, REPOSITORY_LABEL, SessionFailure, sessionNames, START_MS, Superseded, textOf } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { ImageBuilder, SessionImages } from "./images.ts";
 
@@ -15,16 +14,12 @@ import type { ImageBuilder, SessionImages } from "./images.ts";
 
 /** プロジェクトのイメージの起動の確かめ（project-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
 const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V';
+/** 起動の確かめを、一時のコンテナで打つ `docker` の引数 */
+export const projectImageCheckArgs = (tag: string): string[] => ["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", tag, "sh", "-c", PROJECT_IMAGE_CHECK];
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
 const PROJECT_BUILD_TAIL_LINES = 20;
 /** session.sh の project-dockerfile の答え */
 const projectDockerfileAnswer = z.object({ commit: commitSha, dockerfile: z.string().nullable() });
-/** 出力を 1 行ずつ伏せ字に通す */
-const maskLines = (text: string): string =>
-  text
-    .split("\n")
-    .map((line) => String(redact(line)))
-    .join("\n");
 
 /** セッションに使うイメージ。dockerfile はコンテナのラベルに付けるプロジェクトの Dockerfile の要約値、problem は共通のイメージに戻した理由 */
 export type ProjectChoice = { readonly image: string; readonly dockerfile: string; readonly problem?: ProjectImageProblem };
@@ -59,7 +54,7 @@ export function createProjectBuilds(deps: ManagerDeps, host: SessionHost, { buil
       await build(args.project, undefined, dockerfile);
       await writeImageContext(context, files);
       await build(args.finish, undefined, undefined, Math.max(1, LONG_MS - (now() - started)));
-      const checked = await launch(["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", tag, "sh", "-c", PROJECT_IMAGE_CHECK], START_MS);
+      const checked = await launch(projectImageCheckArgs(tag), START_MS);
       if (checked.code !== 0) {
         problem = { code: "check_failed", text: maskLines(textOf(checked)) };
         await run(["rmi", tag]);

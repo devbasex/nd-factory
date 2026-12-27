@@ -1,0 +1,9 @@
+{
+  "order": 10,
+  "description": "Web Push の通知",
+  "descriptionKey": "feature_flag.notice_web_push",
+  "defaultValue": true,
+  "kind": "ops",
+  "removeBy": null,
+  "issue": "#1686"
+}

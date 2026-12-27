@@ -26,6 +26,7 @@ import { createPolls } from "./run/polls.ts";
 import { createQueues } from "./run/queues.ts";
 import { createReadings } from "./run/readings.ts";
 import { createSessions } from "./run/sessions.ts";
+import { PUBLISHED_SESSION_IMAGE, readSessionFiles } from "./session-image.ts";
 import { createSnapshot } from "./run/snapshot.ts";
 import { createStops } from "./run/stops.ts";
 import { createStorage } from "./run/storage.ts";
@@ -145,6 +146,7 @@ async function assemble(base: RunBase) {
       authHolds: async () => await sessions.manager.authHolds(),
     },
     devContainers: { scan: async () => await dev.scan(), run: async (id, command) => await dev.run(id, command) },
+    sessionParts: { containersAllowed, dir, bundlePath: baseCollector.bundlePath, files: readSessionFiles, published: PUBLISHED_SESSION_IMAGE, values: () => sessions.manager.values },
     startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
     removeCollector: async () => await sessions.manager.removeCollector(),
     restoreCollector: async () => await sessions.manager.restoreCollector(),

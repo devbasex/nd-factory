@@ -3,6 +3,7 @@ import * as auth from "./runtime-channel/auth.ts";
 import * as devContainers from "./runtime-channel/dev-containers.ts";
 import * as editor from "./runtime-channel/editor.ts";
 import * as queues from "./runtime-channel/queues.ts";
+import * as sessionContainers from "./runtime-channel/session-containers.ts";
 import * as sessions from "./runtime-channel/sessions.ts";
 
 // nd ランタイムの本体と nd ランタイムのコンテナの通り道の形（docs/nd-factory/runtime-split.md の「本体とコンテナの通信」。#1765）。
@@ -30,18 +31,18 @@ export const RPC_ERROR = { methodNotFound: -32601, invalidParams: -32602, intern
 // jobs は、コンテナの部分が行える仕事の名前。本体は、ここにある仕事だけを任せる。版が 2 までのものは載せないので、仕事を任せない
 export const channelHello = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), protocol: z.int().min(1), jobs: z.array(z.string().max(64)).max(256).default([]) });
 
-// 機能のまとまり。認証と文書・開発コンテナ・エディター・キュー・セッション
-type Areas = { auth: typeof auth; dev_containers: typeof devContainers; editor: typeof editor; queues: typeof queues; sessions: typeof sessions };
+// 機能のまとまり。認証と文書・開発コンテナ・エディター・キュー・セッションのコンテナ・セッション
+type Areas = { auth: typeof auth; dev_containers: typeof devContainers; editor: typeof editor; queues: typeof queues; session_containers: typeof sessionContainers; sessions: typeof sessions };
 export type ChannelArea = keyof Areas;
 
 // Docker の決めた操作。コンテナの部分が本体に頼めるのは、ここにある名前と引数だけ
-export const dockerOperation = z.discriminatedUnion("name", [...auth.OPERATIONS, ...devContainers.OPERATIONS, ...editor.OPERATIONS, ...queues.OPERATIONS, ...sessions.OPERATIONS]);
+export const dockerOperation = z.discriminatedUnion("name", [...auth.OPERATIONS, ...devContainers.OPERATIONS, ...editor.OPERATIONS, ...queues.OPERATIONS, ...sessionContainers.OPERATIONS, ...sessions.OPERATIONS]);
 export type DockerOperation = z.infer<typeof dockerOperation>;
 /** まとまり 1 つの、Docker の決めた操作 */
 export type AreaOperation<A extends ChannelArea> = z.infer<Areas[A]["OPERATIONS"][number]>;
 
 // セッションの仕事。本体がコンテナの部分に頼む（#1766）。頼みの名前は、JSON-RPC の method にする
-export const SESSION_JOBS = { ...auth.JOBS, ...devContainers.JOBS, ...editor.JOBS, ...queues.JOBS, ...sessions.JOBS } as const;
+export const SESSION_JOBS = { ...auth.JOBS, ...devContainers.JOBS, ...editor.JOBS, ...queues.JOBS, ...sessionContainers.JOBS, ...sessions.JOBS } as const;
 type JobsOf<T extends Record<string, { params: z.ZodType; result: z.ZodType }>> = { readonly [N in keyof T]: (params: z.infer<T[N]["params"]>) => Promise<z.infer<T[N]["result"]>> };
 export type SessionJobs = JobsOf<typeof SESSION_JOBS>;
 /** まとまり 1 つの、セッションの仕事 */

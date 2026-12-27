@@ -37,14 +37,17 @@ export const VERSION_SOURCES = {
 } as const;
 export type VersionSource = keyof typeof VERSION_SOURCES;
 
+/** NDF が配る環境定義の見本（#2903。docs/nd-factory/local-environment.md の「NDF との分担」） */
+export const LOCAL_ENV_SAMPLES = ["web/.ndf/local-env.json", "mobile/expo.local-env.json", "mobile/flutter.local-env.json"].map((path) => `plugins/ndf/skills/local-env/assets/${path}`);
+
 /** 取るコミット。固定の点はコミットを、先端はリポジトリの既定の枝（`HEAD` が指す枝）を引く */
 export type ContractRev = { kind: "fixed"; commit: string } | { kind: "tip" };
 
 /**
  * 1 つのコミットの契約のファイル。`json` の鍵は `C/` からの相対パス。`versions` は、そのコミットの NDF が返す形の版
- * （コードか定数が見つからなければ null。照合が食い違いにする）
+ * （コードか定数が見つからなければ null。照合が食い違いにする）。`samples` は、環境定義の見本の中身（パスごと。無ければ null）
  */
-export type ContractFiles = { commit: string; json: Record<string, unknown>; versions: Record<VersionSource, number | null> };
+export type ContractFiles = { commit: string; json: Record<string, unknown>; versions: Record<VersionSource, number | null>; samples: Record<string, string | null> };
 
 /** コードの中の `<名前> = <整数>` の行から値を読む。無ければ null */
 export const versionIn = (text: string, name: string): number | null => {
@@ -125,7 +128,8 @@ export async function fetchContract(rev: ContractRev, repoUrl: string, workDir: 
     const text = await git(workDir, ["show", `${commit}:${path}`]).catch(() => null);
     versions[kind] = text === null ? null : versionIn(text, name);
   }
-  return { commit, json, versions };
+  const samples = Object.fromEntries(await Promise.all(LOCAL_ENV_SAMPLES.map(async (path) => [path, await git(workDir, ["show", `${commit}:${path}`]).catch(() => null)] as const)));
+  return { commit, json, versions, samples };
 }
 
 /**

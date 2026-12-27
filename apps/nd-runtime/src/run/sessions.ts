@@ -121,6 +121,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     dir,
     machineId,
     docker,
+    operate: runtimeContainer.operate,
     collectorName: collector.name,
     collectorReplaced: runtimeContainer.open,
     bundlePath: collector.bundlePath,
@@ -172,7 +173,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     places: sessionPlaces,
     isRunning: async (sessionId: string): Promise<boolean> => (await sessionPlaces()).some((place) => place.container_id === sessionId),
     /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
-    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: runtimeContainer.operate, signal })),
+    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, maskedRunnerOf, operate: async (operation) => await runtimeContainer.operate(operation), signal })),
     /** セッションのコンテナの名前 */
     containerOf,
     generations,

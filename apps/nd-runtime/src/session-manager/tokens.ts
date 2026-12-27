@@ -1,5 +1,6 @@
 import type { CloudTokens, SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { SCRIPT, SessionFailure, sessionNames, SHORT_MS, Superseded } from "../session-containers.ts";
+import type { SessionValues } from "../session-secrets.ts";
 import type { ManagerDeps } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -29,6 +30,13 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     return (await mission("write", JSON.stringify({ api, token })))?.code === 0;
   };
 
+  /** クラウドの証明を受け取って置く。受け取れなければ偽 */
+  const takeCloudTokens: SessionValues["takeCloudTokens"] = async ({ session_id, generation }) =>
+    await deps.receiveCloudTokens({ session_id, generation }).then(
+      () => true,
+      () => false,
+    );
+
   /** 渡すと決めたクラウドの証明を受け取って置く。前に置いた証明は残さない */
   const placeCloudTokens = async (i: SessionInstruction, container: string, running: boolean): Promise<void> => {
     // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した証明を残さない。
@@ -37,10 +45,7 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     const removed = !running || (await cloudScript(container, "remove"));
     if (i.cloud_tokens !== true) return;
     if (!removed) throw new SessionFailure("secrets_unavailable", "");
-    const received = await deps.receiveCloudTokens({ session_id: i.session_id, generation: i.generation }).then(
-      () => true,
-      () => false,
-    );
+    const received = await takeCloudTokens(i);
     if (signal?.aborted === true) throw new Superseded();
     if (!received) throw new SessionFailure("secrets_unavailable", "");
   };
@@ -52,6 +57,6 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, container, running);
   };
 
-  return { cloudScript, placeMissionToken, placeValues };
+  return { cloudScript, takeCloudTokens, placeMissionToken, placeValues };
 }
 export type TokenPlacer = ReturnType<typeof createTokenPlacer>;

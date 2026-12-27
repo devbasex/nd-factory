@@ -17,7 +17,7 @@ const START_CLAUDE_MS = 10 * 60_000;
 /** 会話を起こす手順が、会話が始まらずに 1 回起こし直したときに出す行の頭。続きは理由（session.sh の `unstarted`） */
 const RELAUNCHED_PREFIX = "relaunched: ";
 /** 作業場所を作り直す一時のコンテナで、作業場所のボリュームを置く場所。イメージの /work を写せるよう、別の場所にする */
-const FRESH_WORK = "/nd-fresh-work";
+export const FRESH_WORK = "/nd-fresh-work";
 
 /** 会話を起こす手順 `start` に渡す、テーマの ID・theme.md の案のフォルダ・ミッションのセッションのブランチ。開発のセッションでは空 */
 export const consultationArgs = (i: SessionInstruction): string[] => {

@@ -10,9 +10,9 @@ import type { ContainerFiles } from "./container-files.ts";
 /** NDF の更新を待つ長さ。中の手順が自分で打ち切る長さの合計より長くする */
 const NDF_UPDATE_MS = 10 * 60_000;
 /** AI の CLI を最新にするのを待つ長さ。過ぎたら、今ある版で始める */
-const CLI_UPDATE_MS = 15 * 60_000;
+export const CLI_UPDATE_MS = 15 * 60_000;
 /** AI の CLI を最新にする手順を置く場所。始めるときと再開するときに今の版を置いて、root で打つ */
-const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
+export const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
 
 /** コンテナの中の道具 */
 export function createContainerTools(deps: ManagerDeps, { run }: SessionHost, { replaceScript }: ContainerFiles) {

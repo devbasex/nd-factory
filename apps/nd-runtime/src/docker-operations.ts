@@ -4,6 +4,7 @@ import * as auth from "./docker-operations/auth.ts";
 import * as devContainers from "./docker-operations/dev-containers.ts";
 import * as editor from "./docker-operations/editor.ts";
 import * as queues from "./docker-operations/queues.ts";
+import * as sessionContainers from "./docker-operations/session-containers.ts";
 import * as sessions from "./docker-operations/sessions.ts";
 
 // Docker の決めた操作（docs/nd-factory/runtime-split.md の「Docker の決めた操作」）。Docker を操作するのは本体だけで、
@@ -11,7 +12,7 @@ import * as sessions from "./docker-operations/sessions.ts";
 // 中身は、機能のまとまりごとに docker-operations/ のファイルが持つ
 
 type Operations = { readonly [Name in DockerOperation["name"]]: (deps: DockerOperationDeps, params: Extract<DockerOperation, { name: Name }>) => Promise<unknown> };
-const OPERATIONS: Operations = { ...auth.OPERATIONS, ...devContainers.OPERATIONS, ...editor.OPERATIONS, ...queues.OPERATIONS, ...sessions.OPERATIONS };
+const OPERATIONS: Operations = { ...auth.OPERATIONS, ...devContainers.OPERATIONS, ...editor.OPERATIONS, ...queues.OPERATIONS, ...sessionContainers.OPERATIONS, ...sessions.OPERATIONS };
 
 /** 操作の名前（記録用）。名前の形でなければ伏せる */
 export function operationName(params: unknown): string {

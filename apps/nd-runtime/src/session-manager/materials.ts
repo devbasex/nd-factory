@@ -6,7 +6,7 @@ import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 // 相談の材料の受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」、work-repository.md の「材料を足す」）
 
 /** 相談のリポジトリの受け渡しのボリュームを、一時のコンテナの中でマウントする場所 */
-const EXCHANGE = "/nd-exchange";
+export const EXCHANGE = "/nd-exchange";
 /** 相談の材料に入れる、閉じた Issue の日数（work-repository.md の「材料を足す」） */
 const MATERIAL_CLOSED_DAYS = 30;
 

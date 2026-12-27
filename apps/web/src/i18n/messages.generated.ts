@@ -21,6 +21,7 @@ import enLocalAsk from "./messages/en/local/ask.json";
 import enLocalBrowser from "./messages/en/local/browser.json";
 import enLocalControl from "./messages/en/local/control.json";
 import enLocalEditor from "./messages/en/local/editor.json";
+import enLocalEnv from "./messages/en/local/env.json";
 import enLocalFiles from "./messages/en/local/files.json";
 import enLocalGithub from "./messages/en/local/github.json";
 import enLocalList from "./messages/en/local/list.json";
@@ -91,6 +92,7 @@ import jaLocalAsk from "./messages/ja/local/ask.json";
 import jaLocalBrowser from "./messages/ja/local/browser.json";
 import jaLocalControl from "./messages/ja/local/control.json";
 import jaLocalEditor from "./messages/ja/local/editor.json";
+import jaLocalEnv from "./messages/ja/local/env.json";
 import jaLocalFiles from "./messages/ja/local/files.json";
 import jaLocalGithub from "./messages/ja/local/github.json";
 import jaLocalList from "./messages/ja/local/list.json";
@@ -163,6 +165,7 @@ export const en = {
   ...enLocalBrowser,
   ...enLocalControl,
   ...enLocalEditor,
+  ...enLocalEnv,
   ...enLocalFiles,
   ...enLocalGithub,
   ...enLocalList,
@@ -260,6 +263,7 @@ export const en = {
     ...enLocalBrowser["local"],
     ...enLocalControl["local"],
     ...enLocalEditor["local"],
+    ...enLocalEnv["local"],
     ...enLocalFiles["local"],
     ...enLocalGithub["local"],
     ...enLocalList["local"],
@@ -337,6 +341,7 @@ export const ja = {
   ...jaLocalBrowser,
   ...jaLocalControl,
   ...jaLocalEditor,
+  ...jaLocalEnv,
   ...jaLocalFiles,
   ...jaLocalGithub,
   ...jaLocalList,
@@ -434,6 +439,7 @@ export const ja = {
     ...jaLocalBrowser["local"],
     ...jaLocalControl["local"],
     ...jaLocalEditor["local"],
+    ...jaLocalEnv["local"],
     ...jaLocalFiles["local"],
     ...jaLocalGithub["local"],
     ...jaLocalList["local"],

@@ -1,0 +1,9 @@
+{
+  "order": 50,
+  "description": "手元の Chrome（docs/nd-factory/local-browser.md）。登録の一覧・追加・変更・削除の操作",
+  "descriptionKey": "feature_flag.local_browser",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-23",
+  "issue": "#2206"
+}

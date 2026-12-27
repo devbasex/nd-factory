@@ -1,0 +1,9 @@
+{
+  "order": 60,
+  "description": "停止中のセッションを別の PC で再開する（docs/nd-factory/session-move.md）。再開用のコピーを作ることと、移す先の PC の指定と選択",
+  "descriptionKey": "feature_flag.session_move",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-24",
+  "issue": "#2247"
+}

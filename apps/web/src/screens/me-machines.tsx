@@ -37,6 +37,7 @@ import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { DetachButton, type DetachedMachine, DetachedSteps } from "./shared/machine-detach.tsx";
+import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -227,6 +228,14 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         state: environmentState(machine),
         value: machine.state === "suspended" ? t("settings.machines.suspended") : restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />,
         body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} detach={<DetachButton machine={machine} online={online} busy={action.busy} onPress={() => startRemoval("machine_detaches.create", machine)} />} />,
+      },
+      {
+        // フィーチャートグル local_environment が Off の間は、枠が出さない（settings/served-items.ts）
+        id: "local-env",
+        title: "local.env.title",
+        state: null,
+        value: <LocalEnvsSummary {...{ client, io, returnTo }} target={{ machineId: machine.machine_id }} />,
+        body: <LocalEnvs {...{ client, io, returnTo }} target={{ machineId: machine.machine_id }} />,
       },
       {
         id: "auth",

@@ -54,6 +54,7 @@ const NARROW_SPECS = {
       "dock-panels",
       "editor-panel",
       "frame",
+      "local-envs",
       "machine-detach",
       "machine-stop",
       "menu-place",

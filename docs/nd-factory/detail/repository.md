@@ -112,7 +112,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 生成するファイル | 作り直すコマンド |
 | --- | --- |
 | `package-lock.json` | `npm install --package-lock-only` |
-| 契約の生成物（`packages/contracts/generated/**`・設定と [承認の証拠](ndf-contract.md#承認の証拠) の JSON Schema・`infra/settings.example.json`・[マシンの経路の形](contracts.md#モジュールの構成) を集めた `machine-endpoint.generated.ts`）と、API の [手元の会話の入口](machines.md#モジュールの構成) を集めた `parts.generated.ts` と、[コンテナの中の手順](session-images.md#コンテナの中の手順の組み立て) の `session.sh` と、フロントの色の CSS・経路と操作の対応表・翻訳のファイルを合わせたもの | `npm run generate` |
+| 契約の生成物（`packages/contracts/generated/**`・設定と [承認の証拠](ndf-contract.md#承認の証拠) の JSON Schema・`infra/settings.example.json`・[マシンの経路の形](contracts.md#モジュールの構成) を集めた `machine-endpoint.generated.ts`・[フラグの定義](saas-admin.md#フラグの定義) を集めた `feature-flags.generated.ts`）と、API の [手元の会話の入口](machines.md#モジュールの構成) を集めた `parts.generated.ts` と、[コンテナの中の手順](session-images.md#コンテナの中の手順の組み立て) の `session.sh` と、フロントの色の CSS・経路と操作の対応表・翻訳のファイルを合わせたもの | `npm run generate` |
 
 - **生成物の衝突は、作り直せば必ず解ける**。並んで進む Pull Request が同じ契約や依存を変えると、生成物だけがぶつかる。AI に手で合わせさせると、時間がかかるうえ、元と食い違う中身を作りうる
 - **`npm run generate` の組は、このコマンドが書くファイルと同じにする**。挙げ漏らしたファイルが衝突すると AI に回り、挙げすぎると生成物でないファイルの衝突を作り直しで上書きしてしまう。生成物を足したら、ここにも足す。古い生成物は CI の `check` が落とす（[契約の生成物](contracts.md#流れ)）

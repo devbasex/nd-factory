@@ -1,0 +1,9 @@
+{
+  "order": 70,
+  "description": "会話の量の上限の延長（docs/nd-factory/context-extension.md）。始める指示の名乗りの印・待ちの受け取りと一覧・答えの操作",
+  "descriptionKey": "feature_flag.context_extension",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-24",
+  "issue": "#2333"
+}
