@@ -870,6 +870,12 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/glossary/terms/設計・リリース承認.json": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "docs/nd-factory/manual/add-project.md": {
       "lines": 3,
       "reasons": [
@@ -900,6 +906,24 @@
       "reasons": [
         "other_product",
         "physical"
+      ]
+    },
+    "docs/nd-factory/mock/design-approval/README.md": {
+      "lines": 5,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/design-approval/check.mjs": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/mock/design-approval/index.html": {
+      "lines": 10,
+      "reasons": [
+        "other_product"
       ]
     },
     "docs/nd-factory/mock/documents/check.mjs": {
