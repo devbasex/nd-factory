@@ -89,7 +89,7 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
 // 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
@@ -214,7 +214,7 @@ function listHandler(deps: LocalDeps): Handler {
     const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
     const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, docker_problem, state, step, problem, unsaved, stop_left, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -238,6 +238,7 @@ function listHandler(deps: LocalDeps): Handler {
       ...(clouds === undefined || clouds.length === 0 ? {} : { clouds }),
       ...(live_secrets === true ? { live_secrets } : {}),
       ...(project_image === undefined ? {} : { project_image }),
+      ...(docker_problem === undefined ? {} : { docker_problem }),
       state,
       step,
       problem,
@@ -1211,7 +1212,7 @@ function afterReport(row: SessionContainerRow, report: SessionReport, now: strin
       return { step: report.step };
     case "running":
       // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
-      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }) };
+      return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
     case "stopped":
       return { ...ENDED, state: "stopped", problem: isRestartCancelled(row) ? row.problem : null, unsaved: report.unsaved ?? null, ...(report.left === undefined ? {} : { stop_left: report.left }) };
     case "deleted":
@@ -1296,6 +1297,7 @@ function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patc
   const marks: (keyof Patch)[] = [];
   if (report.kind === "running" && report.live_secrets !== true && row.live_secrets === true) marks.push("live_secrets");
   if (report.kind === "running" && report.project_image === undefined && row.project_image !== undefined) marks.push("project_image");
+  if (report.kind === "running" && report.docker_problem === undefined && row.docker_problem !== undefined) marks.push("docker_problem");
   if (row.restart_at !== undefined && after.state !== undefined) marks.push("restart_at");
   return marks;
 }

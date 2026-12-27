@@ -51,7 +51,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const secrets = createSecretPlacer(deps, host, queue, tools);
   const tokens = createTokenPlacer(deps, files, secrets);
   const collector = createCollector(deps, host);
-  const sidecars = createSidecars(deps, host, files);
+  const sidecars = createSidecars(deps, host, files, secrets);
 
   const consultations = createConsultations(deps, host, images);
   const stops = createStops(deps, host, queue, files);

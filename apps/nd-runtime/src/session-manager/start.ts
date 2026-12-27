@@ -80,35 +80,33 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
     return await parts.projectImages.projectImageOf(i.repository, names.auth, tag);
   };
 
-  /** Docker を使うリポジトリに、サイドカーを付ける。`cloned` は clone の出力。テーマの相談には付けない */
-  const attachSidecar = async (i: SessionInstruction, names: Names, tag: string, cloned: string, step: Step): Promise<void> => {
+  /** Docker を使うリポジトリに、サイドカーを付ける。`cloned` は clone の出力。テーマの相談には付けない。Docker の無いまま始めるなら、その理由を返す */
+  const attachSidecar = async (i: SessionInstruction, names: Names, tag: string, cloned: string, step: Step): Promise<string | undefined> => {
     // ミッションのセッションは ndf-home のほかのリポジトリも clone して開発するので、ndf-home が Docker を使わなくても付ける
-    if (missionBranchOf(i) !== null || (!isThemeTalk(i) && cloned.includes("docker: yes"))) {
-      step("sidecar");
-      await parts.sidecars.shareWork(tag, names.work);
-      await parts.sidecars.ensureSidecar(names, i.session_id);
-    }
+    if (missionBranchOf(i) === null && (isThemeTalk(i) || !cloned.includes("docker: yes"))) return undefined;
+    step("sidecar");
+    return await parts.sidecars.startSidecar(i, names, tag);
   };
 
-  /** 会話を起こす前に、コンテナの中のものを今の版にし、会話が読むものを置く。`unread` は読めなかった材料 */
-  const furnish = async (i: SessionInstruction, names: Names, chosen: ProjectChoice, unread: readonly string[]): Promise<void> => {
+  /** 会話を起こす前に、コンテナの中のものを今の版にし、会話が読むものを置く。`unread` は読めなかった材料、`dockerProblem` は Docker の無いまま始める理由 */
+  const furnish = async (i: SessionInstruction, names: Names, chosen: ProjectChoice, unread: readonly string[], dockerProblem: string | undefined): Promise<void> => {
     await parts.preparation.refreshContainer(i, names.container);
     if (i.consultation !== undefined) {
       await parts.materials.noteMaterials(i, names.container, unread);
       // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
       if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
     }
-    if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, names.container);
+    if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, names.container, dockerProblem);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
   };
 
   /** 始まった知らせ */
-  const startedReport = async (i: SessionInstruction, names: Names, chosen: ProjectChoice, cloned: string): Promise<SessionReport> => {
+  const startedReport = async (i: SessionInstruction, names: Names, chosen: ProjectChoice, cloned: string, dockerProblem: string | undefined): Promise<SessionReport> => {
     const facts = isThemeTalk(i) ? undefined : repositoryFactsOf(cloned);
     // シークレットの置き場を付けない相談には、後からも渡せない
     const live = (i.consultation === undefined || i.secrets === true) && (await parts.secrets.readsLiveSecrets(names.container));
-    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }) };
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }), ...(dockerProblem === undefined ? {} : { docker_problem: dockerProblem }) };
   };
 
   return { prepareImage, chooseImage, attachSidecar, furnish, startedReport };
@@ -152,18 +150,18 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
     const cloned = await script(await execIn(names, ["clone", i.repository, ...branchArgs(i)], LONG_MS), "clone_failed");
     const unread = i.consultation === undefined ? [] : await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
     await restoreCarry(i, names.container, step);
-    await stages.attachSidecar(i, names, tag, cloned, step);
+    const dockerProblem = await stages.attachSidecar(i, names, tag, cloned, step);
 
     await placeHandoff(i, names.container, step);
     await placeValues(i, names.container, running, keepsValues, step);
 
     step("claude");
-    await stages.furnish(i, names, chosen, unread);
+    await stages.furnish(i, names, chosen, unread, dockerProblem);
     await mustBeGranted(i);
     await startClaude(i, names, consultationArgs(i));
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
-    return await stages.startedReport(i, names, chosen, cloned);
+    return await stages.startedReport(i, names, chosen, cloned, dockerProblem);
   };
 
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {

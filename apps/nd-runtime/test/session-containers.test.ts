@@ -71,6 +71,10 @@ function fakeDocker() {
     version: "29.4.3",
     /** `docker info` の MemTotal。空なら読めない */
     memTotal: "",
+    /** コンテナの中の `/proc/self/uid_map`。空なら読めない */
+    uidMap: "",
+    /** サイドカーが起動してすぐ終わるときの、サイドカーの出力 */
+    sidecarError: null as string | null,
     /** サイドカーの cgroup の `oom_kill` */
     memoryKills: 0,
     containers: new Map<string, Made>(),
@@ -108,6 +112,10 @@ function fakeDocker() {
       if (first === "exec" && args.includes("sh") && String(args.at(-2)).startsWith("/work/") && fake.workDenied.has(option("--user")[0] ?? "node")) return bad(2, `sh: 1: cannot create ${String(args.at(-2))}.1: Permission denied`);
       if (first === "version") return ok(`${fake.version}\n`);
       if (first === "info") return ok(`${fake.memTotal}\n`);
+      if (first === "run" && args.at(-1) === "/proc/self/uid_map") return ok(fake.uidMap);
+      if (first === "logs") return bad(0, fake.sidecarError ?? "");
+      if (first === "exec" && third === "docker" && args[3] === "version" && fake.sidecarError !== null) return bad(1, "Cannot connect to the Docker daemon");
+      if (first === "start" && second === NAMES.sidecar && fake.sidecarError !== null) return ok();
       if (first === "exec" && args[2] === "sh" && args[3] === "-c" && String(args[4]).includes("find /tmp")) return fake.clearTmp(String(args[4]));
       if (first === "exec" && args.at(-1) === "/opt/nd-session/secrets-env.sh") return fake.loader ? ok() : bad(1, "");
       if (first === "exec" && args.at(-1) === "/sys/fs/cgroup/memory.events") return ok(`max 9\noom 1\noom_kill ${fake.memoryKills}\noom_group_kill 0\n`);
@@ -896,6 +904,60 @@ describe("始める・停止・再開・削除", () => {
     expect(running).toBe(true);
     expect(args).toEqual(expect.arrayContaining(["--network", `container:${NAMES.container}`, "--memory", String(4 * GIB), "--memory-swap", String(8 * GIB)]));
     expect(args).not.toContain("--privileged");
+  });
+
+  // rootless の Docker の中で、本物のサイドカーが出したもの（2026-12-27）
+  const REFUSED = "[rootlesskit:parent] error: failed to setup UID/GID map: newuidmap 71 [0 1000 1 1 100000 65536] failed: newuidmap: write to uid_map failed: Operation not permitted";
+  const missionStart = (over: Partial<SessionInstruction> = {}) => instruction({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", mission: true } as never, ...over });
+  const noted = (docker: FakeDocker) => docker.calls.filter((c) => c.includes("/opt/nd-session/docker-problem.json"));
+
+  it("サイドカーを起こせない PC でも、ミッションのセッションは始め、理由を知らせと会話の案内へ渡す。起こせるようになって再開したら消す（#2837）", async () => {
+    const docker = fakeDocker();
+    const problems: string[] = [];
+    let waits = 0;
+    const m = manager(docker, { onProblem: (reason: string) => problems.push(reason), wait: async () => void (waits += 1) });
+    docker.sidecarError = REFUSED;
+    const [report] = await process(m, missionStart());
+    expect(report).toMatchObject({ kind: "running", docker_problem: REFUSED });
+    expect(problems).toContain("session_sidecar_not_started");
+    // 終わったサイドカーを待ち続けない
+    expect(waits).toBe(0);
+    expect(docker.containers.has(NAMES.sidecar)).toBe(false);
+    expect(docker.inputs.find((i) => i.args.includes("/opt/nd-session/docker-problem.json"))?.input).toBe(JSON.stringify({ text: REFUSED }));
+    docker.sidecarError = null;
+    await process(m, missionStart({ kind: "stop", generation: 2 }));
+    const [resumed] = await process(m, missionStart({ generation: 3 }));
+    expect(resumed).toMatchObject({ kind: "running" });
+    expect(resumed).not.toHaveProperty("docker_problem");
+    expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+    expect(noted(docker).at(-1)).toEqual(expect.arrayContaining(["rm", "-f"]));
+  });
+
+  it("docker を使うリポジトリの開発のセッションは、サイドカーを起こせなければ、出力を添えて失敗にする（#2837）", async () => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    docker.sidecarError = REFUSED;
+    expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "failed", step: "sidecar", problem: { code: "container_failed", text: REFUSED } }]);
+    expect(noted(docker)).toEqual([]);
+  });
+
+  it.each([
+    ["rootless の Docker", "         0       1000          1\n         1     100000      65536\n", true],
+    ["userns-remap の Docker", "         0     165536      65536\n", true],
+    ["番号を置き換えない Docker", "         0          0 4294967295\n", false],
+    ["既定の範囲も入る、広い範囲の rootless の Docker", "         0       1000          1\n         1     100000     200000\n", false],
+    ["範囲を読めない Docker", "", false],
+  ])("%sでは、サイドカーの番号の範囲と作業場所の権限を、PC の Docker に合わせる（#2837）", async (_name, uidMap, narrow) => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok("docker: yes\n");
+    docker.uidMap = uidMap;
+    expect(await process(manager(docker), instruction())).toMatchObject([{ kind: "running" }]);
+    const placed = docker.calls.flatMap((c, at) => (c[0] === "cp" && String(c.at(-1)).startsWith(`${NAMES.sidecar}:`) ? [{ to: c.at(-1), at }] : []));
+    expect(placed.map((p) => p.to)).toEqual(narrow ? [`${NAMES.sidecar}:/etc/subuid`, `${NAMES.sidecar}:/etc/subgid`] : []);
+    const started = docker.calls.findIndex((c) => c[0] === "start" && c[1] === NAMES.sidecar);
+    for (const { at } of placed) expect(at).toBeLessThan(started);
+    const share = docker.calls.find((c) => c.includes("share")) ?? [];
+    expect(share.slice(share.indexOf("share"))).toEqual(narrow ? ["share", "1001"] : ["share"]);
   });
 
   const shares = (docker: FakeDocker) => docker.calls.filter((c) => c.at(-1) === "share");
@@ -4201,6 +4263,20 @@ esac
       expect(about).not.toEqual([]);
       expect(about.filter((text) => /ない|ません|禁|避け|やめ|断/.test(text))).toEqual([]);
     });
+  });
+
+  it("start: Docker を使えない理由があるときだけ、ミッションのセッションの案内に 1 回載せる（#2837）", async () => {
+    const more = ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`];
+    const vars = { ND_DOCKER_PROBLEM: join(root, "docker-problem.json") };
+    const guide = async () => {
+      const { args } = await spawned({ more, vars });
+      return args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+    expect(await guide()).not.toContain("このセッションでは Docker を使えない");
+    await writeFile(vars.ND_DOCKER_PROBLEM, JSON.stringify({ text: "newuidmap: Operation not permitted" }));
+    const given = await guide();
+    expect(given.split("このセッションでは Docker を使えない")).toHaveLength(2);
+    expect(given).toContain("newuidmap: Operation not permitted");
   });
 
   it("start: ミッションのセッションに、共有文書・手元の Chrome・Dockerfile・再起動・担当者・Docker と ndf run の説明を渡し、案内を作り直しても残す（#2422）", async () => {

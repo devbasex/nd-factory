@@ -366,6 +366,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "id": "docker-sidecar",
+      "audience": "user",
+      "en": {
+        "title": "When Docker is unavailable in a session",
+        "summary": "Find the cause from the output and fix the PC settings so that Docker works in the session"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/detach-pc.md",
       "id": "detach-pc",
       "audience": "user",
