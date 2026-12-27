@@ -1,0 +1,239 @@
+/* 会話の末尾まで送っていても見えるように、本文の列の中でヘッダーのすぐ下に留める。フォーカスした要素は帯の下に隠さない */
+.nd-update {
+  position: sticky;
+  inset-block-start: var(--nd-top-space);
+  z-index: 1;
+  align-items: center;
+}
+/* システムメッセージのトースト（web-ui.md の「システムメッセージとトースト」）。本文の外に固定し、出ても消えても本文を動かさない。
+   640 px 以上は右下で下端の帯のすぐ上、640 px 未満はヘッダーのすぐ下。入力欄とフォーカスした要素からは、toast-place.ts が測った幅だけ離す */
+.nd-toasts {
+  position: fixed;
+  z-index: 4;
+  inset-inline-end: var(--space-3);
+  inset-block-end: calc(var(--nd-bar-height) + var(--space-3) + var(--nd-toast-shift, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  inline-size: min(24rem, 100vw - 2 * var(--space-3));
+  max-block-size: calc(100dvh - var(--nd-column-top) - var(--nd-bar-height) - var(--nd-toast-shift, 0px) - 2 * var(--space-3));
+  overflow-y: auto;
+}
+.nd-toasts > ul {
+  display: grid;
+  gap: var(--space-2);
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-toasts > .nd-button-box .nd-button {
+  background: var(--color-surface);
+}
+.nd-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-inline-start: var(--space-1) solid var(--color-tone-neutral-text);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.nd-toast[data-style="action"] {
+  border-inline-start-color: var(--color-tone-failed-text);
+}
+.nd-toast[data-style="progress"] {
+  border-inline-start-color: var(--color-tone-running-text);
+}
+.nd-toast-body {
+  flex: 1;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.nd-toast-body p {
+  margin: 0;
+  white-space: pre-line;
+}
+.nd-toast-body > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+.nd-toast [data-part="toast-close"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nd-toast {
+    animation: nd-toast-in 0.2s ease-out;
+  }
+}
+@keyframes nd-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+@media (max-width: 639px) {
+  .nd-toasts {
+    inset-block: calc(var(--nd-column-top) + var(--space-2) + var(--nd-toast-shift, 0px)) auto;
+    /* キーボードが出ていても、入力欄まで届かない高さ */
+    max-block-size: calc(var(--nd-visible-height) * 0.4);
+  }
+}
+/* システムメッセージの履歴（screens/frame/message-history.tsx）。トーストが出ている間は、その高さだけ余白を取り、どの行もトーストに隠れない所まで送れるようにする */
+.nd-history {
+  padding-block-end: calc(var(--nd-toasts-space, 0px) + var(--space-6));
+  overflow-wrap: anywhere;
+}
+.nd-history-top {
+  position: sticky;
+  inset-block-start: var(--nd-top-space, 0px);
+  z-index: 1;
+  background: var(--color-ground);
+}
+.nd-history-bar,
+.nd-history-bar > [role="group"],
+.nd-history-undo,
+.nd-history-meta,
+.nd-history-meta > span,
+.nd-history-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.nd-history-bar {
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-history-bar > [role="group"] {
+  gap: var(--space-1);
+}
+.nd-history-bar [aria-pressed="true"] {
+  border-color: var(--color-primary-bg);
+  font-weight: 700;
+}
+.nd-history-undo {
+  justify-content: space-between;
+}
+.nd-history-undo:has(button) {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-selected);
+}
+.nd-history p {
+  margin: 0;
+}
+.nd-history .nd-history-note {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-history h2 {
+  margin: 0;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-history ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-history-row {
+  display: grid;
+  grid-template-columns: 5ch minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-history-row > time {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.nd-history-meta > span {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  color: var(--color-muted);
+  font-size: var(--font-size-note);
+}
+.nd-history-meta .nd-icon {
+  inline-size: 1.25em;
+  block-size: 1.25em;
+}
+.nd-history-row[data-open="true"] [data-part="history-kind"] {
+  color: var(--color-tone-failed-text);
+  font-weight: 700;
+}
+.nd-history-meta > [data-part="history-resolved"] {
+  color: var(--color-tone-waiting-text);
+  font-weight: 700;
+}
+.nd-history-action > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+}
+.nd-history-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-4);
+  color: var(--color-muted);
+  text-align: center;
+}
+.nd-history-empty > strong {
+  color: var(--color-text);
+}
+/* 640 px 未満では、トーストが上に出るので、ページの上に余白を取る */
+.nd-history-page {
+  padding-block-start: var(--nd-toasts-space, 0px);
+}
+.nd-history-page > .nd-history {
+  margin-inline: calc(-1 * var(--space-3));
+  padding-block-end: var(--space-6);
+}
+.nd-history-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-bar-messages {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-inline-size: 48px;
+  block-size: 100%;
+  margin-inline: auto calc(-1 * var(--space-3));
+  padding-inline: var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.nd-bar-messages:hover {
+  background: var(--color-hover);
+}
+.nd-bar-messages > .nd-icon {
+  inline-size: 16px;
+  block-size: 16px;
+}

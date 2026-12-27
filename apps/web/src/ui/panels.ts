@@ -5,7 +5,7 @@ import { PANEL_WIDTH, SIDE_WIDTH } from "./side-width.ts";
 // パネルの配置の土台（docs/nd-factory/panel-layout.md の「ペインとパネル」「パネルの種類」）。
 // パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・実行の詳細・承認待ちの詳細・エディター・設定・ヘルプを Dockview のパネルとして描くときに使う（screens/frame/panel-layout.tsx）
 
-/** 幅の区切り（ui.css の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
+/** 幅の区切り（styles/ の 640 px と 1024 px）で分けた端末の幅。phone は 640 px 未満、tablet は 640〜1023 px、desktop は 1024 px 以上 */
 type DeviceWidth = "phone" | "tablet" | "desktop";
 
 /** パネルの配置の形（docs/nd-factory/panel-layout.md の「幅ごとの形」）。desktop は 4 つのペインの形、tablet はサイドバーと、ほかのすべてをまとめた 1 つのペインの 2 列の形 */
@@ -204,10 +204,10 @@ export function paneLimits(id: PaneId, form: LayoutForm): { minimumWidth: number
   return { minimumWidth: form === "tablet" ? Math.min(minWidth, PANEL_WIDTH.min) : minWidth, minimumHeight: minHeight };
 }
 
-/** サイドバーを横に並べる幅（ui.css の 640 px の区切りと同じ） */
+/** サイドバーを横に並べる幅（styles/ の 640 px の区切りと同じ） */
 export const PANED_MEDIA = "(min-width: 640px)";
 
-/** パネルの配置で描く幅（ui.css の 640 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」） */
+/** パネルの配置で描く幅（styles/ の 640 px の区切りと同じ。docs/nd-factory/panel-layout.md の「幅ごとの形」） */
 export const PANELS_MEDIA = "(min-width: 640px)";
 
 /** 会話の横にパネルを並べない幅。パネルの配置では 2 列の形（tablet）で描き、配置で描かない幅ではパネルが会話を覆う。PANELS_MEDIA とは別の区切りで、パネルの配置で描く幅を広げても変えない */

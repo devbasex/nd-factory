@@ -131,7 +131,7 @@ test.describe("タブの形とフォーカスのある組の線", () => {
   }
 
   const row = (page: Page, kind: string) => group(page, kind).locator(".dv-tabs-and-actions-container");
-  // タブの形を描く要素（ui/ui.css の「タブの形」）
+  // タブの形を描く要素（ui/styles/panels.css の「タブの形」）
   const shape = (page: Page, kind: string) => page.locator(`.nd-panels .dv-tab [data-layout-tab="${kind}"]`);
   const boxOf = async (page: Page, kind: string) => (await shape(page, kind).boundingBox())!;
 

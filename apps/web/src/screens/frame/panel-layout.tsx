@@ -50,7 +50,7 @@ import { isPreview, isSameTalk, pinTab } from "./session-tabs.ts";
 // 値と動きは layout-*.ts が持ち、この部品は描く部分だけを持つ。
 // 会話はセッションごとの、文書は文書ごとの、承認待ちの詳細は一覧の行ごとの、実行の詳細は実行ごとの、開いているファイルはファイルごとのタブで開き、URL はフォーカスのあるパネルの中身を指す（「セッションのタブ」「文書のパネル」「URL と戻る」）
 
-// 色は ui/ui.css の .nd-panels が今のトークンへ当てる。Dockview の持つテーマの色は使わない
+// 色は ui/styles/panels.css の .nd-panels が今のトークンへ当てる。Dockview の持つテーマの色は使わない
 const THEME: DockviewTheme = { name: "nd", className: "nd-panels" };
 
 // 描き先と、描き先をパネルへ付けたことを知らせる口

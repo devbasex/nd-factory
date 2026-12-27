@@ -97,7 +97,7 @@ function table(node: Table, key: number, render: Render): ReactNode {
   );
 }
 
-// チェックリストの項目の印。見た目は文書ビューアの印と同じで（ui.css の .task-list-item）、押しても変わらない
+// チェックリストの項目の印。見た目は文書ビューアの印と同じで（styles/choice-fields.css の .task-list-item）、押しても変わらない
 function TaskMark({ checked }: { checked: boolean }) {
   const { t } = useI18n();
   return <input type="checkbox" checked={checked} disabled aria-label={t(checked ? "task.done" : "task.open")} />;

@@ -1,0 +1,198 @@
+/* 検索・コマンド。候補だけを送り、入力欄と件数はいつも見せる */
+.nd-search[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: min(40rem, calc(100vw - 2 * var(--space-2)));
+  max-inline-size: none;
+  max-block-size: min(36rem, calc(100dvh - 2 * var(--space-8)));
+  margin-block-start: var(--space-8);
+  padding: var(--space-3);
+}
+.nd-search-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-search-top > input {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--font-size-input);
+}
+.nd-search > .nd-note {
+  margin: 0;
+}
+.nd-search-list {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+.nd-search-group {
+  margin-block: var(--space-2) var(--space-1);
+  font-size: var(--font-size-note);
+  font-weight: 700;
+  color: var(--color-muted);
+}
+/* combobox の一覧の 1 行（検索・コマンドと、入力欄の命令の候補と、追加するリポジトリの候補） */
+.nd-combo-option {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-block-size: var(--size-target-min);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-base);
+  cursor: pointer;
+}
+.nd-combo-option[aria-selected="true"] {
+  background: var(--color-selected);
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.nd-combo-option[aria-disabled="true"] {
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+/*
+ * 押すと開く面（menu.tsx）。面の位置と向きは、どのメニューもここの 1 つの決まりで決め、呼び手ごとに書かない（web-ui.md の「⋯」のメニューの項目）。
+ * ボタンの左端にそろえて下へ開き、窓に入らなければ、左へ・上へ・左上への順に向きを変える。
+ * 左右のどちらにも入らなければ窓の中へずらし、上下のどちらにも入らなければ下の空きの高さに縮めて中をスクロールさせる
+ */
+.nd-menu {
+  min-inline-size: 0;
+  anchor-scope: --nd-menu;
+}
+.nd-menu-button {
+  anchor-name: --nd-menu;
+  inline-size: 100%;
+  text-align: start;
+}
+.nd-menu-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-menu-text > small {
+  display: block;
+}
+@position-try --nd-menu-below {
+  position-area: block-end span-all;
+}
+@position-try --nd-menu-above {
+  position-area: block-start span-all;
+}
+@position-try --nd-menu-shrink {
+  position-area: block-end span-all;
+  max-block-size: 100%;
+}
+.nd-menu-panel {
+  position: fixed;
+  position-anchor: --nd-menu;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline, --nd-menu-below, --nd-menu-above, --nd-menu-shrink;
+  z-index: 3;
+  inline-size: min(20rem, 90vw);
+  max-block-size: 70vh;
+  overflow-y: auto;
+  padding: var(--space-2);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+}
+/* 上の決まりを知らないブラウザーでは、窓の右下の隅に出す */
+@supports not (anchor-scope: --nd-menu) {
+  .nd-menu-panel {
+    inset: auto var(--space-2) var(--space-2) auto;
+  }
+}
+.nd-menu-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-menu-panel li > button,
+.nd-menu-panel li > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  inline-size: 100%;
+  border: 0;
+  border-radius: var(--radius-base);
+  padding-inline: var(--space-3);
+  background: none;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+/* アカウントのメニューの「設定」の下に並べる項目（account-menu.tsx）。設定の中の項目だと分かるよう、字下げする */
+.nd-menu-panel li.nd-menu-sub > a {
+  padding-inline-start: calc(var(--space-3) + var(--space-4));
+}
+.nd-menu-panel li > :is([aria-pressed="true"], [aria-current="page"]) {
+  background: var(--color-selected);
+  font-weight: 700;
+}
+/* 「⋯」の中の項目（menu.tsx の MenuGroup・MenuItem・MenuCopy・MenuToggle）。どの項目も、絵・名前・（切り替え）の 1 行にそろえる */
+.nd-menu-group + .nd-menu-group {
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-menu-heading {
+  margin: 0;
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-note);
+  color: var(--color-muted);
+}
+.nd-menu-group > .nd-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--size-target-min);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-base);
+  background: none;
+  color: inherit;
+  font-size: var(--font-size-body);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+.nd-menu-group > .nd-menu-item[data-danger="true"] {
+  color: var(--color-danger-ink);
+}
+.nd-menu-group > .nd-menu-item:hover {
+  background: var(--color-selected);
+}
+.nd-menu-group > .nd-menu-item[aria-disabled="true"] {
+  background: none;
+  color: var(--color-muted);
+  cursor: default;
+}
+.nd-menu-name {
+  flex: 1;
+  min-inline-size: 0;
+}
+.nd-menu-keys {
+  flex: none;
+  color: var(--color-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-note);
+}
+/* 押せない理由と説明は、項目の名前の頭にそろえて、すぐ下に出す */
+.nd-menu-reason {
+  margin: 0;
+  padding-block-end: var(--space-1);
+  padding-inline: calc(1.25rem + 2 * var(--space-3)) var(--space-3);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.nd-menu-foot {
+  margin-block-start: var(--space-2);
+  border-block-start: 1px solid var(--color-border);
+}

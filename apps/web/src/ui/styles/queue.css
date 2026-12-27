@@ -1,0 +1,352 @@
+.nd-run-reason {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* 会話の見出しの下の進捗の帯。回答待ちのほかは、どこを押しても進捗のパネルを開く */
+.nd-queue-band {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  inline-size: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-block-size: var(--size-target-min);
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--color-border);
+  background: var(--color-ground);
+  color: var(--color-text);
+}
+.nd-queue-open {
+  position: absolute;
+  inset: 0;
+}
+.nd-queue-band > [data-part="band-step"] {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-queue-band > [data-group] {
+  white-space: nowrap;
+}
+.nd-queue-band:hover {
+  background: var(--color-hover);
+}
+/* 帯の全体に重ねた、進捗を開くリンクの上に置く */
+.nd-queue-band > [data-group="answer"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-block: calc(-1 * var(--space-1));
+  color: var(--color-tone-waiting-text);
+}
+.nd-queue-band > [data-group="failed"] {
+  color: var(--color-tone-failed-text);
+}
+/* 待機モード（#1568）。狭い幅でも件数を押し出さないよう、縮めて省略する。補足（文を送れば戻ること）は title でも読める */
+.nd-queue-band > [data-group="standby"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nd-queue-band > [data-group="standby"] > [data-part="standby-note"] {
+  margin-inline-start: var(--space-2);
+}
+/* 承認を読めない知らせ（#1608）。狭い幅でも件数を押し出さないよう、縮めて省略する。全文は進捗のパネルで読む */
+.nd-queue-band > [data-group="approvals-unreadable"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-tone-failed-text);
+}
+/*
+ * 進捗の行。id・名前・ラベルの 3 つを折り返さずに 1 行に収め、名前に最も幅を渡して名前だけを「…」で省略する（#1674）。ラベルは短い語の幅に留める。
+ * パネルを最も狭くしても名前が 10 文字以上読めるよう、間を詰める。ラベルを開いた文だけが、行の下の 2 段目に出る。行は枠で囲まず、カードの中の線で分ける
+ */
+.nd-run-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+.nd-run-row + .nd-run-row {
+  border-block-start: 1px solid var(--color-border);
+}
+/* 順番待ちの行の左端の、並び順を動かす持ち手（#1580）。PC ではドラッグの持ち手で、押すと「先頭へ・上へ・下へ」を開く */
+.nd-order-handle {
+  flex: none;
+}
+/* 行の中の小さなメニューのボタン。「自分のIssue / Ticket」の「⋯」も同じ見た目にする（#2714） */
+:is(.nd-order-menu, .nd-own-menu) > .nd-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+}
+.nd-order-menu > .nd-menu-button {
+  cursor: grab;
+}
+.nd-own-menu {
+  flex: none;
+}
+.nd-run-row[data-dragging="true"] {
+  opacity: 0.6;
+}
+/* 「自分のIssue / Ticket」の行（#2616）。左端の持ち手は、マウスで着手前へドラッグするときだけに使う */
+.nd-run-row[data-own] {
+  flex-wrap: nowrap;
+}
+/* 「更新」はカードの見出しの行の、開閉の印の左に重ねる。開いている間は、見出しの文字がその下に入らないよう空ける */
+.nd-queue-card[data-card="own"] {
+  --own-refresh-size: 5.5rem;
+  position: relative;
+}
+.nd-queue-card[data-card="own"] > details[open] [data-part="card-name"] {
+  max-inline-size: calc(100% - var(--own-refresh-size));
+}
+.nd-own-refresh {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: calc(var(--space-3) + 1.25rem);
+}
+.nd-own-refresh .nd-button {
+  border: 0;
+  background: none;
+  color: var(--color-link);
+}
+.nd-own-refresh .nd-button[aria-disabled="true"] {
+  color: var(--color-muted);
+}
+/* リポジトリの名前と、その全体に当てはまる理由。名前だけを「…」で省略する */
+.nd-own-repo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1) 0;
+}
+.nd-own-repo > [data-part="repo-name"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-own-repo > .nd-queue-tag {
+  flex: none;
+}
+/* 途中と失敗の知らせの短いラベル。読み上げ用の全文を中に隠すので、位置の基準にする */
+.nd-own-state {
+  position: relative;
+  flex: none;
+  align-self: center;
+}
+.nd-own-state[role="alert"] {
+  color: var(--color-danger-ink);
+}
+.nd-own-grip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--size-target-min);
+  min-block-size: var(--size-target-min);
+  color: var(--color-muted);
+  cursor: grab;
+}
+.nd-own-title {
+  flex: 1 1 0;
+  align-self: center;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-own-placing {
+  align-self: center;
+}
+/* 落とすと入る位置。順番待ちの行の前か、着手前のカード */
+[data-own-drop="true"] > .nd-queue-card {
+  outline: 2px solid var(--color-focus);
+}
+[data-part="queue"]:has([data-own][data-dragging="true"]) .nd-run-row[data-dropping="true"] {
+  box-shadow: inset 0 3px 0 0 var(--color-focus);
+}
+/* 確認の Issue の題の前に添える、確かめる元の Issue の番号。行に収まらなければ名前の欄ごと省略する（全部はツールチップと実行の詳細で読む） */
+.nd-queue-tag {
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  font-size: var(--font-size-note);
+}
+/* リポジトリが 2 つ以上のときの、組の中のリポジトリの枝。見出しの下に、字下げを付けずに行を並べる。順番待ちの並び順はこの中だけで動かす（#1674） */
+.nd-queue-repo {
+  display: grid;
+  gap: 0;
+}
+.nd-queue-repo + .nd-queue-repo {
+  border-block-start: 1px solid var(--color-border);
+}
+.nd-queue-repo > [data-part="repo-name"] {
+  padding-block: var(--space-1) 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-queue-more {
+  padding: var(--space-1) var(--space-2);
+}
+/* 隣のタブで詳細を開いている行。「承認待ち・問い合わせ」の選んだ行と同じ印にする */
+:is(.nd-run-row, .nd-acceptance-row)[data-current="true"] {
+  background: var(--color-hover);
+  box-shadow: inset 3px 0 0 var(--color-focus);
+  padding-inline-start: var(--space-2);
+}
+.nd-run-row > .nd-run-fold {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+/* ラベル。色に頼らず短い語を持つ。押すと元の状況の文を行の下に開く */
+.nd-run-label {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-inline-size: var(--size-target-min);
+  max-inline-size: 7.5em;
+  min-block-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: var(--font-size-note);
+  cursor: pointer;
+}
+.nd-run-label > [data-line="state"] {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-run-label[aria-expanded="true"] {
+  color: var(--color-text);
+  text-decoration: underline;
+}
+.nd-run-row > .nd-run-label-text {
+  flex: 1 0 100%;
+  margin: 0 0 var(--space-1);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.nd-run-line {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  min-block-size: var(--size-target-min);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+summary.nd-run-line {
+  list-style: none;
+}
+summary.nd-run-line::-webkit-details-marker {
+  display: none;
+}
+/* 開く行の印は、行の右端の「›」「⌄」 */
+summary.nd-run-line::after {
+  flex: none;
+  color: var(--color-muted);
+  content: "›";
+  content: "›" / "";
+}
+.nd-run-fold[open] > summary.nd-run-line::after {
+  content: "⌄";
+  content: "⌄" / "";
+}
+.nd-run-line > [data-line] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 名前は、ほかの欄より先に 10 文字分を取る。ラベルが先に縮む */
+.nd-run-line > [data-line="title"] {
+  flex: 1 1 0;
+  min-inline-size: 10em;
+}
+
+.nd-run-row > .nd-link-block {
+  flex: none;
+  color: var(--color-link);
+}
+/* 番号の GitHub へのリンク。行の押し先（実行の詳細）の外に置き、別の当たり判定にする（#1153） */
+.nd-run-row > [data-part="row-ref"] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  font-size: var(--font-size-note);
+  font-weight: 400;
+}
+[data-part="row-steps"] {
+  padding-inline-start: var(--space-3);
+}
+[data-part="row-steps"] > ol {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
+[data-part="row-steps"] > p {
+  margin: 0;
+}
+.nd-run-fold > [data-part="row-detail"] {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-target-min);
+  padding-inline-start: var(--space-3);
+}
+/*
+ * 進捗のカード（#1103 でオーナーが選んだ案 A のカード。#1165 で順番待ちを分け、#1432 で「承認待ち・問い合わせ」を外し、#1433 で待ち・済みを組ごとに分けた。#992 の案 A「余白と濃さ」の範囲に収める）。
+ * 区切りは、どのカードも 1 px の線の枠と見出しの帯で見せ、色を増やさない。人が答える所は「承認待ち・問い合わせ」のパネルだけなので、強い色は置かない。
+ * どのカードも見出しを押して開閉する。工程のカードを上に、状態のカードを下に置き、状態のカードは閉じて始まり、見出しを薄い普通の文字にする（#2035）
+ */
+.nd-queue-card {
+  margin-block-start: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  background: var(--color-surface);
+}
+.nd-queue-card > details > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-block-size: var(--size-target-min);
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  background: var(--color-side);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.nd-queue-card[data-later] > details > summary {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+.nd-queue-card > details > :is(ul, p) {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+}
+.nd-queue-card > details > p + ul {
+  padding-block-start: 0;
+}

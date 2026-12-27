@@ -521,8 +521,50 @@
         "other_product"
       ]
     },
-    "apps/web/src/ui/ui.css": {
-      "lines": 16,
+    "apps/web/src/ui/styles/base.css": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/composer.css": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/conversation-status.css": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/conversation.css": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/documents.css": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/fixed-bars.css": {
+      "lines": 3,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/frame-widths.css": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/src/ui/styles/signin.css": {
+      "lines": 1,
       "reasons": [
         "physical"
       ]

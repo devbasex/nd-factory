@@ -1,0 +1,328 @@
+/* R17 手元の会話 */
+.nd-body > main:has(> .nd-local-session) {
+  padding-block: 0;
+}
+.nd-local-main {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: calc(100vh - var(--nd-top-space) - var(--nd-bar-height));
+}
+.nd-local-main > .nd-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+/* 会話と入力欄は、読みやすい幅で止めて中央に置く */
+.nd-local-main > .nd-chat > :not(dialog) {
+  inline-size: 100%;
+  max-inline-size: var(--size-chat-max);
+  margin-inline: auto;
+}
+.nd-local-main .nd-chat-flow {
+  font-size: var(--font-size-chat);
+  line-height: 1.8;
+}
+.nd-local-main .nd-document h2 {
+  font-size: var(--font-size-title);
+}
+.nd-local-main .nd-document > :first-child {
+  margin-block-start: 0;
+}
+.nd-local-main .nd-document :not(pre) > code {
+  padding-inline: var(--space-1);
+  border-radius: var(--space-1);
+  background: var(--color-side);
+}
+.nd-local-main .nd-document code {
+  font-size: var(--font-size-body);
+}
+.nd-local-head {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  background: var(--color-ground);
+  overflow-wrap: anywhere;
+}
+.nd-local-head h1,
+.nd-local-head > p {
+  margin: 0;
+}
+.nd-local-head h1 {
+  min-inline-size: 0;
+}
+.nd-local-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  margin-inline-start: auto;
+}
+/* 「⋯」は見出しの端にあると分かるよう、枠を出す */
+.nd-local-actions .nd-menu-button {
+  background: none;
+}
+/* 見出しの名前。見た目は見出しの文字のまま、押すと同じ位置・同じ大きさの文字のまま欄になる（枠を目立たせない） */
+.nd-head-name {
+  min-block-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.nd-head-name:hover {
+  text-decoration: underline dotted;
+}
+input.nd-head-name {
+  inline-size: 100%;
+  box-shadow: inset 0 -1px var(--color-border);
+}
+.nd-chat-head > h1:has(> input.nd-head-name) {
+  flex: 1 1 12rem;
+}
+/* 名前を送った結果の文。見出しの行の下に出す */
+.nd-head-note {
+  flex-basis: 100%;
+  order: 1;
+}
+.nd-head-note:empty {
+  display: none;
+}
+.nd-head-menu > .nd-menu-button {
+  min-inline-size: var(--size-target-min);
+  text-align: center;
+}
+/* 会話から開くパネルか、進捗のパネルを開くボタン */
+.nd-panel-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.nd-panel-toggle:hover {
+  background: var(--color-hover);
+}
+/* 会話から開くパネル。パネルの配置で描かない幅（640 px 未満）では、会話を覆って全面に出す。会話は置いたまま見えなくし、読んでいた位置を残す */
+.nd-panel {
+  position: fixed;
+  inset-block: var(--nd-top-space) var(--nd-bar-height);
+  inset-inline: 0;
+  z-index: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-ground);
+}
+.nd-panel-head {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-ground);
+  border-block-end: 1px solid var(--color-border);
+}
+.nd-panel-body {
+  padding: var(--space-3) var(--space-4);
+}
+.nd-local-session[data-paneled="true"] > .nd-local-main {
+  visibility: hidden;
+}
+@media (min-width: 640px) {
+  /* 入力欄の無い会話の下端の固定の領域（動いていることの 1 行・ステータス行） */
+  :root:has(.nd-chat-dock) {
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 10rem);
+  }
+  :root:has(.nd-composer) {
+    scroll-padding-block-end: calc(var(--nd-bar-height) + 14rem);
+  }
+}
+/* 見出しと進捗の帯。会話のどこを見ていても進みが見えるよう、狭いか低い画面では、実行のある帯だけを 1 行で上に留める */
+.nd-local-top {
+  display: contents;
+}
+.nd-queue-band[data-empty="false"] {
+  position: sticky;
+  inset-block-start: var(--nd-column-top);
+  z-index: 1;
+}
+:root:has(.nd-queue-band[data-empty="false"]) {
+  scroll-padding-block-start: calc(var(--nd-column-top) + var(--size-target-min) + var(--space-4));
+}
+@media (max-width: 639px) {
+  .nd-queue-band[data-empty="false"] {
+    flex-wrap: nowrap;
+  }
+  /* 今の工程の幅を残す。中断・順番待ち・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、順番待ちと前工程待ちもパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="answer"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="answer"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
+    display: none;
+  }
+}
+/* スマートフォンの幅では、見出しの名前・「再開」・「⋯」・会話の横のパネルの開閉の 1 行だけを上に留める。名前は 1 行で省略する。
+   置き場の行と操作の知らせは本文と流す。実行のある帯は、留めた行の下に留める。
+   古い版の知らせが留まる間は、本文の高さを残すため、見出しは留めず、実行のある帯だけを知らせの下に留める */
+@media (max-width: 639px) {
+  .nd-local-head {
+    display: contents;
+  }
+  .nd-chat-head {
+    min-block-size: var(--size-target-min);
+    background: var(--color-ground);
+  }
+  .nd-chat-head > :not(h1, .nd-head-note) {
+    flex-shrink: 0;
+  }
+  .nd-chat-head > h1,
+  .nd-chat-head > h1:has(> input.nd-head-name) {
+    flex: 1 1 0;
+  }
+  .nd-chat-head > h1,
+  .nd-chat-head .nd-head-name {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nd-chat-head .nd-head-name {
+    display: block;
+  }
+  .nd-local-actions {
+    flex-wrap: nowrap;
+  }
+  :root:not(:has(.nd-update)) .nd-chat-head {
+    position: sticky;
+    inset-block-start: var(--nd-column-top);
+    z-index: 1;
+  }
+  /* 「⋯」を開いている間は、すぐ下に留めた進捗の帯より上に出し、開いた中身を帯の下に隠さない。
+     閉じている間は上げない。ヘッダーのメニュー（同じ重なりの順）を、留めた行の下に隠さないためである */
+  :root:not(:has(.nd-update)) .nd-chat-head:has(.nd-head-menu > .nd-menu-panel:not([hidden])) {
+    z-index: 2;
+  }
+  /* 停止中は入力欄の場所に「再開」があるので、留めた行には重ねて出さず、名前の幅を残す */
+  :root:not(:has(.nd-update)):has(.nd-composer-resume [data-control="resume"]) .nd-local-actions > .nd-control-buttons {
+    display: none;
+  }
+  :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
+    inset-block-start: calc(var(--nd-column-top) + var(--size-target-min));
+  }
+  :root:not(:has(.nd-update)):has(.nd-local-head) {
+    scroll-padding-block-start: calc(var(--nd-column-top) + var(--size-target-min) + var(--space-2));
+  }
+  :root:not(:has(.nd-update)):has(.nd-queue-band[data-empty="false"]) {
+    scroll-padding-block-start: calc(var(--nd-column-top) + 2 * var(--size-target-min) + var(--space-4));
+  }
+}
+/* スマートフォンの幅の会話の見出しと進捗の帯（#1270）。名前に 10 字より広い幅を残す。
+   状態は印だけにし（名前は読み上げに残す）、短いセッション ID のコピーは「⋯」の中へ移す。「⋯」と会話の横のパネルの開閉は、同じ大きさの枠の無い正方形にする。
+   見出しの行の中身は押せる高さに収め、行を押せる高さちょうどにして、すぐ下に留めた帯との間に、本文の透ける隙間を作らない */
+@media (max-width: 639px) {
+  .nd-chat-head {
+    gap: var(--space-1);
+  }
+  .nd-chat-head > .nd-badge {
+    padding-inline: var(--space-1);
+  }
+  .nd-chat-head > .nd-badge > .nd-badge-text {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nd-chat-head > .nd-short-id {
+    display: none;
+  }
+  .nd-local-actions {
+    gap: 0;
+  }
+  .nd-local-actions :is(.nd-head-menu > .nd-menu-button, .nd-panel-toggle) {
+    inline-size: var(--size-target-min);
+    block-size: var(--size-target-min);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-base);
+    background: none;
+  }
+  .nd-local-actions .nd-head-menu > .nd-menu-button:hover {
+    background: var(--color-hover);
+  }
+  /* 帯は件数だけにする。今の工程の文は、押して開く進捗のパネルで読む */
+  .nd-queue-band[data-empty="false"] > [data-part="band-step"] {
+    display: none;
+  }
+  /* 留めた見出しとの境目の 1 px に満たない隙間を、帯の地で埋める */
+  .nd-queue-band[data-empty="false"] {
+    box-shadow: 0 -1px 0 var(--color-ground);
+  }
+}
+/* スマートフォンの幅の会話の本文（#1270）。発言の間を詰め、発言ごとの操作（コピー・元の行）は、発言を押したときと、
+   キーボードで操作に来たとき（読み上げとキーボードからは、いつも届く）と、元の行を開いている間だけ出す。時刻は小さく発言の下に残す */
+@media (max-width: 639px) {
+  .nd-chat-flow {
+    gap: var(--space-2);
+  }
+  .nd-unit {
+    gap: var(--space-1);
+  }
+  .nd-unit:not([data-selected="true"], :focus-within, :has(.nd-source > button[aria-expanded="true"])) > .nd-unit-foot :is(.nd-copy, .nd-source > button) {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .nd-unit[data-selected] > .nd-unit-body {
+    cursor: pointer;
+  }
+}
+/* 高さに余裕のある画面では、見出しも上に留める。古い版の知らせが留まる間は、本文の高さを残すため、実行のある帯だけを知らせの下に留める */
+@media (min-width: 640px) and (min-height: 600px) {
+  /* 見出しが上に留まる間は、見出しの「再開」がいつも見えるので、入力欄の場所には重ねて出さない */
+  :root:not(:has(.nd-update)) .nd-composer-resume .nd-control-buttons {
+    display: none;
+  }
+  :root:not(:has(.nd-update)) .nd-local-top {
+    display: block;
+    position: sticky;
+    inset-block-start: var(--nd-top-space);
+    z-index: 1;
+  }
+  /* 帯は見出しの中で動かさない。帯の全体に重ねたリンクが見出しまで広がらないよう、位置の基準は帯に残す */
+  :root:not(:has(.nd-update)) .nd-queue-band[data-empty="false"] {
+    position: relative;
+    inset-block-start: auto;
+  }
+  :root:has(.nd-local-head) {
+    scroll-padding-block-start: calc(var(--nd-column-top) + 7rem);
+  }
+  :root:has(.nd-queue-band[data-empty="false"]) {
+    scroll-padding-block-start: calc(var(--nd-column-top) + 10rem);
+  }
+}
+@media (min-width: 1024px) {
+  /* 会話は読みやすい幅を会話の欄が決めるので、ページの幅の上限を外す */
+  .nd-body > main:has(.nd-panel-toggle) {
+    max-inline-size: none;
+    padding-inline-end: var(--space-6);
+  }
+  /* 本文の上の知らせの右端を、会話の右端にそろえる */
+  .nd-body:has(.nd-panel-toggle) > :not(main) {
+    margin-inline-end: var(--space-6);
+  }
+}
