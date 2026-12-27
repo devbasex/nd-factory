@@ -2,7 +2,7 @@ import type { AuthReport, MachineAuthLogin } from "@nd-factory/contracts/machine
 import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, authUrl, authUserCode, NDF_AUTHS_MAX, type NdfAuthKind, type NdfAuthStatus, ndfAuthStatus, type NdfRelayAccount, type NdfRelayAccountState } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey, type OpeningKey } from "@nd-factory/core/sealed-code";
 import type { CommandResult, CommandRunner, StreamRunner } from "./command.ts";
-import { type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
+import { authContainerName, type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
 import { isErrno } from "./state.ts";
 
 // NDF の認証のログインを、フロントからの指示で、認証ボリュームだけをマウントした一時のコンテナで行う（machine-auth.md の「フロントからの認証」）。
@@ -248,8 +248,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
     steps?.starting();
     return built;
   };
-  const containerOf = (loginId: string): string => `nd-auth-${loginId}`;
-  const stopContainer = (loginId: string) => deps.docker(["rm", "--force", containerOf(loginId)], { timeoutMs: STEP_MS }).catch(() => undefined);
+  const stopContainer = (loginId: string) => deps.docker(["rm", "--force", authContainerName(loginId)], { timeoutMs: STEP_MS }).catch(() => undefined);
   /** 投げられたものを失敗の種類にする。Docker が無ければ cli_missing、ほかは cli_failed */
   const failureOf = (error: unknown): LoginFailure => (error instanceof LoginFailure ? error : new LoginFailure(isErrno(error, "ENOENT") ? "cli_missing" : "cli_failed"));
   /** 引数を作ってから `docker` を打つ。取り消したら打たない */
@@ -266,7 +265,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   /** Claude アカウントのログインの待ちを残すコンテナを起動する。同じ名前の残り（起こし直す前に受けた同じログイン）は先に消す */
   const hold = async (loginId: string, signal: AbortSignal, steps: Preparing): Promise<void> => {
     const started = await dockerOf(async () => {
-      const built = await args((onImage) => deps.authHoldArgs(containerOf(loginId), AUTH_LOGIN_TTL_SECONDS, onImage), signal, steps);
+      const built = await args((onImage) => deps.authHoldArgs(authContainerName(loginId), AUTH_LOGIN_TTL_SECONDS, onImage), signal, steps);
       await stopContainer(loginId);
       return built;
     }, signal);
@@ -274,7 +273,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   };
   /** 待ちを残したコンテナで打つ。コンテナがもう無い（期限で終わった）ときは expired */
   const held = async (loginId: string, command: readonly string[], signal: AbortSignal, input?: string): Promise<CommandResult> => {
-    const result = await dockerOf(async () => deps.authExecArgs(containerOf(loginId), command), signal, input);
+    const result = await dockerOf(async () => deps.authExecArgs(authContainerName(loginId), command), signal, input);
     if (result.code !== 0 && result.stdout.trim() === "" && /no such container|is not running/i.test(result.stderr)) throw new LoginFailure("expired");
     return result;
   };
@@ -287,7 +286,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       swept = "no";
       return;
     }
-    const live = new Set([...active.keys(), ...keys.keys()].map(containerOf));
+    const live = new Set([...active.keys(), ...keys.keys()].map(authContainerName));
     await Promise.all(names.filter((name) => !live.has(name)).map((name) => deps.docker(["rm", "--force", name], { timeoutMs: STEP_MS }).catch(() => undefined)));
     swept = "done";
   };
@@ -391,7 +390,7 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   // デバイスの形。URL とコードが出たら知らせ、終わるまで（10 分まで）待つ
   const device = async (login: MachineAuthLogin, signal: AbortSignal): Promise<void> => {
     const steps = preparing(login.login_id);
-    const built = await args((onImage) => deps.authArgs(["login", login.kind], true, containerOf(login.login_id), onImage), signal, steps).finally(steps.stop);
+    const built = await args((onImage) => deps.authArgs(["login", login.kind], true, authContainerName(login.login_id), onImage), signal, steps).finally(steps.stop);
     if (signal.aborted) throw new LoginFailure("cancelled");
     const proc = deps.stream(built);
     signal.addEventListener("abort", () => proc.kill(), { once: true });

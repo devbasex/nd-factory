@@ -3,10 +3,20 @@ import { createInterface } from "node:readline";
 import { Duplex, PassThrough } from "node:stream";
 import { containerMain } from "../../src/container-main.ts";
 import type { CommandRunner } from "../../src/command.ts";
+import type { DockerOperationDeps } from "../../src/docker-operations/area.ts";
 import type { EditorExec } from "../../src/editor.ts";
 
 // 偽の Docker の中の nd ランタイムのコンテナ。`docker cp` で入れたファイルを持ち、`docker exec -i` で、本物のコンテナの部分
 // （containerMain）を同じプロセスで動かす。`containers` は名前ごとのコンテナで、ほかのコンテナも置ける
+
+/** ログインの待ちのコンテナと開発コンテナを使わないテストの、Docker の決めた操作の相手 */
+export const noOperationTargets: Pick<DockerOperationDeps, "loginContainers" | "devContainers"> = {
+  loginContainers: { authHoldArgs: () => Promise.reject(new Error("使わない")), authExecArgs: () => [], authHolds: async () => [] },
+  devContainers: { scan: async () => null, run: async () => null },
+};
+
+/** Docker の決めた操作を頼まないテストの、仕事の実装へ渡すもの */
+export const noOperate = (): Promise<never> => Promise.reject(new Error("決めた操作を頼んだ"));
 
 type FakeContainerState = { running: boolean; labels: Record<string, string>; image: string };
 

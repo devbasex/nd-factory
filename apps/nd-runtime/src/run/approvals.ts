@@ -1,5 +1,5 @@
 import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
-import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, triagesOf } from "../approval-triages.ts";

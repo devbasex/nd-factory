@@ -1,14 +1,16 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+import { CHANNEL_PROTOCOL, SESSION_JOBS, type SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { createRuntimeContainer, type RuntimeContainer } from "../src/runtime-container.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { createSessionJobs, delegateJobs } from "../src/session-jobs.ts";
 import { sha256Hex } from "../src/tail.ts";
-import { type FakePartDocker, fakePartDocker, speaking } from "./fixtures/runtime-container.ts";
+import { type FakePartDocker, fakePartDocker, noOperationTargets, speaking } from "./fixtures/runtime-container.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // セッションの仕事をコンテナの部分へ任せ、動かなければ本体で行う（#1766）。偽の Docker の中で本物のコンテナの部分を動かす
@@ -66,6 +68,7 @@ beforeEach(async () => {
     docker,
     exec: part.exec,
     maskOf: async () => null,
+    ...noOperationTargets,
     startable: async () => true,
     removeCollector: async () => undefined,
     restoreCollector: async () => void logs.push("collector_restored"),
@@ -77,6 +80,7 @@ beforeEach(async () => {
       direct.push([command, ...args]);
       return inside([command, ...args]);
     },
+    operate: container.operate,
   });
   jobs = delegateJobs(container, local);
 });
@@ -86,7 +90,7 @@ afterEach(async () => {
 });
 
 const open = async (): Promise<void> => {
-  await container.update({ version: "2026.1227.901", sha256: sha256Hex(PART), protocol: 1 }, true, async () => Buffer.from(PART));
+  await container.update({ version: "2026.1227.901", sha256: sha256Hex(PART), protocol: CHANNEL_PROTOCOL }, true, async () => Buffer.from(PART));
   await container.keep();
   expect(container.open()).toBe(true);
 };
@@ -131,12 +135,32 @@ describe("前の実装へ戻る", () => {
     const expected = await readAll(local);
     expect(await readAll(jobs)).toEqual(expected);
     const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
-    part.agent = speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }], sha256Hex, empty);
+    part.agent = speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL - 1 } }], sha256Hex, empty);
     await open();
     expect(await readAll(jobs)).toEqual(expected);
     // 前の版の通り道は閉じず、会話の収集を続ける
     expect(container.open()).toBe(true);
     expect(operated).toEqual([]);
+  });
+
+  it("名乗った仕事だけをコンテナの部分に任せ、名乗らない仕事は本体の中の実装で行う", async () => {
+    const collected = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
+    const answering = (jobsOf: readonly string[]) => async ({ stdin, stdout, scriptPath }: { stdin: Readable; stdout: Writable; scriptPath: string }): Promise<void> => {
+      const params = { sha256: sha256Hex(await readFile(scriptPath, "utf8")), protocol: CHANNEL_PROTOCOL, jobs: jobsOf };
+      stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "hello", params })}\n`);
+      for await (const line of createInterface({ input: stdin })) {
+        const { id, method } = JSON.parse(line) as { id: number; method?: string };
+        if (method !== undefined) stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, result: method === "collect" ? collected : false })}\n`);
+      }
+    };
+    part.agent = answering(["terminal_awaits_choice", "a_job_of_later"]);
+    await open();
+    // 本体の中の実装なら真を返す
+    expect(await jobs.terminal_awaits_choice({ session_id: SESSION, role: "organizer" })).toBe(false);
+    expect(direct).toEqual([]);
+    expect(await jobs.settle_terminal({ session_id: SESSION, role: "organizer" })).toBe("trust");
+    expect(direct).toHaveLength(1);
+    expect(container.open()).toBe(true);
   });
 
   it("読んでいる途中で切れたら本体で読み直す。命令を打つ途中で切れたら、二重に打たず、分からないと返す", async () => {
@@ -156,7 +180,7 @@ describe("前の実装へ戻る", () => {
   it("仕事に違う形で答え続けるコンテナの部分は、3 回で止めて収集コンテナへ戻し、仕事は本体で行う", async () => {
     // 最初の仕事（空の収集）には答え、セッションの仕事には同じ形で答える
     const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
-    part.agent = speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 2 } }], sha256Hex, empty);
+    part.agent = speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL, jobs: Object.keys(SESSION_JOBS) } }], sha256Hex, empty);
     await open();
     for (let i = 0; i < 3; i += 1) {
       await container.keep();

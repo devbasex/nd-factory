@@ -1,11 +1,14 @@
-import { expect, it } from "vitest";
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { type DockerOperationDeps, runDockerOperation } from "../src/docker-operations.ts";
+import type { DockerOperationDeps } from "../src/docker-operations/area.ts";
+import { createExecStreams } from "../src/docker-operations/streams.ts";
+import { runDockerOperation } from "../src/docker-operations.ts";
 import { sessionNames } from "../src/session-containers.ts";
-import { fakePartDocker } from "./fixtures/runtime-container.ts";
+import { fakePartDocker, noOperationTargets } from "./fixtures/runtime-container.ts";
 import { MACHINE_ID } from "./support.ts";
 
-// Docker の決めた操作（#1765）。一覧に無い名前・ほかのコンテナ・形の違う引数を断り、管理者で打たない
+// Docker の決めた操作（#1765・#1767）。一覧に無い名前・ほかのコンテナ・形の違う引数を断り、管理者で打たない
 
 const OWN = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
 const TAKEN = "ses_01890a5d-ac96-774b-bcce-0000000000a2";
@@ -14,6 +17,16 @@ const MISSING = "ses_01890a5d-ac96-774b-bcce-0000000000a4";
 const nameOf = (id: string): string => sessionNames(id, MACHINE_ID).container;
 const exec = (over: object = {}) => ({ name: "session_exec", session_id: OWN, command: "cat", args: [], timeout_ms: 1_000, ...over });
 
+const login = (over: object = {}) => ({ name: "login_container_exec", login_id: LOGIN, command: "claude-url", account: "main", ...over });
+const LOGIN = "aul_01890a5d-ac96-774b-bcce-0000000000b1";
+const LOGIN_OTHER = "aul_01890a5d-ac96-774b-bcce-0000000000b2";
+const LOGIN_FAKE = "aul_01890a5d-ac96-774b-bcce-0000000000b3";
+const DEV = "a".repeat(64);
+const HIDDEN = "b".repeat(64);
+
+/** 偽の `docker exec -i`。標準入力をそのまま標準出力へ返す */
+type FakeExec = { args: readonly string[]; stream: PassThrough; killed: boolean };
+
 const setup = (over: Partial<DockerOperationDeps> = {}) => {
   const docker = fakePartDocker("/nonexistent");
   const add = (name: string, machine: string, role: string): void => void docker.containers.set(name, { running: true, labels: { "dev.nd-factory.machine": machine, "dev.nd-factory.role": role }, image: "x" });
@@ -21,7 +34,18 @@ const setup = (over: Partial<DockerOperationDeps> = {}) => {
   // 名前が同じでも、ラベルが違えば相手にしない
   add(nameOf(TAKEN), "mch_other", "session");
   add(nameOf(NOT_SESSION), MACHINE_ID, "runtime");
-  return { docker, run: async (params: unknown) => await runDockerOperation({ docker: docker.run, machineId: MACHINE_ID, maskOf: async () => null, ...over }, params) };
+  add(`nd-auth-${LOGIN}`, MACHINE_ID, "auth-hold");
+  add(`nd-auth-${LOGIN_OTHER}`, "mch_other", "auth-hold");
+  add(`nd-auth-${LOGIN_FAKE}`, MACHINE_ID, "session");
+  const channel = new AbortController();
+  const execs: FakeExec[] = [];
+  const streams = createExecStreams(async (args) => {
+    const one: FakeExec = { args, stream: new PassThrough(), killed: false };
+    execs.push(one);
+    return { stream: one.stream, kill: () => void (one.killed = true) };
+  }, channel.signal);
+  const deps: DockerOperationDeps = { docker: docker.run, machineId: MACHINE_ID, maskOf: async () => null, ...noOperationTargets, streams, signal: channel.signal, ...over };
+  return { docker, execs, channel, run: async (params: unknown) => await runDockerOperation(deps, params) };
 };
 
 it("コンテナの ID と、動いているかを返す", async () => {
@@ -33,6 +57,14 @@ it("自分のマシンのセッションのコンテナの中で、セッショ�
   await run(exec({ args: ["--privileged"], cwd: "/work/web" }));
   // コマンドは確かめたコンテナの ID の後ろにだけ置くので、docker のオプションにならない
   expect(docker.calls.at(-1)).toEqual(["exec", "--workdir", "/work/web", "--user", "node", `id-${nameOf(OWN)}`, "cat", "--privileged"]);
+});
+
+it("標準入力を渡せる", async () => {
+  const inputs: unknown[] = [];
+  const { docker } = setup();
+  const run = setup({ docker: async (args, opts) => (args[0] === "exec" ? (inputs.push([args, opts?.input]), { code: 0, stdout: "", stderr: "" }) : await docker.run(args)) }).run;
+  await run(exec({ input: "渡す文" }));
+  expect(inputs).toEqual([[["exec", "--interactive", "--user", "node", `id-${nameOf(OWN)}`, "cat"], "渡す文"]]);
 });
 
 it("時間切れは種類だけを返し、`ndf` の失敗の出力からは、渡したシークレットの値を伏せてからコンテナの部分へ返す", async () => {
@@ -58,8 +90,128 @@ it.each([
   ["オプションの形のコマンド", exec({ command: "--privileged" })],
   ["利用者の指定", exec({ user: "0" })],
   ["引数の無い頼み", null],
+  ["ログインの待ちのコンテナへの、決まったもののほかのコマンド", login({ command: "sh" })],
+  ["ログインの待ちのコンテナへの、オプションの形のアカウントの名前", login({ account: "--privileged" })],
+  ["ほかのマシンのログインの待ちのコンテナ", login({ login_id: LOGIN_OTHER })],
+  ["ログインの待ちでないコンテナ", login({ login_id: LOGIN_FAKE })],
+  ["ログインの待ちのコンテナのひな形の指定", { name: "login_container_create", login_id: LOGIN, image: "alpine", mount: "/:/host" }],
 ])("%sを断り、docker exec を打たない", async (_, params) => {
   const { docker, run } = setup();
   await expect(run(params)).rejects.toMatchObject({ name: "Error", code: -32602 });
   expect(docker.calls.filter(([command]) => command === "exec")).toEqual([]);
+});
+
+describe("出し入れを続ける実行", () => {
+  const open = (over: object = {}) => ({ name: "session_stream_open", session_id: OWN, command: "bash", args: ["/opt/nd-session/session.sh", "editor-files", "acme/web"], ...over });
+  const base64 = (text: string): string => Buffer.from(text).toString("base64");
+
+  it("セッションの利用者で打ち、番号で書いて読み、終わったら番号を捨てる", async () => {
+    const { execs, run } = setup();
+    expect(await run(open({ cwd: "/work/web" }))).toEqual({ stream_id: 1 });
+    expect(execs[0]!.args).toEqual(["exec", "--interactive", "--workdir", "/work/web", "--user", "node", `id-${nameOf(OWN)}`, "bash", "/opt/nd-session/session.sh", "editor-files", "acme/web"]);
+    // 読むのを先に頼んでおける
+    const reading = run({ name: "session_stream_read", stream_id: 1 });
+    await run({ name: "session_stream_write", stream_id: 1, data: base64("一覧"), end: false });
+    expect(await reading).toEqual({ data: base64("一覧") });
+    await run({ name: "session_stream_write", stream_id: 1, data: "", end: true });
+    expect(await run({ name: "session_stream_read", stream_id: 1 })).toEqual({ data: null });
+    await expect(run({ name: "session_stream_read", stream_id: 1 })).rejects.toMatchObject({ code: -32602 });
+  });
+
+  it("閉じるか通り道が切れたら、コマンドを止める", async () => {
+    const { channel, execs, run } = setup();
+    await run(open());
+    await run(open());
+    await run({ name: "session_stream_close", stream_id: 1 });
+    expect(execs.map(({ killed }) => killed)).toEqual([true, false]);
+    channel.abort();
+    expect(execs.map(({ killed }) => killed)).toEqual([true, true]);
+  });
+
+  it.each([
+    ["ほかのマシンのコンテナ", open({ session_id: TAKEN })],
+    ["セッションでない自分のコンテナ", open({ session_id: NOT_SESSION })],
+    ["利用者の指定", open({ user: "0" })],
+    ["オプションの形のコマンド", open({ command: "--privileged" })],
+    ["値を伏せられない ndf", open({ command: "ndf" })],
+    ["開いていない番号への書き込み", { name: "session_stream_write", stream_id: 9, data: "", end: false }],
+  ])("%sを断り、何も打たない", async (_, params) => {
+    const { execs, run } = setup();
+    await expect(run(params)).rejects.toMatchObject({ code: -32602 });
+    expect(execs).toEqual([]);
+  });
+
+  it("同時に開ける数を超えたら断る", async () => {
+    const { run } = setup();
+    for (let i = 0; i < 64; i += 1) await run(open());
+    await expect(run(open())).rejects.toMatchObject({ code: -32602 });
+    await run({ name: "session_stream_close", stream_id: 1 });
+    expect(await run(open())).toEqual({ stream_id: 65 });
+  });
+});
+
+describe("ログインの待ちのコンテナ", () => {
+  const loginContainers: DockerOperationDeps["loginContainers"] = {
+    authHoldArgs: async (name, seconds) => ["run", "--name", name, "--label", `dev.nd-factory.machine=${MACHINE_ID}`, "--label", "dev.nd-factory.role=auth-hold", "sh", "hold", String(seconds)],
+    authExecArgs: (name, command) => ["exec", "--interactive", name, ...command],
+    authHolds: async () => [`nd-auth-${LOGIN}`, `nd-auth-${LOGIN_OTHER}`],
+  };
+
+  it("同じログインの残りを消してから、本体のひな形で起こす", async () => {
+    const { docker, run } = setup({ loginContainers });
+    await run({ name: "login_container_create", login_id: LOGIN });
+    expect(docker.calls.filter(([command]) => command === "rm" || command === "run")).toEqual([["rm", "--force", `id-nd-auth-${LOGIN}`], await loginContainers.authHoldArgs(`nd-auth-${LOGIN}`, 600)]);
+  });
+
+  it("確かめたコンテナの ID で決まったコマンドを打ち、認証コードは標準入力だけで渡す", async () => {
+    const { docker, run } = setup({ loginContainers });
+    expect(await run(login({ command: "claude-code", input: "認証コード\n" }))).toMatchObject({ code: 0 });
+    expect(docker.calls.at(-1)).toEqual(["exec", "--interactive", `id-nd-auth-${LOGIN}`, "login", "claude-code", "main"]);
+  });
+
+  it("残りをすべて消すときも、ほかのマシンのものは消さない", async () => {
+    const { docker, run } = setup({ loginContainers });
+    await run({ name: "login_container_remove", login_id: null });
+    await run({ name: "login_container_remove", login_id: LOGIN_FAKE });
+    expect(docker.calls.filter(([command]) => command === "rm")).toEqual([["rm", "--force", `id-nd-auth-${LOGIN}`]]);
+  });
+});
+
+describe("開発コンテナ", () => {
+  const devExec = (over: object = {}) => ({ name: "dev_container_exec", docker_container_id: DEV, command: { kind: "install" }, ...over });
+  const devContainers: DockerOperationDeps["devContainers"] = {
+    scan: async () => ({
+      listed: [{ docker_container_id: DEV, name: "web-dev-1", source: null, state: "not_installed" }],
+      facts: new Map(),
+      excluded: [
+        { id: HIDDEN, name: "others-db", reason: "not_mine" },
+        { id: "c".repeat(64), name: "api-dev-1", reason: "unreadable" },
+      ],
+    }),
+    run: async (id) => (id === DEV ? { code: 0, stdout: "置いた", stderr: "" } : null),
+  };
+
+  it("一覧に、持ち主のものと確かめられないコンテナの名前も ID も載せない", async () => {
+    const found = await setup({ devContainers }).run({ name: "dev_containers" });
+    expect(found).toMatchObject({ listed: [{ name: "web-dev-1" }], unreadable: ["c".repeat(64)] });
+    expect(JSON.stringify(found)).not.toMatch(new RegExp(`others-db|${HIDDEN}`));
+  });
+
+  it("本体が許した相手で打った結果を返し、許さない相手は断る", async () => {
+    const { run } = setup({ devContainers });
+    expect(await run(devExec())).toEqual({ code: 0, stdout: "置いた", stderr: "" });
+    await expect(run(devExec({ docker_container_id: HIDDEN }))).rejects.toMatchObject({ code: -32602 });
+  });
+
+  it.each([
+    ["一覧に無いコマンド", devExec({ command: { kind: "sh", script: "id" } })],
+    ["決まったコマンドに足した引数", devExec({ command: { kind: "install", args: ["--privileged"] } })],
+    ["会話の読み書きでない収集の頼み", devExec({ command: { kind: "collect", request: { op: "sweep", docker_ids: [], now: 0 } } })],
+    ["コンテナの名前", devExec({ docker_container_id: "web-dev-1" })],
+  ])("%sを、本体の係へ渡さずに断る", async (_, params) => {
+    const asked: string[] = [];
+    const { run } = setup({ devContainers: { ...devContainers, run: async (id) => (asked.push(id), null) } });
+    await expect(run(params)).rejects.toMatchObject({ code: -32602 });
+    expect(asked).toEqual([]);
+  });
 });

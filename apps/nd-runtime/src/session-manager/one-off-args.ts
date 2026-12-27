@@ -1,12 +1,9 @@
 import { RELAY_ROOT } from "../collect.ts";
-import { authMounts, type ImageProgress, LABEL, refuseUnsafeArgs, RELAY_VOLUME, SCRIPT, SessionFailure, type SessionManager, sessionNames, volume, WORK } from "../session-containers.ts";
+import { AUTH_HOLD_ROLE, authMounts, type ImageProgress, LABEL, refuseUnsafeArgs, RELAY_VOLUME, SCRIPT, SessionFailure, type SessionManager, sessionNames, volume, WORK } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { SessionImages } from "./images.ts";
 
 // 一時のコンテナを動かす `docker` の引数。NDF の認証・設定と、再開用のコピーに使う。打つのは呼び手
-
-/** Claude アカウントのログインの待ちを残すコンテナのラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
-const AUTH_HOLD_ROLE = "auth-hold";
 
 /** 一時のコンテナの引数 */
 export function createOneOffArgs(deps: ManagerDeps, { run, must, launch, version, labels, inspect, inspectContainer, oneOff }: SessionHost, { ensureImage, presentImage }: SessionImages) {

@@ -1,6 +1,7 @@
 import { OPEN_QUESTIONS_MAX, type BrowserApproval, isSessionContainer, type TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
 import type { HeartbeatContainers, HeartbeatPlace, HeartbeatRequest, HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
-import type { PlaceApprovals, SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { type CollectorContext, containerProcesses } from "../collect.ts";
 import { keyOf } from "../conversations.ts";

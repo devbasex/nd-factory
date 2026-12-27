@@ -7,7 +7,7 @@ import { collectOnce, createCollectorContext } from "../src/collect.ts";
 import { createRuntimeContainer, RUNTIME_CONTAINER, type RuntimeContainer, type RuntimeContainerDeps } from "../src/runtime-container.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer } from "./fixtures/collector.ts";
-import { type FakePartDocker, fakePartDocker, speaking } from "./fixtures/runtime-container.ts";
+import { type FakePartDocker, fakePartDocker, noOperationTargets, speaking } from "./fixtures/runtime-container.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -47,6 +47,7 @@ const create = async (over: Partial<RuntimeContainerDeps> = {}): Promise<Runtime
     docker: docker.run,
     exec: docker.exec,
     maskOf: async () => null,
+    ...noOperationTargets,
     startable: async () => true,
     removeCollector: async () => void collectors.push("remove"),
     restoreCollector: async () => void collectors.push("restore"),
@@ -57,8 +58,8 @@ const create = async (over: Partial<RuntimeContainerDeps> = {}): Promise<Runtime
   opened.push(made);
   return made;
 };
-const offer = (content: string, protocol = 1) => ({ version: "2026.1221.901", sha256: sha256Hex(content), protocol });
-const place = async (container: RuntimeContainer, content = PART, protocol = 1): Promise<void> => await container.update(offer(content, protocol), true, async () => Buffer.from(content));
+const offer = (content: string, protocol = CHANNEL_PROTOCOL) => ({ version: "2026.1221.901", sha256: sha256Hex(content), protocol });
+const place = async (container: RuntimeContainer, content = PART, protocol = CHANNEL_PROTOCOL): Promise<void> => await container.update(offer(content, protocol), true, async () => Buffer.from(content));
 const placed = (): Promise<string | null> => readFile(join(root, "nd-runtime-container.mjs"), "utf8").catch(() => null);
 const argsOf = (command: string): string[][] => docker.calls.filter((args) => args[0] === command);
 /** 起きないコンテナの部分 */
@@ -124,11 +125,11 @@ describe("置き換え", () => {
 describe("前の実装へ戻す", () => {
   it.each([
     ["起きない", broken],
-    ["違う SHA-256 を名乗る", speaking(() => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: "0".repeat(64), protocol: 1 } }], sha256Hex)],
+    ["違う SHA-256 を名乗る", speaking(() => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: "0".repeat(64), protocol: CHANNEL_PROTOCOL } }], sha256Hex)],
     ["受けない取り決めを名乗る", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL + 1 } }], sha256Hex)],
     ["形の違う行を出す", speaking(() => ["hello"], sha256Hex)],
-    ["名乗る前に Docker の操作を頼む", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "docker", params: { name: "container_states" } }, { jsonrpc: "2.0", id: 2, method: "hello", params: { sha256: `${sha256}0`, protocol: 1 } }], sha256Hex)],
-    ["最初の仕事に違う形で答える", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }], sha256Hex, { op: "sweep", removed: [] })],
+    ["名乗る前に Docker の操作を頼む", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "docker", params: { name: "container_states" } }, { jsonrpc: "2.0", id: 2, method: "hello", params: { sha256: `${sha256}0`, protocol: CHANNEL_PROTOCOL } }], sha256Hex)],
+    ["最初の仕事に違う形で答える", speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL } }], sha256Hex, { op: "sweep", removed: [] })],
   ])("%sコンテナの部分には任せず、3 回で止めてコンテナを消す", async (_, agent) => {
     docker.agent = agent;
     const container = await create();
@@ -225,7 +226,7 @@ describe("片方だけが古いとき", () => {
 it("断った頼みが続いて 10 回を超えたら、通り道を閉じる。記録に引数を残さない", async () => {
   const written: Record<string, unknown>[] = [];
   const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
-  const asks = (count: number) => speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }, ...Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 2, method: "docker", params: { name: "run_anything", secret: "値" } }))], sha256Hex, empty);
+  const asks = (count: number) => speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: CHANNEL_PROTOCOL } }, ...Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 2, method: "docker", params: { name: "run_anything", secret: "値" } }))], sha256Hex, empty);
   docker.agent = asks(10);
   const container = await create({ log: (kind, fields) => void written.push({ kind, ...fields }) });
   const refused = () => written.filter((line) => line["kind"] === "runtime_container_refused");

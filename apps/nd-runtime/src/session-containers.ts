@@ -354,6 +354,10 @@ const AUTH_MOUNTS = [
 export const volume = (src: string, dst: string, more = ""): string[] => ["--mount", `type=volume,src=${src},dst=${dst}${more}`];
 type AuthPlace = (typeof AUTH_MOUNTS)[number][0];
 export const authMounts = (auth: string, places: readonly AuthPlace[] = AUTH_MOUNTS.map(([sub]) => sub)): string[] => AUTH_MOUNTS.flatMap(([sub, dst]) => (places.includes(sub) ? volume(auth, dst, `,volume-subpath=${sub}`) : []));
+/** Claude アカウントのログインの待ちを残すコンテナのラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
+export const AUTH_HOLD_ROLE = "auth-hold";
+/** 1 つのログインのための一時のコンテナの名前 */
+export const authContainerName = (loginId: string): string => `nd-auth-${loginId}`;
 /** セッションの ID を持つラベル。コンテナとボリュームに付ける */
 export const SESSION_LABEL = `${LABEL}.session`;
 
