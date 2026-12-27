@@ -122,6 +122,7 @@
     "local_environment": "所有PC の検証環境で、開発中のアプリを動かして開く",
     "machine_detach": "無くした・壊れた PC を、フロントから切り離す",
     "session_pause": "セッションを一時停止して、すぐに続きから再開する",
-    "plugins": "アカウントに追加したプラグインと Skill を、どのセッションの Claude Code でも使う"
+    "plugins": "アカウントに追加したプラグインと Skill を、どのセッションの Claude Code でも使う",
+    "problem_report": "フロントで見つけた問題を、フロントの状態を添えて自分のセッションへ伝える"
   }
 }
