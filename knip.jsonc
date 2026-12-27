@@ -46,7 +46,8 @@
       "ignoreBinaries": ["openssl"]
     },
     // 合成の起点（cdk.json の app）と設置のコマンド（ルートのスクリプト nd-setup）は knip が拾う
-    "infra": {},
+    // 診断の関数の起点は、スタックがパスの文字列で渡すので import では辿れない
+    "infra": { "entry": ["lib/diagnosis/handler.ts"] },
     // 参照の検査の CLI（ルートのスクリプト ref-check）は knip が拾う
     "tools": {
       // モックのビューアーの起点。tools/mock-viewer/Dockerfile の CMD が打ち、import では辿れない（Skill mock-viewer）

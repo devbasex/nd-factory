@@ -1,5 +1,6 @@
 import { connectionCodec, machineCodec, machineCountCodec, machineKey, purgeMarkCodec, sessionCarryCodec, sessionCarryExpireAt, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -548,7 +549,7 @@ describe("createScheduledHandler", () => {
     });
     const { remainingMs: _unused, ...deps } = h.deps;
     await createScheduledHandler(deps)({}, context);
-    expect(h.records().filter((r) => "state_from" in r)).toMatchObject([{ job: "settle_transfers", state_from: "running", state_to: "stopping" }]);
+    expect(h.records().filter((r) => "state_from" in r)).toMatchObject([{ [F.job]: "settle_transfers", [F.stateFrom]: "running", [F.stateTo]: "stopping" }]);
   });
 
   it("起こしの本文の形に依らず投げない", async () => {

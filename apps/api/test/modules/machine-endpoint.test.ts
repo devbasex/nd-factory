@@ -1,4 +1,5 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { localSessionCodec, readMarkCodec, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { writeAtomically, WriteConversionError } from "@nd-factory/core/conditional-write";
@@ -553,7 +554,7 @@ describe("処理が投げたときの応答とログ（#917）", () => {
     const deps = { ...e.deps, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
     await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
     const ends = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "手元のマシンの要求を終えた");
-    expect(ends).toMatchObject([{ level: "info", operation: "machine.heartbeats.create", access: "write", outcome: "ok", status: 200, read_units: 0 }]);
+    expect(ends).toMatchObject([{ [F.level]: "info", [F.operation]: "machine.heartbeats.create", [F.access]: "write", [F.outcome]: "ok", [F.status]: 200, [F.readUnits]: 0 }]);
     // 最も多い要求なので、受けたことを別の行に重ねない（#2710）
     expect(lines.filter((line) => (JSON.parse(line) as Record<string, unknown>)["level"] === "info")).toHaveLength(1);
   });
@@ -642,7 +643,7 @@ describe("処理が投げたときの応答とログ（#917）", () => {
   it("届かない失敗は 503 のままで、包む前の例外の名前もログに出す", async () => {
     const { response, logged } = await failing(Object.assign(new Error("slow"), { name: "ThrottlingException" }));
     expect(response.statusCode).toBe(503);
-    expect(logged).toMatchObject({ operation: "machine.heartbeats.create", error: "WriteUnavailableError", cause: "ThrottlingException" });
+    expect(logged).toMatchObject({ [F.operation]: "machine.heartbeats.create", [F.error]: "WriteUnavailableError", [F.cause]: "ThrottlingException" });
   });
 });
 

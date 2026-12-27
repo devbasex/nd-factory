@@ -1,4 +1,5 @@
 import { IDEMPOTENCY_TTL_SECONDS } from "@nd-factory/contracts/operation";
+import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { AuthSetup, DelegationRecord, Principal } from "../src/auth/authenticate.ts";
@@ -1637,7 +1638,7 @@ describe("dispatch: ログ", () => {
     const { deps, lines } = setup();
     await dispatch(call("notes.get", [{ project_id: P_A }], viaToken(DELEGATION_TOKEN, "api")), deps);
     const last = JSON.parse(lines.at(-1) ?? "{}");
-    expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", operation: "notes.get", access: "read", items: 1, principal: "delegation", outcome: "ok", status: 200 });
+    expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", [F.operation]: "notes.get", [F.access]: "read", items: 1, principal: "delegation", [F.outcome]: "ok", [F.status]: 200, [F.readUnits]: expect.any(Number) });
     expect(lines.join("\n")).not.toContain(SECRET);
     expect(lines.join("\n")).not.toContain(P_A);
   });
