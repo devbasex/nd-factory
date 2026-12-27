@@ -7,7 +7,7 @@ import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 // システムメッセージのトースト（#2224）。時間は偽の時計で進める
 
-const message = (kind: string, over: Partial<SystemMessage> = {}): SystemMessage => ({ scope: "pc-1", kind, mark: kind, style: "action", title: "acme-pc", text: `文 ${kind}`, ...over });
+const message = (kind: string, over: Partial<SystemMessage> = {}): SystemMessage => ({ scope: "pc-1", kind, mark: kind, style: "action", title: "acme-pc", text: `文 ${kind}`, record: { lines: [], targets: [] }, ...over });
 const updated = message("update", { style: "notice", text: "更新しました" });
 
 beforeEach(() => void vi.useFakeTimers());

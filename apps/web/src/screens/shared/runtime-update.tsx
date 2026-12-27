@@ -8,7 +8,7 @@ import { Button } from "../../ui/button.tsx";
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { machineNotices } from "../local/machine-notices.ts";
 import { MachineNotices } from "../local/machine-status.tsx";
-import type { MessageStyle, SystemMessage } from "../../ui/system-messages.ts";
+import type { MessageLine, MessageStyle, SystemMessage } from "../../ui/system-messages.ts";
 import { useSettingsAction } from "./settings-action.ts";
 import { usePollWhile } from "./poll.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
@@ -147,38 +147,44 @@ const UPDATE_STYLES: Readonly<Record<State["phase"], MessageStyle>> = {
 
 /**
  * 更新のシステムメッセージ。1 台の PC に 1 つで、進んでいる段階が結果に替わる。出すことが無ければ null。
- * outdated は、最小の版より古いことの文（machineNotices の outdated）
+ * outdated は、最小の版より古いことの知らせ（machineNotices の outdated）
  */
-export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, { t, now }: I18n, outdated: string | null): Omit<SystemMessage, "scope" | "title"> | null {
+export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, { t, now }: I18n, outdated: MessageLine | null): Omit<SystemMessage, "scope" | "title"> | null {
   const { machine, steps, ...button } = props;
+  const targets = [{ machine_id: machine.machine_id }];
   const update = machine.runtime_update ?? null;
   const state = update?.state ?? null;
   const stage = stageOf(state);
   if (state !== null && stage !== null) {
-    const waiting = isWaiting(machine, state) ? t("local.runtimeUpdate.offline") : null;
+    const lines = linesOf({ key: stage.key, values: { version: displayVersion(state.version) } }, isWaiting(machine, state) ? { key: "local.runtimeUpdate.offline" } : null);
     return {
       kind: "update",
       // 段階が変わっても、同じ更新のトーストのままにする
       mark: `underway:${state.started_at}`,
       style: UPDATE_STYLES[state.phase],
-      text: linesOf(t(stage.key, { version: displayVersion(state.version) }), waiting),
+      text: textOf(lines, t),
+      record: { lines, targets },
       detail: <WorkingNote steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />,
     };
   }
   const available = offered(machine, true);
   const problem = problemOf(state);
   if (outdated === null && problem === null) {
-    return isJustDone(state, now()) ? { kind: "update", mark: `done:${state.started_at}`, style: UPDATE_STYLES.succeeded, text: t("local.runtimeUpdate.done", { version: displayVersion(machine.runtime_version ?? state.version) }) } : null;
+    if (!isJustDone(state, now())) return null;
+    const lines: readonly MessageLine[] = [{ key: "local.runtimeUpdate.done", values: { version: displayVersion(machine.runtime_version ?? state.version) } }];
+    return { kind: "update", mark: `done:${state.started_at}`, style: UPDATE_STYLES.succeeded, text: textOf(lines, t), record: { lines, targets } };
   }
-  const failed = problem === null || state === null ? null : t(problem.key, { version: displayVersion(state.version) });
-  const newer = available === null ? null : t("local.runtimeUpdate.available", { version: displayVersion(available) });
-  const unsupported = available !== null && update?.supported === false ? t("local.runtimeUpdate.unsupported") : null;
+  const failed: MessageLine | null = problem === null || state === null ? null : { key: problem.key, values: { version: displayVersion(state.version) } };
+  const newer: MessageLine | null = available === null ? null : { key: "local.runtimeUpdate.available", values: { version: displayVersion(available) } };
+  const unsupported: MessageLine | null = available !== null && update?.supported === false ? { key: "local.runtimeUpdate.unsupported" } : null;
+  const lines = linesOf(failed, outdated, newer, unsupported);
   const pressable = update !== null && isPressable(update, available, problem);
   return {
     kind: "update",
     mark: failed === null ? `outdated:${machine.min_runtime_version}` : `failed:${state?.started_at ?? ""}`,
     style: UPDATE_STYLES.failed,
-    text: linesOf(failed, outdated, newer, unsupported),
+    text: textOf(lines, t),
+    record: { lines, targets },
     detail: (
       <>
         {pressable ? <UpdateButton machine={machine} {...button} /> : null}
@@ -212,14 +218,17 @@ export function updateGroups(machines: readonly Machine[], shows: (machineId: st
     const rows = all.filter(({ machine }) => shows(machine.machine_id));
     const underway = rows.filter(({ state }) => stageOf(state) !== null);
     const since = underway.map(({ state }) => state.started_at).toSorted()[0];
+    const title: MessageLine = { key: since === undefined ? "local.runtimeUpdate.group.done" : "local.runtimeUpdate.group.underway", values: { count: rows.length } };
     const message: SystemMessage = {
       scope: UPDATE_GROUP_SCOPE,
       kind: `update:${version}`,
       // 段階が進んでも PC が加わっても、同じ出来事のままにする
       mark: version,
       style: since === undefined ? UPDATE_STYLES.succeeded : "progress",
-      title: t(since === undefined ? "local.runtimeUpdate.group.done" : "local.runtimeUpdate.group.underway", { count: rows.length }),
-      text: linesOf(...rows.map(({ machine, state }) => t("local.runtimeUpdate.group.row", { name: machine.name, stage: stageText(machine, state, t) }))),
+      title: textOf([title], t),
+      text: rows.map(({ machine, state }) => t("local.runtimeUpdate.group.row", { name: machine.name, stage: stageText(machine, state, t) })).join("\n"),
+      // PC ごとの行は今の言語の文を差し込むので残さず、どの PC かだけを残す
+      record: { title, lines: [], targets: rows.map(({ machine }) => ({ machine_id: machine.machine_id })) },
       ...(since === undefined ? {} : { detail: <WorkingNote since={since} /> }),
       quiet: rows.length < 2,
     };
@@ -234,4 +243,5 @@ function stageText(machine: Machine, state: State, t: I18n["t"]): string {
   return isWaiting(machine, state) ? t("local.runtimeUpdate.offline") : t(stage.key, { version: displayVersion(state.version) });
 }
 
-const linesOf = (...lines: readonly (string | null)[]): string => lines.filter((line) => line !== null).join("\n");
+const linesOf = (...lines: readonly (MessageLine | null)[]): readonly MessageLine[] => lines.filter((line) => line !== null);
+const textOf = (lines: readonly MessageLine[], t: I18n["t"]): string => lines.map(({ key, values }) => t(key, values)).join("\n");

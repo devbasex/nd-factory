@@ -69,6 +69,7 @@ export async function listSaasAuditRecords(db: Db, item: ListItem, visible: () =
     actor: actorOf(row, names, numbers),
     operation: row.operation,
     changes: (row.saas ?? []).map((c) => changeOf(c, names, projects)),
+    developer_mode: row.developer_mode?.kind ?? null,
   }));
   return { result: { ok: true, items, next_cursor: more ? sortKeyOf(shown.at(-1)!) : null }, writes: [] };
 }

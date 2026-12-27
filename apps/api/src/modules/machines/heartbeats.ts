@@ -107,6 +107,7 @@ function machineSet(auth: MachineAuthOk, request: HeartbeatRequest, context: Hea
     ...(request.storage === undefined ? {} : { storage: request.storage }),
     storage_unmeasured: request.storage_unmeasured ?? false,
     node_switch_problem: request.node_switch_problem ?? null,
+    own_service: request.own_service ?? null,
   };
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;

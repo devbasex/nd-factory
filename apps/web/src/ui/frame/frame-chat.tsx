@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import type { HasScenarios } from "../../screens/frame/dock-places.ts";
 import { DockPanelsContext } from "../../screens/frame/panel-hosts.tsx";
 import { type DetailPanelId, type DetailTabId, type EditorPanelId, isDetailPanelId, type SessionIds, type SideKindId } from "../panels.ts";
 import { FrameBody } from "./frame-body.tsx";
@@ -32,6 +33,8 @@ export type FrameSessions = {
   currentOf: (ids: SessionIds) => SessionIds;
   // 会話のつながりが分かっているか。一覧を初めて読み終えるまでは偽
   linksKnown: boolean;
+  // その会話に、シナリオの一覧を出すか
+  hasScenarios: HasScenarios;
   // その会話の欄に書きかけが残っているか
   hasDraft: (ids: SessionIds) => boolean;
   // ページのタブの題

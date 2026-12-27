@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
+import { createTranslator } from "../src/i18n/translate.ts";
 import { collectedPlaces, placementLabel, stateAsOf, stateKindOf } from "../src/screens/local/group-sessions.ts";
 import { machineNotices } from "../src/screens/local/machine-notices.ts";
 
@@ -49,6 +50,7 @@ const machine = (over: Partial<MachineRow> = {}): MachineRow => ({
   free_memory_bytes: null,
   storage_unmeasured: false,
   node_switch_problem: null,
+  own_service: null,
   places: [],
   ...over,
 });
@@ -165,6 +167,24 @@ describe("machineNotices", () => {
     expect(keys({ storage_unmeasured: undefined as never })).toEqual([]);
     expect(keys({ node_switch_problem: "rolled_back" })).toEqual([["node", "local.notices.nodeSwitch.rolled_back", "warn"]]);
     expect(keys({ node_switch_problem: undefined as never })).toEqual([]);
+  });
+
+  it("起動の設定を自分で管理している PC には、替える先のパスか、置けない理由を出し、インストールし直す手順を添えない（#2202）", () => {
+    const path = "/Users/acme/Library/Application Support/nd-runtime/node/current/bin/node";
+    const node = (over: Partial<MachineRow>) => machineNotices(machine(over));
+    expect(node({ node_switch_problem: "service_missing", own_service: { node_path: path } })).toEqual([{ kind: "node", key: "local.notices.ownService.switchPath", tone: "warn", values: { path } }]);
+    for (const problem of ["fetch_failed", "digest_mismatch", "start_failed", "replace_failed", "rolled_back"] as const) {
+      const notices = node({ node_switch_problem: problem, own_service: { node_path: null } });
+      expect(notices.map((n) => [n.kind, n.steps, n.values])).toEqual([["node", undefined, undefined]]);
+      expect(createTranslator("ja")(notices[0]!.key)).not.toContain("インストールし直し");
+      expect(createTranslator("en")(notices[0]!.key)).not.toMatch(/reinstall/i);
+    }
+    // 同梱の Node.js で動いていれば何も出さない
+    expect(node({ own_service: { node_path: null } })).toEqual([]);
+    // 見分けない前の版と、前の写しでは、今の案内のまま
+    for (const own_service of [null, undefined as never]) {
+      expect(node({ node_switch_problem: "service_missing", own_service })).toEqual([{ kind: "node", key: "local.notices.nodeSwitch.service_missing", tone: "warn", steps: true }]);
+    }
   });
 
   it("重なれば、版を先に、つながっていないを次に、続けて一時停止・量の上限・収集コンテナの順に返す", () => {

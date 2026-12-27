@@ -4,10 +4,11 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type RuntimeRelease, type RuntimeUpdateRequest, runtimeUpdateResponse } from "@nd-factory/contracts/machine-endpoint";
 import { runtimeContainerFileName } from "@nd-factory/contracts/runtime-channel";
-import type { NodeSwitchProblem, RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
+import type { MachineOwnService, NodeSwitchProblem, RuntimeUpdateProblem } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { type RuntimeManifest, verifyRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
+import { bundledNodePath } from "./bundled-node.ts";
 import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
 import { download, type DownloadLimits } from "./download.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
@@ -15,6 +16,7 @@ import type { Io } from "./io.ts";
 import { openLog } from "./logs.ts";
 import type { RuntimeContainer } from "./runtime-container.ts";
 import { nodeMarker, type NodeEnv, nodeSwitchState, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
+import { detectOwnService } from "./own-service.ts";
 import { REQUEST_SPACING_MS } from "./schedule.ts";
 import { isErrno, isProcessAlive, readState, writeFileAtomic } from "./state.ts";
 
@@ -128,6 +130,8 @@ export type RuntimeUpdater = {
   responded(result: SendResult): Promise<void>;
   /** 同梱の Node.js へ移れていない理由。移れているか、まだ試していなければ null */
   nodeSwitchProblem(): NodeSwitchProblem | null;
+  /** 起動の設定を利用者が自分で管理しているときの知らせ（#2202）。そうでないか、見分けられなければ null */
+  ownService(): MachineOwnService | null;
   /** 入れる版を聞き、今入れるなら入れ替える */
   step(): Promise<UpdateStep>;
   /** 最小の版より古い間、更新だけを待つ。`fallback` は、サーバーが更新を受け渡さないときの終了コード */
@@ -144,6 +148,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
   let busySinceMs: number | null = null;
   let askedAtMs = deps.now();
   let nodeProblem: NodeSwitchProblem | null = null;
+  let own = false;
   /** 状態ディレクトリに入れた配布物で動いているか。直に打った写しは、コンテナの部分を入れない */
   const installed = io.scriptPath === join(dir, RUNTIME_FILE);
   const stopped = (): boolean => deps.signal?.aborted === true;
@@ -256,7 +261,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
     const due = await nodeSwitchTarget();
     if (due === null) return false;
     // eslint-disable-next-line no-restricted-globals -- 配布物の取得。上の download と同じ理由
-    const switched = await switchNode(dir, io, due, ctx.fetch ?? fetch, ctx.version).catch((error: unknown) => ({ ok: false as const, reason: "replace_failed" as const, code: error instanceof Error && "code" in error ? String(error.code) : "error" }));
+    const switched = await switchNode(dir, io, due, ctx.fetch ?? fetch, ctx.version, own).catch((error: unknown) => ({ ok: false as const, reason: "replace_failed" as const, code: error instanceof Error && "code" in error ? String(error.code) : "error" }));
     if (!switched.ok) {
       nodeProblem = switched.reason;
       deps.log("node_switch_failed", { node: due.dist.version, reason: switched.reason, ...("code" in switched ? { code: switched.code } : {}) });
@@ -293,6 +298,7 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
 
   return {
     begin: async () => {
+      own = (await detectOwnService(io, dir)) !== null;
       const marker = await readMarker(dir);
       const nodeDue = (await nodeSwitchTarget()) !== null;
       partDue = installed && deps.container?.stale() === true;
@@ -309,6 +315,8 @@ export function createRuntimeUpdater(deps: RuntimeUpdaterDeps): RuntimeUpdater {
       return nodeDue;
     },
     nodeSwitchProblem: () => nodeProblem,
+    // 自分で管理している PC の service_missing は、同梱の Node.js を置いて確かめ終え、設定を替えるのを待っている
+    ownService: () => (own ? { node_path: nodeProblem === "service_missing" ? bundledNodePath(dir) : null } : null),
     // 更新で起き直した回は、ハートビートが受け取られてから急ぐ。先に聞くと、ハートビートを断られる新しい版も起きたとみなしてしまう
     due: () => installed && deps.container !== undefined && ((partDue && settled) || deps.now() - askedAtMs >= PART_POLL_MS),
     responded,

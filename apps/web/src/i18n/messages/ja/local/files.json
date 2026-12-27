@@ -5,6 +5,7 @@
       "noneSearch": "会話を開くと、そのセッションの作業場所を探します",
       "choose": "セッションを選ぶ",
       "tree": "作業場所のファイル",
+      "actionsOf": "{{name}} の操作",
       "changed": "AI が変更",
       "outside": "（作業場所の外を指すので開けません）",
       "notCloned": "まだ clone されていません",

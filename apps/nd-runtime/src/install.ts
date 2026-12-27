@@ -5,13 +5,12 @@ import { createClock } from "@nd-factory/core/clock";
 import { bundledNodePath, hasBundledNode, launcherPath, launcherScript } from "./bundled-node.ts";
 import { hookCalling, removeHook, settingsWithHook } from "./hook-settings.ts";
 import type { ExecResult, Io } from "./io.ts";
+import { LAUNCHD_LABEL, refusesForOwnService, SERVICE_NAME, serviceFilePath } from "./own-service.ts";
 import { orMissing, readState, readTextOrNull, sleep, stateDir, writeFileAtomic, type RuntimeState } from "./state.ts";
 
 // nd ランタイムを利用者の OS ユーザーの常駐サービスとして入れ、外す。管理者の権限（sudo）は使わない。
 // 何を行うかは `installPlan` が副作用なしに並べ、`installCommand` が表示して確認を受けてから順に行う
 
-const SERVICE_NAME = "nd-runtime.service";
-const LAUNCHD_LABEL = "nd-factory.nd-runtime";
 export const RUNTIME_FILE = "nd-runtime.mjs";
 /** 0.2 台までが、PC の会話のセッションファイルと問い・文を置いていた場所 */
 const HOST_RELAY_DIR = "relay";
@@ -382,6 +381,7 @@ export async function installCommand(opts: InstallOptions, io: Io, deps: Install
     io.err("登録がまだ終わっていません。先に register を実行してください（手順は docs/operations/nd-runtime-setup.md）");
     return 1;
   }
+  if (await refusesForOwnService(io, dir, "install")) return 1;
 
   const steps = installPlan(io.platform, await installPaths(io, dir, state));
 
@@ -592,12 +592,6 @@ async function uninstallPlan(io: Io, dir: string, purge: boolean): Promise<Insta
     steps.push({ id: "purge-state", kind: "remove", description: `状態ディレクトリ（端末キーのファイル・状態・ログ）を消す: ${dir}`, path: dir, recursive: true });
   }
   return steps;
-}
-
-function serviceFilePath(io: Io): string {
-  return io.platform === "darwin"
-    ? join(io.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`)
-    : join(io.home, ".config", "systemd", "user", SERVICE_NAME);
 }
 
 function isRegistered(state: RuntimeState | null): state is RuntimeState {

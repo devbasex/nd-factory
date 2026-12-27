@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { humanLine, listOf, type LocalWorld, newWorld, pushLines, serveLocal, sessionRow } from "./support/local-server.ts";
-import { smallTargets } from "./support/measure.ts";
+import { oddChoices, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 import { materialPanel, materialUrl, paneled } from "./support/panel.ts";
 
@@ -58,7 +58,7 @@ const answered = (word: string, reason: string | null = null): Row => ({
   ...MERGE,
   state: "answered",
   delivery: "pending",
-  answer: { word, reason, option: null, step: null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" },
+  answer: { word, reason, option: null, step: null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" },
 });
 
 test("帯の回答待ちと進捗の行から承認資料を開き、下端から承認できる。答えた後も資料を読め、答え・答えた人・時刻が出る", async ({ page }) => {
@@ -110,4 +110,48 @@ test("スマートフォンの幅で、理由を書いて却下できる。理�
   await button(page, "却下を確定する").click();
   await expect(panel(page).locator("[data-answered]")).toContainText("作り物の理由");
   expect(answers(world)).toMatchObject([{ answer: "request_changes", reason: "作り物の理由" }]);
+});
+
+test("会話の応答と承認資料の要約で、番号付きリストが書いた番号から始まり、チェックリストの済みと未済が見分けられる", async ({ page }, info) => {
+  const markdown = "3. 三つ目\n4. 四つ目\n\n- [x] 済んだ作業\n- [ ] 残りの作業";
+  const world = worldOf();
+  pushLines(world, [JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:01.000Z", message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "text", text: markdown }] } })]);
+  world.replies["approvals.get"] = { ok: true, item: { ...MERGE, material: { ...(MERGE["material"] as Row), summary: markdown } } };
+
+  const reads = async (area: Locator, name: string) => {
+    const body = area.locator(".nd-document", { hasText: "三つ目" });
+    await expect(body.locator("ol")).toBeVisible();
+    // 読み上げに渡る木の中の番号と状態
+    await expect(body).toMatchAriaSnapshot(`
+      - list:
+        - listitem:
+          - paragraph: 三つ目
+        - listitem:
+          - paragraph: 四つ目
+      - list:
+        - listitem:
+          - paragraph:
+            - checkbox "完了" [checked] [disabled]
+            - text: 済んだ作業
+        - listitem:
+          - paragraph:
+            - checkbox "未完了" [disabled]
+            - text: 残りの作業
+    `);
+    expect(await body.locator("ol").evaluate((ol: HTMLOListElement) => [ol.start, getComputedStyle(ol.children[0]!).listStyleType])).toEqual([3, "decimal"]);
+    const [done, open] = [body.getByRole("checkbox", { name: "完了", exact: true }), body.getByRole("checkbox", { name: "未完了", exact: true })];
+    await expect(done).toBeVisible();
+    await expect(open).toBeVisible();
+    // 見た目でも違う（塗りの有無）
+    const fill = (mark: Locator) => mark.evaluate((e) => getComputedStyle(e, "::before").backgroundColor);
+    expect(await fill(done)).not.toBe(await fill(open));
+    expect(await oddChoices(page)).toEqual([]);
+    await info.attach(name, { body: await body.screenshot(), contentType: "image/png" });
+  };
+
+  await open(page, world);
+  await reads(page.locator("main .nd-chat-flow").first(), "conversation");
+  await page.goto(`/approvals?item=approval%3A${ID}`);
+  await reads(page.locator("main [data-material]"), "summary");
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map((v) => v.id)).toEqual([]);
 });

@@ -93,6 +93,10 @@
     "url": "Copy URL",
     "document": "Copy text"
   },
+  "task": {
+    "done": "Done",
+    "open": "Not done"
+  },
   "device": {
     "owner": {
       "banner": "The data saved on this device belongs to a different sign-in. Sign in again to save on this device",

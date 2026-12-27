@@ -67,7 +67,7 @@ export function ContextExtensionMessages({ feed, client, io }: Props) {
   const settle = (waitId: string, entry: Pressed, result: Result) => {
     mark(waitId, { ...entry, phase: "done" });
     store.close(messageId(askId(entry.place)));
-    const message: SystemMessage = { scope: RESULT_SCOPE, kind: `extension-result:${entry.place.session_id}`, mark: `${result}:${waitId}`, style: "notice", first: true, title: entry.title, text: t(RESULTS[result]) };
+    const message: SystemMessage = { scope: RESULT_SCOPE, kind: `extension-result:${entry.place.session_id}`, mark: `${result}:${waitId}`, style: "notice", first: true, title: entry.title, text: t(RESULTS[result]), record: { lines: [{ key: RESULTS[result] }], targets: [entry.place] } };
     store.sync([RESULT_SCOPE], [...store.snapshot().filter((one) => one.scope === RESULT_SCOPE && one.kind !== message.kind), message]);
   };
 
@@ -136,6 +136,7 @@ export function ContextExtensionMessages({ feed, client, io }: Props) {
         first: true,
         title: nameOf(container),
         text: t("systemMessages.extension.ask"),
+        record: { lines: [{ key: "systemMessages.extension.ask" }], targets: [{ machine_id: container.machine_id, session_id: container.session_id }] },
         detail: (
           <ExtensionAsk
             until={wait.until}

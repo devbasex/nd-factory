@@ -176,7 +176,7 @@ function finishedWorld({ on, home }: { on: boolean; home: boolean }): LocalWorld
 const continuing = (page: Page) => page.locator('[data-part="setup-continue"]');
 const written = (world: LocalWorld) => world.calls.map((c) => c.name).filter((name) => /\.(create|update|delete|apply|revert)$/.test(name) && !name.startsWith("sessions."));
 
-test("終わりのページの「残りの設定を続ける」を 1 回押すと、ミッションのセッションの開始のページに「設定を進める」の一覧が出る", async ({ page }) => {
+test("終わりのページの「残りの設定を続ける」を 1 回押すと、ミッションのセッションの「シナリオ」に「設定を進める」の一覧が出る", async ({ page }) => {
   const world = finishedWorld({ on: true, home: true });
   const machine = String(world.machine["machine_id"]);
   world.replies["consultations.create"] = () => {
@@ -197,8 +197,8 @@ test("終わりのページの「残りの設定を続ける」を 1 回押す�
   expect(written(world)).toEqual([]);
   await button.click();
 
-  const list = page.locator('[data-part="mission-start"]').getByRole("region", { name: "設定を進める" });
-  await expect(list.getByRole("button", { name: "初期設定" })).toBeVisible({ timeout: 15_000 });
+  const list = page.locator('.nd-panel[data-panel="scenarios"]').getByRole("region", { name: "設定を進める" });
+  await expect(list.getByRole("button", { name: /初期設定/ })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator(".nd-composer textarea")).toHaveValue("");
   // 始めるのはミッションのセッション 1 つだけで、会話への文も設定も送らない
   expect(written(world)).toEqual(["consultations.create"]);

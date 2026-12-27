@@ -63,6 +63,7 @@ import { handedStopOf, responseStopOf } from "./response-stop.ts";
 import { waitingPath } from "../frame/bell-items.ts";
 import { openDocks, shownRun, talkDocks } from "../frame/dock-places.ts";
 import { FileSearchContext } from "../frame/panel-dock.ts";
+import { hasScenarioPanel, ScenarioPanel } from "../mission/mission-scenarios.tsx";
 import { DockPanelsContext } from "../frame/panel-hosts.tsx";
 import { SessionTabContext } from "../frame/session-tab.ts";
 import { TalkRequestContext } from "../frame/talk-request.ts";
@@ -619,10 +620,15 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const ownDocks = dock === null ? [] : talkDocks(dock.places).filter(({ place }) => ownPaths.has(place.pathname));
   const progressPlace = ownDocks.find(({ id }) => id === "progress")?.place ?? null;
   // 受け入れテストの詳細は、フィーチャートグルが Off の間は出さない
-  const testsOn = useContext(FeatureFlagsContext).get("acceptance_tests") === true;
+  const flags = useContext(FeatureFlagsContext);
+  const testsOn = flags.get("acceptance_tests") === true;
+  const scenariosOn = hasScenarioPanel(
+    feed.containers.find((c) => c.machine_id === machineId && c.session_id === containerId),
+    flags,
+  );
   const kindOf = (search: string): PanelKind | null => {
     const kind = panelOf(search);
-    return kind === "test" && !testsOn ? null : kind;
+    return (kind === "test" && !testsOn) || (kind === "scenarios" && !scenariosOn) ? null : kind;
   };
   const requested = dock === null ? kindOf(location.search) : null;
   // 進捗の、URL の後ろの値。パネルの配置で描かない幅では、実行の詳細も同じ欄に描く
@@ -939,15 +945,15 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   useEffect(() => {
     if (gone) leave?.(location.pathname, null);
   }, [gone, leave, location.pathname]);
-  // この会話で最後に見ていたパネルの、URL の後ろの値。見出しのボタンで、もう一度開く
+  // この会話で最後に見ていたパネル（シナリオのほか）の、URL の後ろの値。見出しのボタンで、もう一度開く
   const seenPanel = useRef("");
   useEffect(() => {
-    if (panel !== null) seenPanel.current = location.search;
+    if (panel !== null && panel !== "scenarios") seenPanel.current = location.search;
   }, [panel, location.search]);
   // 進捗のほかに最後に開いた中身（実行の詳細・承認資料・判断資料）の、URL の後ろの値。見出しのタブで、進捗から戻る。
   // パネルの配置では、最後に見た実行の詳細のパネルが指す実行で、進捗の行の印に使う
   const contentPanel = useRef("");
-  const content = dock !== null ? shownRun(dock.places, containerId) : progressKind !== null && progressKind !== "queue" ? progressSearch : contentPanel.current;
+  const content = dock !== null ? shownRun(dock.places, containerId) : progressKind !== null && progressKind !== "queue" && progressKind !== "scenarios" ? progressSearch : contentPanel.current;
   useEffect(() => {
     contentPanel.current = content;
   }, [content]);
@@ -984,6 +990,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   const openPanel = () => void navigate({ pathname: location.pathname, search: withSeenPanel(location.search, seenPanel.current) });
   // パネルの配置では、進捗のパネルを開くか、開いていれば中身を替えずにフォーカスを移す
   const openProgress = () => void navigate({ pathname: location.pathname, search: progressPlace?.search ?? withPanel("", { panel: "queue" }) }, { state: { focus: true } });
+  const openScenarios = () => void navigate({ pathname: location.pathname, search: withPanel("", { panel: "scenarios" }) }, { state: { focus: true } });
   const stay = (location.state as { stay?: unknown } | null)?.stay === true;
   // 見出しのタブは URL の値だけを変える。ブラウザーの「戻る」で前のタブへ戻れるよう、履歴に積む
   const tabFocus = (location.state as { tab?: unknown } | null)?.tab === true;
@@ -1220,8 +1227,17 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
   });
   const tailKeys = placed.tail.map((row) => row.key).join(" ");
   const expiredNote = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
-  // 人がまだ何も頼んでいない会話には、開始のページを出す
-  const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !isAsked(units);
+  // 読み込んだ範囲より前に、まだ読んでいないか期限で消えた部分があるか。1 行も受け取っていない会話の transcript.hasOlder は、頭から読めていないだけなので数えない
+  const hidesEarlier = s.olderMore || (transcript.oldestSeq !== null && transcript.hasOlder) || linked?.expired === true;
+  // 人がまだ何も頼んでいない会話には、開始のページを出す。前の部分があれば、そこに人の発言があるので出さない
+  const fresh = session.role === "organizer" && !refused && !stopped && !transcript.failed && !hidesEarlier && !isAsked(units);
+  const scenariosBlocked: MessageKey | null =
+    stopped || refused ? "screens.mission.blocked.stopped" : !online ? "screens.mission.blocked.offline" : session.state?.kind === "working" || session.state?.kind === "asking" ? "screens.mission.blocked.working" : null;
+  // 始めたら会話を見せる。送れなくても入力欄へは戻さない。書きかけの文を消さず、もう一度選べば送れる
+  const startScenario = (text: string, feature: MessageFeature) => {
+    sendMessage(text, [], () => {}, feature);
+    void navigate({ pathname: location.pathname, search: withoutPanel(location.search) }, { replace: true });
+  };
 
   const material = () => (
     <ApprovalPanel client={client} io={io} frame={frame} onAsk={session.role === "conductor" || refused || stopped || action.busy ? null : ask} onSettled={approvals.reload} />
@@ -1240,6 +1256,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         queue={isSession ? <SessionQueuePanel client={client} device={device} machineId={machineId} containerId={containerId} waiting={approvals.asks} queue={queueRow?.queue ?? null} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queueRow?.received_at ?? null} halted={halted} beforeResume={beforeResume} search={search} opened={content} now={now} ordering={ordering} own={own} /> : null}
       />
     ),
+    scenarios: () => <ScenarioPanel blocked={scenariosBlocked} sending={busy || sending !== null} onSend={startScenario} />,
     editor: () =>
       container === null || openFile === undefined ? null : (
         <Suspense fallback={null}>
@@ -1279,9 +1296,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               ) : null
             }
             detailToggle={<TranscriptDetailToggle detail={detail} onChange={setDetail} />}
-            // 送れなくても入力欄へは戻さない。書きかけの文を消さず、もう一度選べば送れる
-            onSend={session.role === "organizer" && !refused && !stopped ? (text, feature) => sendMessage(text, [], () => {}, feature) : null}
-            sending={busy || sending !== null}
+            onScenarios={scenariosOn ? openScenarios : null}
           />
           <QueueBand
             queue={queueRow?.queue ?? null}
@@ -1308,7 +1323,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
         <section className="nd-chat" aria-label={t("local.session.flow")}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
-          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} onSend={(text, feature) => sendMessage(text, [], () => onFill(text), feature)} sending={busy || sending !== null} /> : null}
+          {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
           <TranscriptDetailContext value={detail}>
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>
@@ -1393,7 +1408,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           kind={panel}
           stay={stay}
           tabFocus={tabFocus}
-          tabs={panelTabs(location.search, content)}
+          tabs={panelTabs(location.search, content, scenariosOn)}
           onTab={openTab}
           onClose={closePanel}
           goesBack={isFromFiles}

@@ -17,6 +17,26 @@ const shown = (places: DockPlaces, id: DockPanelId) => {
   return place === null ? null : `${place.pathname}${place.search}`;
 };
 
+describe("シナリオ", () => {
+  const open = placeAt(NO_PLACES, at(`${A}?panel=scenarios`));
+
+  it("ほかの会話へ移るとその会話に合わせ、進捗と開いている実行の詳細はそのまま残す", () => {
+    const places = placeAt(placeAt(open, at(`${A}${RUN}`)), at(B));
+    expect(shown(places, "scenarios")).toBe(`${B}?panel=scenarios`);
+    expect(shown(places, RUN_ID)).toBe(`${A}${RUN}`);
+  });
+
+  it("進捗を固定していても、今の会話に合わせる", () => {
+    const places = placeAt({ ...open, progress: at(`${A}?panel=queue`), pinned: true }, at(B));
+    expect([shown(places, "progress"), shown(places, "scenarios")]).toEqual([`${A}?panel=queue`, `${B}?panel=scenarios`]);
+  });
+
+  it("会話を閉じたら、代わりに見る会話に合わせ、無ければ閉じる", () => {
+    expect(shown(withoutSession(open, A, B), "scenarios")).toBe(`${B}?panel=scenarios`);
+    expect(shown(withoutSession(open, A, null), "scenarios")).toBeNull();
+  });
+});
+
 describe("URL が指すパネル", () => {
   it.each([
     [`${A}?panel=queue`, "progress"],
@@ -151,7 +171,7 @@ describe("実行の詳細の場所", () => {
   });
 
   it("覚えた配置で開いていた実行を、覚えた URL で開き直す。フォーカスは移さない", () => {
-    const kept = { progress: true, pin: null, talk: B, details: [], runs: [{ id: RUN_ID, to: `${A}${RUN}` }] };
+    const kept = { progress: true, scenarios: false, pin: null, talk: B, details: [], runs: [{ id: RUN_ID, to: `${A}${RUN}` }] };
     const places = restored(NO_PLACES, kept);
     expect([places.talk, shown(places, "progress"), shown(places, RUN_ID)]).toEqual([B, `${B}?panel=queue`, `${A}${RUN}`]);
     expect(places.runs[RUN_ID]!.state).toEqual(BY_FOCUS);
@@ -192,7 +212,7 @@ describe("会話を閉じた後の場所", () => {
 
 describe("覚えた配置を開き直す", () => {
   it("固定したセッションの進捗を開き直し、URL が指すものを先にする", () => {
-    const kept = { progress: true, pin: A, talk: B, details: [], runs: [] };
+    const kept = { progress: true, scenarios: false, pin: A, talk: B, details: [], runs: [] };
     const places = restored(NO_PLACES, kept);
     expect([places.talk, places.pinned, shown(places, "progress")]).toEqual([B, true, `${A}?panel=queue`]);
     const opened = restored(visit(`${B}?panel=queue`), kept);
@@ -200,7 +220,7 @@ describe("覚えた配置を開き直す", () => {
   });
 
   it("開いていた承認待ちの詳細を、id が指す行で開き直す。利用者が開いたのではないので、フォーカスの移動と同じ印を付ける。URL が指す詳細は URL のまま", () => {
-    const kept = { progress: false, pin: null, talk: null, details: ["waiting:approval:acme-app/1", "waiting:approval:a2"] as const, runs: [] };
+    const kept = { progress: false, scenarios: false, pin: null, talk: null, details: ["waiting:approval:acme-app/1", "waiting:approval:a2"] as const, runs: [] };
     const places = restored(visit("/approvals?item=approval%3Aa2&tab=diff"), kept);
     expect(shown(places, "waiting:approval:acme-app/1")).toBe("/approvals?item=approval%3Aacme-app%2F1");
     expect(places.details["waiting:approval:acme-app/1"]!.state).toEqual(BY_FOCUS);
@@ -209,14 +229,14 @@ describe("覚えた配置を開き直す", () => {
 
   it("前の形から引き継いだ進捗は、覚えた配置に依らず、固定しているかを前の形のままにする", () => {
     const now = visit(`${A}?panel=queue`);
-    const kept = { progress: true, talk: A, details: [], runs: [] };
+    const kept = { progress: true, scenarios: false, talk: A, details: [], runs: [] };
     expect(restored({ ...now, pinned: true }, { ...kept, pin: null }, { focus: null }).pinned).toBe(true);
     expect(restored(now, { ...kept, pin: A }, { focus: null }).pinned).toBe(false);
   });
 
   it("前の形から引き継いだパネルは、フォーカスのあったものだけがフォーカスを受ける", () => {
     const now = visit(`${A}?panel=queue`, `${A}?panel=approval&id=acme-app/1`);
-    const kept = { progress: true, pin: null, talk: A, details: [], runs: [] };
+    const kept = { progress: true, scenarios: false, pin: null, talk: A, details: [], runs: [] };
     const detail = "waiting:approval:acme-app/1";
     const stays = (focus: DockPanelId | null) => {
       const { progress, details } = restored(now, kept, { focus });

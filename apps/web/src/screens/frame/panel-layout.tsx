@@ -261,7 +261,7 @@ function DocumentSlot({ api, containerApi, params }: IDockviewPanelProps<{ to: s
 }
 
 // サイドバーの中身は、サイドバー（side）が描く
-const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot };
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
@@ -866,7 +866,14 @@ export function PanelLayout({
   const addDock = (api: DockviewApi, id: DockPanelId, replaced: IDockviewPanel | undefined): IDockviewPanel => {
     const kind = dockKindOfPanel(id);
     const params = isDetailTabId(id) ? { preview: isNewPreview(id) } : {};
-    return api.addPanel({ id, component: kind, title: latest.current.t(PANEL_KINDS[kind].title), params, inactive: true, position: tabPosition(homeIn(api)(kind), replaced) });
+    const added = api.addPanel({ id, component: kind, title: latest.current.t(PANEL_KINDS[kind].title), params, inactive: true, position: tabPosition(homeIn(api)(kind), replaced) });
+    // 実行が動いて開いた進捗を、いつも出ているシナリオの後ろに隠さない。フォーカスは動かさない
+    const active = api.activePanel;
+    if (id === "progress" && added.group.activePanel?.id === "scenarios" && active?.id !== "scenarios") {
+      added.api.setActive();
+      active?.api.setActive();
+    }
+    return added;
   };
   // 横のパネルを、開いている場所に合わせて出し入れする
   const showDocks = (api: DockviewApi) => {
@@ -997,7 +1004,7 @@ export function PanelLayout({
       talkShown.current = nextTalk(api);
       const details = detailTabs(api, "waiting").map(({ id }) => id as DetailPanelId);
       const runs = [...detailTabs(api, "run"), ...detailTabs(api, "test")].map(({ id, params }) => ({ id: id as TalkDetailId, to: String(params?.["to"]) }));
-      panels.restore({ details, runs, progress: progress?.group.api.isVisible === true, pin: pin !== null && isSessionPath(pin) ? pin : null, talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
+      panels.restore({ details, runs, progress: progress?.group.api.isVisible === true, scenarios: api.getPanel("scenarios") !== undefined, pin: pin !== null && isSessionPath(pin) ? pin : null, talk: nextTalk(api) }, carried.current === null ? null : { focus: focusedDock(carried.current) });
     });
     dock.state.api = api;
     reportShown(api);

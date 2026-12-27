@@ -118,18 +118,29 @@ export function saveBlockOf({ working, linked, conflicted }: { readonly working:
   return conflicted ? "local.editor.close.conflict" : null;
 }
 
+/** そのマシンの nd ランタイムが、ファイルの名前の変更を扱えるか。知らせない前の版の API でも扱えないと見る。マシンが分からなければ、つながっていない理由の方を出す */
+export const takesRename = (machine: Pick<MachineRow, "editor_rename"> | null): boolean => machine === null || machine.editor_rename === true;
+
+/** ファイルの名前を今は変えられない理由。takes は takesRename の値。変えられるなら null */
+export function renameBlockOf({ takes, working, linked }: { readonly takes: boolean; readonly working: boolean; readonly linked: boolean }): MessageKey | null {
+  if (!takes) return "local.editor.rename.outdated";
+  if (working) return "local.editor.readonly";
+  return linked ? null : "local.editor.menu.unlinked";
+}
+
 /** ファイルのタブの今の様子。isRead は中身を読めたか、diffing は差分を見ているか */
-type FileSituation = Parameters<typeof saveBlockOf>[0] & { readonly isRead: boolean; readonly dirty: boolean; readonly diffing: boolean };
-/** メニューの項目を押せない理由。save は保存、write は本文を書き換える項目、view は本文を読むだけの項目。null は押せる */
-type MenuBlocks = { readonly save: MessageKey | null; readonly write: MessageKey | null; readonly view: MessageKey | null };
+type FileSituation = Parameters<typeof saveBlockOf>[0] & Parameters<typeof renameBlockOf>[0] & { readonly isRead: boolean; readonly dirty: boolean; readonly diffing: boolean };
+/** メニューの項目を押せない理由。save は保存、rename は名前の変更、write は本文を書き換える項目、view は本文を読むだけの項目。null は押せる */
+type MenuBlocks = { readonly save: MessageKey | null; readonly rename: MessageKey | null; readonly write: MessageKey | null; readonly view: MessageKey | null };
 
 /** ファイルのタブのメニューの項目を押せない理由。作業中の理由は、1 つのメニューで 1 回だけ出せるよう、どの項目も同じ文にする */
-export function menuBlocksOf({ isRead, working, linked, conflicted, dirty, diffing }: FileSituation): MenuBlocks {
-  if (!isRead) return { save: "local.editor.menu.unread", write: "local.editor.menu.unread", view: "local.editor.menu.unread" };
+export function menuBlocksOf({ isRead, takes, working, linked, conflicted, dirty, diffing }: FileSituation): MenuBlocks {
+  if (!isRead) return { save: "local.editor.menu.unread", rename: takes ? "local.editor.menu.unread" : "local.editor.rename.outdated", write: "local.editor.menu.unread", view: "local.editor.menu.unread" };
   const view = diffing ? "local.editor.menu.diffing" : null;
-  if (working) return { save: "local.editor.readonly", write: "local.editor.readonly", view };
-  const save = !linked ? "local.editor.close.unlinked" : conflicted ? "local.editor.menu.conflict" : dirty ? null : "local.editor.menu.clean";
-  return { save, write: view, view };
+  const rename = renameBlockOf({ takes, working, linked }) ?? view;
+  if (working) return { save: "local.editor.readonly", rename, write: "local.editor.readonly", view };
+  const save = !linked ? "local.editor.menu.unlinked" : conflicted ? "local.editor.menu.conflict" : dirty ? null : "local.editor.menu.clean";
+  return { save, rename, write: view, view };
 }
 
 type Candidate = { readonly path: string; readonly place: EditorFilePlace };

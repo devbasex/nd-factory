@@ -8,6 +8,9 @@ import { loadAll, type Loaded } from "../projects/rows.ts";
 
 export const developerModesOf = (db: Db, userId: string): Promise<Loaded<DeveloperModeRow>[]> => loadAll(db, developerModeCodec, developerModePk(userId), DEVELOPER_MODE_SK_PREFIX, "saas");
 
+/** その利用者が、どれかのプロジェクトに開発者モードを入れているか */
+export const hasDeveloperMode = async (db: Db, userId: string): Promise<boolean> => (await developerModesOf(db, userId)).length > 0;
+
 export const deleteDeveloperMode = ({ row, stored }: Loaded<DeveloperModeRow>, onConflict: ConflictRule): TransactItem =>
   deleteIfVersion({ table: "saas", key: developerModeKey(row), expect: { version: stored.version, incarnation: stored.incarnation }, onConflict });
 

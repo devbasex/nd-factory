@@ -2,7 +2,7 @@ import { connectionSignatureText } from "@nd-factory/contracts/browser-extension
 import { browserConnectionsCreateRequest, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, type LocalSessionRow, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { BROWSER_CONNECTION_PREFIX } from "@nd-factory/contracts/rows/local/browser-connections";
 import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
@@ -472,6 +472,67 @@ describe("開発者モードの判定", () => {
     });
     expect((await at.send(item)).item).toMatchObject({ developer_mode: false });
     expect(at.isDeveloper(item.connection_id)).toBe(false);
+  });
+});
+
+describe("開発者モードの承認の決まりを会話へ送る", () => {
+  const seedConversations = (at: At) => {
+    for (const role of ["organizer", "butler"] as const) {
+      const row = { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: "2026-12-01T00:00:00.000Z", files: {}, next_seq: 1, expire_at: 4_102_444_800 };
+      at.table.seed("local", writeRow(localSessionCodec, row as unknown as LocalSessionRow));
+    }
+  };
+  const told = (at: At) => at.table.rows("local").filter((row) => String(row["sk"]).startsWith("INPUT#"));
+  const RULE = { container_id: SES, question_id: null, origin: "ask_conversation", state: "pending", answers: [expect.stringMatching(/承認.*リリース.*共通原則が人の承認を求める操作は、利用者が会話で名指しして頼んだときだけ押してください/)] };
+
+  it("つながると、オーガナイザーとバトラーの会話へ 1 回だけ送る。延ばしても、自動でつなぎ直しても送り直さず、切ってからつなぐと送る", async () => {
+    const at = await developer();
+    seedConversations(at);
+    const connection_id = await at.asked();
+    expect(told(at)).toEqual([]);
+    await at.open(connection_id);
+    expect(told(at).map((row) => row["session_id"]).sort()).toEqual(["butler-1", "organizer-1"]);
+    for (const row of told(at)) expect(row).toMatchObject(RULE);
+    expect((await at.extend(connection_id)).ok).toBe(true);
+    expect((await at.open(connection_id, { resume: true })).ok).toBe(true);
+    expect(told(at)).toHaveLength(2);
+    await at.close(connection_id);
+    await at.open(await at.asked());
+    expect(told(at)).toHaveLength(4);
+  });
+
+  it("つないだときに会話が無ければ、次に延ばしたときに送る", async () => {
+    const at = await developer();
+    const connection_id = await at.asked();
+    await at.open(connection_id);
+    expect(told(at)).toEqual([]);
+    seedConversations(at);
+    await at.extend(connection_id);
+    await at.extend(connection_id);
+    expect(told(at)).toHaveLength(2);
+  });
+
+  it("つないだ後に開発者モードを入れると、延ばしたときに送る", async () => {
+    const at = await setup();
+    seedOwners(at);
+    seedConversations(at);
+    const connection_id = await at.asked();
+    await at.open(connection_id);
+    await at.extend(connection_id);
+    expect(told(at)).toEqual([]);
+    seedMode(at);
+    await at.extend(connection_id);
+    expect(told(at)).toHaveLength(2);
+  });
+
+  it("承認を断るミッションのセッションには送らない", async () => {
+    const at = await developer();
+    at.session({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-000000000031", web: true, mission: true } } as Partial<SessionContainerRow>);
+    seedConversations(at);
+    const connection_id = await at.asked();
+    expect((await at.open(connection_id)).ok).toBe(true);
+    expect((await at.extend(connection_id)).ok).toBe(true);
+    expect(told(at)).toEqual([]);
   });
 });
 

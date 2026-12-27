@@ -32,6 +32,7 @@ import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut, inScreenWords } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import { type FlowFacts, readDeliveryFlows } from "./delivery-flow.ts";
 import { type PlanFacts, planFactsOf } from "./plan-facts.ts";
 import type { Mask } from "./session-secrets.ts";
 import { SESSION_ENV } from "./session-shell.ts";
@@ -136,9 +137,10 @@ type RepoFacts = { source: "github" | "redmine"; halted: string | null; readonly
  * secretsAt は、シークレットを渡し直した時刻（ミリ秒）。それより前に読めなかったものは、間を空けずに読み直す。
  * plan は、最後に読めた計画の番号と順（#2615。上限で切る前の全部）で、送らない。まだ読めていなければ null。
  * acceptance は、最後に読めた計画の受け入れテストの行と、読んだ時刻。送る形にするのは acceptance-tests.ts。まだ読めていないか、行を持たない前の NDF なら null。
+ * flows は、開発の流れの指標の、リポジトリごとの最後の値と次に読む時刻（delivery-flow.md）。
  * talksOutside は、収集コンテナが実パスを置き場の外かリンクと見た会話の ID で、要約に outside の印を付ける（#1458）
  */
-export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string>; plan: PlanFacts | null; acceptance: { readonly at: number; readonly rows: readonly unknown[] } | null };
+export type IssueFacts = RepoFacts & { readonly subs: Map<string, RepoFacts>; readonly origins: Map<string, string | null>; unread: readonly string[]; secretsAt: number; unlisted: readonly Pick<Unstarted, "repo" | "issue">[]; readonly talkPaths: Map<string, string>; readonly talksOutside: Set<string>; plan: PlanFacts | null; acceptance: { readonly at: number; readonly rows: readonly unknown[] } | null; readonly flows: FlowFacts };
 
 /** 1 つのセッションの、残しておく題。path はサブリポジトリの作業場所で、主リポジトリは null。source は題の管理先で、無いもの（前の版が書いた題を含む）は GitHub */
 const savedTitles = z.array(z.object({ path: z.string().nullable(), source: z.literal("redmine").optional(), titles: z.array(z.tuple([z.int().min(1), z.string().max(QUEUE_TITLE_MAX)])) }));
@@ -155,7 +157,7 @@ export function newIssueFacts(saved: SavedTitles = []): IssueFacts {
     return { source: found?.source ?? "github", halted: null, titles: new Map(found?.titles), states: new Map() };
   };
   const subs = new Map(saved.flatMap(({ path }) => (path === null ? [] : [[path, factsFrom(path)] as const])));
-  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set(), plan: null, acceptance: null };
+  return { ...factsFrom(null), subs, origins: new Map(), unread: [], secretsAt: Number.NEGATIVE_INFINITY, unlisted: [], talkPaths: new Map(), talksOutside: new Set(), plan: null, acceptance: null, flows: new Map() };
 }
 /** 覚える会話ログのパスの数の上限。超えたら古いものから忘れる */
 const TALK_PATHS_MAX = 256;
@@ -1054,5 +1056,9 @@ export async function readSessionQueue(
     const at = planned.find((one) => one.item === item);
     return { ...item, ...(item.title !== null || at === undefined ? {} : titleOf(factsOf(facts, at.repo), at.issue)), ...placeOf(item.repo) };
   });
-  return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs });
+  const flows = await readDeliveryFlows([MAIN, ...subs.map(({ repo }) => repo)], facts.flows, nowMs, async (repo) => {
+    const read = await readNdfIn(exec, repo, "run", "--report");
+    return read.ok ? read.json : null;
+  });
+  return sessionQueue.parse({ ...(plan ?? NO_PLAN), items, ...(unread.length > 0 ? { unread: true } : {}), runs, ...(flows.length === 0 ? {} : { delivery_flows: flows }) });
 }

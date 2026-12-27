@@ -13,6 +13,10 @@ export const menuKeysOf = (letter: string, { shift = false, mac = isAppleBrowser
   aria: [mac ? "Meta" : "Control", ...(shift ? ["Shift"] : []), letter].join("+"),
 });
 
+/** ファイルの名前の変更のキー。どの OS でも F2 */
+export const RENAME_KEYS: MenuKeys = { shown: "F2", aria: "F2" };
+export const isRenameKey = (event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">): boolean => event.key === "F2" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+
 /** Ctrl（macOS は ⌘）と文字の組で onPress を呼ぶ。返すのは、フロントに出すキーの名前。active が偽の間は取らない */
 export function useShortcut(letter: string, onPress: () => void, active = true): string {
   const [mac] = useState(isAppleBrowser);

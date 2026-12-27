@@ -27,6 +27,11 @@ const open = async (query, on = page) => {
 const card = (name) => page.getByRole("region", { name, exact: true });
 const press = (name) => page.getByRole("button", { name, exact: true }).first().click();
 const pick = (label) => page.locator(".choices button").filter({ hasText: label }).first().click();
+// スマートフォンの幅で、「⋯」から一覧を開いて選ぶ
+const pickScenario = async (label) => {
+  await page.locator("[data-act=menu]").click();
+  await page.locator("[data-start]").filter({ hasText: label }).click();
+};
 const text = () => page.locator("#main").innerText();
 
 // 1. どの幅・配色・場面・段でも、横にはみ出さない
@@ -49,9 +54,20 @@ await Promise.all([[360, 740], [768, 1024], [1280, 800]].map(async ([width, heig
   await own.close();
 }));
 
-// 2. 開始のページに、作るもののシナリオと、設定のミッションシナリオが並ぶ。選ぶとすぐ始まる
+// 2. サブパネルに、作るもののシナリオと、設定のミッションシナリオが並び、メインパネルには出ない。「作りたいもの」の欄は、行を選んだときにだけ出る
+const pc = await newPage({ width: 1280, height: 800 });
+await open("", pc);
+check("サブパネルに 2 つの一覧が並ぶ", (await pc.getByRole("region", { name: "設定を進める", exact: true }).locator("[data-start]").count()) === 3 && (await pc.getByRole("region", { name: "新しく作成", exact: true }).locator("[data-make]").count()) === 3);
+check("メインパネルに一覧が無い", (await pc.locator("#main").locator("[data-start], [data-make]").count()) === 0);
+check("選ぶ前は、作りたいものの欄が無い", (await pc.locator("#sub textarea").count()) === 0);
+await pc.locator("[data-make]").first().click();
+check("選ぶと、作りたいものの欄が出る", (await pc.locator("#sub textarea").count()) === 1);
+await pc.close();
 await open("");
-check("開始のページに 3 つのミッションシナリオが並ぶ", (await card("設定を進める").locator("[data-start]").count()) === 3 && (await card("新しく作成").count()) === 1);
+check("スマートフォンの幅では、初めは一覧を出さない", !(await page.locator("#sub").isVisible()));
+await pickScenario("初期設定");
+check("スマートフォンの幅でも「⋯」から始められ、会話へ戻る", !(await page.locator("#sub").isVisible()) && (await text()).includes("/nd-factory:setup"));
+await open("");
 
 // 3. シークレットの登録とテスト。値は、登録した後にどこにも残らない
 const VALUE = "sample-value-2116";
@@ -63,7 +79,7 @@ const left = () => page.evaluate((value) => {
   const fields = [...document.querySelectorAll("input, textarea")].map((el) => el.value);
   return [document.documentElement.outerHTML, ...fields, JSON.stringify(localStorage), JSON.stringify(sessionStorage), location.href].some((part) => part.includes(value));
 }, VALUE);
-await pick("シークレットの登録とテスト");
+await pickScenario("シークレットの登録とテスト");
 await pick("npm");
 await pick("acme-web");
 check("値が空なら登録できない", await page.locator("[data-act=register]").isDisabled());
@@ -115,7 +131,7 @@ check("動いているセッションが無ければ、登録だけで終わる"
 
 // 6. プロジェクトの追加を終わりまで
 await open("");
-await pick("プロジェクトの追加");
+await pickScenario("プロジェクトの追加");
 await pick("新しいチームを作る");
 await pick("acme/acme-shop");
 await pick("acme/acme-docs");
@@ -131,21 +147,20 @@ check("プロジェクトの追加が、セッションの開始と接続の確�
 
 // 7. 初期設定は、済んだものを飛ばし、途中でやめても残りから続ける
 await open("");
-await pick("初期設定");
+await pickScenario("初期設定");
 check("済んだものは問わない", (await card("残っている設定").getByRole("checkbox").count()) === 3);
 await press("始める");
 await pick("Asia/Tokyo");
 await press("ここでやめる");
-await pick("初期設定");
+await pickScenario("初期設定");
 check("やめた後は、残りだけを出す", (await card("残っている設定").getByRole("checkbox").count()) === 2);
 await press("始める");
 await press("通知の設定を開く");
 await pick("Slack");
 await register();
 check("初期設定が終わりまで進む", (await card("終わり").count()) === 1);
-await press("ツール");
-check("会話の途中でも、ミッションシナリオを選べる", (await card("設定を進める").locator("[data-start]").count()) === 3);
-await pick("初期設定");
+// 会話の途中でも選べる
+await pickScenario("初期設定");
 check("すべて済んだら、残りが無いと出す", (await text()).includes("残っている設定はありません"));
 
 await browser.close();

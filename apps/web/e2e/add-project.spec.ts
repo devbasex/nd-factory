@@ -93,7 +93,7 @@ const said = (n: number, text: string): string => JSON.stringify({ type: "assist
 async function choose(page: Page): Promise<void> {
   await page.locator(".nd-head-menu .nd-menu-button").click();
   await page.locator(".nd-head-menu").getByRole("button", { name: "設定を進める", exact: true }).click();
-  await page.getByRole("dialog", { name: "設定を進める" }).getByRole("button", { name: "プロジェクトの追加" }).click();
+  await page.locator('[data-mission-scenario="add-project"] > button').click();
 }
 const PROJECT_PLAN = { kind: "project_create", name: "acme-shop", primary_repository: REPOSITORY };
 const firstSession = { project_id: PROJECT, machine_id: MACHINE, repository: REPOSITORY, name: "acme-shop の開発", first_message: "README を読み、最初に作るものを相談したい", idempotency_key: KEY };

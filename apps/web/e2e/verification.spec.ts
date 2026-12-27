@@ -56,7 +56,7 @@ function worldOf(waiting: readonly string[]): LocalWorld {
     get: () => {
       const sent = answers().at(-1)?.item;
       if (sent === undefined) return { ok: true, item: VERIFY };
-      const answer = { word: sent["answer"], reason: sent["reason"] ?? null, option: sent["option"] ?? null, step: sent["step"] ?? null, answered_by_name: "acme", answered_at: "2026-01-02T03:10:00.000Z" };
+      const answer = { word: sent["answer"], reason: sent["reason"] ?? null, option: sent["option"] ?? null, step: sent["step"] ?? null, answered_by_name: "acme", developer_mode: null, answered_at: "2026-01-02T03:10:00.000Z" };
       return { ok: true, item: { ...VERIFY, state: "answered", waiting_since: null, version: 2, can_answer: false, delivery: "delivered", answer } };
     },
   });

@@ -31,11 +31,20 @@ a { color: var(--pri) }
 .mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--bg); font-size: 12px }
 .mocknote select { min-height: 24px; width: auto; color: var(--ink) }
 .mocknote label { display: flex; gap: 6px; align-items: center }
-#frame { display: grid; grid-template-columns: 220px minmax(0, 1fr); max-width: 1180px; margin: 0 auto }
+#frame { display: grid; grid-template-columns: 200px minmax(0, 1fr) 320px; max-width: 1280px; margin: 0 auto }
 #frame[data-view=phone] { grid-template-columns: minmax(0, 1fr); max-width: 390px }
 nav { padding: 16px 12px; border-right: 1px solid var(--line); background: var(--side); display: grid; gap: 8px; align-content: start }
 nav b { padding: 6px 10px; border-radius: 8px; background: var(--bg) }
 #frame[data-view=phone] nav { display: none }
+#sub { padding: 12px; border-left: 1px solid var(--line); display: grid; gap: 12px; align-content: start }
+#sub h2 { font-size: 14px } #sub .tabs { display: flex; gap: 12px; border-bottom: 1px solid var(--line) } #sub .tabs b { border-bottom: 2px solid var(--pri) }
+#sub .back { display: none }
+.rows { list-style: none; padding: 0 } .rows li + li { border-top: 1px solid var(--line) }
+.rows button.row { display: flex; gap: 8px; align-items: baseline; width: 100%; min-height: 44px; padding: 0 4px; border: 0; border-radius: 0; background: none; text-align: left; white-space: nowrap }
+.rows .row b { flex: none } .rows .row small { flex: 1; overflow: hidden; text-overflow: ellipsis }
+.rows .wish { display: grid; gap: 8px; padding: 0 4px 12px }
+/* スマートフォンの幅では、「⋯」から開いて会話を覆う */
+#frame[data-view=phone] #sub { display: none; border: 0 } #frame[data-view=phone][data-open=true] #sub { display: grid } #frame[data-view=phone][data-open=true] main { display: none } #frame[data-view=phone] #sub .back { display: block; justify-self: start }
 main { padding: 16px; display: grid; gap: 14px; align-content: start; max-width: 760px }
 header { display: flex; gap: 8px; align-items: center; justify-content: space-between }
 .card { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
@@ -51,7 +60,8 @@ header { display: flex; gap: 8px; align-items: center; justify-content: space-be
 .bad { color: var(--bad); font-weight: 600 }
 .field { display: grid; gap: 4px }
 .secret { display: flex; gap: 8px }
-@media (max-width: 639px) { #frame { grid-template-columns: minmax(0, 1fr) } nav { display: none } .acts button, .secret button { min-height: 44px } .acts button { flex: 1 1 auto } }
+@media (max-width: 1023px) { #frame { grid-template-columns: minmax(0, 1fr) 280px } nav { display: none } }
+@media (max-width: 639px) { #frame { grid-template-columns: minmax(0, 1fr) } #sub { display: none; border: 0 } #frame[data-open=true] #sub { display: grid } #frame[data-open=true] main { display: none } #sub .back { display: block; justify-self: start } .acts button, .secret button { min-height: 44px } .acts button { flex: 1 1 auto } }
 </style>
 </head>
 <body>
@@ -60,7 +70,7 @@ header { display: flex; gap: 8px; align-items: center; justify-content: space-be
 <label>確認の結果 <select id="result"><option value="ok">接続できた</option><option value="invalid">値が違う</option><option value="expired">期限切れ</option><option value="forbidden">権限が足りない</option><option value="network">届かない</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
-<div id="frame"><nav aria-label="セッション"><small>セッション</small><b>ミッション 1</b><small>acme-web の開発</small></nav><main id="main"></main></div>
+<div id="frame"><nav aria-label="セッション"><small>セッション</small><b>ミッション 1</b><small>acme-web の開発</small></nav><main id="main"></main><aside id="sub" aria-label="シナリオ"></aside></div>
 <script type="module">
 // 見本の値だけで動く。名前と説明は、実際は Skill の頭の値から、ツールの一覧は packages/contracts/data/secret-tools.json から作る
 const SCENARIOS = [
@@ -97,11 +107,12 @@ for (const id of ['scenario', 'view', 'color']) $('#' + id).onchange = () => { q
 
 // 済んだ設定は、やめても残る。続きは、この値から決める（実際は今の設定を読む）
 const done = new Set(['pc', 'project']);
-const S = { log: [], queue: [], menu: false };
+const S = { log: [], queue: [], menu: false, chosen: null };
+const MAKING = [['ブラウザのゲーム', 'ブラウザで動くゲームを作ります'], ['スマホのゲーム', 'スマートフォンで遊ぶゲームを作ります'], ['自由', '種類を決めずに、作りたいものから始めます']];
 const say = (text) => S.log.push({ who: 'ai', text });
 const me = (text) => S.log.push({ who: 'me', text });
 const mark = (text) => S.log.push({ who: 'done', text });
-const on = (sel, fn) => main.querySelectorAll(sel).forEach((el) => (el.onclick = () => fn(el)));
+const on = (sel, fn) => document.querySelectorAll(`#frame ${sel}`).forEach((el) => (el.onclick = () => fn(el)));
 
 // 次の段へ進む。段は { say, card(箱) , auto() } で、auto は初めの選択で進めたときの動き
 function next() { S.step = S.queue.shift(); if (S.step?.say) say(typeof S.step.say === 'function' ? S.step.say() : S.step.say); if (S.step && !S.step.card) return next(); draw(); }
@@ -243,20 +254,28 @@ function begin(id, silent) {
   S.running = true;
   if (!silent) next();
 }
-const list = () => `<ul class="items">${SCENARIOS.map((s) => `<li class="choices"><button data-start="${s.id}"><b>${s.name}</b><small>${s.summary}</small></button></li>`).join('')}</ul>`;
+// サブパネルの「シナリオ」。会話が進んだ後も、いつでも選べる
+const drawSub = () => {
+  $('#frame').dataset.open = S.menu;
+  $('#sub').innerHTML = `<button class="back" data-act="back">閉じる</button><div class="tabs"><span>進捗</span><b>シナリオ</b></div>
+    <section aria-label="新しく作成"><h2>新しく作成</h2><small>作成するものの種類を選ぶと、質問に回答して要件を決めはじめます</small><ul class="rows">${MAKING.map(([name, summary], i) => `<li><button class="row" data-make="${i}" aria-expanded="${S.chosen === i}"><b>${name}</b><small>${summary}</small></button>${S.chosen === i ? '<div class="wish"><label class="field">作りたいもの（書かなくてもよい）<textarea rows="2"></textarea></label><button class="pri">始める</button></div>' : ''}</li>`).join('')}</ul></section>
+    <section aria-label="設定を進める"><h2>設定を進める</h2><small>選ぶと、会話で 1 つずつ案内します</small><ul class="rows">${SCENARIOS.map((s) => `<li><button class="row" data-start="${s.id}" title="${s.summary}"><b>${s.name.replace('nd-factory: ', '')}</b><small>${s.summary}</small></button></li>`).join('')}</ul></section>`;
+};
 function draw() {
-  const head = `<header><h1>ミッション 1</h1>${S.running ? '<button data-act="menu" aria-label="ツール">⋯</button>' : ''}</header>`;
+  const head = `<header><h1>ミッション 1</h1><button data-act="menu" aria-label="設定を進める">⋯</button></header>`;
+  drawSub();
   if (!S.running) {
     main.innerHTML = `${head}<section class="card" aria-label="前回の続き"><small>前回の続き</small><h2>配送の見直し</h2><div class="acts"><button>続きを開く</button></div></section>
-      <section class="card" aria-label="新しく作成"><h2>新しく作成</h2><small>問いに答えると要件がまとまり、開発が始まります</small><div class="acts"><button>ブラウザのゲーム</button><button>スマホのゲーム</button><button>自由</button></div></section>
-      <section class="card" aria-label="設定を進める"><h2>設定を進める</h2><small>選ぶと、会話で 1 つずつ案内します</small>${list()}</section>
+      <div class="acts"><button>すべてのテーマ</button><button>この会話で考えはじめる</button></div>
       <label class="field">メッセージ<textarea rows="2" placeholder="「npm のトークンを登録したい」のように頼んでも始まります"></textarea></label>`;
   } else {
-    main.innerHTML = `${head}${S.menu ? `<section class="card" aria-label="設定を進める"><h2>設定を進める</h2>${list()}</section>` : ''}${S.log.filter((l) => l.text).map((l) => (l.who === 'done' ? `<p class="ok">✓ ${esc(l.text)}</p>` : `<p class="msg ${l.who === 'me' ? 'me' : ''}">${esc(l.text)}</p>`)).join('')}<div id="card" class="field"></div>${S.step && !S.step.last ? '<div class="acts"><button data-act="stop">ここでやめる</button></div>' : ''}`;
+    main.innerHTML = `${head}${S.log.filter((l) => l.text).map((l) => (l.who === 'done' ? `<p class="ok">✓ ${esc(l.text)}</p>` : `<p class="msg ${l.who === 'me' ? 'me' : ''}">${esc(l.text)}</p>`)).join('')}<div id="card" class="field"></div>${S.step && !S.step.last ? '<div class="acts"><button data-act="stop">ここでやめる</button></div>' : ''}`;
     if (S.step?.card) S.step.card($('#card'));
   }
   on('[data-start]', (el) => begin(el.dataset.start));
-  on('[data-act=menu]', () => { S.menu = !S.menu; draw(); });
+  on('[data-act=menu]', () => { S.menu = true; draw(); });
+  on('[data-act=back]', () => { S.menu = false; draw(); });
+  on('[data-make]', (el) => { S.chosen = S.chosen === Number(el.dataset.make) ? null : Number(el.dataset.make); draw(); });
   on('[data-act=stop]', () => { Object.assign(S, { running: false, step: undefined, queue: [], log: [] }); $('#scenario').value = 'start'; draw(); });
 }
 

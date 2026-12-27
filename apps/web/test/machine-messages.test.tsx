@@ -3,6 +3,7 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { MachineMessages, type WatchedMachines, withWatched } from "../src/screens/shared/machine-messages.tsx";
+import { createSystemMessageHistory } from "../src/ui/system-message-history.ts";
 import { createSystemMessages, SystemMessagesContext } from "../src/ui/system-messages.ts";
 import { NOTICE_MS, ToastStack } from "../src/ui/toast-stack.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -26,7 +27,8 @@ afterEach(() => {
 });
 
 function open(first: Machine | readonly Machine[], watched: WatchedMachines = new Map([[MACHINE, false]])) {
-  const store = createSystemMessages();
+  const history = createSystemMessageHistory({ epochMs: () => NOW });
+  const store = createSystemMessages(undefined, history.record);
   const { client, calls } = clientOf({ "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }) });
   const node = (machines: Machine | readonly Machine[], current: boolean) => (
     <SystemMessagesContext value={store}>
@@ -40,10 +42,25 @@ function open(first: Machine | readonly Machine[], watched: WatchedMachines = ne
     if (more !== undefined) click(more);
     return [...host.querySelectorAll<HTMLElement>("[data-message]")].map((e) => [e.dataset["message"], e.dataset["style"]]);
   };
-  return { host, rows, calls, read: (machines: Machine | readonly Machine[], current = true) => rerender(node(machines, current)) };
+  return { host, rows, calls, history, read: (machines: Machine | readonly Machine[], current = true) => rerender(node(machines, current)) };
 }
 
 describe("PC のシステムメッセージ", () => {
+  it("履歴には、文言のキー・差し込む値・PC の ID を残し、PC の名前と今の言語の文を残さない", () => {
+    const { history } = open(machineOf({ state: "offline", ...updateOf("failed", "fetch_failed", "0.5.0") }));
+    expect(history.snapshot().map(({ record }) => record)).toEqual([
+      { lines: [{ key: "local.notices.offline", values: { at: AT } }], targets: [{ machine_id: MACHINE }] },
+      { lines: [{ key: "local.runtimeUpdate.problem.fetch_failed", values: { version: "0.5.0" } }], targets: [{ machine_id: MACHINE }] },
+    ]);
+    expect(JSON.stringify(history.snapshot())).not.toMatch(/acme-pc|更新/u);
+  });
+
+  it("まとめて出した更新は、履歴でも 1 行にし、どの PC かを ID で残す", () => {
+    const other = MACHINE.replace("e201", "e202");
+    const { history } = open([machineOf(updateOf("fetching")), machineOf({ machine_id: other, ...updateOf("fetching") })], new Map([[MACHINE, false], [other, false]]));
+    expect(history.snapshot().map(({ record }) => record)).toEqual([{ title: { key: "local.runtimeUpdate.group.underway", values: { count: 2 } }, lines: [], targets: [{ machine_id: MACHINE }, { machine_id: other }] }]);
+  });
+
   it("どの種類の知らせも、閉じるまで残るトーストにし、PC の名前と手順への入口を添える", () => {
     const { host, rows } = open(
       machineOf({ response_unverified_at: AT, state: "offline", paused: true, quota_state: "storage_full", collector_state: "docker_unavailable", storage_unmeasured: true, node_switch_problem: "rolled_back", runtime_outdated: true }),

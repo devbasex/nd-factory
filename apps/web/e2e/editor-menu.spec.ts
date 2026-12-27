@@ -45,7 +45,7 @@ async function useEveryItem(page: Page, menus: { file: string; edit: string; sea
 
 const WIDE = { file: "ファイル", edit: "編集", search: "検索" };
 const ONE = { file: "メニュー", edit: "メニュー", search: "メニュー" };
-const ALL_ITEMS = ["保存", "パスのコピー", "閉じる", "元に戻す", "やり直す", "切り取り", "コピー", "貼り付け", "すべて選択", "ファイルの中の検索と置換", "作業場所の検索"];
+const ALL_ITEMS = ["保存", "名前の変更", "パスのコピー", "閉じる", "元に戻す", "やり直す", "切り取り", "コピー", "貼り付け", "すべて選択", "ファイルの中の検索と置換", "作業場所の検索"];
 
 test("メニューから、保存・元に戻す・やり直す・切り取り・コピー・貼り付け・すべて選択・検索ができる", async ({ page }) => {
   const { files } = await open(page);
@@ -84,7 +84,7 @@ test("AI の作業中は、書き換える項目を残したまま押せず、�
   for (const control of await replacing.all()) await expect(control).toBeDisabled();
 
   await openMenu(page, "ファイル");
-  expect(await itemStates(page)).toEqual(["保存 ×", "パスのコピー", "閉じる"]);
+  expect(await itemStates(page)).toEqual(["保存 ×", "名前の変更 ×", "パスのコピー", "閉じる"]);
   await expect(reasons(page)).toHaveText(["Claude が作業中です。終わると編集できます"]);
   await openMenu(page, "編集");
   expect(await itemStates(page)).toEqual(["元に戻す ×", "やり直す ×", "切り取り ×", "コピー", "貼り付け ×", "すべて選択"]);
@@ -104,7 +104,7 @@ test("変更が無い・AI の変更とぶつかった・差分を見ている�
   const { files } = await open(page);
   await openList(page);
   await openMenu(page, "ファイル");
-  expect(await itemStates(page)).toEqual(["保存 ×", "パスのコピー", "閉じる"]);
+  expect(await itemStates(page)).toEqual(["保存 ×", "名前の変更", "パスのコピー", "閉じる"]);
   await expect(reasons(page)).toHaveText(["保存していない変更はありません"]);
   await openMenu(page, "編集");
   expect(await itemStates(page)).toEqual(["元に戻す ×", "やり直す ×", "切り取り", "コピー", "貼り付け", "すべて選択"]);
@@ -129,11 +129,10 @@ test("変更が無い・AI の変更とぶつかった・差分を見ている�
   await expect(reasons(page)).toHaveText(["差分を見ている間は使えません"]);
 });
 
-test("パスのコピーは作業場所からの場所を写し、閉じるは変更があるときだけ聞き、作業場所の検索は名前の欄へ移る。名前の変更は出ない", async ({ page }) => {
+test("パスのコピーは作業場所からの場所を写し、閉じるは変更があるときだけ聞き、作業場所の検索は名前の欄へ移る", async ({ page }) => {
   await open(page);
   await openList(page);
   await openMenu(page, "ファイル");
-  await expect(panel(page).getByRole("button", { name: "名前の変更" })).toHaveCount(0);
   await menuItem(page, "パスのコピー").click();
   await expect(menuItem(page, "コピーしました")).toBeVisible();
   expect(await clipboard(page)).toBe(PATH);

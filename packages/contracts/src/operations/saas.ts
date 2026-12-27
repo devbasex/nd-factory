@@ -2,12 +2,13 @@ import { z } from "zod";
 import { FEATURE_DISABLED, FEATURE_FLAGS_MAX, flagName } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
+import { developerMarkKind } from "../rows/audit.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { NDF_SETTING_TEXT_MAX, ndfSettingValue, sessionNumber } from "../rows/local.ts";
 import { featureUsageReport } from "../rows/saas.ts";
 import { emailLabel } from "../rows/users.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
+import { CLOSED_IN_TAB, IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { projectName } from "./projects.ts";
 import { list, one, uuid } from "./samples.ts";
@@ -118,6 +119,7 @@ const auditRow = z.strictObject({
   actor,
   operation: z.string().regex(/^(?:[a-z_]+\.[a-z_]+)?$/),
   changes: z.array(change).min(1).max(100),
+  developer_mode: developerMarkKind.nullable(),
 });
 
 export const SAAS_OPERATIONS = [
@@ -146,7 +148,7 @@ export const SAAS_OPERATIONS = [
     rowId: "user_id",
     examples: { normal: [list(OWNERS)], edge: [list([{ ...OWNERS[0]!, display_name: "o".repeat(32) }])] },
   }),
-  human("saas_owners.add", ["F47"], "saas_owners.list", IDEMPOTENT, {
+  human("saas_owners.add", ["F47"], "saas_owners.list", { ...IDEMPOTENT, ...CLOSED_IN_TAB }, {
     item: z.strictObject({ user_id: idOf("usr"), idempotency_key: uuidValue }),
     sameTarget: ["user_id"],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
@@ -154,7 +156,7 @@ export const SAAS_OPERATIONS = [
     examples: { normal: [one({ user_id: OTHER })], edge: [] },
   }),
   // 自分を外すこともできる。最後の 1 人は外せない
-  human("saas_owners.remove", ["F47"], "saas_owners.list", {}, {
+  human("saas_owners.remove", ["F47"], "saas_owners.list", CLOSED_IN_TAB, {
     item: z.strictObject({ user_id: idOf("usr") }),
     sameTarget: ["user_id"],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
@@ -169,7 +171,7 @@ export const SAAS_OPERATIONS = [
     examples: { normal: [list([{ project_id: PROJECT, name: "acme-web", on: true }])], edge: [list([])] },
   }),
   // 後の値を受け、今と同じなら何も変えない。セッションの AI（つないだタブを含む）には閉じる
-  humanMode("saas_developer_modes.update", ["F47"], "saas_developer_modes.list", missionClosed("/admin?item=developer"), {
+  humanMode("saas_developer_modes.update", ["F47"], "saas_developer_modes.list", { ...missionClosed("/admin?item=developer"), ...CLOSED_IN_TAB }, {
     item: z.strictObject({ project_id: idOf("prj"), on: z.boolean() }),
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj"), on: z.boolean() })),
@@ -183,8 +185,8 @@ export const SAAS_OPERATIONS = [
     examples: {
       normal: [
         list([
-          { record_id: `aud_${uuid(0xf201)}`, occurred_at: "2026-01-03T00:00:00.000Z", actor: { kind: "human", user_id: SELF, display_name: "acme" }, operation: "saas_owners.add", changes: [{ kind: "owner", user_id: OTHER, display_name: "acme-dev", action: "add" }] },
-          { record_id: `aud_${uuid(0xf200)}`, occurred_at: "2026-01-02T00:00:00.000Z", actor: { kind: "migration" }, operation: "", changes: [{ kind: "owner", user_id: SELF, display_name: "acme", action: "add" }] },
+          { record_id: `aud_${uuid(0xf201)}`, occurred_at: "2026-01-03T00:00:00.000Z", actor: { kind: "human", user_id: SELF, display_name: "acme" }, operation: "saas_owners.add", changes: [{ kind: "owner", user_id: OTHER, display_name: "acme-dev", action: "add" }], developer_mode: null },
+          { record_id: `aud_${uuid(0xf200)}`, occurred_at: "2026-01-02T00:00:00.000Z", actor: { kind: "migration" }, operation: "", changes: [{ kind: "owner", user_id: SELF, display_name: "acme", action: "add" }], developer_mode: null },
         ]),
       ],
       edge: [
@@ -195,6 +197,7 @@ export const SAAS_OPERATIONS = [
             actor: { kind: "human", user_id: SELF, display_name: "o".repeat(32) },
             operation: "saas_flags.update",
             changes: [{ kind: "flag", name: "notice.web_push", level: "user", user_id: OTHER, display_name: "acme-dev", before: null, after: true }],
+            developer_mode: null,
           },
           {
             record_id: `aud_${uuid(0xf203)}`,
@@ -202,6 +205,7 @@ export const SAAS_OPERATIONS = [
             actor: { kind: "human", user_id: SELF, display_name: "acme" },
             operation: "saas_developer_modes.update",
             changes: [{ kind: "developer_mode", user_id: SELF, display_name: "acme", project: null, before: false, after: true }],
+            developer_mode: "connected",
           },
         ]),
       ],

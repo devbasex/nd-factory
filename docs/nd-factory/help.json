@@ -99,6 +99,16 @@
       ]
     },
     {
+      "title": "質問が出たら Slack に知らせる",
+      "summary": "AI が答えを待っているときに Slack へ知らせを届け、届かない原因を確かめ、止める",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-notice.md",
+      "covers": [
+        "plugins/ndf/src/ndf/adapters/notify.py"
+      ]
+    },
+    {
       "title": "「承認待ち・問い合わせ」に答えるマニュアル",
       "summary": "AI が答えを待っているものを一覧から選び、読んで答え、一覧へ戻る",
       "section": "使い方",
@@ -134,6 +144,15 @@
       ]
     },
     {
+      "title": "「シナリオ」の一覧から作業を始めるマニュアル",
+      "summary": "ミッションモードのセッションで、作るものの相談や設定の案内を一覧から選んで始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/scenarios.md",
+      "covers": [
+        "apps/web/src/screens/mission/mission-scenarios.tsx"
+      ]
+    },
+    {
       "title": "会話から、新しく作るもののリポジトリとプロジェクトを用意するマニュアル",
       "summary": "作るものの種類と名前を選び、非公開のリポジトリとプロジェクトを作って、開発を頼む",
       "section": "使い方",
@@ -155,6 +174,16 @@
         "apps/web/src/screens/local/setting-plans.tsx",
         "apps/web/src/screens/local/plan-github.tsx",
         "packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md"
+      ]
+    },
+    {
+      "title": "「進捗」の「開発の流れ」のカードのマニュアル",
+      "summary": "PR を出してからマージまでの時間と取り消した PR の数を、前の週と比べて読む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/delivery-flow.md",
+      "covers": [
+        "apps/web/src/screens/local/delivery-flow.tsx",
+        "apps/nd-runtime/src/delivery-flow.ts"
       ]
     },
     {
@@ -229,6 +258,17 @@
       ]
     },
     {
+      "title": "進み具合を見る",
+      "summary": "頼んだ仕事が進んでいるか、待っているか、自分の作業が要るかを見分ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/patrol_times.py"
+      ]
+    },
+    {
       "title": "進む順番を変える・ほかの Issue を待たせる",
       "summary": "まとめて任せた Issue の順番を変え、1 件を待たせる",
       "section": "開発の手順",
@@ -276,6 +316,17 @@
       ]
     },
     {
+      "title": "サブリポジトリの自動の点検を選ぶ",
+      "summary": "中心のプロジェクトを支える別のリポジトリで、自動の点検の種類と間隔を決める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
+        "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
       "title": "開発コンテナの会話を出す・nd ランタイムを調べる",
       "summary": "自分で作ったコンテナの会話と、常駐サービスの状態",
       "section": "うまくいかないとき",
@@ -290,6 +341,28 @@
         "apps/nd-runtime/src/runtime-update.ts",
         "apps/web/src/screens/me-dev-containers.tsx",
         "apps/web/src/screens/me-machines.tsx"
+      ]
+    },
+    {
+      "title": "自分で作った起動の設定を直すマニュアル",
+      "summary": "「起動の設定を自分で管理しています」と出た PC で、設定を直して案内を消す",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/own-startup-setting.md",
+      "covers": [
+        "apps/nd-runtime/src/own-service.ts",
+        "apps/web/src/screens/local/machine-notices.ts"
+      ]
+    },
+    {
+      "title": "止まった仕事を続ける・自分で止める",
+      "summary": "止まった理由を調べて続きを進め、進んでいる仕事を自分で止めて後で再開する",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stopped-work.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/stops.py",
+        "plugins/ndf/src/ndf/domains/run/stop.py",
+        "plugins/ndf/src/ndf/domains/queue/pause.py"
       ]
     },
     {

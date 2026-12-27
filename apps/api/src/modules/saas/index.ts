@@ -16,6 +16,7 @@ import { addSaasOwner, getSaasUser, readOwners, removeSaasOwner, requireSaasOwne
 // SaaS オーナーだけが呼べる SaaS 管理の操作（フラグの値・SaaS オーナー・開発者モード・操作の記録）
 
 export { developerModeChecks } from "./developer-mode-check.ts";
+export { hasDeveloperMode } from "./developer-mode-rows.ts";
 export { featureFlagsOf, type FeatureFlags } from "./flags.ts";
 export { firstSaasOwnerAtSignin, readOwners, releaseSaasOwnerOf, saasAdminOf } from "./owners.ts";
 

@@ -1,4 +1,3 @@
-import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { NO_ASSIGNEE } from "@nd-factory/contracts/values";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -156,12 +155,11 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
   );
 }
 
-// onSend は会話へすぐ送る（ミッションのセッションのシナリオ）。sending は送っている途中か
-type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void; onSend: (text: string, feature: MessageFeature) => void; sending: boolean };
+type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
 
 /** 開始のページ。会話にまだ人の発言が無い、フロントから始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
- * ミッションのセッションには、テーマの続きと新しく考えはじめる所を出す（screens/mission/mission-start.tsx） */
-export function SessionStartPanel({ client, io, machineId, containerId, onFill, onSend, sending }: StartProps) {
+ * ミッションのセッションには、前回の続きとテーマへの入口を出す（screens/mission/mission-start.tsx） */
+export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -212,7 +210,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill, 
     if (target !== null) action.run("session_containers.resume", values, { ids: { machine_id: target.machine_id, session_id: target.session_id } }, "local.start.started", onResumed);
   });
 
-  if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} onSend={onSend} busy={sending} />;
+  if (self?.consultation?.mission === true) return <MissionStartPanel client={client} io={io} projectId={self.project_id} onFill={onFill} />;
   // フロントから始めたセッションでなければ出さない。テーマの相談はキューを持たず開発の作業もしないので、開発の作業の案内を出さない
   if (self === undefined || self.consultation != null) return null;
   // 前の版の nd ランタイムは、NDF の設定の有無を知らせない（null は分からない）

@@ -34,18 +34,20 @@ const textOf = (host: HTMLElement, key: string): string => host.querySelector(`[
 const stateOf = (host: HTMLElement, key: string): string | undefined => host.querySelector(`[data-entry="${key}"] [data-line="state"]`)?.textContent?.trim();
 /** 行のラベルの欄のツールチップ（元の状況の文）。人が次にすること（対処する）がある行では、状況の文はここで読む（#1674） */
 const fullOf = (host: HTMLElement, key: string): string | null | undefined => host.querySelector(`[data-entry="${key}"] [data-line="state"]`)?.closest("[title]")?.getAttribute("title");
+/** Issue の行を持つカード。いつも最後に出る「開発の流れ」（#1834）は、行を持たないので数えない */
+const ROW_CARD = 'section[data-card]:not([data-card="flow"])';
 /** カードの選び方。later は状態のカードのすべて */
 const cardsOf = (card: string): string => (card === "later" ? "section[data-later]" : `section[data-card="${card}"]`);
 /** カードの行の鍵を、並んだ順に */
 const keysIn = (host: HTMLElement, card: string): (string | null)[] => [...host.querySelectorAll(`${cardsOf(card)} [data-entry]`)].map((e) => e.getAttribute("data-entry"));
 /** 状態のカードの見出し（名前と件数）を、並んだ順に「・」でつなぐ */
-const kindsOf = (host: HTMLElement): string => [...host.querySelectorAll('section[data-later] [data-part="card-name"]')].map((e) => e.textContent).join(" ・ ");
+const kindsOf = (host: HTMLElement): string => [...host.querySelectorAll(`${ROW_CARD}[data-later] [data-part="card-name"]`)].map((e) => e.textContent).join(" ・ ");
 /** 着手前のカードの、1 行にたたんだ条件を待つ行の鍵 */
 const heldIn = (host: HTMLElement): (string | null)[] => [...host.querySelectorAll('section[data-card="before"] [data-part="before-held"] [data-entry]')].map((e) => e.getAttribute("data-entry"));
 /** カードの名前と見出しを、並んだ順に */
-const cardNames = (host: HTMLElement): (string | null)[][] => [...host.querySelectorAll("section[data-card]")].map((s) => [s.getAttribute("data-card"), s.getAttribute("aria-label")]);
+const cardNames = (host: HTMLElement): (string | null)[][] => [...host.querySelectorAll(ROW_CARD)].map((s) => [s.getAttribute("data-card"), s.getAttribute("aria-label")]);
 /** カードごとの開閉 */
-const folds = (host: HTMLElement): [string | null, boolean][] => [...host.querySelectorAll("section[data-card] > details")].map((d) => [d.closest("section")!.getAttribute("data-card"), (d as HTMLDetailsElement).open]);
+const folds = (host: HTMLElement): [string | null, boolean][] => [...host.querySelectorAll(`${ROW_CARD} > details`)].map((d) => [d.closest("section")!.getAttribute("data-card"), (d as HTMLDetailsElement).open]);
 
 describe("担当者のために計画から外れた Issue（#2235）", () => {
   const noteOf = (queue: SessionQueue) => render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />).host.querySelector('[data-part="queue-outside-assignee"]')?.textContent;
@@ -53,6 +55,16 @@ describe("担当者のために計画から外れた Issue（#2235）", () => {
   it("NDF が知らせたときだけ、担当者のいないものとほかの人の担当の数を出す。計画に入る Issue が無くても出す", () => {
     expect(noteOf(queueOf({ outside_assignee: { none: 3, others: 12 } }))).toMatch(/担当者なし 3 件.*ほかの人の担当 12 件/);
     expect(noteOf(queueOf())).toBeUndefined();
+  });
+});
+
+describe("「開発の流れ」のカード（#1834）", () => {
+  const cardsIn = (queue: SessionQueue | null) => [...render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />).host.querySelectorAll("section[data-card]")];
+
+  it("いちばん下に閉じて置く。キューを 1 度も受けていない間は出さない", () => {
+    const last = cardsIn(queueOf({ items: [item("#1", "done")] })).at(-1);
+    expect([last?.getAttribute("data-card"), last?.querySelector("details")?.open]).toEqual(["flow", false]);
+    expect(cardsIn(null)).toEqual([]);
   });
 });
 

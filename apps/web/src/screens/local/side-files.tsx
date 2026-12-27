@@ -1,22 +1,27 @@
-import { asyncDataLoaderFeature, hotkeysCoreFeature } from "@headless-tree/core";
+import { asyncDataLoaderFeature, type FeatureImplementation, hotkeysCoreFeature } from "@headless-tree/core";
 import { useTree } from "@headless-tree/react";
 import { EDITOR_FILE_LIMITS, type EditorFileEntry, type EditorFileMatch, editorPathOf, type EditorRepository, splitEditorPath } from "@nd-factory/core/editor-files";
-import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
-import { Button } from "../../ui/button.tsx";
+import { Button, Icon } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { Menu, MenuCopy, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import type { SessionIds } from "../../ui/panels.ts";
 import { FileSearchContext } from "../frame/panel-dock.ts";
+import { isRenameKey, RENAME_KEYS } from "../frame/shortcut.ts";
 import { EditorBlockNotice } from "./editor-block.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { type SessionFiles, useSessionFiles } from "./editor-connection.ts";
+import { useSessionWorking } from "./editor-files.tsx";
 import { openFilesOf } from "./editor-open-files.ts";
-import { editorPathLabel, shortRepository } from "./editor-state.ts";
+import { RenameFileDialog } from "./editor-rename.tsx";
+import { editorPathLabel, renameBlockOf, shortRepository, takesRename } from "./editor-state.ts";
 import { containerOfRow, SESSION_CONTAINER } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 import { SideResume } from "./side-resume.tsx";
@@ -87,6 +92,7 @@ type SessionSideFilesProps = Pick<SideFilesProps, "client" | "kind" | "name" | "
 
 function SessionSideFiles({ client, kind, name, talk, machine, container, resume, onOpenEditor }: SessionSideFilesProps) {
   const { files, state, block } = useSessionFiles(client, machine, container);
+  const working = useSessionWorking(container);
   // 1 度つながったら、つなぎ直す間もツリーと結果を残す
   const [wasLinked, setWasLinked] = useState(false);
   if (state.linked && !wasLinked) setWasLinked(true);
@@ -103,7 +109,7 @@ function SessionSideFiles({ client, kind, name, talk, machine, container, resume
       {isBlocked ? null : kind === "search" ? (
         <FileSearch files={files} linked={state.linked} main={main} name={name} onOpen={openFile} />
       ) : wasLinked ? (
-        <FileTree files={files} main={container.repository} linked={state.linked} changed={state.changed} onOpen={openFile} />
+        <FileTree files={files} main={container.repository} linked={state.linked} changed={state.changed} renameBlock={renameBlockOf({ takes: takesRename(machine), working, linked: state.linked })} onOpen={openFile} />
       ) : (
         <Loading />
       )}
@@ -120,6 +126,15 @@ const ROOT_ENTRY: TreeEntry = { name: "", kind: "directory" };
 /** フォルダーを先に、名前の順に並べる */
 const byKindAndName = (a: EditorFileEntry, b: EditorFileEntry): number => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name);
 
+/** ツリーのキー。行の「⋯」のメニューの中で押したキーでは、ツリーの行を動かさない。部品の設定は、キーごとの一部だけを書き換えられないので、部品が決めたキーに条件を足す */
+const rowHotkeysFeature: FeatureImplementation = {
+  ...hotkeysCoreFeature,
+  onTreeMount(tree, element) {
+    for (const hotkey of Object.values(tree.getHotkeyPresets())) hotkey.isEnabled = () => document.activeElement?.closest(".nd-files-menu") == null;
+    hotkeysCoreFeature.onTreeMount?.(tree, element);
+  },
+};
+
 /** リポジトリの行。主リポジトリ（main）を先に並べる */
 const repositoryRows = (main: string, others: readonly EditorRepository[]): { id: string; data: TreeEntry }[] =>
   [{ repo: main, cloned: true }, ...others].map(({ repo, cloned }) => ({ id: editorPathOf(repo, ""), data: { name: shortRepository(repo), kind: cloned ? "directory" : "missing" } }));
@@ -128,8 +143,12 @@ const repositoryRows = (main: string, others: readonly EditorRepository[]): { id
  * 作業場所のツリー。フォルダーを開いたときに、その中の一覧だけを読む。閉じて開き直すと、読み直す。
  * リポジトリが 2 つ以上あれば、一番上にリポジトリの行を並べ、主リポジトリ（main）だけを開いて始める
  */
-function FileTree({ files, main, linked, changed, onOpen }: { files: SessionFiles; main: string; linked: boolean; changed: ReadonlySet<string>; onOpen: OpenFile }) {
+function FileTree({ files, main, linked, changed, renameBlock, onOpen }: { files: SessionFiles; main: string; linked: boolean; changed: ReadonlySet<string>; renameBlock: MessageKey | null; onOpen: OpenFile }) {
   const { t } = useI18n();
+  const id = useId();
+  const open = openFilesOf(files);
+  // 名前を変えるダイアログを開いているファイル
+  const [renaming, setRenaming] = useState<string | null>(null);
   // 一覧を読めなかったフォルダー
   const [failed, setFailed] = useState<readonly string[]>([]);
   const [expandedItems, setExpanded] = useState<string[]>(files.expanded);
@@ -141,7 +160,7 @@ function FileTree({ files, main, linked, changed, onOpen }: { files: SessionFile
   const mainEntries = useRef<readonly EditorFileEntry[] | null>(null);
   const tree = useTree<TreeEntry>({
     rootItemId: ROOT,
-    features: [asyncDataLoaderFeature, hotkeysCoreFeature],
+    features: [asyncDataLoaderFeature, rowHotkeysFeature],
     state: { expandedItems },
     setExpandedItems: setExpanded,
     getItemName: (item) => item.getItemData().name,
@@ -188,6 +207,29 @@ function FileTree({ files, main, linked, changed, onOpen }: { files: SessionFile
     if (linked) reloadRef.current();
   }, [linked]);
 
+  /** その行を選び、名前を変えるダイアログを開く */
+  const startRename = (path: string) => {
+    tree.getItemInstance(path).setFocused();
+    setRenaming(path);
+  };
+  // 名前を変えたら、そのファイルのあるフォルダーだけを読み直す。変えた行を選んでいたら、新しい行を選び直す
+  const onRenamed = useEffectEvent(async (from: string, to: string) => {
+    const { repo, path } = splitEditorPath(to);
+    const at = to.lastIndexOf("/");
+    const isMainRoot = repo === null && !path.includes("/");
+    const parent = isMainRoot ? (files.getState().others.length === 0 ? ROOT : mainRow) : to.slice(0, at);
+    const wasChosen = tree.getState().focusedItem === from;
+    // まだ開いていないフォルダーは、開くときに読む
+    if (parent !== ROOT && !tree.getItems().some((item) => item.getId() === parent)) return;
+    await tree.getItemInstance(parent).invalidateChildrenIds(true);
+    if (!wasChosen || !tree.getItems().some((item) => item.getId() === to)) return;
+    tree.getItemInstance(to).setFocused();
+    // ダイアログは前の行へフォーカスを返すので、その行が消えるか消える前なら、新しい行へ移す。本文などにあるフォーカスは動かさない
+    const active = document.activeElement;
+    if (active === document.body || active?.closest(".nd-files-tree") != null) tree.updateDomFocus();
+  });
+  useEffect(() => open.onRenamed((from, to) => void onRenamed(from, to)), [open]);
+
   const items = tree.getItems();
   const isLoading = tree.getItemInstance(ROOT).isLoading();
   return (
@@ -202,16 +244,31 @@ function FileTree({ files, main, linked, changed, onOpen }: { files: SessionFile
         {items.map((item) => {
           const path = item.getId();
           const { kind } = item.getItemData();
+          const labelId = `${id}-${item.getItemMeta().index}`;
+          const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+            // 行の「⋯」のメニューで押したキーは、メニューに任せる
+            if (event.target !== event.currentTarget) return;
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              event.currentTarget.click();
+            } else if (isRenameKey(event) && kind === "file") {
+              event.preventDefault();
+              if (renameBlock === null) startRename(path);
+            }
+          };
           return (
-            <button
+            // 行の中に「⋯」のボタンを置くので、行はボタンにしない
+            <div
               {...item.getProps()}
               key={path}
-              type="button"
               className="nd-files-row"
+              data-chosen={tree.getState().focusedItem === path}
               style={{ paddingInlineStart: `calc(var(--space-2) + ${item.getItemMeta().level} * var(--space-3))` }}
               title={editorPathLabel(path)}
-              // 名前は見えている文字から作らせる（WCAG 2.5.3）
+              // 名前は見えている文字から作らせ（WCAG 2.5.3）、「⋯」を含めない
               aria-label={undefined}
+              aria-labelledby={labelId}
+              onKeyDown={onKeyDown}
               aria-disabled={kind === "file" || kind === "directory" ? undefined : true}
               onDoubleClick={() => (kind === "file" ? onOpen(path, null, false) : undefined)}
               data-file-kind={kind}
@@ -220,15 +277,55 @@ function FileTree({ files, main, linked, changed, onOpen }: { files: SessionFile
               <span className="nd-files-mark" aria-hidden="true">
                 {item.isFolder() ? (item.isExpanded() ? "▾" : "▸") : ""}
               </span>
-              <span className="nd-files-name">{item.getItemName()}</span>{" "}
-              {changed.has(path) ? <span className="nd-files-changed">{t("local.files.changed")}</span> : null}
-              {kind === "missing" ? <span className="nd-files-missing">{t("local.files.notCloned")}</span> : null}
-              {kind === "outside" ? <span className="nd-visually-hidden">{t("local.files.outside")}</span> : null}
-            </button>
+              <span className="nd-files-label" id={labelId}>
+                <span className="nd-files-name">{item.getItemName()}</span>{" "}
+                {changed.has(path) ? <span className="nd-files-changed">{t("local.files.changed")}</span> : null}
+                {kind === "missing" ? <span className="nd-files-missing">{t("local.files.notCloned")}</span> : null}
+                {kind === "outside" ? <span className="nd-visually-hidden">{t("local.files.outside")}</span> : null}
+              </span>
+              {kind === "file" ? <RowMenu path={path} name={item.getItemName()} renameBlock={renameBlock} onRename={() => startRename(path)} /> : null}
+            </div>
           );
         })}
       </div>
+      {renaming === null ? null : <RenameFileDialog open={open} path={renaming} block={renameBlock} onClose={() => setRenaming(null)} />}
     </div>
+  );
+}
+
+/** ファイルの行の「⋯」。ここで押しても、行は開かない */
+function RowMenu({ path, name, renameBlock, onRename }: { path: string; name: string; renameBlock: MessageKey | null; onRename: () => void }) {
+  const { t } = useI18n();
+  return (
+    <span className="nd-files-menu" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+      <Menu
+        // 文字の「⋯」にすると、行に見えている文字と、行の読み上げの名前が食い違う（WCAG 2.5.3）
+        label={
+          <Icon>
+            <path d="M5 12h.01M12 12h.01M19 12h.01" />
+          </Icon>
+        }
+        name={t("local.files.actionsOf", { name })}
+        closeOutside
+      >
+        {(close) => (
+          <MenuGroup>
+            <MenuItem
+              icon="edit"
+              keys={RENAME_KEYS}
+              reason={renameBlock === null ? null : t(renameBlock)}
+              onSelect={() => {
+                close();
+                onRename();
+              }}
+            >
+              {t("local.editor.rename.open")}
+            </MenuItem>
+            <MenuCopy text={splitEditorPath(path).path} labelKey="local.editor.menu.copyPath" shownKey="local.editor.menu.copyPath" />
+          </MenuGroup>
+        )}
+      </Menu>
+    </span>
   );
 }
 

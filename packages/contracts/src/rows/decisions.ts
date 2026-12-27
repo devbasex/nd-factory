@@ -2,6 +2,7 @@ import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDateTime } from "../values.ts";
+import { developerMark } from "./audit.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 import { substitution } from "./local/acceptance-environments.ts";
 
@@ -498,6 +499,8 @@ export const answerRow = overwriteRow(1, {
   material_digest: sha256Hex.optional(),
   head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
   answered_by: answeredBy,
+  // 開発者モードの接続の印（操作の記録と同じもの）。ほかの答えには無い
+  developer_mode: developerMark.optional(),
   // 質問に回答した人の、答えた時点の呼び名。マシンの API の関数は利用者のテーブルを読めないので、答えと一緒に残す（#939）。
   // 呼び名の無い人の答え・前に書いた行・質問でない答えには無い
   answered_by_name: z.string().min(1).max(100).optional(),

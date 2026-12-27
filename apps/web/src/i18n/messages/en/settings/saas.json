@@ -58,7 +58,7 @@
         "removed": "Removed {{name}} from SaaS Owners."
       },
       "developer": {
-        "note": "For developing nd-factory itself. Applies only to your own sessions. It is not ready yet, so turning it On has no effect for now.",
+        "note": "For developing nd-factory itself. Applies only to your own sessions. When On, the AI can also do things only you can normally do, such as answering approvals, from a Chrome connected to that project's sessions. Does not apply to mission sessions.",
         "of": "Developer mode for {{name}}",
         "switched": "Turned developer mode {{value}} for {{name}}."
       },

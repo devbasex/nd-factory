@@ -6,6 +6,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { ContextExtensionMessages, isExtending } from "../src/screens/local/context-extension.tsx";
 import { useSessionFeed } from "../src/screens/local/session-feed.ts";
+import { createSystemMessageHistory } from "../src/ui/system-message-history.ts";
 import { createSystemMessages, type SystemMessage, SystemMessagesContext } from "../src/ui/system-messages.ts";
 import { NOTICE_MS, ToastStack } from "../src/ui/toast-stack.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
@@ -47,11 +48,11 @@ function apiOf(wait?: Wait) {
   return { api, client };
 }
 
-function Device({ client, io, isOn }: { client: RouteClient<"R2">; io: ScreenIo; isOn: boolean }) {
+function Device({ client, io, isOn, history }: { client: RouteClient<"R2">; io: ScreenIo; isOn: boolean; history?: ReturnType<typeof createSystemMessageHistory> }) {
   // 閉じた印は端末ごとに持つ
   const [store] = useState(() => {
     const kept = new Map<string, string>();
-    return createSystemMessages(() => ({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }));
+    return createSystemMessages(() => ({ getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }), history?.record);
   });
   const [flags] = useState(() => new Map([["context_extension", isOn]]));
   const [source] = useState(() => ({ client, io, online: true, teams: [], projects: [] }));
@@ -82,9 +83,9 @@ const press = async (host: HTMLElement, name: string) => {
   await settle();
 };
 
-async function open({ api, client }: ReturnType<typeof apiOf>, isOn = true) {
+async function open({ api, client }: ReturnType<typeof apiOf>, isOn = true, history?: ReturnType<typeof createSystemMessageHistory>) {
   const io = { ...baseIo, device: null, online: () => api.online, clock: { epochMs: () => Date.now() } } as unknown as ScreenIo;
-  const { host } = render(<Device client={client} io={io} isOn={isOn} />, { now: () => Date.now() });
+  const { host } = render(<Device client={client} io={io} isOn={isOn} {...(history === undefined ? {} : { history })} />, { now: () => Date.now() });
   await settle();
   return host;
 }
@@ -97,6 +98,22 @@ afterEach(() => {
 });
 
 describe("延長の問いのトースト", () => {
+  it("履歴には問いと結果を ID で残し、依頼の文から付くことのあるセッションの名前を残さない", async () => {
+    const world = apiOf(waitOf());
+    const history = createSystemMessageHistory({ epochMs: () => Date.now() });
+    const host = await open(world, true, history);
+    await press(host, "延長する");
+    world.api.wait = { ...world.api.wait!, result: "extended" };
+    await pass(3_000);
+    const targets = [{ machine_id: MACHINE, session_id: CONTAINER }];
+    expect(history.snapshot().map(({ record }) => record)).toEqual([
+      { lines: [{ key: "systemMessages.extension.extended" }], targets },
+      { lines: [{ key: "systemMessages.extension.ask" }], targets },
+    ]);
+    expect(history.snapshot()[1]!.resolvedAt).not.toBeNull();
+    expect(JSON.stringify(history.snapshot())).not.toContain("請求の直し");
+  });
+
   it("待ちが API に届いてから 5 秒以内に、セッションの名前・残り時間・2 つのボタン・会話への入口が出る", async () => {
     const world = apiOf();
     const host = await open(world);
@@ -211,7 +228,7 @@ describe("延長の問いのトースト", () => {
 describe("ほかの知らせとの順", () => {
   it("期限のある問いは、先に出ていた「対処が要る」より前に並ぶ", () => {
     const store = createSystemMessages();
-    const message = (kind: string, over: Partial<SystemMessage> = {}): SystemMessage => ({ scope: "a", kind, mark: kind, style: "action", title: kind, text: kind, ...over });
+    const message = (kind: string, over: Partial<SystemMessage> = {}): SystemMessage => ({ scope: "a", kind, mark: kind, style: "action", title: kind, text: kind, record: { lines: [], targets: [] }, ...over });
     store.sync(["a"], [message("collector"), message("ask", { first: true })]);
     const { host } = render(<SystemMessagesContext value={store}><ToastStack /></SystemMessagesContext>);
     expect([...host.querySelectorAll<HTMLElement>("[data-message]")].map((e) => e.dataset["message"])).toEqual(["ask", "collector"]);

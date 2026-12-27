@@ -528,6 +528,42 @@ describe("資料の本文", () => {
     expect(host.querySelector(".nd-scroll pre")).not.toBeNull();
   });
 
+  // 番号は li に出ないので、ol の開始番号（省けば 1）を最初の項目の番号として読む
+  const starts = (host: HTMLElement) => [...host.querySelectorAll("ol")].map((ol) => ol.start);
+
+  it.each([
+    ["3. 三つ目\n4. 四つ目", 3],
+    ["1. 一つ目\n2. 二つ目", 1],
+    ["0. 準備\n1. 一つ目", 0],
+  ])("番号付きリスト %j は、書いた番号から始まる", (markdown, first) => {
+    expect(starts(body(markdown))).toEqual([first]);
+  });
+
+  it("コードブロックと段落で分かれた番号付きリストは、番号が続く", () => {
+    const host = body("1. 一つ目\n\n```\ncode\n```\n\n2. 二つ目\n\n間の段落\n\n3. 三つ目");
+    expect(starts(host)).toEqual([1, 2, 3]);
+  });
+
+  describe("チェックリスト", () => {
+    const marks = (host: HTMLElement) => [...host.querySelectorAll("li")].map((li) => [...li.querySelectorAll("input")].map((mark) => [mark.checked, mark.getAttribute("aria-label")]));
+
+    it("済みと未済の項目に、読み上げでも分かる印を付け、ただの箇条には付けない", () => {
+      const host = body("- [x] 済み\n- [ ] 残り\n- ただの箇条");
+      expect(marks(host)).toEqual([[[true, "完了"]], [[false, "未完了"]], []]);
+      expect([...host.querySelectorAll("li")].map((li) => li.textContent?.trim())).toEqual(["済み", "残り", "ただの箇条"]);
+    });
+
+    it("印を押しても、済み・未済が変わらない", () => {
+      const host = body("- [x] 済み\n- [ ] 残り");
+      for (const mark of host.querySelectorAll("input")) click(mark);
+      expect(marks(host)).toEqual([[[true, "完了"]], [[false, "未完了"]]]);
+    });
+
+    it("項目の中の入れ子のリストも残す", () => {
+      expect(marks(body("- [ ] 親\n  - [x] 子"))).toEqual([[[false, "未完了"], [true, "完了"]], [[true, "完了"]]]);
+    });
+  });
+
   it("空の文字列は空", () => {
     expect(body("").textContent).toBe("");
   });

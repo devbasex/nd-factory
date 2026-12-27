@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "c4c21e6321e7f978ea2e5abb923a71306bfeda85",
-    "tag": "ndf--v12.19.0"
+    "commit": "3e07a1956c2ef0910d289872ed1fe257aac1b602",
+    "tag": "ndf--v12.20.0"
   },
   "sections": [
     {
@@ -102,6 +102,16 @@
       }
     },
     {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/slack-notice.md",
+      "id": "ndf-slack-notice",
+      "audience": "user",
+      "en": {
+        "title": "Get Slack notices when the AI has a question",
+        "summary": "Turn on notices, find out why one did not arrive, and turn them off"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/approvals.md",
       "id": "approvals",
       "audience": "user",
@@ -129,6 +139,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/scenarios.md",
+      "id": "scenarios",
+      "audience": "user",
+      "en": {
+        "title": "Start a task from the Scenarios list",
+        "summary": "In a mission mode session, pick something to make or a setting to go through, and start it from the list"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/onboarding.md",
       "id": "onboarding",
       "audience": "user",
@@ -144,6 +163,15 @@
       "en": {
         "title": "Add a project and start its first session",
         "summary": "Answer questions to choose a team and repositories, create the project from a card, then start its first session"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/delivery-flow.md",
+      "id": "delivery-flow",
+      "audience": "user",
+      "en": {
+        "title": "Read the delivery flow card",
+        "summary": "Compare the time from pull request to merge, and reverted pull requests, with the week before"
       }
     },
     {
@@ -203,6 +231,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress.md",
+      "id": "ndf-progress",
+      "audience": "user",
+      "en": {
+        "title": "Check progress",
+        "summary": "See whether your work is moving, waiting, or needs something from you"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/change-order.md",
       "id": "ndf-change-order",
       "audience": "user",
@@ -242,12 +280,41 @@
       }
     },
     {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository.md",
+      "id": "ndf-sub-repository",
+      "audience": "user",
+      "en": {
+        "title": "Choose automatic checks for a sub repository",
+        "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
       "path": "docs/operations/nd-runtime-setup.md",
       "id": "nd-runtime-setup",
       "audience": "user",
       "en": {
         "title": "Dev containers and the nd runtime",
         "summary": "Show your own containers, and inspect the runtime"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/own-startup-setting.md",
+      "id": "own-startup-setting",
+      "audience": "user",
+      "en": {
+        "title": "Fix a startup configuration you made yourself",
+        "summary": "Change the Node.js path in your configuration to clear the notice"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stopped-work.md",
+      "id": "ndf-stopped-work",
+      "audience": "user",
+      "en": {
+        "title": "Resume stopped work, or stop it yourself",
+        "summary": "Find out why work stopped and continue it, or pause work and resume later"
       }
     },
     {

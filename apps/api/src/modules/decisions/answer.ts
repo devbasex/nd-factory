@@ -1,6 +1,7 @@
 import { answerCodec, approvalCodec, type AnswerRow, type ApprovalRow, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import { acceptanceStartKey } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { developerMarkOf } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { type Loaded, personOf } from "../projects/rows.ts";
@@ -73,6 +74,7 @@ export const approvalsAnswerHandler =
     // 始めた受け入れテストの答えには、代えたことを添える。「後で」（できない）なら始めた記録を消し、まだ始めていない状態へ戻す
     const start = await startOf(ctx.db, approval.row, ctx.clock.epochMs());
     // 回答した人の呼び名は、NDF が回答に残す（`ndf ask` の質問と検証依頼）
+    const mark = developerMarkOf(ctx.principal);
     const name = item.answer === "reply" || isVerifyWord(item.answer) ? await displayNameOf(ctx.db, owner) : "";
     return {
       result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
@@ -85,6 +87,7 @@ export const approvalsAnswerHandler =
           ...(item.step === undefined ? {} : { step: item.step }),
           ...(start?.row.substituted === true ? { substitution: { required: start.row.required, actual: start.row.actual } } : {}),
           answered_by: { kind: "human", user_id: owner },
+          ...(mark === undefined ? {} : { developer_mode: mark }),
           ...(name === "" ? {} : { answered_by_name: name }),
           answered_at: now,
         }),
