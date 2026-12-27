@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { defineOperation, itemWith, okItem, type OperationDef } from "@nd-factory/contracts/operation";
 import { operationByName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { idOf } from "@nd-factory/contracts/ids";

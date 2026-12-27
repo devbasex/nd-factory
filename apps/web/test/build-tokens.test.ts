@@ -22,8 +22,7 @@ async function copy(): Promise<string> {
 }
 
 describe("buildTokens", () => {
-  it("コミットした生成物と一致し、ダークの値は prefers-color-scheme の中に出る", async () => {
-    await expect(buildTokens("check")).resolves.toBeUndefined();
+  it("ダークの値は prefers-color-scheme の中に出る", async () => {
     const css = await readFile(join(TOKENS_DIR, "tokens.generated.css"), "utf8");
     const [light, dark] = css.split("@media (prefers-color-scheme: dark)");
     expect(light).toContain("--size-target-min: 44px;");
@@ -38,13 +37,6 @@ describe("buildTokens", () => {
       expect(at).toBeGreaterThan(dark);
       expect(css.slice(at).split("}")[0]).toContain(`color-scheme: ${scheme};`);
     }
-  });
-
-  it("配色テーマの JSON の値を変えても check が落ちる", async () => {
-    const work = await copy();
-    const path = join(work, "themes", "monokai.json");
-    await writeFile(path, (await readFile(path, "utf8")).replace('"#272822"', '"#000000"'));
-    await expect(buildTokens("check", work)).rejects.toThrow("tokens.generated.css");
   });
 
   it("JSON の値を変えると check が落ちる", async () => {

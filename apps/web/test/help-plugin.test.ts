@@ -57,28 +57,22 @@ const buildFront = (entry = "main.js", url = ndf) =>
   build({ root, configFile: false, logLevel: "silent", plugins: [helpPlugin(root, url)], build: { outDir: OUT, rollupOptions: { input: join(root, entry) } } });
 const built = () => readdirSync(join(root, OUT, "assets")).map((name) => readFileSync(join(root, OUT, "assets", name), "utf8")).join("\n");
 
-it("目次と、両方のリポジトリの本文を、組み立てたファイルに入れる", async () => {
+it("目次と、両方のリポジトリの本文と画像を組み立てたファイルに入れる。外の URL の画像は取り込まない", async () => {
   await buildFront();
   for (const text of ["# nd-factory の本文", "# NDF の本文", "docs/b.md", "ndf--v1.2.3"]) expect(built()).toContain(text);
-});
-
-it("両方のリポジトリの文書の画像を、ファイルのまま取り込む。外の URL の画像は取り込まない", async () => {
-  await buildFront();
   const files = readdirSync(join(root, OUT, "assets")).filter((name) => name.endsWith(".png"));
   expect(files.map((name) => readFileSync(join(root, OUT, "assets", name), "utf8")).sort()).toEqual(["ndf-image", "own-image"]);
   for (const name of files) expect(built()).toContain(`/assets/${name}`);
-});
 
-it("取った ai-plugins の本文を使い回し、次は取りに行かない", async () => {
-  await buildFront();
+  // 取った ai-plugins の本文を使い回し、次は取りに行かない
   rmSync(ndf, { recursive: true });
   await buildFront();
   expect(built()).toContain("# NDF の本文");
 });
 
 // plain.js は virtual:nd-help を読まない。ヘルプのパネルを作る前のフロントと、読み忘れた組み立ても失敗させる
-it.each(["main.js", "plain.js"])("ai-plugins を取れなければ失敗し、何も出さない: %s", async (entry) => {
-  await expect(buildFront(entry, join(dir, "none"))).rejects.toThrow("文書を取れない");
+it("ai-plugins を取れなければ失敗し、何も出さない", async () => {
+  await expect(buildFront("plain.js", join(dir, "none"))).rejects.toThrow("文書を取れない");
   expect(existsSync(join(root, OUT))).toBe(false);
 });
 

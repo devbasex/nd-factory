@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { WebStorageStateStore } from "oidc-client-ts";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../src/auth.ts";

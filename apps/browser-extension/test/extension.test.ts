@@ -10,7 +10,7 @@ import manifest from "../public/manifest.json" with { type: "json" };
 import { showOperating } from "../src/badge.ts";
 import { originPattern } from "../src/origin.ts";
 import type { ScopeQuestion } from "../src/scope-window.ts";
-import { fakeChrome, fakeEvent } from "./fake-chrome.ts";
+import { fakeChrome, fakeEvent, settled } from "./fake-chrome.ts";
 
 const ROOT = join(import.meta.dirname, "..");
 const LOCALES = join(ROOT, "public", "_locales");
@@ -235,7 +235,7 @@ describe("差し込むスクリプト", () => {
     expect(asked).toBe(0);
     const answered = vi.spyOn(window, "postMessage");
     request(window);
-    await vi.waitFor(() => expect(answered.mock.calls).toEqual([[answer, location.origin]]));
+    await settled(() => expect(answered.mock.calls).toEqual([[answer, location.origin]]));
     expect(asked).toBe(1);
   });
 

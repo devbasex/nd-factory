@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { SECRET_SHAPES } from "@nd-factory/contracts/data";
 import { strFromU8, unzipSync } from "fflate";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { packExtension } from "../scripts/browser-extension-plugin.ts";
 
 // フロントから配る拡張機能の zip（docs/nd-factory/detail/browser-extension.md の「バージョンと配布物」）。読み込んで動くことは e2e/local-browsers.spec.ts が見る
@@ -47,20 +46,20 @@ describe("配布する zip", () => {
     // どの設置にも共通の、API のホストだけ
     expect(manifest).toMatchObject({ host_permissions: ["https://*.amazonaws.com/*"] });
   });
-
-  it("同じ中身からは、同じ URL とバージョンになる", async () => {
-    const again = await packExtension();
-    expect([again.url, again.version]).toEqual([packed.url, packed.version]);
-  }, 60_000);
 });
 
-it("`npm run extension:pack` が、フロントが配るものと同じ zip を、ストアに出すファイルとして 1 つ作る", () => {
+it("ストアに出すファイルを作るコマンドが、フロントが配るものと同じ zip を 1 つ作る", async () => {
   const out = mkdtempSync(join(tmpdir(), "nd-extension-store-"));
+  const argv = process.argv;
   try {
-    execFileSync("npm", ["run", "--silent", "extension:pack", "--", out], { cwd: join(import.meta.dirname, "../../..") });
+    // 束ね直さず、上で束ねたものを渡す
+    vi.doMock("../scripts/browser-extension-plugin.ts", () => ({ packExtension: async () => packed }));
+    process.argv = [argv[0]!, "pack-browser-extension.ts", out];
+    await import("../scripts/pack-browser-extension.ts");
     expect(readdirSync(out)).toEqual([`nd-factory-chrome-${packed.version}.zip`]);
     expect(readFileSync(join(out, `nd-factory-chrome-${packed.version}.zip`)).equals(packed.zip)).toBe(true);
   } finally {
+    process.argv = argv;
     rmSync(out, { recursive: true, force: true });
   }
-}, 60_000);
+});

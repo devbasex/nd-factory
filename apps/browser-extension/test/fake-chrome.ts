@@ -2,6 +2,9 @@ import { vi } from "vitest";
 
 // 拡張機能の API の代わり。Chrome の帯の「キャンセル」のように、本物の Chromium の e2e から起こせないことを起こす
 
+/** 偽の Chrome は待たせずに答えるので、既定の 50 ミリ秒を待たずに確かめ直す */
+export const settled = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { interval: 1 });
+
 type Listener = (...args: never[]) => unknown;
 /** chrome.* のイベント 1 つ。`fire` で起こし、聞いている側の返り値を返す */
 export function fakeEvent() {
