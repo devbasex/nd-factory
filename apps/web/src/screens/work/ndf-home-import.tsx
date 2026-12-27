@@ -7,8 +7,7 @@ import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
-import { StatusBadge } from "../../ui/status-badge.tsx";
-import { accountValueText, applyInOrder, ChangedValues, titleOf, useAccountChanges } from "../local/setting-plans.tsx";
+import { accountValueText, applyInOrder, ChangedValues, PlanChangeRow, titleOf, useAccountChanges } from "../local/setting-plans.tsx";
 import type { DisplaySettings } from "../me.tsx";
 import { digestText, KIND_KEYS } from "../me-notifications.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
@@ -242,20 +241,17 @@ function ImportPlan({ client, io, plan, teams, busy, onConfirm, onReselect }: Pl
       <p className="nd-note">{t("screens.work.import.plan.lead")}</p>
       {entries.map((entry) => {
         const { index, change, state } = entry;
-        const title = planTitle(i18n, entry, targets);
         const isSelected = selected.includes(index);
         return (
-          <div key={index} role="group" aria-label={title} className="nd-setting-change" data-change={change.kind} data-state={state}>
-            {state === "open" ? (
-              <label>
-                <input type="checkbox" checked={isSelected} disabled={busy} onChange={(event) => setSelected(event.target.checked ? [...selected, index] : selected.filter((other) => other !== index))} />
-                <span>{title}</span>
-              </label>
-            ) : (
-              <p>
-                {title} <StatusBadge tone="done" labelKey="local.settingPlans.applied" />
-              </p>
-            )}
+          <PlanChangeRow
+            key={index}
+            title={planTitle(i18n, entry, targets)}
+            kind={change.kind}
+            state={state}
+            isSelected={isSelected}
+            disabled={busy}
+            onSelect={(on) => setSelected(on ? [...selected, index] : selected.filter((other) => other !== index))}
+          >
             {change.kind === "account" ? <ChangedValues entry={{ ...entry, change }} /> : null}
             {state === "open" && isSelected && change.kind === "project_create" ? (
               <>
@@ -269,7 +265,7 @@ function ImportPlan({ client, io, plan, teams, busy, onConfirm, onReselect }: Pl
                 {teamOf[index] === undefined ? <p className="nd-note">{t("screens.work.import.plan.needsTeam")}</p> : null}
               </>
             ) : null}
-          </div>
+          </PlanChangeRow>
         );
       })}
       <p>

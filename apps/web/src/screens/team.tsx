@@ -24,7 +24,7 @@ import { TeamSwitch } from "./frame/team-switch.tsx";
 import { teamChoices } from "./local/session-list.ts";
 import { githubSettingsPath, inAppPath } from "../app/github-flow.ts";
 import { GithubConnect, INSTALLATION_STATES, installationsSpec } from "./project-new-github.tsx";
-import type { Transfer } from "./project-transfer-row.tsx";
+import { incomingTransfersSpec } from "./project-transfer-row.tsx";
 import { SettingsPlaceContext } from "./settings/attention.ts";
 import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
@@ -519,16 +519,7 @@ function TeamBody({ client, io, frame, self, teamId, onKeep, kept }: TeamBodyPro
     }),
     [teamId, returnTo],
   );
-  const transfersSpec = useMemo(
-    (): ReadSpec<"R9", Transfer[]> => ({
-      reads: [{ op: "project_transfers.list", item: { team_id: teamId }, pages: "all" }],
-      offline: "unreadable",
-      returnTo,
-      // ダミーは行を絞らないので、このチームへ移す移行だけを出す
-      select: (parts) => ((parts["project_transfers.list"] ?? []) as Transfer[]).filter((r) => r.to_team_id === teamId),
-    }),
-    [teamId, returnTo],
-  );
+  const transfersSpec = useMemo(() => incomingTransfersSpec<"R9">(teamId, returnTo), [teamId, returnTo]);
   const githubSpec = useMemo(() => installationsSpec<"R9">(teamId, returnTo), [teamId, returnTo]);
   const read = useScreenRead(spec, client, io);
   const invitationsRead = useScreenRead(invitationsSpec, client, io);

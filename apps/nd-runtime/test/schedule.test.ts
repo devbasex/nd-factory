@@ -84,33 +84,52 @@ describe("nextSend", () => {
     }
   });
 
-  it("承認への答えの結果・答え、セッションのコンテナの知らせ・指示、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
+  it("エディターを開く指示とセッションのコンテナの指示は、ほかの送るものが溜まっていても、2 秒を空けずに次の 1 本で受け取る", () => {
+    const busy = { answerResultsDue: true, triagesDue: true, sessionReportsDue: true, sessionSecretsDue: true, cloudTokensDue: true, sessionHandoffDue: true, approvalDue: true, hasPending: true, inputsDue: true, wsConnected: false, wsRetryAtMs: T0 };
+    for (const at of [T0, T0 + 1, T0 + sec(2), T0 + sec(70)]) {
+      expect(nextSend(view({ ...busy, sessionInstructionsDue: true }), at)).toEqual({ kind: "session_instructions", atMs: at });
+      expect(nextSend(view({ sessionInstructionsDue: true, paused: true }), at).kind).toBe("session_instructions");
+    }
+    // 受け取った後の 1 本は、2 秒を空ける
+    expect(nextSend(view({ ...busy, lastRequestKind: "session_instructions" }), T0 + 1_999)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
+  });
+
+  it("エディターを開く指示の受け取りは、上限の延長のハートビートの次にし、つながらない・429・その種類の失敗で待たせている間は待つ", () => {
+    const due = { sessionInstructionsDue: true, answersDue: true };
+    expect(nextSend(view({ ...due, contextExtensionsDue: true }), T0 + 1)).toEqual({ kind: "wait", atMs: T0 + 2_000 });
+    expect(nextSend(view({ ...due, contextExtensionsDue: true }), T0 + sec(2)).kind).toBe("heartbeat");
+    expect(nextSend(view({ ...due, blockedUntilMs: T0 + sec(30) }), T0 + sec(5))).toEqual({ kind: "wait", atMs: T0 + sec(30) });
+    const backoffs = new Map([["session_instructions" as const, { untilMs: T0 + sec(8), delayMs: sec(4) }]]);
+    expect(nextSend(view({ ...due, backoffs }), T0 + sec(5)).kind).toBe("answers");
+    expect(nextSend(view({ ...due, backoffs }), T0 + sec(8)).kind).toBe("session_instructions");
+  });
+
+  it("承認への答えの結果・答え、セッションのコンテナの知らせ、承認資料の順に、会話より先に送る。会話を送らない間も送り、70 秒を過ぎたハートビートには譲る", () => {
     for (const over of [{ paused: true }, { hasPending: true, inputsDue: true }]) {
-      const all = { ...over, answerResultsDue: true, answersDue: true, sessionReportsDue: true, sessionInstructionsDue: true, approvalDue: true };
+      const all = { ...over, answerResultsDue: true, answersDue: true, sessionReportsDue: true, approvalDue: true };
       const answersDone = { ...all, answerResultsDue: false, answersDue: false };
       expect(nextSend(view(all), T0 + sec(2)).kind).toBe("answer_results");
       expect(nextSend(view({ ...all, answerResultsDue: false }), T0 + sec(2)).kind).toBe("answers");
       expect(nextSend(view(answersDone), T0 + sec(2)).kind).toBe("session_reports");
-      expect(nextSend(view({ ...answersDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_instructions");
-      expect(nextSend(view({ ...answersDone, sessionReportsDue: false, sessionInstructionsDue: false }), T0 + sec(2)).kind).toBe("approval");
+      expect(nextSend(view({ ...answersDone, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("approval");
       expect(nextSend(view(all), T0 + sec(70)).kind).toBe("heartbeat");
     }
   });
 
-  it("始める途中のセッションのシークレットは、知らせの後、次の指示より先に受け取る", () => {
-    const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true, sessionInstructionsDue: true };
+  it("始める途中のセッションのシークレットは、知らせの後に受け取る", () => {
+    const all = { paused: true, sessionReportsDue: true, sessionSecretsDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_reports");
     expect(nextSend(view({ ...all, sessionReportsDue: false }), T0 + sec(2)).kind).toBe("session_secrets");
   });
 
-  it("クラウドの証明は、シークレットの後、次の指示より先に受け取る", () => {
-    const all = { paused: true, sessionSecretsDue: true, cloudTokensDue: true, sessionInstructionsDue: true };
+  it("クラウドの証明は、シークレットの後、引継ぎ文書より先に受け取る", () => {
+    const all = { paused: true, sessionSecretsDue: true, cloudTokensDue: true, sessionHandoffDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("session_secrets");
     expect(nextSend(view({ ...all, sessionSecretsDue: false }), T0 + sec(2)).kind).toBe("cloud_tokens");
   });
 
-  it("引継ぎ文書の受け取りは、クラウドの証明の後、次の指示より先にする", () => {
-    const all = { paused: true, cloudTokensDue: true, sessionHandoffDue: true, sessionInstructionsDue: true };
+  it("引継ぎ文書の受け取りは、クラウドの証明の後、ミッションの証明より先にする", () => {
+    const all = { paused: true, cloudTokensDue: true, sessionHandoffDue: true, missionTokensDue: true };
     expect(nextSend(view(all), T0 + sec(2)).kind).toBe("cloud_tokens");
     expect(nextSend(view({ ...all, cloudTokensDue: false }), T0 + sec(2)).kind).toBe("session_handoff");
   });

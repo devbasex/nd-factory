@@ -223,6 +223,16 @@
       ]
     },
     {
+      "title": "Redmine のどのチケットを扱うかを決めるマニュアル",
+      "summary": "AI が Redmine を調べて決めた条件と件数を確かめ、合わなくなったら会話で決め直す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/redmine-target.md",
+      "covers": [
+        "apps/nd-runtime/session/session.sh",
+        "packages/contracts/data/mission-scenarios/skills/setup/SKILL.md"
+      ]
+    },
+    {
       "title": "シークレットを登録して、接続を確認するマニュアル",
       "summary": "会話の中のカードで外部のサービスの鍵を登録し、つながるかを確認する",
       "section": "使い方",
@@ -384,6 +394,15 @@
       "covers": [
         "apps/nd-runtime/src/own-service.ts",
         "apps/web/src/screens/local/machine-notices.ts"
+      ]
+    },
+    {
+      "title": "PC から nd-factory を取り除くマニュアル",
+      "summary": "残っている変更の残し方を選び、PC から nd-factory のものをすべて削除する",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "covers": [
+        "apps/nd-runtime/src/detach*.ts"
       ]
     },
     {

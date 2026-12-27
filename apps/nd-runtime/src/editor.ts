@@ -62,7 +62,7 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
   const start = async (editor: SessionEditorInstruction): Promise<void> => {
     let closed = false;
 
-    // ファイルの操作。コンテナの中のプログラムを 1 本だけ打ち（最初の要求のときに打つ）、要求の番号（channel）で答えを返す。
+    // ファイルの操作。コンテナの中のプログラムを 1 本だけ打ち（中継へつなぐのと並べて打つ）、要求の番号（channel）で答えを返す。
     // 中身は運び方が暗号化して送り、ログには理由のコードだけを書く
     let files: { readonly exec: Promise<EditorExec>; readonly waiting: Set<number> } | null = null;
     const fileReply = (id: number, reply: EditorFileReply | Record<string, unknown>): void => {
@@ -105,6 +105,14 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       );
       return link;
     };
+    const stopFiles = (): void => {
+      closed = true;
+      files?.exec.then(
+        (exec) => exec.kill(),
+        () => undefined,
+      );
+      files = null;
+    };
     const fileOp = (id: number, data: Uint8Array): void => {
       const request = editorFileRequest(parseJson(data));
       if (request === null || id === EDITOR_FILE_EVENT_CHANNEL) return fileReply(id, { ok: false, error: "invalid" });
@@ -132,18 +140,18 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       }
     };
 
+    // 起動の間も、中継へのつなぎと鍵の交換を進める。つながってから打つと、ツリーが出るまでがその分だけ延びる
+    if (editor.carry_only !== true) filesLink();
     const relay = await openRelayLink(editor, deps, {
       name: "editor",
       onItems,
       onClosed: () => {
-        closed = true;
-        files?.exec.then(
-          (exec) => exec.kill(),
-          () => undefined,
-        );
-        files = null;
+        stopFiles();
         links.delete(editor.editor_id);
       },
+    }).catch((error: unknown) => {
+      stopFiles();
+      throw error;
     });
     links.set(editor.editor_id, relay);
   };

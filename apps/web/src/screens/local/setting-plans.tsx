@@ -297,26 +297,15 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, connection, onConfi
       {entries.map((entry) => {
         const { change, index } = entry;
         const isSelected = selected.includes(entry);
-        const title = titleOf(t, entry);
         return (
-          <div key={index} role="group" aria-label={title} className="nd-setting-change" data-change={change.kind} data-state={entry.state}>
-            {entry.state === "open" ? (
-              <label>
-                <input type="checkbox" checked={isSelected} disabled={busy} onChange={(event) => toggle(index, event.target.checked)} />
-                <span>{title}</span>
-              </label>
-            ) : (
-              <p>
-                {title} <StatusBadge tone="done" labelKey="local.settingPlans.applied" />
-              </p>
-            )}
+          <PlanChangeRow key={index} title={titleOf(t, entry)} kind={change.kind} state={entry.state} isSelected={isSelected} disabled={busy} onSelect={(on) => toggle(index, on)}>
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
             {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
             {isSelected && change.kind === "project_create" ? (
               <TeamField teamId={change.team_id} owned={teams === null ? null : owned} disabled={busy} onChange={(team) => setEdits({ ...edits, teams: { ...edits.teams, [index]: team } })} />
             ) : null}
-          </div>
+          </PlanChangeRow>
         );
       })}
       {needsOf(selected).map(connection)}
@@ -448,6 +437,27 @@ function valueLinesOf(i18n: I18n, { change, before }: Described): ValueLine[] {
     return [{ label: t("local.settingPlans.repository"), before: show(before.github_repo), after: show("github_repo" in change ? change.github_repo : null) }];
   }
   return [];
+}
+
+type PlanChangeRowProps = { title: string; kind: PlanChange["change"]["kind"]; state: PlanChange["state"]; isSelected: boolean; disabled: boolean; onSelect: (on: boolean) => void; children: ReactNode };
+
+/** 案の変更 1 つの行。まだ変えていないものは選べ、変えたものには印を付ける */
+export function PlanChangeRow({ title, kind, state, isSelected, disabled, onSelect, children }: PlanChangeRowProps) {
+  return (
+    <div role="group" aria-label={title} className="nd-setting-change" data-change={kind} data-state={state}>
+      {state === "open" ? (
+        <label>
+          <input type="checkbox" checked={isSelected} disabled={disabled} onChange={(event) => onSelect(event.target.checked)} />
+          <span>{title}</span>
+        </label>
+      ) : (
+        <p>
+          {title} <StatusBadge tone="done" labelKey="local.settingPlans.applied" />
+        </p>
+      )}
+      {children}
+    </div>
+  );
 }
 
 export function ChangedValues({ entry }: { entry: Described }) {

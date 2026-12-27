@@ -3,7 +3,7 @@ import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import type { Project, ProjectDetail, ProjectItemProps, Repository } from "./project-item.ts";
+import { type Project, type ProjectDetail, type ProjectItemProps, quickOf, type Repository } from "./project-item.ts";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type InstantSave, SaveField, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { PrivateRepositoryChoice } from "./shared/private-repository.tsx";
@@ -71,12 +71,6 @@ export function useNamePlace(client: RouteClient<"R28">, io: ScreenIo, { project
       ) : null,
   };
 }
-
-// 結果の「元に戻す」の後にフォーカスを返す所。押したボタンは保存すると消えるので、消えない行のボタンにする
-const quickOf = (at: Element | null): { origin?: HTMLElement } => {
-  const origin = at?.closest("[data-item]")?.querySelector<HTMLElement>('[data-part="quick"] button');
-  return origin == null ? {} : { origin };
-};
 
 type NamePlaceProps = ProjectItemProps & { edits: NamePlace };
 

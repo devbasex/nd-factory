@@ -23,7 +23,9 @@ import { sessionCarryCommand } from "./session-carry.ts";
 import { sessionCarryRestoreCommand } from "./session-carry-restore.ts";
 import { editorFilesCommand } from "./editor-files.ts";
 import { containerPlace, hookCommand, hookInstallCommand, hookUninstallCommand } from "./hook.ts";
-import { disableService, enableService, installCommand, restartServiceCommand, uninstallCommand } from "./install.ts";
+import { detachMachine } from "./detach.ts";
+import { serviceFilePath } from "./own-service.ts";
+import { disableService, enableService, installCommand, removeService, restartServiceCommand, uninstallCommand } from "./install.ts";
 import { initCommand } from "./keys.ts";
 import { ndBrowserCommand } from "./nd-browser.ts";
 import { ndFeatureUsageCommand } from "./feature-usage.ts";
@@ -65,6 +67,8 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   stop [--now]                               このPC を休ませる。全セッションを区切りまで進めてから止め、nd-factory のコンテナをすべて止める
                                              （--now は区切りと Git の書き込みを待たずに今すぐ止める）
   quit [--now]                               nd-factory を終了する。stop と同じに止めた後、常駐サービスも止め、PC の起動で起きないようにする
+  detach                                     このPC を切り離す。stop と同じに止め、残っている変更を push するか書き出すか捨てるかを選んでから、
+                                             nd-factory のコンテナ・ボリューム・ログイン・常駐サービス・端末キーを PC から削除する
   start                                      休ませた PC と、終了した nd-factory を戻す
   restart                                    動いているセッションを止めずに、常駐サービスだけを再起動する
   install [--yes]                            常駐サービスとしてインストールする。前のバージョンが PC に追加した hook はアンインストールする
@@ -299,6 +303,14 @@ const COMMANDS = new Map<string, Command>([
   ["stop", stopping(stopMachine)],
   ["quit", stopping(quitMachine)],
   [
+    "detach",
+    noArgs(async (io) => {
+      const deps = await pcStopDepsOrNull(io);
+      if (deps === null) return EXIT_FAILURE;
+      return await detachMachine({ ...deps, interactive: io.interactive, ask: io.ask, exportRoot: join(io.home, "nd-factory-export"), pcName: hostname(), reserve: createReserve({ dir: deps.dir }), serviceFile: serviceFilePath(io), removeService: async () => await removeService(io, deps.dir) });
+    }),
+  ],
+  [
     "start",
     noArgs(async (io) => {
       const deps = await pcStopDepsOrNull(io);
@@ -399,7 +411,7 @@ const COMMANDS = new Map<string, Command>([
   ["hook-uninstall", noArgs(async (io, deps) => await hookUninstallCommand(io, deps.relayRoot))],
 ]);
 
-/** `stop`・`quit`・`start` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
+/** `stop`・`quit`・`start`・`detach` が使う部品。登録していなければ理由を出して null。Docker は、常駐がセッションに使うのと同じ専用の設定で打つ */
 async function pcStopDepsOrNull(io: Io): Promise<PcStopDeps | null> {
   const dir = stateDirOf(io);
   const machineId = (await readState(dir))?.machine_id;

@@ -1,7 +1,7 @@
 import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { INPUT_IMAGE_TYPES } from "@nd-factory/contracts/rows/local";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
-import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
+import { type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
@@ -17,6 +17,7 @@ import { AttachedElements } from "./attached-elements-view.tsx";
 import { type AttachedElement, type ElementStore, messageWith, NO_ELEMENTS } from "./attached-elements.ts";
 import { caretLine } from "./caret-line.ts";
 import { useCommandMenu } from "./command-menu.tsx";
+import { keepFieldFocus } from "./composer-press.ts";
 import { DockLine } from "./dock-line.tsx";
 import { AttachedImages, useAttachments } from "./image-attachments.tsx";
 import { type KeptDrafts, NO_KEPT_DRAFTS } from "./kept-draft.ts";
@@ -267,10 +268,6 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
     if (event.altKey) document.execCommand("insertText", false, "\n");
     else if (!event.repeat) event.currentTarget.form?.requestSubmit();
   };
-  // 欄に触れたままボタンやリンクを押したときは、フォーカスを欄に残す。離れると、狭い幅で隠した行が戻ってボタンが動き、押したことにならない
-  const keepFocus = (event: MouseEvent) => {
-    if (document.activeElement === box.current && event.target instanceof Element && event.target.closest("button, a, summary") !== null) event.preventDefault();
-  };
   // シークレットを渡した知らせは人の文でないので、欄へ戻す・取り下げる文に数えない。渡せなかったことは、会話の流れの行に出る
   const messages = inputs.filter((input) => isMessage(input) && input.origin !== "secrets_given");
   const waiting = messages.findLast((input) => input.state === "pending");
@@ -416,7 +413,7 @@ export function MessageComposer({ inputs, landed, history, online, busy, takesIm
   // 空の案内は role="alert" だけで伝える。欄の説明にもすると、2 回読まれる
   const described = [...(error !== null && error !== "local.message.required" ? [`${id}-error`] : []), ...(approvalPath === null ? [] : [`${id}-note`])];
   return (
-    <form className="nd-composer" onSubmit={submit} onMouseDown={keepFocus} onDragOver={stopped ? undefined : onDragOver} onDrop={stopped ? undefined : onDrop} noValidate>
+    <form className="nd-composer" onSubmit={submit} onMouseDown={keepFieldFocus} onDragOver={stopped ? undefined : onDragOver} onDrop={stopped ? undefined : onDrop} noValidate>
       {line}
       {halt === null ? null : (
         <div className="nd-halt">

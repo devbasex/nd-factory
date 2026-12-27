@@ -115,7 +115,7 @@ async function expectClean(page: Page, at: string): Promise<void> {
 test.describe("サイドバーを横に並べる幅", () => {
   test.skip(({ viewport }) => viewport!.width < 640, "640 px 以上だけで見る");
 
-  test("会話を替えると、ツリーがそのセッションの作業場所に替わり、ツリーの上にセッションの名前を出す。前のセッションの接続は切る", async ({ page }) => {
+  test("会話を替えると、ツリーがそのセッションの作業場所に替わり、ツリーの上にセッションの名前を出す。すぐ戻ると、残した接続を使う", async ({ page }) => {
     const { world, alpha, beta } = await openWorkspace(page);
     await expect(sideTitle(page)).toHaveText("作業場所: alpha");
     // フォルダーを先に、名前の順に並べ、開いたフォルダーの中だけを読む
@@ -128,13 +128,13 @@ test.describe("サイドバーを横に並べる幅", () => {
     await see(page, BETA);
     await expect(sideTitle(page)).toHaveText("作業場所: beta");
     await expect.poll(() => names(page)).toEqual(["src", "beta-only.txt"]);
-    expect(callsOf(world, "session_editors.close", ALPHA)).toBe(callsOf(world, "session_editors.open", ALPHA));
 
     // 戻ると、開いていたフォルダーを開いたまま、見えている所だけを読み直す
     const before = opsOf(alpha, "list").length;
     await see(page, ALPHA);
     await expect.poll(() => names(page)).toEqual(["docs", "src", "src/invoice", "src/env.ts", "README.md"]);
-    expect(opsOf(alpha, "list").slice(before).map((request) => ("path" in request ? request.path : null)).sort()).toEqual(["", "src"]);
+    await expect.poll(() => opsOf(alpha, "list").slice(before).map((request) => ("path" in request ? request.path : null))).toEqual(["", "src"]);
+    expect([callsOf(world, "session_editors.open", ALPHA), callsOf(world, "session_editors.close", ALPHA), alpha.connections()]).toEqual([1, 0, 1]);
     expect(opsOf(beta, "list")).toEqual([{ op: "list", path: "" }]);
   });
 
