@@ -82,6 +82,13 @@ const setup = async ({ isOn = true, tests = [testOf()] }: { isOn?: boolean; test
 };
 
 describe("「テスト開始」が送る文と始めた記録", () => {
+  it("ndf-home を private と確かめられない相談のセッションでも、受け入れテストを始められる", async () => {
+    const at = await setup();
+    at.session({ session_id: SES, consultation: { theme_id: `thm_${uuid(0xc1)}`, web: true, mission: true } });
+    expect(await at.start()).toMatchObject({ ok: true, item: { delivery: { state: "pending" } } });
+    expect(at.inputs()).toHaveLength(1);
+  });
+
   it("設計書の形の文を 1 つと、始めた記録を 1 つ書き、一覧に出る", async () => {
     const at = await setup();
     const result = await at.start();

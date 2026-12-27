@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { retentionOf } from "../../src/modules/local/consultations.ts";
 import { consultationDiffsCreate } from "../../src/modules/local/consultation-diffs.ts";
+import type { ImageStore } from "../../src/modules/local/input-images.ts";
 import { messagesCreate } from "../../src/modules/local/accept.ts";
 import { buildSessionWrites, buildStatusWrites } from "../../src/modules/local/rows.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
@@ -34,7 +35,13 @@ const setup = (github: Github = { visibility: "PRIVATE" }) => {
       },
     }),
   } as unknown as GithubApp;
-  const w = world({ github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
+  const images: ImageStore = {
+    uploadTarget: async (key) => ({ url: "https://example.com/images", fields: { key } }),
+    downloadUrl: async (key) => `https://example.com/images/${key}`,
+    find: async () => null,
+    remove: async () => {},
+  };
+  const w = world({ images, github: app, encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }) });
   w.project(WORK, TEAM);
   w.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: id("repo", 0x20), project_id: WORK, github_repo: "acme/Notes", installation_id: 1001, primary: true, added_at: "2026-12-01T00:00:00.000Z" }));
   w.table.seed("users", writeRow(userCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, login_count: 1, display_name: "acme-dev", created_at: "2026-12-01T00:00:00.000Z", work_project_id: WORK }));
@@ -258,31 +265,30 @@ describe("書く前の差分（#819）", () => {
   });
 });
 
-describe("private でなくなったとき（I38）", () => {
+describe("ndf-home が private でなくなったとき", () => {
   it.each([
     ["public に変わった", { visibility: "PUBLIC" }],
     ["会社の全員が読めるようになった", { visibility: "INTERNAL" }],
     ["GitHub に確かめられない", { visibility: "PRIVATE", unreachable: true }],
     ["見え方が分からない", { visibility: undefined }],
-  ] as const)("%s とき、始める・再開・文を送る・push を断り、応答の停止は受ける", async (_name, now) => {
-    const NOT_PRIVATE = refusal(409, "repository_not_private");
+  ] as const)("%s ときも、始める・再開・文と画像を送る・push を止めない", async (_name, now) => {
     const at = setup();
+    at.machine({ runtime_features: ["consultation", "consultation_diff", "images"] });
     const session = await at.running();
     const beat = [{ container_id: session, session_id: "organizer-1", name: "main", role: "organizer", started_at: "2026-12-10T00:00:00.000Z" }] as Parameters<typeof buildSessionWrites>[2];
     await at.db.transactWrite([...(await buildSessionWrites(at.db, MCH, beat, at.now.ms, await retentionOf(at.db, MCH)))]);
     const where = { machine_id: MCH, container_id: session, session_id: "organizer-1" };
-    const send = () => at.call(ME, "local_inputs.create", { ...where, question_id: null, answers: ["続けて"] });
-    expect((await send()).ok).toBe(true);
 
     Object.assign(at.github, now);
-    expect(await send()).toEqual(NOT_PRIVATE);
-    expect(await at.push(session)).toEqual(NOT_PRIVATE);
-    expect(await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).toEqual(NOT_PRIVATE);
-    expect((await at.call(ME, "local_inputs.interrupt", where)).ok).toBe(true);
+    expect(await at.call(ME, "local_inputs.create", { ...where, question_id: null, answers: ["続けて"] })).toMatchObject({ ok: true });
+    expect(await at.call(ME, "local_input_images.create", { ...where, images: [{ type: "image/png", bytes: 1_234, sha256: "a".repeat(64) }] })).toMatchObject({ ok: true });
+    expect(await at.push(session)).toMatchObject({ ok: true });
+    expect((await at.instructions())[0]).toMatchObject({ session_id: session, kind: "push" });
+    await at.report({ kind: "pushed" });
     await at.change("stop", session);
     await at.report({ kind: "stopped" });
-    expect(await at.change("resume", session)).toEqual(NOT_PRIVATE);
-    expect(await at.consult()).toEqual(NOT_PRIVATE);
+    expect(await at.change("resume", session)).toMatchObject({ ok: true, item: { state: "resuming" } });
+    expect(await at.consult({ theme_id: `thm_${uuid(0xc2)}` })).toMatchObject({ ok: true, item: { state: "preparing" } });
   });
 });
 

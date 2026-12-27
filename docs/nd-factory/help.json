@@ -256,6 +256,15 @@
       ]
     },
     {
+      "title": "ndf-home が公開に変わったときのマニュアル",
+      "summary": "会話の上に出る知らせを読み、ndf-home を非公開に戻す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/ndf-home-visibility.md",
+      "covers": [
+        "apps/web/src/screens/local/session-head.tsx"
+      ]
+    },
+    {
       "title": "別のセッションへ送った指示を確かめる・取り下げる・閉じる",
       "summary": "送った指示が渡ったかを確かめ、渡る前に取り下げ、渡せなかった表示を閉じる",
       "section": "使い方",

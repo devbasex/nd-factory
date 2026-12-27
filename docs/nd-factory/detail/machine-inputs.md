@@ -96,7 +96,6 @@ hook と nd ランタイムは、共有ディレクトリの `questions/` のフ
 | Issue の実行（conductor）の会話への答え・文・応答の停止 | 403 `local_readonly` |
 | [PC で許していない](dev-containers.md#開発コンテナへの送信と回答) 開発コンテナの会話への答え・文 | 409 `local_machine_read_only` |
 | 開いていない問いへの答え | 409 `question_closed` |
-| 相談への答え・文で、ndf-home のリポジトリを `private` と確かめられない | 409 `repository_not_private`（[private でなければ止める](work-repository.md#private-でなければ止める)） |
 | 渡し始めた後の取り下げと、受け取れない版の nd ランタイムのマシンへの [渡し始めた後の文の取り消し](#渡し始めた後の文を取り消す) | 409 `already_delivered` |
 | ミッションの証明で問いに答えた | 403 `human_only` |
 | ミッションの証明か、手元の Chrome のつないだタブから文を送ったが、送り元のセッションがもう無い。送り元の印の無い文を残さないためである | 404 `not_found` |

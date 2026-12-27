@@ -131,7 +131,7 @@ nd-factory の中で押すのは、登録で 3 回（作成・使えるように
 
 ### 名前の変更
 
-登録で、リポジトリの行に GitHub の数の ID（`github_id`）を書く。ndf-home のリポジトリを読むとき（`themes.list`・`themes.get`・相談の開始と再開と文の前の公開の範囲の確かめ）は、導入の今の一覧からこの ID の今の名前を引き、その名前で読む。名前は GitHub が正本で、行の `github_repo` は登録したときの名前の控えに留める。ID の無い前の行・導入に見えない・GitHub に届かないときは控えた名前で読み、GitHub の断りで止まる。読むたびに導入の一覧を 1 回多く読む。
+登録で、リポジトリの行に GitHub の数の ID（`github_id`）を書く。ndf-home のリポジトリを読むとき（`themes.list`・`themes.get`・設定の控えを渡す前の公開の範囲の確かめ）は、導入の今の一覧からこの ID の今の名前を引き、その名前で読む。名前は GitHub が正本で、行の `github_repo` は登録したときの名前の控えに留める。ID の無い前の行・導入に見えない・GitHub に届かないときは控えた名前で読み、GitHub の断りで止まる。読むたびに導入の一覧を 1 回多く読む。
 
 ## これから外す制約
 
@@ -139,8 +139,7 @@ nd-factory の中で押すのは、登録で 3 回（作成・使えるように
 
 | 節 | これから |
 | --- | --- |
-| [受け持つ不変条件](#受け持つ不変条件) | I39 を消し、I38 と I47 を絞る |
-| [private でなければ止める](#private-でなければ止める) | 止めずに知らせる |
+| [受け持つ不変条件](#受け持つ不変条件) | I39 を消し、I47 を絞る |
 | [書く前の差分](#書く前の差分) | 消す |
 | [ミッションのセッション](#ミッションのセッション) | 案内を場所と道具の説明だけにする |
 | [GitHub の仲立ち](#github-の仲立ち) | 残っている API の依頼とフロントのカードも消す |
@@ -152,7 +151,7 @@ nd-factory の中で押すのは、登録で 3 回（作成・使えるように
 | --- | --- | --- |
 | I36 | 席が本人の 1 つだけのチームに置くので、ほかの操作は [今の認可](api.md) で 404 になる。`themes.list` と `themes.get` は、さらに本人の `work_project_id` と同じプロジェクトだけに答える。`consultation_diffs.list` は持ち主のマシンの相談だけに答え、委任には空を返す。委任は、このプロジェクトを名指しで選んだものだけが読める。`users.get` は、登録したプロジェクトの ID を人にだけ返し、委任には返さない。選んだ範囲の外に、ndf-home のリポジトリがあると知らせないためである。セッションと会話は、[さらに絞って返す](#会話を残す長さ)。通知には名前と題を載せない（[通知先](decisions.md#通知先)） | `work-repository.test.ts` |
 | I37 | 印のあるチームでは、招待の作成と、プロジェクトを移す・受け入れる操作を 409 `team_solo` で断る。招待を受ける操作は 404 になる。印はチームの作成でだけ付き、外す操作は無い | 同上 |
-| I38 | 登録と変更のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[相談の開始・再開と文の送信](#private-でなければ止める) を止める。動いているセッションの AI が直に行う push は止めない。設定の控えは、サーバーが中身を渡さず、コンテナも書く前に聞き直す。控えも読まない（[控えの状態](settings-backup.md#控えの状態)・[控えとの差分](settings-backup.md#控えとの差分)・[止めた控えの選び方](settings-backup.md#止めた控えの選び方)） | 同上。相談は `consultations.test.ts`、控えは `settings-backups.test.ts`・`settings-backup-get.test.ts`・`settings-backup-choose.test.ts`・`settings-backup-git.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
+| I38 | 登録と変更のたびに、サーバーが GitHub に公開の範囲を聞く。GitHub で名前を変えた後も、数の ID から引いた今の名前で聞く。登録した後に `private` でなくなったら、一覧とテーマの一番上に警告と GitHub の設定へのリンクを出し、[会話の見出しに 1 行だけ知らせる](#private-でなくなったときの知らせ)。セッションは止めない。設定の控えは、サーバーが中身を渡さず、コンテナも書く前に聞き直す。控えも読まない（[控えの状態](settings-backup.md#控えの状態)・[控えとの差分](settings-backup.md#控えとの差分)・[止めた控えの選び方](settings-backup.md#止めた控えの選び方)） | 同上。止めないことは `consultations.test.ts`・`acceptance-starts.test.ts`、見出しの知らせは `session-control-flows.test.tsx` と e2e の `mission-pages.spec.ts`、控えは `settings-backups.test.ts`・`settings-backup-get.test.ts`・`settings-backup-choose.test.ts`・`settings-backup-git.test.ts`、名前を変えた後は `ndf-homes.test.ts` |
 | I39 | 渡す操作（`consultations.hand`）は、人が「読みました」に印を付けたときの送信先・公開の範囲・文の要約値を受け、今の値の要約値と違えば `read_changed` で断る。送信先の公開の範囲を GitHub に聞き直し、読んだときと違えば `visibility_changed` で断る。nd ランタイムも作る直前に本人のログインで聞き直す。文は受けたまま渡し、替えるのは方針の見直しの Issue の番号だけである。守るのはこの操作だけで、セッションの AI が本人のログインで直に書く文には掛からない | `handovers.test.ts`・`consultation-issue.test.ts` |
 | I43 | [控えのファイル](settings-backup.md#控えのファイル) は、決めた列だけを DB から選び、書くときと読むときに同じ検査を通す。マシンへ渡すのはその中身だけで、nd ランタイムも書く前に検査し直す。ログと操作の記録には出さない。[控えとの差分](settings-backup.md#控えとの差分) も、検査を通った項目だけを返す。[取り込みの案](settings-backup.md#取り込みの案) は、控えを読み直して検査を通した項目だけから作り、確定でも書く前に同じ値の検査を通す | `settings-backup-get.test.ts`・`settings-backup-choose.test.ts`・`packages/contracts/test/settings-backup.test.ts`・`apps/api/test/modules/settings-backup.test.ts`・`settings-backups.test.ts`・`settings-backups-run.test.ts`・`setting-plans-import.test.ts`・`setting-plans-import-create.test.ts`。書き出しから取り込みと書き直しまでを通すのは `apps/web/test/settings-backup-through.test.tsx` |
 | I47 | 答える操作 `github_requests.answer` と、出せなかった行を閉じる `github_requests.dismiss` は人に限り、マシンの経路には答える口が無い。設定の確定の守りは [設定の案](api.md#設定の案) にある | `github-requests.test.ts` |
@@ -279,9 +278,11 @@ API の依頼と答え・フロントのカードは、前の版の nd ランタ
 
 確かめ方は、`apps/web/e2e/mission-pages.spec.ts`（「このテーマで続ける」で `theme_id` の無い `consultations.create` を送り、会話の入力欄に続きを頼む文が入る）と `apps/web/test/work-screens.test.tsx`（渡した文の読み分け）である。
 
-### private でなければ止める
+### private でなくなったときの知らせ
 
-相談の開始・再開・フロントからの文と答えの送信と、前の版のための `consultations.push` のたびに、API が GitHub App で公開の範囲を聞く。`private` と答えが返らなければ 409 `repository_not_private` にする。応答の停止・セッションの停止・削除は、いつでも受ける。[別のセッションから届く文](session-messages.md#文の中身の扱い) では聞かない。nd ランタイムも、始める直前に、マシンの GitHub のログインで聞き直す（`repo_not_private`）。動いているセッションの AI が本人のログインで直に行う push は、nd-factory を通らないので止めない。
+ndf-home のリポジトリが `private` でなくなっても、セッションの開始・再開・文と画像の送信・受け入れテストの開始・push を止めない。公開の範囲も、これらの前には聞かない。`private` を条件に断るのは、[登録](#登録) と [設定の控え](settings-backup.md#控えの状態) だけである。
+
+フロントは、ndf-home のセッションの会話を開いたときに `themes.list` で公開の範囲を読む。`private` でなければ、会話の見出しに、リポジトリの名前と GitHub の設定へのリンクを 1 行で出す。読めなかったときは、公開に変わったとは言えないので出さない。オフラインの間は読まず、つながったときに読む。つながったまま会話を開いている間は読み直さないので、公開の範囲を戻した後は、ページを読み込み直すと消える。
 
 ### 会話を残す長さ
 

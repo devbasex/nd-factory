@@ -3336,12 +3336,10 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     expect(docker.calls.filter((c) => c[0] === "exec").some((c) => c.join(" ").endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c1 themes/2026-01-02-support`))).toBe(true);
   });
 
-  it("private でなければ、コンテナを作らずに止める（I38）", async () => {
+  it("始めるときに、private の確かめを頼まない", async () => {
     const docker = fakeDocker();
-    docker.scripts["access"] = bad(17, "acme/notes は private ではありません");
-    expect(await process(manager(docker), consulting())).toMatchObject([{ kind: "failed", step: "access", problem: { code: "repo_not_private" } }]);
-    expect(docker.containers.has(NAMES.container)).toBe(false);
-    expect(docker.calls.find((c) => c.includes("access"))?.slice(-2)).toEqual(["acme/notes", "private"]);
+    expect(await process(manager(docker), consulting())).toMatchObject([{ kind: "running" }]);
+    expect(docker.calls.find((c) => c.includes("access"))?.slice(-2)).toEqual(["access", "acme/notes"]);
   });
 
   it("相談を削除すると、会話の受け渡しの場所も消してから知らせる。ふつうのセッションでは消さない", async () => {

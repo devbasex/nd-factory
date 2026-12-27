@@ -309,3 +309,35 @@ describe("動いているセッションへシークレットを渡す（#1440�
     expect(head.host.querySelector('[role="alert"]')?.textContent).toContain(text);
   });
 });
+
+describe("ndf-home が GitHub で公開に変わったときの知らせ", () => {
+  const consultation = { theme_id: "thm_example", web: true, mission: true };
+  const list = (isPrivate: boolean) => ({ ok: true, items: [{ project_id: "prj_a", repository: "acme/ndf-home", private: isPrivate }], next_cursor: null });
+  const headOf = async (over: Row, reply: unknown) => {
+    const { client, calls } = clientOf({ "themes.list": () => reply });
+    const { host } = render(<Head client={client as unknown as RouteClient<"R17">} container={containerOf(over)} machine={machineOf()} />);
+    await settle();
+    return { notices: [...host.querySelectorAll(".nd-local-head > [data-part='exposed']")], calls };
+  };
+
+  it("公開に変わったミッションのセッションでは、見出しに 1 行だけ出し、GitHub の設定を開ける", async () => {
+    const { notices } = await headOf({ consultation }, list(false));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.textContent).toContain("acme/ndf-home");
+    expect(notices[0]?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/ndf-home/settings");
+  });
+
+  it.each([
+    ["private のまま", list(true)],
+    ["読めなかった", { ok: false, status: 409, reason: "documents_unreadable" }],
+    ["登録を解除した後", { ok: false, status: 404, reason: "not_found" }],
+  ])("%s ときは出さない", async (_name, reply) => {
+    expect((await headOf({ consultation }, reply)).notices).toEqual([]);
+  });
+
+  it("開発のセッションでは、公開の範囲を読まない", async () => {
+    const { notices, calls } = await headOf({}, list(false));
+    expect(notices).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+});
