@@ -82,29 +82,40 @@ export function IssueRef({ repo, redmine, number, children }: IssueRefProps) {
 /** 文の 1 片。参照なら、見せる文と番号と、行き先（GitHub のリポジトリか Redmine） */
 export type RefPart = string | { text: string; repo: string; number: number } | { text: string; redmine: Redmine; number: number };
 
-// GitHub の Issue か PR の URL・`owner/name#番号`・`#番号` の順に当てる。`#番号` は前が語の字・`&`・`#`・`/` でなく、後ろが語の字でないもの（session-links.ts と同じ）
-const GITHUB_PATTERNS = [
-  `https:\\/\\/github\\.com\\/(${REPO})\\/(?:issues|pull)\\/(\\d{1,9})(?![\\w/])`, `(?<![\\w./-])(${REPO})#(\\d{1,9})(?!\\w)`, `(?<![\\w&#/])#(\\d{1,9})(?!\\w)`,
-];
-const PATTERN = new RegExp(GITHUB_PATTERNS.join("|"), "g");
+// GitHub の Issue か PR の URL・`owner/name#番号`・`#番号`・`name#番号` の順に当てる。`#番号` は前が語の字・`&`・`#`・`/` でなく、後ろが語の字でないもの
+// （`C#`・`&#123;`・`#12a`・`a/#1` を外す）。番号を見つける決まりは、ここだけに置く（#1969）
+const URL_AND_REPO = [`https:\\/\\/github\\.com\\/(?<urlRepo>${REPO})\\/(?:issues|pull)\\/(?<urlNumber>\\d{1,9})(?![\\w/])`, `(?<![\\w./-])(?<refRepo>${REPO})#(?<refNumber>\\d{1,9})(?!\\w)`];
+const BARE = "(?<![\\w&#/])#(?<bare>\\d{1,9})(?!\\w)";
+const TICKET = "(?<![\\w&#/])(?:#R|redmine#|R#)(?<ticket>\\d{1,9})(?!\\w)";
+const SHORT = "(?<![\\w&#./-])(?<name>[\\w.-]{0,99}\\w)#(?<nameNumber>\\d{1,9})(?!\\w)";
+const PATTERN = new RegExp([...URL_AND_REPO, BARE, SHORT].join("|"), "g");
 /** Redmine の URL の文字を、正規表現の中でそのままの字として当てる */
 const literal = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
 /** 管理先が Redmine の文に当てる形。`#R番号`・`redmine#番号`・`R#番号` と、Redmine の URL を足す */
 const redminePattern = ({ url }: Redmine): RegExp =>
-  new RegExp([...GITHUB_PATTERNS, "(?<![\\w&#/])(?:#R|redmine#|R#)(\\d{1,9})(?!\\w)", ...(url === null ? [] : [`${literal(url)}\\/issues\\/(\\d{1,9})(?![\\w/])`])].join("|"), "g");
+  new RegExp([...URL_AND_REPO, BARE, TICKET, ...(url === null ? [] : [`${literal(url)}\\/issues\\/(?<ticketUrl>\\d{1,9})(?![\\w/])`]), SHORT].join("|"), "g");
+
+/** 持ち主を省いた名前のリポジトリ。同じ名前のものが 1 つだけでなければ、どれか決まらないので null */
+function repoNamed(name: string, repositories: readonly string[]): string | null {
+  const found = repositories.filter((repo) => isGithubRepo(repo) && repo.split("/")[1]?.toLowerCase() === name.toLowerCase());
+  return new Set(found.map((repo) => repo.toLowerCase())).size === 1 ? (found[0] ?? null) : null;
+}
 
 /**
  * 文を、ただの文字と参照の並びに分ける。`#番号` は repo（その文のリポジトリ）を指し、repo が null なら文字のまま。
+ * `name#番号` は repositories（プロジェクトに登録したリポジトリ）に同じ名前が 1 つだけあるときだけ参照にする。
  * 管理先が Redmine なら、`#番号` は PR かチケットかが決まらないので文字のまま残し、チケットの参照は `#R番号` にそろえる（URL は書かれたまま）
  */
-export function refParts(text: string, repo: string | null, redmine: Redmine | null = null): RefPart[] {
+export function refParts(text: string, repo: string | null, redmine: Redmine | null = null, repositories: readonly string[] = []): RefPart[] {
   const parts: RefPart[] = [];
   let last = 0;
   for (const match of text.matchAll(redmine === null ? PATTERN : redminePattern(redmine))) {
-    const [whole, urlRepo, urlNumber, refRepo, refNumber, bare, ticket, ticketUrl] = match;
-    const number = Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl);
+    const whole = match[0];
+    const { urlRepo, urlNumber, refRepo, refNumber, bare, ticket, ticketUrl, name, nameNumber } = match.groups ?? {};
+    const number = Number(urlNumber ?? refNumber ?? bare ?? ticket ?? ticketUrl ?? nameNumber);
     const isTicket = redmine !== null && (ticket !== undefined || ticketUrl !== undefined);
-    const target = urlRepo ?? refRepo ?? (redmine === null ? repo : null);
+    const named = name === undefined ? (redmine === null ? repo : null) : repoNamed(name, repositories);
+    const target = urlRepo ?? refRepo ?? named;
     if (number < 1 || (!isTicket && (target === null || !isGithubRepo(target)))) continue;
     if (match.index > last) parts.push(text.slice(last, match.index));
     if (isTicket) parts.push({ text: ticket === undefined ? whole : issueRefText(number, redmine), redmine, number });
@@ -118,26 +129,27 @@ export function refParts(text: string, repo: string | null, redmine: Redmine | n
 /** 文の片の参照の行き先。決められなければ null */
 export const refUrl = (part: Exclude<RefPart, string>): string | null => ("redmine" in part ? issueUrl(null, part.number, part.redmine) : issueUrl(part.repo, part.number, null));
 
-/** 文の中の番号が指すリポジトリ（owner/name）と、その管理先が Redmine のときの値 */
-export type RefRepo = { repo: string | null; redmine: Redmine | null };
-/** 承認資料と判断資料が、承認の PR か課題のリポジトリと、その管理先を渡す */
+/** 文の中の番号が指すリポジトリ（owner/name）と、その管理先が Redmine のときの値。repositories は、持ち主を省いた名前を引くリポジトリ */
+export type RefRepo = { repo: string | null; redmine: Redmine | null; repositories?: readonly string[] };
+/** 承認資料と判断資料が、承認の PR か課題のリポジトリと、その管理先を渡す。会話は、セッションの主リポジトリと、プロジェクトに登録したリポジトリを渡す */
 export const RefRepoContext = createContext<RefRepo>({ repo: null, redmine: null });
+
+/** 文の片の参照 1 つへのリンク */
+export function RefLink({ part }: { part: Exclude<RefPart, string> }) {
+  return (
+    <IssueRef repo={"repo" in part ? part.repo : null} redmine={"redmine" in part ? part.redmine : null} number={part.number}>
+      {part.text}
+    </IssueRef>
+  );
+}
 
 /** 自由な文。中の参照だけをリンクにする。repo を渡さなければ、リポジトリも管理先も RefRepoContext のもの。redmine は、repo の管理先が Redmine のときの値 */
 export function RefText({ text, repo, redmine = null }: { text: string; repo?: string | null; redmine?: Redmine | null }) {
   const around = useContext(RefRepoContext);
-  const place = repo === undefined ? around : { repo, redmine };
+  const place: RefRepo = repo === undefined ? around : { repo, redmine };
   return (
     <>
-      {refParts(text, place.repo, place.redmine).map((part, index) =>
-        typeof part === "string" ? (
-          part
-        ) : (
-          <IssueRef key={index} repo={"repo" in part ? part.repo : null} redmine={"redmine" in part ? part.redmine : null} number={part.number}>
-            {part.text}
-          </IssueRef>
-        ),
-      )}
+      {refParts(text, place.repo, place.redmine, place.repositories).map((part, index) => (typeof part === "string" ? part : <RefLink key={index} part={part} />))}
     </>
   );
 }
