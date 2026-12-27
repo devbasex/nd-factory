@@ -23,7 +23,13 @@ export type LocalEnvFailureCode =
   | "copy_failed"
   | "code_too_large"
   | "port_taken"
-  | "start_failed";
+  | "start_failed"
+  /** メモリの合計が上限を超える */
+  | "memory_limit"
+  /** 同時に動かせる数を超える。details は動いている検証環境の名前 */
+  | "too_many"
+  /** Docker から状態を読めないか、止める・消す操作に失敗した */
+  | "docker_failed";
 export class LocalEnvFailure extends Error {
   readonly code: LocalEnvFailureCode;
   /** 人と AI が直すための材料。秘密の形は伏せてある */
@@ -92,11 +98,17 @@ export function serviceRunArgs(env: string, service: string, definition: LocalEn
   ];
 }
 
+/** 出力の空でない行 */
+export const linesOf = ({ stdout }: CommandResult): string[] => stdout.split("\n").filter((line) => line !== "");
+
+/** 検証環境のコンテナの ID。止まっているものも含む */
+export const containerIds = async (docker: CommandRunner, env: string): Promise<string[]> =>
+  linesOf(checked(await docker(["ps", "--all", "--quiet", "--filter", `label=${LOCAL_ENV_LABEL}=${env}`], { timeoutMs: SHORT_MS }), "docker_failed"));
+
 /** 検証環境のコンテナを、止める合図で終わらせてから消す。ボリュームとネットワークは残す */
 export async function removeContainers(docker: CommandRunner, env: string): Promise<void> {
-  const listed = checked(await docker(["ps", "--all", "--quiet", "--filter", `label=${LOCAL_ENV_LABEL}=${env}`], { timeoutMs: SHORT_MS }), "start_failed");
-  const ids = listed.stdout.split("\n").filter((id) => id !== "");
+  const ids = await containerIds(docker, env);
   if (ids.length === 0) return;
-  checked(await docker(["stop", ...ids], { timeoutMs: SHORT_MS }), "start_failed");
-  checked(await docker(["rm", "--force", ...ids], { timeoutMs: SHORT_MS }), "start_failed");
+  checked(await docker(["stop", ...ids], { timeoutMs: SHORT_MS }), "docker_failed");
+  checked(await docker(["rm", "--force", ...ids], { timeoutMs: SHORT_MS }), "docker_failed");
 }

@@ -1,11 +1,17 @@
 import { randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCommandRunner, createPipeRunner } from "../src/command.ts";
 import type { CodeSource } from "../src/local-env/code.ts";
 import { copyCode } from "../src/local-env/code.ts";
 import { gateContainer, LOCAL_ENV_LABEL, removeContainers, serviceContainer } from "../src/local-env/containers.ts";
+import { createLocalEnvs } from "../src/local-env/envs.ts";
+import { hasCrashed, lastRequestAt, machineRestarted, readContainers, readMemory } from "../src/local-env/lifetime.ts";
 import { startLocalEnv, type LocalEnvStarted } from "../src/local-env/start.ts";
 
 // ローカル検証環境の部品を、本物の Docker と Caddy で通す（#2903）。検証環境を 1 つ立て、受付の守りを外から確かめる
@@ -36,6 +42,11 @@ const definition = (db: Record<string, unknown> = { volumes: { data: "/var/lib/p
     db: { image: "postgres:17", port: 5432, env: { POSTGRES_PASSWORD: "example" }, ...db },
   },
 });
+const parsed = () => {
+  const found = parseLocalEnvDefinition(definition());
+  if (!found.ok) throw new Error(JSON.stringify(found.violations));
+  return found.definition;
+};
 
 const must = async (args: readonly string[], input = ""): Promise<string> => {
   const result = await run(args, { input, timeoutMs: 10 * 60_000 });
@@ -142,6 +153,33 @@ describe("本物の Docker に立てたローカル検証環境", () => {
     await must(["start", serviceContainer(ENV, "web")]);
   });
 
+  it("受付に届いた最後の要求の時刻に、WebSocket と、断った要求を数えない", async () => {
+    await ask(port, "/", { host, cookie });
+    const before = await lastRequestAt(run, ENV);
+    expect(Math.abs(Date.now() - before!)).toBeLessThan(60_000);
+    expect((await ask(port, "/", { host, cookie, connection: "Upgrade", upgrade: "websocket" })).status).toBe(101);
+    expect((await ask(port, "/", { host })).status).toBe(403);
+    expect((await ask(port, `/__nd/open?key=${"x".repeat(43)}`, { host })).status).toBe(403);
+    expect((await ask(port, "/", { host: "example.com", cookie })).status).toBe(421);
+    expect(await lastRequestAt(run, ENV)).toBe(before);
+    await ask(port, "/", { host, cookie });
+    expect(await lastRequestAt(run, ENV)).toBeGreaterThan(before!);
+  });
+
+  it("コンテナの様子とメモリを読み、Docker の側から起こし直された受付を見分ける", async () => {
+    const { services } = parsed();
+    const before = await readContainers(run, ENV);
+    const startedAt = before.get(gateContainer(ENV))!.startedAt;
+    expect([...before.keys()].sort()).toEqual([gateContainer(ENV), serviceContainer(ENV, "db"), serviceContainer(ENV, "web")]);
+    expect(machineRestarted(before.get(gateContainer(ENV)), startedAt)).toBe(false);
+    expect(hasCrashed(ENV, services, before)).toBe(false);
+    const memory = await readMemory(run, ENV, services, before);
+    // cgroup の使えない Docker では量が 0 になり、測れない
+    if (memory !== null) expect(memory.total).toBeGreaterThanOrEqual(memory.db);
+    await must(["restart", gateContainer(ENV)]);
+    expect(machineRestarted((await readContainers(run, ENV)).get(gateContainer(ENV)), startedAt)).toBe(true);
+  });
+
   const inApp = async (script: string): Promise<string> => (await must(["exec", serviceContainer(ENV, "web"), "sh", "-c", script])).trim();
 
   it("無視の対象のファイルを写さず、組み立ての文脈にも入れない。写したものはアプリの利用者が書ける", async () => {
@@ -170,7 +208,7 @@ describe("本物の Docker に立てたローカル検証環境", () => {
 
   it("宣言の無い VOLUME があれば、今動いているものに触れずに理由を返す", async () => {
     const before = await must(["ps", "--quiet", "--filter", `label=${LOCAL_ENV_LABEL}=${ENV}`]);
-    expect(await startLocalEnv(deps, { env: ENV, definition: definition({}), source })).toEqual({ ok: false, code: "undeclared_volume", details: ["services.db: /var/lib/postgresql/data"] });
+    expect(await startLocalEnv(deps, { env: ENV, definition: definition({}), source })).toMatchObject({ ok: false, replaced: false, code: "undeclared_volume", details: ["services.db: /var/lib/postgresql/data"] });
     expect(await must(["ps", "--quiet", "--filter", `label=${LOCAL_ENV_LABEL}=${ENV}`])).toBe(before);
   });
 
@@ -187,6 +225,21 @@ describe("本物の Docker に立てたローカル検証環境", () => {
 
   it("# syntax= を書いた Dockerfile は、組み立てずに断る", async () => {
     await inWork("printf '# syntax=example.com/other\\nFROM node:24-slim\\n' > docker/Dockerfile");
-    expect(await startLocalEnv(deps, { env: ENV, definition: definition(), source })).toEqual({ ok: false, code: "dockerfile", details: ["docker/Dockerfile:1: syntax"] });
+    expect(await startLocalEnv(deps, { env: ENV, definition: definition(), source })).toMatchObject({ ok: false, code: "dockerfile", details: ["docker/Dockerfile:1: syntax"] });
+  });
+
+  it("消すと、コンテナ・データ・ネットワーク・組み立てたイメージが残らない", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "nd-local-env-it-"));
+    try {
+      const envs = await createLocalEnvs({ ...deps, dir });
+      const app = { version: 1, open: "web", services: { web: { image: "node:24-slim", command: ["node", "-e", "require('http').createServer((q, s) => s.end()).listen(3000)"], port: 3000 } } };
+      expect((await envs.start(ENV, { project_id: "prj_0190a0b0-0000-7000-8000-000000000001", definition: app, source })).ok).toBe(true);
+      expect(await envs.status(ENV)).toMatchObject({ state: "running", urls: { local: started.url } });
+      await envs.remove(ENV);
+      const label = `label=${LOCAL_ENV_LABEL}=${ENV}`;
+      for (const list of [["ps", "--all"], ["volume", "ls"], ["network", "ls"], ["image", "ls"]]) expect(await must([...list, "--quiet", "--filter", label])).toBe("");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
