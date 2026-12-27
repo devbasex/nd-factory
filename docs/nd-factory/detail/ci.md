@@ -49,7 +49,7 @@ covers:
 
 Pull Request を出すと、必須の検査が並列に動く。全部が通るまでマージできない。`e2e` は、分けたジョブの結果と、動いたテストの組を突き合わせてから通す。
 
-全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push`・[NDF の契約の照合](ndf-contract.md)・[文書の公開](#文書の公開) だけを流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
+全体の `ci` が動くのは、Pull Request と `main` の定期と手動の実行である。リリースのときに NDF が起動する実行も、手動の実行に入る（[リリースの承認と作り方](../../operations/pipeline-approval.md#リリースの承認と作り方)）。`main` への push（マージ）では全体の `ci` を流さず、漏れの検査 `leak-check-push`・[NDF の契約の照合](ndf-contract.md)・[文書の公開](#文書の公開) だけを流す（[main の定期の全体の実行](#main-の定期の全体の実行)）。
 
 ### e2e に関わらない Pull Request
 
