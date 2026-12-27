@@ -167,6 +167,24 @@ test("検索は nd-factory と ai-plugins の両方の文書に当たり、ど�
   }
 });
 
+test("NDF の使い方の 4 本が目次にあり、ヘルプのパネルの中で読めて、本文の見出しで検索に当たる", async ({ page }) => {
+  await page.setViewportSize(PC);
+  await page.goto(`${DUMMY}/help`);
+  const field = help(page).getByRole("searchbox", { name: "ヘルプを検索" });
+  for (const id of ["ndf-plan-and-run", "ndf-skills", "ndf-settings", "ndf-install-and-update"]) {
+    const name = (await row(page, id).locator("b").textContent())!;
+    await row(page, id).click();
+    await expect(title(page)).toHaveText(name);
+    await expect(page.locator(".nd-panels .nd-help article")).toBeVisible();
+    // NDF の版を上げても落ちないよう、語は今の本文から取る
+    const heading = (await help(page).locator("article h2").first().innerText()).trim();
+    await help(page).getByRole("link", { name: "← 目次" }).click();
+    await field.fill(heading);
+    await expect(row(page, id).locator("mark").first(), `${id}: ${heading}`).toBeVisible();
+    await field.fill("");
+  }
+});
+
 test("サインインせず、外への通信を止めたまま、サインインのページから目次のすべての文書を読める。API は呼ばない", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   await page.setViewportSize(PHONE);

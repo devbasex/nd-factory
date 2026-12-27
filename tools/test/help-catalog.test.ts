@@ -1,5 +1,7 @@
 import { readHelpData } from "@nd-factory/contracts/help-docs";
-import { helpCatalog, helpPage } from "@nd-factory/contracts/help";
+import { HELP_PATH, helpCatalog, helpPage } from "@nd-factory/contracts/help";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { listedPlace, ROOT } from "./support/docs-text.ts";
 import { helpFindings, type HelpRepository } from "./support/help-check.ts";
@@ -101,4 +103,9 @@ describe("ヘルプの目次の誤りを見つける", () => {
 
 it("今の目次の、nd-factory の分に誤りが無い", () => {
   expect(helpFindings(readHelpData(ROOT), helpWorktree(), null)).toEqual([]);
+});
+
+it("NDF の文書の巡回が、フロントに出す目次を読む", () => {
+  const { workflow } = JSON.parse(readFileSync(join(ROOT, ".ndf/project.json"), "utf8")) as { workflow: { doc_patrol: { catalog: string } } };
+  expect(workflow.doc_patrol.catalog).toBe(HELP_PATH);
 });

@@ -4,6 +4,7 @@
   "phase": "initial",
   "workflow": {
     "assembled_docs": "untracked",
+    "doc_patrol": { "catalog": "docs/nd-factory/help.json" },
     "health": {
       "items": {
         "unused-features": { "file": ".ndf/unused-features.json" }
