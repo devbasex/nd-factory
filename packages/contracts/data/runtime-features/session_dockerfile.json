@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "リポジトリの変更でのプロジェクトの Dockerfile の書き込み（#1576。知らせない版のマシンには、Dockerfile の変更を受けない）"
+}

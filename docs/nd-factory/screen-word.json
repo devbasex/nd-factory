@@ -443,8 +443,14 @@
         "physical"
       ]
     },
+    "apps/web/src/screens/local/local-session-chat.tsx": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
     "apps/web/src/screens/local/local-session.tsx": {
-      "lines": 3,
+      "lines": 1,
       "reasons": [
         "physical"
       ]

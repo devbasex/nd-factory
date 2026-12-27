@@ -66,6 +66,7 @@ export const STALE_READS = {
   "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],
   "machines.create": ["machines.list"],
+  "machine_detaches.create": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "ndf_auth_logins.cancel": ["ndf_auths.get"],
   "ndf_auth_logins.code": ["ndf_auths.get"],

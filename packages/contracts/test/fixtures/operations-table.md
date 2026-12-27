@@ -88,6 +88,7 @@
 | `machines.list` | `/v1/machines/list` | F18 | ツール | — | 読む（read） |
 | `machines.create` | `/v1/machines/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machines.delete` | `/v1/machines/delete` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_detaches.create` | `/v1/machine_detaches/create` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_teams.update` | `/v1/machine_teams/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_concurrency.update` | `/v1/machine_concurrency/update` | F35 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_runtime.update` | `/v1/machine_runtime/update` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
@@ -230,6 +231,7 @@
 | `users.delete` | 閉じる | `/me?item=delete` |
 | `teams.delete` | 閉じる | `/t/{team_id}?item=delete` |
 | `machines.delete` | 閉じる | `/me/machines?machine={machine_id}` |
+| `machine_detaches.create` | 閉じる | `/me/machines?machine={machine_id}` |
 | `session_containers.delete` | 要素ごと | `/sessions` |
 | `session_editors.open` | 要素ごと | `/sessions` |
 | `session_editors.close` | 要素ごと | `/sessions` |
@@ -254,55 +256,55 @@
 
 | HTTP のルート |
 | --- |
-| `/v1/machine/heartbeats/create` |
+| `/v1/machine/acceptance_tests/create` |
+| `/v1/machine/approval_triages/create` |
 | `/v1/machine/approvals/create` |
 | `/v1/machine/approval_answers/list` |
 | `/v1/machine/approval_answer_results/create` |
-| `/v1/machine/approval_triages/create` |
-| `/v1/machine/local_messages/create` |
-| `/v1/machine/local_inputs/list` |
-| `/v1/machine/local_input_results/create` |
-| `/v1/machine/session_instructions/list` |
-| `/v1/machine/session_reports/create` |
-| `/v1/machine/registrations/create` |
-| `/v1/machine/registration_confirmations/create` |
 | `/v1/machine/auth_logins/list` |
 | `/v1/machine/auth_reports/create` |
-| `/v1/machine/runtime_updates/create` |
+| `/v1/machine/browser_connections/create` |
+| `/v1/machine/browser_connections/get` |
+| `/v1/machine/cloud_tokens/list` |
+| `/v1/machine/connector_proofs/create` |
+| `/v1/machine/consultation_diffs/create` |
+| `/v1/machine/local_messages/create` |
+| `/v1/machine/feature_usage/get` |
+| `/v1/machine/github_requests/update` |
+| `/v1/machine/heartbeats/create` |
+| `/v1/machine/local_inputs/list` |
+| `/v1/machine/local_input_results/create` |
+| `/v1/machine/mission_tokens/create` |
 | `/v1/machine/ndf_setting_reports/create` |
 | `/v1/machine/ndf_settings/list` |
 | `/v1/machine/ndf_setting_results/create` |
-| `/v1/machine/session_secrets/list` |
-| `/v1/machine/cloud_tokens/list` |
-| `/v1/machine/mission_tokens/create` |
-| `/v1/machine/connector_proofs/create` |
-| `/v1/machine/session_handoffs/create` |
-| `/v1/machine/session_handoffs/get` |
-| `/v1/machine/session_carries/claim` |
-| `/v1/machine/session_carries/create` |
-| `/v1/machine/session_carries/complete` |
-| `/v1/machine/session_carries/get` |
-| `/v1/machine/session_carries/settle` |
 | `/v1/machine/receiving_keys/create` |
 | `/v1/machine/receiving_keys/list` |
-| `/v1/machine/consultation_diffs/create` |
+| `/v1/machine/registrations/create` |
+| `/v1/machine/registration_confirmations/create` |
+| `/v1/machine/run_talk_messages/create` |
+| `/v1/machine/runtime_updates/create` |
+| `/v1/machine/secret_checks/list` |
+| `/v1/machine/secret_checks/update` |
 | `/v1/machine/secret_scans/list` |
 | `/v1/machine/secret_scans/update` |
 | `/v1/machine/secret_transfers/list` |
 | `/v1/machine/secret_transfers/deliver` |
 | `/v1/machine/secret_transfer_plans/create` |
-| `/v1/machine/secret_checks/list` |
-| `/v1/machine/secret_checks/update` |
-| `/v1/machine/setting_plans/create` |
-| `/v1/machine/run_talk_messages/create` |
-| `/v1/machine/github_requests/update` |
+| `/v1/machine/session_carries/claim` |
+| `/v1/machine/session_carries/create` |
+| `/v1/machine/session_carries/complete` |
+| `/v1/machine/session_carries/get` |
+| `/v1/machine/session_carries/settle` |
+| `/v1/machine/session_handoffs/create` |
+| `/v1/machine/session_handoffs/get` |
+| `/v1/machine/session_instructions/list` |
+| `/v1/machine/session_reports/create` |
 | `/v1/machine/session_messages/create` |
-| `/v1/machine/browser_connections/create` |
-| `/v1/machine/browser_connections/get` |
-| `/v1/machine/acceptance_tests/create` |
+| `/v1/machine/session_secrets/list` |
+| `/v1/machine/setting_plans/create` |
 | `/v1/machine/settings_backups/get` |
 | `/v1/machine/settings_backups/update` |
-| `/v1/machine/feature_usage/get` |
 | `/v1/machine/organizer_wipes/create` |
 
 ## 受け持つ課題
@@ -337,6 +339,7 @@
 | F18 の nd ランタイムの更新（`machine_runtime.*`・`machine_auto_update.*`）と、更新を受け渡すルート `/v1/machine/runtime_updates/create` | #700 |
 | F18 の停止したときの再開用のコピーの切り替え（`machine_session_carry.*`） | #2251 |
 | F18 の PC を休ませる・戻す指示（`machine_stops.*`・`machine_starts.*`） | #1923 |
+| F18 の無くした・壊れた PC の切り離し（`machine_detaches.*`） | #2814 |
 | F18 のストレージの通知（`machine_storage_alerts.*`） | #1763 |
 | F31 のセッションのキュー（`session_queues.*`） | #625 |
 | F31 の止まった実行（`session_runs.*`） | #865 |

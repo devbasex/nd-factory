@@ -561,6 +561,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_detaches/create",
+    "operation": "machine_detaches.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_teams/update",
     "operation": "machine_teams.update",
     "endpoint": "user"
@@ -1394,8 +1401,15 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/heartbeats/create",
-    "operation": "machine.heartbeats.create",
+    "path": "/v1/machine/acceptance_tests/create",
+    "operation": "machine.acceptance_tests.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/approval_triages/create",
+    "operation": "machine.approval_triages.create",
     "endpoint": "machine"
   },
 
@@ -1422,8 +1436,50 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/approval_triages/create",
-    "operation": "machine.approval_triages.create",
+    "path": "/v1/machine/auth_logins/list",
+    "operation": "machine.auth_logins.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/auth_reports/create",
+    "operation": "machine.auth_reports.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/browser_connections/create",
+    "operation": "machine.browser_connections.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/browser_connections/get",
+    "operation": "machine.browser_connections.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/cloud_tokens/list",
+    "operation": "machine.cloud_tokens.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/connector_proofs/create",
+    "operation": "machine.connector_proofs.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/consultation_diffs/create",
+    "operation": "machine.consultation_diffs.create",
     "endpoint": "machine"
   },
 
@@ -1431,6 +1487,27 @@
     "method": "POST",
     "path": "/v1/machine/local_messages/create",
     "operation": "machine.local_messages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/feature_usage/get",
+    "operation": "machine.feature_usage.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/github_requests/update",
+    "operation": "machine.github_requests.update",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/heartbeats/create",
+    "operation": "machine.heartbeats.create",
     "endpoint": "machine"
   },
 
@@ -1450,50 +1527,8 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/session_instructions/list",
-    "operation": "machine.session_instructions.list",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_reports/create",
-    "operation": "machine.session_reports.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/registrations/create",
-    "operation": "machine.registrations.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/registration_confirmations/create",
-    "operation": "machine.registration_confirmations.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/auth_logins/list",
-    "operation": "machine.auth_logins.list",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/auth_reports/create",
-    "operation": "machine.auth_reports.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/runtime_updates/create",
-    "operation": "machine.runtime_updates.create",
+    "path": "/v1/machine/mission_tokens/create",
+    "operation": "machine.mission_tokens.create",
     "endpoint": "machine"
   },
 
@@ -1520,83 +1555,6 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/session_secrets/list",
-    "operation": "machine.session_secrets.list",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/cloud_tokens/list",
-    "operation": "machine.cloud_tokens.list",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/mission_tokens/create",
-    "operation": "machine.mission_tokens.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/connector_proofs/create",
-    "operation": "machine.connector_proofs.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_handoffs/create",
-    "operation": "machine.session_handoffs.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_handoffs/get",
-    "operation": "machine.session_handoffs.get",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_carries/claim",
-    "operation": "machine.session_carries.claim",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_carries/create",
-    "operation": "machine.session_carries.create",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_carries/complete",
-    "operation": "machine.session_carries.complete",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_carries/get",
-    "operation": "machine.session_carries.get",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/session_carries/settle",
-    "operation": "machine.session_carries.settle",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
     "path": "/v1/machine/receiving_keys/create",
     "operation": "machine.receiving_keys.create",
     "endpoint": "machine"
@@ -1611,8 +1569,43 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/consultation_diffs/create",
-    "operation": "machine.consultation_diffs.create",
+    "path": "/v1/machine/registrations/create",
+    "operation": "machine.registrations.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/registration_confirmations/create",
+    "operation": "machine.registration_confirmations.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/run_talk_messages/create",
+    "operation": "machine.run_talk_messages.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/runtime_updates/create",
+    "operation": "machine.runtime_updates.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_checks/list",
+    "operation": "machine.secret_checks.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/secret_checks/update",
+    "operation": "machine.secret_checks.update",
     "endpoint": "machine"
   },
 
@@ -1653,36 +1646,64 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/secret_checks/list",
-    "operation": "machine.secret_checks.list",
+    "path": "/v1/machine/session_carries/claim",
+    "operation": "machine.session_carries.claim",
     "endpoint": "machine"
   },
 
   {
     "method": "POST",
-    "path": "/v1/machine/secret_checks/update",
-    "operation": "machine.secret_checks.update",
+    "path": "/v1/machine/session_carries/create",
+    "operation": "machine.session_carries.create",
     "endpoint": "machine"
   },
 
   {
     "method": "POST",
-    "path": "/v1/machine/setting_plans/create",
-    "operation": "machine.setting_plans.create",
+    "path": "/v1/machine/session_carries/complete",
+    "operation": "machine.session_carries.complete",
     "endpoint": "machine"
   },
 
   {
     "method": "POST",
-    "path": "/v1/machine/run_talk_messages/create",
-    "operation": "machine.run_talk_messages.create",
+    "path": "/v1/machine/session_carries/get",
+    "operation": "machine.session_carries.get",
     "endpoint": "machine"
   },
 
   {
     "method": "POST",
-    "path": "/v1/machine/github_requests/update",
-    "operation": "machine.github_requests.update",
+    "path": "/v1/machine/session_carries/settle",
+    "operation": "machine.session_carries.settle",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_handoffs/create",
+    "operation": "machine.session_handoffs.create",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_handoffs/get",
+    "operation": "machine.session_handoffs.get",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_instructions/list",
+    "operation": "machine.session_instructions.list",
+    "endpoint": "machine"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/machine/session_reports/create",
+    "operation": "machine.session_reports.create",
     "endpoint": "machine"
   },
 
@@ -1695,22 +1716,15 @@
 
   {
     "method": "POST",
-    "path": "/v1/machine/browser_connections/create",
-    "operation": "machine.browser_connections.create",
+    "path": "/v1/machine/session_secrets/list",
+    "operation": "machine.session_secrets.list",
     "endpoint": "machine"
   },
 
   {
     "method": "POST",
-    "path": "/v1/machine/browser_connections/get",
-    "operation": "machine.browser_connections.get",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/acceptance_tests/create",
-    "operation": "machine.acceptance_tests.create",
+    "path": "/v1/machine/setting_plans/create",
+    "operation": "machine.setting_plans.create",
     "endpoint": "machine"
   },
 
@@ -1725,13 +1739,6 @@
     "method": "POST",
     "path": "/v1/machine/settings_backups/update",
     "operation": "machine.settings_backups.update",
-    "endpoint": "machine"
-  },
-
-  {
-    "method": "POST",
-    "path": "/v1/machine/feature_usage/get",
-    "operation": "machine.feature_usage.get",
     "endpoint": "machine"
   },
 

@@ -1,9 +1,10 @@
 import { newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
 import { type Principal, selfIdOf } from "@nd-factory/core/auth";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
 import { hiddenContainers } from "../local/consultations.ts";
 import { EMPTY_LIST, readsOwnLocal } from "../local/visibility.ts";
@@ -112,14 +113,19 @@ export function machinesDeleteHandler(deps: Pick<MachineDeps, "connections" | "e
     const machineId = parseId("mch", String(body["machine_id"]));
     const row = machineId === null ? null : await readMachine(ctx.db, owner, machineId);
     if (row === null || row.state === "deleted") return { result: NOT_FOUND, writes: [] };
-    const retired: HandlerOutput = { result: { ok: true, item: { machine_id: row.machine_id } }, writes: buildRetire(row, body["removal_kind"] as RemovalKind, ctx.clock.epochMs()) };
-    // 設定の案を受けるときは、まだ解除しないので切らない
-    if (isPlanning(ctx)) return retired;
-    await cutConnection(deps, ctx.db, owner, row.machine_id as Id<"mch">);
-    // そのマシンのエディターと手元の Chrome への接続をすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」）
-    await closeLinks({ access: deps.editors, db: ctx.db, nowMs: ctx.clock.epochMs(), log: deps.log }, row.machine_id, () => true, "machine");
-    return retired;
+    return { result: { ok: true, item: { machine_id: row.machine_id } }, writes: await retireMachine(deps, ctx, row, body["removal_kind"] as RemovalKind) };
   };
+}
+
+/** 自分のマシンの登録を解除する書き込み。設定の案を受けるときのほかは、接続を切る要求も出す（登録の解除と、無くした PC の切り離しが使う） */
+export async function retireMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, ctx: HandlerContext, row: MachineRow, kind: RemovalKind): Promise<readonly TransactItem[]> {
+  const writes = buildRetire(row, kind, ctx.clock.epochMs());
+  // 設定の案を受けるときは、まだ解除しないので切らない
+  if (isPlanning(ctx)) return writes;
+  await cutConnection(deps, ctx.db, row.user_id as Id<"usr">, row.machine_id as Id<"mch">);
+  // そのマシンのエディターと手元の Chrome への接続をすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」）
+  await closeLinks({ access: deps.editors, db: ctx.db, nowMs: ctx.clock.epochMs(), log: deps.log }, row.machine_id, () => true, "machine");
+  return writes;
 }
 
 async function cutConnection(deps: Pick<MachineDeps, "connections" | "log">, db: Db, owner: Id<"usr">, machineId: Id<"mch">): Promise<void> {

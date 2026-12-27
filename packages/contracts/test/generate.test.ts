@@ -104,6 +104,7 @@ const GENERATED = [
   `${DUMMY_DIR}/machines.list.json`,
   `${DUMMY_DIR}/machines.create.json`,
   `${DUMMY_DIR}/machines.delete.json`,
+  `${DUMMY_DIR}/machine_detaches.create.json`,
   `${DUMMY_DIR}/machine_teams.update.json`,
   `${DUMMY_DIR}/machine_concurrency.update.json`,
   `${DUMMY_DIR}/machine_runtime.update.json`,

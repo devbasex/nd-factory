@@ -62,6 +62,8 @@ export const FEATURE_FLAGS = {
   terminal_panel: { descriptionKey: "feature_flag.terminal_panel", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1592" },
   // ローカル検証環境（docs/nd-factory/local-environment.md）。状態を読む操作と、開く・動かす・止める・消す操作。nd ランタイム・フロント・ストレージの片付けがそろうまで通して使えないので、Off にしておく
   local_environment: { descriptionKey: "feature_flag.local_environment", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2792" },
+  // 無くした・壊れた PC の切り離し（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC の「この PC を切り離す」と、その操作
+  machine_detach: { descriptionKey: "feature_flag.machine_detach", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2814" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

@@ -73,6 +73,7 @@ import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_pla
 import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
 import ndfSettingsList from "@nd-factory/contracts/generated/dummy/ndf_settings.list.json";
 import machinesCreate from "@nd-factory/contracts/generated/dummy/machines.create.json";
+import machineDetachesCreate from "@nd-factory/contracts/generated/dummy/machine_detaches.create.json";
 import machinesDelete from "@nd-factory/contracts/generated/dummy/machines.delete.json";
 import machineAutoUpdateUpdate from "@nd-factory/contracts/generated/dummy/machine_auto_update.update.json";
 import machineSessionCarryUpdate from "@nd-factory/contracts/generated/dummy/machine_session_carry.update.json";
@@ -377,6 +378,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "run_talk_messages.list": runTalkMessagesList as DummyDoc,
   "machines.create": machinesCreate as DummyDoc,
   "machines.delete": machinesDelete as DummyDoc,
+  "machine_detaches.create": machineDetachesCreate as DummyDoc,
   "machine_teams.update": machineTeamsUpdate as DummyDoc,
   "machine_concurrency.update": machineConcurrencyUpdate as DummyDoc,
   "machine_runtime.update": machineRuntimeUpdate as DummyDoc,

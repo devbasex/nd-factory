@@ -72,6 +72,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "delegations.revoke": ONLINE,
   "machines.create": ONLINE,
   "machines.delete": ONLINE,
+  "machine_detaches.create": ONLINE,
   "machine_registrations.create": ONLINE,
   "machine_registrations.confirm_code": ONLINE,
   "machine_teams.update": ONLINE,

@@ -208,6 +208,13 @@
 | — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
 | — | `reason` | 文字列 | 任意 | 1〜10000 字 |
 
+## `machine_detaches.create`
+
+| 枝 | 入力欄 | 型 | 必須 | 上限 |
+| --- | --- | --- | --- | --- |
+| — | `removal_kind` | 列挙（`"no_longer_used"`・`"compromised"`） | 必須 | — |
+| — | `reason` | 文字列 | 任意 | 1〜10000 字 |
+
 ## `machine_teams.update`
 
 | 枝 | 入力欄 | 型 | 必須 | 上限 |
