@@ -6,6 +6,7 @@ import { containerId, WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/loca
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR, PROJECTS_LINKS, RELAY_ROOT } from "./collect.ts";
+import { type CommandRunner, createCommandRunner } from "./command.ts";
 import { anyRuntimeHook, currentSettingsPath, hookCalling, prepareHook, QUESTION_TOOL, removeHook, runtimeCall } from "./hook-settings.ts";
 import { RUNTIME_FILE, sha256OfFile, sha256OfFileOrNull, stableNodePath } from "./install.ts";
 import type { Io } from "./io.ts";
@@ -15,7 +16,7 @@ import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
-import { changedProjectContext, projectContext, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { changedProjectContext, projectContext, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
 import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
@@ -71,7 +72,7 @@ type BatchInput = Extract<HookInput, { hook_event_name: "PostToolBatch" }>;
 type ConversationInput = Exclude<HookInput, QuestionInput | BatchInput>;
 type TurnInput = Extract<HookInput, { background_tasks?: unknown }>;
 /** コンテナに置かれる、短いセッション ID の一覧（`numbers`）とプロジェクトの設定の写し（`project`）と対話の言語（`language`）の置き場と、リポジトリを取得した場所（`work`） */
-type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string; readonly work?: string };
+type ContextFiles = { readonly numbers: string; readonly project: string; readonly language: string; readonly work?: string; readonly ndf: CommandRunner };
 /** hook が呼ばれた会話の置き場と、起動のしかた。`startedMs` は、この hook のプロセスが始まった時刻 */
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
@@ -80,7 +81,7 @@ type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRela
  * 会話を止めないよう、何が起きても 0 を返す。標準出力は Claude Code が読むので、フロントの答えを渡すときと、応答の途中にフロントの文を渡すときと、中継が送る文の印を残すときと、短いセッション ID を会話の文脈として渡すときのほかは何も出さない。
  * `wait` なら裏でフロントの文を待ち、来たら標準エラーに出して 2 を返す（Claude Code が会話へ渡す）。`startedMs` は、このプロセスが始まった時刻
  */
-export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string } = {}): Promise<number> {
+export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal?: AbortSignal, opts: { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; ndf?: CommandRunner } = {}): Promise<number> {
   try {
     const chunks: Buffer[] = [];
     for await (const chunk of io.stdin) chunks.push(Buffer.from(chunk));
@@ -96,7 +97,7 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
       await onQuestion(place.dir, input, io, noRelay, signal);
       return 0;
     }
-    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
+    const files = { numbers: opts.numbersFile ?? SESSION_NUMBERS_FILE, project: opts.projectFile ?? SESSION_PROJECT_FILE, language: opts.languageFile ?? SESSION_LANGUAGE_FILE, ndf: opts.ndf ?? createCommandRunner("ndf", io.env), ...(opts.workDir === undefined ? {} : { work: opts.workDir }) };
     // 会話の圧縮でも SessionStart が来る。始まりの時刻を変えない。圧縮で消えた短いセッション ID と設定の写しは伝え直す
     if ("source" in input && input.source === "compact") {
       if (opts.wait !== true) await giveStartContext(place, input.session_id, files, io);
@@ -240,18 +241,18 @@ async function languageNews(files: ContextFiles): Promise<string | null> {
 
 /**
  * 会話へ伝える、設定の写しの要約。`start` なら会話の始まり（圧縮の後を含む）で、いつも伝える。そうでなければ、前に伝えたものから変わったときだけ伝える
- * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。伝えたものの SHA-256 を会話ごとに残す。写しが無ければ null
+ * （まだ伝えていなければ要約、伝えた後に変わったなら変わった知らせ）。サブリポジトリの巡回の設定がマージされて変わったときも、要約が変わるので伝わる。伝えたものの SHA-256 を会話ごとに残す。写しが無ければ null
  */
 async function projectNews(place: HookPlace, sessionId: string, files: ContextFiles, start: boolean): Promise<string | null> {
   const project = await readSessionProject(files.project);
   if (project === null) return null;
-  const summary = projectContext(project);
+  const summary = projectContext(project, await readProjectPatrols(project, files.ndf));
   const told = projectToldPath(place.dir, sessionId);
   const before = await readTextOrNull(told);
   if (!start && before === sha256Hex(summary)) return null;
   await mkdir(join(place.dir, "sessions"), { recursive: true, mode: 0o700 });
   await writeFileAtomic(told, sha256Hex(summary), 0o600);
-  return start || before === null ? summary : changedProjectContext(project);
+  return start || before === null ? summary : changedProjectContext(summary);
 }
 
 /**

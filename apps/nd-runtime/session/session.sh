@@ -667,7 +667,11 @@ clone_subs() {
 # サブリポジトリを計画へ加えるときの、流してよい Issue の範囲（ndf supervisor --scope）。新しい clone には個人設定の queue.scope が無く、
 # 付けないと、そのリポジトリの Issue がすべて流れる（#1161）
 sub_scope=label:nd-factory-needs
-# サブリポジトリの clone $1 を、NDF にサブリポジトリとして扱わせ、課題発見などを自動で始めさせない（#2194）。
+# NDF が、サブリポジトリごとの巡回の設定（主リポジトリの queue.sub_patrols）を受ける版なら真。設定のファイルが壊れていても答えられるよう、キーの一覧で見る。何も答えない版は受けない。
+# 前の印（queue.sub_repository）も知っている版（12.18.0・12.19.0）は、まだ印でサブリポジトリを見分けるので、受けない版とみなす。
+# 受ける版では、どのリポジトリがサブリポジトリで何を巡回するかを NDF がその設定から決め、マージされた値も NDF が計画の周ごとに読み直すので、clone には何も書かない（#2684）
+takes_sub_patrols() { ndf settings schema 2> /dev/null < /dev/null | jq -es '[.[].items[]?.key] | index("queue.sub_patrols") != null and index("queue.sub_repository") == null' > /dev/null 2>&1; }
+# 巡回の設定を受けない版の NDF で、サブリポジトリの clone $1 をサブリポジトリとして扱わせ、課題発見などを自動で始めさせない（#2194）。
 # clone の個人設定（scope が local）に値がもうあれば、人が巡回を戻したもの（false）を含めて書き換えない（#2682）。
 # この設定の無い版（12.8.0 より前）は断るので、記録に残して範囲だけで続ける
 mark_sub() {
@@ -679,7 +683,7 @@ mark_sub() {
 # 計画に入ったことのある印（planned-<clone の名前>。nd ランタイムも session-queues.ts の IN_SUB_REPO で置く）のあるサブリポジトリが計画に無ければ、
 # 人が外したもの（ndf supervisor --leave）なので加え直さない（#2191）
 join_plan() {
-  local supervisor status repo dir subs scope seen
+  local supervisor status repo dir subs scope seen marking
   [ -n "$(project_repos)" ] || return 0
   supervisor=$(supervisor_name)
   for _ in $(seq 30); do
@@ -689,7 +693,8 @@ join_plan() {
     sleep 1
   done
   jq -e '.metrics.runner != null' <<< "$status" > /dev/null || return 0
-  subs=$(project_repos sub)
+  subs=$(project_repos sub) marking=
+  [ -z "$subs" ] || takes_sub_patrols || marking=1
   while IFS= read -r repo; do
     dir=$(clone_dir "$repo")
     [ -d "$dir/.git" ] || continue
@@ -697,7 +702,7 @@ join_plan() {
     if grep -Fqx -- "$repo" <<< "$subs"; then
       scope=(--scope "$sub_scope")
       # 計画に既にあるもの（前の版で加えたか、AI が加えたもの）にも伝える
-      mark_sub "$dir"
+      [ -z "$marking" ] || mark_sub "$dir"
     fi
     # 計画のリポジトリは {repo, priority, scope, ...} の形で、repo が場所
     jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; continue; }
