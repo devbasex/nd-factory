@@ -1,0 +1,6 @@
+{
+  "term": "PC の診断",
+  "context": "local",
+  "meaning": "受信が途絶えた PC で、本人が `nd-runtime diagnose` を打って取り出す、原因と直し方と状態の出力。名前・パス・ID・接続先を含まず、本人がセッションへ渡せる。承認を待つ設計で、まだ作っていない（#2818）",
+  "source": "docs/nd-factory/pc-diagnosis.md"
+}
