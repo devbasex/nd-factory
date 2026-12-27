@@ -119,6 +119,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "session_editors.open": ONLINE,
   "session_editors.close": ONLINE,
   "session_editors.extend": ONLINE,
+  "session_terminals.open": ONLINE,
+  "session_terminals.close": ONLINE,
   "browser_connections.open": ONLINE,
   "browser_connections.choose": ONLINE,
   "browser_connections.extend": ONLINE,

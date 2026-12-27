@@ -1,5 +1,6 @@
 import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
 import { PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
@@ -108,6 +109,7 @@ function machineSet(auth: MachineAuthOk, request: HeartbeatRequest, context: Hea
     storage_unmeasured: request.storage_unmeasured ?? false,
     node_switch_problem: request.node_switch_problem ?? null,
     own_service: request.own_service ?? null,
+    terminals: request.terminals === undefined ? null : machineTerminals.strip().parse(request.terminals),
   };
   const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
@@ -203,8 +205,11 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   );
   const hasSessionInstructions = await settle("セッションのコンテナの状態を書けない", false, async () => {
     const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs);
+    // 席を外れた人のターミナルを閉じた後に、終わったものを片付け、渡していないターミナルの指示があるかを見る
+    const hasTerminals = request.terminals !== undefined && (await local.settleTerminals(deps.db, auth.machineId, request.terminals.ids));
+    if (has || hasTerminals) return true;
     // まだ nd ランタイムのチケットを渡していないエディターがあれば、指示を読ませる
-    return !has && supportsFeature(auth.row, "editor") ? local.hasPendingEditors(deps.db, auth.machineId, nowMs) : has;
+    return supportsFeature(auth.row, "editor") && (await local.hasPendingEditors(deps.db, auth.machineId, nowMs));
   });
   const hasBrowsers = await settle("手元の Chrome への接続を片付けられない", false, () => local.settleBrowserConnections(deps.db, auth.machineId, nowMs));
   // 一時停止の間は載らない（要求の形が断る）。止まったことを行に合わせた後に頼む

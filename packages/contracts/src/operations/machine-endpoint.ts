@@ -123,6 +123,7 @@ import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } 
 import { substitution } from "../rows/local/acceptance-environments.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, acceptanceTest, acceptanceTestId, acceptanceTestsHeading } from "../rows/local/acceptance-tests.ts";
 import { browserEndReason, browserPurpose } from "../rows/local/browser-connections.ts";
+import { MACHINE_TERMINALS_MAX, machineTerminals, TERMINALS_PER_SESSION } from "../rows/local/session-terminals.ts";
 import { localBrowserOrigins } from "../rows/users.ts";
 import { auditGithub } from "../rows/audit.ts";
 import { featureUsageReport } from "../rows/saas.ts";
@@ -321,7 +322,7 @@ export const ND_RUNTIME_MIN_VERSION = "0.3.0";
 // sub_patrols はサブリポジトリの巡回の変更の受け取り（#2840。知らせない版は sub_patrol を知らず、応答の全体を読めない）。
 // 機能を足すときは、nd ランタイムが扱えるようにする変更で名前を足す。先に名前だけを足すときは、RUNTIME_FEATURES でなく RuntimeFeature に足す（nd ランタイムは RUNTIME_FEATURES の全部を知らせる）
 export const RUNTIME_FEATURES_HEADER = "ND-Runtime-Features";
-export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues", "secret_check", "editor_rename", "mission_development", "sub_patrols"] as const;
+export const RUNTIME_FEATURES = ["runtime_update", "consultation", "continue_run", "repository_settings", "cloud_tokens", "images", "handoff", "editor", "consultation_diff", "consultation_materials", "handover", "secret_transfer", "session_dockerfile", "mission", "machine_stop", "runtime_container", "repository_prepare", "current_settings", "session_move", "context_extension", "carry_list", "message_cancel", "account_secrets", "direct_github", "mission_token", "approval_evidence", "browser_finished", "direct_transfer", "own_issues", "secret_check", "editor_rename", "mission_development", "sub_patrols", "terminal"] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number] | "github_check";
 
 // 1 つのチャンクの本文の上限（バイト）と、末尾として持つ直前のバイト数
@@ -641,10 +642,11 @@ export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // languages は、対話の言語を Claude Code へ渡せる nd ランタイムだけが付ける。付けない前の版には language を載せない
 // editors は、セッションのエディターの中継へつなげる nd ランタイムだけが付ける。付けない前の版には editors を載せない
 // browsers は、手元の Chrome への接続の中継へつなげる nd ランタイムだけが付ける。付けない前の版には browsers を載せない
+// terminals は、ターミナルパネルの指示（下の sessionTerminalInstruction）を読める nd ランタイムだけが付ける。付けない前の版には terminals を載せない
 // materials は、相談の材料の写しを作れる nd ランタイムだけが付ける。付けない前の版には materials を載せない
 // handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
 // forces は、強制で止められる nd ランタイムだけが付ける。付けない前の版には force を載せず、区切ってから止めさせる
-export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional() });
+export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional(), terminals: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // consultation.web は、これを必ず読む前の版の nd ランタイムのために、いつも true を載せる。今の版は読まない。
@@ -670,13 +672,13 @@ export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN), carry_only: z.literal(true).optional() });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
 // ターミナルパネルのターミナル 1 つを、開いてよい（open）か、すぐ終えるか（close）。nd ランタイムは、open を受けた ID だけを開く（docs/nd-factory/terminal-panel.md の「API の操作」）。
-// まだどの API も載せない。載せるのは、読める nd ランタイムを見分ける印を要求に足すとき（#1592 の 2/4）
+// close は、nd ランタイムがその ID を持たないとハートビートで知らせるまで、受け取りのたびに載せる
 export const sessionTerminalInstruction = z.strictObject({ session_id: idOf("ses"), terminal_id: idOf("trm"), action: z.enum(["open", "close"]) });
 export type SessionTerminalInstruction = z.infer<typeof sessionTerminalInstruction>;
 // 1 回の応答で渡すエディターの数の上限
 export const SESSION_EDITORS_MAX = 16;
 // 1 回の応答で渡すターミナルの指示の数の上限（エディターの数 × セッションごとの 8 つ）
-const SESSION_TERMINALS_MAX = SESSION_EDITORS_MAX * 8;
+export const SESSION_TERMINALS_MAX = SESSION_EDITORS_MAX * TERMINALS_PER_SESSION;
 // ---- 手元の Chrome への接続（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」） ----
 
 // セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジン（無ければ空）だけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
@@ -698,7 +700,7 @@ export const browserConnectionInstruction = z.strictObject({ session_id: idOf("s
 export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstruction>;
 // 1 回の応答で渡す接続の数の上限
 export const BROWSER_CONNECTIONS_MAX = 16;
-// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
+// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と terminals と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), terminals: z.array(sessionTerminalInstruction).max(SESSION_TERMINALS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
@@ -970,6 +972,9 @@ export const heartbeatRequest = z
     node_switch_problem: nodeSwitchProblem.optional(),
     // 起動の設定を利用者が自分で管理している間だけ載せる（#2202）。一時停止の間も載せる。無ければサーバーは消す
     own_service: machineOwnService.optional(),
+    // ターミナルパネルのシェルの数と、受けていてまだ終わっていないターミナルの ID の全部。毎回載せる。サーバーは、渡したのに ids に無いターミナルの行を消す。
+    // この項目を知らない前の版は載せない
+    terminals: machineTerminals.extend({ ids: z.array(idOf("trm")).max(MACHINE_TERMINALS_MAX) }).optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 受け入れテストの一覧の要約値と数（#2520）。読めたセッションだけを載せる。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の一覧を保つ）

@@ -159,6 +159,8 @@ import browserConnectionsClose from "@nd-factory/contracts/generated/dummy/brows
 import sessionEditorsOpen from "@nd-factory/contracts/generated/dummy/session_editors.open.json";
 import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_editors.close.json";
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
+import sessionTerminalsOpen from "@nd-factory/contracts/generated/dummy/session_terminals.open.json";
+import sessionTerminalsClose from "@nd-factory/contracts/generated/dummy/session_terminals.close.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import acceptanceTestsList from "@nd-factory/contracts/generated/dummy/acceptance_tests.list.json";
 import acceptanceTestsStart from "@nd-factory/contracts/generated/dummy/acceptance_tests.start.json";
@@ -350,6 +352,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_editors.open": sessionEditorsOpen as DummyDoc,
   "session_editors.close": sessionEditorsClose as DummyDoc,
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
+  "session_terminals.open": sessionTerminalsOpen as DummyDoc,
+  "session_terminals.close": sessionTerminalsClose as DummyDoc,
   "github_requests.list": githubRequestsList as DummyDoc,
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
   "github_requests.dismiss": githubRequestsDismiss as DummyDoc,

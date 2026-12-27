@@ -33,6 +33,8 @@ const { read: readDiff } = ownedBy("#819");
 const { human: humanHand } = ownedBy("#821");
 // F30: セッションのエディター（#681。session-editor.md の「セッションのエディター」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
 const { human: humanEditor } = ownedBy("#681");
+// F30: ターミナルパネル（#2047。docs/nd-factory/terminal-panel.md の「API の操作」）。開く・閉じるのは、マシンの持ち主本人のログインだけ
+const { human: humanTerminal } = ownedBy("#2047");
 // F31: 進捗のパネルで、実行の会話（ndf run と ndf supervisor が工程の中で呼ぶ AI の会話）を読むだけの形で開く（#1458。session-queues.md の「実行の会話の履歴」）
 const { read: readTalk } = ownedBy("#1458");
 // F30: 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。前のセッションの引継ぎ文書の写しを読む
@@ -360,6 +362,12 @@ const EXAMPLE_TICKET = "EXAMPLE-ticket-EXAMPLE-ticket-EXAMPLE-ticke";
 // 中継の無い設置か、マシンがつながっていない・一時停止中か、nd ランタイムがエディターを受けない版
 const EDITOR_REASONS = [{ code: "editors_unavailable", status: 409, when: "always" }, UNAVAILABLE, TEAM_NOT_ENABLED, REPO_NOT_IN_PROJECT, RUNTIME_TOO_OLD] as const;
 
+// ターミナルパネル。持ち主でない人には、マシンとセッションがあるかも同じ理由で隠す
+const TERMINAL = `trm_${uuid(0x7e01)}`;
+const TERMINAL_NOT_OWNER = { code: "terminal_not_owner", status: 403, when: "always" } as const;
+const TERMINAL_CLOSED = { code: "terminal_closed", status: 409, when: "always" } as const;
+const TERMINAL_AUDIT = { auditKeys: ["machine_id", "session_id", "terminal_id"] } as const;
+
 const target = (n: number, state: SessionContainer["state"]) => one({ session_id: container(n, {}).session_id, state });
 
 const OWN_ISSUES: z.infer<typeof ownIssues> = {
@@ -605,5 +613,37 @@ export const SESSION_CONTAINER_OPERATIONS = [
     result: okItem(z.strictObject({ editor_id: idOf("edt"), link_expires_at: at })),
     reasons: [{ code: "editor_closed", status: 409, when: "always" }],
     examples: { normal: [one({ editor_id: EDITOR, link_expires_at: "2026-01-03T00:15:00.000Z" })], edge: [] },
+  }),
+  // ターミナルを開くか、terminal_id を渡して続きから使う。nd ランタイムへ、その ID を開いてよいと渡す。持ち主本人のログインだけで、委任とミッションの証明は 403。
+  // editor_id は、このブラウザーが今つないでいる中継（エディターと同じ 1 本）。渡した中継が生きていれば link は null、無いか期限を過ぎていれば新しい中継のチケットを返す。
+  // 冪等キーを持たない（応答のチケットを残さない）。入力と出力は、この操作にも操作の記録にも載らない
+  humanTerminal("session_terminals.open", ["F30"], "session_containers.list", { ...TERMINAL_AUDIT, ...missionClosed("/sessions") }, {
+    item: z.strictObject({ ...TARGET, terminal_id: idOf("trm").optional(), editor_id: idOf("edt").optional() }),
+    sameTarget: ["session_id"],
+    result: okItem(z.strictObject({ terminal_id: idOf("trm"), session_id: idOf("ses"), link: editorOpened.omit({ session_id: true }).nullable() })),
+    reasons: [
+      FEATURE_DISABLED,
+      TERMINAL_NOT_OWNER,
+      { code: "session_not_running", status: 409, when: "always" },
+      { code: "machine_offline", status: 409, when: "always" },
+      RUNTIME_TOO_OLD,
+      { code: "terminal_limit", status: 409, when: "always" },
+      TERMINAL_CLOSED,
+      { code: "editors_unavailable", status: 409, when: "always" },
+      TEAM_NOT_ENABLED,
+      REPO_NOT_IN_PROJECT,
+    ],
+    examples: {
+      normal: [one({ terminal_id: TERMINAL, session_id: container(1, {}).session_id, link: { editor_id: EDITOR, relay_url: RELAY_URL, ticket: EXAMPLE_TICKET, ticket_expires_at: "2026-01-02T23:59:00.000Z" } })],
+      edge: [one({ terminal_id: TERMINAL, session_id: container(1, {}).session_id, link: null })],
+    },
+  }),
+  // ターミナルを閉じ、nd ランタイムにシェルと子のプロセスを終えさせる。中継は切らない（同じ 1 本をエディターとほかのターミナルが使う。どれも閉じたら session_editors.close で切る）
+  humanTerminal("session_terminals.close", ["F30"], "session_containers.list", { ...TERMINAL_AUDIT, ...missionClosed("/sessions") }, {
+    item: z.strictObject({ ...TARGET, terminal_id: idOf("trm") }),
+    sameTarget: ["terminal_id"],
+    result: okItem(z.strictObject({ terminal_id: idOf("trm") })),
+    reasons: [TERMINAL_NOT_OWNER, TERMINAL_CLOSED],
+    examples: { normal: [one({ terminal_id: TERMINAL })], edge: [] },
   }),
 ] as const;
