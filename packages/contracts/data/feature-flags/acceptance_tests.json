@@ -1,0 +1,10 @@
+{
+  "order": 120,
+  "description": "受け入れテスト（docs/nd-factory/human-checks.md の「出し方」）。一覧の受け取りと読み取り",
+  "descriptionKey": "feature_flag.acceptance_tests",
+  "defaultValue": false,
+  "offReason": "nd ランタイム・フロント・NDF の口がそろうまで通して使えない",
+  "kind": "release",
+  "removeBy": "2027-03-26",
+  "issue": "#2520"
+}

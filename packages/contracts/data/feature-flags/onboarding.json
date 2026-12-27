@@ -1,0 +1,9 @@
+{
+  "order": 30,
+  "description": "オンボーディング（docs/nd-factory/onboarding.md の「費用とトグル」）。ミッションのセッションの「シナリオ」に並べる「新しく作る」とシナリオ",
+  "descriptionKey": "feature_flag.onboarding",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-21",
+  "issue": "#1813"
+}

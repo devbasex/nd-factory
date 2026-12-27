@@ -12,7 +12,8 @@ const OUTPUT = "src/operations/machine-endpoint.generated.ts";
 
 type Feature = { name: string; announced: boolean };
 
-async function namesIn(dir: string, form: RegExp): Promise<string[]> {
+/** 置き場のファイルの名前から、一覧に入れる名前を引く。形に合わないファイルがあれば止める */
+export async function namesIn(dir: string, form: RegExp): Promise<string[]> {
   return (await readdir(dir)).sort().map((file) => {
     const name = form.exec(file)?.[1];
     if (name === undefined) throw new Error(`置き場に合わない名前のファイル: ${join(dir, file)}`);

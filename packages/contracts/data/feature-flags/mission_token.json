@@ -1,0 +1,9 @@
+{
+  "order": 90,
+  "description": "ミッションの証明の発行（docs/nd-factory/mission-freedom.md の「証明の発行」）",
+  "descriptionKey": "feature_flag.mission_token",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-25",
+  "issue": "#2498"
+}
