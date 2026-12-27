@@ -38,6 +38,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   terminal_panel: ["session_terminals.open"],
   local_environment: ["local_envs.open"],
   machine_detach: ["machine_detaches.create"],
+  session_pause: ["session_containers.pause"],
   // 選ぶ操作（plugins.*）は、まだ無い
   plugins: "unmeasured",
 };

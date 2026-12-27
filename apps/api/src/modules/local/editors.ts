@@ -1,6 +1,6 @@
 import { SESSION_EDITORS_MAX, type SessionEditorInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionContainerRow, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
+import { isPausedContainer, type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionContainerRow, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
 import { isSelf, type SelfPrincipal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -105,7 +105,7 @@ export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item
   const allowed = await allowedRepository(ctx.db, machine, container.project_id, container.repository);
   if ("reason" in allowed) return refused(refuse(allowed.status, allowed.reason));
   if (allowed.teamId !== container.team_id) return refused(NOT_FOUND);
-  if (!states.includes(container.state)) return refused(refuse(409, "state_mismatch"));
+  if (!states.includes(container.state)) return refused(refuse(409, isPausedContainer(container) ? "session_paused" : "state_mismatch"));
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refused(refuse(409, "containers_unavailable"));
   return { ok: true, principal, machine, container, access };
 }

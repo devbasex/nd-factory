@@ -33817,7 +33817,10 @@
                                               "storage_low",
                                               "carry_invalid",
                                               "carry_failed",
-                                              "claim_failed"
+                                              "claim_failed",
+                                              "pause_failed",
+                                              "unpause_failed",
+                                              "pause_partial"
                                             ]
                                           },
                                           "text": {
@@ -33930,7 +33933,10 @@
                                               "storage_low",
                                               "carry_invalid",
                                               "carry_failed",
-                                              "claim_failed"
+                                              "claim_failed",
+                                              "pause_failed",
+                                              "unpause_failed",
+                                              "pause_partial"
                                             ]
                                           },
                                           "text": {
@@ -33989,7 +33995,10 @@
                       "resuming",
                       "deleting",
                       "failed",
-                      "moved"
+                      "moved",
+                      "pausing",
+                      "paused",
+                      "unpausing"
                     ]
                   },
 
@@ -34080,7 +34089,10 @@
                                       "storage_low",
                                       "carry_invalid",
                                       "carry_failed",
-                                      "claim_failed"
+                                      "claim_failed",
+                                      "pause_failed",
+                                      "unpause_failed",
+                                      "pause_partial"
                                     ]
                                   },
                                   "text": {
@@ -34368,6 +34380,17 @@
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                   },
 
+                  "paused_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+
+                  "pausable": {
+                    "type": "boolean",
+                    "const": true
+                  },
+
                   "force": {
                     "type": "boolean",
                     "const": true
@@ -34519,7 +34542,10 @@
                               "storage_low",
                               "carry_invalid",
                               "carry_failed",
-                              "claim_failed"
+                              "claim_failed",
+                              "pause_failed",
+                              "unpause_failed",
+                              "pause_partial"
                             ]
                           },
                           "text": {
@@ -37180,7 +37206,10 @@
                       "resuming",
                       "deleting",
                       "failed",
-                      "moved"
+                      "moved",
+                      "pausing",
+                      "paused",
+                      "unpausing"
                     ]
                   },
                   "repository": {
@@ -37450,7 +37479,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -37987,7 +38019,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -38224,7 +38259,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -38790,7 +38828,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -39162,6 +39203,556 @@
       ]
     },
 
+    "session_containers.pause.item": {
+      "type": "object",
+      "properties": {
+        "machine_id": {
+          "type": "string",
+          "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "session_id": {
+          "type": "string",
+          "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "machine_id",
+        "session_id"
+      ],
+      "additionalProperties": false
+    },
+
+    "session_containers.pause.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "item": {
+              "type": "object",
+              "properties": {
+                "session_id": {
+                  "type": "string",
+                  "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "preparing",
+                    "running",
+                    "stopping",
+                    "stopped",
+                    "resuming",
+                    "deleting",
+                    "failed",
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
+                  ]
+                }
+              },
+              "required": [
+                "session_id",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ok",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 400
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "item_invalid"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "role_insufficient"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "version_mismatch"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "state_mismatch"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "runtime_outdated"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "feature_disabled"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ]
+    },
+
+    "session_containers.unpause.item": {
+      "type": "object",
+      "properties": {
+        "machine_id": {
+          "type": "string",
+          "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "session_id": {
+          "type": "string",
+          "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "machine_id",
+        "session_id"
+      ],
+      "additionalProperties": false
+    },
+
+    "session_containers.unpause.result": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "item": {
+              "type": "object",
+              "properties": {
+                "session_id": {
+                  "type": "string",
+                  "pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "preparing",
+                    "running",
+                    "stopping",
+                    "stopped",
+                    "resuming",
+                    "deleting",
+                    "failed",
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
+                  ]
+                }
+              },
+              "required": [
+                "session_id",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ok",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 400
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "item_invalid"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "not_found"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 403
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "role_insufficient"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "version_mismatch"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "state_mismatch"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "runtime_outdated"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 404
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "feature_disabled"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ]
+    },
+
     "session_containers.rename.item": {
       "type": "object",
       "properties": {
@@ -39213,7 +39804,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -39461,7 +40055,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -39720,7 +40317,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -40086,6 +40686,35 @@
                 "reason"
               ],
               "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "session_paused"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
             }
           ]
         }
@@ -40149,7 +40778,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -40388,7 +41020,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -41817,7 +42452,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -42355,7 +42993,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -42946,7 +43587,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },
@@ -43983,6 +44627,35 @@
                 "reason": {
                   "type": "string",
                   "const": "runtime_outdated"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "session_paused"
                 },
                 "fields": {
                   "type": "array",
@@ -48990,6 +49663,35 @@
                 "reason": {
                   "type": "string",
                   "const": "feature_disabled"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean",
+                  "const": false
+                },
+                "status": {
+                  "type": "number",
+                  "const": 409
+                },
+                "reason": {
+                  "type": "string",
+                  "const": "session_paused"
                 },
                 "fields": {
                   "type": "array",
@@ -60785,7 +61487,10 @@
                     "resuming",
                     "deleting",
                     "failed",
-                    "moved"
+                    "moved",
+                    "pausing",
+                    "paused",
+                    "unpausing"
                   ]
                 }
               },

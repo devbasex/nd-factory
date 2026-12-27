@@ -133,6 +133,8 @@ const GENERATED = [
   `${DUMMY_DIR}/session_containers.stop.json`,
   `${DUMMY_DIR}/session_containers.resume.json`,
   `${DUMMY_DIR}/session_containers.restart.json`,
+  `${DUMMY_DIR}/session_containers.pause.json`,
+  `${DUMMY_DIR}/session_containers.unpause.json`,
   `${DUMMY_DIR}/session_containers.rename.json`,
   `${DUMMY_DIR}/session_containers.delete.json`,
   `${DUMMY_DIR}/session_runs.continue.json`,

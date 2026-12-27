@@ -3297,6 +3297,68 @@
       }
     ],
 
+    "session_containers.pause": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
+    "session_containers.unpause": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      }
+    ],
+
     "session_containers.rename": [
       {
         "code": "item_invalid",
@@ -3394,6 +3456,10 @@
       },
       {
         "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "session_paused",
         "status": 409
       }
     ],
@@ -3824,6 +3890,10 @@
       },
       {
         "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "session_paused",
         "status": 409
       }
     ],
@@ -4267,6 +4337,10 @@
       {
         "code": "feature_disabled",
         "status": 404
+      },
+      {
+        "code": "session_paused",
+        "status": 409
       },
       {
         "code": "browser_relay_unavailable",

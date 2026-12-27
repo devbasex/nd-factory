@@ -30,6 +30,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, type Loaded } from "../projects/rows.ts";
+import { pausedSessions } from "../local/session-pauses.ts";
 import { type AwaitDeps, awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
@@ -194,7 +195,9 @@ async function approvalsHeartbeat(
     }
   }
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
-  const answered = kept.some(({ approval }) => approval !== null && undelivered(approval.row));
+  const answers = kept.filter(({ approval }) => approval !== null && undelivered(approval.row));
+  const paused = answers.length === 0 ? null : await pausedSessions(db, machineId);
+  const answered = answers.some(({ open }) => paused?.has(open.row.container_id) !== true);
   return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
 }
 
@@ -350,7 +353,9 @@ async function deliverAnswer(github: Github, db: Db, open: OpenApprovalRow, with
 async function approvalAnswers(github: Github, db: Db, machineId: string, withAnsweredAt: boolean, log: Logger): Promise<ApprovalAnswer[]> {
   const out: ApprovalAnswer[] = [];
   const failures: { approval_id: string; error: string }[] = [];
-  for (const { row } of await openRows(db, machineId)) {
+  // 一時停止中のセッションの答えは、行に残したまま、再開してから渡す
+  const paused = await pausedSessions(db, machineId);
+  for (const { row } of (await openRows(db, machineId)).filter((open) => !paused.has(open.row.container_id))) {
     try {
       const answer = await deliverAnswer(github, db, row, withAnsweredAt, log);
       if (answer !== null) out.push(answer);

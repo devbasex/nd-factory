@@ -62,8 +62,9 @@ export type HeartbeatPlace = z.infer<typeof heartbeatPlace>;
 export const heartbeatContainers = z.strictObject({
   state: containerHostState,
   // standby_at は、動いているセッションが待機モードに入った時刻（入っていなければ null。session-restarts.md の「待機モード」）。
+  // state の paused は、一時停止で凍ったコンテナ（docker ps の State が paused）。機能 pause を知らせない版は載せない。
   // nd ランタイムがまだ確かめていないセッションと、この項目を知らない前の版は載せない（サーバーは前の値を残す）
-  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
+  sessions: z.array(z.strictObject({ session_id: idOf("ses"), state: z.enum(["running", "stopped", "paused"]), standby_at: utcDateTime.nullable().optional() })).max(SESSION_CONTAINERS_MAX).optional(),
   // マシンの空いているメモリ（バイト）。この項目を知らない前の版は載せない
   free_memory_bytes: z.int().min(0).optional(),
 });
