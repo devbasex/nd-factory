@@ -1,143 +1,143 @@
 {
-  "operation": "local_envs.list",
-  "normal": [
-    {
-      "ok": true,
-      "items": [
-        {
-          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "name": "shop",
-          "state": "running",
-          "reason": null,
-          "memory_mb": {
-            "total": 540,
-            "db": 60
-          },
-          "storage_mb": {
-            "data": 1229,
-            "rebuildable": 4505
-          },
-          "urls": {
-            "local": "http://shop.localhost:18081",
-            "tailnet": null
-          },
-          "code_at": "2026-01-02T23:10:00.000Z",
-          "requested": null,
-          "reported_at": "2026-01-02T23:59:00.000Z"
-        },
-        {
-          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-          "name": "batch",
-          "state": "stopped",
-          "reason": "last_session",
-          "memory_mb": {
-            "total": 540,
-            "db": 60
-          },
-          "storage_mb": {
-            "data": 1229,
-            "rebuildable": 4505
-          },
-          "urls": {
-            "local": "http://batch.localhost:18082",
-            "tailnet": null
-          },
-          "code_at": "2026-01-02T23:10:00.000Z",
-          "requested": null,
-          "reported_at": "2026-01-02T23:59:00.000Z"
-        }
-      ],
-      "next_cursor": null
-    }
-  ],
-  "empty": {
-    "ok": true,
-    "items": [],
-    "next_cursor": null
-  },
-  "edge": [
-    {
-      "ok": true,
-      "items": [],
-      "next_cursor": null
-    },
-    {
-      "ok": true,
-      "items": [
-        {
-          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
-          "name": "shop",
-          "state": "preparing",
-          "reason": null,
-          "memory_mb": null,
-          "storage_mb": null,
-          "urls": {
-            "local": null,
-            "tailnet": null
-          },
-          "code_at": null,
-          "requested": null,
-          "reported_at": "2026-01-02T23:59:00.000Z"
-        }
-      ],
-      "next_cursor": null
-    },
-    {
-      "ok": true,
-      "items": [
-        {
-          "machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
-          "project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
-          "name": "batch",
-          "state": "failed",
-          "reason": null,
-          "memory_mb": {
-            "total": 540,
-            "db": 60
-          },
-          "storage_mb": {
-            "data": 1229,
-            "rebuildable": 4505
-          },
-          "urls": {
-            "local": "http://batch.localhost:18082",
-            "tailnet": null
-          },
-          "code_at": "2026-01-02T23:10:00.000Z",
-          "requested": "start",
-          "reported_at": "2026-01-02T23:59:00.000Z"
-        }
-      ],
-      "next_cursor": null
-    }
-  ],
-  "failures": [
-    {
-      "ok": false,
-      "status": 400,
-      "reason": "item_invalid"
-    },
-    {
-      "ok": false,
-      "status": 404,
-      "reason": "not_found"
-    },
-    {
-      "ok": false,
-      "status": 403,
-      "reason": "role_insufficient"
-    },
-    {
-      "ok": false,
-      "status": 404,
-      "reason": "feature_disabled"
-    }
-  ],
-  "byRole": null,
-  "after": {},
-  "byProject": null,
-  "refusals": null
+"operation": "local_envs.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"name": "shop",
+"state": "running",
+"reason": null,
+"memory_mb": {
+"total": 540,
+"db": 60
+},
+"storage_mb": {
+"data": 1229,
+"rebuildable": 4505
+},
+"urls": {
+"local": "http://shop.localhost:18081",
+"tailnet": null
+},
+"code_at": "2026-01-02T23:10:00.000Z",
+"requested": null,
+"reported_at": "2026-01-02T23:59:00.000Z"
+},
+{
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+"name": "batch",
+"state": "stopped",
+"reason": "last_session",
+"memory_mb": {
+"total": 540,
+"db": 60
+},
+"storage_mb": {
+"data": 1229,
+"rebuildable": 4505
+},
+"urls": {
+"local": "http://batch.localhost:18082",
+"tailnet": null
+},
+"code_at": "2026-01-02T23:10:00.000Z",
+"requested": null,
+"reported_at": "2026-01-02T23:59:00.000Z"
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"name": "shop",
+"state": "preparing",
+"reason": null,
+"memory_mb": null,
+"storage_mb": null,
+"urls": {
+"local": null,
+"tailnet": null
+},
+"code_at": null,
+"requested": null,
+"reported_at": "2026-01-02T23:59:00.000Z"
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a012",
+"name": "batch",
+"state": "failed",
+"reason": null,
+"memory_mb": {
+"total": 540,
+"db": 60
+},
+"storage_mb": {
+"data": 1229,
+"rebuildable": 4505
+},
+"urls": {
+"local": "http://batch.localhost:18082",
+"tailnet": null
+},
+"code_at": "2026-01-02T23:10:00.000Z",
+"requested": "start",
+"reported_at": "2026-01-02T23:59:00.000Z"
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
 }
