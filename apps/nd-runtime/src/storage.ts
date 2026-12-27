@@ -37,7 +37,7 @@ const RECOVER_HOLD_MS = 15 * MINUTE_MS;
 /** 推移の記録を残す日数 */
 const HISTORY_KEEP_MS = 30 * 24 * HOUR_MS;
 const HISTORY_DIR = "storage";
-/** Docker のサイドカーの中の Docker のソケット（session-containers.ts の dockerd の --host） */
+/** Docker のサイドカーの中の Docker のソケット（session-manager/sidecar.ts の dockerd の --host） */
 const SIDECAR_SOCKET = "unix:///work/.nd/run/docker.sock";
 const HISTORY_NAME = /^storage-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
