@@ -11,6 +11,9 @@ import { NODE_PLATFORMS } from "../src/bundled-node.ts";
 import { readAreaNames } from "../src/run/area-files.ts";
 import { FAKE_NODE_DIST } from "./support.ts";
 
+// 版を決めるために履歴の木を何度も取り出して束ねるのは、bundle-version.test.ts だけで確かめる。ここでは今のソースだけを束ねる
+vi.mock("@nd-factory/contracts/git-version", () => ({ commitVersions: () => [{ commit: "none", version: "2026.1216.900" }] }));
+
 /** Docker Hub の作り物の認証情報。`HUB_BASIC` は要求に付く形 */
 const HUB = { DOCKERHUB_USERNAME: "example-hub-user", DOCKERHUB_TOKEN: "example-hub-token" };
 const HUB_BASIC = Buffer.from(`${HUB.DOCKERHUB_USERNAME}:${HUB.DOCKERHUB_TOKEN}`).toString("base64");
@@ -36,11 +39,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// 束ねるときは、本体とコンテナの部分のそれぞれで、束ねた中身が最後に変わったコミットを探すので時間がかかる
 let out: string;
 let version: string;
 let text: string;
-// 本物の esbuild で束ねる。1 回の中でもコミットの木を取り出して何度か束ねるので、混んだ CI では既定の上限を超える。
+// 本物の esbuild で束ねるので、混んだ CI では既定の上限を超えることがある。
 // 2 回だけ束ね、どのテストも同じ結果を読む（#1888）
 beforeAll(async () => {
   out = await mkdtemp(join(tmpdir(), "nd-runtime-bundle-"));
@@ -63,7 +65,7 @@ afterAll(async () => {
 });
 
 it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻のバージョンを定数と 1 行目に入れる。2 回束ねても同じ中身になる", async () => {
-  expect(version).toMatch(/^\d{4}\.\d{3,4}\.\d{1,4}$/);
+  expect(version).toBe("2026.1216.900");
   expect(text).toContain(`"${version}"`);
   expect(text.startsWith(`// nd-runtime ${version}\n`)).toBe(true);
   expect(await readFile(join(out, "again", "nd-runtime.mjs"), "utf8")).toBe(text);

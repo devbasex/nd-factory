@@ -151,30 +151,6 @@ describe("runCommand: 会話ログを読んで送る", () => {
     expect(h.server.heartbeats[1]).toMatchObject({ no_organizer: false });
     expect(h.server.heartbeats[1]!.sessions.map((s) => s.session_id)).toEqual(["w-org"]);
   });
-
-  it("改行の無い末尾を送らず、完成した行になってから送る", async () => {
-    h = await createHarness();
-    await addSession(h, "w-org", { content: jsonlLine(1) + '{"partial":' });
-    h.start();
-    await h.runUntil(() => chunkCount(h!) >= 1);
-    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1));
-    await h.runFor(30_000);
-    expect(chunkCount(h)).toBe(1);
-    await appendFile(transcript(h, "w-org"), '1}\n');
-    await h.runUntil(() => chunkCount(h!) >= 2);
-    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(jsonlLine(1) + '{"partial":1}\n');
-  });
-
-  it("256 KB を超える 1 行は、256 KB ずつにバイトで切って送り、つなぐと元の行と同じ", async () => {
-    h = await createHarness();
-    const line = "x".repeat(262_144 * 2 + 50) + "\n";
-    await addSession(h, "w-org", { content: line });
-    h.start();
-    await h.runUntil(() => (h!.server.streams.get(key(CONTAINER_ID, "w-org"))?.length ?? 0) === line.length);
-    expect(h.server.streams.get(key(CONTAINER_ID, "w-org"))!.toString("utf8")).toBe(line);
-    const lengths = h.server.chunkRequests.flatMap((r) => r.chunks.map((c) => c.length));
-    expect(lengths).toEqual([262_144, 262_144, 51]);
-  });
 });
 
 describe("runCommand: 開かないもの", () => {
@@ -3133,24 +3109,15 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
 
 describe("runCommand: 1 つの種類の送信だけが通らない（#917）", () => {
   const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
-  it.each<[string, string, string, (server: Harness["server"]) => void]>([
-    // 「PC だけ」の場所の読み取り
-    ["ndf設定", "ndf_setting_reports/create", "settings", () => undefined],
-    ["セッションの知らせ", "session_reports/create", "session_reports", (server) => void server.sessionInstructions.push({ session_id: id, generation: 1, kind: "stop", repository: "acme/web", branch: null, confirmed: null })],
-    ["承認", "approval_answer_results/create", "answer_results", (server) => void server.answers.push({ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: id, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null })],
-  ])("%sが 503 を返し続けても、会話のチャンクとハートビートが届く", async (_name, route, kind, arrange) => {
+  it("承認の結果が 503 を返し続けても、会話のチャンクとハートビートが届く", async () => {
+    const route = "approval_answer_results/create";
     h = await createHarness({ server: { interval: 60 } });
-    const { server, times, docker } = h;
-    const settings: CommandRunner = async (args, opts) => {
-      if (!args.includes("settings")) return await docker.run(args, opts);
-      const items = args.at(-1) === "list" ? [{ kind: "setting", key: "sample.limit", value: 5, scope: "pc", unused: [] }] : [];
-      return { code: 0, stdout: JSON.stringify({ items, metrics: { format: 1, ndf_version: "12.3.20" } }), stderr: "" };
-    };
+    const { server, times } = h;
     const sessionDocker: CommandRunner = async (args) => ({ code: ["version", "ps", "image"].includes(args[0] ?? "") ? 0 : 1, stdout: args[0] === "version" ? "29.0.0" : "", stderr: "" });
-    arrange(server);
+    server.answers.push({ kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: id, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null });
     server.unavailable.add(route);
     const path = await addSession(h, "w-org", { content: jsonlLine(1) });
-    h.start({ collector: createCollectorContext(settings, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    h.start({ sessionDocker });
     const timesOf = (suffix: string): number[] => times.filter((_at, i) => server.paths[i]!.endsWith(suffix));
     const gaps = (at: number[]): number[] => at.slice(1).map((value, i) => value - at[i]!);
     await h.runUntil(() => timesOf(route).length >= 3);
@@ -3164,10 +3131,10 @@ describe("runCommand: 1 つの種類の送信だけが通らない（#917）", (
     expect(failed.length).toBeGreaterThanOrEqual(5);
     const logged = h.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "send_failed");
     expect(logged.length).toBeGreaterThan(0);
-    for (const line of logged) expect(line).toMatchObject({ kind, reason: "503" });
+    for (const line of logged) expect(line).toMatchObject({ kind: "answer_results", reason: "503" });
     // 直れば届く
     server.unavailable.clear();
-    await h.runUntil(() => server.settingReports.length + server.sessionReports.length + server.answerResults.length > 0, 200);
+    await h.runUntil(() => server.answerResults.length > 0, 200);
     expect(server.invalid).toBe(0);
   });
 

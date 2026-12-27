@@ -239,7 +239,8 @@ describe("ファイルの操作", () => {
     await writeFile(join(workspace, "plan.md"), "plain-secret-content-3\n");
     await until(() => browser.got.some((item) => item.channel === EDITOR_FILE_EVENT_CHANNEL && item.kind === RELAY_KINDS.files));
 
-    expect(calls).toEqual([editorFilesArgs(`nd-${SESSION}`, "acme/web")]);
+    // ポートの公開も権限の追加も環境変数も渡さない
+    expect(calls).toEqual([["exec", "--interactive", `nd-${SESSION}`, "bash", "/opt/nd-session/session.sh", "editor-files", "acme/web"]]);
     const frames = browser.frames.join("\n");
     for (const text of ["plain-secret-content", "plan.md", Buffer.from("plain-secret-content").toString("base64")]) {
       expect(frames).not.toContain(text);

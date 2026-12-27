@@ -13,7 +13,7 @@ import { OUTDATED_FILE } from "../src/client.ts";
 import { RUNTIME_FILE } from "../src/install.ts";
 import type { ExecResult } from "../src/io.ts";
 import type { RunDeps } from "../src/run.ts";
-import { createRuntimeUpdater, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
+import { createRuntimeUpdater, endForRestart, EXIT_RESTART, UPDATE_FILE, watchUpdate } from "../src/runtime-update.ts";
 import { updateState } from "../src/state.ts";
 import type { MachineServerOptions } from "./fixtures/machine-server.ts";
 import { connectionId, SESSION, TICKET } from "./fixtures/browser-peer.ts";
@@ -150,6 +150,16 @@ describe("新しい版への入れ替え", () => {
     expect(await current()).toBe(OLD);
     expect(await marker()).toBeNull();
     expect(watched).toEqual([]);
+  });
+
+  it("入れ替えて終わるときは、ファイルを開く所で止まった作業スレッドを待たないよう、自分に SIGKILL を送る（#1902）", async () => {
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    try {
+      endForRestart();
+      expect(kill.mock.calls).toEqual([[process.pid, "SIGKILL"]]);
+    } finally {
+      kill.mockRestore();
+    }
   });
 
   it("取得できなければ、取得の失敗を知らせる", async () => {

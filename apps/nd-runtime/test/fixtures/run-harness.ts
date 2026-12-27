@@ -65,6 +65,12 @@ export type Harness = {
  */
 const scratchBase = (): string => process.env.ND_TEST_MEMORY_DIR ?? tmpdir();
 
+/** 落ち着いたとみなすまでに、何も動いていないことを続けて見る、イベントループの回数 */
+const QUIET_TURNS = 10;
+
+/** ファイルの読み書き・子プロセス・送信の途中のものが残っているか。残る間は、本物の時間を決め打ちで待たずに終わりを待つ */
+const inFlight = (): boolean => process.getActiveResourcesInfo().some((name) => /Req|ProcessWrap|ConnectWrap|WriteWrap|ShutdownWrap/.test(name));
+
 export async function createHarness(opts: { server?: MachineServerOptions; state?: Partial<RuntimeState>; sendAt?: "empty" | "missing" } = {}): Promise<Harness> {
   const root = await realpath(await mkdtemp(join(scratchBase(), "nd-runtime-run-")));
   const dir = join(root, "state");
@@ -119,14 +125,18 @@ export async function createHarness(opts: { server?: MachineServerOptions; state
   };
 
   const settle = async (): Promise<void> => {
-    let stableFor = 0;
+    let quiet = 0;
+    let turns = 0;
     let last = clock.registered();
     const deadline = Date.now() + 5_000;
-    while (stableFor < 3) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    while (quiet < QUIET_TURNS) {
+      // すぐに落ち着かなければ、終わりを待つ処理に CPU を空けて待つ
+      const waiting = quiet === 0 && (turns >= QUIET_TURNS || inFlight());
+      turns += 1;
+      await new Promise<void>((resolve) => (waiting ? setTimeout(resolve, 1) : setImmediate(resolve)));
       noteTimes();
       const current = clock.registered();
-      stableFor = !busy && current === last && clock.sleeping() > 0 ? stableFor + 1 : 0;
+      quiet = !busy && current === last && clock.sleeping() > 0 && !inFlight() ? quiet + 1 : 0;
       last = current;
       if (Date.now() > deadline) return;
     }
