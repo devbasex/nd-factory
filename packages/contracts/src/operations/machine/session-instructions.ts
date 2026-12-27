@@ -2,6 +2,7 @@ import { z } from "zod";
 import { docPaths } from "../../document-outline.ts";
 import { idOf } from "../../ids.ts";
 import { branchName, consultation, CONSULTATION_MATERIALS_MAX, dockerProblem, HANDOVER_ISSUES_MAX, handoverTexts, issueUrl, projectImageProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueItem, queueRun, repositoryFacts, SESSION_CONTAINERS_MAX, sessionInstructionKind, sessionProblem, sessionStep, stopLeft, unsavedWork } from "../../rows/local.ts";
+import { TERMINALS_PER_SESSION } from "../../rows/local/session-terminals.ts";
 import { commitSha, conversationLanguage, githubRepo } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
 import { BROWSER_CONNECTIONS_MAX, browserConnectionInstruction } from "./browser-connections.ts";
@@ -44,10 +45,11 @@ export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // languages は、対話の言語を Claude Code へ渡せる nd ランタイムだけが付ける。付けない前の版には language を載せない
 // editors は、セッションのエディターの中継へつなげる nd ランタイムだけが付ける。付けない前の版には editors を載せない
 // browsers は、手元の Chrome への接続の中継へつなげる nd ランタイムだけが付ける。付けない前の版には browsers を載せない
+// terminals は、ターミナルパネルの指示（下の sessionTerminalInstruction）を読める nd ランタイムだけが付ける。付けない前の版には terminals を載せない
 // materials は、相談の材料の写しを作れる nd ランタイムだけが付ける。付けない前の版には materials を載せない
 // handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
 // forces は、強制で止められる nd ランタイムだけが付ける。付けない前の版には force を載せず、区切ってから止めさせる
-export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional() });
+export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional(), terminals: z.literal(true).optional() });
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // consultation.web は、これを必ず読む前の版の nd ランタイムのために、いつも true を載せる。今の版は読まない。
@@ -72,14 +74,14 @@ export type SessionInstruction = z.infer<typeof sessionInstruction>;
 export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN), carry_only: z.literal(true).optional() });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
 // ターミナルパネルのターミナル 1 つを、開いてよい（open）か、すぐ終えるか（close）。nd ランタイムは、open を受けた ID だけを開く（docs/nd-factory/terminal-panel.md の「API の操作」）。
-// まだどの API も載せない。載せるのは、読める nd ランタイムを見分ける印を要求に足すとき（#1592 の 2/4）
+// close は、nd ランタイムがその ID を持たないとハートビートで知らせるまで、受け取りのたびに載せる
 export const sessionTerminalInstruction = z.strictObject({ session_id: idOf("ses"), terminal_id: idOf("trm"), action: z.enum(["open", "close"]) });
 export type SessionTerminalInstruction = z.infer<typeof sessionTerminalInstruction>;
 // 1 回の応答で渡すエディターの数の上限
 export const SESSION_EDITORS_MAX = 16;
 // 1 回の応答で渡すターミナルの指示の数の上限（エディターの数 × セッションごとの 8 つ）
-const SESSION_TERMINALS_MAX = SESSION_EDITORS_MAX * 8;
-// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
+export const SESSION_TERMINALS_MAX = SESSION_EDITORS_MAX * TERMINALS_PER_SESSION;
+// enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と terminals と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), terminals: z.array(sessionTerminalInstruction).max(SESSION_TERMINALS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）

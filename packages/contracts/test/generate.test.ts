@@ -147,6 +147,8 @@ const GENERATED = [
   `${DUMMY_DIR}/session_editors.open.json`,
   `${DUMMY_DIR}/session_editors.close.json`,
   `${DUMMY_DIR}/session_editors.extend.json`,
+  `${DUMMY_DIR}/session_terminals.open.json`,
+  `${DUMMY_DIR}/session_terminals.close.json`,
   `${DUMMY_DIR}/acceptance_tests.list.json`,
   `${DUMMY_DIR}/acceptance_tests.start.json`,
   `${DUMMY_DIR}/browser_connections.list.json`,

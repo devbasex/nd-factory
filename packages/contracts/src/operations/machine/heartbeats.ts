@@ -4,6 +4,7 @@ import { idOf } from "../../ids.ts";
 import { uuid } from "../../rows/common.ts";
 import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
+import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
 import { sessionCommands } from "../../session-commands.ts";
 import { utcDateTime } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
@@ -100,6 +101,9 @@ export const heartbeatRequest = z
     node_switch_problem: nodeSwitchProblem.optional(),
     // 起動の設定を利用者が自分で管理している間だけ載せる（#2202）。一時停止の間も載せる。無ければサーバーは消す
     own_service: machineOwnService.optional(),
+    // ターミナルパネルのシェルの数と、受けていてまだ終わっていないターミナルの ID の全部。毎回載せる。サーバーは、渡したのに ids に無いターミナルの行を消す。
+    // この項目を知らない前の版は載せない
+    terminals: machineTerminals.extend({ ids: z.array(idOf("trm")).max(MACHINE_TERMINALS_MAX) }).optional(),
     // セッションのキュー。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の値を保つ）
     queues: z.array(heartbeatQueue).max(SESSION_CONTAINERS_MAX).optional(),
     // 受け入れテストの一覧の要約値と数（#2520）。読めたセッションだけを載せる。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の一覧を保つ）

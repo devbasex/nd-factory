@@ -134,6 +134,7 @@ export const RUNTIME_FEATURES = [
   "session_dockerfile",
   "session_move",
   "sub_patrols",
+  "terminal",
 ] as const;
 
 /** API が見る機能の名前。今の nd ランタイムが知らせない名前も入る */

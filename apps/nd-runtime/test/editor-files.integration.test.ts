@@ -99,7 +99,7 @@ describe("エディターのファイルの操作の通し", () => {
       exec: execInContainer,
       container: () => CONTAINER,
       omitted: async () => ({ ok: false, error: "not_found" }),
-      terminals: createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined }),
+      terminals: createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined, onUnlinked: () => undefined }),
       log: (kind, fields) => logged.push(JSON.stringify({ kind, fields })),
     });
     links.accept([{ session_id: SESSION, editor_id: "edt_00000000-0000-7000-8000-000000000002", repository: "acme/demo", relay_url: relayUrl, ticket: "T".repeat(43) } as SessionEditorInstruction]);

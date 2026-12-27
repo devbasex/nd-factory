@@ -12,6 +12,7 @@ import { v4 } from "uuid";
 import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
 import { isHeavyRead, meterReads } from "../read-meter.ts";
+import { withStateChangeLog } from "../state-changes.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
@@ -796,7 +797,7 @@ async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: ()
   };
   let result: DispatchResult;
   try {
-    result = await run(req);
+    result = await withStateChangeLog(log, () => run(req));
   } catch (error) {
     // 想定しない失敗は 503 にし、500 を返さない
     log.error("振り分けで想定しない失敗", { error: errorNameOf(error) });
@@ -804,6 +805,7 @@ async function dispatched(call: OperationCall, deps: DispatchDeps, readUnits: ()
   }
   // 要求の終わりに 1 行。要素の中身・token・応答の値は出さない
   const fields = {
+    access: req.op?.access ?? null,
     items: Array.isArray(call.items) ? call.items.length : 0,
     principal: req.seen.principal?.kind ?? null,
     outcome: summaryResult(result).outcome,

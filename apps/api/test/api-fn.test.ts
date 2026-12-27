@@ -14,7 +14,7 @@ import { dispatch, type DispatchDeps, type Handler } from "@nd-factory/core/disp
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
@@ -75,7 +75,7 @@ function setup(handler: Handler = echo) {
     clock,
     log: (context) => createLogger(context, (line) => lines.push(line)),
   };
-  return { store, lines, handle: createApiHandler(deps) };
+  return { store, lines, deps, handle: createApiHandler(deps) };
 }
 
 function event(path: string, body: string | undefined, opts: { base64?: boolean; method?: string; token?: string | null } = {}): APIGatewayProxyEventV2 {
@@ -201,7 +201,7 @@ const ROUTES = routesData as readonly { path: string; operation: string }[];
 const SIGNIN_TEAM_OPERATIONS = OPERATIONS.filter((op) => op.owner === "#4").map((op) => op.name);
 
 // #399・#400・#402・#617・#619・#620・#625・#626・#700・#792・#793・#752・#818・#819・#821・#865・#1597・#1598・#1763・#1923・#1983・#2251・#2275 が処理を持つ、人が呼ぶ操作（手元のマシンと登録の 8 つと、nd ランタイムの更新の 2 つと、停止したときの再開用のコピーの切り替えと、ストレージの通知の確認と、PC を休ませる・戻す指示の 2 つと、GitHub の仲立ちの依頼の 2 つと、別のセッションへ送った指示の読み出しと、使用するチームと、手元の会話の読み出しの 2 つと、手元の入力の 4 つと、文に添える画像の送り先と、セッションのコンテナの 5 つと、セッションのキューと、止まった実行の 2 つと、NDF の認証の 6 つと、開発コンテナの一覧と表示の 2 つと、相談の 2 つと、既存のプロジェクトへ伝える操作と、相談の差分の読み出しと、ndf設定の 5 つと、設定の案の 3 つ）
-const LOCAL_USER_OPERATIONS = ["acceptance_tests.list", "acceptance_tests.start", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "setting_plans.list", "setting_plans.apply", "setting_plans.import", "dev_containers.list", "dev_containers.update", "github_requests.answer", "github_requests.dismiss", "github_requests.list", "session_messages.dismiss", "session_messages.list", "local_input_images.create", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_session_carry.update", "machine_stops.create", "machine_starts.create", "machine_storage_alerts.acknowledge", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "sub_patrols.get", "sub_patrols.update", "ndf_settings.list", "secret_scans.create", "secret_scans.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "secret_transfers.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_context_extensions.answer", "session_containers.rename", "session_containers.restart", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_handoffs.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_own_issues.get", "session_queue_issues.add", "run_talk_messages.list", "session_editors.open", "session_editors.close", "session_editors.extend"];
+const LOCAL_USER_OPERATIONS = ["acceptance_tests.list", "acceptance_tests.start", "browser_connections.list", "browser_connections.get_session", "browser_connections.open", "browser_connections.choose", "browser_connections.extend", "browser_connections.close", "setting_plans.list", "setting_plans.apply", "setting_plans.import", "dev_containers.list", "dev_containers.update", "github_requests.answer", "github_requests.dismiss", "github_requests.list", "session_messages.dismiss", "session_messages.list", "local_input_images.create", "local_inputs.create", "local_inputs.interrupt", "local_inputs.list", "local_inputs.withdraw", "local_messages.list", "local_sessions.list", "machine_auto_update.update", "machine_concurrency.update", "machine_downloads.list", "machine_registrations.confirm_code", "machine_registrations.create", "machine_registrations.get", "machine_runtime.update", "machine_session_carry.update", "machine_stops.create", "machine_starts.create", "machine_storage_alerts.acknowledge", "machine_teams.update", "machines.create", "machines.delete", "machines.list", "ndf_auth_logins.cancel", "ndf_auth_logins.code", "ndf_auth_logins.create", "ndf_auths.delete", "ndf_auths.get", "ndf_auths.update", "ndf_setting_changes.create", "ndf_setting_changes.get", "ndf_setting_changes.withdraw", "ndf_setting_pulls.create", "sub_patrols.get", "sub_patrols.update", "ndf_settings.list", "secret_scans.create", "secret_scans.list", "secret_transfers.create", "secret_checks.list", "secret_checks.create", "secret_transfers.list", "consultations.create", "consultations.push", "consultations.hand", "consultation_diffs.list", "session_containers.create", "session_containers.delete", "session_containers.list", "session_context_extensions.answer", "session_containers.rename", "session_containers.restart", "session_containers.resume", "session_containers.stop", "session_queues.list", "session_handoffs.list", "session_runs.continue", "session_runs.dismiss", "session_queue_items.dismiss", "session_queue_order.update", "session_own_issues.get", "session_queue_issues.add", "run_talk_messages.list", "session_editors.open", "session_editors.close", "session_editors.extend", "session_terminals.open", "session_terminals.close"];
 // #5 が処理を持つ 11 の操作（プロジェクト・GitHub App の導入・リポジトリ）と、#285 が処理を持つ 5 の操作（割り当てを移す・プロジェクトを永久にアーカイブする）、Issue の候補、#721 が処理を持つ 4 の操作（読むブランチの設定と、文書ビューアの読み出しと検索）
 const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f === "F4" || f === "F5" || f === "F6" || f === "F8" || f === "F38" || f === "F43") && op.owner !== "#1598" && op.owner !== "#818" && op.owner !== "#819" && op.owner !== "#821" && op.owner !== "#1597" && op.owner !== "#1983" && op.owner !== "#2120" && op.owner !== "#2165" && op.owner !== "#2140").map((op) => op.name);
 // #8 が処理を持つ 4 の操作（人を待つものの数と、承認の依頼）
@@ -662,6 +662,30 @@ describe("エンドポイント machine の経路", () => {
       },
     };
     expect(structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).statusCode).toBe(503);
+  });
+
+  it.each([
+    { path: "/v1/teams/get", body: '[{"label":"one"}]', operation: "teams.get" },
+    { path: "/v1/machine/session_reports/create", body: "{}", operation: "machine.session_reports.create" },
+  ])("残り時間が 0.5 秒を切ると、時間切れになりそうな操作の名前を 1 回だけ残す（$operation）", async ({ path, body, operation }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { lines, deps } = setup(() => new Promise(() => {}));
+    void createApiHandler({ ...deps, machine: () => new Promise(() => {}) })(event(path, body), context(10_000));
+    const near = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["error"] === "DeadlineNearError");
+    await vi.advanceTimersByTimeAsync(9_499);
+    expect(near()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(near()).toMatchObject([{ level: "warn", request_id: "req-1", fn: "api-fn", operation }]);
+  });
+
+  it("間に合った要求では、時間切れの手前の行を残さない", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { lines, handle } = setup();
+    await handle(event("/v1/teams/get", '[{"label":"one"}]'), context(10_000));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(lines.join("\n")).not.toContain("DeadlineNearError");
   });
 
   it("既定の依存は machine の処理を持つ", () => {

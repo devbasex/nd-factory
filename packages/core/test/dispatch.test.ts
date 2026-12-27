@@ -1637,7 +1637,7 @@ describe("dispatch: ログ", () => {
     const { deps, lines } = setup();
     await dispatch(call("notes.get", [{ project_id: P_A }], viaToken(DELEGATION_TOKEN, "api")), deps);
     const last = JSON.parse(lines.at(-1) ?? "{}");
-    expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", operation: "notes.get", items: 1, principal: "delegation", outcome: "ok", status: 200 });
+    expect(last).toMatchObject({ level: "info", msg: "要求を終えた", endpoint: "user", channel: "api", operation: "notes.get", access: "read", items: 1, principal: "delegation", outcome: "ok", status: 200 });
     expect(lines.join("\n")).not.toContain(SECRET);
     expect(lines.join("\n")).not.toContain(P_A);
   });

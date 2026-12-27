@@ -131,6 +131,8 @@
 | `session_editors.open` | `/v1/session_editors/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.close` | `/v1/session_editors/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `session_editors.extend` | `/v1/session_editors/extend` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_terminals.open` | `/v1/session_terminals/open` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
+| `session_terminals.close` | `/v1/session_terminals/close` | F30 | 依頼と材料の読み出しだけ（`session_containers.list`） | `human_only` | 書く |
 | `acceptance_tests.list` | `/v1/acceptance_tests/list` | F31 | ツール | — | 読む（read） |
 | `acceptance_tests.start` | `/v1/acceptance_tests/start` | F31 | 依頼と材料の読み出しだけ（`acceptance_tests.list`） | `human_only` | 書く |
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
@@ -227,6 +229,8 @@
 | `session_editors.open` | 要素ごと | `/sessions` |
 | `session_editors.close` | 要素ごと | `/sessions` |
 | `session_editors.extend` | 要素ごと | `/sessions` |
+| `session_terminals.open` | 閉じる | `/sessions` |
+| `session_terminals.close` | 閉じる | `/sessions` |
 | `local_inputs.create` | 要素ごと | `/m/{machine_id}/c/{container_id}/sessions/{session_id}` |
 | `saas_developer_modes.update` | 閉じる | `/admin?item=developer` |
 | `browser_connections.choose` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
@@ -336,6 +340,7 @@
 | F30 の会話の量の上限の延長（`session_context_extensions.*`） | #2333 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
+| F30 のターミナルパネル（`session_terminals.*`） | #2047 |
 | F30 の手元の Chrome への接続（`browser_connections.*`）と、接続を頼むルートと切れた理由を読むルート（`/v1/machine/browser_connections/create`・`/v1/machine/browser_connections/get`） | #2261 |
 | F47 の機能の使われ方を、SaaS オーナーの PC のセッションの中で読むルート（`/v1/machine/feature_usage/get`） | #2635 |
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |

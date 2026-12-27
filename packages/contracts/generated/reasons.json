@@ -3851,6 +3851,100 @@
       }
     ],
 
+    "session_terminals.open": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "feature_disabled",
+        "status": 404
+      },
+      {
+        "code": "terminal_not_owner",
+        "status": 403
+      },
+      {
+        "code": "session_not_running",
+        "status": 409
+      },
+      {
+        "code": "machine_offline",
+        "status": 409
+      },
+      {
+        "code": "runtime_outdated",
+        "status": 409
+      },
+      {
+        "code": "terminal_limit",
+        "status": 409
+      },
+      {
+        "code": "terminal_closed",
+        "status": 409
+      },
+      {
+        "code": "editors_unavailable",
+        "status": 409
+      },
+      {
+        "code": "team_not_enabled",
+        "status": 409
+      },
+      {
+        "code": "repo_not_in_project",
+        "status": 409
+      }
+    ],
+
+    "session_terminals.close": [
+      {
+        "code": "item_invalid",
+        "status": 400
+      },
+      {
+        "code": "not_found",
+        "status": 404
+      },
+      {
+        "code": "role_insufficient",
+        "status": 403
+      },
+      {
+        "code": "version_mismatch",
+        "status": 409
+      },
+      {
+        "code": "state_mismatch",
+        "status": 409
+      },
+      {
+        "code": "terminal_not_owner",
+        "status": 403
+      },
+      {
+        "code": "terminal_closed",
+        "status": 409
+      }
+    ],
+
     "acceptance_tests.list": [
       {
         "code": "item_invalid",

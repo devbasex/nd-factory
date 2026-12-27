@@ -7,6 +7,8 @@ covers:
   - "apps/nd-runtime/src/terminal-shell.ts"
   - "apps/api/src/modules/editors/**"
   - "apps/api/src/modules/local/editors.ts"
+  - "apps/api/src/modules/local/terminal-rows.ts"
+  - "apps/api/src/modules/local/terminals.ts"
   - "apps/api/src/entries/editor-relay-fn.ts"
   - "packages/core/src/browser-relay.ts"
   - "packages/core/src/editor-relay.ts"
@@ -151,11 +153,11 @@ sequenceDiagram
 - 呼べる人は、開く操作と同じである
 - **閉じたエディターと、期限を過ぎたエディターは延ばさず、`editor_closed` で断る**。切った接続を、後から届いた操作で使えるように戻さないためである。[移動済みのセッションの接続](#移動済みのセッションの接続) も同じ理由のコードで断る
 - 断られたか、呼び出しが失敗しても、フロントは何も出さず、次の 10 分まで呼び直さない。期限を過ぎて中継が接続を切ると、フロントが [新しいチケットでつなぎ直す](web-panels.md#エディターのパネル)
-- 表 local の行の期限も一緒に延ばす。先に消えると、[切るとき](#切るとき) に開いているエディターを引けない
+- 表 local の行の期限も一緒に延ばす。先に消えると、[切るとき](#切るとき) に開いているエディターを引けない。同じ中継を使うターミナルの行も、同じ理由で一緒に延ばす
 
 ### 切るとき
 
-次のときに、API がエディターの行を閉じ、中継の両方の接続を切る（`DeleteConnection`）。セッションの停止と削除は、操作の確定の後と、nd ランタイムが止まった・消えた・失敗したと知らせたときの両方で切る（プロジェクトを移すときの停止など、ほかの経路の停止も拾う）。登録の解除は、操作と、利用者を消した後の定期ジョブの片付けで切る。サインアウトとログインの連携の解除は、操作の確定の後に切る。使用するチームから外したときも、確定の後に切る。席を外れたときは、次のハートビートで切る。そのために、エディターの行に開いた人のサインイン（Cognito の主体とサインインのセッション）を残す。ミッションの証明で開いたものはサインインを持たないので、サインアウトとログインの連携の解除では切らず、ほかの条件で切る。nd ランタイムは、自分の接続が切れたら、そのエディターの `docker exec` を止める。同じ接続に載るターミナルのシェルは止めず、[つなぎ直しを待つ](../terminal-panel.md#切れたとき閉じたとき)。
+次のときに、API がエディターの行を閉じ、中継の両方の接続を切る（`DeleteConnection`）。セッションの停止と削除は、操作の確定の後と、nd ランタイムが止まった・消えた・失敗したと知らせたときの両方で切る（プロジェクトを移すときの停止など、ほかの経路の停止も拾う）。登録の解除は、操作と、利用者を消した後の定期ジョブの片付けで切る。サインアウトとログインの連携の解除は、操作の確定の後に切る。使用するチームから外したときも、確定の後に切る。席を外れたときは、次のハートビートで切る。そのために、エディターの行に開いた人のサインイン（Cognito の主体とサインインのセッション）を残す。ミッションの証明で開いたものはサインインを持たないので、サインアウトとログインの連携の解除では切らず、ほかの条件で切る。nd ランタイムは、自分の接続が切れたら、そのエディターの `docker exec` を止める。同じ接続に載るターミナルのシェルは、すぐには止めずに [つなぎ直しを待つ](../terminal-panel.md#切れたとき閉じたとき)。下の条件で切られたときだけは、[API の指示](../terminal-panel.md#api-の操作) を受けて待たずに終える。
 
 | 起きたこと | 切る範囲 |
 | --- | --- |
@@ -166,7 +168,7 @@ sequenceDiagram
 | セッションの停止・削除 | そのセッションのもの |
 | フロントで、開いているファイルが無くなり、[リポジトリと検索](side-files.md)も出さなくなって 3 分たった・ブラウザーのタブを閉じた | そのエディター。閉じる合図が届かなければ、15 分の期限で止まる |
 
-最後の行のほかは、[手元の Chrome への接続](browser-connections.md) も同じ条件で切る（`modules/local/relay-links.ts`）。
+最後の行のほかは、[手元の Chrome への接続](browser-connections.md) も同じ条件で切り、[ターミナルパネル](../terminal-panel.md#api-の操作) のシェルも終えさせる（`modules/local/relay-links.ts`）。
 
 ### コンテナの中
 
@@ -268,5 +270,6 @@ sequenceDiagram
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
-| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントと API はまだ無い |
+| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントのパネルはまだ無い |
+| ターミナルを開く・閉じる操作 | `modules/local/terminals.ts`・`modules/local/terminal-rows.ts` | 持ち主本人のログインかを確かめて ID を渡すこと、切る条件でシェルを終えさせる指示、終わったターミナルの行の片付け（[API の操作](../terminal-panel.md#api-の操作)） |
 | 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。中継が途切れても続きから運ぶ [流れ](nd-browser.md#途切れをまたぐ流れ) と、操作が続いているとみなす条件も持つ。条件は、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が共に使う |

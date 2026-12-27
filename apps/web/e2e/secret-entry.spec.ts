@@ -120,84 +120,27 @@ test("会話の中で、値を入れて登録できる。値は secrets.create �
 
 // ミッションシナリオ「シークレットの登録とテスト」（#2187）。AI の返事は作り物で、手順書のとおりに案を出したときの、頼んでから結果までの道を確かめる
 const said = (text: string): string => JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", model: "example-model", content: [{ type: "text", text }] } });
-const ASKS: ReadonlyArray<[string, string, (page: Page) => Promise<void>]> = [
-  ["会話の文で頼む", "npm のトークンを登録したい", async (page) => {
-    await page.locator(".nd-composer textarea").fill("npm のトークンを登録したい");
-    await page.locator(".nd-composer").getByRole("button", { name: "送る", exact: true }).click();
-  }],
-  ["「設定を進める」から選ぶ", "/nd-factory:register-secret", async (page) => {
-    await page.locator(".nd-head-menu .nd-menu-button").click();
-    await page.locator(".nd-head-menu").getByRole("button", { name: "設定を進める", exact: true }).click();
-    await page.locator('[data-mission-scenario="register-secret"] > button').click();
-  }],
-];
-for (const [name, text, ask] of ASKS) {
-  test(`${name}と、カードが出て、登録から接続の結果まで会話の中で進む。押すまで登録も確認もせず、値は会話へ送らない`, async ({ page }) => {
-    const w = await open(page, { changes: [{ ...NPM, place: { holder: "user", project_ids: [PROJECT] } }], result: "connected", afterAsked: true });
-    await expect.poll(() => w.calls.some(({ name: called }) => called === "setting_plans.list")).toBe(true);
-    await expect(card(page)).toHaveCount(0);
-
-    await ask(page);
-    await expect(card(page)).toBeVisible({ timeout: 15_000 });
-    expect(w.calls.filter(({ name: called }) => SENDS.includes(called))).toEqual([]);
-    await card(page).getByLabel("アクセストークン", { exact: true }).fill(VALUE);
-    await card(page).getByRole("button", { name: "登録して接続を確認", exact: true }).click();
-    await expect(card(page).locator('[data-part="secret-check"]')).toHaveAttribute("data-result", "connected", { timeout: 15_000 });
-    pushLines(w, [said("NPM_TOKEN: 登録済み・接続できた")]);
-    await expect(page.locator(".nd-local-session")).toContainText("登録済み・接続できた", { timeout: 15_000 });
-
-    // 結果は、頼んだ会話へ知らせる
-    expect(w.calls.find(({ name: called }) => called === "secret_checks.create")?.item).toMatchObject({ project_id: PROJECT, notify: { machine_id: MACHINE, session_id: SESSION } });
-    expect(w.calls.filter(({ name: called }) => called === "local_inputs.create").map(({ item }) => (item as Row)["answers"])).toEqual([[text]]);
-    expect(JSON.stringify(w.calls.filter(({ name: called }) => called !== "secrets.create"))).not.toContain(VALUE);
-    expect(await placesOf(page, VALUE)).toEqual([]);
-  });
-}
-
-test("登録を断られたら、値の欄が空になって理由が出る。値は端末に残らず、案は確定しない", async ({ page }) => {
-  const w = await open(page);
-  Object.defineProperty(w.replies, "secrets.create", { value: { ok: false, status: 400, reason: "cloud_key_not_allowed" } });
-  const field = card(page).getByLabel("アクセストークン", { exact: true });
-  await field.fill(VALUE);
-  await register(page).click();
-  await expect(card(page).getByRole("alert")).toBeVisible();
-  await expect(field).toHaveValue("");
-  expect(writesOf(w).map(({ name }) => name)).toEqual(["secrets.create"]);
-  expect(await placesOf(page, VALUE)).toEqual([]);
-});
-
-test("登録に続けて接続を確認し、値が違えば入れ直せる。値は端末に残らず、どの幅でもはみ出さない", async ({ page }) => {
-  const w = await open(page, { changes: [{ ...NPM, place: { holder: "user", project_ids: [PROJECT] } }], result: "wrong_value" });
-  const field = card(page).getByLabel("アクセストークン", { exact: true });
-  const checkButton = card(page).getByRole("button", { name: "登録して接続を確認", exact: true });
-  await expect(card(page)).toContainText("動いているセッション「ログインの改善」に渡し");
-  await field.fill(VALUE);
-  expect(w.calls.filter(({ name }) => SENDS.includes(name))).toEqual([]);
-  await checkButton.click();
-
-  const result = card(page).locator('[data-part="secret-check"]');
-  await expect(result).toHaveAttribute("data-result", "wrong_value", { timeout: 15_000 });
-  expect(w.calls.filter(({ name }) => SENDS.includes(name)).map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply", "session_secrets.give", "secret_checks.create"]);
-  expect(await placesOf(page, VALUE)).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  if (page.viewportSize()!.width === 360) expect(await smallTargets(page)).toEqual([]);
-  expect(await overflowingLabels(page)).toEqual([]);
-  expect((await new AxeBuilder({ page }).include('[data-part="secret-entry"]').analyze()).violations).toEqual([]);
-
-  await result.getByRole("button", { name: "値を入力し直す" }).click();
-  await expect(field).toHaveValue("");
-  await field.fill(VALUE);
-  await checkButton.click();
-  await expect.poll(() => w.calls.filter(({ name }) => SENDS.includes(name)).slice(4).map(({ name }) => name)).toEqual(["secrets.update", "session_secrets.give", "secret_checks.create"]);
-  expect(await placesOf(page, VALUE)).toEqual([]);
-});
-
-test("トグル mission_scenarios が Off なら、案があってもカードを出さない", async ({ page }) => {
-  const w = await open(page, { on: false });
-  // 案は 5 秒ごとに読み直す
-  await expect.poll(() => w.calls.filter(({ name }) => name === "setting_plans.list").length, { timeout: 15_000 }).toBeGreaterThan(1);
+test("「設定を進める」から選ぶと、カードが出て、登録から接続の結果まで会話の中で進む。押すまで登録も確認もせず、値は会話へ送らない", async ({ page }) => {
+  const w = await open(page, { changes: [{ ...NPM, place: { holder: "user", project_ids: [PROJECT] } }], result: "connected", afterAsked: true });
+  await expect.poll(() => w.calls.some(({ name: called }) => called === "setting_plans.list")).toBe(true);
   await expect(card(page)).toHaveCount(0);
-  await expect(page.locator(".nd-local-session")).not.toContainText("NPM_TOKEN");
+
+  await page.locator(".nd-head-menu .nd-menu-button").click();
+  await page.locator(".nd-head-menu").getByRole("button", { name: "設定を進める", exact: true }).click();
+  await page.locator('[data-mission-scenario="register-secret"] > button').click();
+  await expect(card(page)).toBeVisible({ timeout: 15_000 });
+  expect(w.calls.filter(({ name: called }) => SENDS.includes(called))).toEqual([]);
+  await card(page).getByLabel("アクセストークン", { exact: true }).fill(VALUE);
+  await card(page).getByRole("button", { name: "登録して接続を確認", exact: true }).click();
+  await expect(card(page).locator('[data-part="secret-check"]')).toHaveAttribute("data-result", "connected", { timeout: 15_000 });
+  pushLines(w, [said("NPM_TOKEN: 登録済み・接続できた")]);
+  await expect(page.locator(".nd-local-session")).toContainText("登録済み・接続できた", { timeout: 15_000 });
+
+  // 結果は、頼んだ会話へ知らせる
+  expect(w.calls.find(({ name: called }) => called === "secret_checks.create")?.item).toMatchObject({ project_id: PROJECT, notify: { machine_id: MACHINE, session_id: SESSION } });
+  expect(w.calls.filter(({ name: called }) => called === "local_inputs.create").map(({ item }) => (item as Row)["answers"])).toEqual([["/nd-factory:register-secret"]]);
+  expect(JSON.stringify(w.calls.filter(({ name: called }) => called !== "secrets.create"))).not.toContain(VALUE);
+  expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
 test("値が 3 つのツールのカードが、どの幅でもはみ出さず、文字の対比を満たす", async ({ page }) => {

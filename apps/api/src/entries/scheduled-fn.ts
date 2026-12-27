@@ -5,6 +5,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
+import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { Context } from "aws-lambda";
 
 // 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
@@ -483,7 +484,7 @@ export function createScheduledHandler(deps: Omit<ScheduledDeps, "remainingMs">)
     const work: ScheduledDeps = { ...deps, remainingMs: () => context.getRemainingTimeInMillis() };
     for (const job of JOBS) {
       try {
-        await job.run(work);
+        await withStateChangeLog(deps.log.child({ job: job.name }), () => job.run(work));
       } catch (error) {
         deps.log.error("定期ジョブの仕事が失敗した", { job: job.name, error: errorName(error) });
       }

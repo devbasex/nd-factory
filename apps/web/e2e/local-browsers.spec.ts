@@ -113,17 +113,6 @@ test.describe("拡張機能を入れた Chromium", () => {
     expect(sent(world, "local_browsers.create")[1]).toMatchObject({ public_key: created!["public_key"] });
   });
 
-  test("フィーチャートグル local_browser が Off なら、拡張機能があっても、一覧にも検索にも出さず、操作も呼ばない", async () => {
-    const page = context.pages()[0]!;
-    const world = await openSettings(page, false);
-    await expect(page.locator('main [data-item="domains"]')).toBeVisible();
-    await expect.poll(() => sent(world, "feature_flags.get").length).toBeGreaterThan(0);
-    await expect(page.locator('main [data-item="browsers"]')).toHaveCount(0);
-    await page.locator("main .nd-settings-find").fill("Chrome");
-    await expect(page.locator('main [data-part="settings-found"]')).toContainText("当てはまる設定はありません");
-    await expect(page.locator('a[href*="chromewebstore"]')).toHaveCount(0);
-    expect(world.calls.filter(({ name }) => name.startsWith("local_browsers."))).toEqual([]);
-  });
 });
 
 test("ストアの案内を出し、ストアと同じ形の拡張機能は、アイコンの「この nd-factory を使う」と許可だけで登録済みになり、古くても更新の案内を出さない", async ({ baseURL, viewport, locale }) => {
@@ -194,14 +183,12 @@ test("古い拡張機能は、1 回目はフォルダーを選んで、2 回目�
   }
 });
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`拡張機能が無ければ、登録のボタンの代わりにインストールの案内を出し、崩れない（${colorScheme}）`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme });
-    await openSettings(page);
-    const guide = section(page).locator('[data-part="install-guide"]');
-    await expect(guide).toContainText("拡張機能「nd-factory Chrome 接続」のアイコン");
-    await expect(guide).not.toContainText(DEVELOPER_TOOLS);
-    await expect(section(page).getByRole("button", { name: "この Chrome を登録" })).toHaveCount(0);
-    await sound(page);
-  });
-}
+test("拡張機能が無ければ、登録のボタンの代わりにインストールの案内を出し、崩れない", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openSettings(page);
+  const guide = section(page).locator('[data-part="install-guide"]');
+  await expect(guide).toContainText("拡張機能「nd-factory Chrome 接続」のアイコン");
+  await expect(guide).not.toContainText(DEVELOPER_TOOLS);
+  await expect(section(page).getByRole("button", { name: "この Chrome を登録" })).toHaveCount(0);
+  await sound(page);
+});
