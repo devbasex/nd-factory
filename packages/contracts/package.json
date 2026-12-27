@@ -33,6 +33,7 @@
     "./session-carry": "./src/session-carry.ts",
     "./session-commands": "./src/session-commands.ts",
     "./ndf-run": "./src/ndf-run.ts",
+    "./local-env-definition": "./src/local-env-definition.ts",
     "./ndf-home": "./src/ndf-home.ts",
     "./settings-backup": "./src/settings-backup.ts",
     "./answerable": "./src/answerable.ts",
