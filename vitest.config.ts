@@ -1,7 +1,15 @@
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig } from "vitest/config";
 import { browserExtensionPlugin } from "./apps/web/scripts/browser-extension-plugin.ts";
 import { elementPickerPlugin } from "./apps/web/scripts/element-picker-plugin.ts";
 import { helpPlugin } from "./apps/web/scripts/help-plugin.ts";
+
+const webPlugins = () => [elementPickerPlugin(), browserExtensionPlugin(), helpPlugin()];
+
+const WEB_LOGIC = "apps/web/test/**/*.test.ts";
+// モジュールを差し替えるか読み込み直すテストは、使い回すとほかのファイルへ漏れるので、ファイルごとに分けて打つ
+const webMocking = globSync(WEB_LOGIC, { cwd: import.meta.dirname }).filter((file) => /\bvi\.(mock|doMock|resetModules)\(/.test(readFileSync(join(import.meta.dirname, file), "utf8")));
 
 // ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
@@ -15,7 +23,14 @@ export default defineConfig({
       { test: { name: "core", include: ["packages/core/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "api", include: ["apps/api/test/**/*.test.ts"], environment: "node" } },
       { test: { name: "nd-runtime", include: ["apps/nd-runtime/test/**/*.test.ts"], exclude: ["apps/nd-runtime/test/**/*.integration.test.ts"], environment: "node" } },
-      { plugins: [elementPickerPlugin(), browserExtensionPlugin(), helpPlugin()], test: { name: "web", include: ["apps/web/test/**/*.test.ts", "apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
+      { plugins: webPlugins(), test: { name: "web", include: ["apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
+      // 描画をしないテストは、ファイルごとの DOM の準備を省き、読み込んだモジュールをワーカーの中で使い回す。
+      // DOM を使うファイルだけが、先頭に `// @vitest-environment jsdom` を書く。差し替えたグローバルは、次のテストの前に戻す
+      {
+        plugins: webPlugins(),
+        test: { name: "web-logic", include: [WEB_LOGIC], exclude: webMocking, environment: "node", isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true },
+      },
+      { plugins: webPlugins(), test: { name: "web-mocking", include: webMocking, environment: "node" } },
       { test: { name: "browser-extension", include: ["apps/browser-extension/test/**/*.test.ts"], environment: "jsdom" } },
       {
         test: {

@@ -4,10 +4,12 @@
  *
  * 環境変数: NO_LOGIN（ログインが無い）・NO_PUSH（書けない）・VISIBILITY（公開の範囲。既定は private）・NO_CREATE（Pull Request を作れない）・
  * NO_MERGE（マージできない）・BEFORE_MERGE（マージの直前に打つコマンド）
+ *
+ * リポジトリごとの公開の範囲は `$ROOT/visibility.json`（`{ "所有者/名前": "public" }`）に置く。無い名前は VISIBILITY のとおりで、null なら読めない
  */
 export const FAKE_GH = `#!/usr/bin/env bash
 set -euo pipefail
-line="$*" number=\${3-} jq=. state='' head='' base='' title='' body='' repo='' commit=''
+line="$*" target=\${2-} number=\${3-} jq=. state='' head='' base='' title='' body='' repo='' commit=''
 while [ $# -gt 0 ]; do
   case $1 in
     --jq) jq=$2 ;; --state) state=$2 ;; --head) head=$2 ;; --base) base=$2 ;; --title) title=$2 ;; --body) body=$2 ;; --repo) repo=$2 ;; --match-head-commit) commit=$2 ;;
@@ -20,7 +22,14 @@ save() { jq -c "$@" "$prs" > "$prs.new" && mv "$prs.new" "$prs"; }
 case $line in
   'auth token'*) [ -z "\${NO_LOGIN-}" ] ;;
   'api user'*) jq -rn '{id: 7, login: "acme-dev", name: null} | '"$jq" ;;
-  'api repos/'*) jq -rn --arg no_push "\${NO_PUSH-}" --arg visibility "\${VISIBILITY-private}" '{permissions: {push: ($no_push == "")}, visibility: $visibility} | '"$jq" ;;
+  'api repos/'*)
+    visibility=\${VISIBILITY-private}
+    if [ -e "$ROOT/visibility.json" ]; then
+      visibility=$(jq -r --arg repo "\${target#repos/}" --arg other "$visibility" 'if has($repo) then .[$repo] // "" else $other end' "$ROOT/visibility.json")
+      if [ -z "$visibility" ] && [ "$jq" = .visibility ]; then echo '{"message":"Not Found"}'; fail 'HTTP 404'; fi
+    fi
+    jq -rn --arg no_push "\${NO_PUSH-}" --arg visibility "$visibility" '{permissions: {push: ($no_push == "")}, visibility: $visibility} | '"$jq"
+    ;;
   'pr list'*) jq -r --arg state "$state" --arg head "$head" --arg base "$base" '[.[] | select(($state == "all" or .state == "OPEN") and ($head == "" or .headRefName == $head) and ($base == "" or .baseRefName == $base))] | '"$jq" "$prs" ;;
   'pr view'*) jq -r --arg number "$number" '.[] | select((.number | tostring) == $number) | '"$jq" "$prs" ;;
   'pr create'*)

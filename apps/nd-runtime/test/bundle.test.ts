@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { CHANNEL_PROTOCOL, SESSION_JOBS } from "@nd-factory/contracts/runtime-channel";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { bundle, nodeDistOf } from "../scripts/bundle.ts";
 import { NODE_PLATFORMS } from "../src/bundled-node.ts";
@@ -96,13 +97,13 @@ it("bundle は、同梱の Node.js の版と SHA-256 を nd-runtime.mjs に入�
 it("bundle は、nd ランタイムのコンテナの部分を別のファイルに束ね、1 行目に版と取り決めの版を入れる。動かすと、自分の SHA-256 を名乗る（#1765）", async () => {
   const part = join(out, "nd-runtime-container.mjs");
   const partText = await readFile(part, "utf8");
-  expect(partText).toMatch(/^\/\/ nd-runtime-container \d{4}\.\d{3,4}\.\d{1,4} protocol 2\n/);
+  expect(partText.split("\n")[0]).toMatch(new RegExp(`^// nd-runtime-container \\d{4}\\.\\d{3,4}\\.\\d{1,4} protocol ${CHANNEL_PROTOCOL}$`));
   // 本体の部品（端末キー・登録・常駐）を持たない
   expect(partText).not.toContain("SecureEnclave");
   expect(text).toContain(FAKE_NODE_DIST.image);
   const child = spawn(process.execPath, [part, "agent"], { stdio: ["pipe", "pipe", "inherit"] });
   const [line] = await once(createInterface({ input: child.stdout }), "line");
-  expect(JSON.parse(String(line))).toEqual({ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: createHash("sha256").update(partText).digest("hex"), protocol: 2 } });
+  expect(JSON.parse(String(line))).toEqual({ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: createHash("sha256").update(partText).digest("hex"), protocol: CHANNEL_PROTOCOL, jobs: Object.keys(SESSION_JOBS) } });
   child.stdin.end();
   expect((await once(child, "exit"))[0]).toBe(1);
 });

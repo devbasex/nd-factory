@@ -23,6 +23,7 @@ import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
+import { digested } from "./support/screen-io.ts";
 
 // フロントのログの警告。書いたものを確かめるために、書く代わりにためる
 const warned = vi.hoisted<unknown[][]>(() => []);
@@ -38,7 +39,6 @@ const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const MACHINE = "mch_01935b4e-7c2a-7d10-8f3e-00000000e201";
 const FRAME: FrameState = { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" };
 const encoder = new TextEncoder();
-const realTimeout = globalThis.setTimeout;
 
 const reply = (first: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [first] as never }, retryAfter: null, date: null, owner: SESSION });
 
@@ -176,6 +176,14 @@ const advance = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+
+// 送る前の要約値の計算は、偽の時計の外で解ける
+const settle = async () => {
+  for (let i = 0; i < 5; i += 1) {
+    await digested();
+    await advance(0);
+  }
+};
 
 async function open(world: World, online = true, device: ScreenDevice | null = null, self: string | null = null) {
   const view = render(<LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online, device)} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" self={self} />);
@@ -362,36 +370,6 @@ describe("LocalSession", () => {
     await advance(2000);
     expect(text(head)).toContain("web・run/7");
     expect(text(head)).not.toContain("feature/log");
-  });
-
-  // NOTE: 現状固定（#801 のリファクタリングの前に、見出しの置き場の行を固定する）。根拠は仕様でなく今の出力。時刻の文は伏せて比べる
-  // 会話のタイトルを外した（#1328）ので、名前の無い会話の見出しは作業フォルダの名前になり、置き場の行に作業フォルダの名前を重ねて出さない
-  it("見出しの置き場の行に、マシンと置き場・フォルダ・ワークスペース・最終受信・状態を確認した時刻を出す（現状固定）", async () => {
-    const noteOf = (host: HTMLElement): string => {
-      const note = host.querySelector<HTMLElement>(".nd-local-head > p.nd-note")!.cloneNode(true) as HTMLElement;
-      for (const time of note.querySelectorAll("time")) time.textContent = "<time>";
-      return note.textContent ?? "";
-    };
-    const plain = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow() }));
-    const plainNote = noteOf(plain.host);
-    unmountAll();
-    const stale = { kind: "waiting", at: "2026-01-01T00:00:00.000Z" };
-    const status = { schema: 1, updated_at: new Date().toISOString(), workspace: { repository: "web", branch: "run/7", folder: "apps/web" } };
-    const busy = await open(
-      worldOf({
-        main: chunks([human(1)], 1),
-        machine: machineRow({ state: "offline" }),
-        session: sessionRow({ name: "web", place: { name: "dev-box" }, last_chunk_at: null, state: stale, status }),
-      }),
-    );
-    const busyNote = noteOf(busy.host);
-    unmountAll();
-    const unnamed = await open(worldOf({ main: chunks([human(1)], 1), session: sessionRow({ place: { name: null }, container_id: "dev-container-a1b2c3" }) }));
-    expect([plainNote, busyNote, noteOf(unnamed.host)]).toEqual([
-      "acme-pc › dev-0 ・ 最終受信 <time>",
-      "acme-pc › dev-box ・ web・run/7 ・ 状態を確認した時刻 <time>",
-      "acme-pc › dev-containe ・ 最終受信 <time>",
-    ]);
   });
 
   it("見出しの右には「⋯」と「進捗」のボタンだけを置き、「名前」「過去の会話」のメニューを置かない。「⋯」に表示とターミナルへの接続が入る（#1197）", async () => {
@@ -850,15 +828,9 @@ describe("手元の問いにフロントから答える（#400）", () => {
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll(".nd-choice-item label")].find((l) => l.textContent === label)?.querySelector("input");
   const texts = (host: HTMLElement) => host.querySelectorAll('.nd-question-card .nd-field input');
   const step = (host: HTMLElement) => host.querySelector('[data-part="question-step"]')?.textContent;
-  // 送信中の記録のロックの名前は、時計と関係なく解ける要約値（crypto.subtle）で決まるので、本物の時間でも待つ
   const press = async (host: HTMLElement, name: string) => {
     click(buttonNamed(host, name));
-    for (let i = 0; i < 10; i += 1) {
-      await act(async () => {
-        await new Promise((resolve) => realTimeout(resolve, 2));
-      });
-      await advance(0);
-    }
+    await settle();
   };
   // 端末の保留の件の置き場。前に送った件は残っていない
   const records = { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} };
@@ -1021,13 +993,7 @@ describe("手元の問いにフロントから答える（#400）", () => {
     world.inputs = [{ input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001", question_id: QUESTION, answers: ["案 A", "API"], state: "pending", created_at: "2026-01-02T00:00:00.000Z" }];
     const { host } = await openWith(world);
     await press(host, "取り下げる");
-    // 呼び出しの前に実時間で終わる処理（要約値の計算）があるので、決めた時間でなく、届いたことを待つ
-    const withdrawn = () => world.calls.find((c) => c.name === "local_inputs.withdraw");
-    for (let i = 0; i < 500 && withdrawn() === undefined; i += 1) {
-      await act(() => new Promise<void>((resolve) => void realTimeout(resolve, 2)));
-      await advance(0);
-    }
-    expect(withdrawn()?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
+    expect(world.calls.find((c) => c.name === "local_inputs.withdraw")?.item).toMatchObject({ machine_id: MACHINE, input_id: "inp_01935b4e-7c2a-7d10-8f3e-000000000001" });
     expect(option(host, "案 A")).toBeDefined();
     expect(step(host)).toBe("1 / 2");
   });
@@ -1098,15 +1064,6 @@ describe("手元の問いにフロントから答える（#400）", () => {
 describe("会話の文", () => {
   const records = { claim: async () => ({ kind: "created" }), update: async () => {}, remove: async () => {} };
   const openWith = (world: World, online = true) => open(world, online, { ...deviceOf().device, records } as unknown as ScreenDevice);
-  // 書き込みは偽の時計の外（crypto.subtle）でも進むので、少しずつ本物の時間を渡して待つ
-  const settle = async () => {
-    for (let i = 0; i < 10; i += 1) {
-      await act(async () => {
-        await new Promise((resolve) => realTimeout(resolve, 2));
-      });
-      await advance(0);
-    }
-  };
   const press = async (host: HTMLElement, name: string) => {
     click(buttonNamed(host, name));
     await settle();

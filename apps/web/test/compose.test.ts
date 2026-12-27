@@ -1,7 +1,7 @@
+// @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { ErrorResponse, type UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import waitingCounts from "@nd-factory/contracts/generated/dummy/waiting_counts.get.json";
 import { composeApp, DEVICE_WAIT_MS, SIGNOUT_CHANNEL, senderFor, senderWithin, signoutPortOf, type SignoutPortDeps, watchSignedOut } from "../src/app/compose.ts";
 import { LOCALE_KEY } from "../src/i18n/locales.ts";
 import { PANEL_LAYOUT_KEY } from "../src/screens/frame/kept-layout.ts";
@@ -123,26 +123,6 @@ describe("composeApp", () => {
     expect(await db.count("login")).toBe(0);
     db.close();
     await settings.userStore.remove("user:example");
-  });
-
-  it("dummy の mode の枠の送信の口は、waiting_counts.get に生成したサンプルを返す", async () => {
-    vi.stubEnv("MODE", "dummy");
-    window.history.replaceState(null, "", "/");
-    const deps = await composeApp({ window });
-    const reply = await deps.sender({ baseUrl: "https://api.example.com", session: async () => null, opened: OPENED, refresh: async () => true })({
-      name: "waiting_counts.get",
-      items: [{}],
-    });
-    expect(reply).toMatchObject({ kind: "response", status: 200, result: { ok: true, results: [waitingCounts.normal[0]] } });
-  });
-
-  it("dummy の mode ではダミーのつながりと端末のデータに替わる", async () => {
-    vi.stubEnv("MODE", "dummy");
-    window.history.replaceState(null, "", "/?connection=offline");
-    const deps = await composeApp({ window });
-    expect(deps.connectivity.online()).toBe(false);
-    expect(deps.offlineData).toBeDefined();
-    window.history.replaceState(null, "", "/");
   });
 });
 

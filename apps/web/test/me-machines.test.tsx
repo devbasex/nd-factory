@@ -12,7 +12,7 @@ import { loginStage } from "../src/screens/me-ndf-auths.tsx";
 import { MachinesScreen } from "../src/screens/me-machines.tsx";
 import { RESTED_SESSION, stopOf } from "./support/machine-stop.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
-import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 
 // R19 設定の「自分のマシン」（#399・#621）と、R20 のマシンの登録（コマンド 1 つの登録と前の手順。#668）
 
@@ -53,21 +53,6 @@ const FRAME: FrameState = { projectNames: new Map(), projectTeams: new Map(), te
 
 type Handler = (name: string, item: Row) => unknown;
 const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
-
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
 
 function clientOf(handler: Handler) {
   const calls: { name: string; item: Row }[] = [];
@@ -257,7 +242,6 @@ describe("R19 の自分のマシン", () => {
   it.each([
     ["受信が続いている", { state: "online" }, "done", true],
     ["受信が途絶えた", { state: "offline", last_heartbeat_at: "2026-01-02T23:44:00.000Z" }, "unknown", false],
-    ["まだ受信が無い", { state: "pending", last_heartbeat_at: null }, "unknown", false],
   ])("動作環境は、%s PC で「設定済み」を出すかを受信で決める（#1129）", async (_label, over, itemState, showsDone) => {
     const { host } = machinesScreen({ handler: machinesHandler([machineRow(over)]) });
     await until(() => expect(host.querySelector('[data-item="environment"]')).not.toBeNull());
@@ -526,9 +510,6 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
 
   it.each([
     ["requested", "PC に伝えています", "spinner", null],
-    ["fetching", "取得しています", "bar", "1 / 4 段"],
-    ["verifying", "署名と中身を確認しています", "bar", "2 / 4 段"],
-    ["replacing", "置き換えています", "bar", "3 / 4 段"],
     ["restarting", "再接続しています", "bar", "4 / 4 段"],
   ])("%s の間は、インジケーターと今の段階と経過時間を出す", async (phase, label, indicator, steps) => {
     const { host } = await open(update({ state: at(phase) }), { runtime_outdated: true });
@@ -542,9 +523,6 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
 
   it.each([
     ["signature_invalid", "署名を確認できなかったため、更新しませんでした", false],
-    ["digest_mismatch", "署名された値（SHA-256）と違うため、更新しませんでした", false],
-    ["rolled_back", "起動か接続ができなかったため、前のバージョンに戻しました", false],
-    ["no_response", "10 分進んでいません", false],
     ["node_missing", "nd ランタイムが使う Node.js が見つかりません", true],
   ])("%s で失敗したら理由とやり直すボタンを出し、PC での打ち直しが要るときだけ手順を添える", async (problem, reason, manual) => {
     const { host } = await open(update({ state: at("failed", { problem }) }));

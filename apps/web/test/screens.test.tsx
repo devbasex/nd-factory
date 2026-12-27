@@ -26,7 +26,7 @@ import { SigninScreen } from "../src/screens/signin.tsx";
 import { DEVICE_PARTS } from "../src/app/device.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
 
 // 起動が返す API の出所の作り物。送信の口は組み立ての作り物が持つので、ここは読まれない
 const API = { baseUrl: "https://api.example.com", session: async () => null, opened: { userId: "u", fingerprint: "f" }, refresh: async () => false };
@@ -238,7 +238,7 @@ describe("App", () => {
     click(buttonNamed(first.host, "新しく始める"));
     expect(start).toHaveBeenCalledOnce();
     expect(back).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(first.host.querySelector('[data-state="signin"]')).not.toBeNull());
+    await vi.waitFor(() => expect(first.host.querySelector('[data-state="signin"]')).not.toBeNull(), { interval: 1 });
     first.done();
 
     const unrestored = await draw({ kind: "restore_unavailable" }, { reload });
@@ -259,7 +259,7 @@ describe("App", () => {
     window.history.replaceState(null, "", "/me");
     const ready = await draw({ kind: "ready", self: { kind: "ok", user: ROW }, idps: ["google"], relogin: noop, api: API });
     expect(ready.host.querySelector("main h1")?.textContent).toBe("設定");
-    await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"));
+    await vi.waitFor(() => expect(ready.host.textContent).toContain("sub-1"), { interval: 1 });
     ready.done();
     window.history.replaceState(null, "", "/");
 
@@ -384,13 +384,13 @@ describe("useFrameData", () => {
 
   it("プロジェクトの名前と割り当てたチームを、枠の操作の結果から作る", async () => {
     const { seen } = probe(sender(), "R2", {});
-    await vi.waitFor(() => expect(seen.frame?.projectNames).toEqual(new Map([[PROJECT, "acme-web"]])));
+    await vi.waitFor(() => expect(seen.frame?.projectNames).toEqual(new Map([[PROJECT, "acme-web"]])), { interval: 1 });
     expect(seen.frame?.projectTeams).toEqual(new Map([[PROJECT, TEAM_A]]));
   });
 
   it("前に開いたチームと役割が違っても、対象のチームの役割を渡す。対象の行が 2 ページ目にあっても読んでから決める", async () => {
     const { seen, move } = probe(sender(), "R9", { teamId: TEAM_A });
-    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
+    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"), { interval: 1 });
     move("R9", { teamId: TEAM_B });
     expect(seen.frame?.role(null)).toBe("member");
     // プロジェクトの項目は、前に開いたチームでなく、プロジェクトの割り当て先のチームで決める
@@ -413,10 +413,10 @@ describe("useFrameData", () => {
       },
     });
     const { seen } = probe(send, "R9", { teamId: TEAM_A });
-    await vi.waitFor(() => expect(seen.frame?.projectNames.get(PROJECT)).toBe("acme-web"));
+    await vi.waitFor(() => expect(seen.frame?.projectNames.get(PROJECT)).toBe("acme-web"), { interval: 1 });
     expect(seen.frame?.role(null)).toBe("unknown");
     await act(async () => release?.());
-    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"));
+    await vi.waitFor(() => expect(seen.frame?.role(null)).toBe("owner"), { interval: 1 });
   });
 
   it("プロジェクトのページの古い URL は、ヘッダーのチームをそのプロジェクトのチームに替えて、セッションの一覧へ移す（#632）", async () => {
@@ -427,9 +427,9 @@ describe("useFrameData", () => {
     const root = createRoot(host);
     const ready = { kind: "ready" as const, self: { kind: "ok" as const, user: ROW }, idps: ["google" as const], relogin: async () => {}, api: API };
     await act(async () => root.render(<App deps={deps({ sender: () => sender() })} state={ready} />));
-    await vi.waitFor(() => expect(window.location.pathname).toBe("/"));
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/"), { interval: 1 });
     click(host.querySelector(".nd-teams > button"));
-    await vi.waitFor(() => expect(host.querySelector('.nd-teams [aria-pressed="true"]')?.getAttribute("data-team")).toBe(TEAM_A));
+    await vi.waitFor(() => expect(host.querySelector('.nd-teams [aria-pressed="true"]')?.getAttribute("data-team")).toBe(TEAM_A), { interval: 1 });
     act(() => root.unmount());
     host.remove();
   });
@@ -461,7 +461,7 @@ describe("useFrameData", () => {
     // アカウントのメニューは所属チームを一覧にせず、読んだチームから「チーム」の 1 行の行き先を決める（#1558）
     const teamLink = () => host.querySelector<HTMLAnchorElement>('.nd-account a[data-account="team"]');
     open("nd-account");
-    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`));
+    await vi.waitFor(() => expect(teamLink()?.getAttribute("href")).toBe(`/t/${TEAM_A}`), { interval: 1 });
     const reads = (name: string) => send.mock.calls.filter(([call]) => call.name === name).length;
     const before = { teams: reads("teams.list"), projects: reads("projects.list") };
 
@@ -528,22 +528,6 @@ function chatIo(device: ScreenDevice | null = null, now = NOW): ScreenIo {
 
 const listReply = (items: unknown[]) => [{ ok: true, items, next_cursor: null }];
 const FRAME = { projectNames: new Map(), projectTeams: null, teams: null, role: () => "unknown" as const };
-// 非同期の段（Web Crypto の要約など）を挟む処理が終わるまで、描き直しを流しながら待つ
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
-}
-
 // ---- R16 承認待ちの一覧（#28 の Task 13） ----
 
 type ByProject = { byProject: Record<string, [{ items: Record<string, unknown>[] }]> };

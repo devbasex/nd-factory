@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { forgetKeptDrafts, hasKeptDraft, KEPT_DRAFT_KEY, keptDrafts } from "../src/screens/local/kept-draft.ts";
 

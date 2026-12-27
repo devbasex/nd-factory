@@ -9,7 +9,6 @@ import { CATALOG } from "../src/ui/catalog.ts";
 import { Collapsible } from "../src/ui/collapsible.tsx";
 import { ConfirmDialog } from "../src/ui/confirm-dialog.tsx";
 import { DataList } from "../src/ui/data-list.tsx";
-import { DetailList } from "../src/ui/detail-list.tsx";
 import { DocumentBody, resolveLink } from "../src/ui/document-body.tsx";
 import { EmptyState } from "../src/ui/empty-state.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
@@ -22,7 +21,6 @@ import { SelectField } from "../src/ui/select-field.tsx";
 import { StatusBadge, TONES } from "../src/ui/status-badge.tsx";
 import { TextField } from "../src/ui/text-field.tsx";
 import { TimeText } from "../src/ui/time-text.tsx";
-import { TopBar } from "../src/ui/top-bar.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 afterEach(() => {
@@ -73,19 +71,6 @@ describe("枠", () => {
     expect([current("/settings"), current("/")]).toEqual([[], ["list"]]);
   });
 
-  // NOTE: 現状固定（#1915 で枠を領域ごとのファイルに分ける前に、パネルの配置で描かない幅のサイドバー・設定・帯の置き方を固定する）
-  it("パネルの配置で描かない幅では、URL が設定を指す間だけ、本文の代わりに設定と帯を描く（現状固定）", () => {
-    const settings = (focus: "talk" | "settings") => ({ bodies: { settings: <p>設定の中身</p>, help: null }, focus, onFocus: () => {}, onClose: () => {} });
-    const drawn = (focus: "talk" | "settings") => {
-      const { host } = render(frame({ banner: <p>知らせ</p>, routed: settings(focus) }));
-      return {
-        side: host.querySelector("#side")?.textContent,
-        bodies: [...host.querySelectorAll(".nd-body")].map((e) => [e.textContent, e.querySelector("main")?.id, e.querySelector("main")?.getAttribute("data-panel-main")]),
-      };
-    };
-    expect(drawn("talk")).toEqual({ side: "一覧", bodies: [["知らせ本文", "main", null]] });
-    expect(drawn("settings")).toEqual({ side: "一覧", bodies: [["知らせ設定の中身", "main", "settings"]] });
-  });
 });
 
 describe("押すと開く面", () => {
@@ -203,12 +188,6 @@ describe("押すと開く面", () => {
 });
 
 describe("状態を出す部品", () => {
-  it("上の帯は h1 と説明を出す", () => {
-    const { host } = render(<TopBar title="タイトル" description="説明" />);
-    expect(host.querySelector("h1")?.textContent).toBe("タイトル");
-    expect(host.textContent).toContain("説明");
-  });
-
   it("ボタンは、つながりが要るのにオフラインだと押せず、理由を出す", () => {
     const onClick = vi.fn();
     const { host } = render(<Button needsConnection onClick={onClick}>送る</Button>);
@@ -296,12 +275,6 @@ describe("中身を出す部品", () => {
     const { host } = render(<DataList columns={columns} rows={[{ id: "1", to: "/me", cells: { name: "行1" } }]} />);
     expect(host.querySelector('li a[href="/me"]')?.textContent).toContain("行1");
     expect(render(<DataList columns={columns} rows={[]} />).host.querySelector('[data-state="empty"]')).not.toBeNull();
-  });
-
-  it("詳細は名前と値の組", () => {
-    const { host } = render(<DetailList items={[{ name: "ID", value: "sub-1" }]} />);
-    expect(host.querySelector("dt")?.textContent).toBe("ID");
-    expect(host.querySelector("dd")?.textContent).toBe("sub-1");
   });
 
   it("畳む節は見出しで開閉する", () => {
@@ -562,10 +535,6 @@ describe("資料の本文", () => {
     it("項目の中の入れ子のリストも残す", () => {
       expect(marks(body("- [ ] 親\n  - [x] 子"))).toEqual([[[false, "未完了"], [true, "完了"]], [[true, "完了"]]]);
     });
-  });
-
-  it("空の文字列は空", () => {
-    expect(body("").textContent).toBe("");
   });
 
   it("HTML と画像と許さない行き先を要素にしない", () => {

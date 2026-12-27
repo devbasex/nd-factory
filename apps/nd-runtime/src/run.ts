@@ -139,6 +139,12 @@ async function assemble(base: RunBase) {
     docker: sessionDocker,
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
     maskOf: async (sessionId) => await sessions.manager.maskOf(sessionId),
+    loginContainers: {
+      authHoldArgs: async (...args) => await sessions.manager.authHoldArgs(...args),
+      authExecArgs: (...args) => sessions.manager.authExecArgs(...args),
+      authHolds: async () => await sessions.manager.authHolds(),
+    },
+    devContainers: { scan: async () => await dev.scan(), run: async (id, command) => await dev.run(id, command) },
     startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
     removeCollector: async () => await sessions.manager.removeCollector(),
     restoreCollector: async () => await sessions.manager.restoreCollector(),

@@ -40,7 +40,27 @@ export function clientOf(handlers: Record<string, (item: Row) => unknown>) {
   return { client, calls };
 }
 
-/** 読み出しと描き直しが落ち着くまで待つ */
+// 送信中の記録のロックの名前などの要約値（crypto.subtle）は別のスレッドで計算し、負荷が高いと遅れる。終わりを待てるように覚えておく
+const digests: Promise<unknown>[] = [];
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = (...args) => {
+  const made = digest(...args);
+  digests.push(made);
+  return made;
+};
+const realImmediate = globalThis.setImmediate;
+
+/** 始まっている要約値の計算と、その続きの処理を終わらせる。偽の時計の間も使える */
+export const digested = () =>
+  act(async () => {
+    await Promise.allSettled(digests.splice(0));
+    await new Promise((resolve) => realImmediate(resolve));
+  });
+
+/** 読み出しと描き直しが落ち着くまで待つ。jsdom が遅れて知らせる出来事（`toggle` など）はタイマーで届くので、1 回ずつ譲る */
 export const settle = async () => {
-  for (let i = 0; i < 10; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  for (let i = 0; i < 4; i++) {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await digested();
+  }
 };

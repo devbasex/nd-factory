@@ -169,7 +169,7 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     manager: sessionContainers,
     places: sessionPlaces,
     /** セッションの中身を読む仕事と、答えを渡す仕事。nd ランタイムのコンテナに任せ、動かない間は本体で行う */
-    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, signal })),
+    jobs: delegateJobs(runtimeContainer, createSessionJobs({ runnerOf: sessionContainers.runnerOf, operate: runtimeContainer.operate, signal })),
     /** セッションのコンテナの名前 */
     containerOf,
     generations,

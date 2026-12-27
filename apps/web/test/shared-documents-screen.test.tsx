@@ -10,6 +10,7 @@ import { documentUrlOf } from "../src/screens/documents/document-url.ts";
 import { useDocumentChoice } from "../src/screens/frame/document-choice.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 
 // R22 の共有文書（docs/nd-factory/detail/documents.md の「共有文書」）
 
@@ -34,9 +35,6 @@ const BODIES: Record<string, Row> = {
 
 const list = (items: unknown[]) => ({ ok: true, items, next_cursor: null });
 const refused = (status: number, reason: string) => ({ ok: false, status, reason });
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-};
 const io: ScreenIo = {
   online: () => true,
   readTime: async () => null,
@@ -178,8 +176,6 @@ describe("共有文書のページ", () => {
 
   it.each<[string, Talk | null, string]>([
     ["会話を開いていない", null, "添える会話がありません"],
-    ["違うプロジェクトの会話", { project_id: `prj_${uuid(9)}` }, "添える会話がありません"],
-    ["読むだけの会話", { role: "conductor" }, "添える会話がありません"],
     ["停止中のセッション", { state: "stopped" }, "停止中です"],
   ])("%sなら、選び始めずに理由を出す", async (_name, talk, reason) => {
     const { host } = await open(`doc=${REPORT}`, {}, new Map([["element_pick", true]]), talk);

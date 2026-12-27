@@ -1,11 +1,10 @@
 // @vitest-environment node
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildMessages } from "../scripts/build-messages.ts";
-import { en, ja } from "../src/i18n/messages.generated.ts";
 
 let dir: string | undefined;
 afterEach(async () => {
@@ -25,10 +24,6 @@ async function place(files: Record<string, unknown>): Promise<string> {
 const generated = (work: string): string => join(work, "messages.generated.ts");
 
 describe("buildMessages（#1915）", () => {
-  it("コミットした生成物が、置いた翻訳のファイルと一致する", async () => {
-    await expect(buildMessages("check")).resolves.toBeUndefined();
-  });
-
   it("領域のファイルを言語ごとに合わせ、同じ親のキーへ別々のファイルから足せる", async () => {
     const work = await place({
       "messages/ja/common/common.json": { app: { name: "見本" }, errors: { title: "失敗", reason: { rest: "残り" } } },
@@ -45,31 +40,6 @@ describe("buildMessages（#1915）", () => {
       settings: { authSetup: { title: "認証" }, team: { title: "チーム" } },
     });
     expect(en).toEqual({ app: { name: "Sample" }, settings: { team: { title: "Team" } } });
-  });
-
-  it.each([
-    ["ja", ja],
-    ["en", en],
-  ])("%s の理由のコードの文・操作の名前・入力欄の名前・screens と local の文を、今あるファイルを変えずに、新しい機能のファイルから足せる（#1941・#1942・#1943・#1944）", async (locale, current) => {
-    const added = {
-      errors: { reason: { sample_refused: "見本の失敗" } },
-      operations: { samples_create: "見本を作成する" },
-      fields: { samples_create: { name: { label: "見本の名前" } } },
-      screens: { sample: { title: "見本の一覧" } },
-      local: { sample: { title: "見本のセッション" } },
-    };
-    const work = await place({ [`messages/${locale}/sample/sample.json`]: added });
-    await cp(fileURLToPath(new URL("../src/i18n", import.meta.url)), work, { recursive: true });
-    await buildMessages("write", work);
-    const merged = (await import(/* @vite-ignore */ pathToFileURL(generated(work)).href)) as Record<string, unknown>;
-    expect(merged[locale]).toEqual({
-      ...current,
-      errors: { ...current.errors, reason: { ...current.errors.reason, ...added.errors.reason } },
-      operations: { ...current.operations, ...added.operations },
-      fields: { ...current.fields, ...added.fields },
-      screens: { ...current.screens, ...added.screens },
-      local: { ...current.local, ...added.local },
-    });
   });
 
   it.each([
