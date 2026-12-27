@@ -49,8 +49,8 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 
 | まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
-| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/disk-space.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
-| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md`・`session-containers.md`・`work-repository.md`・`api.md`・`panel-layout.md`・`app-stack.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/disk-space.md`・`docs/nd-factory/mission-freedom.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
+| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md`・`session-containers.md`・`work-repository.md`・`api.md`・`panel-layout.md`・`app-stack.md`・`saas-admin.md`・`runtime-update.md`・`browser-card.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
 | 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
@@ -58,7 +58,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **索引の表の行は、1 つの表のどの行も同じ順番の数にし、名前を先頭のリンクのパスから付ける**（`detail/api.md` なら `<順番>-detail-api.md`。`/` と `#` は `-` にする）。並びはパスの順に決まり、2 本の Pull Request が同じ所に足しても崩れない
 - 文書を足したら、題と概要をその文書に書き、`fragments/README/` に索引の行を足す。主題ごとの設計なら `fragments/design/` にも、モックなら `fragments/mock/README/` にも足す
 - **設計の Pull Request は、設計書・モック・新しい断片・新しい語のファイルだけを足す**。承認を待つ間に `main` が進んでも、同じファイルを変えないので、衝突を解かずにマージできる
-- **断片に分けるのは、並行する Pull Request がよく変える文書である**。分けていない文書は、並行する Pull Request が同じファイルを変えて衝突するためである。目安は、2 週間で 100 回以上変わった、7 日に 30 本以上の Pull Request が変えた、`ndf run` が 3 件以上の Issue で衝突した、のどれかに当たることである。当たる文書は `ndf records docs split <文書>` で分け、上の表と `.gitignore` に足す
+- **断片に分けるのは、並行する Pull Request がよく変える文書である**。分けていない文書は、並行する Pull Request が同じファイルを変えて衝突するためである。目安は、2 週間で 100 回以上変わった、7 日に 30 本以上の Pull Request が変えた、`ndf run` が 3 件以上の Issue で衝突した、取り込みのマージを `git merge-tree` で再現すると衝突の多いファイルに並ぶ、のどれかに当たることである。変わった回数が目安に届かなくても、同じ所を変える Pull Request が重なる文書は衝突するので、再現した結果も見る。当たる文書は `ndf records docs split <文書>` で分け、上の表と `.gitignore` に足す
 - **まとめの文書は `.gitignore` に挙げ、GitHub Pages へ公開する前にその場で組み立てる**（[文書の公開](ci.md#文書の公開)）。手元で読むときは `ndf records docs build` と `ndf records glossary render` を打つ。Git が追わないので、戻す手間は無い。まとめの文書へのリンクは、文書サイトと手元では開けるが、GitHub の上では開けない
 - 組み立てた文書を CI がマージの後にコミットする案は採らない。ルールセットを迂回する書き込みの権限が要る
 - 断片に分ける前に作った Pull Request が、まとめの文書を変えていたら、NDF の `ndf run` がマージ先のマージで、まとめの文書への変更を断片へ移す
@@ -195,7 +195,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **NDF と nd-factory が使うツールとイメージは、常に最新を使う**。特に AI のエージェントが開発しているツール（Claude Code・Codex・Kiro）は、固定すると書き換えるまで古くなり続ける。npm のライブラリ（`package-lock.json`）は対象にしない。最新の保ち方は使う場所で 2 つに分ける
   - セッションのコンテナ: 版・SHA-256・ダイジェストをコードに書かず、配布元の署名か要約値で照合して、入れるたびに最新を入れる。系列（メジャー版）も既定では指定せず、残すときは理由を設計書に書く（[セッションのイメージ](session-images.md#版を固定しない)）
   - CI と開発の道具・イメージ・GitHub Actions・Node.js・照らす NDF: 版を固定し、Renovate が新しい版の Pull Request で上げる。人は値を書き換えない。使うたびに最新を解くと、新しい版で検査が落ちたときに関係の無い Pull Request がすべて止まるためである（[CI の道具とイメージの版](ci.md#道具とイメージの版)）
-- **索引の専用の組み立てを作らない**。NDF の `ndf records docs split`・`build` は表の 1 行も 1 つの断片にするので、索引の行を足す Pull Request どうしが衝突しない。まとめの文書を Git に残すのは、GitHub の上のリンクと [公開の文書](ci.md#文書の公開) を切らないためである。2026-12-19 から 21 までの取り込みのマージ 129 回のうち 107 回が衝突し、67 回は文書と用語集だけの衝突だった（[#1825](https://github.com/devbasex/nd-factory/issues/1825)）
+- **索引の専用の組み立てを作らない**。NDF の `ndf records docs split`・`build` は表の 1 行も 1 つの断片にするので、索引の行を足す Pull Request どうしが衝突しない。2026-12-19 から 21 までの取り込みのマージ 129 回のうち 107 回が衝突し、67 回は文書と用語集だけの衝突だった（[#1825](https://github.com/devbasex/nd-factory/issues/1825)）
   - 断片に分けた後の測り直し（[#1874](https://github.com/devbasex/nd-factory/issues/1874)、2026-12-23 10:20 UTC に測った）: 分けた Pull Request（#1845、2026-12-21 21:50 UTC）の後の取り込みのマージは 37 回で、35 回が衝突した。同じ方法（取り込みのマージの 2 つの親を `git merge-tree --write-tree --name-only` に渡す）で、`develop` と `main` のどちらへ向けた作業ブランチも数えた。版上げと `main` を `develop` へ戻す Pull Request は除いた
 
     | 対象 | 取り込みのマージ | 衝突 | 文書と用語集だけの衝突 | コードを含む衝突 |

@@ -40,6 +40,10 @@ const DOCUMENTS = [
   "detail/api",
   "detail/panel-layout",
   "detail/app-stack",
+  "detail/saas-admin",
+  "detail/runtime-update",
+  "detail/browser-card",
+  "mission-freedom",
 ];
 
 const { tempDir } = useTempTree("assembled-docs-");
