@@ -2,10 +2,8 @@
 covers:
   - "packages/contracts/src/rows/events.ts"
   - "packages/contracts/src/rows/sprints.ts"
-  - "apps/api/src/db-prep/**"
   - "apps/api/src/entries/census.ts"
   - "apps/api/src/entries/census-fn.ts"
-  - "apps/api/src/entries/db-prep.ts"
   - "apps/api/src/entries/migrate.ts"
   - "apps/api/src/entries/migrate-fn.ts"
   - "apps/api/src/entries/row-version-deps.ts"
@@ -20,7 +18,6 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | サービスのテーブル | `infra/lib/service-table.ts` | contracts のテーブルの仕様から、DynamoDB のテーブルを作る |
-| 使わないコード | `apps/api/src/db-prep/`・`entries/db-prep.ts` | どこからも呼ばない。[スタックから外した DB](#aws-に残した進行テーブルの-db) の用意に使っていた。スタックから外す変更と分けて、後で消す |
 | 行の版 | `entries/migrate.ts`・`entries/census.ts`・起点の `entries/migrate-fn.ts`・`entries/census-fn.ts`・`entries/row-version-deps.ts` | 保存済みの行を新しい版へ移す・残りを数える。関数はアプリのスタック（`infra/lib/app-stack.ts`）が作る |
 
 ## なぜ DynamoDB に置くか
@@ -193,7 +190,7 @@ NDF の進行テーブルを置くための PostgreSQL（Aurora）と、その D
 | 6 | セキュリティグループと、サブネット 2 つ | `<prefix>-<environment>-db-sg` と、7 の VPC の中のサブネット |
 | 7 | VPC | 名前のタグが `<prefix>-<environment>-vpc` のもの |
 
-名前が自動で付くものは、タグ `app-prefix` と `app-env` がその環境の値であることも見る。サブネットのルートテーブルと、用意の関数・そのロール・ロググループは、残す設定が無いので、スタックから外した反映が消す。
+名前が自動で付くものは、タグ `app-prefix` と `app-env` がその環境の値であることも見る。サブネットのルートテーブルと、この DB の初期設定をしていた Lambda 関数・そのロール・ロググループは、残す設定が無いので、スタックから外した反映が消す。
 
 ## これから作るもの
 
