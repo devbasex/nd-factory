@@ -224,8 +224,6 @@ const FIGURES = [
   ["member", "set", change, "member"],
   ["failed", "set", async () => { await change(); await mode("none").click(); await act("savePatrol", "acme/api").click(); await app.getByRole("alert").waitFor(); }, "failed"],
 ];
-// README に載せる画像。390 はどの状態も、1280 は配置の変わるものだけ
-const WIDE = ["set", "same-open", "pick-open", "created", "unset", "member"];
 for (const [view, height] of [["1280", 800], ["800", 1000], ["390", 844]]) {
   await page.setViewportSize({ width: Number(view), height });
   for (const color of ["light", "dark"]) {
@@ -235,10 +233,6 @@ for (const [view, height] of [["1280", 800], ["800", 1000], ["390", 844]]) {
         await repositories({ scene, patrol: state, view, color, lang });
         await steps();
         for (const text of await broken(lang)) found.push(`${name}: ${text}`);
-        if (process.env.FIGURES && (view === "390" || (view === "1280" && WIDE.includes(name))) && color === "light" && lang === "ja") {
-          await page.addStyleTag({ content: ".tools { display: none !important }" });
-          await item("repositories").screenshot({ path: `${process.env.FIGURES}/issue-2684-${view}-${name}.png` });
-        }
       }
       check(`巡回が崩れない ${view} ${color} ${lang}`, found.length === 0, `${found.length} 件: ${found.slice(0, 4).join(" / ")}`);
     }

@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, newWorld, serveLocal } from "./support/local-s
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, SELF, signIn, stubNetwork, USER_ID } from "./support/network.ts";
 
-// 設定の「SaaS 管理」（R26。#1752。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」、モックは docs/nd-factory/mock/feature-toggles/）。
+// 設定の「SaaS 管理」（R26。#1752。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」）。
 // API は、フラグ・SaaS オーナー・操作の記録を持つ作り物で答え、書いた結果を次の読み出しへ返す
 
 const ALICE = "usr_01935b4e-7c2a-7d10-8f3e-00000000b0a1";

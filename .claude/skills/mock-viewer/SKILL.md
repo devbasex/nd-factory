@@ -58,8 +58,8 @@ open -na "Google Chrome" --args --remote-debugging-port=9223 --user-data-dir="$H
 | 止める | `npm run mock:down` |
 
 - **モックを直したら `mock:up` を打ち直す。** ファイルはイメージに焼き込むので、打ち直すまで古いまま見える。打つのは worktree の中でよい（その worktree のファイルを焼く）
-- つながると、別ウィンドウで `viewer.html#foundation`（名前に「#12」が付くページ）を開く。キャンバスの別のページは、ウィンドウの上部のボタンで切り替えて見る。特定のモックだけを起動時に開くときは、`MOCK_START` にそのモックのファイルのパスを指定する（例: `MOCK_START=/project/Organizers.dc.html npm run mock:up`）
-- 新しいモック（チャットモード。Claude セッション中心のフロント）は `MOCK_START=/ui-v12/index.html npm run mock:up` で、ミッションモードは `MOCK_START=/mission/index.html npm run mock:up` で開く。既定で開くキャンバスは古いフロントのモックである（`docs/nd-factory/mock/README.md`）
+- つながると、別ウィンドウで `viewer.html#foundation`（名前に「#12」が付くページ）を開く。特定のモックだけを起動時に開くときは、`MOCK_START` にそのモックのファイルのパスを指定する（例: `MOCK_START=/project/R01Pc.dc.html npm run mock:up`）
+- 新しいモック（チャットモード。Claude セッション中心のフロント）は `MOCK_START=/ui-v12/index.html npm run mock:up` で、ミッションモードは `MOCK_START=/mission/index.html npm run mock:up` で開く。既定で開くキャンバスは、サインインと共通の状態のモックである（`docs/nd-factory/mock/project/README.md`）
 - モックはこのウィンドウの中でだけ開ける。同じ Chrome の別のウィンドウに URL を打っても配信されない
 - 常設しない。コンテナはホストや Docker の再起動の後には戻らないので、見せ終えたら `mock:down` で止める
 - ホストの再起動の後も戻る常設（`--restart unless-stopped`）は、利用者が明示的に選んだときだけにする。そのときは `MOCK_RESTART=unless-stopped npm run mock:up` を打つ。AI は自分の判断でこの指定を付けない

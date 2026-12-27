@@ -126,7 +126,7 @@ const row = (n: number, over: Row): Row => ({
   ...over,
 });
 
-/** 詳細を確かめる作り物のサーバー。行を持ち、版を照らして変更を受ける。中身はモック（docs/nd-factory/mock/secrets）の一覧と同じ */
+/** 詳細を確かめる作り物のサーバー。行を持ち、版を照らして変更を受ける。 */
 export function secretRowsWorld({ project = false, role = "owner", locale = "ja" }: { project?: boolean; role?: "owner" | "member"; locale?: "ja" | "en" } = {}) {
   const world = secretsWorld();
   const { "acme-web": web, "acme-api": api } = PROJECT_IDS;

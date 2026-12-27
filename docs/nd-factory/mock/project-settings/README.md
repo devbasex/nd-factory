@@ -6,41 +6,7 @@
 
 プロジェクトの設定の項目「リポジトリ」で、サブリポジトリごとに巡回の種類と頻度を選ぶ（[#2684](https://github.com/devbasex/nd-factory/issues/2684)）。今の動きの決まりは [サブの巡回](../../project-settings.md#サブの巡回) にある。
 
-### 実装したフロント
-
-動かして撮ったもの。下の「実装の前のモック」と違うのは、まだ選んでいないサブの 2 点である。欄を開いても何も選んでおらず、「マージするまで開発の計画に加えない」とは書かない。計画に加えない動きは [値の無いサブリポジトリ](../../detail/ndf-settings.md#値の無いサブリポジトリ) にあるが、フロントはそのことをまだ読めないためである。
-
-| 場面 | 画像 |
-| --- | --- |
-| 今の値と次の時期 | [1280 px](issue-2841-1280-set.png)・[390 px](issue-2841-390-set.png) |
-| 「巡回を変更」を押し、「メインと同じ」を選んだ | [1280 px](issue-2841-1280-choose.png)・[390 px](issue-2841-390-choose.png) |
-| 「選ぶ」の種類と頻度、種類ごとの次の時期 | [1280 px](issue-2841-1280-pick-open.png)・[390 px](issue-2841-390-pick-open.png) |
-| 種類を 1 つも選んでいない | [390 px](issue-2841-390-none-chosen.png) |
-| Pull Request を作成した直後 | [1280 px](issue-2841-1280-created.png)・[390 px](issue-2841-390-created.png) |
-| 変更中（マージ前に開き直した） | [390 px](issue-2841-390-waiting.png) |
-| まだ選んでいない | [Pull Request が無い](issue-2841-390-unset.png)・[「巡回しない」を書く Pull Request がある](issue-2841-390-unset-pull.png) |
-| メインの動いているセッションが無い | [390 px](issue-2841-390-stopped.png) |
-| 設定を受けない前の NDF | [390 px](issue-2841-390-old.png) |
-| 読めない・Pull Request を作れなかった | [読めない](issue-2841-390-unread.png)・[作れなかった](issue-2841-390-failed.png) |
-| メンバー（変えられない） | [1280 px](issue-2841-1280-member.png)・[390 px](issue-2841-390-member.png) |
-
-### 実装の前のモック
-
-| 場面 | 画像 |
-| --- | --- |
-| 今の値と次の時期 | [1280 px](issue-2684-1280-set.png)・[390 px](issue-2684-390-set.png) |
-| 「巡回を変更」を押した（メインと同じ） | [1280 px](issue-2684-1280-same-open.png)・[390 px](issue-2684-390-same-open.png) |
-| 「選ぶ」の種類と頻度 | [1280 px](issue-2684-1280-pick-open.png)・[390 px](issue-2684-390-pick-open.png)・[負債の欄](issue-2684-390-choose-debt.png) |
-| 種類を選んである行 | [390 px](issue-2684-390-pick.png) |
-| 種類を 1 つも選んでいない | [390 px](issue-2684-390-none-chosen.png) |
-| Pull Request を作成した直後 | [1280 px](issue-2684-1280-created.png)・[390 px](issue-2684-390-created.png) |
-| 変更中（マージ前に開き直した） | [390 px](issue-2684-390-waiting.png) |
-| まだ選んでいない（追加した直後と、前から登録してあるもの） | [1280 px](issue-2684-1280-unset.png)・[390 px](issue-2684-390-unset.png) |
-| 計画が止まっている | [390 px](issue-2684-390-idle.png) |
-| メインの動いているセッションが無い | [390 px](issue-2684-390-stopped.png) |
-| 設定を受けない前の NDF | [390 px](issue-2684-390-old.png) |
-| 読み込み中・読めない・保存の失敗 | [読み込み中](issue-2684-390-loading.png)・[読めない](issue-2684-390-unread.png)・[失敗](issue-2684-390-failed.png) |
-| メンバー（変えられない） | [1280 px](issue-2684-1280-member.png)・[390 px](issue-2684-390-member.png) |
+実際のフロントがこのモックと違うのは、まだ選んでいないサブの 2 点である。欄を開いても何も選んでおらず、「マージするまで開発の計画に加えない」とは書かない。計画に加えない動きは [値の無いサブリポジトリ](../../detail/ndf-settings.md#値の無いサブリポジトリ) にあるが、フロントはそのことをまだ読めないためである。
 
 サブが無いプロジェクトでは、何も増えない。オフラインでは、今と同じくページの全体を読めない。
 
@@ -86,4 +52,4 @@ NDF は、`queue.sub_patrols` に名前の無いサブでも、棚卸しと文�
 | 言語 | `&lang=` の後に、`ja`・`en` |
 | 開く URL | `&url=` の後に、フロントの URL を `encodeURIComponent` した値。前の URL（`/t/acme?item=projects&project=acme-web` など）も渡せる |
 
-モックを直したら、`node docs/nd-factory/mock/project-settings/check.mjs http://127.0.0.1:8000/project-settings/index.html` を打つ（1〜2 分）。幅・配色・言語・場面のどの組でもはみ出さず英語に日本語が残らないこと、よくする操作のアクションの数、前の URL の移る先、足りないものが先に出ること、元に戻せること、失敗と重なり、メンバーに変える操作を出さないこと、サブの巡回を選んで開き直しても同じ値が出ることを確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。 「サブの巡回」の画像は、前に `FIGURES=docs/nd-factory/mock/project-settings` を付けて打つと撮り直す。
+モックを直したら、`node docs/nd-factory/mock/project-settings/check.mjs http://127.0.0.1:8000/project-settings/index.html` を打つ（1〜2 分）。幅・配色・言語・場面のどの組でもはみ出さず英語に日本語が残らないこと、よくする操作のアクションの数、前の URL の移る先、足りないものが先に出ること、元に戻せること、失敗と重なり、メンバーに変える操作を出さないこと、サブの巡回を選んで開き直しても同じ値が出ることを確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。
