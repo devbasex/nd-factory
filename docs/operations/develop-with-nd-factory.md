@@ -215,6 +215,8 @@ aws logs filter-log-events --log-group-name "$CHECK_INSTALLATION-deploy" \
   --log-stream-names <記録の名前> --query 'events[].message' --output text
 ```
 
+失敗と、成功に戻ったことだけを受け取るには、根で `npm run --silent deploy-notice` を打つ。出るのはコミットと段の名前だけである。何を 1 回だけ出すかは [反映の失敗の知らせ](../nd-factory/detail/pipeline.md#反映の失敗の知らせ) にある。
+
 マージしたコミットの実行が `Succeeded` なら、反映は済んでいる。後のマージに追い越された実行は `Superseded` になるので、そのコミットを含む後の実行を見る。
 
 ### 別の行の暗号文を復号できないと確かめる

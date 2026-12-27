@@ -15,7 +15,7 @@ describe("organizer.commands", () => {
     expect(row["when"]).toEqual(expect.stringMatching(/\S/));
     expect(row["command"]).toEqual(expect.stringMatching(/\S/));
     expect((row["events"] as string[]).filter((event) => !EVENTS.has(event))).toEqual([]);
-    // nd-doc・nd-approvals・session.sh はセッションのコンテナにしか無いので、手元の CLI の会話には出さない
+    // nd-doc・nd-approvals・session.sh はセッションのコンテナに、deploy-notice が使う AWS の連携はフロントから始めたセッションにしか無いので、手元の CLI の会話には出さない
     expect(row["window"]).toBe("screen");
   });
 
@@ -31,6 +31,13 @@ describe("organizer.commands", () => {
     const file = project.workflow.health.items["unused-features"]!.file;
     expect(commands["nd-feature-usage"]?.["command"]).toBe(`nd-feature-usage /work/nd-factory/${file}`);
     expect(readFileSync(new URL(".ndf/.gitignore", root), "utf8").split("\n").map((line) => `.ndf/${line}`)).toContain(file);
+  });
+
+  it("反映の失敗の知らせは、根の package.json のスクリプトを打ち、知らせた記録は Git に入らない（#2838）", () => {
+    const { scripts } = JSON.parse(readFileSync(new URL("package.json", root), "utf8")) as { scripts: Record<string, string> };
+    expect(commands["deploy-notice"]?.["command"]).toBe("npm run --silent --prefix /work/nd-factory deploy-notice");
+    expect(scripts["deploy-notice"]).toBe("node tools/checks/src/deploy-notice.ts");
+    expect(readFileSync(new URL(".ndf/.gitignore", root), "utf8").split("\n")).toContain("deploy-notice.json");
   });
 
   it("NDF を上げるコマンドは、セッションのコンテナの手順にある", () => {
