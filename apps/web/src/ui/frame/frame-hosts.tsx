@@ -1,7 +1,8 @@
 import { lazy, Suspense, useLayoutEffect } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { HostSlot } from "../../screens/frame/panel-hosts.tsx";
-import type { PanelLayout as PanelLayoutComponent, PanelLayoutProps } from "../../screens/frame/panel-layout.tsx";
+import type { PanelLayoutProps } from "../../screens/frame/layout-state.ts";
+import type { PanelLayout as PanelLayoutComponent } from "../../screens/frame/panel-layout.tsx";
 import { keptPanelWidth } from "../../screens/local/panel-width.ts";
 import { byRoutedKind, PANELS_MEDIA, type RoutedKind } from "../panels.ts";
 import type { FrameSessions } from "./frame-chat.tsx";
