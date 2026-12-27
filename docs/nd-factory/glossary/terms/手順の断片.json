@@ -1,0 +1,6 @@
+{
+  "term": "手順の断片",
+  "context": "platform",
+  "meaning": "セッションのコンテナの中の手順（session.sh）を、案内・コマンド・共通の関数の単位で 1 つずつのファイルに分けたもの。npm run generate が 1 つのファイルに組み立てる。文書を分けた「断片」とは別のもの",
+  "source": "docs/nd-factory/detail/session-images.md"
+}

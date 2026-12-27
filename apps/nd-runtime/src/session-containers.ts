@@ -3,6 +3,7 @@ import type { CloudTokens, HeartbeatContainers, SessionDocumentPlace, SessionIns
 import { CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { commitSha } from "@nd-factory/contracts/values";
+import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
@@ -405,6 +406,12 @@ export const tail = (text: string): string =>
     .trim()
     .slice(-SESSION_PROBLEM_TEXT_MAX);
 export const textOf = (result: CommandResult): string => tail(`${result.stdout}\n${result.stderr}`);
+/** 出力を 1 行ずつ伏せ字に通す */
+export const maskLines = (text: string): string =>
+  text
+    .split("\n")
+    .map((line) => String(redact(line)))
+    .join("\n");
 
 /** session.sh の consult-issue の出力から、作った Issue の URL を作った順に拾う。形の正本に合わないものは落とす */
 export function handedUrls(stdout: string): string[] {
