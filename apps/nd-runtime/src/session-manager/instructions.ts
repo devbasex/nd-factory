@@ -44,7 +44,7 @@ export function createInstructions(deps: ManagerDeps, { run, inspectContainer }:
     queue.mustBeEnabled(i);
     const { container } = sessionNames(i.session_id, machineId);
     if (i.issue === undefined || (await inspectContainer(container, i.session_id))?.running !== true) throw new SessionFailure("run_not_started", "");
-    await replaceScript(container);
+    await replaceScript(i.session_id);
     await script(await run(["exec", container, ...SCRIPT, "run", i.repository, String(i.issue)], START_MS), "run_not_started");
     return { session_id: i.session_id, generation: i.generation, kind: "run_started" };
   };

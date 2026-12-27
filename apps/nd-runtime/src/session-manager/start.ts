@@ -55,7 +55,7 @@ export type StartParts = {
 /** 始める手順のうち、分岐の多い段階 */
 function createStartStages(deps: ManagerDeps, parts: StartParts) {
   const { signal } = deps;
-  const { writeRootFile } = parts.files;
+  const { placeFile, placeBundle } = parts.files;
 
   /** Docker とストレージを確かめ、移ってくるセッションなら受け取りを始めて、共通のイメージを用意する */
   const prepareImage = async (i: SessionInstruction): Promise<void> => {
@@ -93,11 +93,11 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
     if (i.consultation !== undefined) {
       await parts.materials.noteMaterials(i, names.container, unread);
       // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
-      if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
+      if (!(await placeBundle(i.session_id, "no_managed_settings")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
     }
-    if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, names.container, dockerProblem);
+    if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, dockerProblem);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
-    if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
+    if (!(await placeFile(i.session_id, "project_image", chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
   };
 
   /** 始まった知らせ */
@@ -148,11 +148,11 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
     await placeReceivedProject(i.session_id);
     const cloned = await script(await execIn(names, ["clone", i.repository, ...branchArgs(i)], LONG_MS), "clone_failed");
     const unread = i.consultation === undefined ? [] : await withExchange(i, async () => await copyMaterials(i));
-    await restoreCarry(i, names.container, step);
+    await restoreCarry(i, step);
     const dockerProblem = await stages.attachSidecar(i, names, cloned, step);
 
     await placeHandoff(i, names.container, step);
-    await placeValues(i, names.container, running, keepsValues, step);
+    await placeValues(i, running, keepsValues, step);
 
     step("claude");
     await stages.furnish(i, names, chosen, unread, dockerProblem);

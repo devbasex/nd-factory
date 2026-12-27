@@ -58,7 +58,7 @@ export const refuse = (message: string): never => {
 };
 
 /** 自分のマシンの、役目が `role` のコンテナの ID。無いか違うコンテナなら null。名前は後から別のコンテナを指しうるので、ID で打つ */
-export async function ownContainerId({ docker, machineId }: DockerOperationDeps, container: string, role: string): Promise<string | null> {
+export async function ownContainerId({ docker, machineId }: Pick<DockerOperationDeps, "docker" | "machineId">, container: string, role: string): Promise<string | null> {
   const format = `{{.Id}} {{index .Config.Labels "${LABEL}.machine"}} {{index .Config.Labels "${LABEL}.role"}}`;
   const found = await docker(["container", "inspect", "--format", format, container], { timeoutMs: DOCKER_SHORT_MS });
   const [id = "", machine, itsRole] = found.stdout.trim().split(" ");

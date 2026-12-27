@@ -1,20 +1,23 @@
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import type { CommandResult, CommandRunner } from "../../src/command.ts";
 import { runDockerOperation } from "../../src/docker-operations.ts";
 import { createExecStreams } from "../../src/docker-operations/streams.ts";
+import { RpcRefusal } from "../../src/rpc-peer.ts";
 import { PUBLISHED_SESSION_IMAGE, readSessionFiles } from "../../src/session-image.ts";
 import type { SessionManager, SessionManagerDeps } from "../../src/session-containers.ts";
 import { createSessionManager } from "../../src/session-manager.ts";
 import { noOperationTargets } from "./runtime-container.ts";
 
-type Given = Omit<SessionManagerDeps, "operate"> & { /** 反映のパイプラインが置いたセッションのイメージ */ readonly published?: string | null; /** 決めた操作が打つ `docker`。省くと、手順が直に打つものと同じ */ readonly operationDocker?: CommandRunner };
+type Given = Omit<SessionManagerDeps, "operate"> & { /** 反映のパイプラインが置いたセッションのイメージ */ readonly published?: string | null; /** 決めた操作が打つ `docker`。省くと、手順が直に打つものと同じ */ readonly operationDocker?: CommandRunner; /** 本体が断る決めた操作。省くと断らない */ readonly refuses?: (operation: DockerOperation) => boolean };
 
-/** セッションの管理を、本物の決めた操作（docker-operations.ts）を同じ `docker` で直に行う形で組み立てる。nd ランタイムのつなぎ方（run.ts）と同じにする */
-export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, operationDocker, ...given }: Given): SessionManager {
+/** セッションの管理を、本物の決めた操作（docker-operations.ts）を同じ `docker` で直に行う形で組み立てる。nd ランタイムのつなぎ方（run.ts）と同じにする。`onOperation` は、行った操作と結果を受ける */
+export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, operationDocker, refuses = () => false, ...given }: Given, onOperation: (operation: DockerOperation, result: unknown) => void = () => undefined): SessionManager {
   const never = new AbortController().signal;
   const manager: SessionManager = createSessionManager({
     ...given,
-    operate: async (operation, watch) =>
-      await runDockerOperation(
+    operate: async (operation, watch) => {
+      if (refuses(operation)) throw new RpcRefusal(-32602, "断る");
+      const result = await runDockerOperation(
         {
           ...noOperationTargets,
           docker: operationDocker ?? given.docker,
@@ -26,7 +29,10 @@ export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, op
           ...watch,
         },
         operation,
-      ),
+      );
+      onOperation(operation, result);
+      return result;
+    },
   });
   return manager;
 }

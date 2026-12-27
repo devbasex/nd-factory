@@ -97,7 +97,7 @@ covers:
 
 ### クラウドの CLI
 
-`aws` と `gcloud` は、[要るセッション](secrets.md#aws-と-google-cloud) のコンテナにだけ入れる。イメージには入れず、重ねる層も作らない。nd ランタイムが `docker exec --user 0` で `session/clis.sh` に CLI の名前を渡して打ち、無ければ `/opt`（`aws-cli`・`google-cloud-sdk`）に置いて `/usr/local/bin` に入口を作る（`src/session-manager/container-tools.ts` の `updateClis`・`ensureCloudClis`）。打つのは、始める・再開するときの [AI の CLI を最新にする](#ai-の-cli-を最新にする) 段と、[動いているセッションへ後から渡す](secrets.md#クラウドの-cli) ときである。
+`aws` と `gcloud` は、[要るセッション](secrets.md#aws-と-google-cloud) のコンテナにだけ入れる。イメージには入れず、重ねる層も作らない。nd ランタイムが、[決めた操作](session-containers.md#セッションのコンテナの決めた操作) の中で `session/clis.sh` に CLI の名前を渡して root で打ち、無ければ `/opt`（`aws-cli`・`google-cloud-sdk`）に置いて `/usr/local/bin` に入口を作る。打つのは、始める・再開するときの [AI の CLI を最新にする](#ai-の-cli-を最新にする) 段（`session_clis_update`）と、[動いているセッションへ後から渡す](secrets.md#クラウドの-cli) とき（`session_secrets_give`）である。
 
 | 入れるもの | 展開して増える大きさ | 取得する大きさ |
 | --- | --- | --- |

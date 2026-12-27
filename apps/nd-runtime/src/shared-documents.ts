@@ -16,7 +16,7 @@ import { isErrno } from "./state.ts";
 // セッションのコンテナと開発コンテナの中の `nd-doc`（docs/nd-factory/shared-documents.md の「出す・直す」）。共有文書を置き場のリポジトリへ直に push し、
 // URL を返す。会話の作業場所には触れず、一時の bare の clone の中でコミットを組む。API は呼べない（I29）ので、置き場はファイルで受ける
 
-/** 置き場を書いたファイル。nd ランタイムが root で置く（session-manager/placed-lists.ts） */
+/** 置き場を書いたファイル。nd ランタイムが root で置く（docker-operations/session-files.ts） */
 export const DOCUMENT_PLACE_FILE = "/opt/nd-session/nd-doc.json";
 /** 開発コンテナでの置き場のファイル（dev-container-relay.ts）。使えるプロジェクトの全部が入る */
 export const DEV_DOCUMENT_PLACE_FILE = "/opt/nd-runtime/nd-doc.json";

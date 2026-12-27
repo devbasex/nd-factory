@@ -1,4 +1,3 @@
-import { SESSION_PROJECT_FILE } from "../session-project.ts";
 import { LONG_MS, SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
@@ -7,7 +6,7 @@ import type { ContainerFiles } from "./container-files.ts";
 // プロジェクトの設定の写し（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）
 
 /** プロジェクトの設定の写し */
-export function createPlacedProjects(deps: ManagerDeps, { run }: SessionHost, { follow }: InstructionQueue, { writeRootFile }: ContainerFiles) {
+export function createPlacedProjects(deps: ManagerDeps, { run }: SessionHost, { follow }: InstructionQueue, { placeFile }: ContainerFiles) {
   const { machineId, signal } = deps;
   /** 最後に受け取った、セッションごとのプロジェクトの設定の写し（JSON） */
   const receivedProjects = new Map<string, string>();
@@ -17,15 +16,14 @@ export function createPlacedProjects(deps: ManagerDeps, { run }: SessionHost, { 
   /** 写しを置く。`sync` なら、置いた後に session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。置けたら真 */
   const placeProject = async (sessionId: string, text: string, sync: boolean): Promise<boolean> => {
     placedProjects.set(sessionId, text);
-    const { container } = sessionNames(sessionId, machineId);
-    if (!(await writeRootFile(container, SESSION_PROJECT_FILE, text))) {
+    if (!(await placeFile(sessionId, "project", text))) {
       // 待つ間に新しい写しを置き始めていれば、その結果に任せる
       if (placedProjects.get(sessionId) === text) placedProjects.delete(sessionId);
       if (signal?.aborted !== true) deps.onProblem("session_project_not_placed");
       return false;
     }
     if (!sync || text === "") return true;
-    const synced = await run(["exec", container, ...SCRIPT, "project"], LONG_MS).catch(() => null);
+    const synced = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "project"], LONG_MS).catch(() => null);
     if (synced?.code !== 0 && signal?.aborted !== true) deps.onProblem("session_project_not_synced");
     return true;
   };
