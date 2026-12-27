@@ -1955,6 +1955,33 @@ describe("削除", () => {
     expect(await at.remove(UNSAVED, 4)).toMatchObject([{ kind: "deleted" }]);
   });
 
+  it.each([
+    ["動いているまま断ったら、入れ替えを続ける", true, null, "unsaved", false],
+    ["止まっていれば、断っても入れ替えをやめる", false, null, "unsaved", true],
+    ["動いていて削除が進めば、入れ替えをやめる", true, UNSAVED, "deleted", true],
+  ] as const)("クラウドの証明: %s（#3054）", async (_name, running, confirmed, kind, stopsRenewal) => {
+    const docker = fakeDocker();
+    const forgotten: string[] = [];
+    const m = manager(docker, { forgetCloudTokens: (id: string) => forgotten.push(id) });
+    await process(m, instruction());
+    docker.containers.get(NAMES.container)!.running = running;
+    docker.scripts["unsaved"] = ok(JSON.stringify(UNSAVED));
+    forgotten.length = 0;
+    expect(await process(m, instruction({ kind: "delete", generation: 2, confirmed }))).toMatchObject([{ kind }]);
+    expect(forgotten.includes(SES)).toBe(stopsRenewal);
+  });
+
+  it("クラウドの証明: 作業のボリュームが無くても、削除が進めば入れ替えをやめる（#3054）", async () => {
+    const docker = fakeDocker();
+    const forgotten: string[] = [];
+    const m = manager(docker, { forgetCloudTokens: (id: string) => forgotten.push(id) });
+    await process(m, instruction());
+    docker.volumes.delete(NAMES.work);
+    forgotten.length = 0;
+    expect(await process(m, instruction({ kind: "delete", generation: 2 }))).toMatchObject([{ kind: "deleted" }]);
+    expect(forgotten).toContain(SES);
+  });
+
   it("調べられないときも、確認なしに消さない", async () => {
     const at = await started();
     for (const result of [bad(1, "fatal"), ok("読めない")]) {
@@ -2513,6 +2540,35 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const asked = server.cloudTokenRequests.length;
     await h.runFor(30 * 60_000, 60_000);
     expect(server.cloudTokenRequests.length).toBe(asked + 1);
+    expect((await readRunState(h.dir)).cloud_tokens ?? []).toEqual([]);
+  });
+
+  it("削除を保存していない作業のために断った後も、クラウドの証明を期限の前に入れ替える。削除が進んだら求め直さない（#3054）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const tokens = (n: number): CloudTokens => ({ expires_at: new Date(h!.clock.now() + 20 * 60_000).toISOString(), aws: { token: `acme-cloud-token-${n}`, role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } });
+    server.cloudTokens = tokens(1);
+    server.sessionInstructions = [instruction({ cloud_tokens: true })];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+    docker.scripts["unsaved"] = ok(JSON.stringify(UNSAVED));
+    server.sessionInstructions = [instruction({ generation: 2, kind: "delete" })];
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "unsaved"));
+
+    server.cloudTokens = tokens(2);
+    await h.runFor(10 * 60_000, 60_000);
+    const written = docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => (JSON.parse(c.input) as CloudTokens).aws?.token);
+    expect(written.slice(0, 2)).toEqual(["acme-cloud-token-1", "acme-cloud-token-2"]);
+    expect(server.cloudTokenRequests[1]).toEqual({ session_id: SES, generation: 2 });
+
+    server.sessionInstructions = [instruction({ generation: 3, kind: "delete", confirmed: UNSAVED })];
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "deleted"));
+    const asked = server.cloudTokenRequests.length;
+    await h.runFor(30 * 60_000, 60_000);
+    expect(server.cloudTokenRequests.length).toBe(asked);
     expect((await readRunState(h.dir)).cloud_tokens ?? []).toEqual([]);
   });
 
