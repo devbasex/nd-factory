@@ -57480,6 +57480,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "developer_mode": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57494,7 +57497,8 @@
                     "created_at",
                     "updated_at",
                     "local_browser_id",
-                    "opened_at"
+                    "opened_at",
+                    "developer_mode"
                   ],
                   "additionalProperties": false
                 }

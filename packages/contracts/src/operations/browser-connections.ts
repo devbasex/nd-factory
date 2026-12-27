@@ -23,6 +23,8 @@ const connection = z.strictObject({
   // 最後につないだ Chrome と、初めにつないだ時刻（途切れただけのつなぎ直しでは変えない）。まだつないでいなければ null
   local_browser_id: idOf("lbr").nullable(),
   opened_at: at.nullable(),
+  // 開発者モードの接続か。つなぐ前の頼みなら、今つなぐと開発者モードになるか
+  developer_mode: z.boolean(),
 });
 type Connection = z.infer<typeof connection>;
 
@@ -42,6 +44,7 @@ const connectionOf = (over: Partial<Connection>): Connection => ({
   updated_at: "2026-01-03T00:00:00.000Z",
   local_browser_id: null,
   opened_at: null,
+  developer_mode: false,
   ...over,
 });
 const OPENED = { local_browser_id: BROWSER, opened_at: "2026-01-03T00:01:00.000Z" };
@@ -56,7 +59,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     result: okList(connection),
     rowId: "connection_id",
     reasons,
-    examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open" })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "finished" })]), list([])] },
+    examples: { normal: [list([connectionOf({})])], edge: [list([connectionOf({ ...OPENED, state: "open", developer_mode: true })]), list([connectionOf({ ...OPENED, state: "closed", end_reason: "finished" })]), list([])] },
   }),
   // つなぐ相手のセッションの名前。会話と一覧を読み込まない、接続専用のページが使う。頼みがまだ無くても返す。
   // name は、名前を付ける前に作ったセッションに名前が付くまで null

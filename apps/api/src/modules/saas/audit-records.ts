@@ -50,7 +50,7 @@ function changeOf(change: AuditSaasChange, names: ReadonlyMap<string, string>, p
   return { ...rest, display_name, project: name === undefined ? null : { project_id, name } };
 }
 
-export async function listSaasAuditRecords(db: Db, item: ListItem, visible: () => Promise<readonly string[]>): Promise<HandlerOutput> {
+export async function listSaasAuditRecords(db: Db, item: ListItem, reader: Id<"usr">, visible: () => Promise<readonly string[]>): Promise<HandlerOutput> {
   if (item.cursor !== undefined && !isCursor(item.cursor)) return { result: failed(400, "item_invalid"), writes: [] };
   const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
   const sort = item.cursor === undefined ? undefined : ({ column: "sk", op: "<", value: item.cursor } as const);
@@ -69,7 +69,8 @@ export async function listSaasAuditRecords(db: Db, item: ListItem, visible: () =
     actor: actorOf(row, names, numbers),
     operation: row.operation,
     changes: (row.saas ?? []).map((c) => changeOf(c, names, projects)),
-    developer_mode: row.developer_mode?.kind ?? null,
+    // チームの監査ログ（modules/audit）と同じく、操作した本人にだけ返す
+    developer_mode: userOf(row) === reader ? (row.developer_mode?.kind ?? null) : null,
   }));
   return { result: { ok: true, items, next_cursor: more ? sortKeyOf(shown.at(-1)!) : null }, writes: [] };
 }

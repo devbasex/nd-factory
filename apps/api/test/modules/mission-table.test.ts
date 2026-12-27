@@ -468,7 +468,10 @@ describe("開発者モードの接続の印を付けて、本人のログイン�
     expect((await w.read(ME, "approvals.get", { approval_id: answer.approval_id })).item["answer"]).toMatchObject({ developer_mode: "connected" });
     expect((await w.read(ME, "audit_records.list", { team_id: TEAM })).items.find((row) => row["operation"] === "approvals.answer")).toMatchObject({ actor: { kind: "human" }, developer_mode: "connected" });
     expect(await signedIn(w, ME)("saas_owners.add", { user_id: OUTSIDER })).toMatchObject({ status: 200 });
-    expect((await w.read(human(MEMBER), "saas_audit_records.list", {})).items[0]).toMatchObject({ operation: "saas_owners.add", developer_mode: "connected" });
+    // SaaS 管理の監査ログでも、操作した本人にだけ印を返す
+    for (const [who, developer_mode] of [[ME, "connected"], [human(MEMBER), null]] as const) {
+      expect((await w.read(who, "saas_audit_records.list", {})).items[0]).toMatchObject({ operation: "saas_owners.add", developer_mode });
+    }
 
     await w.read(ME, "browser_connections.close", { ...target, reason: "page" });
     await signedIn(w, ME)("approvals.list", {});

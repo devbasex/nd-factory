@@ -81,6 +81,10 @@ await page.locator(".toast").waitFor({ state: "detached", timeout: 10_000 });
 check("トーストは自動で消える", (await bar.count()) === 0);
 await open("scene=on&dev=on");
 check("つないでいる間の印に、開発者モードと出す", (await bar.innerText()).includes("開発者モード"));
+await press("切断");
+check("開発者モードの接続を切ると、取り出された token への備えを出す", (await page.locator(".toast").innerText()).includes("サインアウトしてください"));
+await press("閉じる");
+check("開発者モードの案内は「×」で消える", (await page.locator(".toast").count()) === 0);
 
 // 5. 設定の一覧と、SaaS 管理の切り替え
 await open("scene=settings");
