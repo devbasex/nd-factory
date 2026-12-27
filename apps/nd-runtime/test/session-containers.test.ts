@@ -2485,6 +2485,37 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
+  it("クラウドの証明は、始めた後の指示で進んだ世代で求め、渡さないと返っても、動いている間は求め直す。止まっていたらやめる（#3040）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const tokens = (n: number): CloudTokens => ({ expires_at: new Date(h!.clock.now() + 20 * 60_000).toISOString(), aws: { token: `acme-cloud-token-${n}`, role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } });
+    server.cloudTokens = tokens(1);
+    server.sessionInstructions = [instruction({ cloud_tokens: true })];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
+    server.sessionInstructions = [instruction({ generation: 2, kind: "push" })];
+    await h.runUntil(() => server.sessionReports.some((r) => r.generation === 2));
+
+    const written = () => docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => (JSON.parse(c.input) as CloudTokens).aws?.token);
+    server.cloudTokens = null;
+    await h.runUntil(() => server.cloudTokenRequests.length === 2);
+    expect(server.cloudTokenRequests.at(-1)).toEqual({ session_id: SES, generation: 2 });
+    server.cloudTokens = tokens(2);
+    await h.runUntil(() => written().length === 2);
+    expect(written()).toEqual(["acme-cloud-token-1", "acme-cloud-token-2"]);
+
+    // 指示を受けずにコンテナが止まった
+    server.cloudTokens = null;
+    docker.containers.get(NAMES.container)!.running = false;
+    const asked = server.cloudTokenRequests.length;
+    await h.runFor(30 * 60_000, 60_000);
+    expect(server.cloudTokenRequests.length).toBe(asked + 1);
+    expect((await readRunState(h.dir)).cloud_tokens ?? []).toEqual([]);
+  });
+
   it("知らされた指示を受け取って動かし、知らせを送り、次のハートビートにコンテナを載せる。会話を送らない設定でも動く", async () => {
     h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, send_declined: true } });
     const server = h.server;
