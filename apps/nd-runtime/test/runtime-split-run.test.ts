@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
-import { RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
+import { CHANNEL_PROTOCOL, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
 import { createClock } from "@nd-factory/core/clock";
 import { signRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { afterEach, expect, it } from "vitest";
@@ -15,12 +15,13 @@ import { RUNTIME_FILE } from "../src/install.ts";
 import { takeMessage } from "../src/messages.ts";
 import { UPDATE_FILE } from "../src/runtime-update.ts";
 import { updateState } from "../src/state.ts";
+import { sessionNames } from "../src/session-containers.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { addContainerSession, collectExecs, fakeDocker, makeContainer } from "./fixtures/collector.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { type FakePartDocker, fakePartDocker } from "./fixtures/runtime-container.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
-import { FAKE_NODE_DIST } from "./support.ts";
+import { FAKE_NODE_DIST, MACHINE_ID } from "./support.ts";
 
 // 本体とコンテナの部分に分けた nd ランタイムを、`run` の全体で通す（#1765）
 
@@ -113,7 +114,7 @@ it("本体より新しい版が配られていれば、コンテナの部分を�
   h.server.signer = api.sign;
   await writeFile(join(h.dir, RUNTIME_FILE), "// 本体\n");
   h.io.io.scriptPath = join(h.dir, RUNTIME_FILE);
-  const container = { version: "2026.1222.901", sha256: sha256Hex(PART), protocol: 2 };
+  const container = { version: "2026.1222.901", sha256: sha256Hex(PART), protocol: CHANNEL_PROTOCOL + 1 };
   h.server.runtimeUpdate = {
     release: { version: "2026.1222.900", url: "https://nd.example.com/downloads/nd-runtime-0123456789ab.mjs", manifest: await signRuntimeManifest(api.distribution, { version: "2026.1222.900", sha256: "ab".repeat(32), container }) },
     wanted: null,
@@ -197,3 +198,54 @@ it("更新で起き直した直後でも、応答が前面のコマンドを実�
   expect(stops).toEqual([]);
   expect(h.server.invalid).toBe(0);
 });
+
+it("承認の読み取りと端末の見分けを、更新で開いた通り道のコンテナの部分へ移し、切れている間は本体で読む。動いているセッションは止めない（#1766）", async () => {
+  h = await createHarness();
+  const volume = join(h.root, "nd-relay");
+  await mkdir(volume, { recursive: true });
+  const id = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
+  const name = sessionNames(id, MACHINE_ID).container;
+  const version = "2026.1227.900";
+  await writeFile(join(h.dir, "nd-runtime-container.mjs"), PART);
+  await writeFile(join(h.dir, "runtime-container.json"), JSON.stringify({ current: { version, sha256: sha256Hex(PART), protocol: 1 }, previous: null, body: version, failed: null, replaced: true }));
+  const part = fakePartDocker(volume);
+  part.containers.set(name, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session" }, image: "x" });
+  const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+  let what = "本番へのマージ";
+  /** `ndf run --status` を打った所。コンテナの部分は確かめた ID で、本体は名前で打つ */
+  const statuses: string[] = [];
+  const touched: string[] = [];
+  const sessionDocker: CommandRunner = async (args, opts) => {
+    if (args[0] === "version") return ok("29.0.0");
+    if (args[0] === "ps") return ok(`${id} running`);
+    if (["stop", "kill", "rm", "restart"].includes(args[0]!) && args.some((arg) => arg.includes(name))) touched.push(args.join(" "));
+    if (args[0] !== "exec" || !args.some((arg) => arg === name || arg === `id-${name}`)) return await part.run(args, opts);
+    if (args.includes("git")) return ok("https://github.com/acme/web.git\n");
+    if (args.includes("--status")) {
+      if (!args.includes("supervisor")) statuses.push(args.includes(name) ? "body" : "part");
+      return ok(JSON.stringify({ items: args.includes("supervisor") ? [] : [{ name: "#12", result: "waiting", step: "approve_merge", reason: null, pr: 80, usd: 0, updated_at: "2026-12-13T14:00:00+00:00", approval: { what } }], metrics: { status_version: 1 } }));
+    }
+    if (args.includes("ask")) return ok(JSON.stringify({ items: [], metrics: { ask_version: 1 } }));
+    return ok("web");
+  };
+  h.start({
+    version,
+    node: { dist: FAKE_NODE_DIST, arch: "s390x", version: FAKE_NODE_DIST.version },
+    collector: createCollectorContext(fakeDocker(volume, { collector: "missing" }).run, {}, join(h.dir, "nd-runtime.mjs")),
+    sessionDocker,
+    editorExec: part.exec,
+  });
+  const digests = () => h!.server.heartbeats.at(-1)?.approvals_waiting?.[0]?.digests ?? [];
+  await h.runUntil(() => statuses.includes("part") && digests().length === 1);
+  const [before] = digests();
+
+  // 通り道が開けない間も、変わった承認を本体が読んで知らせる
+  part.agent = async () => undefined;
+  part.cut();
+  statuses.length = 0;
+  what = "書き直した承認";
+  await h.runUntil(() => digests().length === 1 && digests()[0] !== before);
+  expect(new Set(statuses)).toEqual(new Set(["body"]));
+  expect(touched).toEqual([]);
+  expect(h.server.invalid).toBe(0);
+}, 60_000);

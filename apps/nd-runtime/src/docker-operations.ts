@@ -1,17 +1,25 @@
-import { type DockerOperation, dockerOperation, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
+import { type DockerOperation, dockerOperation, RPC_ERROR, type SessionExecOutcome } from "@nd-factory/contracts/runtime-channel";
 import type { CommandRunner } from "./command.ts";
 import { RpcRefusal } from "./rpc-peer.ts";
-import { LABEL } from "./session-containers.ts";
+import { LABEL, sessionNames } from "./session-containers.ts";
+import type { Mask } from "./session-secrets.ts";
+import { sessionRunner } from "./session-shell.ts";
 
 // Docker の決めた操作（docs/nd-factory/runtime-split.md の「Docker の決めた操作」）。Docker を操作するのは本体だけで、
 // nd ランタイムのコンテナは、ここの一覧の名前と、型の決まった引数だけを頼める。`docker` の引数は本体が組む
 
 const DOCKER_SHORT_MS = 30_000;
-const EXEC_MS = 60_000;
 /** セッションのコンテナの利用者（session/base.Dockerfile）。管理者では打たない */
 const SESSION_USER = "node";
 
-export type DockerOperationDeps = { docker: CommandRunner; machineId: string };
+export type DockerOperationDeps = {
+  docker: CommandRunner;
+  machineId: string;
+  /** セッションへ渡したシークレットの値を伏せる。分からなければ null */
+  maskOf: (sessionId: string) => Promise<Mask | null>;
+  /** 通り道が閉じた。打っている途中のコマンドを止める */
+  signal?: AbortSignal;
+};
 
 const refuse = (message: string): never => {
   throw new RpcRefusal(RPC_ERROR.invalidParams, message);
@@ -35,9 +43,15 @@ const OPERATIONS: Operations = {
       return id === "" ? [] : [{ id, running: state === "running" }];
     });
   },
-  session_exec: async (deps, { container, command, input }) => {
-    const id = await ownSessionId(deps, container);
-    return await deps.docker(["exec", ...(input === undefined ? [] : ["--interactive"]), "--user", SESSION_USER, id, ...command], { timeoutMs: EXEC_MS, ...(input === undefined ? {} : { input }) });
+  session_exec: async (deps, { session_id, command, args, cwd, timeout_ms }): Promise<SessionExecOutcome> => {
+    const id = await ownSessionId(deps, sessionNames(session_id, deps.machineId).container);
+    const run = sessionRunner(deps.docker, ["--user", SESSION_USER, id], command, async () => await deps.maskOf(session_id));
+    try {
+      return await run(args, { timeoutMs: timeout_ms, ...(cwd === undefined ? {} : { cwd }), ...(deps.signal === undefined ? {} : { signal: deps.signal }) });
+    } catch (error) {
+      // 時間切れなどの種類だけを返し、呼んだ側が今までと同じに見分ける
+      return { error: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "failed" };
+    }
   },
 };
 

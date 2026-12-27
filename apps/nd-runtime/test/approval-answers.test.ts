@@ -8,6 +8,7 @@ import { type AnswerRunnerDeps, APPROVAL_ANSWERS_FILE, createAnswerRunner } from
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { readSupervisorApprovals, readRunApprovals } from "../src/ndf-runs.ts";
 import { askOf } from "../src/session-asks.ts";
+import { createSessionJobs } from "../src/session-jobs.ts";
 import { approvalKey, keepWaiting, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../src/session-approvals.ts";
 
 const T0 = Date.parse("2026-12-13T15:00:00Z");
@@ -24,6 +25,13 @@ const NO_EVIDENCE: Evidence = {
     throw new Error("開発のセッションに証拠を置いた");
   },
 };
+
+/** コンテナが動いていないので、仕事を頼まない */
+const NO_JOBS = createSessionJobs({
+  runnerOf: () => async () => {
+    throw new Error("動いていないコンテナでコマンドを打った");
+  },
+});
 
 let root: string;
 let dir: string;
@@ -68,7 +76,8 @@ async function setup(ndf: CommandRunner, evidence: Evidence = NO_EVIDENCE) {
     const runner = createAnswerRunner({
       dir,
       nowMs: () => clock.ms,
-      sessionPlace: async (id) => (id === SESSION ? { container_id: id, run } : null),
+      isRunning: async (id) => id === SESSION,
+      jobs: createSessionJobs({ runnerOf: (_id, command) => run(command) }),
       ...evidence,
       onDone: () => undefined,
       onProblem: (reason) => problems.push(reason),
@@ -533,7 +542,7 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       ["request_changes", "テストが足りない", ["--reject=7", `--head=${MERGE.head}`, "--reason=テストが足りない"]],
     ] as const) {
       factory.calls.length = 0;
-      const runner = createAnswerRunner({ dir, nowMs: () => T0, sessionPlace: async (id) => (id === SESSION ? factory.place : null), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
+      const runner = createAnswerRunner({ dir, nowMs: () => T0, isRunning: async (id) => id === SESSION, jobs: createSessionJobs({ runnerOf: (_id, command) => factory.place.run(command) }), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
       runner.accept([{ kind: "approval", container_id: SESSION, repository: "acme/plugins", issue: 7, answer_id: ANSWER, digest, word, reason }]);
       await runner.idle();
       expect(runner.results()).toEqual([]);
@@ -562,7 +571,7 @@ describe("サブリポジトリ（同じコンテナの別のクローン）の�
       expect(request).toMatchObject({ repository: "acme/plugins", issue: 6479 });
       expect(request).not.toHaveProperty("repo");
 
-      const runner = createAnswerRunner({ dir, nowMs: () => T0, sessionPlace: async (id) => (id === SESSION ? factory.place : null), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
+      const runner = createAnswerRunner({ dir, nowMs: () => T0, isRunning: async (id) => id === SESSION, jobs: createSessionJobs({ runnerOf: (_id, command) => factory.place.run(command) }), ...NO_EVIDENCE, onDone: () => undefined, onProblem: () => undefined });
       runner.accept([{ kind: "ask", container_id: SESSION, repository: "acme/plugins", issue: 6479, answer_id: ANSWER, digest, question_id: VERIFY.id, option: "期待どおり", note: null, by: "acme-dev" }]);
       await runner.idle();
       expect(factory.calls.map(({ cwd }) => cwd)).toEqual([SUB]);
@@ -624,10 +633,11 @@ describe("答えを順に処理する仕組み（現状固定）", () => {
     const runner = createAnswerRunner({
       dir,
       nowMs: () => T0,
-      sessionPlace: async () => {
+      isRunning: async () => {
         if (broken) throw new Error("読めない");
-        return null;
+        return false;
       },
+      jobs: NO_JOBS,
       ...NO_EVIDENCE,
       onDone: () => void (done += 1),
       onProblem: (reason) => problems.push(reason),
@@ -660,10 +670,11 @@ describe("答えを順に処理する仕組み（現状固定）", () => {
     const runner = createAnswerRunner({
       dir,
       nowMs: () => T0,
-      sessionPlace: async () => {
+      isRunning: async () => {
         asked += 1;
-        return null;
+        return false;
       },
+      jobs: NO_JOBS,
       ...NO_EVIDENCE,
       signal: stop.signal,
       onDone: () => void (done += 1),

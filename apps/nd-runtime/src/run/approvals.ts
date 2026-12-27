@@ -1,8 +1,9 @@
 import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
 import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
-import { createTriageQueue, outcomeOf, type PlacedTriage, retractAsk, triagesOf, writeTriageOutcome } from "../approval-triages.ts";
-import { approvalKey, type Askers, cloneFor, keepWaiting, type OpenIssues, type PlaceApprovals, readSessionApprovals, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
+import { createTriageQueue, outcomeOf, type PlacedTriage, triagesOf } from "../approval-triages.ts";
+import { approvalKey, type Askers, keepWaiting, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import { isSettled, isUnanswered, type Link, type Step } from "./link.ts";
@@ -24,7 +25,9 @@ export type ApprovalsDeps = {
 
 export function createApprovals({ dir, log, now, signal }: RunBase, { link, sessions, askersOf, readSoon, onTouched }: ApprovalsDeps) {
   const { exchange, finish, handleFailure } = link;
-  const sessionPlaces = sessions.places;
+  const { jobs } = sessions;
+  /** 動いているセッションの ID */
+  const runningIds = async (): Promise<string[]> => (await sessions.places()).map((place) => place.container_id);
   /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値の一覧（メモリ） */
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
@@ -32,11 +35,9 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
   const rejectedApprovals = new Set<string>();
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
-  /** 質問の Issue のうち、開いていると読めたもの（メモリ）。閉じた Issue の質問は取り下げる */
-  const openAskIssues: OpenIssues = new Map();
   /** 待っている承認を読み直す。変わっていれば真 */
   const read = async (at: number): Promise<boolean> => {
-      const waiting = await readSessionApprovals(await sessionPlaces(), signal, openAskIssues, at);
+      const waiting = await jobs.read_approvals({ session_ids: await runningIds(), now: at });
       if (signal?.aborted === true) return false;
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;
@@ -48,22 +49,20 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   /** サーバーの結果をコンテナへ書き戻す。取り下げは、NDF で質問を取り下げてから書く。終わりは待たず、会話の送信を止めない */
   const finishTriages = (items: readonly PlacedTriage[], results: readonly ApprovalTriageResult[]): void => {
     void (async () => {
-      const places = await sessionPlaces();
+      const running = await runningIds();
       for (const [index, item] of items.entries()) {
-        const place = places.find((p) => p.container_id === item.container_id);
-        if (place === undefined) continue;
-        const found = placeApprovals?.find((p) => p.container_id === item.container_id)?.approvals.find((a) => a.digest === item.digest);
-        const retract = async (questionId: string, reason: string): Promise<string | null> => {
-          const clone = found === undefined ? null : await cloneFor(place, found.repository, signal);
-          return clone === null ? "質問を出したリポジトリのクローンが見つからない" : await retractAsk(place, clone.path, questionId, reason, signal);
-        };
+        const session_id = item.container_id;
+        if (!running.includes(session_id)) continue;
+        const found = placeApprovals?.find((p) => p.container_id === session_id)?.approvals.find((a) => a.digest === item.digest);
+        const retract = async (question_id: string, reason: string): Promise<string | null> =>
+          found === undefined ? "質問を出したリポジトリのクローンが見つからない" : await jobs.retract_ask({ session_id, repository: found.repository, question_id, reason });
         // 捌きの控えに書く Issue（#1447）
         const issue = found === undefined || found.issue === null ? null : `${found.repository}#${found.issue}`;
         // 断られた取り次ぎの資料に、元の質問の使える選択肢を添える（#1489）
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
         // 断られた要求の承認に、モックの直し方を添える（#1698・#2560）
         const gate = found === undefined ? null : gateOf(found.step);
-        await writeTriageOutcome(place, item.request_id, await outcomeOf(item, results[index], retract, issue, askLabels, gate), signal);
+        await jobs.write_triage_outcome({ session_id, request_id: item.request_id, outcome: await outcomeOf(item, results[index], retract, issue, askLabels, gate) });
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       readSoon();
@@ -75,7 +74,8 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const answerRunner = createAnswerRunner({
     dir,
     nowMs: now,
-    sessionPlace: async (containerId) => (await sessionPlaces()).find((place) => place.container_id === containerId) ?? null,
+    isRunning: async (containerId) => (await runningIds()).includes(containerId),
+    jobs,
     takesEvidence: sessions.manager.takesApprovalEvidence,
     placeEvidence: sessions.manager.placeApprovalEvidence,
     signal,

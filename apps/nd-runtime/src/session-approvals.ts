@@ -1,9 +1,8 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
-import type { IssueTracker } from "@nd-factory/contracts/values";
+import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
-import type { Approval } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
 import { githubRepoOf, readRunApprovals, readSupervisorAskings, UNKNOWN_VERSION } from "./ndf-runs.ts";
 import { type AskApproval, readAsks } from "./session-asks.ts";
@@ -14,13 +13,6 @@ import { trackerOfProject } from "./session-queues.ts";
 
 /** 動いているセッションのコンテナ 1 つ。`run` は、コンテナの中でコマンドを打つ実行器を返す */
 export type SessionPlace = { container_id: WaitingPlace["container_id"]; run: (command: string) => CommandRunner };
-/** 承認の行の元。`ndf run` の承認・計画（スーパーバイザー）の行・`ndf ask` の質問か検証依頼。手元だけで使い、サーバーへは送らない */
-type ApprovalSource = "run" | "plan" | "ask";
-/** 待っている承認 1 件と、それを登録するリポジトリ（主リポジトリかサブリポジトリの GitHub の owner/name）と、GitHub でないときのチケットの管理先 */
-type PlaceApproval = Approval & { pr: number | null; repository: string; tracker?: IssueTracker; source: ApprovalSource; asker?: string | null };
-/** コンテナ 1 つの、今待っている承認。repository は主リポジトリ */
-export type PlaceApprovals = { container_id: WaitingPlace["container_id"]; repository: string; approvals: readonly PlaceApproval[] };
-
 /** コンテナの中のクローンの場所の形（`/work/<名前>`）。主リポジトリとサブリポジトリのクローンはここに置く（session-project.ts） */
 const CLONE_PATH = /^\/work\/[A-Za-z0-9._-]+$/;
 

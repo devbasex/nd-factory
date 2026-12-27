@@ -138,6 +138,7 @@ async function assemble(base: RunBase) {
     image: (deps.node ?? RUNNING_NODE).dist?.image,
     docker: sessionDocker,
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
+    maskOf: async (sessionId) => await sessions.manager.maskOf(sessionId),
     startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
     removeCollector: async () => await sessions.manager.removeCollector(),
     restoreCollector: async () => await sessions.manager.restoreCollector(),
@@ -179,7 +180,7 @@ async function assemble(base: RunBase) {
     onSecretsPlaced: (sessionId) => queues.secretsPlaced(sessionId),
   });
   const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
-  const notices = createNotices(base, { collector, readings, dev, sessionContainers: sessions.manager, placeApprovals: () => approvals.waiting() });
+  const notices = createNotices(base, { collector, readings, dev, jobs: sessions.jobs, placeApprovals: () => approvals.waiting() });
   const ids = createClock();
   const storage = createStorage(base, {
     rawDocker: rawSessionDocker,
@@ -209,7 +210,7 @@ async function assemble(base: RunBase) {
   });
   const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon });
   const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched });
-  const inputs = createInputs(base, { link, collector, readings, dev, notices, sessionContainers: sessions.manager, onTouched: queues.touched });
+  const inputs = createInputs(base, { link, collector, readings, dev, notices, jobs: sessions.jobs, onTouched: queues.touched });
   const pauses = createPauses(base, readings, dev);
   const chunks = createChunks(base, {
     link,
