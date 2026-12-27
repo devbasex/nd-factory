@@ -75,7 +75,7 @@ export const PANEL_KINDS = {
   settings: { title: "settings.title", draws: "settings", home: "main", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
   // ヘルプ。設定と同じく、ヘルプのルートを開いたときに開く。文書を替えても同じタブの中で替わる（docs/nd-factory/help.md の「開き方」）
   help: { title: "routes.help.title", draws: "help", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
-  // システムメッセージの履歴（docs/nd-factory/detail/web-ui.md の「システムメッセージの履歴」）。URL は持たない。640 px 未満では、同じ中身を 1 つのページで開く
+  // システムメッセージの履歴（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。URL は持たない。640 px 未満では、同じ中身を 1 つのページで開く
   messages: { title: "systemMessages.history.title", draws: "messages", home: "sub", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 

@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 
-// トーストの場所の決め方（docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）。置く端は ui.css が決め、
+// トーストの場所の決め方（docs/nd-factory/detail/system-messages.md の「システムメッセージとトースト」）。置く端は ui.css が決め、
 // ここでは、会話の下端の固定の領域（入力欄など）とフォーカスした要素に重ならないよう、端から離す幅だけを測る
 
 type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;

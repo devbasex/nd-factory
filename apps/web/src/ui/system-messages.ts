@@ -3,7 +3,7 @@ import type { I18n } from "../i18n/context.ts";
 import { formatDateTime } from "../i18n/format.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 
-// システムメッセージ（nd-factory がトーストで出すメッセージ。docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）を出す口。
+// システムメッセージ（nd-factory がトーストで出すメッセージ。docs/nd-factory/detail/system-messages.md の「システムメッセージとトースト」）を出す口。
 // 出すものはどれもここの sync を通し、描くのは toast-stack.tsx だけにする
 
 /**
