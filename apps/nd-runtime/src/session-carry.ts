@@ -28,8 +28,8 @@ export const CARRY_RELAY = { projects: `${CARRY_HOME}/.claude/projects`, images:
 
 /** 運ぶ nd ランタイムの状態（`.nd` の下）。止めた実行の番号・会話の ID・待機モードの印・捌きの控え。一覧に無いものは運ばない */
 const ND_STATE = ["conversation", "runs-queued", "runs-stopping", "runs-to-continue", "runs-interrupted", "queue-paused", "standby", "standby-paused", "standby-plan", "standby-held", "resume-handoff", "resume-working", "triage/ledger.jsonl"];
-/** `.nd` の下の、リポジトリごとの印（計画に加えたか）の名前の頭 */
-const ND_PLANNED = "planned-";
+/** `.nd` の下の、リポジトリごとの印（計画に加えたか・巡回の値を待って加えていないか）の名前の頭 */
+const ND_MARKS = ["planned-", "awaiting-patrol-"];
 /** 運ぶ NDF の状態（`~/.local/state/ndf` の下）。質問と回答・設定の変更の記録。計画の優先と範囲は `.ndf/` の設定、計画は耐久ワークフローの記録に入る */
 const NDF_STATE = ["ask", "settings-changes.jsonl"];
 /** 会話の役と、NDF の中継の名前（session.sh の wrapper と butler） */
@@ -262,8 +262,8 @@ async function collectNdf(found: Collection, work: string, places: readonly Repo
 }
 
 async function collectState(found: Collection, work: string): Promise<void> {
-  const planned = (await readdir(join(work, ".nd")).catch(() => [])).filter((name) => name.startsWith(ND_PLANNED));
-  for (const name of [...ND_STATE, ...planned]) await found.add("state", `.nd/${name}`, join(work, ".nd", name));
+  const marks = (await readdir(join(work, ".nd")).catch(() => [])).filter((name) => ND_MARKS.some((head) => name.startsWith(head)));
+  for (const name of [...ND_STATE, ...marks]) await found.add("state", `.nd/${name}`, join(work, ".nd", name));
   for (const name of NDF_STATE) await found.add("state", `${CARRY_HOME}/.local/state/ndf/${name}`, join(work, CARRY_HOME, ".local/state/ndf", name));
 }
 

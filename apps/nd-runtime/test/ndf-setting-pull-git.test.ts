@@ -26,7 +26,12 @@ const prs = JSON.parse(fs.readFileSync(root + "/prs.json", "utf8"));
 const out = (value) => process.stdout.write(execFileSync("jq", ["-r", opt("--jq")], { input: JSON.stringify(value) }));
 if (line.startsWith("auth token")) process.exit(process.env.NO_LOGIN ? 1 : 0);
 else if (line.startsWith("api user")) out({ id: 7, login: "acme-dev", name: null });
-else if (line.startsWith("api repos/")) out({ permissions: { push: !process.env.NO_PUSH } });
+else if (line.startsWith("api repos/")) {
+  // 公開の範囲は visibility.json にあるもの。書いていなければ private、null なら読めない
+  const visibility = { ...JSON.parse(fs.existsSync(root + "/visibility.json") ? fs.readFileSync(root + "/visibility.json", "utf8") : "{}") }[args[1].slice("repos/".length)];
+  if (visibility === null && opt("--jq") === ".visibility") { console.log('{"message":"Not Found"}'); console.error("HTTP 404"); process.exit(1); }
+  out({ permissions: { push: !process.env.NO_PUSH }, visibility: visibility ?? "private" });
+}
 else if (line.startsWith("pr list")) out(prs.filter((p) => (opt("--state") === "all" || p.state === "OPEN") && (opt("--head") === undefined || p.headRefName === opt("--head"))));
 else if (line.startsWith("pr view")) out(prs.find((p) => String(p.number) === args[2]));
 else if (line.startsWith("pr create")) {
@@ -56,6 +61,28 @@ if (process.argv[2] === "project") {
     if (process.env.OUTSIDE) fs.writeFileSync("outside", "x");
   }
   say({ status: "ok" });
+  process.exit(0);
+}
+// 計画。plan.json の repos（[場所, 外している途中か]）を持ち、打った順を calls に残す。周が終わっていれば（ended）、--leave を 1 回断る
+if (process.argv[2] === "supervisor") {
+  const [plan, flag] = [process.env.ROOT + "/plan.json", process.argv[3]];
+  const repos = JSON.parse(fs.readFileSync(plan, "utf8"));
+  if (flag === "--status") console.log(JSON.stringify({ metrics: { state: "running", runner: { pid: 7 }, repos: repos.map(([repo, leaving]) => ({ repo, leaving })) } }));
+  else {
+    fs.appendFileSync(process.env.ROOT + "/calls", process.cwd().split("/").at(-1) + " " + process.argv.slice(3).join(" ") + "\\n");
+    const ended = process.env.ROOT + "/ended";
+    if (flag === "--leave" && fs.existsSync(ended)) { fs.rmSync(ended); process.exit(1); }
+    const others = repos.filter(([repo]) => repo !== process.cwd());
+    fs.writeFileSync(plan, JSON.stringify(flag === "--detach" ? [...others, [process.cwd(), false]] : process.env.FLOWING ? [...others, [process.cwd(), true]] : others));
+  }
+  process.exit(0);
+}
+if (process.argv[3] === "schema") {
+  console.log(JSON.stringify({ items: (process.env.KEYS ?? "queue.sub_patrols").split(" ").map((key) => ({ key })) }));
+  process.exit(0);
+}
+if (process.argv[3] === "get" && process.argv[4] === "queue.sub_patrols") {
+  console.log(JSON.stringify({ items: [{ value: JSON.parse(fs.readFileSync(".ndf/settings.json", "utf8"))["queue.sub_patrols"] ?? null }] }));
   process.exit(0);
 }
 const [, command, , , ...rest] = process.argv.slice(2);
@@ -373,6 +400,179 @@ describe("サブリポジトリの巡回", () => {
 
   it.each([["この設定を受けない", ["queue.scope"]], ["前の印も知っている", [KEY, "queue.sub_repository"]]])("%s NDF では、書かずに断る", async (_name, keys) => {
     expect(await change({ repository: "acme/api", value: { mode: "none" }, expected: { mode: "unset" } }, keys)).toMatchObject({ state: "failed", problem: "setting_refused" });
+    expect(await prs()).toEqual([]);
+  });
+});
+
+// 値の無いサブリポジトリ（docs/nd-factory/detail/ndf-settings.md の「値の無いサブリポジトリ」）。計画は偽の ndf、メインのリポジトリは本物の git で、
+// 設定の写しを置き直したとき・5 分ごとの見直しの手順を通しで打つ
+describe("値の無いサブリポジトリに「巡回しない」を書く（#2842）", { timeout: 30_000 }, () => {
+  const KEY = "queue.sub_patrols";
+  const place = (name: string) => join(root, "work", name);
+  const mark = async (name: string) => await readFile(join(root, "work/.nd", `awaiting-patrol-${name}`), "utf8").catch(() => null);
+  const planOf = async () => (JSON.parse(await readFile(join(root, "plan.json"), "utf8")) as [string, boolean][]).map(([path, leaving]) => `${path.split("/").at(-1) ?? ""}${leaving ? "（外している途中）" : ""}`);
+  const setPlan = async (...names: string[]) => await writeFile(join(root, "plan.json"), JSON.stringify(names.map((name) => [place(name), false])));
+  const callsOf = async () => (await readFile(join(root, "calls"), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+  /** 計画の周ごとに NDF が行う、メインの clone の早送り */
+  const forward = async () => await sh("git -C work/web pull -q");
+  const merge = async () => {
+    const [pr] = await prs();
+    await sh(`git clone -q origin.git merging && cd merging && git merge -q origin/${String(pr?.["headRefName"])} && git push -q origin main; cd .. && rm -rf merging`);
+    await setPrs([{ ...pr, state: "MERGED" }]);
+  };
+  const step = async (name: string, more: Record<string, string> = {}, ...args: string[]) =>
+    await run("bash", [SCRIPT, name, ...args], { ...gitConfigEnv({ [`url.${root}/origin.git.insteadOf`]: `https://github.com/${REPO}.git` }), ND_WORK: join(root, "work"), ND_PROJECT: join(root, "project.json"), ND_SECRETS: join(root, "none"), ...more });
+  const synced = async (more: Record<string, string> = {}) => {
+    expect((await step("project", more)).code).toBe(0);
+    return await planOf();
+  };
+  const head = async () => String((await prs())[0]?.["headRefName"]);
+  const patrolsOn = async (branch: string) => ((await settingsOn(branch)) as Record<string, unknown>)[KEY];
+  const project = async (...subs: string[]) =>
+    await writeFile(join(root, "project.json"), JSON.stringify({ name: "acme-web", consultation: false, repositories: [{ github_repo: REPO, primary: true }, ...subs.map((github_repo) => ({ github_repo, primary: false }))], secrets: [], clouds: [] }));
+
+  beforeEach(async () => {
+    // 裏で打つ手順を、終わるまで待つ形にする
+    await writeFile(join(root, "bin", "setsid"), '#!/bin/bash\nshift\nexec "$@"\n', { mode: 0o755 });
+    await sh("mkdir -p work/.nd work/plugins/.git work/docs/.git && git clone -q origin.git work/web");
+    await project("acme/plugins");
+    await setPlan("web");
+  });
+
+  it("足したサブリポジトリの Pull Request を作り、マージまで計画に加えず、マージの後に範囲を付けて加える", async () => {
+    expect(await synced()).toEqual(["web"]);
+    expect(await prs()).toMatchObject([{ number: 41, state: "OPEN", baseRefName: "main", body: expect.stringContaining("- `acme/plugins`") as unknown }]);
+    expect(await patrolsOn(await head())).toEqual({ "acme/plugins": {} });
+    expect(await sh(`git -C origin.git diff --name-only main ${await head()}`)).toBe(".ndf/settings.json");
+    await merge();
+    // メインの clone に値が入るまでは、NDF が「巡回しない」を知らない
+    expect(await synced()).toEqual(["web"]);
+    await forward();
+    expect((await step("sub-patrols")).code).toBe(0);
+    expect(await planOf()).toEqual(["web", "plugins"]);
+    expect(await callsOf()).toEqual(["plugins --detach --scope label:nd-factory-needs"]);
+    expect(await mark("plugins")).toBeNull();
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("何度打っても、同じサブリポジトリの Pull Request を増やさない。閉じられていても、ほかのセッションでも作り直さない", async () => {
+    await synced();
+    await synced();
+    await rm(join(root, "work/.nd/awaiting-patrol-plugins"));
+    await synced();
+    expect(await prs()).toHaveLength(1);
+    await setPrs([{ ...(await prs())[0], state: "CLOSED" }]);
+    await rm(join(root, "work/.nd/awaiting-patrol-plugins"));
+    expect(await synced()).toEqual(["web"]);
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("前から登録してある値の無いサブリポジトリだけを、1 つの Pull Request にまとめる。ほかの値は、知らない形でも変えない", async () => {
+    await upstream({ [KEY]: { "Acme/Api": "same_as_main", "acme/next": { brand_new: ["?"] } } });
+    await forward();
+    await project("acme/plugins", "acme/api", "acme/docs");
+    await synced();
+    expect(await patrolsOn(await head())).toEqual({ "Acme/Api": "same_as_main", "acme/next": { brand_new: ["?"] }, "acme/plugins": {}, "acme/docs": {} });
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("後から足したサブリポジトリは、開いている Pull Request に足す", async () => {
+    await synced();
+    await project("acme/plugins", "acme/docs");
+    await synced();
+    expect(await patrolsOn(await head())).toEqual({ "acme/plugins": {}, "acme/docs": {} });
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("メインの clone がまだ早送りされていなくても、宛て先に先に書かれた値を上書きしない", async () => {
+    await upstream({ [KEY]: { "acme/plugins": "same_as_main" } });
+    expect(await synced()).toEqual(["web"]);
+    expect(await prs()).toEqual([]);
+    expect(await patrolsOn("main")).toEqual({ "acme/plugins": "same_as_main" });
+  });
+
+  it("開いている ndf設定の Pull Request で人が選んだ値を上書きしない", async () => {
+    await upstream({ [KEY]: { "acme/plugins": { docs: {} } } }, OWN);
+    await setPrs([{ number: 41, state: "OPEN", headRefName: OWN, baseRefName: "main", isCrossRepository: false }]);
+    expect(await synced()).toEqual(["web"]);
+    expect(await patrolsOn(OWN)).toEqual({ "acme/plugins": { docs: {} } });
+    expect(await prs()).toHaveLength(1);
+  });
+
+  it("計画に既にあるものは外し、流している実行の途中でマージされても、計画へ戻す", async () => {
+    await setPlan("web", "plugins");
+    expect(await synced({ FLOWING: "1" })).toEqual(["web", "plugins（外している途中）"]);
+    // nd ランタイムは、外している途中のものにも、計画に入ったことのある印を置く
+    await writeFile(join(root, "work/.nd/planned-plugins"), "");
+    await merge();
+    await forward();
+    expect(await synced()).toEqual(["web", "plugins"]);
+  });
+
+  it("計画の周が終わっていて外せなければ、スーパーバイザーが立った後にもう一度外す", async () => {
+    await setPlan("web", "plugins");
+    await writeFile(join(root, "ended"), "");
+    expect(await synced()).toEqual(["web"]);
+  });
+
+  it("待つ間に会話が計画に加えても、次の見直しで外す", async () => {
+    await synced();
+    await setPlan("web", "plugins");
+    expect((await step("sub-patrols")).code).toBe(0);
+    expect(await planOf()).toEqual(["web"]);
+  });
+
+  it("人が計画から外したものは、Pull Request がマージされても加え直さない", async () => {
+    await writeFile(join(root, "work/.nd/planned-plugins"), "");
+    expect(await synced()).toEqual(["web"]);
+    expect(await prs()).toHaveLength(1);
+    await merge();
+    await forward();
+    expect(await synced()).toEqual(["web"]);
+    expect(await callsOf()).toEqual([]);
+  });
+
+  it.each([
+    ["メインが公開", "public", "private"],
+    ["メインが組織の中だけに公開", "internal", "private"],
+    ["メインが公開で、サブの公開の範囲を読めない", "public", null],
+    ["メインの公開の範囲を読めない", null, "private"],
+  ])("%sなら、公開と確かめられないサブリポジトリの名前をどこにも書かず、計画にも加えない", async (_name, main, sub) => {
+    await writeFile(join(root, "visibility.json"), JSON.stringify({ [REPO]: main, "acme/plugins": sub, "acme/docs": "public" }));
+    await project("acme/plugins", "acme/docs");
+    expect(await synced()).toEqual(["web"]);
+    expect(await prs()).toHaveLength(1);
+    expect(await patrolsOn(await head())).toEqual({ "acme/docs": {} });
+    expect(JSON.stringify(await prs())).not.toContain("plugins");
+    expect(await sh("git -C origin.git log --all --format=%B%D -p")).not.toContain("plugins");
+    expect([await mark("plugins"), await mark("docs")]).toEqual(["", "41\n"]);
+  });
+
+  it("公開のメインに書けるサブリポジトリが無ければ、Pull Request もブランチも作らず、公開と確かめられた後の見直しで作る", async () => {
+    await writeFile(join(root, "visibility.json"), JSON.stringify({ [REPO]: "public" }));
+    expect(await synced()).toEqual(["web"]);
+    expect([await prs(), await mark("plugins"), await sh("git -C origin.git branch --list 'nd-factory/*'")]).toEqual([[], "", ""]);
+    await writeFile(join(root, "visibility.json"), JSON.stringify({ [REPO]: "public", "acme/plugins": "public" }));
+    await step("sub-patrols");
+    expect(await patrolsOn(await head())).toEqual({ "acme/plugins": {} });
+  });
+
+  it("作れなかった Pull Request は、次の見直しで試し直す", async () => {
+    expect(await synced({ NO_CREATE: "1" })).toEqual(["web"]);
+    expect([await prs(), await mark("plugins")]).toEqual([[], ""]);
+    await step("sub-patrols");
+    expect(await prs()).toHaveLength(1);
+    expect(await mark("plugins")).toBe("41\n");
+  });
+
+  it("メインのリポジトリの設定を読めなければ、計画に加えず、Pull Request も作らない", async () => {
+    await writeFile(join(place("web"), ".ndf/settings.json"), "x");
+    expect(await synced()).toEqual(["web"]);
+    expect(await prs()).toEqual([]);
+  });
+
+  it.each([["この設定を受けない", "queue.scope"], ["前の印も知っている", `${KEY} queue.sub_repository`]])("%s NDF では、今までどおり計画に加え、Pull Request を作らない", async (_name, keys) => {
+    expect(await synced({ KEYS: keys })).toEqual(["web", "plugins"]);
     expect(await prs()).toEqual([]);
   });
 });

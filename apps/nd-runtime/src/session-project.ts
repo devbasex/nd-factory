@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { type SessionProject, sessionProject } from "@nd-factory/contracts/machine-endpoint";
 import type { CommandRunner } from "./command.ts";
-import { readSubPatrols, type SubPatrols, subPatrolsText } from "./sub-patrols.ts";
+import { readSubPatrols, type SubPatrols, subPatrolsText, subPlanText } from "./sub-patrols.ts";
 
 // セッションのコンテナの中の AI とスクリプトに、nd-factory のフロントで設定したプロジェクトの設定を伝える（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
 // 写しは API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-manager/placed-projects.ts）。session.sh はそれを読んでサブリポジトリを取得し、
@@ -46,14 +46,14 @@ function secretLine({ name, kind, description, label }: SessionProject["secrets"
 }
 
 const PLAN_RULE =
-  "計画が回っていれば、開始と再開のときに nd-factory が主リポジトリとサブリポジトリを計画へ加える。人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない。あなたも、利用者が戻すよう求めるまで加えない。戻すときは、その clone で ndf supervisor --detach を打つ。";
+  "計画が回っていれば、開始と再開のときに nd-factory が主リポジトリと、加えてよいサブリポジトリを計画へ加える。人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない。あなたも、利用者が戻すよう求めるまで加えない。戻すときは、その clone で ndf supervisor --detach を打つ。";
 
 /** サブリポジトリの扱い。サブリポジトリが無ければ null */
 function planText(project: SessionProject, patrols: SubPatrols): string | null {
   if (project.consultation) return "これは相談なので、ndf supervisor の計画へは加えない。";
   const subs = project.repositories.filter((r) => !r.primary).map((r) => r.github_repo);
   if (subs.length === 0) return null;
-  return ["サブリポジトリは、利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加えてよい。", subPatrolsText(patrols, subs), PLAN_RULE].join("\n");
+  return [subPlanText(patrols, subs), subPatrolsText(patrols, subs), PLAN_RULE].join("\n");
 }
 
 /** 説明に要る、サブリポジトリごとの巡回の設定を読む。計画へ加えるサブリポジトリが無ければ、読まずに null */

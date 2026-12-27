@@ -58,12 +58,28 @@ const kindText = ({ kind, frequency }: Extract<SubPatrolReading, { readonly mode
   return `${KIND_LABELS.get(kind) ?? kind}${written.length === 0 ? "" : `（${written.join("、")}）`}`;
 };
 
+const isUnset = (values: Readonly<Record<string, unknown>> | null, repo: string): boolean => (readSubPatrol(values, repo) ?? { mode: "unset" }).mode === "unset";
+
 function valueText(values: Readonly<Record<string, unknown>> | null, repo: string): string {
-  if (values === null) return "まだ選んでいない（主リポジトリに設定が無いので、NDF は独立したリポジトリとして扱い、巡回が始まることがある）";
   const value = readSubPatrol(values, repo);
-  if (value === null || value.mode === "unset") return "まだ選んでいない（NDF は、棚卸しと文書の巡回だけを行う）";
+  if (value === null || value.mode === "unset") return "まだ選んでいない（「巡回しない」を書く Pull Request のマージを待つ間は、計画に加えていない）";
   if (value.mode === "same_as_main") return "メインと同じ";
   return value.mode === "none" ? "巡回しない" : `選んだ種類だけ: ${value.kinds.map(kindText).join("、")}`;
+}
+
+/** 計画へ加えてよいサブリポジトリと、値を待つ間は加えないものの説明 */
+export function subPlanText(patrols: SubPatrols, subs: readonly string[]): string {
+  const allowed = "利用者の許可が出ているものとみなし、利用者に問わずに ndf supervisor の計画へ加えてよい。";
+  if (patrols.state === "old") return `サブリポジトリは、${allowed}`;
+  if (patrols.state === "unread") return "サブリポジトリは、巡回の設定を確かめるまで、ndf supervisor の計画へ加えない。";
+  const waiting = subs.filter((repo) => isUnset(patrols.values, repo));
+  if (waiting.length === 0) return `サブリポジトリは、${allowed}`;
+  const joinable = subs.filter((repo) => !waiting.includes(repo));
+  return [
+    ...(joinable.length === 0 ? [] : [`サブリポジトリ ${joinable.join("、")} は、${allowed}`]),
+    `サブリポジトリ ${waiting.join("、")} は、巡回をまだ選んでいないので、ndf supervisor の計画へ加えない。加えても nd-factory が外す。nd-factory が主リポジトリに「巡回しない」を書く Pull Request を作り、マージされて主リポジトリの clone に値が入ると、計画へ加える。その Pull Request が閉じられていれば、値を書く Pull Request がマージされるまで加えない。`,
+    "主リポジトリが非公開でなく、サブリポジトリが公開と確かめられないときは、サブリポジトリの名前が公開されるので、nd-factory はその Pull Request を自動では作らず、計画に加えないまま残す。名前を公開してよければ人が値を書く。あなたも、名前を公開してよいと利用者に確かめるまで、値・コミット・Pull Request に名前を書かない。",
+  ].join("\n");
 }
 
 /** サブリポジトリ `subs`（owner/name）の巡回と、そこで流してよいものの説明 */

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -31,6 +31,8 @@ echo "$*" >> "${root}/ndf.log"
 case "$*" in
   "--version") echo "ndf 12.7.0" ;;
   "supervisor --status") cat "${root}/supervisor.json" ;;
+  "settings schema") echo '{"items":[{"key":"queue.sub_patrols"}]}' ;;
+  "settings get queue.sub_patrols") echo '{"items":[{"value":null}]}' ;;
   "run --status") cat "${root}/runs.json" ;;
   "relay ls") cat "${root}/relay.json" ;;
   "relay handoff --progress") echo '{"items":[]}' ;;
@@ -207,6 +209,29 @@ describe("待機モードから戻す（#1568）", () => {
     expect(calls.indexOf("supervisor --detach")).toBeGreaterThan(calls.indexOf("supervisor --pause"));
     expect(calls.some((l) => l.includes("--resume"))).toBe(false);
     expect(await exists("standby-paused")).toBe(false);
+  });
+
+  it("巡回の値の無いサブリポジトリは、計画を起こす前に計画から外す（#2842）", async () => {
+    await writeFile(join(root, "supervisor.json"), JSON.stringify({ metrics: { state: "running", repos: [{ repo: join(root, "work/web") }, { repo: join(root, "work/plugins") }] }, items: [] }));
+    await writeFile(join(root, "project.json"), JSON.stringify({ consultation: false, repositories: [{ github_repo: "acme/web", primary: true }, { github_repo: "acme/plugins", primary: false }] }));
+    await mkdir(join(root, "work/plugins/.git"), { recursive: true });
+    await writeFile(join(root, "bin", "setsid"), "#!/bin/sh\n", { mode: 0o755 });
+    await run("standby");
+    await rm(join(root, "ndf.log"));
+    expect((await run("wake")).code).toBe(0);
+    const calls = await log();
+    expect(calls).toContain("supervisor --leave");
+    expect(calls.indexOf("supervisor --detach")).toBeGreaterThan(calls.indexOf("supervisor --leave"));
+  });
+
+  it.each([["5 分たっていれば、見直す", 300, true], ["見直したばかりなら、見直さない", 0, false]])("butler: 巡回の値を待つサブリポジトリがあり、%s（#2842）", async (_name, seconds, expected) => {
+    const mark = join(root, "work/.nd/awaiting-patrol-plugins");
+    await writeFile(mark, "41\n");
+    const at = Date.now() / 1000 - seconds;
+    await utimes(mark, at, at);
+    await writeFile(join(root, "bin", "setsid"), `#!/bin/sh\necho "$*" > "${root}/setsid.log"\n`, { mode: 0o755 });
+    expect((await run("butler")).code).toBe(0);
+    expect((await readFile(join(root, "setsid.log"), "utf8").catch(() => "")).trim().endsWith(" sub-patrols")).toBe(expected);
   });
 
   it("入る前に計画が無かったセッションでは、計画を起こさない", async () => {
