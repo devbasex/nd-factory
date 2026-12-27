@@ -45,7 +45,7 @@ const setup = ({ isOn = true as boolean | null } = {}) => {
   if (isOn !== null) w.table.seed("saas", flagRow(isOn));
   w.session();
   const machineDb = grantedDb(w.db);
-  const deps = { flags: { isOn: async () => isOn === true } };
+  const deps = { flags: { isOn: async () => isOn !== false } };
   const machine = { machine_id: MCH, user_id: OWNER };
   const post = async (request: Omit<AcceptanceTestsCreateRequest, "session_id">) => {
     const received = await acceptanceTestsCreate(deps, machineDb, machine, acceptanceTestsCreateRequest.parse({ session_id: SES, ...request }), w.now.ms);
@@ -161,14 +161,18 @@ describe("受け入れテストの一覧を読める人", () => {
     for (const who of [human(MEMBER), human(OUTSIDER), own]) expect(await at.list(who)).toEqual(absent);
   });
 
-  it("トグルを決めていないか Off の間は、読むことも受けることも 404 feature_disabled で断る", async () => {
-    for (const isOn of [null, false]) {
-      const at = setup({ isOn });
-      expect(await at.list()).toEqual(refusal(404, "feature_disabled"));
-      expect(await at.sendList([testOf(1)])).toBe("feature_disabled");
-      expect(await at.wanted([{ github: "acme/web", digest: digestOf("a"), total: 1 }])).toEqual([]);
-      expect(at.stored()).toEqual([]);
-    }
+  it("トグルが Off の間は、読むことも受けることも 404 feature_disabled で断る", async () => {
+    const at = setup({ isOn: false });
+    expect(await at.list()).toEqual(refusal(404, "feature_disabled"));
+    expect(await at.sendList([testOf(1)])).toBe("feature_disabled");
+    expect(await at.wanted([{ github: "acme/web", digest: digestOf("a"), total: 1 }])).toEqual([]);
+    expect(at.stored()).toEqual([]);
+  });
+
+  it("SaaS オーナーがトグルの値を決めていなければ、既定値の On で一覧を返す（#2669）", async () => {
+    const at = setup({ isOn: null });
+    await at.sendList([testOf(1)]);
+    expect((await at.lists()).map(({ tests }) => tests.length)).toEqual([1]);
   });
 });
 

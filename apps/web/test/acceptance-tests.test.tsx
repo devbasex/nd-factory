@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
@@ -221,6 +222,12 @@ describe("読み出し（フィーチャートグル acceptance_tests）", () =>
     const { host, calls } = await open(true, ({ cursor }) => (cursor === undefined ? page([listOf([testOf(1)])], "next") : page([listOf([testOf(5)], { github: "acme/api" })])));
     expect(calls.map(({ cursor }) => cursor)).toEqual([undefined, "next"]);
     expect(issuesOf(host)).toEqual(["acme/web#1", "acme/api#5"]);
+  });
+
+  it("SaaS オーナーが値を決めていない（定義の既定値のままの）とき、始められるテストが 1 件あればカードを出す", async () => {
+    const { host } = await open(FEATURE_FLAGS.acceptance_tests.defaultValue, () => page([listOf([testOf(1)])]));
+    expect(card(host)).not.toBeNull();
+    expect(issuesOf(host)).toEqual(["#1"]);
   });
 
   it("Off の間は読まず、端末に残した一覧も出さず、進捗は今のままにする", async () => {
