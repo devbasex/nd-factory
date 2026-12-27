@@ -37,7 +37,7 @@ export function moveWrites(source: SessionContainerRow, target: Pick<MachineRow,
     updated_at: now,
   };
   const put = putIfAbsent({ table: "local", item: rowToCreate(sessionContainerCodec, row), onConflict: "state_mismatch" });
-  return { row, writes: [patched(source, { moving_to: target.machine_id, problem: null }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version) }] };
+  return { row, writes: [patched(source, { moving_to: target.machine_id, problem: null }, now, ["fell_at"]), before === undefined ? put : { ...put, condition: cond.eq("version", before.version), stateChange: { from: before.state, to: row.state } }] };
 }
 
 /** この行へ移す準備の途中なら、元の行。移していないか、もう動かしてよい行に替わったか、取りやめていれば null */

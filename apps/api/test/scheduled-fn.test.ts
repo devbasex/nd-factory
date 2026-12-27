@@ -1,7 +1,7 @@
 import { connectionCodec, machineCodec, machineCountCodec, machineKey, purgeMarkCodec, sessionCarryCodec, sessionCarryExpireAt, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { createClock } from "@nd-factory/core/clock";
-import { cond, putIfAbsent, type TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { createLogger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
@@ -537,6 +537,18 @@ describe("createScheduledHandler", () => {
     await createScheduledHandler(deps)({}, { getRemainingTimeInMillis: () => 10_000 } as unknown as Context);
     // 残り時間が 30 秒を切れば、止めて次の回へ回すよう伝える
     expect(seen).toEqual([false, true]);
+  });
+
+  it("仕事の中でセッションの状態が変わると、仕事の名前と変わる前と後の行を残す（#2886）", async () => {
+    const key = { pk: `MACHINE#${M1}`, sk: "CONTAINER#acme" };
+    const h = harness({
+      settleTransfers: async () => {
+        await writeAtomically(h.deps.db, [{ table: "local", op: "delete", key, condition: cond.notExists("pk"), onConflict: "fail", stateChange: { from: "running", to: "stopping" } }]);
+      },
+    });
+    const { remainingMs: _unused, ...deps } = h.deps;
+    await createScheduledHandler(deps)({}, context);
+    expect(h.records().filter((r) => "state_from" in r)).toMatchObject([{ job: "settle_transfers", state_from: "running", state_to: "stopping" }]);
   });
 
   it("起こしの本文の形に依らず投げない", async () => {
