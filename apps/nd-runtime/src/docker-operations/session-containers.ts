@@ -1,14 +1,16 @@
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import type { SessionOutcome, SessionPart } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { readDockerMemory } from "../concurrency.ts";
-import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
-import { LONG_MS, sessionNames, sidecarMemory } from "../session-containers.ts";
-import { SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_PATH } from "../session-image.ts";
-import { sessionContainerArgs } from "../session-manager/container.ts";
-import { memoryArgs, sidecarArgs } from "../session-manager/sidecar.ts";
+import { RELAY_ROOT } from "../collect.ts";
+import { PROJECT_DOCKERFILE_LABEL, PROJECT_DOCKERFILE_NONE, projectImage } from "../project-image.ts";
+import { ASK_SCREEN_ENV, authMounts, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, hostDiskFile, LONG_MS, RELAY_VOLUME, REPOSITORY_LABEL, sessionNames, sidecarMemory, volume, WORK } from "../session-containers.ts";
+import { SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG_VERSION, SIDECAR_IMAGE } from "../session-image.ts";
+import type { Names } from "../session-manager/host.ts";
+import { SECRETS_TMPFS } from "../session-secrets.ts";
 import { placeNarrowIds } from "../sidecar-ids.ts";
 import { type AreaOperations, type DockerOperationDeps, ownContainerId, refuse, SESSION_USER } from "./area.ts";
 import { FILE_OPERATIONS, placeFile } from "./session-files.ts";
-import { commonImage, DONE, hostOf, mustBeAllowed, mustOwnAuth, mustOwnVolume, projectImage, settled } from "./session-host.ts";
+import { commonImage, DONE, hostOf, mustBeAllowed, mustOwnAuth, mustOwnVolume, settled } from "./session-host.ts";
 import { IMAGE_OPERATIONS } from "./session-images.ts";
 import { ONE_OFF_OPERATIONS } from "./session-one-offs.ts";
 import { VALUE_OPERATIONS } from "./session-values.ts";
@@ -16,6 +18,70 @@ import { ownSessionId } from "./sessions.ts";
 
 // セッションのコンテナの範囲の、Docker の決めた操作（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。
 // このファイルはコンテナ・サイドカー・ボリュームを作り、始め、止め、消す。一時のコンテナ・イメージ・ファイル・値は、隣のファイルが持つ
+
+/** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
+const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
+
+/** サイドカーを作る `docker` の引数 */
+const sidecarArgs = (names: Names, labels: readonly string[], dockerMemory: number | null): string[] => [
+  "create",
+  "--name",
+  names.sidecar,
+  ...labels,
+  "--label",
+  `${SIDECAR_DOCKER_CONFIG_LABEL}=${SIDECAR_DOCKER_CONFIG_VERSION}`,
+  // テストが localhost のポートにつなげるよう、セッションのコンテナとネットワークを共有する
+  "--network",
+  `container:${names.container}`,
+  // 特権の無い Docker に要る緩め（サイドカーだけに掛ける）
+  ...["seccomp", "apparmor", "systempaths"].flatMap((name) => ["--security-opt", `${name}=unconfined`]),
+  "--device",
+  "/dev/net/tun",
+  // 中の cgroup は使えないので、外から全体に掛ける
+  ...memoryArgs(sidecarMemory(dockerMemory)),
+  ...volume(names.work, WORK),
+  ...volume(names.images, "/home/rootless/.local/share/docker"),
+  SIDECAR_IMAGE,
+  "dockerd",
+  `--host=unix://${WORK}/.nd/run/docker.sock`,
+  `--config-file=${SIDECAR_DOCKER_CONFIG_PATH}`,
+];
+
+/** 作るコンテナの中身。kind は、開発・ミッション・テーマの相談のどのセッションか */
+type SessionContainerSpec = Pick<Extract<DockerOperation, { name: "session_container_create" }>, "session_id" | "repository" | "branch" | "kind" | "secrets"> & { readonly image: string; readonly dockerfile: string };
+
+/** セッションのコンテナを作る `docker` の引数 */
+const sessionContainerArgs = (names: Names, labels: readonly string[], spec: SessionContainerSpec): string[] => [
+  "create",
+  "--name",
+  names.container,
+  "--hostname",
+  names.host,
+  ...labels,
+  ...(spec.kind === "development" ? [] : ["--label", `${CONSULT_REPO_LABEL}=${spec.repository}`, "--label", `${CONSULT_BRANCH_LABEL}=${spec.branch ?? ""}`]),
+  "--label",
+  `${REPOSITORY_LABEL}=${spec.repository}`,
+  "--label",
+  `${PROJECT_DOCKERFILE_LABEL}=${spec.dockerfile}`,
+  "--init",
+  "--cap-drop",
+  "ALL",
+  "--security-opt",
+  "no-new-privileges",
+  "--env",
+  `NDF_MACHINE=${names.host}`,
+  "--env",
+  `ND_RELAY_CONTAINER_NAME=${spec.repository.slice(spec.repository.indexOf("/") + 1)}`,
+  "--env",
+  `NDF_HOST_DISK_FILE=${hostDiskFile(spec.session_id)}`,
+  // テーマの相談では、会話のほかに写しを残さないよう渡さない。シークレットの置き場は、アカウントのものを受け取るミッションのセッションには付ける
+  ...(spec.kind === "theme_talk" ? [] : ["--env", ASK_SCREEN_ENV]),
+  ...(spec.kind === "development" || spec.secrets ? ["--tmpfs", SECRETS_TMPFS] : []),
+  ...volume(names.work, WORK),
+  ...authMounts(names.auth),
+  ...volume(RELAY_VOLUME, `${RELAY_ROOT}/${spec.session_id}`, `,volume-subpath=${spec.session_id}`),
+  spec.image,
+];
 
 /** セッションの部品の、コンテナの名前とラベルの役目 */
 const PARTS = { session: { name: "container", role: "session" }, sidecar: { name: "sidecar", role: "docker" } } as const satisfies Record<SessionPart, object>;

@@ -1,0 +1,55 @@
+import type { CommandResult, CommandRunner } from "../../src/command.ts";
+import { runDockerOperation } from "../../src/docker-operations.ts";
+import { createExecStreams } from "../../src/docker-operations/streams.ts";
+import { PUBLISHED_SESSION_IMAGE, readSessionFiles } from "../../src/session-image.ts";
+import type { SessionManager, SessionManagerDeps } from "../../src/session-containers.ts";
+import { createSessionManager } from "../../src/session-manager.ts";
+import { noOperationTargets } from "./runtime-container.ts";
+
+type Given = Omit<SessionManagerDeps, "operate"> & { /** 反映のパイプラインが置いたセッションのイメージ */ readonly published?: string | null; /** 決めた操作が打つ `docker`。省くと、手順が直に打つものと同じ */ readonly operationDocker?: CommandRunner };
+
+/** セッションの管理を、本物の決めた操作（docker-operations.ts）を同じ `docker` で直に行う形で組み立てる。nd ランタイムのつなぎ方（run.ts）と同じにする */
+export function createOperatingManager({ published = PUBLISHED_SESSION_IMAGE, operationDocker, ...given }: Given): SessionManager {
+  const never = new AbortController().signal;
+  const manager: SessionManager = createSessionManager({
+    ...given,
+    operate: async (operation, watch) =>
+      await runDockerOperation(
+        {
+          ...noOperationTargets,
+          docker: operationDocker ?? given.docker,
+          machineId: given.machineId,
+          maskOf: async (sessionId) => await manager.maskOf(sessionId),
+          streams: createExecStreams(() => Promise.reject(new Error("使わない")), never),
+          sessionParts: { containersAllowed: given.containersAllowed ?? (() => true), dir: given.dir, bundlePath: given.bundlePath, files: async () => given.files ?? (await readSessionFiles()), published, values: () => manager.values },
+          signal: never,
+          ...watch,
+        },
+        operation,
+      ),
+  });
+  return manager;
+}
+
+/** 偽の Docker の、作ったコンテナとボリュームの控え。`answer` は、作るコマンドを控え、`inspect` に、手順が読む JSON か、決めた操作が相手を確かめる「ID マシン 役目」で答える。ほかのコマンドには答えない */
+export function createOwned(running: ReadonlySet<string> = new Set()) {
+  const made = new Map<string, Record<string, string>>();
+  const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+  return {
+    answer: (args: readonly string[]): CommandResult | undefined => {
+      const [first, second] = args;
+      const name = String(args.at(-1));
+      if (second === "inspect" && (first === "container" || first === "volume")) {
+        const labels = made.get(`${first} ${name}`);
+        if (labels === undefined) return { code: 1, stdout: "", stderr: `Error: no such ${first}` };
+        if (args.includes("--format")) return ok(`${name} ${labels["dev.nd-factory.machine"]} ${labels["dev.nd-factory.role"]}\n`);
+        return ok(JSON.stringify([first === "container" ? { Config: { Labels: labels }, State: { Running: running.has(name) } } : { Labels: labels }]));
+      }
+      const labels = Object.fromEntries(args.flatMap((arg, i) => (args[i - 1] === "--label" ? [arg.split("=") as [string, string]] : [])));
+      if (first === "create") made.set(`container ${args[args.indexOf("--name") + 1]}`, labels);
+      else if (first === "volume" && second === "create") made.set(`volume ${name}`, labels);
+      else return undefined;
+      return ok();
+    },
+  };
+}

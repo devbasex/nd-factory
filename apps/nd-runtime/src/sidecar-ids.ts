@@ -20,9 +20,11 @@ export const NARROW_INNER_USER = "1001";
 /** `image` のコンテナの、利用者の番号の範囲を読む `docker` の引数 */
 export const idRangeArgs = (image: string): string[] => ["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--entrypoint", "cat", image, "/proc/self/uid_map"];
 
-/** コンテナの番号が、サイドカーのイメージの既定の範囲に足りないか。`image` の一時のコンテナで読む。読めなければ既定のままにする */
-export async function needsNarrowIds(run: Run, image: string): Promise<boolean> {
-  const read = await run(idRangeArgs(image));
+/** コンテナの番号が、サイドカーのイメージの既定の範囲に足りないか。`image` の一時のコンテナで読む */
+export const needsNarrowIds = async (run: Run, image: string): Promise<boolean> => lacksDefaultIds(await run(idRangeArgs(image)));
+
+/** `idRangeArgs` で読んだ番号が、サイドカーのイメージの既定の範囲に足りないか。読めなければ既定のままにする */
+export function lacksDefaultIds(read: CommandResult | null): boolean {
   if (read?.code !== 0) return false;
   // 1 行は「中の始まり・外の始まり・数」
   const ends = [...read.stdout.matchAll(/^\s*(\d+)\s+\d+\s+(\d+)\s*$/gm)].map(([, start, count]) => Number(start) + Number(count));
