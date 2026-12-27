@@ -12,8 +12,12 @@ import { createRelayEndpoint, RELAY_KINDS, type RelayEndpoint, type RelayItem } 
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
+import { createCommandRunner } from "../src/command.ts";
 import { createEditorLinks, type EditorExec, type EditorLinks } from "../src/editor.ts";
+import { sessionNames } from "../src/session-containers.ts";
 import { createSessionTerminals } from "../src/session-terminals.ts";
+import { createLinkWorld, type LinkWorld } from "./fixtures/session-links.ts";
+import { MACHINE_ID } from "./support.ts";
 
 // エディターのファイルの操作の通し（session-editor-files.md。#1737）。
 // 本物のコンテナ（ポートの公開なし・--cap-drop ALL・no-new-privileges）に、手元の session.sh と束ねた nd ランタイムを置き、
@@ -24,8 +28,8 @@ import { createSessionTerminals } from "../src/session-terminals.ts";
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SESSION_SCRIPT = join(ROOT, "apps/nd-runtime/session/session.sh");
 const IMAGE = process.env["ND_SESSION_IMAGE"] ?? "public.ecr.aws/docker/library/node:bookworm";
-const CONTAINER = `nd-editor-files-it-${randomBytes(4).toString("hex")}`;
-const SESSION = "ses_00000000-0000-7000-8000-000000000002";
+const SESSION = `ses_00000000-0000-7000-8000-${randomBytes(6).toString("hex")}`;
+const CONTAINER = sessionNames(SESSION, MACHINE_ID).container;
 const WORKSPACE = "/work/demo";
 const PLAIN = "plain-text-must-not-leak";
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -48,6 +52,7 @@ const execInContainer = async (args: readonly string[]): Promise<EditorExec> => 
 
 describe("エディターのファイルの操作の通し", () => {
   let relay: WebSocketServer;
+  let world: LinkWorld;
   let links: EditorLinks;
   let endpoint: RelayEndpoint;
   const got: RelayItem[] = [];
@@ -71,7 +76,7 @@ describe("エディターのファイルの操作の通し", () => {
       banner: { js: 'import { createRequire as __ndCreateRequire } from "node:module"; const require = __ndCreateRequire(import.meta.url);' },
       logLevel: "silent",
     });
-    docker(["run", "-d", "--name", CONTAINER, "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "node", "--tmpfs", "/work:exec,uid=1000,gid=1000", "--entrypoint", "sleep", IMAGE, "infinity"]);
+    docker(["run", "-d", "--name", CONTAINER, "--label", `dev.nd-factory.machine=${MACHINE_ID}`, "--label", "dev.nd-factory.role=session", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "node", "--tmpfs", "/work:exec,uid=1000,gid=1000", "--entrypoint", "sleep", IMAGE, "infinity"]);
     docker(["exec", "-u", "0", CONTAINER, "sh", "-c", "mkdir -p /opt/nd-session"]);
     docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/session.sh"], await readFile(SESSION_SCRIPT, "utf8"));
     docker(["exec", "-u", "0", "-i", CONTAINER, "sh", "-c", "cat > /opt/nd-session/nd-runtime.mjs"], await readFile(bundle, "utf8"));
@@ -95,11 +100,11 @@ describe("エディターのファイルの操作の通し", () => {
     await new Promise<void>((resolve) => relay.on("listening", resolve));
     const relayUrl = `ws://127.0.0.1:${(relay.address() as { port: number }).port}/acme-test-ws`;
     const runtime = new Promise<[WebSocket, IncomingMessage]>((resolve) => relay.once("connection", (ws, req) => resolve([ws, req])));
+    world = await createLinkWorld("コンテナの部分", [], { docker: createCommandRunner("docker"), exec: execInContainer });
     links = createEditorLinks({
-      exec: execInContainer,
-      container: () => CONTAINER,
+      links: world.links,
       omitted: async () => ({ ok: false, error: "not_found" }),
-      terminals: createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined, onUnlinked: () => undefined }),
+      terminals: createSessionTerminals({ links: world.links, log: () => undefined, onUnlinked: () => undefined }),
       log: (kind, fields) => void logged.push(JSON.stringify({ kind, fields })),
     });
     links.accept([{ session_id: SESSION, editor_id: "edt_00000000-0000-7000-8000-000000000002", repository: "acme/demo", relay_url: relayUrl, ticket: "T".repeat(43) } as SessionEditorInstruction]);
@@ -114,6 +119,7 @@ describe("エディターのファイルの操作の通し", () => {
 
   afterAll(async () => {
     links?.closeAll();
+    await world?.close();
     endpoint?.close();
     if (relay !== undefined) await new Promise((resolve) => relay.close(resolve));
     spawnSync("docker", ["rm", "-f", CONTAINER]);

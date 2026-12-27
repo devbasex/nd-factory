@@ -15,20 +15,32 @@ import { type RawData, type WebSocket, WebSocketServer } from "ws";
 // フロントの Worker の WebSocket は Playwright の差し替えに掛からないので、本物のサーバーで受ける。応答の形が wss だけを許すので、その場で作った証明書を使う
 
 const source = (file: string): string => JSON.stringify(new URL(`../../../nd-runtime/src/${file}`, import.meta.url).href);
-/** nd ランタイムの代わりに、標準入力の 1 行ごとに接続の指示 1 件を渡し、持つ接続が無くなったら終わる。docker exec の代わりに、口をこのプロセスで動かす。apps/* どうしは import しないので、パスで渡す */
+/** nd ランタイムの代わりに、標準入力の 1 行ごとに接続の指示 1 件を渡し、持つ接続が無くなったら終わる。セッションのつなぎは本体の中の実装で開き、docker exec の代わりに、口をこのプロセスで動かす。apps/* どうしは import しないので、パスで渡す */
 const RUNTIME = `
 import { createInterface } from "node:readline";
 import { Duplex, PassThrough } from "node:stream";
 import { createBrowserLinks } from ${source("browser-links.ts")};
 import { browserPortCommand, readBrowserState } from ${source("browser-port.ts")};
+import { OPERATIONS } from ${source("docker-operations/editor.ts")};
+import { createExecStreams } from ${source("docker-operations/streams.ts")};
+import { createJobs } from ${source("session-jobs/editor.ts")};
+import { createSessionLinks } from ${source("session-links.ts")};
 const [statePath] = process.argv.slice(1);
+const exec = async (args) => {
+  const [input, output] = [new PassThrough(), new PassThrough()];
+  void browserPortCommand(args.at(-1), input, output, statePath).then(() => void output.end());
+  return { stream: Duplex.from({ readable: output, writable: input }), kill: () => void input.end() };
+};
+const machineId = "example-machine";
+const operations = {
+  machineId,
+  // セッションのコンテナが、このマシンのものかの確かめに答える
+  docker: async () => ({ code: 0, stdout: "example-container " + machineId + " session", stderr: "" }),
+  streams: createExecStreams(exec, new AbortController().signal),
+};
+const jobs = createJobs({ operate: async (operation) => await OPERATIONS[operation.name](operations, operation) });
 const links = createBrowserLinks({
-  exec: async (args) => {
-    const [input, output] = [new PassThrough(), new PassThrough()];
-    void browserPortCommand(args.at(-1), input, output, statePath).then(() => void output.end());
-    return { stream: Duplex.from({ readable: output, writable: input }), kill: () => void input.end() };
-  },
-  container: (id) => id,
+  links: createSessionLinks({ works: () => false }, jobs),
   log: () => undefined,
   now: Date.now,
 });

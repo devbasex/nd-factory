@@ -49,7 +49,7 @@ covers:
 
 ## コンテナの中の口
 
-nd ランタイムは、[接続の指示](../local-browser.md#nd-ランタイムとの間の形) を受けると中継へつなぎ、`docker exec` で口を 1 本起こして、標準入出力の 1 行 1 つの JSON で頼みと答えを運ぶ（`apps/nd-runtime/src/browser-links.ts`・`browser-port.ts`）。
+nd ランタイムは、[接続の指示](../local-browser.md#nd-ランタイムとの間の形) を受けると中継へつなぎ、`docker exec` で口を 1 本起こして、標準入出力の 1 行 1 つの JSON で頼みと答えを運ぶ（`apps/nd-runtime/src/browser-links.ts`・`browser-port.ts`）。中継へつなぐのと途切れをまたぐのは本体で、口の行を読み書きするのは [nd ランタイムのコンテナの部分](session-editor.md#本体とコンテナの分け方) である。
 
 | 決まり | 理由 |
 | --- | --- |

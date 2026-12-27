@@ -2,6 +2,7 @@ import type { Duplex } from "node:stream";
 import type { TerminalSize } from "@nd-factory/core/terminal-relay";
 import type { CommandRunner } from "./command.ts";
 import { type DockerPty, openDockerPty } from "./docker-engine.ts";
+import { SESSION_USER } from "./docker-operations/area.ts";
 
 // ターミナルパネルのシェルを、セッションのコンテナの中で起こし、子のプロセスごと終える（docs/nd-factory/terminal-panel.md の「コンテナの側」「切れたとき・閉じたとき」）
 
@@ -65,9 +66,9 @@ async function firstLine(stream: Duplex): Promise<string> {
   });
 }
 
-/** コンテナの今の利用者で、folder に新しい対話の bash を起こす */
+/** コンテナの中のセッションの利用者で、folder に新しい対話の bash を起こす */
 export async function openTerminalShell(docker: CommandRunner, container: string, folder: string, size: TerminalSize): Promise<TerminalShell> {
-  const pty = await openDockerPty(docker, container, { command: ["sh", "-c", START_SCRIPT], workingDir: folder, env: ["TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8"], size });
+  const pty = await openDockerPty(docker, container, { user: SESSION_USER, command: ["sh", "-c", START_SCRIPT], workingDir: folder, env: ["TERM=xterm-256color", "COLORTERM=truecolor", "LANG=C.UTF-8"], size });
   const [, pid, started] = /^(\d+) (\d+)$/.exec(await firstLine(pty.stream)) ?? [];
   if (pid === undefined || started === undefined) {
     pty.stream.destroy();
@@ -76,7 +77,7 @@ export async function openTerminalShell(docker: CommandRunner, container: string
   return {
     ...pty,
     end: async () => {
-      const { code, stderr } = await docker(["exec", container, "sh", "-c", END_SCRIPT, "sh", pid, started], { timeoutMs: END_MS });
+      const { code, stderr } = await docker(["exec", "--user", SESSION_USER, container, "sh", "-c", END_SCRIPT, "sh", pid, started], { timeoutMs: END_MS });
       // コンテナが先に止まっていれば、シェルも子も残っていない
       if (code !== 0 && !/is not running|No such container/i.test(stderr)) throw new Error("シェルを終えられない");
     },

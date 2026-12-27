@@ -1,6 +1,7 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
+import { DockerEndpointError } from "../src/docker-engine.ts";
 import type { DockerOperationDeps } from "../src/docker-operations/area.ts";
 import { createExecStreams } from "../src/docker-operations/streams.ts";
 import { runDockerOperation } from "../src/docker-operations.ts";
@@ -152,10 +153,59 @@ describe("出し入れを続ける実行", () => {
 
   it("同時に開ける数を超えたら断る", async () => {
     const { run } = setup();
-    for (let i = 0; i < 64; i += 1) await run(open());
+    for (let i = 0; i < 1_024; i += 1) await run(open());
     await expect(run(open())).rejects.toMatchObject({ code: -32602 });
     await run({ name: "session_stream_close", stream_id: 1 });
-    expect(await run(open())).toEqual({ stream_id: 65 });
+    expect(await run(open())).toEqual({ stream_id: 1_025 });
+  });
+});
+
+describe("端末の口のあるシェル", () => {
+  const open = (over: object = {}) => ({ name: "session_terminal_open", session_id: OWN, folder: "/work/web", cols: 80, rows: 24, ...over });
+  const world = (over: Partial<DockerOperationDeps> = {}) => {
+    const shell = { stream: new PassThrough(), sizes: [] as unknown[], ends: 0 };
+    const started: unknown[] = [];
+    const openShell: DockerOperationDeps["openShell"] = async (_docker, container, folder, size) => {
+      started.push([container, folder, size]);
+      return { stream: shell.stream, resize: async (next) => void shell.sizes.push(next), exitCode: async () => 7, end: async () => void (shell.ends += 1) };
+    };
+    return { shell, started, ...setup({ openShell, ...over }) };
+  };
+
+  it("確かめたコンテナの ID で起こし、大きさを変え、終わったら終了コードを返す。子のプロセスを終えるのは、閉じたとき", async () => {
+    const { shell, started, run } = world();
+    expect(await run(open())).toEqual({ stream_id: 1 });
+    expect(started).toEqual([[`id-${nameOf(OWN)}`, "/work/web", { cols: 80, rows: 24 }]]);
+    await run({ name: "session_terminal_resize", stream_id: 1, cols: 100, rows: 30 });
+    expect(shell.sizes).toEqual([{ cols: 100, rows: 30 }]);
+    shell.stream.end();
+    expect(await run({ name: "session_stream_read", stream_id: 1 })).toEqual({ data: null, code: 7 });
+    expect(shell.ends).toBe(0);
+    await run({ name: "session_stream_close", stream_id: 1 });
+    expect(shell.ends).toBe(1);
+  });
+
+  it("通り道が切れたら、シェルと子のプロセスを終える", async () => {
+    const { shell, channel, run } = world();
+    await run(open());
+    channel.abort();
+    expect(shell.ends).toBe(1);
+  });
+
+  it("Docker の接続先が UNIX ソケットでなければ、その理由を返す", async () => {
+    expect(await world({ openShell: () => Promise.reject(new DockerEndpointError()) }).run(open())).toEqual({ error: "endpoint" });
+  });
+
+  it.each([
+    ["ほかのマシンのコンテナ", open({ session_id: TAKEN })],
+    ["セッションでない自分のコンテナ", open({ session_id: NOT_SESSION })],
+    ["利用者の指定", open({ user: "0" })],
+    ["コマンドの指定", open({ command: "sh" })],
+    ["シェルでない番号の大きさ", { name: "session_terminal_resize", stream_id: 9, cols: 80, rows: 24 }],
+  ])("%sを断り、何も起こさない", async (_, params) => {
+    const { started, run } = world();
+    await expect(run(params)).rejects.toMatchObject({ code: -32602 });
+    expect(started).toEqual([]);
   });
 });
 
