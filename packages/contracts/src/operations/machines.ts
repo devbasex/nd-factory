@@ -4,6 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretName } from "../rows/secrets.ts";
+import { DETACH_CHANGES_MAX, detachAnswer, detachChanges, machineDetach, ownerRemovalKind } from "../rows/local/machine-detaches.ts";
 import { machineTerminals } from "../rows/local/session-terminals.ts";
 import { collectorState, CONTAINER_CONCURRENCY_MAX, containerHostState, keyStorage, MACHINE_CONCURRENCY_MAX, machineOwnService, machineStopMark, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, runtimeUpdatePhase, runtimeUpdateProblem, storageAlertLevel, storageSilenceCause } from "../rows/local.ts";
 import { at, optionalReason } from "./fields.ts";
@@ -133,6 +134,12 @@ const machineRow = z.strictObject({
     reported: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: at }).nullable(),
     wanted: z.strictObject({ kind: z.enum(["rest", "start"]), force: z.boolean(), at }).nullable(),
   }),
+  // つながっている PC の切り離し（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。supported は、この PC の版が受けられるか。
+  // progress は進みで、切り離していなければ null。changes は最後に届いた変更の一覧で、まだ届いていなければ null。委任に見せないセッションの分は除く
+  detach: z.strictObject({
+    supported: z.boolean(),
+    progress: machineDetach.omit({ removal_kind: true }).extend({ changes: detachChanges.nullable() }).nullable(),
+  }),
 });
 type MachineRow = z.infer<typeof machineRow>;
 
@@ -189,6 +196,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   own_service: null,
   terminals: null,
   stop: { supported: true, reported: null, wanted: null },
+  detach: { supported: false, progress: null },
   ...over,
 });
 
@@ -216,6 +224,23 @@ const STOPPING = machine(6, {
   },
 });
 
+// 止め終えて、変更の一覧の答えを待っている PC
+const DETACH_ID = uuid(0xe401);
+const COUNTED = { changes: 2, commits: 1, stashes: 0, digest: "a".repeat(64) };
+const DETACHING = machine(7, {
+  stop: { supported: true, reported: { mark: STOP_MARK, progress: null, received_at: "2026-01-02T23:59:00.000Z" }, wanted: null },
+  detach: {
+    supported: true,
+    progress: {
+      detach_id: DETACH_ID,
+      phase: "choosing",
+      problem: null,
+      at: "2026-01-02T23:59:00.000Z",
+      changes: [{ change_id: "b".repeat(64), session_id: `ses_${uuid(0xe301)}`, repository: "acme/web", kind: "repo", path: "web", choices: ["push", "export", "discard"], unknown: false, ...COUNTED }],
+    },
+  },
+});
+
 // 登録で作るマシン（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
 const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
   machine(0x10 + k, { name: `acme-new-${k + 1}`, state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] }),
@@ -225,7 +250,13 @@ const CREATED: MachineRow[] = Array.from({ length: AFTER_ROWS }, (_, k) =>
 const CREATE_FIELDS = z.strictObject({ fingerprint: z.string().min(1).max(128), name: z.string().min(1).max(64) });
 
 // 外す入力欄。外す理由の種類は必ず選ぶ（既定の値を持たない）。自由な文の理由は任意（machine-security.md の決定 170）
-const DELETE_FIELDS = z.strictObject({ removal_kind: z.enum(["no_longer_used", "compromised"]), reason: optionalReason });
+const DELETE_FIELDS = z.strictObject({ removal_kind: ownerRemovalKind, reason: optionalReason });
+
+// つながっている PC の切り離し。start は止めて変更を数えさせ、answer は一覧の全部に選んだ答えと、確かめた数を渡す
+const CONNECTED_DETACH = z.discriminatedUnion("step", [
+  z.strictObject({ step: z.literal("start") }),
+  z.strictObject({ step: z.literal("answer"), detach_id: uuidValue, answers: z.array(detachAnswer).max(DETACH_CHANGES_MAX) }),
+]);
 
 // 使用するチームを 1 つずつ変える。オフにするときは、動いているセッションを続ける（off_keep）か止める（off_stop）かを必ず選ぶ（既定の値を持たない）
 const TEAM_FIELDS = z.strictObject({ use: z.enum(["on", "off_keep", "off_stop"]) });
@@ -243,7 +274,7 @@ const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
 // 停止したときに、再開用のコピーを作るか
 const SESSION_CARRY_FIELDS = z.strictObject({ enabled: z.boolean() });
 
-// この PC の nd ランタイムの版が、休ませる・戻す指示を受けられない
+// この PC の nd ランタイムの版が、休ませる・戻す・切り離す指示を受けられない
 const STOP_UNSUPPORTED = { code: "runtime_outdated", status: 409, when: "always" } as const;
 
 export const MACHINE_OPERATIONS = [
@@ -253,7 +284,7 @@ export const MACHINE_OPERATIONS = [
     rowId: "machine_id",
     examples: {
       normal: [list(MACHINES)],
-      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })]), list([RESTING, STOPPING])],
+      edge: [list([machine(4, { name: "m".repeat(64), state: "pending", storage: null, last_heartbeat_at: null, key_storage: null, collector_state: null, runtime_version: null, clock_skew_seconds: null, places: [] })]), list([RESTING, STOPPING, DETACHING])],
       after: { "machines.create": CREATED },
     },
   }),
@@ -286,14 +317,16 @@ export const MACHINE_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
-  // 無くした・壊れた PC を、サーバーの側だけで切り離す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC だけを受け、ほかは state_mismatch。
+  // PC を切り離す。connected が無ければ、無くした・壊れた PC を、サーバーの側だけで切り離す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC だけを受け、ほかは state_mismatch。
+  // connected があれば、つながっている PC の切り離しを始めるか、選んだ答えを渡す。オンラインの PC だけを受け、切り離しを受けられない版の PC は runtime_outdated、
+  // 答えが最後に届いた一覧の全部にそろわないか、確かめた数が違えば detach_changes_mismatch。登録は、PC が消す前に自分で解除するので、ここでは解除せず、secret_names は空にする
   // 登録の解除は machines.delete と同じ。secret_names は、その PC のセッションに渡したシークレットの名前（値は返さない）。登録を解除した後は読めないので、ここで返す
   humanDetach("machine_detaches.create", ["F18"], "machines.list", { ...IDEMPOTENT, ...missionClosed("/me/machines?machine={machine_id}") }, {
     fields: DELETE_FIELDS,
-    item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
+    item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), connected: CONNECTED_DETACH.optional(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), secret_names: z.array(secretName) })),
-    reasons: [FEATURE_DISABLED],
+    reasons: [FEATURE_DISABLED, STOP_UNSUPPORTED, { code: "detach_changes_mismatch", when: "always", status: 409 }],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: ["ACME_API_TOKEN"] } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: [] } }] },
   }),
   // 反映先を持たない。フロントは確定の後に読み直す

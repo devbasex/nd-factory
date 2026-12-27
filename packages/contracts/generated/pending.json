@@ -76,6 +76,14 @@
     "owner": "#400"
   },
   {
+    "operation": "machine.detach_changes.update",
+    "owner": "#2815"
+  },
+  {
+    "operation": "machine.registrations.delete",
+    "owner": "#2815"
+  },
+  {
     "operation": "machine.mission_tokens.create",
     "owner": "#2498"
   },
