@@ -1281,54 +1281,72 @@ async function restartChecked(db: Db, row: SessionContainerRow, after: Patch, us
   return afterRestartStop(row, after, allowed, now) as Patch;
 }
 
+// 知らせ 1 つの後に、行へ当てる変更。前の世代の指示と、もう終わった指示の知らせは null
+async function reportedChange(db: Db, row: SessionContainerRow, report: SessionReport, userId: string | undefined, now: string): Promise<Patch | "deleted" | null> {
+  if (row.generation !== report.generation || row.instruction === null) return null;
+  const reported = afterReport(row, report, now);
+  if (reported === null || reported === "deleted") return reported;
+  const checked = row.restart_at === undefined ? reported : await restartChecked(db, row, reported, userId, now);
+  // 移動済みの行は、止めても消しそこねても移動済みのままにする
+  return row.moved_to === undefined || checked.state === undefined ? checked : { ...checked, state: "moved" };
+}
+
+// 動いたか失敗した知らせの、まだ起こしてよいかを確かめていない移す元。無ければ null
+const reportedSource = async (db: Db, row: SessionContainerRow, report: SessionReport): Promise<SessionContainerRow | null> => (report.kind === "running" || report.kind === "failed" ? await openSourceOf(db, row) : null);
+
+// 削除したセッションの、行と別に消すもの。相談は会話も、実行の会話の会話ログ（#1458）と受け入れテストの見出しと行（#2520）はどのセッションでも消す
+async function purgeSession(db: Db, machineId: Id<"mch">, row: SessionContainerRow, userId: string | undefined): Promise<void> {
+  if (row.consultation !== undefined) await purgeConsultation(db, userId, row);
+  await purgeTalks(db, machineId, row.session_id);
+  for (const prefix of [acceptanceTestsPrefix(row.session_id), acceptanceTestPrefix(row.session_id)]) await purgePrefix(db, machineId, prefix);
+}
+
+// 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
+const deletedWrites = async (db: Db, row: SessionContainerRow): Promise<TransactItem[]> => [
+  { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
+  { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
+  { table: "local", op: "delete", key: ownIssuesKey(row), condition: ANY, onConflict: "fail" },
+  { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
+  ...(await handoffDeletes(db, row.machine_id, row.session_id)),
+  ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
+];
+
+// 知らせで行から消す印。再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
+function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patch): (keyof Patch)[] {
+  const marks: (keyof Patch)[] = [];
+  if (report.kind === "running" && report.live_secrets !== true && row.live_secrets === true) marks.push("live_secrets");
+  if (report.kind === "running" && report.project_image === undefined && row.project_image !== undefined) marks.push("project_image");
+  if (row.restart_at !== undefined && after.state !== undefined) marks.push("restart_at");
+  return marks;
+}
+
+// 消さない知らせの書き込み。移す先の失敗は、移す元の行と一緒に書く
+const changedWrites = (row: SessionContainerRow, report: SessionReport, after: Patch, source: SessionContainerRow | null, now: string): readonly TransactItem[] =>
+  source === null ? [patched(row, after, now, endedMarks(row, report, after))] : failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now);
+
 // 受けた知らせを 1 つずつ書く。前の世代の指示と、もう終わった指示の知らせは closed で返す。並んだ書き込みに外れたら投げる（マシンが同じ要求を送り直す）
 export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger): Promise<("recorded" | "closed")[]> {
-  const results: ("recorded" | "closed")[] = [];
   const now = new Date(nowMs).toISOString();
-  for (const report of reports) {
+  const record = async (report: SessionReport): Promise<"recorded" | "closed"> => {
     const row = await readContainer(db, machineId, report.session_id);
+    if (row === null) return "closed";
     // 置けた知らせは指示に当てない。動いている間に届く
-    if (report.kind === "secrets_placed") {
-      results.push(row === null || row.generation !== report.generation ? "closed" : await placedSecrets(db, row, report, nowMs, notice));
-      continue;
-    }
-    const reported = row === null || row.generation !== report.generation || row.instruction === null ? null : afterReport(row, report, now);
-    const checked = row === null || reported === null || reported === "deleted" || row.restart_at === undefined ? reported : await restartChecked(db, row, reported, notice?.userId, now);
-    // 移動済みの行は、止めても消しそこねても移動済みのままにする
-    const after = row?.moved_to === undefined || checked === null || checked === "deleted" || checked.state === undefined ? checked : { ...checked, state: "moved" as const };
-    const source = row === null || (report.kind !== "running" && report.kind !== "failed") ? null : await openSourceOf(db, row);
+    if (report.kind === "secrets_placed") return row.generation === report.generation ? await placedSecrets(db, row, report, nowMs, notice) : "closed";
+    const after = await reportedChange(db, row, report, notice?.userId, now);
+    const source = await reportedSource(db, row, report);
     // 起こしてよいかを確かめていない移す先の、動いた知らせは受けない
-    if (row === null || after === null || (source !== null && report.kind === "running")) {
-      results.push("closed");
-      continue;
-    }
-    // 相談は会話も消す
-    if (after === "deleted" && row.consultation !== undefined) await purgeConsultation(db, notice?.userId, row);
-    // 実行の会話の会話ログも、セッションと一緒に消す（#1458）
-    if (after === "deleted") await purgeTalks(db, machineId, row.session_id);
-    // 受け入れテストの見出しと行も消す（#2520）
-    if (after === "deleted") for (const prefix of [acceptanceTestsPrefix(row.session_id), acceptanceTestPrefix(row.session_id)]) await purgePrefix(db, machineId, prefix);
-    // 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す。
-    // 再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
-    const items: TransactItem[] =
-      after === "deleted"
-        ? [
-            { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
-            { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
-            { table: "local", op: "delete", key: ownIssuesKey(row), condition: ANY, onConflict: "fail" },
-            { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
-            ...(await handoffDeletes(db, row.machine_id, row.session_id)),
-            ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
-          ]
-        : source !== null
-          ? [...failedMoveWrites(source, row, { step: after.step ?? null, problem: after.problem ?? null }, now)]
-        : [patched(row, after, now, [...(report.kind === "running" && report.live_secrets !== true && row.live_secrets === true ? ["live_secrets" as const] : []), ...(report.kind === "running" && report.project_image === undefined && row.project_image !== undefined ? ["project_image" as const] : []), ...(row.restart_at !== undefined && after.state !== undefined ? ["restart_at" as const] : [])])];
+    if (after === null || (source !== null && report.kind === "running")) return "closed";
+    const isDeleted = after === "deleted";
+    if (isDeleted) await purgeSession(db, machineId, row, notice?.userId);
+    const items = isDeleted ? await deletedWrites(db, row) : changedWrites(row, report, after, source, now);
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
-    const ended = after === "deleted" ? null : restartEnd(row, after);
+    const ended = isDeleted ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });
     // 止まった・消えた・動かなくなったセッションのエディターと手元の Chrome への接続を切る（停止の経路によらない）
-    if (after === "deleted" || (after.state !== undefined && after.state !== "running")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
-    results.push("recorded");
-  }
+    if (isDeleted || (after.state !== undefined && after.state !== "running")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
+    return "recorded";
+  };
+  const results: ("recorded" | "closed")[] = [];
+  for (const report of reports) results.push(await record(report));
   return results;
 }
