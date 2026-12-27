@@ -1,0 +1,97 @@
+{
+  "screens": {
+    "subPatrols": {
+      "label": "Patrols",
+      "values": {
+        "unset": "Not chosen yet",
+        "none": "No patrols",
+        "same_as_main": "Same as primary"
+      },
+      "modes": {
+        "none": {
+          "label": "No patrols",
+          "note": "Only work you request is carried out"
+        },
+        "same_as_main": {
+          "label": "Same as primary",
+          "note": "Same kinds and frequency as the primary"
+        },
+        "chosen": {
+          "label": "Choose",
+          "note": "Decide the kinds and frequency"
+        }
+      },
+      "kindsTitle": "Kinds and frequency",
+      "kinds": {
+        "discover": "Issue discovery",
+        "debt": "Debt checks and refactoring",
+        "health": "Health checks",
+        "stocktake": "Backlog review",
+        "docs": "Document patrol"
+      },
+      "frequency": {
+        "every": "Every",
+        "merges": "Merges",
+        "whole": "Full check every",
+        "lines": "Changed code",
+        "default": "Default"
+      },
+      "units": {
+        "days": "days",
+        "hours": "hours",
+        "pulls": "pull requests",
+        "lines": "lines"
+      },
+      "blankNote": "Empty fields use the NDF default.",
+      "zeroNote": "In the debt fields, 0 turns that condition off.",
+      "noKind": "Choose at least one kind",
+      "wrong": "Some frequency values cannot be used. Enter a number in range in the marked fields",
+      "lost": "Settings these fields cannot show ({{words}}) are removed when you change the patrols",
+      "applyNote": "It applies to everyone in the team after it is merged.",
+      "actions": {
+        "change": "Change patrols",
+        "changeOf": "Change patrols for {{repository}}",
+        "times": "Patrol times",
+        "timesOf": "Patrol times for {{repository}}"
+      },
+      "next": "Next: {{kind}}, {{when}}",
+      "times": "Next times",
+      "soon": "soon",
+      "or": ", or ",
+      "left": {
+        "merged_pulls_one": "after {{n}} more merge",
+        "merged_pulls_other": "after {{n}} more merges",
+        "changed_lines_one": "after {{n}} more changed line",
+        "changed_lines_other": "after {{n}} more changed lines",
+        "on_release": "after the next release",
+        "other": "{{n}} left"
+      },
+      "idle": "Next times appear while the development plan is running",
+      "noTimes": "No next time is set",
+      "unsetNote": "Patrols are not turned off",
+      "changing": "Changing",
+      "changingTo": "Changing to: {{value}}",
+      "changes": {
+        "waiting": "The PC is creating a pull request",
+        "open": "Applies after the pull request is merged",
+        "merged": "Merged. Applies once NDF reads it",
+        "conflict": "Could not change to \"{{value}}\" because it was changed elsewhere first. Choose again if you still need to",
+        "failed": "Could not create the pull request to change to \"{{value}}\"",
+        "expired": "Could not create the pull request to change to \"{{value}}\". The PC did not come online in time",
+        "current": "Value set elsewhere: {{value}}"
+      },
+      "undone": "The change back was accepted. The PC will apply it to the pull request",
+      "unread": "Could not read the patrol settings",
+      "unknown": "Unknown",
+      "asBefore": "As before",
+      "unavailable": {
+        "session_not_running": "You have no running session for {{repository}}, so patrols cannot be chosen. Start a session to choose",
+        "lastReceived": "You have no running session for {{repository}}, so these are the last patrol values received. Start a session to change them",
+        "sub_patrols_unsupported": "The NDF in the session or on the PC is too old to choose patrols. Restart the session to choose",
+        "ndf_setting_not_read": "The settings have not arrived from NDF yet, so patrols cannot be chosen. Check that the PC is online",
+        "runtime_outdated": "The nd runtime on the PC is too old to choose patrols. Update the nd runtime to choose",
+        "member": "No patrol values have arrived from your session for {{repository}}, so the current values cannot be shown"
+      }
+    }
+  }
+}

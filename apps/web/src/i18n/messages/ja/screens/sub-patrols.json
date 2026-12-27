@@ -1,0 +1,97 @@
+{
+  "screens": {
+    "subPatrols": {
+      "label": "巡回",
+      "values": {
+        "unset": "まだ選んでいません",
+        "none": "巡回しない",
+        "same_as_main": "メインと同じ"
+      },
+      "modes": {
+        "none": {
+          "label": "巡回しない",
+          "note": "依頼した開発だけを進めます"
+        },
+        "same_as_main": {
+          "label": "メインと同じ",
+          "note": "種類も頻度もメインに合わせます"
+        },
+        "chosen": {
+          "label": "選ぶ",
+          "note": "種類と頻度を決めます"
+        }
+      },
+      "kindsTitle": "種類と頻度",
+      "kinds": {
+        "discover": "課題発見",
+        "debt": "負債の測定とリファクタリング",
+        "health": "健全さの見張り",
+        "stocktake": "棚卸し",
+        "docs": "文書の巡回"
+      },
+      "frequency": {
+        "every": "間隔",
+        "merges": "マージの数",
+        "whole": "全体の測定",
+        "lines": "コードの変更",
+        "default": "既定"
+      },
+      "units": {
+        "days": "日",
+        "hours": "時間",
+        "pulls": "本",
+        "lines": "行"
+      },
+      "blankNote": "空の欄は NDF の既定の頻度になります。",
+      "zeroNote": "負債の欄を 0 にすると、その条件では測りません。",
+      "noKind": "種類を 1 つ以上選んでください",
+      "wrong": "頻度に使えない値があります。印の付いた欄を、範囲内の数にしてください",
+      "lost": "この欄で表せない設定（{{words}}）は、変更すると消えます",
+      "applyNote": "マージすると、チームの全員に効きます。",
+      "actions": {
+        "change": "巡回を変更",
+        "changeOf": "{{repository}} の巡回を変更",
+        "times": "巡回の時期",
+        "timesOf": "{{repository}} の巡回の時期"
+      },
+      "next": "次: {{kind}} {{when}}",
+      "times": "次の時期",
+      "soon": "まもなく",
+      "or": "、または ",
+      "left": {
+        "merged_pulls_one": "あと {{n}} 本のマージ",
+        "merged_pulls_other": "あと {{n}} 本のマージ",
+        "changed_lines_one": "あと {{n}} 行の変更",
+        "changed_lines_other": "あと {{n}} 行の変更",
+        "on_release": "次のリリースの後",
+        "other": "あと {{n}}"
+      },
+      "idle": "開発の計画が動くと、次の時期を表示します",
+      "noTimes": "次の時期は決まっていません",
+      "unsetNote": "巡回を止める設定にはなっていません",
+      "changing": "変更中",
+      "changingTo": "変更中: {{value}}",
+      "changes": {
+        "waiting": "PC が Pull Request を作成しています",
+        "open": "Pull Request をマージすると効きます",
+        "merged": "マージ済みです。NDF が読み込むと効きます",
+        "conflict": "「{{value}}」に変更できませんでした。ほかで先に変更されています。必要なら、もう一度選んでください",
+        "failed": "「{{value}}」に変更する Pull Request を作成できませんでした",
+        "expired": "「{{value}}」に変更する Pull Request を作成できませんでした。PC がオンラインにならないまま期限が切れました",
+        "current": "先に変更された値: {{value}}"
+      },
+      "undone": "元に戻す変更を受け付けました。PC が Pull Request に反映します",
+      "unread": "巡回の設定を読めませんでした",
+      "unknown": "不明",
+      "asBefore": "今までどおり",
+      "unavailable": {
+        "session_not_running": "{{repository}} の動いている自分のセッションが無いため、巡回を選べません。セッションを始めると選べます",
+        "lastReceived": "{{repository}} の動いている自分のセッションが無いため、最後に届いた巡回の値を表示しています。セッションを始めると変更できます",
+        "sub_patrols_unsupported": "セッションか PC の NDF が古いため、巡回を選べません。セッションを再起動すると選べます",
+        "ndf_setting_not_read": "NDF から設定がまだ届いていないため、巡回を選べません。PC がオンラインかを確認してください",
+        "runtime_outdated": "PC の nd ランタイムが古いため、巡回を選べません。nd ランタイムを更新すると選べます",
+        "member": "{{repository}} の自分のセッションから巡回の値が届いていないため、今の値を表示できません"
+      }
+    }
+  }
+}

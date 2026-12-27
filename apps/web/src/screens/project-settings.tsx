@@ -382,7 +382,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
     const cloudAction: SettingsAction = { ...actionAt("cloud-federation"), busy: action.busy || sendingEdits };
 
     const bodies: Readonly<Record<ProjectItemId, ReactNode>> = {
-      repositories: <RepositoriesSection {...propsAt("repositories")} repositories={repositories} edits={repositoryEdits} onRemoved={() => focusQuick("repositories")} />,
+      repositories: <RepositoriesSection {...propsAt("repositories")} repositories={repositories} edits={repositoryEdits} open={open === "repositories"} onRemoved={() => focusQuick("repositories")} />,
       secrets: (
         <section aria-label={t("settings.secrets.title")} data-section="secrets">
           <SecretList {...{ client, io, frame, returnTo }} holder={{ holder: "project", project_id: project.project_id }} editable={owner} onList={setSecrets} ask={open === "secrets" ? asked : null} />

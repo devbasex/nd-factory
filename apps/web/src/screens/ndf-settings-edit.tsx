@@ -324,14 +324,14 @@ export function DraftBar({ editing }: { editing: Editing }) {
   );
 }
 
-export const PullLink = ({ pull: { number, repository } }: { pull: Pull }) =>
+export const PullLink = ({ pull: { number, repository } }: { pull: Pick<Pull, "number" | "repository"> }) =>
   number === null ? null : (
     <a href={`https://github.com/${repository}/pull/${number}`} target="_blank" rel="noopener noreferrer">
       {`#${number}`}
     </a>
   );
 
-export function PullProblem({ pull: { problem, text } }: { pull: Pull }) {
+export function PullProblem({ pull: { problem, text } }: { pull: Pick<Pull, "problem" | "text"> }) {
   const { t } = useI18n();
   return (
     <>

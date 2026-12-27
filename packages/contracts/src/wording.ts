@@ -47,7 +47,7 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   { pattern: /クライアントの名前/u, use: "クライアント名" },
   // 承認・質問
   { pattern: /対応を待つもの|人を待つもの|対応待ち/u, use: "承認待ち・問い合わせ" },
-  { pattern: /(?<!問)題/u, use: "タイトル" },
+  { pattern: /(?<![問課])題/u, use: "タイトル" },
   { pattern: /答え/u, use: "回答" },
   { pattern: /問い(?!合わせ)/u, use: "質問" },
   { pattern: /要約値/u, use: "ハッシュ値" },
@@ -63,7 +63,8 @@ export const RETIRED_WORDS: readonly RetiredWord[] = [
   // 「計画に入れる」は、Issue を計画の順番に加える操作の名前なので、そのまま出す（#2616）
   { pattern: /(?<!受け|計画に)入れ(?!替)/u, use: "インストール・入力" },
   { pattern: /要[りるら]/u, use: "必要" },
-  { pattern: /課題/u, use: "Issue" },
+  // 「課題発見」は用語集にある巡回の種類の名前なので、そのまま出す
+  { pattern: /課題(?!発見)/u, use: "Issue" },
   { pattern: /流[すしせさ]/u, use: "実行・再開" },
   { pattern: /登録の token/u, use: "登録トークン" },
   // 「共有文書の置き場」は用語集にある名前なので、そのまま出す
