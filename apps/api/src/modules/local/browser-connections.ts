@@ -163,6 +163,9 @@ const listHandler =
     if (own === null) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
     const rows = (await readConnections(ctx.db, own.machine.machine_id, nowMs)).map(({ row }) => row).filter((row) => row.session_id === own.sessionId);
+    // つなぐ前の頼みは、つなぐときと同じ判定で返す。ほかの行は、最後につないだか延ばしたときの値を返す
+    const container = rows.some((row) => row.state === "requested") ? await readContainer(ctx.db, own.machine.machine_id, own.sessionId) : null;
+    const willBeDeveloper = container !== null && (await developerModeChecks(ctx.db, own.machine.user_id as Id<"usr">, container.project_id)) !== null;
     const items = await Promise.all(
       rows
         .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.connection_id.localeCompare(a.connection_id))
@@ -170,7 +173,7 @@ const listHandler =
           // 切れたことを行に書くのは次のハートビートなので、読むときにも確かめる
           const ended = await endOf(deps.editors, row, nowMs);
           const { machine_id, session_id, connection_id, purpose, origins, challenge, created_at, updated_at, link } = row;
-          return { machine_id, session_id, connection_id, purpose, origins, state: ended === null ? row.state : "closed", challenge, end_reason: ended ?? row.end_reason, created_at, updated_at, local_browser_id: link?.local_browser_id ?? null, opened_at: link?.opened_at ?? null };
+          return { machine_id, session_id, connection_id, purpose, origins, state: ended === null ? row.state : "closed", challenge, end_reason: ended ?? row.end_reason, created_at, updated_at, local_browser_id: link?.local_browser_id ?? null, opened_at: link?.opened_at ?? null, developer_mode: row.state === "requested" ? willBeDeveloper : isDeveloper(row) };
         }),
     );
     return { result: { ok: true, items, next_cursor: null }, writes: [] };

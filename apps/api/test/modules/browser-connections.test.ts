@@ -406,10 +406,14 @@ describe("開発者モードの判定", () => {
   it("SaaS オーナー本人が入れたプロジェクトの自分のセッションでは、つなぐ・延ばす答えと、接続の行と、つないだ・切った記録が開発者モードになる", async () => {
     const at = await developer();
     const connection_id = await at.asked();
+    expect(await at.shown(connection_id)).toMatchObject({ state: "requested", developer_mode: true });
     expect((await at.open(connection_id)).item).toMatchObject({ developer_mode: true });
+    expect(await at.shown(connection_id)).toMatchObject({ state: "open", developer_mode: true });
     expect((await at.extend(connection_id)).item).toMatchObject({ developer_mode: true });
     expect(at.isDeveloper(connection_id)).toBe(true);
     await at.close(connection_id);
+    // 切れた後の案内に使うので、切れた行にも残る
+    expect(await at.shown(connection_id)).toMatchObject({ state: "closed", developer_mode: true });
     expect(at.events()).toMatchObject([{ event: "connected", developer_mode: true }, { event: "disconnected", developer_mode: true }]);
   });
 
@@ -422,7 +426,9 @@ describe("開発者モードの判定", () => {
     seedOwners(at);
     await seed(at);
     const connection_id = await at.asked();
+    expect(await at.shown(connection_id)).toMatchObject({ developer_mode: false });
     expect((await at.open(connection_id)).item).toMatchObject({ developer_mode: false });
+    expect(await at.shown(connection_id)).toMatchObject({ developer_mode: false });
     expect((await at.extend(connection_id)).item).toMatchObject({ developer_mode: false });
     await at.close(connection_id);
     expect(at.events()).toMatchObject([{ event: "connected", developer_mode: false }, { event: "disconnected", developer_mode: false }]);

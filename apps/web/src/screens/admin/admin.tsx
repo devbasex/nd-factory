@@ -14,6 +14,7 @@ import { reasonText, scopeName } from "../ndf-settings-scope.ts";
 import { valueText } from "../ndf-settings-view.ts";
 import { itemOn } from "../settings/served-items.ts";
 import { SettingsFrame } from "../settings/settings-frame.tsx";
+import { DeveloperMark } from "../shared/developer-mark.tsx";
 import { classifyRead, handleAuthReply, type ReadSpec, useScreenRead } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, rowsOf } from "../shared/settings-parts.tsx";
@@ -479,6 +480,7 @@ function RecordRow({ record }: { record: Record_ }) {
         ))}
       </span>
       <span className="nd-note">{t("settings.saas.history.when", { who, at: formatDateTime(record.occurred_at, i18n) })}</span>
+      <DeveloperMark mark={record.developer_mode} />
     </li>
   );
 }

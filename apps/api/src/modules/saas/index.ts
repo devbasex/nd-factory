@@ -53,7 +53,7 @@ export function createSaasHandlers(flags: FeatureFlags, visibleProjects: Project
     "saas_owners.remove": ownersOnly((item, ctx, me) => removeSaasOwner(ctx, me, userIdOf(item))),
     "saas_developer_modes.list": developer(async (item, ctx, me) => listDeveloperModes(ctx, me, await visibleProjects(ctx.principal), item as Parameters<typeof listDeveloperModes>[3])),
     "saas_developer_modes.update": developer(async (item, ctx, me) => updateDeveloperMode(ctx, me, await visibleProjects(ctx.principal), item as Parameters<typeof updateDeveloperMode>[3])),
-    "saas_audit_records.list": ownersOnly((item, ctx) => listSaasAuditRecords(ctx.db, item as Parameters<typeof listSaasAuditRecords>[1], () => visibleProjects(ctx.principal))),
+    "saas_audit_records.list": ownersOnly((item, ctx, me) => listSaasAuditRecords(ctx.db, item as Parameters<typeof listSaasAuditRecords>[1], me.person, () => visibleProjects(ctx.principal))),
     "saas_feature_usage.get": ownersOnly(async (_item, ctx) => ({ result: { ok: true, item: await readFeatureUsage(ctx.db) }, writes: [] })),
   };
 }
