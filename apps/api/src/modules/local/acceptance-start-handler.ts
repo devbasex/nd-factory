@@ -10,7 +10,7 @@ import { type Delivery, type Started, startedOf } from "./acceptance-starts.ts";
 import { isConnectedBrowser } from "./browser-connections.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
-import { inputWrite, moveTo, openSession, ownSession, refusesConsultation } from "./inputs.ts";
+import { inputWrite, moveTo, openSession, ownSession } from "./inputs.ts";
 import { talkOf } from "./queue-asks.ts";
 import { readInput, readSessions } from "./rows.ts";
 
@@ -76,7 +76,7 @@ const resultOf = (row: AcceptanceStartRow, delivery: Delivery): HandlerOutput["r
 const isResendable = ({ row, delivery }: Started, startId: string | undefined): boolean => row.start_id === startId && (delivery.state === "delivered" || delivery.state === "failed");
 
 /** 会話へ文を送れるセッションか。再開の途中でも、会話が戻ると届くので受ける */
-async function openOrganizer(deps: LocalDeps, ctx: HandlerContext, item: StartItem) {
+async function openOrganizer(ctx: HandlerContext, item: StartItem) {
   const container = await readContainer(ctx.db, item.machine_id, item.session_id);
   if (container === null) return { ok: false, refused: NOT_FOUND } as const;
   if (container.state === "stopping" || STOPPED_CONTAINER_STATES.includes(container.state)) return { ok: false, refused: refuse(409, "session_not_running") } as const;
@@ -84,7 +84,6 @@ async function openOrganizer(deps: LocalDeps, ctx: HandlerContext, item: StartIt
   if (conversation === null) return { ok: false, refused: refuse(409, "no_organizer") } as const;
   const open = await openSession({ machine_id: item.machine_id, container_id: conversation.container_id, session_id: conversation.session_id }, ctx);
   if (!open.ok) return { ok: false, refused: { result: open.result, writes: [] } } as const;
-  if (await refusesConsultation(deps, ctx, open)) return { ok: false, refused: refuse(409, "repository_not_private") } as const;
   return { ok: true, open } as const;
 }
 
@@ -109,7 +108,7 @@ export const acceptanceStartHandler =
     if (started !== null && !isResendable(started, item.replace_start_id)) return { result: resultOf(started.row, started.delivery), writes: [] };
     // 一度オーガナイザーに届いたテストは、後から AI の確認が足されても、送り直せる
     if (test.waiting !== null && started?.delivery.state !== "delivered") return refuse(409, "acceptance_test_waiting");
-    const organizer = await openOrganizer(deps, ctx, item);
+    const organizer = await openOrganizer(ctx, item);
     if (!organizer.ok) return organizer.refused;
 
     const facts = { kind: item.kind, required: test.environment, actual: item.actual, substituted: item.substituted, same_chrome: await isConnectedBrowser(deps, ctx.db, test, item.local_browser_id, nowMs) };

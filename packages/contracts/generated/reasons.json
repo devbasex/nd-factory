@@ -2771,10 +2771,6 @@
         "status": 409
       },
       {
-        "code": "repository_not_private",
-        "status": 409
-      },
-      {
         "code": "images_unsupported",
         "status": 409
       },
@@ -2819,10 +2815,6 @@
       },
       {
         "code": "local_machine_read_only",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       },
       {
@@ -3128,10 +3120,6 @@
         "status": 409
       },
       {
-        "code": "repository_not_private",
-        "status": 409
-      },
-      {
         "code": "runtime_outdated",
         "status": 409
       },
@@ -3196,10 +3184,6 @@
       },
       {
         "code": "too_many_secrets",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       },
       {
@@ -3546,10 +3530,6 @@
         "status": 409
       },
       {
-        "code": "repository_not_private",
-        "status": 409
-      },
-      {
         "code": "runtime_outdated",
         "status": 409
       },
@@ -3602,10 +3582,6 @@
       },
       {
         "code": "too_many_secrets",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       },
       {
@@ -3863,10 +3839,6 @@
       },
       {
         "code": "local_machine_read_only",
-        "status": 409
-      },
-      {
-        "code": "repository_not_private",
         "status": 409
       }
     ],

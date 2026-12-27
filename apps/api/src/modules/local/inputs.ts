@@ -12,7 +12,7 @@ import { supportsFeature } from "../machines/features.ts";
 import { record } from "../machines/registry.ts";
 import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, readContainers } from "./consultations.ts";
+import { hiddenContainers } from "./consultations.ts";
 import { type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { isExpired, isPcConversation, readCommands, readInput, readSession } from "./rows.ts";
@@ -136,12 +136,6 @@ export async function openSession(item: unknown, ctx: HandlerContext): Promise<O
   return { ok: true, machine, session };
 }
 
-// 相談のセッションでは、仕事のリポジトリが private でなければ受けない（I38）
-export async function refusesConsultation(deps: LocalDeps, ctx: Pick<HandlerContext, "db">, { machine, session }: { readonly machine: MachineRow; readonly session: Pick<LocalSessionRow, "container_id"> }): Promise<boolean> {
-  const container = (await readContainers(ctx.db, machine.machine_id)).find((row) => row.session_id === session.container_id);
-  return container?.consultation !== undefined && !(await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, container.project_id));
-}
-
 // 画像を受け取れるマシンの置き場。受け取れない版の nd ランタイムか、置き場の無い設置なら null
 const imageStoreOf = (deps: LocalDeps, machine: MachineRow): ImageStore | null => (supportsFeature(machine, "images") ? (deps.images ?? null) : null);
 
@@ -149,7 +143,6 @@ const imageStoreOf = (deps: LocalDeps, machine: MachineRow): ImageStore | null =
 export async function checkImageSession(deps: LocalDeps, item: unknown, ctx: HandlerContext): Promise<(OpenSession & { readonly store: ImageStore }) | Refused> {
   const open = await openSession(item, ctx);
   if (!open.ok) return open;
-  if (await refusesConsultation(deps, ctx, open)) return refuse(409, "repository_not_private");
   const store = imageStoreOf(deps, open.machine);
   return store === null ? refuse(409, "images_unsupported") : { ...open, store };
 }
@@ -227,7 +220,6 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
     const open = await openSession(item, ctx);
     if (!open.ok) return { result: open.result, writes: [] };
     if (fields.questionId !== null && open.session.open_questions?.includes(fields.questionId) !== true) return { result: { ok: false, status: 409, reason: "question_closed" }, writes: [] };
-    if (await refusesConsultation(deps, ctx, open)) return { result: { ok: false, status: 409, reason: "repository_not_private" }, writes: [] };
     const feature = record(item)["feature"] as MessageFeature | undefined;
     const used = feature === undefined ? {} : { auditFeature: feature };
     if (fields.imageIds.length === 0) return { ...(await createInput(ctx, open, await textInputOf(ctx, fields, open.session))), ...used };

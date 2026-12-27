@@ -1543,7 +1543,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await script(await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(names.auth, "/auth"), ...volume(RELAY_VOLUME, RELAY_ROOT)], ["init", i.session_id])), "container_failed");
     await ensureCollector();
     // 確かめられなければ始めない（machine-security.md の T8）
-    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository, ...(i.consultation === undefined ? [] : ["private"])])), "clone_failed");
+    await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...authMounts(names.auth)], ["access", i.repository])), "clone_failed");
   };
 
   /**

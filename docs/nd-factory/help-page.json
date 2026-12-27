@@ -213,6 +213,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/ndf-home-visibility.md",
+      "id": "ndf-home-visibility",
+      "audience": "user",
+      "en": {
+        "title": "When your ndf-home becomes public",
+        "summary": "Read the notice above the conversation, and make ndf-home private again"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/session-messages.md",
       "id": "session-messages",
       "audience": "user",

@@ -53,7 +53,7 @@ import { accountSecretRows } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConsultation, readContainers } from "./consultations.ts";
+import { hiddenContainers, isWorkSession, purgeConsultation, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
 import { ANY, isMovedAway, type ListedSessionRow, purgePrefix, readSessions } from "./rows.ts";
@@ -427,10 +427,10 @@ export async function stopTeamContainers(ctx: HandlerContext, machineId: string,
 // 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。
 // 差分を送らない版では、人が差分を読めず、読んだ差分の元と GitHub の先端を照らさずに push してしまう
 // 材料を選んだ相談は、写しを作れない版では始めない（選んだ材料が黙って落ちる）
-async function consultationRefused(deps: LocalDeps, ctx: CheckContext, machine: MachineRow, projectId: string, materials: readonly string[] = []): Promise<HandlerOutput | null> {
+function consultationRefused(machine: MachineRow, materials: readonly string[] = []): HandlerOutput | null {
   if (!supportsFeature(machine, "consultation") || !supportsFeature(machine, "consultation_diff")) return refuse(409, "runtime_outdated");
   if (materials.length > 0 && !supportsFeature(machine, "consultation_materials")) return refuse(409, "runtime_outdated");
-  return (await isWorkRepositoryPrivate(deps.github, ctx.db, machine.user_id, projectId)) ? null : refuse(409, "repository_not_private");
+  return null;
 }
 
 type Resumable = { readonly can: Startable; readonly secretIds: readonly string[]; readonly clouds: readonly CloudName[] };
@@ -442,7 +442,7 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
   const materials = item.materials ?? row.consultation?.materials ?? [];
-  const refused = row.consultation === undefined ? null : await consultationRefused(deps, ctx, machine, row.project_id, materials);
+  const refused = row.consultation === undefined ? null : consultationRefused(machine, materials);
   if (refused !== null) return refused;
   // ミッションのセッションには、選ばなくても本人のアカウントのものがすべて渡る。それ以外のシークレットとクラウドの証明は相談に渡さず、選んだ値が黙って落ちないよう断る
   const account = row.consultation?.mission === true && (item.secret_ids?.length ?? 0) > 0 ? await accountSecretRows(ctx.db, machine.user_id) : [];
@@ -594,12 +594,12 @@ const consultHandler =
     if ("result" in can) return can;
     const materials = item.materials ?? [];
     const theme = themeId === undefined ? { theme_id: newId("thm", ctx.clock), mission: true as const } : { theme_id: themeId };
-    return (await consultationRefused(deps, ctx, machine, item.project_id, materials)) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...(await accountSeen(ctx.db, machine.user_id, theme)), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
+    return consultationRefused(machine, materials) ?? addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...(await accountSeen(ctx.db, machine.user_id, theme)), consultation: { ...theme, ...(item.folder === undefined ? {} : { folder: item.folder }), ...(materials.length === 0 ? {} : { materials: [...materials] }) } });
   };
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
 // GitHub のブランチが先へ進んでいれば、取り込んで作り直すまで書かない。nd ランタイムは、GitHub の先端が差分の元と同じときだけ push する
-const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) => {
+const push: Change = async (row, ctx, machine, { commit }) => {
   if (row.consultation === undefined || commit === undefined) return NOT_FOUND;
   if (row.instruction === "push" && row.push?.commit === commit) return accepted(row);
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
@@ -608,7 +608,7 @@ const push = (deps: LocalDeps): Change => async (row, ctx, machine, { commit }) 
   if (changed !== null || diff === null) return refuse(409, changed ?? "diff_changed");
   const can = await startable(ctx, machine, row.project_id, row.repository);
   if ("result" in can) return can;
-  const refused = await consultationRefused(deps, ctx, machine, row.project_id);
+  const refused = consultationRefused(machine);
   if (refused !== null) return refused;
   const out = instruct(row, { state: "running", step: "push", instruction: "push", push: { commit, base: diff.diff.base, state: "pushing", problem: null } }, ctx.clock.iso());
   return { ...out, writes: [...out.writes, ...can.checks] };
@@ -777,7 +777,7 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_queue_items.dismiss": changeHandler(dismissItem),
   "session_queue_order.update": changeHandler(orderQueue),
   "consultations.create": consultHandler(deps),
-  "consultations.push": changeHandler(push(deps)),
+  "consultations.push": changeHandler(push),
   "consultations.hand": changeHandler(hand(deps)),
 });
 

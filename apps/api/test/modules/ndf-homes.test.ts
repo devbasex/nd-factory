@@ -110,7 +110,7 @@ describe("GitHub で名前を変えても使い続ける", () => {
     expect(await isWorkRepositoryPrivate(fakeGithub(repos), w.db, OWNER, project)).toBe(true);
     expect(asked).toEqual(["example-user/ideas"]);
 
-    // 名前を変えた後に private でなくなれば、今の名前で確かめて止める（I38）
+    // 名前を変えた後に private でなくなれば、今の名前で確かめて、設定の控えを渡さない（I38）
     repos[0]!.visibility = "public";
     expect(await isWorkRepositoryPrivate(fakeGithub(repos), w.db, OWNER, project)).toBe(false);
   });
