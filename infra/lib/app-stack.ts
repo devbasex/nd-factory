@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
-import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
+import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
 import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
@@ -130,7 +130,7 @@ const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
   [HttpMethod.GET, "/userinfo"],
   [HttpMethod.GET, "/jwks"],
 ];
-// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る。クラウドの 1 時間の証明の公開の端点も同じ値で絞る
+// 認可の無い経路なので、経路ごとに毎秒の数とバーストを絞る。クラウドの 1 時間の証明の公開の端点と、バージョンを読む経路も同じ値で絞る
 const PUBLIC_ROUTE_THROTTLE = { rate: 5, burst: 10 } as const;
 
 // クラウドの 1 時間の証明の発行者の公開の端点（docs/nd-factory/detail/secrets.md の「発行者」）。
@@ -490,6 +490,10 @@ export class AppStack extends Stack {
     }
     const integration = new HttpLambdaIntegration("ApiIntegration", fn, { scopePermissionToRoute: false });
     for (const route of routes) api.addRoutes({ path: route.path, methods: [HttpMethod.POST], integration });
+    // 動いているバージョンを GET で読む経路。操作ではないので、操作の表に載せない
+    const versionRoutes = api.addRoutes({ path: SERVICE_VERSION_PATH, methods: [HttpMethod.GET], integration });
+    this.throttleRoutes(api, [`${HttpMethod.GET} ${SERVICE_VERSION_PATH}`], PUBLIC_ROUTE_THROTTLE);
+    api.defaultStage?.node.addDependency(...versionRoutes);
   }
 
   // 手元のマシンと手元の会話（#399）の資源: 表 local（専用の KMS のキー）・エンドポイント machine の経路（JWT の認可なし）・

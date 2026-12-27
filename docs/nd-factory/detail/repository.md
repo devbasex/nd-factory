@@ -148,6 +148,14 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 - **`session-approvals` の返しは、送らずに捌きの控えから読む**。確かめのために `answer`・`escalate`・`withdraw` を送ると、本物の承認や問いを決めたり取り下げたりしてしまう。控えの行は API が返しを受けた後にだけ書かれるので、行があればその返しは `docker exec` と `/nd-relay` を通って届いたと言える。届いたかは `action` と `at` だけで分かるので、控えの `digest`・`issue`・`reason` は Issue に写さない
 - **`ci` と `github-actions` へは読むだけにする**。再実行や起動をすると、確かめのために CI の結果そのものを変えてしまう
 
+### 検証環境に届いたかの調べ方
+
+`.ndf/settings.json` の `verify.arrival` に、変更が [検証環境に届いた](../human-checks.md#届いたとする条件) かの調べ方を置く。NDF は、環境変数 `VERIFY_VERSION_URL` の URL を GET で読み、応答のヘッダー [`nd-service-version`](api.md#応答に載せるバージョン) のコミットが変更のマージのコミットを含めば「届いた」とする。本番の GitHub Release は見ない。
+
+- **`VERIFY_VERSION_URL` の値は、検証環境の API の端点に `/version` を付けた URL にする**。操作の経路は POST だけで、端点の根を GET で読むと、API の関数に届かずヘッダーが載らない
+- **値はプロジェクトのシークレットに、渡し方を環境変数にして登録する**。検証環境の URL をリポジトリに書かないためである（Value 7）。登録の手順は [検証環境に届いたかを NDF に見せる](../../operations/develop-with-nd-factory.md#検証環境に届いたかを-ndf-に見せる) にある
+- **変数が渡っていないか、ヘッダーを読めない間は、どの変更も「届いていない」になる**。`check:` の行の確かめは始まらず、受け入れテストも始められない
+
 ## オーガナイザーの目録に足す手段
 
 オーガナイザーが使うコマンドと使う時機は、NDF が持つオーガナイザーの目録に従い、セッションの始めに hook が会話へ入れる。nd-factory のセッションのコンテナにだけある手段は、`.ndf/settings.json` の `organizer.commands` で目録へ足す。

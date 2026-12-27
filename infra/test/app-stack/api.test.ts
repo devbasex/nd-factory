@@ -71,12 +71,12 @@ describe("AppStack の API の関数", () => {
 const NOT_ROUTED: ReadonlySet<string> = new Set([...UNSERVED_OPERATIONS, "audit_records.list"]);
 
 describe("AppStack の人が呼ぶ経路", () => {
-  it("人が呼ぶ経路は、受ける処理のある操作とちょうど同じ POST で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は、受ける処理のある操作とちょうど同じ POST と、バージョンを読む GET で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は machines.test.ts が照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    const expected = routesData.filter((r) => r.endpoint === "user" && !NOT_ROUTED.has(r.operation)).map((r) => `POST ${r.path}`);
+    const expected = routesData.filter((r) => r.endpoint === "user" && !NOT_ROUTED.has(r.operation)).map((r) => `POST ${r.path}`).concat("GET /version");
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual(expected.sort());
     const fnId = apiFunction(built.template).id;
     for (const route of routes) {
@@ -91,6 +91,13 @@ describe("AppStack の人が呼ぶ経路", () => {
       (r) => r.Type === "AWS::Lambda::Permission" && JSON.stringify(r.Properties?.FunctionName).includes(fnId),
     );
     expect(permissions).toHaveLength(1);
+  });
+
+  it("認証の無いバージョンの経路は、毎秒 5・バースト 10 で絞り、ステージは経路の後に更新する", () => {
+    const [routeId] = Object.entries(resources(built.template)).find(([, r]) => r.Properties?.RouteKey === "GET /version")!;
+    const stage = Object.values(resources(built.template)).find((r) => r.Type === "AWS::ApiGatewayV2::Stage" && r.Properties?.StageName === "$default")!;
+    expect(stage.Properties?.RouteSettings).toEqual({ "GET /version": { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 } });
+    expect(stage.DependsOn).toContain(routeId);
   });
 
   it("CORS は配信の頁の元だけで、POST を許す", () => {

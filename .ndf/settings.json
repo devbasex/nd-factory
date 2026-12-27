@@ -52,6 +52,11 @@
     }
   },
   "verify": {
+    "arrival": {
+      "by": "commit_header",
+      "url_env": "VERIFY_VERSION_URL",
+      "header": "nd-service-version"
+    },
     "environments": {
       "staging-screen": {
         "about": "nd-factory の検証環境のフロント（main の反映先）。検証用の利用者でログインできる。検証用の利用者は、検証用の PC（Linux と macOS）を登録したチームと非公開のリポジトリを持ち、フロントからその PC でセッションを始め・止め・再開できる。オーナーの本物のアカウントとセッションには触れない。URL はリポジトリと Issue に書かない",

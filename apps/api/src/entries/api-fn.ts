@@ -6,7 +6,7 @@ import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
-import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
+import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
 import { type OperationName, OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin } from "@nd-factory/core/auth";
@@ -106,6 +106,8 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
     return writeHttpResponse(await dispatch(call, { ...rest, log }));
   };
   const respond = async (event: APIGatewayProxyEventV2, context: Context): Promise<HttpResponse> => {
+    // バージョンを読む経路は、下で載せるヘッダーだけを返す。操作でないので、振り分けにもログにも渡さない
+    if (event.rawPath === SERVICE_VERSION_PATH) return { statusCode: 204, headers: { "cache-control": "no-store" }, body: "" };
     try {
       const called = operationByRoute(event.rawPath) ?? null;
       const log = logOf({ request_id: event.requestContext.requestId, fn: FN, endpoint: called?.endpoint ?? "user" });

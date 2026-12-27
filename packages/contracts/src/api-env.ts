@@ -48,6 +48,10 @@ export const API_ENV_NAMES = Object.freeze({
   environmentKind: "ND_ENVIRONMENT_KIND",
 } as const);
 
+// 動いている API のバージョンだけを返す、認証の無い GET の経路。中身は持たず、応答のヘッダー nd-service-version で返す。
+// NDF の設定 verify.arrival（.ndf/settings.json）が、変更が検証環境に届いたかを見るために読む
+export const SERVICE_VERSION_PATH = "/version";
+
 // 応答キーの証明と配布キーの切り替えの宣言（パラメーター ResponseKeyChain の値そのもの）を、アプリのスタックが置くオブジェクトのキー。
 // マシンの API の関数は、ここから宣言を読む。宣言は公開してよい（公開鍵のフィンガープリントと署名だけ）ので、配信の /downloads/ の下に置く
 export const RESPONSE_CHAIN_OBJECT_KEY = "downloads/nd-response-chain.txt";

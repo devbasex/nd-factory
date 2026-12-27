@@ -636,6 +636,13 @@ describe("エンドポイント machine の経路", () => {
     expect(refused.headers?.["nd-service-version"]).toBe(serviceVersion);
   });
 
+  it("GET /version は、認証が無くても 204 で、サービスのバージョンとコミットの番号のヘッダーを返す", async () => {
+    const serviceVersion = "2026.12.16-2230+0123456789ab";
+    const handle = createApiHandler(defaultApiDeps({ ...env, SERVICE_VERSION: serviceVersion }, new FakeStore().asClient()));
+    const res = structured(await handle(event("/version", undefined, { method: "GET", token: null }), context()));
+    expect(res).toEqual({ statusCode: 204, headers: { "cache-control": "no-store", "nd-factory-app": "1", "nd-service-version": serviceVersion }, body: "" });
+  });
+
   it("成功・断り・失敗のどの応答にも、サービスのバージョンが無くても、nd-factory の印のヘッダーを載せる", async () => {
     const base = defaultApiDeps(env, new FakeStore().asClient());
     const markOf = async (path: string, machine: ApiDeps["machine"]) => {
