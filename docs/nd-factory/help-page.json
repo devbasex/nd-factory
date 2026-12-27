@@ -123,6 +123,26 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/play-check.md",
+      "id": "ndf-play-check",
+      "audience": "user",
+      "en": {
+        "title": "Play your new game and say if it is right",
+        "summary": "Open a game made in kids mode, play it, then finish it or ask for changes"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/learning-question.md",
+      "id": "ndf-learning-question",
+      "audience": "user",
+      "en": {
+        "title": "Answer a learning question",
+        "summary": "Find, read, and answer the optional questions the AI leaves in beginner mode"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/slack-reading.md",
       "id": "ndf-slack-reading",
       "audience": "user",
