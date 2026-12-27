@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DECLARATION = join(ROOT, ".ndf", "project.json");
@@ -35,6 +35,7 @@ export type Job = {
   steps?: Step[] | null;
   env?: Record<string, unknown> | null;
   "continue-on-error"?: unknown;
+  "timeout-minutes"?: unknown;
   container?: { image?: unknown; options?: unknown } | null;
 };
 
@@ -1192,6 +1193,93 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["concurrency を消す", [[/concurrency:\n {2}group: .*\n {2}cancel-in-progress: .*\n\n/, ""]], ["concurrency#group", "concurrency#cancel"]],
   ])("%s と当たる", (_label, replacements, expected) => {
     expect(concurrencyViolations(ciWith(...replacements))).toEqual(expected);
+  });
+});
+
+type E2eConfig = { globalTimeout?: number; reporter?: unknown };
+
+/** e2e の 2 つの設定を、環境変数 CI の値を決めて読み直す */
+async function e2eConfigs(ci: string | undefined): Promise<{ front: E2eConfig; speed: E2eConfig }> {
+  vi.stubEnv("CI", ci);
+  vi.resetModules();
+  try {
+    const front = await import("../../apps/web/playwright.config.ts");
+    const speed = await import("../../apps/web/playwright.speed.config.ts");
+    return { front: front.default, speed: speed.default };
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}
+
+/**
+ * e2e-shard の、globalTimeout を持たない手順に見込む秒。鍵は手順の uses（@ の前）・run・name。
+ * 2026-12-27 までの 2449 ジョブの実測で、まれに遅い回（ソースの取得 231 秒など）を除いた最大に余裕を足した値。
+ * 遅い回でも、フロントの e2e が上限に達すると後の e2e は動かないので、準備に 400 秒かかってもジョブの上限に届かない
+ */
+const SHARD_STEP_SECONDS: Readonly<Record<string, number>> = {
+  "actions/checkout": 40,
+  "actions/setup-node": 30,
+  "npm ci": 30,
+  "拡張機能の e2e（本物の Chromium に入れて流す）": 100,
+  "actions/upload-artifact": 10,
+};
+/** 手順の一覧に出ない、ジョブの準備とイメージの取得に見込む秒 */
+const SHARD_START_SECONDS = 70;
+/** globalTimeout に達した Playwright が、報告を書いて終わるまでに見込む秒（2 つの設定の合計） */
+const PLAYWRIGHT_END_SECONDS = 20;
+
+/** e2e-shard の手順の見込みの合計（秒）。見込みの無い手順があれば例外にする */
+function shardSeconds(job: Job | null | undefined, globalTimeouts: { front: number; speed: number }): number {
+  const seconds = (job?.steps ?? []).map((step) => {
+    const run = String(step.run ?? "");
+    if (run.startsWith("npm run e2e -w apps/web ")) return globalTimeouts.front / 1000;
+    if (run.startsWith("npm run e2e:speed -w apps/web ")) return globalTimeouts.speed / 1000;
+    const key = String(step.name !== undefined && step.uses === undefined ? step.name : (step.uses ?? step.run)).split("@")[0] ?? "";
+    const expected = SHARD_STEP_SECONDS[key];
+    if (expected === undefined) throw new Error(`見込みの秒が無い手順: ${key}`);
+    return expected;
+  });
+  return seconds.reduce((sum, value) => sum + value, SHARD_START_SECONDS + PLAYWRIGHT_END_SECONDS);
+}
+
+describe("e2e のシャードの時間の上限（#1954）", () => {
+  const shard = (workflow: LoadedWorkflow) => workflow.doc.jobs?.["e2e-shard"];
+  const limitSeconds = Number(shard(loadWorkflowFile(ROOT, CI_PATH))?.["timeout-minutes"]) * 60;
+  const ciTimeouts = async () => {
+    const { front, speed } = await e2eConfigs("true");
+    return { front: front.globalTimeout ?? 0, speed: speed.globalTimeout ?? 0 };
+  };
+
+  it("CI では 2 つの設定に globalTimeout が掛かり、ほかの手順の見込みと足してジョブの上限に収まる", async () => {
+    const timeouts = await ciTimeouts();
+    expect(timeouts.front).toBeGreaterThan(0);
+    expect(timeouts.speed).toBeGreaterThan(0);
+    expect(limitSeconds).toBe(15 * 60);
+    expect(shardSeconds(shard(loadWorkflowFile(ROOT, CI_PATH)), timeouts)).toBeLessThanOrEqual(limitSeconds);
+  });
+
+  it.each(["front", "speed"] as const)("%s の globalTimeout を 1 分延ばすと、合計がジョブの上限を超える", async (name) => {
+    const timeouts = await ciTimeouts();
+    const longer = { ...timeouts, [name]: timeouts[name] + 60_000 };
+    expect(shardSeconds(shard(loadWorkflowFile(ROOT, CI_PATH)), longer)).toBeGreaterThan(limitSeconds);
+  });
+
+  it("見込みの無い手順を足すと落ちる", async () => {
+    const added = ciWith(inJob("e2e-shard", "      - run: npm ci\n", "      - run: npm ci\n      - run: npm run other\n"));
+    const timeouts = await ciTimeouts();
+    expect(() => shardSeconds(shard(added), timeouts)).toThrow("npm run other");
+  });
+
+  it("CI でない実行では、どちらの設定にも globalTimeout が掛からない", async () => {
+    const { front, speed } = await e2eConfigs(undefined);
+    expect([front.globalTimeout, speed.globalTimeout]).toEqual([0, 0]);
+  });
+
+  it("成果物は、フロントの e2e の JSON の報告（実行した一覧）と手数の記録だけである", async () => {
+    const uploads = (shard(loadWorkflowFile(ROOT, CI_PATH))?.steps ?? []).filter((step) => String(step.uses).startsWith("actions/upload-artifact@"));
+    expect(uploads.map((step) => String(step.with?.["path"]).trim().split("\n"))).toEqual([["apps/web/test-results/timings/", "apps/web/test-results/e2e-report.json"]]);
+    const { front } = await e2eConfigs("true");
+    expect(front.reporter).toContainEqual(["json", { outputFile: "test-results/e2e-report.json" }]);
   });
 });
 

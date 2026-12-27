@@ -155,6 +155,9 @@ export default defineConfig({
   testIgnore: [...SPEED_SPECS, ...SCREEN_SPECS],
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
+  // CI だけの実行全体の上限。ジョブの時間切れで取り消されると報告が残らないので、その前に Playwright を失敗で終わらせる。
+  // ほかの手順と足してジョブの上限に収まることは、tools/test/ci-definition.test.ts が確かめる
+  globalTimeout: process.env.CI ? 8 * 60_000 : 0,
   // 手数の目標の待ち時間は、始めに前の記録を消し（timings-setup.ts）、終わりに 1 つにまとめて場面と幅の不足で落とす（merge-timings.ts）。
   // 確かめる範囲は ND_TIMINGS_SCOPE（full が既定。--shard・--project・--grep などで絞るときは partial）で指定する
   // temp-root.ts は、ブラウザーの一時ファイルをこの実行だけの置き場へ集め、途中で止められた前の実行の残りを始めに消す

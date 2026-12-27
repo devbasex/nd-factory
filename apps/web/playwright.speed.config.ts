@@ -10,6 +10,8 @@ export default defineConfig({
   outputDir: "./test-results/speed",
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
+  // 理由は playwright.config.ts の globalTimeout にある
+  globalTimeout: process.env.CI ? 2 * 60_000 : 0,
   workers: 1,
   globalSetup: ["../../tools/test/support/real-home.ts", "../../tools/test/support/temp-root.ts"],
   reporter: "list",
