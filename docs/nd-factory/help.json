@@ -101,6 +101,18 @@
       ]
     },
     {
+      "title": "設計を先に見て決める設定を変える",
+      "summary": "作り始める前に設計や見本を見て決める形を、プロジェクト全体でやめる・元に戻す",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-setting.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_gate.py",
+        "plugins/ndf/src/ndf/domains/run/design_move.py",
+        "plugins/ndf/src/ndf/domains/queue/design_moves.py"
+      ]
+    },
+    {
       "title": "承認した Issue を分けて作る",
       "summary": "分けた Issue の番号を元の Issue に書き、同じ質問に答え直さずに作り始めてもらう",
       "section": "使い方",
@@ -281,6 +293,18 @@
       ]
     },
     {
+      "title": "新しいバージョンを出す・一部だけ直してから出す",
+      "summary": "取り込みが済んだ変更を利用者に届けるように頼み、出す前に一部だけ直してもらう",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version.md",
+      "covers": [
+        "plugins/ndf/skills/release/**",
+        "plugins/ndf/src/ndf/domains/queue/release_*.py",
+        "plugins/ndf/src/ndf/domains/run/release*.py"
+      ]
+    },
+    {
       "title": "進み具合を見る",
       "summary": "頼んだ仕事が進んでいるか、待っているか、自分の作業が要るかを見分ける",
       "section": "開発の手順",
@@ -386,6 +410,19 @@
         "plugins/ndf/src/ndf/domains/run/stops.py",
         "plugins/ndf/src/ndf/domains/run/stop.py",
         "plugins/ndf/src/ndf/domains/queue/pause.py"
+      ]
+    },
+    {
+      "title": "切れたログイン・切れそうなログインをやり直す",
+      "summary": "AI の案内に沿って、NDF に登録した Claude のアカウントのログインをやり直す",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/account-relogin.md",
+      "covers": [
+        "plugins/ndf/skills/account-relogin/**",
+        "plugins/ndf/src/ndf/domains/hooks/guards/login.py",
+        "plugins/ndf/src/ndf/domains/relay/account_relogin.py",
+        "plugins/ndf/src/ndf/domains/relay/login_notice.py"
       ]
     },
     {
