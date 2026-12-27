@@ -65,6 +65,9 @@ rm -f ${SETTINGS_FILE} ${DOCUMENT_ENTRY}
 rm -rf ${DEV_DIR}
 rmdir ${SETTINGS_DIR} /etc/claude-code 2> /dev/null || true`;
 
+/** PC を切り離すときに、置いたものを消す。引数の会話のコンテナの ID で置いたものがあるときだけ消す（docs/nd-factory/pc-stop.md の「切り離す」） */
+export const detachArgs = (dockerId: string, containerId: string): string[] => ["exec", "--user", "0", dockerId, "sh", "-c", `[ "$(cat ${DEV_DIR}/${DEV_CONTAINER_ID_FILE} 2> /dev/null)" = "$1" ] || exit 0\n${UNINSTALL}`, "sh", containerId];
+
 /** 動かす利用者に見える Node.js を選ぶ。1 つも無ければ、会話を止めないよう何もせずに終わる。`nd-doc` だけは、公開できたと取り違えないよう失敗にする */
 const launcherText = (nodes: readonly string[]): string => `for node in ${nodes.map(shellQuote).join(" ")}; do
   [ -x "$node" ] && exec "$node" ${DEV_DIR}/${RUNTIME_FILE} "$@"

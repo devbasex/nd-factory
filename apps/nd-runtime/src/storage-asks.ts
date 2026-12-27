@@ -569,7 +569,7 @@ export type JudgeRunnerDeps = {
 };
 
 /** 判断のコンテナの名前と、Claude の access token だけを置く一時のボリュームの名前 */
-const judgeNames = (machineId: string) => ({ container: `nd-storage-judge-${machineId.slice(-12)}`, volume: `nd-storage-judge-${machineId.slice(-12)}` });
+export const judgeNames = (machineId: string) => ({ container: `nd-storage-judge-${machineId.slice(-12)}`, volume: `nd-storage-judge-${machineId.slice(-12)}` });
 
 /**
  * 期限が判断の時間より先まで残る Claude のアカウントを 1 つ選び、access token だけを取り出す。無ければ 3 で終わる。
