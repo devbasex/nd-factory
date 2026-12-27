@@ -1,6 +1,7 @@
+import { LOCAL_ENVS_MAX, type LocalEnvAsk, type LocalEnvReport } from "@nd-factory/contracts/machine-endpoint";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_ENV_PREFIX, localEnvCodec, localEnvKey, type LocalEnvRequestKind, type LocalEnvRow, localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
-import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
+import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { parseId } from "@nd-factory/core/ids";
@@ -110,3 +111,55 @@ export const localEnvHandlers = (deps: LocalDeps): Readonly<Record<string, Handl
     "local_envs.remove": whenOn(requestHandler("remove")),
   };
 };
+
+// ---- エンドポイント machine が照合の後に呼ぶ部品 ----
+
+type EnvMachine = Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">;
+
+const isUsable = async (db: Db, machine: EnvMachine, projectId: string): Promise<boolean> => !("reason" in (await allowedProject(db, machine, projectId)));
+
+/** 届いた状態の書き込み。頼みの列には触れないので、同時に残された頼みを消さない */
+function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_id: LocalEnvRow["project_id"], env: NonNullable<LocalEnvReport["env"]>, now: string): TransactItem {
+  const shown = { ...env, gate_key: env.state === "running" ? env.gate_key : null, reported_at: now };
+  if (row === undefined) return putIfAbsent({ table: "local", item: rowToCreate(localEnvCodec, { version: 1, machine_id: machine.machine_id, project_id, ...shown, request: null }), onConflict: "fail" });
+  return {
+    table: "local",
+    op: "update",
+    key: localEnvKey(row),
+    update: [...Object.entries(shown).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+    condition: cond.eq("incarnation", row.incarnation),
+    onConflict: "fail",
+  };
+}
+
+/**
+ * ハートビートで届いた状態を行に書き、済んだ頼みを消す。書くのは、要求を送ったマシンの行だけである。
+ * 持ち主が使えないプロジェクトでは、行を作らず、動いている状態も書かない。残った検証環境を止めて消せるよう、今ある行の止まった知らせと消し終えた知らせだけを受ける
+ */
+export async function localEnvsHeartbeat(db: Db, machine: EnvMachine, reports: readonly LocalEnvReport[], results: readonly LocalEnvAsk[], nowMs: number): Promise<void> {
+  if (reports.length === 0 && results.length === 0) return;
+  const rows = new Map((await readLocalEnvs(db, machine.machine_id)).map((row) => [row.project_id, row]));
+  for (const { project_id, env } of reports) {
+    const row = rows.get(project_id);
+    if (env === null) {
+      if (row !== undefined) await writeAtomically(db, [{ table: "local", op: "delete", key: localEnvKey(row), condition: cond.eq("incarnation", row.incarnation), onConflict: "fail" }]);
+      continue;
+    }
+    const isHalted = row !== undefined && (env.state === "stopped" || env.state === "failed");
+    if (isHalted || (await isUsable(db, machine, project_id))) await writeAtomically(db, [reportWrite(machine, row, project_id, env, new Date(nowMs).toISOString())]);
+  }
+  for (const { project_id, kind, requested_at } of results) {
+    const row = rows.get(project_id);
+    if (row?.request?.kind !== kind || row.request.requested_at !== requested_at) continue;
+    // 読んだ後に別の頼みに代わっていれば、条件に外れて残る
+    const isSame = cond.and(cond.eq("incarnation", row.incarnation), cond.eq("request.kind", kind), cond.eq("request.requested_at", requested_at));
+    await writeAtomically(db, [{ table: "local", op: "update", key: localEnvKey(row), update: [{ kind: "set", path: "request", value: null }, { kind: "increment", path: "version", by: 1 }], condition: isSame, onConflict: "fail" }]);
+  }
+}
+
+/** まだ結果を受けていない頼み。頼んだ後にプロジェクトを使えなくなったら、動かす頼みは渡さない */
+export async function localEnvsWanted(db: Db, machine: EnvMachine): Promise<LocalEnvAsk[]> {
+  const asks = (await readLocalEnvs(db, machine.machine_id)).flatMap(({ project_id, request }) => (request === null ? [] : [{ project_id, ...request }]));
+  const isGiven = await Promise.all(asks.map(async ({ kind, project_id }) => kind !== "start" || (await isUsable(db, machine, project_id))));
+  return asks.filter((_, index) => isGiven[index]).slice(0, LOCAL_ENVS_MAX);
+}
