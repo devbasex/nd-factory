@@ -17,7 +17,7 @@
 | # | 外すもの | 外し方 | 変えるファイル | 消すコード | 直すテスト |
 | --- | --- | --- | --- | --- | --- |
 | 1 | GitHub のログインと仲立ち（I44・I45） | 開発のセッションと同じ認証の置き場をマウントする。`git` と `gh` の差し替えをやめる | `session-containers.ts`（`CONSULTATION_AUTH`・`createContainer`）・`session.sh`（`start`） | `github-gate.ts`・`github-links.ts`・`github-rules.ts`、`session.sh` の `github_gate_setup` と `github-links` | nd: `session-containers`（ログインが見えることへ逆にする）。`github-gate`・`github-gate.integration`・`github-rules` は消す |
-| 2 | 書き込み先の許可・公開の宛先の確定（I39・I47） | 直に書けるので要らない | `local-session.tsx`・`operations/index` | API と契約の `github-requests.ts`、nd の `run/areas/github-requests.ts`、フロントの `github-requests.tsx`、`machine` の経路の対応する操作 | nd: `github-requests-run`、api: `github-requests`、web: `github-requests` は消す |
+| 2 | 書き込み先の許可・公開の宛先の確定（I39・I47） | 直に書けるので要らない | `local-session-chat.tsx`・`operations/index` | API と契約の `github-requests.ts`、nd の `run/areas/github-requests.ts`、フロントの `github-requests.tsx`、`machine` の経路の対応する操作 | nd: `github-requests-run`、api: `github-requests`、web: `github-requests` は消す |
 | 3 | 既定のブランチへの push・ndf-home の外のマージ・ブランチの削除・タグの拒否 | 1 と一緒に無くなる。GitHub の保護だけが止める | 1 と同じ | 1 と同じ | nd: `github-rules` は消す。`mission-git` に、既定のブランチへ push できるテストを足す |
 | 4 | Codex・Kiro のログイン | 1 と同じマウントで渡る | `session-containers.ts` | `CONSULTATION_AUTH` | nd: `session-containers` |
 | 5 | シークレット | [アカウントのシークレットをすべて渡す](mission-freedom.md#アカウントのシークレットをすべて渡す) | `session-secrets.ts`・`containers.ts`・`secrets/delivery.ts`・nd の `session-containers.ts`（`SECRETS_TMPFS`）・フロントの `session-secrets.tsx`・`session-control.tsx` | `takesLiveSecrets` の相談の条件、`resumable` の相談の断り | api: `session-secrets`・`mission-sessions`（渡さないテストを逆にする）、nd: `session-containers`、web: `session-control`・`mission-session` |
