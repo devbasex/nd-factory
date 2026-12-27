@@ -98,7 +98,8 @@ export function createSessionHost(deps: HostDeps) {
   /** Docker の決めた操作を、通り道を使わずに直に行う（runtime-container.ts の operate） */
   const operate: NonNullable<SessionManagerDeps["operate"]> = async (operation, watch) => {
     if (deps.operate === undefined) throw new Error("Docker の決めた操作を行う手段がありません");
-    return await deps.operate(operation, watch);
+    // 止める合図で、打っている途中のコマンドもすぐ終える
+    return await deps.operate(operation, { ...(signal === undefined ? {} : { signal }), ...watch });
   };
 
   return { run, must, launch, version, labels, inspect, inspectContainer, ensureVolume, oneOff, pullLatest, operate };

@@ -1,9 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { APPROVAL_EVIDENCE_DIR } from "@nd-factory/contracts/approval-evidence";
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
+import { type BundledFile, type PlacedFile, sessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { type CommandResult, receiveFile } from "../command.ts";
-import { readSessionFiles } from "../session-image.ts";
-import { IMAGE_RUNTIME, SCRIPT, SHORT_MS, Superseded } from "../session-containers.ts";
-import type { ManagerDeps } from "./host.ts";
+import { SESSION_USER } from "../docker-operations/area.ts";
+import { SCRIPT, SHORT_MS, Superseded } from "../session-containers.ts";
+import type { ManagerDeps, SessionHost } from "./host.ts";
 
 // 動いているコンテナの中へ、ファイルと手順を置く。中身は引数に載せず、標準入力で渡す
 
@@ -24,47 +25,45 @@ export const approvalFileCommand = (name: string, text: string): string[] => ["s
 /** 手順を、標準入力の `text` に入れ替えるコマンド */
 export const scriptCommand = (text: string): string[] => ["sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))];
 
-/** コンテナの中のファイル */
-export function createContainerFiles(deps: ManagerDeps) {
+/** コンテナの中のファイル。管理者で置くものは、置き場の決まった Docker の決めた操作（docker-operations/session-files.ts）で置く */
+export function createContainerFiles(deps: ManagerDeps, { operate }: SessionHost) {
   const { docker, signal } = deps;
 
-  /**
-   * `user` で、コンテナの中のファイルを `text` にする。空の文字列なら消す。置けたら真。
-   * セッションのコンテナは `--cap-drop ALL` で動くので、0 番でも能力が無く、root の持つ場所にしか書けない。セッションの利用者の持つ場所（作業場所）は、その利用者で書く（#1886）
-   */
-  const writeFileAs = async (user: string, container: string, path: string, text: string): Promise<CommandResult | null> => {
-    return await docker(["exec", "--interactive", "--user", user, container, ...fileCommand(path, text)], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  /** セッションの利用者で、その利用者の持つ場所（作業場所）のファイルを `text` にする。セッションのコンテナは `--cap-drop ALL` で動くので、0 番でもここには書けない（#1886） */
+  const writeWorkFile = async (container: string, path: string, text: string): Promise<CommandResult | null> => {
+    return await docker(["exec", "--interactive", "--user", SESSION_USER, container, ...fileCommand(path, text)], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   };
 
-  /** root で、コンテナの中の読むだけのファイル（root の持つ場所にあるもの）を `text` にする。空の文字列なら消す。置けたら真 */
-  const writeRootFile = async (container: string, path: string, text: string): Promise<boolean> => (await writeFileAs("0", container, path, text))?.code === 0;
+  /** 決めた操作で置く。置けたら真。断られても打てなくても、投げずに偽にする */
+  const placed = async (operation: DockerOperation): Promise<boolean> =>
+    await operate(operation).then((result) => {
+      const outcome = sessionOutcome.parse(result);
+      return "code" in outcome && outcome.code === 0;
+    }).catch(() => false);
 
-  /** root で、承認の証拠の置き場にファイルを置く。置き場も root のものにするので、中の利用者は書くことも、消すことも、置き場ごと差し替えることもできない */
-  const writeApprovalFile = async (container: string, name: string, text: string): Promise<boolean> => {
-    return (await docker(["exec", "--interactive", "--user", "0", container, ...approvalFileCommand(name, text)], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null))?.code === 0;
-  };
+  /** 会話の利用者は読むだけのファイルを `text` にする。空の文字列なら消す。置けたら真 */
+  const placeFile = async (sessionId: string, file: PlacedFile, text: string): Promise<boolean> => await placed({ name: "session_file_place", session_id: sessionId, file, text });
+  /** 本体が中身を持つファイルを今の版にする。置けたら真 */
+  const placeBundle = async (sessionId: string, bundle: BundledFile): Promise<boolean> => await placed({ name: "session_bundle_place", session_id: sessionId, bundle });
 
-  /** root のファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
-  const refreshFile = async (container: string, path: string, text: string, problem: string): Promise<void> => {
-    const done = await docker(["exec", "--interactive", "--user", "0", container, "sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
+  /** ファイルを今の版に置き換える。できなければ、記録に残して、今あるもので続ける */
+  const refreshFile = async (sessionId: string, bundle: BundledFile, problem: string): Promise<void> => {
+    const done = await placeBundle(sessionId, bundle);
     if (signal?.aborted === true) throw new Superseded();
     if (!done) deps.onProblem(problem);
   };
 
   /** Claude Code の起動の前に、tmux の設定と、hook の元になる nd ランタイムを今の版にする。前のイメージから作ったコンテナにも、再開で届く */
-  const refreshFiles = async (container: string): Promise<void> => {
-    await refreshFile(container, TMUX_CONF, (deps.files ?? (await readSessionFiles()))["tmux.conf"], "session_tmux_conf_not_refreshed");
+  const refreshFiles = async (sessionId: string): Promise<void> => {
+    await refreshFile(sessionId, "tmux_conf", "session_tmux_conf_not_refreshed");
     // 前の版のままだと、会話の始まりを前の版の hook が受け、その版の知らないこと（続きの会話のつなぎなど）が抜ける。
     // イメージは配布物を持たない（版をまたいで同じイメージを使う）ので、ここで置いたものを session.sh の start が使う
-    await refreshFile(container, IMAGE_RUNTIME, await readFile(deps.bundlePath, "utf8"), "session_hook_not_refreshed");
+    await refreshFile(sessionId, "runtime", "session_hook_not_refreshed");
   };
 
-  /** コンテナの中の手順を今の版にする。手順と、`ndf`・`nd-approvals`・`claude` の入口は root のもので、会話の利用者（node）には書けないままにする */
-  const replaceScript = async (container: string): Promise<CommandResult> => {
-    const text = (deps.files ?? (await readSessionFiles()))["session.sh"];
-    return await docker(["exec", "--interactive", "--user", "0", container, ...scriptCommand(text)], { input: text, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) });
-  };
+  /** コンテナの中の手順を今の版にする。手順と、`ndf`・`nd-approvals`・`claude` の入口は root のもので、会話の利用者（node）には書けないままにする。できたら真 */
+  const replaceScript = async (sessionId: string): Promise<boolean> => await placeBundle(sessionId, "script");
 
-  return { writeFileAs, writeRootFile, writeApprovalFile, refreshFiles, replaceScript };
+  return { writeWorkFile, placed, placeFile, placeBundle, refreshFiles, replaceScript };
 }
 export type ContainerFiles = ReturnType<typeof createContainerFiles>;

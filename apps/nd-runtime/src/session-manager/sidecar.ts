@@ -13,8 +13,6 @@ import type { SecretPlacer } from "./secrets.ts";
 const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
 const SIDECAR_TRIES = 60;
-/** セッションの利用者（イメージの USER）。作業場所の持ち主 */
-const SESSION_USER = "node";
 /** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
 export const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
 
@@ -44,7 +42,7 @@ export const sidecarArgs = (names: Names, labels: readonly string[], dockerMemor
 ];
 
 /** サイドカー */
-export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFileAs }: ContainerFiles, { masked }: Pick<SecretPlacer, "masked">) {
+export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeWorkFile }: ContainerFiles, { masked }: Pick<SecretPlacer, "masked">) {
   const { docker, machineId, signal, wait } = deps;
   const { run, must, launch, labels, inspectContainer, ensureVolume, oneOff, pullLatest } = host;
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
@@ -106,7 +104,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFile
     if (found?.running !== true) {
       // 設定は作業場所に置くので、起こすたびに置き直す（セッションの中から変えられても、次の起動で戻る）
       // 置き場（/work/.nd/run）はセッションの利用者のものなので、その利用者で置く
-      const placed = await writeFileAs(SESSION_USER, names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG);
+      const placed = await writeWorkFile(names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG);
       if (placed?.code !== 0) throw new SessionFailure("container_failed", placed === null ? "" : textOf(placed));
       const ids = narrow ? await placeNarrowIds(run, names.sidecar) : null;
       if (ids !== null && ids.code !== 0) throw new SessionFailure("container_failed", textOf(ids));

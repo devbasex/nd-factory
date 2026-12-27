@@ -1,7 +1,7 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { RELAY_ROOT } from "../collect.ts";
 import type { CommandResult } from "../command.ts";
-import { SESSION_LANGUAGE_FILE, sessionLanguageText } from "../session-language.ts";
+import { sessionLanguageText } from "../session-language.ts";
 import { CarryRefused } from "../session-carry-git.ts";
 import { authMounts, missionBranchOf, RELAY_VOLUME, SCRIPT, SessionFailure, SHORT_MS, START_MS, Superseded, volume } from "../session-containers.ts";
 import { type ManagerDeps, type Names, script, type SessionHost } from "./host.ts";
@@ -37,7 +37,7 @@ export const branchArgs = (i: SessionInstruction): string[] => {
 };
 
 /** 始める前の用意 */
-export function createPreparation(deps: ManagerDeps, { run, must, launch, inspect, inspectContainer, ensureVolume, oneOff, labels }: SessionHost, { refreshFiles, writeRootFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: Collector) {
+export function createPreparation(deps: ManagerDeps, { run, must, launch, inspect, inspectContainer, ensureVolume, oneOff, labels }: SessionHost, { refreshFiles, placeFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: Collector) {
   const { docker, signal } = deps;
 
   /** 認証と会話の受け渡しのボリュームを用意し、マシンの GitHub のアカウントで書き込めるかを確かめる */
@@ -63,11 +63,11 @@ export function createPreparation(deps: ManagerDeps, { run, must, launch, inspec
   };
 
   /** 受け取った再開用のコピーを戻す。戻す処理と NDF を先に今の版にし、元の PC より古い NDF に記録を読ませない */
-  const restoreCarry = async (i: SessionInstruction, container: string, step: Step): Promise<void> => {
+  const restoreCarry = async (i: SessionInstruction, step: Step): Promise<void> => {
     if (i.carry !== true) return;
     step("carry");
-    await refreshFiles(container);
-    await updateNdf(container);
+    await refreshFiles(i.session_id);
+    await updateNdf(i.session_id);
     await deps.carryIn?.restore(i).catch((error: unknown) => {
       throw new SessionFailure(error instanceof CarryRefused && error.code === "invalid" ? "carry_invalid" : "carry_failed", "");
     });
@@ -86,12 +86,12 @@ export function createPreparation(deps: ManagerDeps, { run, must, launch, inspec
    * 置けなくても始める（会話は Claude Code の言語の設定のまま始まる）
    */
   const refreshContainer = async (i: SessionInstruction, container: string): Promise<void> => {
-    await refreshFiles(container);
-    await updateClis(container, i.clis ?? []);
+    await refreshFiles(i.session_id);
+    await updateClis(i.session_id, i.clis ?? []);
     // 移ってきたときは、コピーを戻す前に新しくしてある
-    if (i.carry !== true) await updateNdf(container);
+    if (i.carry !== true) await updateNdf(i.session_id);
     await deliverSettings(i, container);
-    if (!(await writeRootFile(container, SESSION_LANGUAGE_FILE, sessionLanguageText(i.language))) && signal?.aborted !== true) deps.onProblem("session_language_not_placed");
+    if (!(await placeFile(i.session_id, "language", sessionLanguageText(i.language))) && signal?.aborted !== true) deps.onProblem("session_language_not_placed");
   };
 
   /**

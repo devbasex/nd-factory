@@ -1,9 +1,10 @@
-import { clisOfSecretNames, type SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
+import { sessionSecretsGiven, type SessionValuesPlaced, sessionValuesPlaced } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { type Mask, maskOf, SECRETS_FILE, SECRETS_LOADER, type SessionValues, valuesIn } from "../session-secrets.ts";
-import { SCRIPT, SessionFailure, type SessionManager, sessionNames, SHORT_MS, Superseded, textOf } from "../session-containers.ts";
+import { SessionFailure, type SessionManager, sessionNames, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
-import type { ContainerTools } from "./container-tools.ts";
 
 // セッションへ渡すシークレット（docs/nd-factory/detail/secrets.md の「届ける道」）。置き、後から足し、出力から伏せる
 
@@ -11,8 +12,8 @@ import type { ContainerTools } from "./container-tools.ts";
 const READ_SECRETS = `test ! -e ${SECRETS_FILE} || cat ${SECRETS_FILE}`;
 
 /** シークレットを置く部品 */
-export function createSecretPlacer(deps: ManagerDeps, { run }: SessionHost, { report, follow }: InstructionQueue, { ensureCloudClis }: ContainerTools) {
-  const { docker, machineId, signal } = deps;
+export function createSecretPlacer(deps: ManagerDeps, { run, operate }: SessionHost, { report, follow }: InstructionQueue) {
+  const { machineId, signal } = deps;
   /** セッションに渡したシークレットを伏せる関数。nd ランタイムを起こし直した後は、コンテナの中の置き場から読み直す */
   const masks = new Map<string, Mask>();
   /** 伏せる値。後から渡した組を置くときは前の値も残す（既に始まったシェルが前の値を出しうる）。始め直すと今の組だけにする */
@@ -36,35 +37,30 @@ export function createSecretPlacer(deps: ManagerDeps, { run }: SessionHost, { re
     return received;
   };
 
-  /** 選ばれたシークレットを受け取り、標準入力でコンテナのメモリの上の置き場へ書く。値を引数に載せない */
-  const placeSecrets = async (i: SessionInstruction, container: string): Promise<void> => {
-    const secrets = await takeSecrets(i, i.secrets === true);
+  /** 値を置く決めた操作を頼む。値は操作の中で受け取り、引数にも結果にも載らない。打てなければ null */
+  const placeValue = async (operation: DockerOperation): Promise<SessionValuesPlaced | null> => await operate(operation).then((result) => sessionValuesPlaced.parse(result)).catch(() => null);
+
+  /** 選ばれたシークレットを、コンテナのメモリの上の置き場へ書く。選んでいなければ空の組にする */
+  const placeSecrets = async ({ session_id, generation, secrets }: SessionInstruction): Promise<void> => {
+    const placed = await placeValue({ name: "session_secrets_place", session_id, generation, selected: secrets === true });
     if (signal?.aborted === true) throw new Superseded();
-    if (secrets === null) throw new SessionFailure("secrets_unavailable", "");
-    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-    if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
-    deps.onSecretsPlaced?.(i.session_id);
+    if (placed?.problem !== null) throw new SessionFailure("secrets_unavailable", placed?.text ?? "");
   };
 
   /**
-   * 動いているセッションへ後から足した組を受け取り、伏せる値に足し、要るクラウドの CLI を入れてから、標準入力で置き場を入れ替える。置けたら知らせ secrets_placed を送る。
-   * CLI を入れ終えてから置くので、知らせを読んだ AI が、まだ入っていない CLI を打たない。入れられなかった CLI は知らせに添え、値は渡す。
+   * 動いているセッションへ後から足した組で、置き場を入れ替える。置けたら知らせ secrets_placed を送る。
+   * 要るクラウドの CLI は、操作が値より先に入れる。入れられなかった CLI は知らせに添え、値は渡す。
    * 受け取れないか置けなければ、その版を覚えて記録に残す（値も名前も書かない）
    */
   const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number): Promise<void> => {
-    const failed = (): void => {
-      if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given");
-    };
-    const received = await takeGivenSecrets(session);
-    const placedRevision = received?.revision ?? revision;
-    if (received === null || placedRevision < 1) return failed();
-    const container = sessionNames(session.session_id, machineId).container;
-    const missing = await ensureCloudClis(container, clisOfSecretNames(received.secrets.map(({ name }) => name)));
+    const given = await operate({ name: "session_secrets_give", ...session, revision }).then((result) => sessionSecretsGiven.parse(result)).catch(() => null);
+    const missing = given?.missing_clis ?? [];
     if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated");
-    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(received.secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-    if (placed?.code !== 0) return failed();
-    deps.onSecretsPlaced?.(session.session_id);
-    report({ ...session, kind: "secrets_placed", revision: placedRevision, ...(missing.length === 0 ? {} : { missing_clis: missing }) });
+    if (given === null || given.problem !== null) {
+      if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given");
+      return;
+    }
+    report({ ...session, kind: "secrets_placed", revision: given.revision, ...(missing.length === 0 ? {} : { missing_clis: missing }) });
   };
 
   /** 読み込みのスクリプトがあり、後から渡した値を次のシェルから読めるか */
@@ -97,6 +93,6 @@ export function createSecretPlacer(deps: ManagerDeps, { run }: SessionHost, { re
   /** 渡した値を伏せる。渡した値が分からなければ、そのまま返す */
   const masked = (sessionId: string, text: string): string => masks.get(sessionId)?.(text) ?? text;
 
-  return { placeSecrets, readsLiveSecrets, maskOf: maskOfSession, giveSecrets, masked, takeSecrets, takeGivenSecrets };
+  return { placeValue, placeSecrets, readsLiveSecrets, maskOf: maskOfSession, giveSecrets, masked, takeSecrets, takeGivenSecrets };
 }
 export type SecretPlacer = ReturnType<typeof createSecretPlacer>;

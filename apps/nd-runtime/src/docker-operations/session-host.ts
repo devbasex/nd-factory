@@ -12,7 +12,7 @@ import type { DockerOperationDeps } from "./area.ts";
 export const DONE: CommandResult = { code: 0, stdout: "", stderr: "" };
 
 /** `docker` の呼び出し。セッションの管理と同じ守り（ラベルの確かめ・引数の検査・失敗の種類）を通す */
-export const hostOf = ({ docker, machineId, signal }: DockerOperationDeps) => createSessionHost({ docker, machineId, signal, onProblem: () => undefined });
+export const hostOf = ({ docker, machineId, signal }: Pick<DockerOperationDeps, "docker" | "machineId"> & { readonly signal?: AbortSignal | undefined }) => createSessionHost({ docker, machineId, signal, onProblem: () => undefined });
 
 /** 操作の結果。打てなかったか途中でやめたときは、種類と理由にする。引数の断りはそのまま投げ、通り道の断りの数に入れる */
 export async function settled<T>(work: () => Promise<T>): Promise<T | Exclude<SessionOutcome, CommandResult>> {

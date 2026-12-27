@@ -5,9 +5,9 @@ import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/ma
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { sessionNames, type SessionManager } from "../src/session-containers.ts";
-import { createSessionManager } from "../src/session-manager.ts";
 import { PROJECT_IMAGE_NAME } from "../src/project-image.ts";
 import { COLLECTOR_IMAGE } from "../src/session-image.ts";
+import { createOperatingManager } from "./fixtures/session-operate.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // 現状固定: createSessionManager を関心ごとのモジュールへ分ける前（#2833）に、ほかのテストが通っていなかった経路の今の動きを、入口から固定する
@@ -39,9 +39,11 @@ function make(answer: Answer, over: object = {}) {
     const line = args.join(" ");
     lines.push(line);
     if (args[0] === "version") return ok("29.4.3\n");
+    // 決めた操作が、打つ相手を確かめて ID を読む。名前を ID とする
+    if (args.some((arg) => arg.includes("{{.Id}}"))) return ok(`${String(args.at(-1))} ${MACHINE_ID} session\n`);
     return answer(args, line) ?? (/^(?:container|volume) inspect /.test(line) ? bad("Error: no such container") : ok());
   };
-  const m: SessionManager = createSessionManager({
+  const m: SessionManager = createOperatingManager({
     dir: root, machineId: MACHINE_ID, docker, collectorName: COLLECTOR, bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined,
     receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined,
     onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: (reason) => void problems.push(reason), ...over,

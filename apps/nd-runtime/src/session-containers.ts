@@ -70,8 +70,8 @@ export function sidecarMemory(dockerMemory: number | null): number {
   return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
 }
 
-/** Docker の決めた操作を、本体の中で直に行う。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受ける（イメージの組み立ての進み具合） */
-export type LocalOperate = (operation: DockerOperation, watch?: { readonly onOutput?: (text: string) => void }) => Promise<unknown>;
+/** Docker の決めた操作を、本体の中で直に行う。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受け（イメージの組み立ての進み具合）、`signal` は、打っている途中のコマンドを止める */
+export type LocalOperate = (operation: DockerOperation, watch?: { readonly onOutput?: (text: string) => void; readonly signal?: AbortSignal }) => Promise<unknown>;
 
 export type SessionManagerDeps = {
   /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
@@ -79,7 +79,7 @@ export type SessionManagerDeps = {
   /** 登録したマシンの ID。このマシンの登録が作ったコンテナを見分けるラベルにする */
   machineId: string;
   docker: CommandRunner;
-  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。今の組み立ては、まだ呼ばない */
+  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。コンテナの中のファイル・CLI・シークレット・証明は、これで置く */
   operate?: LocalOperate;
   /** 収集コンテナの名前 */
   collectorName: string;

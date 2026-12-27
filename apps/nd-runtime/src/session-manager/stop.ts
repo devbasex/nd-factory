@@ -41,7 +41,7 @@ export function createStops(deps: ManagerDeps, { run, must, launch, inspectConta
     let left: StopLeft | null = null;
     if (found?.running === true) {
       // 動き続けているコンテナの手順は、始めたときの版のままである。入れ替えられなければ、その版で区切る
-      await replaceScript(names.container).catch(() => undefined);
+      await replaceScript(i.session_id);
       superseded(i);
       preparing.set(i.session_id, { generation: i.generation, container: names.container });
       // 強制なら、区切りを待たずに、会話の ID と止めた実行の番号だけを残す
