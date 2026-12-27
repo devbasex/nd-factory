@@ -1,0 +1,9 @@
+{
+  "order": 130,
+  "description": "システムメッセージの履歴を見返すパネルとページと、その入口（docs/nd-factory/detail/web-ui.md の「システムメッセージの履歴」）。端末に残すことは、Off でも続ける",
+  "descriptionKey": "feature_flag.message_history",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-03-27",
+  "issue": "#2783"
+}

@@ -24,7 +24,7 @@ description: nd-factory の開発の指針（オーガナイザーが使う手�
 
 | 手順 | 中身 |
 | --- | --- |
-| 足す | `packages/contracts/src/feature-flags.ts` の `FEATURE_FLAGS` に 1 件足し、説明の文言を `apps/web/src/i18n/messages/` の全言語に足す。使ったことになる操作を `apps/api/src/modules/saas/feature-usage.ts` の `FLAG_OPERATIONS` に書く（[判定の順](../../../docs/nd-factory/detail/saas-admin.md#判定の順)）。詳細設計書の「フラグの定義」にも、何を絞るかを書く |
+| 足す | `packages/contracts/data/feature-flags/<名前>.json` を 1 つ置き（`order` は今の最大に 10 を足した値、`description` は何を絞るか。Off にする間は理由を `offReason` に書く）、`npm run generate` を打つ。説明の文言を `apps/web/src/i18n/messages/` の全言語に足す。使ったことになる操作を `apps/api/src/modules/saas/feature-usage.ts` の `FLAG_OPERATIONS` に書く（[判定の順](../../../docs/nd-factory/detail/saas-admin.md#判定の順)）。詳細設計書の「フラグの定義」にも、何を絞るかを書く |
 | 絞る | フロントの入口と API の操作の両方を、同じフラグで絞る。API は `whenFlagOn` でハンドラーを包み、操作の定義の `reasons` に `FEATURE_DISABLED` を足す。フロントは `FeatureFlagsContext` から引く。マシンの操作と nd ランタイムでの引き方は [評価する所](../../../docs/nd-factory/detail/saas-admin.md#評価する所) に従う。On と Off の両方をテストで確かめる |
 | 外す | 本番環境の [SaaS 管理ページ](../../../docs/nd-factory/detail/saas-admin.md#saas-管理ページ) の「フィーチャートグル」と「監査ログ」で、外す時機に当たるかを見て、Issue を起票する。外す Pull Request では [片付けの期限](../../../docs/nd-factory/detail/saas-admin.md#片付けの期限) の「外すとき」に従い、「足す」と「絞る」で書いたものを残さず消す |
 

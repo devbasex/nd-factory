@@ -17,6 +17,7 @@
       {
         "paths": [
           "packages/contracts/generated/**",
+          "packages/contracts/src/feature-flags.generated.ts",
           "packages/contracts/src/operations/machine-endpoint.generated.ts",
           "apps/api/src/modules/local/parts.generated.ts",
           "apps/nd-runtime/session/session.sh",
