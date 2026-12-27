@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `ref-check`（`ci.yml`） | Pull Request と、main の 1 日 3 回の定期と手動の実行（main への push では動かない） | `REF_CHECK_TERMS`（Actions の秘密。Dependabot の Pull Request では Dependabot の秘密） | 誰でも（公開の記録） |
 | `leak-check`（`ci.yml`） | Pull Request だけ | 受けない。既定の規則と `.gitleaks.toml` だけで、今の木と分岐点から head までを探す | 誰でも（公開の記録。必須のチェック） |
-| `leak-check-push`（`leak-check-push.yml`） | main への push ごと（push では全体の `ci` が動かないので、`ci.yml` と別のワークフローにしてある） | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
+| `leak-check-push`（`leak-check-push.yml` と `ci.yml`） | main への push ごと（`leak-check-push.yml`）と、main の 1 日 3 回の定期と手動の実行（`ci.yml`。リリースのために NDF が起動する実行を含む）。push ごとの実行は、続けてマージすると始まる前に取り消されることがある。`ci.yml` の実行は、後の push では取り消されない | 環境 `leak-scan` の秘密 `LEAK_CHECK_PATTERN` と変数 `LEAK_CHECK_REQUIRE_PATTERN` | 誰でも（公開の記録）。実際の値の規則 `nd-real-value` の当たりは件数の行（`leak-scan-secret: nd-real-value: <件数> 件`）だけで、場所を出さない。必須のチェックではない |
 | `synth`（`ci.yml`） | Pull Request と、main の 1 日 3 回の定期と手動の実行 | `DOCKERHUB_USERNAME` と `DOCKERHUB_TOKEN`（Actions の秘密。`npm run build:web` を打つ 2 つの手順だけが受ける）。渡らない実行では認証なしで読む | 誰でも（公開の記録）。名前と token は出さない |
 
 - Pull Request を誰が作ったか（fork・同じリポジトリのブランチ・Dependabot）で、検査の中身は変わらない（`synth` が Docker Hub を読むときの認証の有無だけは、秘密が渡るかで変わる）。起動した人で分ける条件は置かない（CI の定義のテストが落とす）
@@ -36,7 +36,7 @@
 
 - 公開のリポジトリの Actions の秘密には `LEAK_CHECK_PATTERN` を置かない。登録していれば消す（`pull_request` の実行の Pull Request のコードから読めるため）
 - **Dependabot の Pull Request で要る操作は無い。** Pull Request の側の `leak-check` は秘密を受けないので、Dependabot の Pull Request でも秘密の欠けで落ちない。**Dependabot の秘密には `LEAK_CHECK_PATTERN` を登録しない**（Dependabot が起動した実行で、Pull Request のコードと更新した依存から読めるため）
-- 環境 `leak-scan` を使えるのは main への push の `leak-check-push` だけである。Pull Request の側の実行はマージの参照（`refs/pull/<番号>/merge`）で動くので、ワークフローを書き換えて環境を指しても秘密を受けられない
+- 環境 `leak-scan` を使えるのは、main で動く `leak-check-push`（push ごとと、`ci` の定期・手動の実行）だけである。main のほかのブランチで `ci` を手動で起動すると、`leak-check-push` は環境を使えずに落ちる。Pull Request の側の実行はマージの参照（`refs/pull/<番号>/merge`）で動くので、ワークフローを書き換えて環境を指しても秘密を受けられない
 
 ## Docker Hub の認証情報
 
@@ -241,4 +241,5 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 - main への push で、gitleaks の設定の結合のテスト（`npm run test:integration -- leak-scan`）を打たなくなった。結合のテストは Pull Request の `leak-check` で打つ。環境 `leak-scan` を持つ `leak-check-push` では依存の導入の処理を動かさないためである
 - Pull Request の `leak-check` は、秘密が空でも、同じリポジトリのブランチの Pull Request で落ちなくなった。実際の値の規則では、マージの後の `leak-check-push` が探す
 - main への push の `nd-real-value` の当たりは、件数の行だけになった。場所は「当たりの場所を手元で引く」で引く
+- main の定期と手動の `ci` でも、`leak-check-push` を流すようになった（#2990）。続けてマージして push ごとの実行が取り消されても、リリースのために選んだコミットに結果が残る。全体の `ci` の所要は、`leak-check-push` の長さまで延びることがある
 - main への push で全体の `ci`（`ref-check` を含む）を流さなくなった（#1841）。main への push の漏れの検査は、これまでどおり `leak-check-push` が push ごとに行う。全体の `ci` は、main の 1 日 3 回の定期と手動で流す（[main の定期の全体の実行](../nd-factory/detail/ci-schedule.md#main-の定期の全体の実行)）
