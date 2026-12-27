@@ -16,7 +16,7 @@ import { processStart, type SessionProcess } from "./processes.ts";
 import { continueChain, isRelayPrompt, relayRole, sessionRelayed } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
-import { changedProjectContext, projectContext, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { changedProjectContext, inMissionSession, projectContext, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
 import { backgroundPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
@@ -246,7 +246,8 @@ async function languageNews(files: ContextFiles): Promise<string | null> {
 async function projectNews(place: HookPlace, sessionId: string, files: ContextFiles, start: boolean): Promise<string | null> {
   const project = await readSessionProject(files.project);
   if (project === null) return null;
-  const summary = projectContext(project, await readProjectPatrols(project, files.ndf));
+  const [patrols, mission] = await Promise.all([readProjectPatrols(project, files.ndf), inMissionSession(files.work)]);
+  const summary = projectContext(project, patrols, mission);
   const told = projectToldPath(place.dir, sessionId);
   const before = await readTextOrNull(told);
   if (!start && before === sha256Hex(summary)) return null;

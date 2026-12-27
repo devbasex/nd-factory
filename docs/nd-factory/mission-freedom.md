@@ -10,6 +10,7 @@
 - 順 4: [承認の証拠](#承認の証拠) を nd ランタイムが置く所。NDF はまだ照らさないので（順 5）、証拠の無い承認も通る
 - 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](mission-freedom-removals.md) の 1・3・4・15・19 行目が当たる
 - 順 7: Docker・`ndf run`・`ndf supervisor`・バトラー・待機モード・引継ぎの写しを、開発のセッションと同じにする所。[外すものの一覧](mission-freedom-removals.md) の 8・20〜24 行目が当たる。前の版の nd ランタイムは、[使える機能](detail/runtime-update.md#使える機能の知らせ) の `mission_development` で見分ける
+- 順 8 のうち、案内を [事実だけに書き直し](#新しい案内)、秘密の形の文字で断る検査を外す所。[外すものの一覧](mission-freedom-removals.md) の 13・26 行目が当たる
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](mission-freedom-removals.md) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
 - 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグル `mission_token` の既定は On で、AI は `curl` で API を直に呼べる。MCP からは [まだ呼べない](detail/mission-tokens.md#置き場)
 - 順 10 のうち、K6 と K7 の操作だけを [設定の案](mission-setting-plans.md) として出して本人が確定し、ほかの設定は AI が直に変える所。[外すものの一覧](mission-freedom-removals.md) の 9 行目が当たる
@@ -239,7 +240,7 @@ K6 と K7 の操作を AI が案として書き、本人が確定する決まり
 
 - ndf-home の作業場所と、テーマの置き場（`themes/<日付>-<短い名前>/theme.md`）
 - テーマの資料の置き場。`theme.md` と同じフォルダの Markdown に作り、`theme.md` からリンクし、どちらも ndf-home に push する。書かないと、コネクタのつながった Claude は Claude Docs に作り、ndf-home に資料が残らないことがある。利用者が別の置き場を挙げたら、そこに作る。Claude Docs などの道具は断たない
-- 使える道具: `gh`・Docker・`ndf`・nd-factory の MCP・`nd-session-message`・`nd-browser`・`nd-doc`・`nd-settings` の打ち方
+- 使える道具: `gh`（`git`・`codex`・`kiro-cli` も本人のログインで動く）・Docker・`ndf`・nd-factory の MCP・`nd-session-message`・`nd-browser`・`nd-doc`・`nd-settings` の打ち方。MCP は、[端点ができるまで](detail/mission-tokens.md#置き場) 書かない。`nd-session-message`・`nd-browser`・`nd-doc` と担当者の決まりは、開発のセッションと同じ案内を `session_guide` が足すので、`consult_guide` に重ねて書かない。[接続の確認](mission-scenarios.md#接続の確認) の `nd-secret-check` も `session_guide` が足す
 - シークレットの名前の一覧の場所と、後から届くこと
 - 本人が押す操作（K1・K6〜K8）は 403 が返り、本人が押す場所の URL が付くこと
 

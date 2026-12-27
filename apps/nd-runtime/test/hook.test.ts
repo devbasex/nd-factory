@@ -637,7 +637,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
   const contextOf = async (stdin: string): Promise<{ event: string; text: string } | null> => {
     const fake = fakeIo({ home, env: {}, stdin });
     fake.io.scriptPath = join(state, "nd-runtime.mjs");
-    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile, ndf })).toBe(0);
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile, workDir: home, ndf })).toBe(0);
     expect(fake.err).toEqual([]);
     if (fake.out.length === 0) return null;
     const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
@@ -719,6 +719,16 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     for (const part of ["- acme/plugins（サブリポジトリ", "相談なので、ndf supervisor の計画へは加えない", "渡したシークレットは無い", "クラウドの連携: 無い"]) expect(text).toContain(part);
     expect(text).not.toContain("問わずに");
     expect(asked).toEqual([]);
+  });
+
+  it.each([["ミッションのセッション", true], ["開発のセッション", false]])("%s では、シークレットの名前を渡し、値を書かない案内を添えるか: ミッションなら添えない（#2823）", async (_name, mission) => {
+    if (mission) {
+      await mkdir(join(home, ".nd"), { recursive: true });
+      await writeFile(join(home, ".nd", "mission"), "mission/ses_1 thm_1 \n");
+    }
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("- ACME_TOKEN（環境変数に値）");
+    expect(text.includes("値を会話・ファイル・コミットに書かない")).toBe(!mission);
   });
 
   it("フロントで設定が変わったら、動いている会話の次の発言で 1 回だけ知らせる。変わらなければ何も出さない", async () => {

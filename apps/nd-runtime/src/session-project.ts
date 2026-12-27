@@ -1,11 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { type SessionProject, sessionProject } from "@nd-factory/contracts/machine-endpoint";
 import type { CommandRunner } from "./command.ts";
 import { readSubPatrols, type SubPatrols, subPatrolsText } from "./sub-patrols.ts";
 
 // セッションのコンテナの中の AI とスクリプトに、nd-factory のフロントで設定したプロジェクトの設定を伝える（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
-// 写しは API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-containers.ts）。session.sh はそれを読んでサブリポジトリを取得し、
+// 写しは API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-manager/placed-projects.ts）。session.sh はそれを読んでサブリポジトリを取得し、
 // ndf supervisor の計画へ加える。hook はそれを読み、要約を会話の文脈（additionalContext）として渡す。秘密の値は写しにも要約にも入らない
 
 /** 写しを置くファイル。短いセッション ID の一覧と同じく、コンテナの中の利用者は書き換えられない */
@@ -20,6 +21,11 @@ export async function readSessionProject(path: string = SESSION_PROJECT_FILE): P
   } catch {
     return null;
   }
+}
+
+/** ミッションのセッションか。session.sh の start が置く控え（mission）で見る */
+export async function inMissionSession(work: string = WORK): Promise<boolean> {
+  return await stat(join(work, ".nd", "mission")).then((file) => file.size > 0, () => false);
 }
 
 const CLOUD_LINES: Readonly<Record<CloudName, string>> = {
@@ -57,15 +63,15 @@ export async function readProjectPatrols(project: SessionProject, ndf: CommandRu
   return await readSubPatrols(ndf, clonePathOf(main.github_repo));
 }
 
-/** 写しの要約。会話の始まりと、圧縮の後に渡す。`patrols` は readProjectPatrols で読んだもの */
-export function projectContext(project: SessionProject, patrols: SubPatrols | null): string {
+/** 写しの要約。会話の始まりと、圧縮の後に渡す。`patrols` は readProjectPatrols で読んだもの。ミッションのセッションでは、値を書かない案内を添えない（docs/nd-factory/mission-freedom-removals.md の 26） */
+export function projectContext(project: SessionProject, patrols: SubPatrols | null, mission: boolean): string {
   const plan = planText(project, patrols ?? { state: "unread" });
   return [
     `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory のフロントで設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,
     "リポジトリ:",
     ...project.repositories.map(repositoryLine),
     ...(plan === null ? [] : [plan]),
-    ...(project.secrets.length === 0 ? ["このセッションに渡したシークレットは無い。"] : ["このセッションに渡したシークレット（値を会話・ファイル・コミットに書かない）:", ...project.secrets.map(secretLine)]),
+    ...(project.secrets.length === 0 ? ["このセッションに渡したシークレットは無い。"] : [`このセッションに渡したシークレット${mission ? "" : "（値を会話・ファイル・コミットに書かない）"}:`, ...project.secrets.map(secretLine)]),
     project.clouds.length === 0 ? "クラウドの連携: 無い。" : `クラウドの連携: ${project.clouds.map((cloud) => CLOUD_LINES[cloud]).join("、")}。`,
   ].join("\n");
 }

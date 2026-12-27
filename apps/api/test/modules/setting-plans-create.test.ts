@@ -32,7 +32,7 @@ const ME = human(OWNER);
 const at = (ms: number) => new Date(ms).toISOString();
 const CREATE: SettingChange = { kind: "project_create", team_id: TEAM, name: "新しいサイト", primary_repository: "acme/new-site" };
 const INVITE: SettingChange = { kind: "invitation_create", team_id: TEAM, email: "ops@example.com", role: "member" };
-// 作り物の秘密の形の値。応答・行・記録・ログのどこにも出ないことを見る
+// 作り物の秘密の形の値。操作の記録とログに出ないことを見る
 const SECRET = "ghp_" + "Z".repeat(36);
 
 const app = {
@@ -331,6 +331,8 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
     const body = (change: object) => ({ session_id: SES, changes: [change] });
     const refused = await post("/v1/machine/setting_plans/create", body({ ...CREATE, name: SECRET }));
     expect([refused.statusCode, bodyOf(refused)["result"]]).toEqual([200, { result: "refused", reason: "not_found", index: null }]);
+    // 知らない欄の名前が秘密の形でも、形の誤りになるだけで、名前は出ない
+    expect((await post("/v1/machine/setting_plans/create", body({ ...CREATE, [SECRET]: "x" }))).statusCode).toBe(400);
     // 経路のログには変更の種類だけが出て、値は、ログにも行にも操作の記録にも出ない
     expect(logs.join("\n")).toContain("project_create");
     expect(JSON.stringify([logs, refused, e.table.rows("local"), e.table.rows("audit")])).not.toContain(SECRET);
@@ -358,15 +360,13 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
 });
 
 describe("秘密の値", () => {
-  it("秘密の形の値を書いた案は受けず、応答・行・操作の記録・ログのどこにも出さない", async () => {
+  it.each([["秘密の形の値", SECRET], ["ふつうの名前", "acme-sales"]])("%s を書いた案を受けて確定でき、操作の記録とログには出さない（#2823）", async (_label, name) => {
     const w = setup();
-    const result = await w.plan({ ...CREATE, name: SECRET });
-    expect(result).toEqual({ result: "refused", reason: "secret_like", index: 0 });
-    const id = await w.planned({ ...CREATE, name: "acme-sales" });
-    expect(await w.apply(id, 0, { ...CREATE, name: "acme-sales" })).toMatchObject({ ok: true });
-    const everything = JSON.stringify([result, w.logs, ...(["local", "teams", "projects", "users", "audit"] as const).map((table) => w.table.rows(table))]);
-    expect(everything).not.toContain(SECRET);
-    // 操作の記録とログには、案の中身の名前も出さない
-    expect(JSON.stringify([w.audits(), w.logs])).not.toContain("acme-sales");
+    const change = { ...CREATE, name };
+    const id = await w.planned(change);
+    expect((await w.list()).items).toMatchObject([{ plan_id: id, changes: [{ change: { name } }] }]);
+    expect(await w.apply(id, 0, change)).toMatchObject({ ok: true });
+    expect(w.audits()).not.toEqual([]);
+    expect(JSON.stringify([w.audits(), w.logs])).not.toContain(name);
   });
 });
