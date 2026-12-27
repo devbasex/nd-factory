@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {

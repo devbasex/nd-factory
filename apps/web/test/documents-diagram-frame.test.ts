@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDiagramRenderer, type DiagramRenderer } from "../src/screens/documents/diagram-frame.ts";
 

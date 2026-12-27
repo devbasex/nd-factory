@@ -229,7 +229,7 @@ export const DUMMY_MARK = "nd-factory:dummy-client";
 const SLOW_MS = 2000;
 
 /** ダミーの時計の基準の時刻 @internal */
-export const DUMMY_EPOCH = "2026-01-02T03:04:05.000Z";
+const DUMMY_EPOCH = "2026-01-02T03:04:05.000Z";
 
 // sessionStorage の鍵。書いた後の記録・再送の記録・冪等キーごとの送信回数は、1 つの値にまとめて暗号化して AFTER_KEY に置く
 const AFTER_KEY = "nd.dummy.after";
@@ -453,7 +453,7 @@ export function readDummyParams(url: URL): DummyParams {
 }
 
 /** 作り物の基準の時刻に、sessionStorage の進めた量（ミリ秒）を足した時刻を返す。読めない量は 0 にする @internal */
-export function createDummyClock(storage: Pick<Storage, "getItem">): Clock {
+function createDummyClock(storage: Pick<Storage, "getItem">): Clock {
   const offsetOf = (): number => {
     try {
       const raw = storage.getItem(CLOCK_OFFSET_KEY);

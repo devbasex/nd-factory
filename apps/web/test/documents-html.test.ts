@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { frameHtml, liveHtml, pickHtml } from "../src/screens/documents/html-frame.tsx";
 import type { OpenDocument } from "../src/screens/documents/links.ts";
