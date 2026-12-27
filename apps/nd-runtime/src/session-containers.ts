@@ -1,6 +1,7 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import type { CloudTokens, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
+import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { commitSha } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import type { SettingsCommand } from "./ndf-settings.ts";
 import type { SessionFiles } from "./session-image.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
-import { type Mask, type ReceivedSecrets, SECRETS_TMPFS } from "./session-secrets.ts";
+import { type Mask, type ReceivedSecrets, SECRETS_TMPFS, type SessionValues } from "./session-secrets.ts";
 
 // セッションのコンテナの名前・ラベル・引数の守りと、管理の部品の形。作り、止め、消す手順は session-manager.ts が組み立てる
 
@@ -69,12 +70,17 @@ export function sidecarMemory(dockerMemory: number | null): number {
   return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
 }
 
+/** Docker の決めた操作を、本体の中で直に行う。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受ける（イメージの組み立ての進み具合） */
+export type LocalOperate = (operation: DockerOperation, watch?: { readonly onOutput?: (text: string) => void }) => Promise<unknown>;
+
 export type SessionManagerDeps = {
   /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
   dir: string;
   /** 登録したマシンの ID。このマシンの登録が作ったコンテナを見分けるラベルにする */
   machineId: string;
   docker: CommandRunner;
+  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。今の組み立ては、まだ呼ばない */
+  operate?: LocalOperate;
   /** 収集コンテナの名前 */
   collectorName: string;
   /** nd ランタイムのコンテナが収集コンテナに代わっているか。代わっていれば、収集コンテナを作らない（runtime-container.ts） */
@@ -163,6 +169,8 @@ export type SessionManager = {
    * `enabledTeams` は使用するチームの写しで、受け取るたびに置き換える。ここに無いチームのセッションは始めない
    */
   accept(instructions: readonly SessionInstruction[], enabledTeams: readonly string[]): void;
+  /** シークレットと証明を、受け取って伏せる値に足す。値を置く決めた操作（docker-operations/session-values.ts）が使う */
+  readonly values: SessionValues;
   /** まだ送っていない知らせ */
   reports(): readonly SessionReport[];
   sent(reports: readonly SessionReport[]): void;

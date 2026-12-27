@@ -1,6 +1,6 @@
 import { clisOfSecretNames, type SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
-import { type Mask, maskOf, SECRETS_FILE, SECRETS_LOADER, valuesIn } from "../session-secrets.ts";
-import { SCRIPT, SessionFailure, type SessionManager, type SessionManagerDeps, sessionNames, SHORT_MS, Superseded, textOf } from "../session-containers.ts";
+import { type Mask, maskOf, SECRETS_FILE, SECRETS_LOADER, type SessionValues, valuesIn } from "../session-secrets.ts";
+import { SCRIPT, SessionFailure, type SessionManager, sessionNames, SHORT_MS, Superseded, textOf } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
 import type { ContainerTools } from "./container-tools.ts";
@@ -24,12 +24,23 @@ export function createSecretPlacer(deps: ManagerDeps, { run }: SessionHost, { re
   /** 後から渡す組で、最後に置き始めた版（セッションごと）。置けても置けなくても、版が上がるまで打ち直さない（置けた知らせは届くまで送り直す） */
   const givingSecrets = new Map<string, number>();
 
+  const takeSecrets: SessionValues["takeSecrets"] = async ({ session_id, generation }, selected) => {
+    const secrets = selected ? await deps.receiveSecrets({ session_id, generation }).catch(() => null) : [];
+    if (secrets !== null && signal?.aborted !== true) setMask(session_id, secrets.map(({ value }) => value));
+    return secrets;
+  };
+  const takeGivenSecrets: SessionValues["takeGivenSecrets"] = async (session) => {
+    const received = (await deps.receiveGivenSecrets?.(session).catch(() => null)) ?? null;
+    // 置いた後に出る出力は、置いた時点から伏せる。前に渡した値も残す
+    if (received !== null) setMask(session.session_id, [...(maskValues.get(session.session_id) ?? []), ...received.secrets.map(({ value }) => value)]);
+    return received;
+  };
+
   /** 選ばれたシークレットを受け取り、標準入力でコンテナのメモリの上の置き場へ書く。値を引数に載せない */
   const placeSecrets = async (i: SessionInstruction, container: string): Promise<void> => {
-    const secrets = i.secrets !== true ? [] : await deps.receiveSecrets({ session_id: i.session_id, generation: i.generation }).catch(() => null);
+    const secrets = await takeSecrets(i, i.secrets === true);
     if (signal?.aborted === true) throw new Superseded();
     if (secrets === null) throw new SessionFailure("secrets_unavailable", "");
-    setMask(i.session_id, secrets.map(({ value }) => value));
     const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "secrets"], { input: JSON.stringify(secrets), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
     if (placed?.code !== 0) throw new SessionFailure("secrets_unavailable", placed === null ? "" : textOf(placed));
     deps.onSecretsPlaced?.(i.session_id);
@@ -40,15 +51,13 @@ export function createSecretPlacer(deps: ManagerDeps, { run }: SessionHost, { re
    * CLI を入れ終えてから置くので、知らせを読んだ AI が、まだ入っていない CLI を打たない。入れられなかった CLI は知らせに添え、値は渡す。
    * 受け取れないか置けなければ、その版を覚えて記録に残す（値も名前も書かない）
    */
-  const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number, receive: NonNullable<SessionManagerDeps["receiveGivenSecrets"]>): Promise<void> => {
+  const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number): Promise<void> => {
     const failed = (): void => {
       if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given");
     };
-    const received = await receive(session).catch(() => null);
+    const received = await takeGivenSecrets(session);
     const placedRevision = received?.revision ?? revision;
     if (received === null || placedRevision < 1) return failed();
-    // 置いた後に出る出力は、置いた時点から伏せる。前に渡した値も残す
-    setMask(session.session_id, [...(maskValues.get(session.session_id) ?? []), ...received.secrets.map(({ value }) => value)]);
     const container = sessionNames(session.session_id, machineId).container;
     const missing = await ensureCloudClis(container, clisOfSecretNames(received.secrets.map(({ name }) => name)));
     if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated");
@@ -75,20 +84,19 @@ export function createSecretPlacer(deps: ManagerDeps, { run }: SessionHost, { re
   };
 
   const giveSecrets: SessionManager["giveSecrets"] = (wanted, sessions) => {
-    const receive = deps.receiveGivenSecrets;
-    if (receive === undefined) return;
+    if (deps.receiveGivenSecrets === undefined) return;
     for (const { session_id, generation, revision } of wanted) {
       if (!sessions.some((s) => s.session_id === session_id && s.state === "running")) continue;
       if ((givingSecrets.get(session_id) ?? 0) >= revision) continue;
       givingSecrets.set(session_id, revision);
       // 始める途中の手順と重ならないよう、セッションの指示の後に順に打つ
-      follow(session_id, async () => await giveSecretsTo({ session_id, generation }, revision, receive));
+      follow(session_id, async () => await giveSecretsTo({ session_id, generation }, revision));
     }
   };
 
   /** 渡した値を伏せる。渡した値が分からなければ、そのまま返す */
   const masked = (sessionId: string, text: string): string => masks.get(sessionId)?.(text) ?? text;
 
-  return { placeSecrets, readsLiveSecrets, maskOf: maskOfSession, giveSecrets, masked };
+  return { placeSecrets, readsLiveSecrets, maskOf: maskOfSession, giveSecrets, masked, takeSecrets, takeGivenSecrets };
 }
 export type SecretPlacer = ReturnType<typeof createSecretPlacer>;

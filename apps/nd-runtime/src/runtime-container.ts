@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CollectRequest } from "@nd-factory/contracts/machine-endpoint";
-import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, type DockerOperation, RPC_ERROR, SESSION_JOBS, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
+import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, RPC_ERROR, SESSION_JOBS, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { RuntimeContainerManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { COLLECT_TIMEOUT_MS, type CollectPart, parseCollected, RELAY_ROOT } from "./collect.ts";
@@ -12,7 +12,7 @@ import { operationName, runDockerOperation } from "./docker-operations.ts";
 import type { EditorExec } from "./editor.ts";
 import type { RuntimeLog } from "./logs.ts";
 import { createRpcPeer, type RpcPeer, RpcRefusal } from "./rpc-peer.ts";
-import { LABEL, RELAY_VOLUME } from "./session-containers.ts";
+import { LABEL, type LocalOperate, RELAY_VOLUME } from "./session-containers.ts";
 import type { JobPart } from "./session-jobs.ts";
 import { writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -58,7 +58,7 @@ const partRecord = z.strictObject({
 });
 type PartRecord = z.infer<typeof partRecord>;
 
-export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers"> & {
+export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginContainers" | "devContainers" | "sessionParts"> & {
   dir: string;
   machineId: string;
   /** 本体の版 */
@@ -88,7 +88,7 @@ export type RuntimeContainer = CollectPart & JobPart & {
   /** 配っているコンテナの部分を置く。`auto` は自動の更新がオンか */
   update(offered: RuntimeContainerManifest | undefined, auto: boolean, download: (sha256: string) => Promise<Uint8Array>): Promise<void>;
   /** 本体の中の仕事の実装のために、Docker の決めた操作を行う。通り道は使わない */
-  operate(operation: DockerOperation): Promise<unknown>;
+  operate: LocalOperate;
   close(): void;
 };
 
@@ -123,8 +123,8 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   let keeping: Promise<void> | null = null;
   let stopped = false;
   const operationDeps = (signal: AbortSignal): DockerOperationDeps => {
-    const { machineId, maskOf, loginContainers, devContainers } = deps;
-    return { docker, machineId, maskOf, loginContainers, devContainers, streams: createExecStreams(deps.exec, signal), signal };
+    const { machineId, maskOf, loginContainers, devContainers, sessionParts } = deps;
+    return { docker, machineId, maskOf, loginContainers, devContainers, sessionParts, streams: createExecStreams(deps.exec, signal), signal };
   };
   /** 本体の中の仕事の実装が使う決めた操作を、止めるときに終える */
   const ending = new AbortController();
@@ -361,7 +361,7 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
       failures = [];
       log("runtime_container_updated", { version: offered.version });
     },
-    operate: async (operation) => await runDockerOperation(localDeps, operation),
+    operate: async (operation, watch) => await runDockerOperation({ ...localDeps, ...watch }, operation),
     close: () => {
       stopped = true;
       ending.abort();

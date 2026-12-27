@@ -16,10 +16,10 @@ const SIDECAR_TRIES = 60;
 /** セッションの利用者（イメージの USER）。作業場所の持ち主 */
 const SESSION_USER = "node";
 /** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
-const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
+export const memoryArgs = (memory: number): string[] => ["--memory", String(memory), "--memory-swap", String(memory * 2)];
 
 /** サイドカーを作る `docker` の引数 */
-const sidecarArgs = (names: Names, labels: readonly string[], dockerMemory: number | null): string[] => [
+export const sidecarArgs = (names: Names, labels: readonly string[], dockerMemory: number | null): string[] => [
   "create",
   "--name",
   names.sidecar,

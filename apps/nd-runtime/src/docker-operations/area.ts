@@ -5,7 +5,8 @@ import type { CommandResult, CommandRunner } from "../command.ts";
 import type { DevContainerScan } from "../dev-containers.ts";
 import { RpcRefusal } from "../rpc-peer.ts";
 import { LABEL, type SessionManager } from "../session-containers.ts";
-import type { Mask } from "../session-secrets.ts";
+import type { SessionFiles } from "../session-image.ts";
+import type { Mask, SessionValues } from "../session-secrets.ts";
 import type { ExecStreams } from "./streams.ts";
 
 // Docker の決めた操作の、機能のまとまりごとのファイルが使う形と、相手の確かめ方
@@ -13,6 +14,20 @@ import type { ExecStreams } from "./streams.ts";
 export const DOCKER_SHORT_MS = 30_000;
 /** セッションのコンテナの利用者（session/base.Dockerfile）。管理者では打たない */
 export const SESSION_USER = "node";
+
+/** セッションのコンテナを作り、中身を置く操作（session-containers.ts）が、引数で受けずに本体から取るもの */
+export type SessionOperationParts = {
+  /** 通常のコンテナを動かしてよいか（storage-recovery.ts の判定） */
+  containersAllowed: () => boolean;
+  /** 状態ディレクトリ（イメージの組み立ての文脈を置く） */
+  dir: string;
+  /** コンテナの中の hook が使う配布物 */
+  bundlePath: string;
+  files: () => Promise<SessionFiles>;
+  /** 反映のパイプラインが置いたセッションのイメージ。無ければ null */
+  published: string | null;
+  values: () => SessionValues;
+};
 
 export type DockerOperationDeps = {
   docker: CommandRunner;
@@ -25,6 +40,9 @@ export type DockerOperationDeps = {
   loginContainers: Pick<SessionManager, "authHoldArgs" | "authExecArgs" | "authHolds">;
   /** 開発コンテナの調べと、決まったコマンドの実行。null は、調べられないか、相手が許したものでない */
   devContainers: { scan: () => Promise<DevContainerScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
+  sessionParts: SessionOperationParts;
+  /** 本体の中で直に行うときに、コマンドの出力を出るたびに受ける */
+  onOutput?: (text: string) => void;
   /** 通り道が閉じた。打っている途中のコマンドを止める */
   signal: AbortSignal;
 };

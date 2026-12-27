@@ -22,9 +22,9 @@ import { branchArgs, consultationArgs, type Preparation } from "./preparation.ts
 // セッションを始めるか再開する（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）
 
 /** 前の版が相談のコンテナに root で置いた、MCP・コネクタ・claude.ai の道具を断つ Claude Code の管理の設定。今は置かず、残っていれば消す（#2416） */
-const OLD_MANAGED_SETTINGS_FILE = "/etc/claude-code/managed-settings.json";
+export const OLD_MANAGED_SETTINGS_FILE = "/etc/claude-code/managed-settings.json";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
-const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
+export const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
 /** session.sh の clone の出力から、フロントへ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
 function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
   const ndf = /^ndf: (yes|no)$/m.exec(stdout)?.[1];

@@ -14,6 +14,8 @@ import type { ImageBuilder, SessionImages } from "./images.ts";
 
 /** プロジェクトのイメージの起動の確かめ（project-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
 const PROJECT_IMAGE_CHECK = 'test "$(id -un)" = node && claude --version && ndf --version && tmux -V';
+/** 起動の確かめを、一時のコンテナで打つ `docker` の引数 */
+export const projectImageCheckArgs = (tag: string): string[] => ["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", tag, "sh", "-c", PROJECT_IMAGE_CHECK];
 /** 組み立ての失敗の理由に添える、出力の末尾の行の数 */
 const PROJECT_BUILD_TAIL_LINES = 20;
 /** session.sh の project-dockerfile の答え */
@@ -52,7 +54,7 @@ export function createProjectBuilds(deps: ManagerDeps, host: SessionHost, { buil
       await build(args.project, undefined, dockerfile);
       await writeImageContext(context, files);
       await build(args.finish, undefined, undefined, Math.max(1, LONG_MS - (now() - started)));
-      const checked = await launch(["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", tag, "sh", "-c", PROJECT_IMAGE_CHECK], START_MS);
+      const checked = await launch(projectImageCheckArgs(tag), START_MS);
       if (checked.code !== 0) {
         problem = { code: "check_failed", text: maskLines(textOf(checked)) };
         await run(["rmi", tag]);
