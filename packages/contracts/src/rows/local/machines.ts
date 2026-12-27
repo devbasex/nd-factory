@@ -5,6 +5,7 @@ import { utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
 import { containerId } from "./conversation-ids.ts";
 import { DEV_CONTAINERS_MAX, devContainerRequest } from "./dev-containers.ts";
+import { machineDetach } from "./machine-detaches.ts";
 import { machineStopMark, machineStopOrder, machineStopProgress } from "./machine-stops.ts";
 import { NDF_AUTHS_MAX, unusedAuth } from "./ndf-auths.ts";
 import { machineOwnService, nodeSwitchProblem, runtimeUpdate } from "./runtime-updates.ts";
@@ -129,6 +130,8 @@ export const machineRow = overwriteRow(1, {
   stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime }).optional(),
   // フロントから受けて、まだ PC が受けていない休ませる・戻す操作と、受けた時刻
   stop_wanted: z.strictObject({ order: machineStopOrder, at: utcDateTime }).optional(),
+  // つながっている PC の切り離しの進み。切り離していなければ無い。変更の一覧と答えは detachChangesRow が持つ
+  detach: machineDetach.optional(),
   // 今の分の頭（UTC のミリ秒）とその分に受けた要求の数
   rate_window_start: z.int().min(0).optional(),
   rate_window_count: z.int().min(0).optional(),

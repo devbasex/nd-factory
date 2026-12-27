@@ -14,6 +14,7 @@ import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { localEnvCodec } from "./rows/local/local-envs.ts";
+import { detachChangesCodec } from "./rows/local/machine-detaches.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
 import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
 import { sessionCarryCodec } from "./rows/local/session-carries.ts";
@@ -247,6 +248,7 @@ export const TABLES = defineTables([
       { name: "browser_connection", skPattern: new RegExp(`^BROWSER#${ID}$`), codec: browserConnectionCodec, writes: "overwrite" },
       { name: "session_handoff", skPattern: new RegExp(`^HANDOFF#${ID}#${ID}$`), codec: sessionHandoffCodec, writes: "overwrite" },
       { name: "session_carry", skPattern: new RegExp(`^CARRY#${ID}$`), codec: sessionCarryCodec, writes: "overwrite" },
+      { name: "detach_changes", skPattern: /^DETACH_CHANGES$/, codec: detachChangesCodec, writes: "overwrite" },
       { name: "receiving_key", skPattern: /^RECEIVING_KEY$/, codec: receivingKeyCodec, writes: "overwrite" },
       { name: "mission_token", skPattern: new RegExp(`^MISSION#${ID}$`), codec: missionTokenCodec, writes: "overwrite" },
       { name: "consultation_diff", skPattern: new RegExp(`^DIFF#${ID}$`), codec: consultationDiffCodec, writes: "overwrite" },

@@ -217,6 +217,8 @@
   "machine.heartbeats.create": null,
   "machine.local_inputs.list": null,
   "machine.local_input_results.create": null,
+  "machine.detach_changes.update": null,
+  "machine.registrations.delete": null,
   "machine.mission_tokens.create": null,
   "machine.ndf_setting_reports.create": null,
   "machine.ndf_settings.list": null,
