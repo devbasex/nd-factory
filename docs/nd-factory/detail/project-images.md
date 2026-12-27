@@ -61,7 +61,7 @@ sequenceDiagram
 | リポジトリの根の `Dockerfile` か `.devcontainer/` | 選ばない。プロジェクトが自分の用途で持つファイルと名前がぶつかり、意味も違う（開発コンテナは [別のもの](dev-containers.md)） |
 | サブリポジトリにも置けるようにする | 選ばない。1 つのセッションのイメージは 1 つなので、重ね方の決まりが要る |
 
-`session.sh` の Docker を使うリポジトリの見分け（`*.Dockerfile` に当たる）からは `.ndf/session.Dockerfile` を外す。プロジェクトの Dockerfile を足しただけで、[コンテナの中の Docker](session-containers.md#コンテナの中の-docker) のサイドカーが付かないようにするためである。
+`session.sh` の Docker を使うリポジトリの見分け（`*.Dockerfile` に当たる）からは `.ndf/session.Dockerfile` を外す。プロジェクトの Dockerfile を足しただけで、[コンテナの中の Docker](session-docker.md) のサイドカーが付かないようにするためである。
 
 ### 組み立ての時機と使い回し
 

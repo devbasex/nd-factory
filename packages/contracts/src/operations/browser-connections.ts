@@ -8,6 +8,7 @@ import { browserConnectionRow } from "../rows/local/browser-connections.ts";
 import { at } from "./fields.ts";
 import { missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
+import { SESSION_PAUSED } from "./session-containers.ts";
 
 // F30: セッションの AI が頼んだ、手元の Chrome への接続（docs/nd-factory/detail/browser-connections.md）。頼むのは nd ランタイム（machine.browser_connections.create）で、
 // 見えるのも、つなぐ・延ばす・切るのも、マシンの持ち主本人のログインだけ。フィーチャートグル local_browser が Off の間は、どの操作も 404 feature_disabled で断る
@@ -90,6 +91,7 @@ export const BROWSER_CONNECTION_OPERATIONS = [
     ),
     reasons: [
       ...reasons,
+      SESSION_PAUSED,
       ...(["browser_relay_unavailable", "containers_unavailable", "team_not_enabled", "repo_not_in_project", "local_browser_not_registered", "browser_challenge_used", "browser_signature_invalid", "browser_connection_closed"] as const).map((code) => ({ code, status: 409, when: "always" }) as const),
     ],
     examples: {

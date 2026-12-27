@@ -1,5 +1,6 @@
 import type { AreaJobs, ChannelArea, DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import type { CommandRunner } from "../command.ts";
+import type { RelayFileReader } from "../session-handoffs.ts";
 
 // セッションの仕事の、機能のまとまりごとのファイルが使う形。まとまりのファイルは、仕事の実装（`createJobs`）と `UNKNOWN_RESULTS` を書き出す
 
@@ -10,6 +11,8 @@ export type SessionJobsDeps = {
   readonly maskedRunnerOf: (sessionId: string, command: string) => CommandRunner;
   /** Docker の決めた操作を 1 つ行い、結果を返す。断られたか行えなければ投げる。コンテナの部分では本体に頼み、`timeoutMs` まで待つ */
   readonly operate: (operation: DockerOperation, timeoutMs: number) => Promise<unknown>;
+  /** セッションの共有ディレクトリ（ボリューム nd-relay）のファイルを読む */
+  readonly readRelayFile: RelayFileReader;
   readonly signal?: AbortSignal | undefined;
 };
 

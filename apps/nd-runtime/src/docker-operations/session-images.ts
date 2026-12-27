@@ -2,14 +2,43 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProjectImageFound, SessionImagePulled, SessionOutcome } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
-import { projectBuildArgs, projectDockerfileDigest, projectImageTag } from "../project-image.ts";
-import { IMAGE_DIR, LONG_MS } from "../session-containers.ts";
-import { contentTag, sessionBuildArgs, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "../session-image.ts";
-import { BUILD_STALL_MS, pullPublishedImage } from "../session-manager/images.ts";
+import { projectBuildArgs, projectDockerfileDigest, projectImage, projectImageTag } from "../project-image.ts";
+import { IMAGE_DIR, LONG_MS, Superseded } from "../session-containers.ts";
+import { contentTag, parsePublishedImage, sessionBuildArgs, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "../session-image.ts";
+import type { SessionHost } from "../session-manager/host.ts";
+import { BUILD_STALL_MS } from "../session-manager/images.ts";
 import { type AreaOperations, type DockerOperationDeps, refuse } from "./area.ts";
-import { commonImage, hostOf, projectImage, settled } from "./session-host.ts";
+import { commonImage, hostOf, settled } from "./session-host.ts";
 
 // セッションのイメージの組み立てと取得の、Docker の決めた操作。付ける名前は nd-factory のものだけで、BuildKit の追加の権限（`--allow`）は渡さない
+
+/**
+ * 反映のパイプラインが置いたイメージ `published` を、ダイジェストで固定して取り、層のタグ `session` を付ける（session-images.md の「置き場から取る」）。
+ * 置き場が無い・中身の要約値が今の層と違う・取れない・取ったもののダイジェストが違うときは、その理由を返す。`onPull` は、取り始めるときに呼ぶ
+ */
+async function pullPublishedImage(run: SessionHost["run"], published: string | null, session: string, onPull?: () => void): Promise<SessionImagePulled["problem"]> {
+  if (published === null) return "none";
+  const found = parsePublishedImage(published);
+  if (found === null || found.tag !== contentTag(session)) return "session_image_not_published";
+  const ref = `${found.repository}@${found.digest}`;
+  onPull?.();
+  try {
+    if ((await run(["pull", ref], LONG_MS)).code !== 0) return "session_image_pull_failed";
+    const digests = await run(["image", "inspect", "--format", "{{json .RepoDigests}}", ref]);
+    const listed = digests.code === 0 ? (JSON.parse(digests.stdout || "[]") as unknown) : [];
+    if (!Array.isArray(listed) || !listed.includes(ref)) {
+      await run(["rmi", ref]);
+      return "session_image_digest_mismatch";
+    }
+    if ((await run(["tag", ref, session])).code !== 0) return "session_image_pull_failed";
+    // ダイジェストの名前だけを外す。イメージは層のタグで残る
+    await run(["rmi", ref]);
+    return null;
+  } catch (error) {
+    if (error instanceof Superseded) throw error;
+    return "session_image_pull_failed";
+  }
+}
 
 const stageOf = (tag: string): string => `${tag}-project`;
 
@@ -29,7 +58,7 @@ async function withContext<T>({ sessionParts }: DockerOperationDeps, work: (cont
 }
 
 export const IMAGE_OPERATIONS = {
-  session_image_pull: async (deps) => await settled(async (): Promise<SessionImagePulled> => ({ problem: await pullPublishedImage(hostOf(deps).run, deps.sessionParts.published, await commonImage(deps)) })),
+  session_image_pull: async (deps) => await settled(async (): Promise<SessionImagePulled> => ({ problem: await pullPublishedImage(hostOf(deps).run, deps.sessionParts.published, await commonImage(deps), deps.onPull) })),
   sidecar_image_pull: async (deps) => await settled(async () => await hostOf(deps).run(["pull", SIDECAR_IMAGE], LONG_MS)),
   session_image_build: async (deps, { layer, timeout_ms }) =>
     await withContext(deps, async (context) => await build(deps, sessionBuildArgs(context, sessionImageTags(await deps.sessionParts.files()))[layer], timeout_ms)),

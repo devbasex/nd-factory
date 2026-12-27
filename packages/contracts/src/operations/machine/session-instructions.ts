@@ -51,6 +51,7 @@ export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // handovers は、既存のプロジェクトへ Issue を渡せる nd ランタイムだけが付ける。付けない前の版には hand を返さない
 // forces は、強制で止められる nd ランタイムだけが付ける。付けない前の版には force を載せず、区切ってから止めさせる
 export const sessionInstructionsRequest = z.strictObject({ forces: z.literal(true).optional(),  materials: z.literal(true).optional(), teams: z.literal(true).optional(), consultations: z.literal(true).optional(), secrets: z.literal(true).optional(), runs: z.literal(true).optional(), clis: z.literal(true).optional(), cloud_tokens: z.literal(true).optional(), handoffs: z.literal(true).optional(), languages: z.literal(true).optional(), editors: z.literal(true).optional(), browsers: z.literal(true).optional(), handovers: z.literal(true).optional(), terminals: z.literal(true).optional() });
+// pause と unpause（一時停止と、そこからの再開）は、機能 pause を知らせた版にだけ返す
 // まだ終えていない指示を、終えたと知らせるまで同じ形で返す。start は、始めるときと再開するときの両方。
 // confirmed は、人が失うと確かめた中身（delete のときだけ。確かめていなければ null）。consultation は相談のセッションの印、commit は人が確かめた、push するコミット（push のときだけ）。
 // consultation.web は、これを必ず読む前の版の nd ランタイムのために、いつも true を載せる。今の版は読まない。
@@ -86,6 +87,7 @@ export const SESSION_TERMINALS_MAX = SESSION_EDITORS_MAX * TERMINALS_PER_SESSION
 export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), terminals: z.array(sessionTerminalInstruction).max(SESSION_TERMINALS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
+// paused は一時停止の終わりで、一時停止からの再開の終わりは running（ほかの項目は付けない）。一時停止と、そこからの再開の失敗は failed（step は container）で知らせる
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと。
@@ -98,7 +100,7 @@ export const sessionReport = z.discriminatedUnion("kind", [
   // unsaved は、止めた後に残っている未保存の変更。無いか、数えない前の版の nd ランタイムなら付けない。
   // left は、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無いか、支度をしない強制と前の版の nd ランタイムなら付けない
   z.strictObject({ ...containerIdent, kind: z.literal("stopped"), unsaved: unsavedWork.optional(), left: stopLeft.optional(), local_env: localEnvName.optional() }),
-  z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started"]) }),
+  z.strictObject({ ...containerIdent, kind: z.enum(["deleted", "pushed", "run_started", "paused"]) }),
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   // hand の結果。urls は作った Issue（作った順）、problem は途中で止まった理由で、全部を作れたら null
   z.strictObject({ ...containerIdent, kind: z.literal("handed"), urls: z.array(issueUrl).max(HANDOVER_ISSUES_MAX + 1), problem: sessionProblem.nullable() }),

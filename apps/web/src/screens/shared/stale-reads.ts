@@ -115,10 +115,12 @@ export const STALE_READS = {
   "secrets.update": ["secrets.list", "given_secrets.list"],
   "session_containers.create": ["session_containers.list", "local_sessions.list"],
   "session_containers.delete": ["session_containers.list", "local_sessions.list"],
+  "session_containers.pause": ["session_containers.list", "local_sessions.list"],
   "session_containers.rename": ["session_containers.list", "local_sessions.list"],
   "session_containers.resume": ["session_containers.list", "local_sessions.list"],
   "session_containers.restart": ["session_containers.list", "local_sessions.list"],
   "session_containers.stop": ["session_containers.list", "local_sessions.list"],
+  "session_containers.unpause": ["session_containers.list", "local_sessions.list"],
   "session_context_extensions.answer": ["session_containers.list"],
   "session_secrets.give": ["session_containers.list"],
   // セッションのエディターはフロントのどの読み出しにも出ない（開いたエディターはパネルが持つ）

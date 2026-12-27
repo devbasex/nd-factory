@@ -11,6 +11,7 @@ import {
   type Consultation,
   type ContinueFrom,
   DISMISSED_RUNS_MAX,
+  isPausedContainer,
   FAILURE_TEXT_MAX,
   type LocalInputRow,
   type MachineRow,
@@ -53,7 +54,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, isWorkSession, readContainers } from "./consultations.ts";
-import { ownMachine, ownSession, readInputs, sharedOwnMachine, WAKE_WINDOW_MS } from "./inputs.ts";
+import { keepInputs, ownMachine, ownSession, readInputs, sharedOwnMachine, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
 import { ANY, isMovedAway, type ListedSessionRow, readContainerSessions, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
@@ -64,6 +65,7 @@ import { stillSeated } from "./session-givable.ts";
 import { accountDigest, addedSecrets, chooseSecrets, clisFor, givenSecrets, secretsAfterChange, secretsGivenText, takesAccountSecrets, takesLiveSecrets, wantsSecrets } from "./session-secrets.ts";
 import { continuedFrom } from "./session-handoffs.ts";
 import { diffRefusal, readDiff } from "./consultation-diffs.ts";
+import { canPause, type PauseKind, pausePatch, pauseStart, stateForRuntime } from "./session-pauses.ts";
 import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
@@ -91,15 +93,15 @@ export const readContainer = async (db: Db, machineId: string, sessionId: string
 // セッションのキューを残す長さ（秒）。セッションを削除すると、待たずに消す
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
-type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "force" | "stop_left" | "stopped_local_env" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "standby_at" | "paused_at" | "unpaused_at" | "force" | "stop_left" | "stopped_local_env" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
-// 動いている状態でなくなるときは、延長の待ちも消す。再開した後の会話に、前の会話の待ちを見せない
+// 会話が終わる状態になるときは、延長の待ちも消す（一時停止では残す）。再開した後の会話に、前の会話の待ちを見せない
 export const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
   table: "local",
   op: "update",
   key: sessionContainerKey(row),
-  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...[...removes, ...(row.context_extension !== undefined && patch.state !== undefined && patch.state !== "running" ? ["context_extension" as const] : [])].map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
+  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...[...removes, ...(row.context_extension !== undefined && patch.state !== undefined && patch.state !== "running" && !isPausedContainer({ state: patch.state }) ? ["context_extension" as const] : [])].map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict: "state_mismatch",
   ...(patch.state === undefined || patch.state === row.state ? {} : { stateChange: { from: row.state, to: patch.state } }),
@@ -217,9 +219,12 @@ function listHandler(deps: LocalDeps): Handler {
     const settled = await Promise.all(machines.map((machine, index) => settledMarks(deps, ctx.db, machine, rows[index] ?? [])));
     // 延長の待ちは、答えられる人にだけ返す（context-extension.md の「API とフロント」）
     const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
+    // 一時停止できるかは、操作できる人にだけ返す
+    const pausers = new Set(machines.filter((machine) => supportsFeature(machine, "pause")).map(({ machine_id }) => machine_id));
+    const isPauseOn = isSelf(principal) && pausers.size > 0 && (await deps.flags?.isOn("session_pause", principal.userId)) === true;
     // 連れて止めた検証環境の名前は、トグルが On の間だけ返す
     const isLocalEnvOn = rows.some((of) => of.some((row) => row.stopped_local_env !== undefined)) && (await deps.flags?.isOn("local_environment", principal.userId)) === true;
-    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, force, secret_ids, clouds, live_secrets, project_image, docker_problem, state, step, problem, unsaved, stop_left, stopped_local_env, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
+    const items = rows.flatMap((of, index) => of.map((row) => ({ ...row, extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined, carry: carries[index]?.get(row.session_id), carried: carried[index]?.get(row.session_id), carry_settled: settled[index]?.get(row.session_id) }))).map(({ machine_id, session_id, project_id, repository, branch, name, short_id, repository_facts, consultation, push, handover, continued_run, continue_from, dismissed_runs, dismissed_items, queue_order, queue_adds, resumed_at, restart_at, standby_at, paused_at, instruction, force, secret_ids, clouds, live_secrets, project_image, docker_problem, state, step, problem, unsaved, stop_left, stopped_local_env, moving_to, moved_to, moved_from, extension, carry, carried, carry_settled, created_at, updated_at }) => ({
       machine_id,
       session_id,
       project_id,
@@ -238,6 +243,8 @@ function listHandler(deps: LocalDeps): Handler {
       ...(resumed_at === undefined ? {} : { resumed_at }),
       ...(restart_at === undefined ? {} : { restarting: true as const }),
       ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
+      ...(paused_at !== undefined && isPausedContainer({ state }) ? { paused_at } : {}),
+      ...(isPauseOn && pausers.has(machine_id) && canPause({ state, instruction }) ? { pausable: true as const } : {}),
       ...(force === true && (state === "stopping" || state === "deleting") ? { force } : {}),
       ...(secret_ids === undefined || secret_ids.length === 0 ? {} : { secret_ids }),
       ...(clouds === undefined || clouds.length === 0 ? {} : { clouds }),
@@ -418,9 +425,9 @@ const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutpu
 /** 止める書き込み。もう止めているか消しているセッションには書かない */
 export const stopWrites = (row: SessionContainerRow, now: string): readonly TransactItem[] => stop(row, now).writes;
 
-const isActive = (row: SessionContainerRow): boolean => row.state === "preparing" || row.state === "resuming" || row.state === "running";
+const isActive = (row: SessionContainerRow): boolean => row.state === "preparing" || row.state === "resuming" || row.state === "running" || isPausedContainer(row);
 
-// このマシンで動いているか準備しているセッションの数
+// このマシンで動いているか準備しているか、一時停止しているセッションの数
 export const countActiveContainers = async (db: Db, machineId: string): Promise<number> => (await readContainers(db, machineId)).filter(isActive).length;
 
 // オフにしたチームの、動いているか準備しているセッションを止める書き込み
@@ -541,6 +548,19 @@ const restart = (deps: LocalDeps): Change => async (row, ctx, machine, item) => 
   return { ...out, writes: [...out.writes, ...checked.can.checks] };
 };
 
+// 一時停止と、そこからの再開（docs/nd-factory/session-pause.md）。停止と違って区切らず、つないでいるエディターとターミナルも切らない。
+// 残っている渡す前の入力は、一時停止の間に期限を過ぎて消えないよう、期限を延ばす
+const pauseOrUnpause = (kind: PauseKind): Change => async (row, ctx, machine) => {
+  const start = pauseStart(row, kind);
+  if (start === "same") return accepted(row);
+  if (start === "refused") return STATE_MISMATCH;
+  if (!supportsFeature(machine, "pause")) return refuse(409, "runtime_outdated");
+  const patch = pausePatch(row, kind, ctx.clock.iso());
+  return accepted({ ...row, ...patch }, [patched(row, patch, ctx.clock.iso()), ...(kind === "pause" ? await keepInputs(ctx.db, row, ctx.clock.epochMs()) : [])]);
+};
+
+const whenPauseOn = (deps: LocalDeps, kind: PauseKind): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "session_pause", changeHandler(pauseOrUnpause(kind)));
+
 // ミッションのセッションを始める・再開するときに行に残す、アカウントのシークレットの一覧の要約値。動いた後のハートビートが、ここからの変更を見つける
 const accountSeen = async (db: Db, userId: string, consultation: Consultation | undefined): Promise<Pick<Patch, "account_secrets_seen">> =>
   consultation?.mission === true ? { account_secrets_seen: accountDigest(await accountSecretRows(db, userId)) } : {};
@@ -551,7 +571,8 @@ const revisedSecrets = (row: SessionContainerRow, given: Pick<Patch, "secret_ids
 // 動いているセッションへシークレットを後から足す（docs/nd-factory/detail/secrets.md の「渡す操作」）。判定は始めるときの chooseSecrets をそのまま通す。
 // 始めた後にほかのチームへ移したプロジェクトは、あることを見せないよう、無いときと同じに断る。もう渡している ID だけなら何も書かない
 const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
-  if (row.state !== "running" || row.consultation !== undefined) return STATE_MISMATCH;
+  // 一時停止の間に渡したものは、再開した後に届く
+  if ((row.state !== "running" && !isPausedContainer(row)) || row.consultation !== undefined) return STATE_MISMATCH;
   const allowed = await allowedRepository(ctx.db, machine, row.project_id, row.repository);
   if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
   if (allowed.teamId !== row.team_id) return NOT_FOUND;
@@ -650,6 +671,7 @@ const continueRun: Change = async (row, ctx, machine, item) => {
   if (refused !== null) return refused;
   const last = row.continued_run;
   if (row.instruction === "run" && last?.issue === item.issue && last?.run_updated_at === item.updated_at) return accepted(row);
+  if (isPausedContainer(row)) return refuse(409, "session_paused");
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
   const run = await shownRun(ctx, row, item);
   if (run === null || !NDF_UNFINISHED_RESULTS.has(run.result)) return STATE_MISMATCH;
@@ -774,6 +796,8 @@ export const sessionContainersHandlers = (deps: LocalDeps): Readonly<Record<stri
   "session_containers.stop": changeHandler(stopOrCancelMove(deps)),
   "session_containers.resume": resumeHandler(deps),
   "session_containers.restart": changeHandler(async (row, ctx, machine, item) => closingLinks(deps, await restart(deps)(row, ctx, machine, item), row, ctx)),
+  "session_containers.pause": whenPauseOn(deps, "pause"),
+  "session_containers.unpause": whenPauseOn(deps, "unpause"),
   "session_containers.rename": changeHandler(rename),
   "session_secrets.give": changeHandler(give(deps)),
   "session_containers.delete": changeHandler(removeUnlessMoving(deps)),
@@ -835,7 +859,7 @@ export async function containersHeartbeat(db: Db, { machineId, userId }: { reado
     const patch = { ...actualPatch(row, actual, conversations ?? [], nowMs), ...standbyPatch(row, reported?.standby_at) };
     if (Object.keys(patch).length === 0) continue;
     // 移す準備の間に元の PC で動いたら、まとめた中身と変わるので取りやめる。コピーも、続きに使えないので消す
-    const ran = patch.state === "running";
+    const ran = patch.state === "running" || patch.state === "paused";
     const discarded = ran ? await discardCarry(carries, db, [row.machine_id], row.session_id) : null;
     const { ok } = await writeAtomically(db, [patched(row, patch, now, ran ? (["fell_at", "moving_to"] as const).filter((key) => row[key] !== undefined) : []), ...(ran ? await retireTargetOf(db, row, now) : []), ...(discarded?.writes ?? [])]);
     if (ok) await discarded?.remove();
@@ -904,15 +928,23 @@ export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_i
   return instructed;
 }
 
+type ActualState = NonNullable<HeartbeatContainers["sessions"]>[number]["state"];
+
 /**
  * 指示の終わっている行を、マシンにある実際のコンテナに合わせる値。合わせなくてよければ null（session-containers.md の「指示と知らせ」）。
  * 失敗の行は、コンテナが動いていて今の会話も動いているときだけ動いている扱いに戻し、失敗の理由は知らせとして残す（#1602）。
- * 止まっているか消えたか、会話が起きていなければ、失敗のままにする
+ * 止まっているか消えたか、会話が起きていなければ、失敗のままにする。一時停止で凍っていれば、一時停止中に戻す（止める前に凍った所から戻せなかった）。
+ * 一時停止中に止まった行には、止まった時刻（fell_at）を付けない。人が動かさないと選んでいたので、自動では再開しない
  */
-function actualPatch(row: SessionContainerRow, actual: "running" | "stopped" | undefined, conversations: readonly ListedSessionRow[], nowMs: number): Patch | null {
+function actualPatch(row: SessionContainerRow, actual: ActualState | undefined, conversations: readonly ListedSessionRow[], nowMs: number): Patch | null {
+  const now = new Date(nowMs).toISOString();
+  if (row.state === "failed" && actual === "paused") return { state: "paused", paused_at: now };
   if (row.state === "failed") return actual === "running" && isConversationLive(row, conversations, nowMs) ? { state: "running" } : null;
-  if ((row.state !== "running" && row.state !== "stopped") || actual === row.state) return null;
-  return actual === undefined ? { state: "failed", step: "container", problem: { code: "container_missing", text: "" } } : { state: actual, ...(actual === "stopped" ? { fell_at: new Date(nowMs).toISOString() } : {}) };
+  if ((row.state !== "running" && row.state !== "stopped" && row.state !== "paused") || actual === row.state) return null;
+  if (actual === undefined) return { state: "failed", step: "container", problem: { code: "container_missing", text: "" } };
+  if (actual === "paused") return { state: actual, paused_at: now };
+  if (row.state === "paused") return { state: actual, ...(actual === "running" ? { unpaused_at: now } : {}) };
+  return { state: actual, ...(actual === "stopped" ? { fell_at: now } : {}) };
 }
 
 /** 待機モードの知らせ（#1568）を行に合わせる値。知らせていない（前の版か、まだ確かめていない）か、同じなら何もしない */
@@ -1041,13 +1073,14 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
     .flatMap((row) => (row.short_id === undefined || row.state === "deleting" || row.state === "moved" || row.moving_to !== undefined ? [] : [{ row, shortId: row.short_id }]))
     .sort((a, b) => b.shortId - a.shortId);
   const own = all.filter(({ row }) => row.machine_id === machineId && isActive(row));
+  const readsPause = machines.some((machine) => machine.machine_id === machineId && supportsFeature(machine, "pause"));
   const seatless = await seatlessOf(db, userId, (own.some(({ row }) => isMissionRow(row)) ? all : all.filter((one) => own.includes(one) || isMissionRow(one.row))).map(({ row }) => row));
   return own.flatMap(({ row, shortId }) => {
     if (seatless.has(row.session_id)) return [];
     const sessions = all
       .filter((other) => other.row.session_id !== row.session_id && !seatless.has(other.row.session_id) && (isMissionRow(row) || isMissionRow(other.row) || numberGroupOf(other.row) === numberGroupOf(row)))
       .slice(0, SESSION_NUMBER_ENTRIES_MAX)
-      .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state }));
+      .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state: stateForRuntime(state, readsPause) }));
     return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions } }];
   });
 }
@@ -1194,8 +1227,9 @@ const startsWithHandoff = (row: SessionContainerRow): boolean => row.instruction
 // 別の PC から移す準備の start には、コピーを戻す印 carry を付ける。withMoves でない版には渡さない（起こしてよいかを確かめずに起こす）
 // withExtension なら、start に、会話の量の上限の延長に答えられる印を付ける（context-extension.md の「nd ランタイムと API」）
 // withForces なら、強制の stop と delete に印を付ける。受けられない前の版には付けず、区切ってから止めさせる
-type Supports = { readonly withExtension?: boolean; readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
-export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">, { withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
+// withPauses なら、一時停止とそこからの再開（pause・unpause）を返す。扱えない版と、フィーチャートグル session_pause が Off の間は返さない
+type Supports = { readonly withPauses?: boolean; readonly withExtension?: boolean; readonly withForces?: boolean; readonly withMoves?: boolean; readonly withMaterials?: boolean; readonly withTeams: boolean; readonly withSecrets: boolean; readonly withConsultations: boolean; readonly withRuns: boolean; readonly withClis: boolean; readonly withCloudTokens?: boolean; readonly withHandoffs?: boolean; readonly withLanguages?: boolean; readonly withHandovers?: boolean; readonly nowMs: number };
+export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids" | "runtime_version" | "runtime_features">, { withPauses = false, withExtension = false, withForces = false, withMoves = false, withMaterials = false, withTeams, withSecrets, withConsultations, withRuns, withClis, withCloudTokens = false, withHandoffs = false, withLanguages = false, withHandovers = false, nowMs }: Supports): Promise<{ instructions: SessionInstruction[]; enabled_team_ids?: Id<"team">[] }> {
   const all = await readContainers(db, machine.machine_id);
   const unable = withSecrets ? [] : all.filter((row) => startsWithSecrets(row, machine));
   for (const row of unable) await write(db, patched(row, { state: "failed", step: "secrets", problem: { code: "runtime_outdated", text: "" }, instruction: null }, new Date(nowMs).toISOString()));
@@ -1205,7 +1239,7 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
     if (deliver !== null && (await write(db, patched(row, { handover: deliver.after }, new Date(nowMs).toISOString())))) hands.set(row.session_id, deliver.instruction);
   }
   const moving = (await Promise.all(all.map(async (row) => (row.instruction === "start" && (await openSourceOf(db, row)) !== null ? [row] : [])))).flat();
-  const handed = all.filter((row) => !unable.includes(row) && (withMoves || !moving.includes(row)) && (withRuns || row.instruction !== "run") && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
+  const handed = all.filter((row) => !unable.includes(row) && (withMoves || !moving.includes(row)) && (withRuns || row.instruction !== "run") && (withPauses || (row.instruction !== "pause" && row.instruction !== "unpause")) && (row.instruction !== "hand" || hands.has(row.session_id)) && (withConsultations || row.consultation === undefined || row.instruction === "stop" || row.instruction === "delete"));
   const clis = new Map(
     await Promise.all(
       handed
@@ -1232,16 +1266,20 @@ export async function sessionInstructions(db: Db, machine: Pick<MachineRow, "mac
 const ENDED: Patch = { step: null, problem: null, instruction: null };
 
 // 知らせごとの、当てられる指示の種類。載っていない知らせ（段階と失敗）は、どの指示にも当てる
-const REPORT_INSTRUCTION: Partial<Record<SessionReport["kind"], SessionContainerRow["instruction"]>> = { running: "start", stopped: "stop", deleted: "delete", unsaved: "delete", pushed: "push", run_started: "run", handed: "hand" };
+const REPORT_INSTRUCTION: Partial<Record<SessionReport["kind"], readonly SessionContainerRow["instruction"][]>> = { running: ["start", "unpause"], stopped: ["stop"], deleted: ["delete"], unsaved: ["delete"], pushed: ["push"], run_started: ["run"], handed: ["hand"], paused: ["pause"] };
 
 // 知らせを行に当てる。指示の種類と合わない知らせは null
 function afterReport(row: SessionContainerRow, report: SessionReport, now: string): Patch | "deleted" | null {
   const required = REPORT_INSTRUCTION[report.kind];
-  if (required !== undefined && row.instruction !== required) return null;
+  if (required !== undefined && !required.includes(row.instruction)) return null;
   switch (report.kind) {
     case "step":
       return { step: report.step };
+    case "paused":
+      return { ...ENDED, state: "paused" };
     case "running":
+      // 凍った所から続いただけで、渡した組も用意したイメージも変わらない
+      if (row.instruction === "unpause") return { ...ENDED, state: "running", unpaused_at: now };
       // 始めるときに今の組をすべて置いた。後から足したものは、ここからの差を知らせる
       return { ...ENDED, state: "running", ...(report.repository === undefined ? {} : { repository_facts: report.repository }), secrets_placed: { revision: row.secrets_revision ?? 0, secret_ids: row.secret_ids ?? [] }, ...(report.live_secrets === true ? { live_secrets: true as const } : {}), ...(report.project_image === undefined ? {} : { project_image: report.project_image }), ...(report.docker_problem === undefined ? {} : { docker_problem: report.docker_problem }) };
     case "stopped":
@@ -1299,6 +1337,9 @@ function afterFailed(row: SessionContainerRow, report: Extract<SessionReport, { 
   if (row.instruction === "hand") return row.handover === undefined ? null : { ...ENDED, handover: { ...withoutTexts(row.handover), state: "failed", problem } };
   // 続きを始められなくても、セッションは動いたままである
   if (row.instruction === "run") return row.continued_run === undefined ? null : { ...ENDED, continued_run: { ...row.continued_run, state: "failed", problem, at: now } };
+  // 一時停止と、そこからの再開に失敗したら、nd ランタイムは元の形へ戻している。戻せなかったときは、ハートビートの実際の状態で行を合わせる
+  if (row.instruction === "pause") return { ...ENDED, state: "running", problem };
+  if (row.instruction === "unpause") return { ...ENDED, state: "paused", problem };
   return { state: "failed", step: report.step, problem, instruction: null };
 }
 
@@ -1326,6 +1367,8 @@ const reportedSource = async (db: Db, row: SessionContainerRow, report: SessionR
 // 知らせで行から消す印。再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
 function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patch): (keyof Patch)[] {
   const marks: (keyof Patch)[] = [];
+  // 一時停止からの再開は、始めたときの印を変えない
+  if (row.instruction === "unpause") return marks;
   if (report.kind === "running" && report.live_secrets !== true && row.live_secrets === true) marks.push("live_secrets");
   if (report.kind === "running" && report.project_image === undefined && row.project_image !== undefined) marks.push("project_image");
   if (report.kind === "running" && report.docker_problem === undefined && row.docker_problem !== undefined) marks.push("docker_problem");
@@ -1355,8 +1398,8 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = isDeleted ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });
-    // 止まった・消えた・動かなくなったセッションのエディターと手元の Chrome への接続を切る（停止の経路によらない）
-    if (isDeleted || (after.state !== undefined && after.state !== "running")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
+    // 止まった・消えた・動かなくなったセッションのエディターと手元の Chrome への接続を切る（停止の経路によらない）。一時停止では切らない
+    if (isDeleted || (after.state !== undefined && after.state !== "running" && after.state !== "paused")) await closeLinks({ access: editors, db, nowMs, log }, machineId, (opener) => opener.session_id === report.session_id, "session");
     return "recorded";
   };
   const results: ("recorded" | "closed")[] = [];

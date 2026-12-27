@@ -2,6 +2,7 @@ import { lstat, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type SessionHandoffDocument, type SessionInstruction, type SessionProject } from "@nd-factory/contracts/machine-endpoint";
 import { handoffBody, handoffFacts, handoffName, SESSION_HANDOFF_BODY_MAX, SESSION_HANDOFF_PURPOSE_MAX, SESSION_HANDOFFS_MAX } from "@nd-factory/contracts/rows/local";
+import type { SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 import { RELAY_ROOT } from "./collect.ts";
@@ -10,8 +11,8 @@ import { createSessionSender } from "./session-sender.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 前のセッションから続ける（docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）の nd ランタイムの側。
-// コンテナの中の hook が、clone の .ndf/handoff/ の直下の引継ぎ文書を共有ディレクトリへ写し（noteHandoffs）、ホストの nd ランタイムが
-// それを収集コンテナで読んで、変わったものだけを API へ送る（readHandoffNote・createHandoffSender）。始める段階 handoff では、
+// コンテナの中の hook が、clone の .ndf/handoff/ の直下の引継ぎ文書を共有ディレクトリへ写し（noteHandoffs）、nd ランタイムの
+// コンテナの部分がそれを読み（readHandoffNote）、本体が変わったものだけを API へ送る（createHandoffSender）。始める段階 handoff では、
 // 選ばれた文書を API から受け取る（createHandoffReceiver）。本文はログにも記録にも出さない
 
 /** 共有ディレクトリに hook が書く、写しのファイル */
@@ -20,12 +21,12 @@ export const HANDOFFS_FILE = "handoffs.json";
 const WORK = "/work";
 /** clone の中の引継ぎ文書の置き場（NDF の決まり） */
 const HANDOFF_DIR = ".ndf/handoff";
-/** 収集コンテナで写しを読む上限（ミリ秒） */
+/** 本体から写しを読む上限（ミリ秒） */
 const READ_TIMEOUT_MS = 10_000;
 /** 受け取りを試す回数 */
 const RECEIVE_TRIES = 3;
 
-/** hook が書く写し。本文の SHA-256 は、読む側（ホスト）が計算し直す。too_large は、大きさか数の上限で送らなかった文書の数 */
+/** hook が書く写し。本文の SHA-256 は、読む側（nd ランタイム）が計算し直す。too_large は、大きさか数の上限で送らなかった文書の数 */
 const handoffNote = z.strictObject({
   handoffs: z.array(z.strictObject({ ...handoffFacts.shape, body: handoffBody })).max(SESSION_HANDOFFS_MAX),
   too_large: z.int().min(0),
@@ -107,17 +108,24 @@ export async function noteHandoffs(relay: string, project: SessionProject | null
   await writeFileAtomic(path, text, 0o600);
 }
 
-/** 収集コンテナで読んだ、セッション 1 つの写し。送る形にし、本文の SHA-256 を計算する */
-export type ReadHandoffs = { readonly handoffs: readonly SessionHandoffDocument[]; readonly tooLarge: number };
+/** セッションの共有ディレクトリのファイルを読む。無いか読めなければ null */
+export type RelayFileReader = (sessionId: string, file: string) => Promise<string | null>;
 
-/** 収集コンテナで、セッションの共有ディレクトリの写しを読む。まだ無い・読めない・形が違えば null（送らない。サーバーの写しは前のまま） */
-export async function readHandoffNote(docker: CommandRunner, collectorName: string, sessionId: string, signal?: AbortSignal): Promise<ReadHandoffs | null> {
-  const result = await docker(["exec", collectorName, "cat", `${RELAY_ROOT}/${sessionId}/${HANDOFFS_FILE}`], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-  if (result?.code !== 0) return null;
+/** 本体から、共有ディレクトリのボリュームをマウントしたコンテナで読む */
+export const createRelayFileReader =
+  (docker: CommandRunner, containerOf: () => string, signal?: AbortSignal): RelayFileReader =>
+  async (sessionId, file) => {
+    const result = await docker(["exec", containerOf(), "cat", `${RELAY_ROOT}/${sessionId}/${file}`], { timeoutMs: READ_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    return result?.code === 0 ? result.stdout : null;
+  };
+
+/** セッションの共有ディレクトリの写しを読み、本文の SHA-256 を計算する。まだ無い・読めない・形が違えば null（送らない。サーバーの写しは前のまま） */
+export async function readHandoffNote(readFile: RelayFileReader, sessionId: string): Promise<SessionJobResult<"read_handoffs">> {
+  const text = await readFile(sessionId, HANDOFFS_FILE);
+  if (text === null) return null;
   try {
-    const note = handoffNote.safeParse(JSON.parse(result.stdout));
-    if (!note.success) return null;
-    return { handoffs: note.data.handoffs.map((doc) => ({ ...doc, sha256: sha256Hex(doc.body) })), tooLarge: note.data.too_large };
+    const { handoffs, too_large } = handoffNote.parse(JSON.parse(text));
+    return { handoffs: handoffs.map((doc) => ({ ...doc, sha256: sha256Hex(doc.body) })), too_large };
   } catch {
     return null;
   }

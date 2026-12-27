@@ -11,7 +11,7 @@ const SRC = resolve(import.meta.dirname, "../src");
 
 /** 残すと決めた確認（ConfirmDialog）。戻せない理由は、使う所の reason が持つ */
 const KEPT = [
-  "app/App.tsx signout.confirmTitle",
+  "app/signout-screens.tsx signout.confirmTitle",
   "app/device-problem.tsx device.owner.action",
   "screens/held-list.tsx held.discardTitle",
   "screens/local/editor-files.tsx local.editor.close.title",

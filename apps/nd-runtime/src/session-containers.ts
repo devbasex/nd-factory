@@ -1,10 +1,9 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import type { CloudTokens, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { CONSULTATION_DIFF_BYTES_MAX, CONSULTATION_DIFF_FILES_MAX, type ConsultationDiff, diffBytes, issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
-import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
-import { commitSha } from "@nd-factory/contracts/values";
+import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep } from "@nd-factory/contracts/rows/local";
+import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { redact } from "@nd-factory/core/redact";
-import { z } from "zod";
+import type { z } from "zod";
 import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
@@ -70,8 +69,12 @@ export function sidecarMemory(dockerMemory: number | null): number {
   return Math.min(dockerMemory, Math.max(SIDECAR_MEMORY_MIN, Math.floor(dockerMemory / 2)));
 }
 
-/** Docker の決めた操作を、本体の中で直に行う。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受ける（イメージの組み立ての進み具合） */
-export type LocalOperate = (operation: DockerOperation, watch?: { readonly onOutput?: (text: string) => void }) => Promise<unknown>;
+/**
+ * Docker の決めた操作を、本体の中で直に行うときの受け口。`onOutput` は、打ったコマンドの出力のかたまりを出るたびに受け（イメージの組み立ての進み具合）、
+ * `onPull` は置き場のイメージを取り始めたときに呼ばれる。`signal` は、打っている途中のコマンドを止める
+ */
+export type OperateWatch = { readonly onOutput?: (text: string) => void; readonly onPull?: () => void; readonly signal?: AbortSignal };
+export type LocalOperate = (operation: DockerOperation, watch?: OperateWatch) => Promise<unknown>;
 
 export type SessionManagerDeps = {
   /** 状態ディレクトリ（イメージの組み立てに使うファイルを置く） */
@@ -79,8 +82,10 @@ export type SessionManagerDeps = {
   /** 登録したマシンの ID。このマシンの登録が作ったコンテナを見分けるラベルにする */
   machineId: string;
   docker: CommandRunner;
-  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。今の組み立ては、まだ呼ばない */
-  operate?: LocalOperate;
+  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。コンテナの中のファイル・CLI・シークレット・証明も、これで置く */
+  operate: LocalOperate;
+  /** 共有文書の置き場を置く仕事と、クラウドの証明を入れ替える仕事（session-jobs/auth.ts） */
+  jobs: Pick<SessionJobs, "place_documents" | "renew_cloud_tokens">;
   /** 収集コンテナの名前 */
   collectorName: string;
   /** nd ランタイムのコンテナが収集コンテナに代わっているか。代わっていれば、収集コンテナを作らない（runtime-container.ts） */
@@ -88,8 +93,6 @@ export type SessionManagerDeps = {
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
-  /** 反映のパイプラインが置いたセッションのイメージ（`<置き場>:<タグ>@sha256:<64 桁>`）。省くと束ねたときに入れた値、null なら取らずに組み立てる */
-  published?: string | null;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */
@@ -146,10 +149,6 @@ export type SessionManagerDeps = {
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
   state(): Promise<HeartbeatContainers>;
-  /**
-   * 相談のセッションの、push していない差分（work-repository.md の「書く前の差分」）。無ければ null。相談でないか、ラベルの無い前のコンテナか、読めなければ undefined
-   */
-  consultationDiff(sessionId: string): Promise<ConsultationDiff | null | undefined>;
   /** 動いているミッションのセッションの ID。コンテナが変えられないラベルから読む。Docker を使えなければ空 */
   missions(): Promise<readonly string[]>;
   /** 動いているセッションのコンテナの中で、コマンドを打つ実行器 */
@@ -434,34 +433,3 @@ export const ASK_SCREEN_ENV = "NDF_ASK_SCREEN=1";
 export const missionBranchOf = (i: Pick<SessionInstruction, "consultation" | "branch">): string | null => (i.consultation?.mission === true ? i.branch : null);
 /** テーマの相談（ミッションのセッションでない相談）か。開発の工程を流さない */
 export const isThemeTalk = (i: Pick<SessionInstruction, "consultation" | "branch">): boolean => i.consultation !== undefined && missionBranchOf(i) === null;
-
-// consult-diff の出力。上限で切るのは diffOf
-const rawDiff = z
-  .strictObject({
-    commit: commitSha,
-    base: commitSha.nullable(),
-    behind: z.boolean(),
-    files: z.array(z.strictObject({ path: z.string().min(1).max(1024), change: z.enum(["added", "modified", "deleted"]), patch: z.string().nullable(), cut: z.boolean() })),
-  })
-  .nullable();
-
-/** consult-diff の出力を、送る形にする。ファイルの数か本文の合計が上限を超えたら、そこで切って complete を偽にする。読めなければ undefined */
-export function diffOf(stdout: string): ConsultationDiff | null | undefined {
-  let parsed: z.infer<typeof rawDiff>;
-  try {
-    const read = rawDiff.safeParse(JSON.parse(stdout));
-    if (!read.success) return undefined;
-    parsed = read.data;
-  } catch {
-    return undefined;
-  }
-  if (parsed === null) return null;
-  const files: ConsultationDiff["files"] = [];
-  let complete = parsed.files.length <= CONSULTATION_DIFF_FILES_MAX;
-  for (const { path, change, patch, cut } of parsed.files.slice(0, CONSULTATION_DIFF_FILES_MAX)) {
-    const fits = complete && !cut && diffBytes([...files, { patch }]) <= CONSULTATION_DIFF_BYTES_MAX;
-    if (!fits) complete = false;
-    files.push({ path, change, patch: fits ? patch : null });
-  }
-  return { commit: parsed.commit, base: parsed.base, behind: parsed.behind, complete, files };
-}

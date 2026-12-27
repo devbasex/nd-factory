@@ -11,7 +11,7 @@ type RunnerOf = (sessionId: string, command: string) => CommandRunner;
 
 /** 本体の中の、セッションの仕事の実装。コンテナの中のコマンドは runnerOf が答える */
 export const localJobs = (runnerOf: RunnerOf, mask: Mask = (text) => text): SessionJobs =>
-  createSessionJobs({ runnerOf, maskedRunnerOf: (sessionId, command) => maskedRunner(runnerOf(sessionId, command), async () => mask), operate: noOperate });
+  createSessionJobs({ runnerOf, maskedRunnerOf: (sessionId, command) => maskedRunner(runnerOf(sessionId, command), async () => mask), operate: noOperate, readRelayFile: async () => null });
 
 /** 本体の中の実装と同じ打ち方で、コンテナのキューを読む */
 export async function readQueueIn(docker: CommandRunner, container: string, nowMs: number, facts: IssueFacts, mask: Mask, onUnread: (reason: string) => void, signal?: AbortSignal, viewed: QueueRunTarget | null = null): Promise<SessionQueue | null> {

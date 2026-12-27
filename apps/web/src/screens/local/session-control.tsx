@@ -42,6 +42,10 @@ const KINDS: Record<ContainerRow["state"], readonly ControlKind[]> = {
   deleting: [],
   // 移した先の PC の行で操作する
   moved: [],
+  // 一時停止と「再開」の項目は、フロントのメニューと一緒に足す（#1847）。今は、どの状態からでも受ける停止と削除だけを出す
+  pausing: ["stop", "delete"],
+  paused: ["stop", "delete"],
+  unpausing: ["stop", "delete"],
 };
 
 // 止める前の支度の段階（session-restarts.md の「支度の進みと切り替え」）と、それぞれの上限（ミリ秒）。上限を過ぎたら、待ち続けるか強制に切り替えるかを選ばせる。

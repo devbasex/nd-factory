@@ -84,6 +84,8 @@ const docker: CommandRunner = async (args, opts) => {
   if (args[0] === "container" && args[1] === "inspect") {
     const id = [SES, SES_2].find((one) => name === sessionNames(one, MACHINE_ID).container);
     if (id === undefined) return { code: 1, stdout: "", stderr: "Error: No such container" };
+    // 決めた操作が、消す相手を確かめる
+    if (args.includes("--format")) return ok(`${name} ${MACHINE_ID} session`);
     return ok(JSON.stringify([{ Config: { Labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": id } }, State: { Running: false }, Image: "sha256:made", HostConfig: {} }]));
   }
   if (args[0] === "volume" && args[1] === "inspect") return { code: 1, stdout: "", stderr: "Error: no such volume" };
