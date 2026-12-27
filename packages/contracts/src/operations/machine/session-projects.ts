@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
+import { PLUGINS_MAX, pluginName, pluginPath } from "../../plugins.ts";
 import { branchName, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
 import { secretDescription, secretKind, secretName } from "../../rows/secrets.ts";
-import { githubRepo } from "../../values.ts";
+import { commitSha, githubRepo } from "../../values.ts";
 
 // セッションのコンテナの `nd-doc` に伝える、共有文書の置き場（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。秘密は入らない。
 // github_repo は、決めていなければ null。team_id は、置き場を決めるページの URL に使う
@@ -43,3 +44,7 @@ export const sessionProject = z.object({
 export type SessionProject = z.infer<typeof sessionProject>;
 export const sessionProjectOf = z.object({ session_id: idOf("ses"), project: sessionProject });
 export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
+
+// セッションの Claude Code に渡すプラグインと Skill の一覧（docs/nd-factory/plugins.md の「1 つを置くまで」）。中身は入れず、nd ランタイムが repository の commit_sha から取る
+export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha })).max(PLUGINS_MAX) });
+export type SessionPluginsOf = z.infer<typeof sessionPluginsOf>;

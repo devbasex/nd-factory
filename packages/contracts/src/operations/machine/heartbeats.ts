@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../../feature-flags.ts";
 import { idOf } from "../../ids.ts";
+import { auditPlacedPlugins } from "../../rows/audit.ts";
 import { uuid } from "../../rows/common.ts";
 import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
@@ -12,7 +13,7 @@ import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
 import { WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
 import { checkStatuses, statusList } from "./conversations.ts";
-import { projectDocumentPlace, sessionDocumentPlace, sessionNumbersOf, sessionProjectOf } from "./session-projects.ts";
+import { projectDocumentPlace, sessionDocumentPlace, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
 import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
 import { containerIdent, requestIntervalSeconds } from "./shared.ts";
 
@@ -118,6 +119,9 @@ export const heartbeatRequest = z
     context_extensions: z.array(contextExtensionReport).max(SESSION_CONTAINERS_MAX).optional(),
     // 延長の答えを NDF へ渡した結果。2xx を受けるまで載せる。一時停止の間も載せる
     context_extension_results: z.array(contextExtensionOutcome).max(SESSION_CONTAINERS_MAX).optional(),
+    // セッションに置いたプラグインの名前と SHA（plugins.md の「API と記録」）。置いたものが変わったセッションだけ、置いてあるものの全部を載せる。上限を超えた分は次の回に載せる。
+    // 2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
+    placed_plugins: auditPlacedPlugins.optional(),
     // 満杯で Docker が止まる前に動いていて、再開してほしいセッション（#1762。storage-reserve.md の「止まる前のセッションの再開」）。
     // 応答の resumes_settled に載るまで毎回載せる。この項目を知らない前の版と、一時停止の間は載せない
     resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),
@@ -220,6 +224,9 @@ export const heartbeatResponse = z.object({
   session_numbers: z.array(sessionNumbersOf).max(SESSION_CONTAINERS_MAX).optional(),
   // 始めるか動いているセッションごとの、プロジェクトの設定の写しの全部。nd ランタイムは、開始と再開のたびと、変わったときにコンテナへ置き、載っていないセッションのコンテナから消す
   session_projects: z.array(sessionProjectOf).max(SESSION_CONTAINERS_MAX).optional(),
+  // 始めるか動いているセッションごとの、使うプラグインと Skill の全部（plugins.md の「1 つを置くまで」）。使うものの無いセッションは載せず、nd ランタイムは、載っていないセッションのコンテナから消す。
+  // 読めなかった回と、フィーチャートグル plugins が Off の間は、項目ごと載せない（読めなかった回は、nd ランタイムが前に置いたものを残す）
+  session_plugins: z.array(sessionPluginsOf).max(SESSION_CONTAINERS_MAX).optional(),
   // 後から渡したシークレットを、まだ置いていない動いているセッション（secrets.md の「届ける道」）。revision は届ける組の版。
   // nd ランタイムは machine.session_secrets.list で今の組を受け取って置き場を入れ替え、置けたら知らせ secrets_placed を送る。同じ版で置けなかったものは、版が上がるまで試し直さない
   session_secrets_wanted: z.array(z.strictObject({ ...containerIdent, revision: z.int().min(1) })).max(SESSION_CONTAINERS_MAX).optional(),

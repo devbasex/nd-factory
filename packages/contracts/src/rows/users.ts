@@ -2,11 +2,12 @@ import { z } from "zod";
 import { allowedDomain } from "../allowed-domain.ts";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
-import { colorTheme, conversationLanguage, languageTag, timeZone, utcDateTime } from "../values.ts";
+import { pluginName, pluginPath } from "../plugins.ts";
+import { colorTheme, commitSha, conversationLanguage, githubRepo, languageTag, timeZone, utcDateTime } from "../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { authPublicKey } from "./local/ndf-auths.ts";
 
-// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻・許可されたドメイン・手元の Chrome）
+// db-users の行（利用者・ログインの組・解除の予約・IdP の主体の一意の行・Cognito の主体の対応の行・セッションの取り消しの行・使った認可コードの印の行・ログインをつなぐ流れの行・委任・委任の使った時刻・許可されたドメイン・手元の Chrome・入れたプラグインの選択）
 
 export const idp = z.enum(["google", "github"]);
 
@@ -253,6 +254,43 @@ export type BrowserPresenceRow = z.infer<typeof browserPresenceRow>;
 export const BROWSER_PRESENCE_PREFIX = "BROWSER_PRESENCE#";
 export const browserPresenceKey = (row: Pick<BrowserPresenceRow, "user_id" | "local_browser_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${BROWSER_PRESENCE_PREFIX}${row.local_browser_id}` });
 
+// 選択を使う範囲（docs/nd-factory/plugins.md の「委任の範囲」）。all は外したプロジェクトのほかの全部で、これから作るプロジェクトも含む。
+// selected は並べたプロジェクトだけで、これから作るプロジェクトでは使わない。並びが空になっても all には変えない
+export const pluginScope = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("all"), excluded_project_ids: z.array(idOf("prj")) }),
+  z.strictObject({ kind: z.literal("selected"), project_ids: z.array(idOf("prj")) }),
+]);
+export type PluginScope = z.infer<typeof pluginScope>;
+
+// アカウントに入れたプラグインか Skill の選択（USER#<利用者> / PLUGIN#<ID>。docs/nd-factory/plugins.md の「保存するもの」）。上書き。
+// 中身は持たず、リポジトリとコミットの SHA だけを持つ。フォルダと PC の写しは、この行から作り直せる
+export const pluginRow = overwriteRow(1, {
+  plugin_id: idOf("plg"),
+  user_id: idOf("usr"),
+  // Claude Code が読む plugin.json の名前。単独の Skill は Skill の名前
+  name: pluginName,
+  kind: z.enum(["plugin", "skill"]),
+  // 選んだ検索の元。official は Anthropic の公式の一覧、github は本人が指した GitHub のリポジトリ
+  source: z.enum(["official", "github"]),
+  repository: githubRepo,
+  path: pluginPath,
+  commit_sha: commitSha,
+  // 更新の前の SHA（元に戻すときに使う）。更新していなければ持たない
+  previous_commit_sha: commitSha.optional(),
+  // 中身の一覧の写し。SHA が決まれば変わらないので、一覧を出すたびに GitHub を読まないために持つ
+  contents: z.array(z.strictObject({ kind: z.enum(["skill", "command", "agent", "hook", "mcp_server", "lsp_server", "monitor", "mod", "executable"]), name: z.string().min(1).max(200) })).max(500),
+  enabled: z.boolean(),
+  scope: pluginScope,
+  // 新しいバージョンを最後に調べた時刻と、見つけた SHA（無ければ null）。まだ調べていなければ持たない
+  latest: z.strictObject({ commit_sha: commitSha.nullable(), checked_at: utcDateTime }).optional(),
+  // 足した入口と、AI のエージェントが足したか（一覧の「AI が追加」）
+  added_via: z.strictObject({ channel: z.enum(["screen", "api", "mcp"]), agent: z.boolean() }),
+  created_at: utcDateTime,
+});
+export type PluginRow = z.infer<typeof pluginRow>;
+export const PLUGIN_PREFIX = "PLUGIN#";
+export const pluginKey = (row: Pick<PluginRow, "user_id" | "plugin_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `${PLUGIN_PREFIX}${row.plugin_id}` });
+
 // 行の版の読み手と書き手。今の行はどれも版 1 で、前の版を持たない。
 // U3b より前の書き手が保存した行（incarnation と、U3b で足した version の無い行）を、旧形式の補い（repairIdentity）で読む
 export const userCodec = rowCodec({ latest: { version: 1, schema: userRow }, writeVersion: 1, repair: repairIdentity({ version: false }), keyOf: userKey });
@@ -272,3 +310,5 @@ export const allowedDomainCodec = rowCodec({ latest: { version: 1, schema: allow
 export const localBrowserCodec = rowCodec({ latest: { version: 1, schema: localBrowserRow }, writeVersion: 1, keyOf: localBrowserKey });
 // フロントを開いていることは #2208 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const browserPresenceCodec = rowCodec({ latest: { version: 1, schema: browserPresenceRow }, writeVersion: 1, keyOf: browserPresenceKey });
+// 選択は #2961 で足した行で、前の版の行が無いため旧形式の補いを持たない
+export const pluginCodec = rowCodec({ latest: { version: 1, schema: pluginRow }, writeVersion: 1, keyOf: pluginKey });

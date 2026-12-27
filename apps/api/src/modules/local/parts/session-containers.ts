@@ -2,7 +2,7 @@ import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
-import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
+import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
 import type { LocalDeps } from "../deps.ts";
 import { queueRunViewed } from "../queue-views.ts";
 
@@ -20,6 +20,7 @@ type MachineRoutes = {
   readonly sessionDocumentPlaces: typeof sessionDocumentPlaces;
   readonly sessionNumberLists: typeof sessionNumberLists;
   readonly sessionProjects: typeof sessionProjects;
+  readonly sessionPlugins: typeof sessionPlugins;
   readonly sessionSecretsWanted: typeof sessionSecretsWanted;
   readonly sessionInstructions: typeof sessionInstructions;
   // notice があれば、後から渡したシークレットを置けた知らせで、会話へ知らせる。log には、再起動が再開まで進まずに終わった理由を残す
@@ -40,6 +41,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   sessionDocumentPlaces,
   sessionNumberLists,
   sessionProjects,
+  sessionPlugins,
   sessionSecretsWanted,
   sessionInstructions,
   sessionReportsCreate: (db, machineId, reports, nowMs, notice, log) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice, log),

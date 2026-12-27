@@ -1,4 +1,5 @@
 import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
@@ -61,8 +62,8 @@ export type HeartbeatContext = {
   readonly runtime: RuntimeFacts;
   // 要求の数の窓の列
   readonly rate: RatePatch;
-  // 要求 1 回の操作の記録の行（同じトランザクションで書く）
-  readonly audit: TransactItem;
+  // 要求 1 回の操作の記録の行を作る（同じトランザクションで書く）。セッションに置いたプラグインの報告があれば、その行に残す
+  readonly auditOf: (more: { readonly placedPlugins?: AuditPlacedPlugins }) => TransactItem;
   // 会話へ仕組みが組んだ文を送ったとき（キューの失敗・案内した PC がつながった知らせ）の、操作の記録の行を作る（#1084）
   readonly askAudit: AskAudit;
   readonly log: Logger;
@@ -136,7 +137,7 @@ async function activeWrites(auth: MachineAuthOk, request: HeartbeatRequest, deps
 
 type Settle = <T>(message: string, fallback: T, work: () => Promise<T>) => Promise<T>;
 
-// 一時停止でない回だけ読み、応答に載せる欄（共有文書の置き場・短いセッション ID の一覧・プロジェクトの設定の写し・後から渡すシークレット）
+// 一時停止でない回だけ読み、応答に載せる欄（共有文書の置き場・短いセッション ID の一覧・プロジェクトの設定の写し・渡すプラグインの一覧・後から渡すシークレット）
 async function activeReads(auth: MachineAuthOk, deps: MachineEndpointDeps, local: LocalMachineRoutes, settle: Settle): Promise<Record<string, unknown>> {
   // 読めなければ載せない。nd ランタイムは、前に受けた置き場を使い続ける
   let documentPlaces: Awaited<ReturnType<typeof local.sessionDocumentPlaces>> | null = null;
@@ -151,6 +152,9 @@ async function activeReads(auth: MachineAuthOk, deps: MachineEndpointDeps, local
   // 読めなければ載せない。nd ランタイムは、前に置いた一覧と写しを残す
   const sessionNumbers = await settle("短いセッション ID の一覧を読めない", null, () => local.sessionNumberLists(deps.db, auth));
   const sessionProjects = await settle("プロジェクトの設定の写しを読めない", null, () => local.sessionProjects(deps.db, auth));
+  // 読めなければ載せない。nd ランタイムは、前に置いたものを残す
+  const hasPlugins = (await deps.featureFlags?.isOn("plugins", auth.userId)) === true;
+  const sessionPlugins = hasPlugins ? await settle("セッションに渡すプラグインの一覧を読めない", null, () => local.sessionPlugins(deps.db, auth)) : null;
   // 読めなければ載せない。次のハートビートで届ける
   const secretsWanted = await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth, deps.clock.epochMs()));
   return {
@@ -158,6 +162,7 @@ async function activeReads(auth: MachineAuthOk, deps: MachineEndpointDeps, local
     ...given("dev_container_document_places", devDocumentPlaces),
     ...given("session_numbers", sessionNumbers),
     ...given("session_projects", sessionProjects),
+    ...given("session_plugins", sessionPlugins),
     ...(secretsWanted.length === 0 ? {} : { session_secrets_wanted: secretsWanted }),
   };
 }
@@ -182,7 +187,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   Object.assign(set, storage.set);
   // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
   const connected = first ? await connectedNotice(deps.db, row, { clock: deps.clock, webOrigin: deps.webOrigin, audit: context.askAudit }) : null;
-  also.push(...storage.writes, ...(connected?.writes ?? []), context.audit);
+  also.push(...storage.writes, ...(connected?.writes ?? []), context.auditOf(request.placed_plugins === undefined ? {} : { placedPlugins: request.placed_plugins }));
 
   const outcome = await commitMachineRequest(
     deps.db,

@@ -46,6 +46,7 @@
     "./data": "./src/data.ts",
     "./aws-sso": "./src/aws-sso.ts",
     "./connectors": "./src/connectors.ts",
+    "./plugins": "./src/plugins.ts",
     "./secret-tools": "./src/secret-tools.ts",
     "./secret-rules": "./src/secret-rules.ts",
     "./secret-shapes": "./src/secret-shapes.ts",

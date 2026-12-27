@@ -109,6 +109,8 @@ import {
   browserPresenceRow,
   localBrowserKey,
   localBrowserRow,
+  pluginKey,
+  pluginRow,
   cognitoSubjectKey,
   cognitoSubjectRow,
   delegationKey,
@@ -259,6 +261,16 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: browserPresenceKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, local_browser_id: id("lbr", 1), state: "ready", seen_at: AT, choice: { machine_id: id("mch", 1), session_id: id("ses", 1), connection_id: id("bcn", 1), chosen_at: AT }, expire_at: 1_800_000_000 },
+  },
+  plugin: {
+    schema: pluginRow,
+    keyOf: pluginKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1, version: 1, incarnation: INC, plugin_id: id("plg", 1), user_id: USR, name: "release-notes", kind: "skill", source: "github", repository: "acme/skills", path: "skills/release-notes",
+      commit_sha: "a".repeat(40), previous_commit_sha: "b".repeat(40), contents: [{ kind: "skill", name: "release-notes" }], enabled: true, scope: { kind: "selected", project_ids: [id("prj", 1)] },
+      latest: { commit_sha: null, checked_at: AT }, added_via: { channel: "mcp", agent: true }, created_at: AT,
+    },
   },
   global_flag: {
     schema: globalFlagRow,

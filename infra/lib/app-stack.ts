@@ -504,7 +504,7 @@ export class AppStack extends Stack {
     audit: ServiceTable;
     // マシンの要求と定期の処理が読み書きする、承認の依頼・通知・割り当ての表（#8・#285）
     shared: Readonly<Record<"sprints" | "events" | "decisions" | "notices" | "teams" | "projects", ServiceTable>>;
-    // 始める指示に載せる持ち主の対話の言語を読む利用者の表（#1265）。退会の後に定期ジョブが利用者の区切りを消す表でもある（#131）
+    // 始める指示に載せる持ち主の対話の言語を読み、入れたプラグインの選択を引く利用者の表（#1265・#2961）。退会の後に定期ジョブが利用者の区切りを消す表でもある（#131）
     users: ServiceTable;
     // セッションへ渡すシークレット（#754）
     secrets: SecretStore;
@@ -588,8 +588,9 @@ export class AppStack extends Stack {
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teamsArn}/index/*`, projectsArn, `${projectsArn}/index/*`] }));
     // 設定の控えに、持ち主の通知の受け取り方を書く。通知先の行を引くだけ（apps/api/src/modules/local の settingsBackupGet。#2119）
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [props.shared.notices.table.tableArn] }));
-    // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）
-    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [props.users.table.tableArn] }));
+    // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）。
+    // ハートビートの応答に、持ち主が入れたプラグインの選択を載せる。利用者の区切りの選択の行を引くだけ（同じ所の sessionPlugins。#2961）
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [props.users.table.tableArn] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));

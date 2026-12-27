@@ -40,6 +40,7 @@
 | `terminal_panel` | `session_terminals.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
 | `machine_detach` | `machine_detaches.create` |
+| `plugins` | `unmeasured`: 選ぶ操作（`plugins.*`）がまだ無い。操作を足す Pull Request で、その操作に替える |
 
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない
