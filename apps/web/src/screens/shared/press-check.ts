@@ -104,6 +104,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "project_transfers.create": REPEATABLE,
   "approvals.answer": REPEATABLE,
   "machines.delete": REPEATABLE,
+  // もう解除していれば、2 回目は断られる
+  "machine_detaches.create": REPEATABLE,
   // 版を持ち、利用者の行が消えていれば 2 回目は通らない（退会。#131）
   "users.delete": REPEATABLE,
   // 見ていた値と違えば断るので、2 回目は何も変えない

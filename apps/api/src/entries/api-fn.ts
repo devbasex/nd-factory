@@ -539,7 +539,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       // 書いていないか形が違えば null（種類が分からないことをページに出す）
       environmentKind.safeParse(env[API_ENV.environmentKind]).data ?? null,
     ),
-    ...createMachineHandlers(endpoint),
+    ...createMachineHandlers({ ...endpoint, flags }),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
     ...createSaasHandlers(flags, visibleProjects),

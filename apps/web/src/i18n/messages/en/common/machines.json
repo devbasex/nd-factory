@@ -92,6 +92,19 @@
         "tooLong": "The machine name is too long",
         "invalid": "Enter the machine name again"
       }
+    },
+    "machine_detaches_create": {
+      "removal_kind": {
+        "label": "Why you are removing it",
+        "required": "Choose why you are removing it",
+        "invalid": "Choose why you are removing it again"
+      },
+      "reason": {
+        "label": "Reason for removing (optional)",
+        "required": "Write a reason",
+        "tooLong": "The reason is too long",
+        "invalid": "Rewrite the reason"
+      }
     }
   }
 }

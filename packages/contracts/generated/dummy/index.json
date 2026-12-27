@@ -79,6 +79,7 @@
   "machines.list": "machines.list.json",
   "machines.create": "machines.create.json",
   "machines.delete": "machines.delete.json",
+  "machine_detaches.create": "machine_detaches.create.json",
   "machine_teams.update": "machine_teams.update.json",
   "machine_concurrency.update": "machine_concurrency.update.json",
   "machine_runtime.update": "machine_runtime.update.json",

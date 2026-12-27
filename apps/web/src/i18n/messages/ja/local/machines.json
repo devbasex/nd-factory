@@ -134,6 +134,27 @@
       "backCommand": "PC で `node nd-runtime.mjs start` を実行しても戻せます",
       "quitHelp": "常駐サービスも止まっているので、ここからは戻せません。PC のターミナルで次のコマンドを実行してください",
       "quitNote": "PC を再起動しても、自動では始まりません"
+    },
+    "detach": {
+      "button": "このPC を切り離す",
+      "lead": "無くした・壊れた PC は、PC に接続しなくても切り離せます。登録を解除し、このPC からの接続を断ります",
+      "title": "このPC を切り離しますか",
+      "body": "{{name}} の登録を解除します。元に戻せません。このPCの会話は読めなくなり、待っている承認の依頼は取り消します。PC の中のデータは消えません",
+      "done": "切り離しました",
+      "steps": {
+        "title": "{{name}} を切り離しました。残りの手順をあなたが行ってください",
+        "lead": "このPC からの接続は、もう受け付けません。PC に残ったログインと値を使えなくするため、次を行ってください。この手順は、ページを移るか読み込み直すと消えます",
+        "claude": "Claude: 設定で、このPC からログアウトする",
+        "github": "GitHub: Sessions で、このPC からログアウトする。Applications で、GitHub CLI の許可を取り消す（ほかの PC の gh もログインし直しが必要です）",
+        "codex": "Codex: ChatGPT の設定のセキュリティで、ログアウトする",
+        "aws": "AWS の CLI: IAM Identity Center の管理者に、自分のセッションの終了を頼む。アクセスキーを置いていたら、IAM で無効にする",
+        "google": "Google Cloud の CLI: Google アカウントで、Google Cloud SDK の許可を取り消す",
+        "secrets": "このPC のセッションに渡した次のシークレットを、元のサービスで再発行し、シークレットのページで新しい値に替える",
+        "noSecrets": "このPC のセッションに渡した、登録中のシークレットはありません",
+        "openSecrets": "シークレットを開く",
+        "found": "後で PC が見つかったら、PC で `nd-runtime detach` を実行すると、残った変更を選んで残してから、nd-factory のデータを消せます",
+        "close": "手順を閉じる"
+      }
     }
   }
 }

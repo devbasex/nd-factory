@@ -6,6 +6,7 @@
     "machines.list": {},
     "machines.create": { "sameTarget": "item" },
     "machines.delete": { "sameTarget": ["machine_id"] },
+    "machine_detaches.create": { "sameTarget": ["machine_id"] },
     "machine_teams.update": { "sameTarget": ["machine_id", "team_id"] },
     "machine_concurrency.update": { "sameTarget": ["machine_id"] },
     "machine_runtime.update": { "sameTarget": ["machine_id"] },

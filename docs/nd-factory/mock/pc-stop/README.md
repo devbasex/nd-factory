@@ -23,5 +23,6 @@
 | 出す所と状態 | 画像 |
 | --- | --- |
 | 所有PC の動作環境: 動いている・止めている・休止中・終了した | [動いている](issue-1924-pc-running.png)・[止めている](issue-1924-pc-stopping.png)・[休止中](issue-1924-pc-rested.png)・[終了した](issue-1924-pc-quit.png)・[止めている（phone）](issue-1924-phone-stopping.png)・[休止中（phone）](issue-1924-phone-rested.png) |
+| 所有PC の動作環境: 無くした・壊れた PC の切り離し | [ボタン](issue-2814-pc-detach-offline.png)・[確認](issue-2814-pc-detach-confirm.png)・[残りの手順](issue-2814-pc-detach-steps.png)・[ボタン（phone）](issue-2814-phone-detach-offline.png)・[確認（phone）](issue-2814-phone-detach-confirm.png)・[残りの手順（phone）](issue-2814-phone-detach-steps.png) |
 | 左の一覧: 休止中 | [状態別](issue-1924-pc-rested-list.png)・[PC 別](issue-1924-pc-rested-bypc.png)・[状態別（phone）](issue-1924-phone-rested-list.png) |
 | 会話のトースト: 休止中・終了した | [休止中](issue-1924-pc-rested-talk.png)・[終了した](issue-1924-pc-quit-talk.png)・[休止中（phone）](issue-1924-phone-rested-talk.png) |

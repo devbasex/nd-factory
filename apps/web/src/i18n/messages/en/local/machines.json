@@ -134,6 +134,27 @@
       "backCommand": "You can also run `node nd-runtime.mjs start` on the PC",
       "quitHelp": "The background service is also stopped, so you cannot bring it back from here. Run this command in a terminal on the PC",
       "quitNote": "Restarting the PC does not start it automatically"
+    },
+    "detach": {
+      "button": "Detach this PC",
+      "lead": "You can detach a lost or broken PC without connecting to it. Its registration is removed and its connections are refused",
+      "title": "Detach this PC?",
+      "body": "Unregister {{name}}. This cannot be undone. Its conversations can no longer be read and its pending approval requests are cancelled. Data on the PC is not deleted",
+      "done": "Detached",
+      "steps": {
+        "title": "{{name}} was detached. Complete the remaining steps yourself",
+        "lead": "Connections from this PC are no longer accepted. To disable the sign-ins and values left on it, do the following. These steps disappear when you leave or reload the page",
+        "claude": "Claude: in settings, sign this PC out",
+        "github": "GitHub: under Sessions, sign this PC out. Under Applications, revoke GitHub CLI (gh on your other PCs must sign in again)",
+        "codex": "Codex: in the ChatGPT security settings, sign out",
+        "aws": "AWS CLI: ask your IAM Identity Center administrator to end your sessions. If an access key was stored on the PC, deactivate it in IAM",
+        "google": "Google Cloud CLI: in your Google Account, revoke access for Google Cloud SDK",
+        "secrets": "Reissue these secrets given to sessions on this PC at their original services, then replace their values on the secrets page",
+        "noSecrets": "No registered secrets were given to sessions on this PC",
+        "openSecrets": "Open secrets",
+        "found": "If you find the PC later, run `nd-runtime detach` on it to keep the changes you choose and delete the nd-factory data",
+        "close": "Close these steps"
+      }
     }
   }
 }

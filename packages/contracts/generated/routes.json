@@ -561,6 +561,13 @@
 
   {
     "method": "POST",
+    "path": "/v1/machine_detaches/create",
+    "operation": "machine_detaches.create",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/machine_teams/update",
     "operation": "machine_teams.update",
     "endpoint": "user"
