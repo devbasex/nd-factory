@@ -7,7 +7,7 @@ import { placesOf } from "./support/secret-eye.ts";
 import { PROJECT_IDS, secretRowsWorld } from "./support/secrets-world.ts";
 
 // シークレットの一覧・詳細・値の入れ替えと、すぐ保存・「元に戻す」（docs/nd-factory/secrets-page.md の「ページの形」「すぐ保存するときの決まり」）。
-// 見出しの番号は、モックの検査（docs/nd-factory/mock/secrets/check.mjs）の番号である。値は作り物だけを使う
+// 値は作り物だけを使う
 
 const VALUE = "example-secret-value";
 const KEY = "OPENAI_API_KEY";
@@ -43,7 +43,7 @@ function holdUpdates(server: Server): () => void {
   };
 }
 
-test("3 値の入れ替え: 一覧から直に開き、空では押せず、終わると欄が消え、値が端末にも HTML にも残らない", async ({ page }) => {
+test("値の入れ替え: 一覧から直に開き、空では押せず、終わると欄が消え、値が端末にも HTML にも残らない", async ({ page }) => {
   const server = await open(page);
   await button(page, `${KEY} の値を入れ替える`).click();
   await expect(newValue(page)).toBeFocused();
@@ -59,7 +59,7 @@ test("3 値の入れ替え: 一覧から直に開き、空では押せず、終�
   expect(await placesOf(page, VALUE)).toEqual([]);
 });
 
-test("4・12 渡すプロジェクト: キーボードだけで一覧を開いて変えられる。押すとすぐ保存し、「元に戻す」で戻る。続けて押した分は、遅い応答でも順に送って落とさない", async ({ page }) => {
+test("渡すプロジェクト: キーボードだけで一覧を開いて変えられる。押すとすぐ保存し、「元に戻す」で戻る。続けて押した分は、遅い応答でも順に送って落とさない", async ({ page }) => {
   const server = await open(page);
   await head(page).focus();
   await page.keyboard.press("Enter");
@@ -88,7 +88,7 @@ test("4・12 渡すプロジェクト: キーボードだけで一覧を開い�
   expect(server.rows[0]!["project_ids"]).toEqual(Object.values(PROJECT_IDS));
 });
 
-test("11 読めなければ「もう一度」を出し、開いた後に切れたら、読めるが変えられない。つながると戻る", async ({ page, context }) => {
+test("読めなければ「もう一度」を出し、開いた後に切れたら、読めるが変えられない。つながると戻る", async ({ page, context }) => {
   const server = await open(page);
   await head(page).click();
   await context.setOffline(true);

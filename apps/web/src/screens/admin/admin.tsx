@@ -22,7 +22,7 @@ import { ReadBody } from "./read-body.tsx";
 import { environmentKey, flagDefinitionOf, flagDescriptionKey, SaasAdminContext } from "./saas-admin.ts";
 import { UsageItem } from "./usage-item.tsx";
 
-// 設定の「SaaS 管理」（R26。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」、モックは docs/nd-factory/mock/feature-toggles/）。
+// 設定の「SaaS 管理」（R26。docs/nd-factory/feature-toggles.md の「SaaS 管理ページ」）。
 // 一覧の上に環境の種類を出し、項目（フィーチャートグル・SaaS オーナー・開発者モード・機能の使われ方・操作の記録）を ?item= で 1 つずつ開く。
 // 切り替えと外す操作に確認のダイアログを出さない（押し直せば戻せる）
 
