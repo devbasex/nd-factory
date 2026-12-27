@@ -26,6 +26,30 @@
       "idleNoPlan": "No Issues are in the plan",
       "over": "Over the limit for now because resumed Issues are running",
       "noWaiting": "Some Issues that have not started may be missing for the NDF in this session. Update NDF to 12.4.0 or later to see them under Before start",
+      "flow": {
+        "card": "Delivery flow",
+        "worse": "Worse than the week before",
+        "waiting": "No figures received yet. The nd runtime reads them about once an hour, and they appear when they arrive",
+        "week": "Week from {{from}} (UTC), {{merged}} merged",
+        "weekOnly": "Week from {{from}} (UTC)",
+        "prToMerge": "PR opened to merged (median)",
+        "reverted": "Reverted PRs",
+        "count": "{{count}}",
+        "more": "Up {{value}} from the week from {{from}}",
+        "less": "Down {{value}} from the week from {{from}}",
+        "same": "Same as the week from {{from}}",
+        "grown": {
+          "ci": "Wait that grew most: CI (up {{value}} per issue on average)",
+          "queue": "Wait that grew most: merge order (up {{value}} per issue on average)",
+          "human": "Wait that grew most: human answers (up {{value}} per issue on average)"
+        },
+        "notShown": {
+          "no_record": "Not shown because no merges are recorded yet",
+          "first_week": "Not shown because there is no earlier week to compare with",
+          "few": "Not shown because this week or the week before has too few merges to compare",
+          "no_value": "Not shown because the NDF report does not have both figures"
+        }
+      },
       "outsideAssignee": "Issues left out of the plan because of the assignee: {{none}} with no assignee, {{others}} assigned to someone else",
       "approvalsUnreadable": "Approvals and questions cannot be shown because this nd runtime cannot read the plan format version returned by the NDF in this session. Something may be waiting for your approval. Update NDF or the nd runtime",
       "unread": "Could not read the queue or the runs of this session. Some Issues may be missing here. The next read will try again",

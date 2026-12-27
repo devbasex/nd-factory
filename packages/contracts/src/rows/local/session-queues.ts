@@ -203,6 +203,31 @@ export type QueueRun = z.infer<typeof queueRun>;
 // 上限のために送らなかったキューの項目の数。リポジトリ・状態・確認の Issue か（verifies）ごとに数える（#2625）
 export const QUEUE_OMITTED_MAX = 60;
 const queueOmitted = z.strictObject({ repo: queueRepo, result: queueWord, verifies: z.literal(true).optional(), count: z.int().min(1) });
+// 開発の流れの指標（docs/nd-factory/detail/delivery-flow.md。#1834）。`ndf run --report` の週ごとの集計のうち、いちばん新しい週の値を、リポジトリごとに 1 件送る。
+// Issue の番号・題・人の名前は載せない。repo は GitHub の owner/name（NDF が返さなければ clone のディレクトリの名前）、week は ISO 8601 の週（UTC）
+export const DELIVERY_FLOWS_MAX = 4;
+const isoWeek = z.string().regex(/^\d{4}-W\d{2}$/);
+const flowPlace = { repo: z.string().min(1).max(141) };
+export const deliveryFlow = z.discriminatedUnion("kind", [
+  // 2 つの指標は、どちらの値もあるときだけ、対で送る。*_change は compared_with の週との差（増えれば正）。
+  // worse は、時間の中央値か取り消しの割合が増えたか。grown は、時間が延びた週に、Issue 1 件あたりの平均が最も増えた待ちで、増えたものが無ければ null
+  z.strictObject({
+    kind: z.literal("measured"),
+    ...flowPlace,
+    week: isoWeek,
+    compared_with: isoWeek,
+    merged: z.int().min(0),
+    pr_to_merge_seconds: z.number().min(0),
+    pr_to_merge_change: z.number(),
+    reverted: z.int().min(0),
+    reverted_change: z.int(),
+    worse: z.boolean(),
+    grown: z.strictObject({ wait: z.enum(["ci", "queue", "human"]), seconds: z.number().positive() }).nullable(),
+  }),
+  // 値を出さない理由。no_record はマージの記録がまだ無い、first_week は比べる前の週が無い、few はどちらかの週の件数が少ない、no_value は NDF が 2 つの値のどちらかを出せない
+  z.strictObject({ kind: z.literal("not_shown"), ...flowPlace, week: isoWeek.nullable(), reason: z.enum(["no_record", "first_week", "few", "no_value"]) }),
+]);
+export type DeliveryFlow = z.infer<typeof deliveryFlow>;
 // state は計画の状態（running・pausing・paused）で、計画が無ければ null。concurrency は同時実行の上限、running は上限と比べる実行中の数で、
 // どちらも項目を持たない前の NDF では null。command は、そのコンテナの NDF が受ける `ndf supervisor` の名前で、フロントの案内に使う。前の nd ランタイムは送らない。
 // unread は、キューか実行のどちらかを読めなかったときにだけ付く。読めた分だけを持ち、無いとは言えない。項目を持たない前の NDF と見分ける
@@ -227,6 +252,8 @@ export const sessionQueue = z.strictObject({
   // 実行してよい範囲の外なので計画から外れた開いている Issue の数（計画のリポジトリの合計。担当者のための分を含む）。何も動いていない理由に使う。
   // 0 のときと、返さない前の NDF・前の nd ランタイムでは無い（#1968）
   outside: z.int().min(1).optional(),
+  // 開発の流れの指標。まだ 1 度も読めていないときと、前の nd ランタイムでは無い（#1834）
+  delivery_flows: z.array(deliveryFlow).min(1).max(DELIVERY_FLOWS_MAX).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
 export type QueueOmitted = z.infer<typeof queueOmitted>;

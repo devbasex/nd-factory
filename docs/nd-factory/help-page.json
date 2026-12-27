@@ -138,6 +138,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/delivery-flow.md",
+      "id": "delivery-flow",
+      "audience": "user",
+      "en": {
+        "title": "Read the delivery flow card",
+        "summary": "Compare the time from pull request to merge, and reverted pull requests, with the week before"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/own-issues.md",
       "id": "own-issues",
       "audience": "user",

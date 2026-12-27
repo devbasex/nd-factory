@@ -3594,6 +3594,23 @@ summary.nd-run-line::after {
 .nd-queue-card > details > p + ul {
   padding-block-start: 0;
 }
+/* 「開発の流れ」のカード（#1834）。2 つの指標は、どの幅でも同じ大きさで並べる */
+.nd-flow {
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+}
+.nd-flow > p {
+  margin: 0;
+}
+.nd-flow-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+}
+.nd-flow-pair dd {
+  margin: 0;
+}
 /* 行の名前に幅を渡すため、行の並びの左右の余白を詰める（#1674） */
 .nd-queue-card > details > ul {
   padding-inline: var(--space-1);

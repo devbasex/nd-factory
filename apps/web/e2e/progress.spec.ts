@@ -131,10 +131,10 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
   await page.goto(`/m/${MACHINE}/c/${SES}/sessions/claude-1?panel=queue`);
   const body = panel(page).locator(".nd-panel-body");
   const card = (name: string) => body.locator(`section[data-card="${name}"]`);
-  await expect(body.locator("section[data-card]")).toHaveCount(7);
-  // リリース・開発・着手前は開いて、マージ後の確認と状態のカードは見出しと件数だけで閉じて始まる
+  await expect(body.locator("section[data-card]")).toHaveCount(8);
+  // リリース・開発・着手前は開いて、マージ後の確認・状態・開発の流れのカードは見出しだけで閉じて始まる
   const folds = () => body.locator("section[data-card] > details").evaluateAll((all) => all.map((d) => (d as HTMLDetailsElement).open));
-  expect(await folds()).toEqual([true, false, true, true, false, false, false]);
+  expect(await folds()).toEqual([true, false, true, true, false, false, false, false]);
   const fits = () => page.evaluate(() => [document.documentElement, document.querySelector(".nd-panel")!].every((el) => el.scrollWidth <= el.clientWidth));
   const size = await body.evaluate((el) => ({ chars: (el as HTMLElement).innerText.replace(/\s/g, "").length, height: el.getBoundingClientRect().height }));
   info.annotations.push({ type: "進捗パネルの大きさ", description: JSON.stringify(size) });
@@ -158,7 +158,7 @@ test("Issue が 31 件あっても、一覧は 600 字・900 px に収まり、�
     await card(name).locator(":scope > details > summary").focus();
     await page.keyboard.press("Enter");
   }
-  expect(await folds()).toEqual([true, true, false, true, false, false, true]);
+  expect(await folds()).toEqual([true, true, false, true, false, false, true, false]);
   await expect(card("develop").locator("[data-entry]").first()).toBeHidden();
   await expect(card("done").locator("[data-entry]").first()).toBeVisible();
   await card("verify").locator('[data-entry="acme-app/#629"] .nd-run-line').click();

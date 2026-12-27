@@ -144,7 +144,7 @@ describe("「マージ後の確認」との分け方", () => {
 
   it("リリース・受け入れテスト・マージ後の確認の順に、開いて始める。待っているものの無い Issue は受け入れテストだけに出す", () => {
     const host = panel([listOf([testOf(1), testOf(2, { waiting: { for: "release", note: null } })])], [release, item(1, "human_work"), item(2, "human_work"), item(3, "verifying")]);
-    expect(cardsOf(host)).toEqual(["release", "acceptance", "verify", "develop", "before"]);
+    expect(cardsOf(host)).toEqual(["release", "acceptance", "verify", "develop", "before", "flow"]);
     expect(card(host)!.querySelector("details")!.open).toBe(true);
     expect([countOf(host), issuesOf(host), entriesOf(host, "verify")]).toEqual(["1", ["#1"], ["web/#2", "web/#3"]]);
   });
