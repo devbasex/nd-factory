@@ -1,12 +1,13 @@
-import { sessionReport, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type LocalEnvAsk, type LocalEnvReport, sessionReport, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { localEnvKey } from "@nd-factory/contracts/rows/local/local-envs";
+import { localEnvKey, type LocalEnvRow } from "@nd-factory/contracts/rows/local/local-envs";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { sessionReportsCreate } from "../../src/modules/local/containers.ts";
-import { localEnvHandlers } from "../../src/modules/local/local-envs.ts";
+import { localEnvHandlers, localEnvsHeartbeat, localEnvsWanted } from "../../src/modules/local/local-envs.ts";
+import { bodyOf, heartbeatBody, newEnv, register, send } from "./machine-harness.ts";
 import { delegation, GATE_KEY, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
 
 // ローカル検証環境の操作（docs/nd-factory/local-environment.md の「持ち主と寿命」「見せる相手の範囲」「NDF との分担」）
@@ -201,5 +202,178 @@ describe("セッションの停止の結果", () => {
     const [item] = (await at.read(ME, "session_containers.list", {})).items;
     expect(item).toMatchObject({ state: "stopped" });
     expect(item).not.toHaveProperty("stopped_local_env");
+  });
+});
+
+// nd ランタイムが知らせる 1 件
+const ENV = {
+  name: "shop",
+  state: "running",
+  reason: null,
+  memory_mb: { total: 540, db: 60 },
+  storage_mb: null,
+  urls: { local: "http://shop.localhost:18081", tailnet: null },
+  code_at: "2026-12-10T03:00:00.000Z",
+  gate_key: GATE_KEY,
+} as const satisfies LocalEnvReport["env"];
+const STOPPED_ENV = { ...ENV, state: "stopped", reason: "idle", gate_key: null } as const;
+
+describe("nd ランタイムとの受け渡し", () => {
+  const receiving = () => {
+    const at = setup();
+    const machine = { machine_id: MCH, user_id: OWNER };
+    const report = (env: LocalEnvReport["env"], project_id = PRJ) => localEnvsHeartbeat(at.db, machine, [{ project_id, env }], [], at.now.ms);
+    const settle = (ask: LocalEnvAsk) => localEnvsHeartbeat(at.db, machine, [], [ask], at.now.ms);
+    return { ...at, report, settle, wanted: () => localEnvsWanted(at.db, machine) };
+  };
+
+  it("本人の頼みを結果が届くまで渡し、済んだ結果で消す", async () => {
+    const at = receiving();
+    at.localEnv();
+    expect(await at.wanted()).toEqual([]);
+    await at.read(ME, "local_envs.stop", TARGET);
+    const [ask] = await at.wanted();
+    expect(ask).toEqual({ project_id: PRJ, kind: "stop", requested_at: new Date(at.now.ms).toISOString() });
+    // 状態が届いただけでは、頼みは消えない
+    await at.report(STOPPED_ENV);
+    expect(await at.wanted()).toEqual([ask]);
+    await at.settle(ask!);
+    expect(await at.wanted()).toEqual([]);
+    expect(await at.list()).toMatchObject([{ state: "stopped", reason: "idle", requested: null }]);
+  });
+
+  it("前の頼みの結果では、後から来た頼みは、同じ種類でも消えない", async () => {
+    const at = receiving();
+    at.localEnv();
+    await at.read(ME, "local_envs.stop", TARGET);
+    const [first] = await at.wanted();
+    at.now.ms += 1000;
+    await at.read(ME, "local_envs.start", TARGET);
+    await at.settle(first!);
+    expect(await at.wanted()).toMatchObject([{ kind: "start" }]);
+    at.now.ms += 1000;
+    await at.read(ME, "local_envs.stop", TARGET);
+    await at.settle(first!);
+    expect(await at.wanted()).toEqual([{ project_id: PRJ, kind: "stop", requested_at: new Date(at.now.ms).toISOString() }]);
+  });
+
+  it("初めて届いた検証環境は行を作り、次からは書き換え、受けた時刻を残す", async () => {
+    const at = receiving();
+    await at.report({ ...ENV, state: "preparing", gate_key: null });
+    expect(await at.list()).toMatchObject([{ ...TARGET, name: "shop", state: "preparing", requested: null }]);
+    at.now.ms += 1000;
+    await at.report(ENV);
+    expect(at.row()).toMatchObject({ ...ENV, version: 2, reported_at: new Date(at.now.ms).toISOString() });
+    await at.report(STOPPED_ENV);
+    expect(await at.list()).toMatchObject([{ state: "stopped", reason: "idle" }]);
+  });
+
+  it("動いていない検証環境の合言葉は残さない", async () => {
+    const at = receiving();
+    await at.report(ENV);
+    await at.report({ ...STOPPED_ENV, gate_key: GATE_KEY });
+    expect(at.row()).toMatchObject({ gate_key: null });
+  });
+
+  it("消し終えた知らせで、残っている頼みごと行を消す", async () => {
+    const at = receiving();
+    at.localEnv();
+    await at.read(ME, "local_envs.remove", TARGET);
+    await at.report(null);
+    expect(at.row()).toBeUndefined();
+    expect(await at.wanted()).toEqual([]);
+  });
+
+  it("ほかの所有PC の行は、書くことも消すことも頼みを読むこともできない", async () => {
+    const at = receiving();
+    const request = { kind: "stop", requested_at: "2026-12-01T00:00:00.000Z" } as const;
+    const other = localEnvKey(at.localEnv({ machine_id: MCH2, request }));
+    const before = at.table.row("local", other);
+    await at.report(STOPPED_ENV);
+    await at.settle({ project_id: PRJ, ...request });
+    await at.report(null);
+    expect(at.table.row("local", other)).toEqual(before);
+    expect(await at.wanted()).toEqual([]);
+  });
+
+  it("持ち主が使えないプロジェクトの行は作らず、動いている状態も書かない", async () => {
+    const at = receiving();
+    await at.report(ENV, OTHER_PRJ);
+    expect(await at.list()).toEqual([]);
+    at.localEnv();
+    await at.unseat(TEAM, OWNER);
+    const before = at.row();
+    await at.report({ ...ENV, name: "renamed" });
+    expect(at.row()).toEqual(before);
+  });
+
+  it("プロジェクトを使えなくなった後も、動かす頼みは渡さずに、残った検証環境を止めて消せる", async () => {
+    const at = receiving();
+    at.localEnv({ state: "stopped", request: { kind: "start", requested_at: "2026-12-01T00:00:00.000Z" } });
+    await at.unseat(TEAM, OWNER);
+    expect(await at.wanted()).toEqual([]);
+    await at.read(ME, "local_envs.stop", TARGET);
+    expect(await at.wanted()).toMatchObject([{ kind: "stop" }]);
+    await at.report(STOPPED_ENV);
+    expect(at.row()).toMatchObject({ state: "stopped", reason: "idle" });
+    await at.report(null);
+    expect(at.row()).toBeUndefined();
+  });
+});
+
+describe("ハートビートでの受け渡し", () => {
+  const REQUEST = { kind: "stop", requested_at: "2026-12-11T03:00:00.000Z" } as const;
+  const start = async ({ on = true, features = "local_environment" }: { readonly on?: boolean; readonly features?: string } = {}) => {
+    const lines: string[] = [];
+    const e = await newEnv({ logSink: (line) => lines.push(line) });
+    const seeded = setup({ on });
+    seeded.localEnv({ request: REQUEST });
+    for (const name of ["saas", "teams", "projects"] as const) for (const row of seeded.table.rows(name)) e.table.seed(name, row);
+    e.table.seed("local", seeded.row() as never);
+    let { token, nonce } = await register(e);
+    const beat = async (over: Record<string, unknown> = {}) => {
+      const response = await send(e, { body: heartbeatBody(over), token, nonce, features, version: "2026.1224.1200" });
+      expect([response.statusCode, response.body]).toEqual([200, expect.any(String)]);
+      token = String(bodyOf(response)["token"]);
+      nonce = response.headers["DPoP-Nonce"] ?? nonce;
+      return bodyOf(response);
+    };
+    return { e, lines, beat, row: () => e.table.row("local", localEnvKey(TARGET)) as LocalEnvRow | undefined };
+  };
+  const ASK = { project_id: PRJ, ...REQUEST };
+
+  it("頼みを応答に載せ、同じ要求で届いた状態と結果を書いた後は載せない", async () => {
+    const at = await start();
+    expect((await at.beat())["local_envs_wanted"]).toEqual([ASK]);
+    expect(await at.beat({ local_envs: [{ project_id: PRJ, env: STOPPED_ENV }], local_env_results: [ASK] })).not.toHaveProperty("local_envs_wanted");
+    expect(at.row()).toMatchObject({ state: "stopped", reason: "idle", request: null });
+  });
+
+  it("一時停止の間は頼みを渡さず、状態と結果は受ける", async () => {
+    const at = await start();
+    expect(await at.beat({ paused: true })).not.toHaveProperty("local_envs_wanted");
+    await at.beat({ paused: true, local_envs: [{ project_id: PRJ, env: STOPPED_ENV }], local_env_results: [ASK] });
+    expect(at.row()).toMatchObject({ state: "stopped", request: null });
+  });
+
+  it.each([
+    ["フィーチャートグルが Off の間", { on: false }],
+    ["対応を知らせない nd ランタイム", { features: "context_extension" }],
+  ] as const)("%sは、頼みを渡さず、状態も結果も書かない", async (_, options) => {
+    const at = await start(options);
+    const before = at.row();
+    expect(await at.beat({ local_envs: [{ project_id: PRJ, env: STOPPED_ENV }], local_env_results: [ASK] })).not.toHaveProperty("local_envs_wanted");
+    await at.beat({ local_envs: [{ project_id: PRJ, env: null }] });
+    expect(at.row()).toEqual(before);
+  });
+
+  it("届いた合言葉を、応答・ログ・操作の記録に残さない", async () => {
+    const at = await start();
+    const key = "EXAMPLE_".repeat(5);
+    const response = await at.beat({ local_envs: [{ project_id: PRJ, env: { ...ENV, gate_key: key } }] });
+    expect(at.row()).toMatchObject({ gate_key: key });
+    expect(at.lines).not.toEqual([]);
+    expect(at.e.table.rows("audit")).not.toEqual([]);
+    expect(JSON.stringify([response, at.lines, at.e.table.rows("audit")])).not.toContain(key);
   });
 });
