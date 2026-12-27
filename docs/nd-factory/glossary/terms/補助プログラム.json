@@ -1,0 +1,7 @@
+{
+  "term": "補助プログラム",
+  "identifier": "nd-connect",
+  "context": "local",
+  "meaning": "所有PC と違う PC（macOS と Windows）に、入れたい人だけが足す小さなプログラム。拡張機能から検証環境のポートだけを受け、その PC の設定にある所有PC へ、決まった引数の ssh でポートを転送する。Chrome が要るときだけ起こし、常駐しない。鍵とパスワードは扱わない（#2857 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/local-environment-routes.md"
+}

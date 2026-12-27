@@ -71,6 +71,8 @@ nd-factory が回す開発（B）のための機能で、[開発者モード](#�
 - Chrome 144 からは、`chrome://inspect/#remote-debugging` で許せば[ふだんの Chrome につなげる](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session)。ただし、つなぐたびに許可の窓が出る。届くのもブラウザーの全体で、タブとオリジンで絞る層が別に要る
 - macOS と Windows のそれぞれで、配布・署名・更新が要る
 
+別の PC で動くアプリを開くために、SSH を張るだけの[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足す設計がある。Chrome は操作しないので、この判断は変わらない。
+
 ## 全体の形
 
 ```mermaid

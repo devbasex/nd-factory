@@ -49,6 +49,10 @@ summary { min-height: 44px; display: flex; align-items: center; cursor: pointer 
 summary::before { content: "▸ " / ""; white-space: pre } [open] > summary::before { content: "▾ " / ""; }
 pre { margin: 0; padding: 10px; overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: 12px }
 ol { padding-left: 20px; display: grid; gap: 4px }
+.way { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.way pre { white-space: pre-wrap; background: var(--side) }
+.way label { display: grid; gap: 4px }
+input { font: inherit; color: inherit; width: 100%; min-height: 44px; padding: 6px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px }
 dialog { max-width: min(480px, 92vw); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink) }
 dialog form { display: grid; gap: 12px }
 </style>
@@ -56,7 +60,7 @@ dialog form { display: grid; gap: 12px }
 <body>
 <div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
 <label>場所 <select id="page"><option value="project">プロジェクト</option><option value="machine">所有PC</option></select></label>
-<label>場面 <select id="scene"><option value="running">1 動作中</option><option value="shared">2 動作中・ほかのセッションも動いている</option><option value="preparing">3 準備中</option><option value="stopped">4 停止中・本人が止めた</option><option value="idle">5 停止中・使わなかった</option><option value="linked">6 停止中・最後のセッションが止まった</option><option value="rested">7 停止中・PC を休ませた</option><option value="storage">8 停止中・空きが少ない</option><option value="nospace">9 空きが足りず動かせない</option><option value="failed">10 起動できない</option><option value="offline">11 所有PC がオフライン</option><option value="none">12 まだ無い</option><option value="remote">13 Tailscale が未設定</option></select></label>
+<label>場面 <select id="scene"><option value="running">1 動作中</option><option value="shared">2 動作中・ほかのセッションも動いている</option><option value="preparing">3 準備中</option><option value="stopped">4 停止中・本人が止めた</option><option value="idle">5 停止中・使わなかった</option><option value="linked">6 停止中・最後のセッションが止まった</option><option value="rested">7 停止中・PC を休ませた</option><option value="storage">8 停止中・空きが少ない</option><option value="nospace">9 空きが足りず動かせない</option><option value="failed">10 起動できない</option><option value="offline">11 所有PC がオフライン</option><option value="none">12 まだ無い</option><option value="remote">13 ほかの端末から初めて開く</option><option value="known">14 前に開けた道がある</option><option value="helper">15 補助プログラムがある</option><option value="cut">16 SSH の転送が切れた</option><option value="leftover">17 停止中・転送のコマンドが残っている</option><option value="wsl">18 Windows に ssh が無く、WSL を通す</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
 <main id="main"></main>
@@ -72,13 +76,16 @@ const query = new URLSearchParams(location.search);
 const main = $("main");
 for (const id of ["page", "scene", "view", "color"]) {
   if (query.has(id)) $(id).value = query.get(id);
-  $(id).onchange = () => { S.said = ""; draw(); };
+  $(id).onchange = () => { S.said = ""; enter(); draw(); };
 }
 const go = (scene, said = "") => { $("scene").value = scene; S.said = said; draw(); };
 
 // same は「このブラウザーは所有PC か」の答え。null はまだ聞いていない
-const S = { said: "", same: null };
-const URLS = { same: "http://shop.localhost:18081", other: "https://macbook.example-tailnet.ts.net:18081" };
+// way は、いま出している道の番号（null は出していない）。known は、端末ごとに覚えた、前に開けた道
+const S = { said: "", same: null, way: null, known: { pc: null, phone: null }, helper: false, wsl: false, dest: "", port: 18081 };
+const URLS = { same: () => "http://shop.localhost:18081", ssh: () => `http://shop.localhost:${S.port}`, tailscale: () => "https://macbook.example-tailnet.ts.net:18081" };
+// 試す順。手元にあるもので済む道を先に、新しく入れるものと入口が増えるものを後にする
+const ORDER = { pc: ["ssh", "tailscale", "enable", "install"], phone: ["tailscale", "app", "install"] };
 // 止まっている場面と、その理由の文。どれも色の付き方は停止中と同じ
 const KEPT = "データは残っています。";
 const REASON = {
@@ -87,6 +94,7 @@ const REASON = {
   linked: `最後のセッションが止まったので、止めました。${KEPT}`,
   rested: `PC を休ませたので、止めました。${KEPT}`,
   storage: `ストレージの空きが少ないので、止めました。${KEPT}`,
+  leftover: `1 時間使わなかったので、止めました。${KEPT}`,
 };
 const LABEL = { running: "動作中", preparing: "準備中", stopped: "停止中", failed: "起動できません", offline: "所有PC がオフラインです" };
 // 390 px の幅のときは、所有PC ではないので聞かない
@@ -113,17 +121,55 @@ const BODY = {
     <div class="acts">${button("start", "もう一度動かす", "pri")}${button("open", "アプリを開く", "", true)}${button("remove", "消す", "danger")}</div>`,
   offline: () => `<p>最後に届いた状態: 動作中（11:40）。MacBook Pro がつながると操作できます。</p><div class="acts">${button("open", "アプリを開く", "pri", true)}${button("stop", "止める", "", true)}${button("remove", "消す", "danger", true)}</div>`,
   none: () => `<p>アプリを所有PC の中で動かして、試せます。</p><div class="acts">${button("ask", "AI に作ってもらう", "pri")}</div>`,
-  remote: () => `${facts}<div class="warn"><p><b>この端末から開くには、Tailscale が要ります（無料）</b></p>
-    <ol><li>MacBook Pro とこの端末に Tailscale を入れる</li><li>両方で同じアカウントにログインする</li></ol>
-    <p class="mute">PC の名前が、証明書の公開の台帳に載ります。本名や会社名が入っていれば、先に PC の名前を変えてください。</p></div>
-    ${memory.on}<div class="acts">${button("ready", "入れたので、つなぐ", "pri")}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>`,
+  remote: running,
+  known: running,
+  wsl: running,
+  helper: running,
+  cut: () => `<p class="warn" data-cut>SSH の転送が切れました（MacBook Pro から返事がありません）。アプリは動いています。</p>${running()}`,
+  leftover: () => `${stopped(REASON.leftover)}<p class="mute" data-left>${phone() ? "SSH のアプリの転送が残っていれば、アプリで止めてください。" : "転送のコマンドが残っていれば、そのターミナルで Ctrl+C を押すと終わります。"}残したまま「動かす」を押しても、同じポートで開けます。</p>`,
 };
-const stateOf = (scene) => (scene === "remote" || scene === "shared" ? "running" : scene in REASON || scene === "nospace" ? "stopped" : scene);
-const env = (scene) => { const state = stateOf(scene); return `${state === "none" ? "" : `<p class="state" data-label><span class="dot" aria-hidden="true"></span>${LABEL[state]}</p>`}${BODY[scene]()}`; };
+
+const DEST = /^[A-Za-z0-9_][A-Za-z0-9_.@-]*$/;
+const sshCommand = () => { const to = DEST.test(S.dest) ? S.dest : "&lt;宛先&gt;"; return `ssh -N -S none -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -L 127.0.0.1:${S.port}:127.0.0.1:18081 -L "[::1]:${S.port}:127.0.0.1:18081" ${to}`; };
+// WSL の中の ssh は、Windows の側で番号がぶつかっても気づけないので、先に調べる
+const command = () => (S.wsl ? `if (Get-NetTCPConnection -State Listen -LocalPort ${S.port} -ErrorAction SilentlyContinue) { "Address already in use" } else { wsl -e ${sshCommand()} }` : sshCommand());
+// 所有PC の名前が公開されることは、載る前に伝える
+const LEDGER = `<p class="warn">PC の名前が、証明書の公開の台帳に載ります。載ると取り消せません。本名や会社名が入っていれば、先に PC の名前を変えてください。</p>`;
+const WSL_NOTE = () => `<p class="mute" data-wsl>この PC に入っている WSL の中の ssh を使います。鍵と設定も、Windows でなく WSL の中のものを使います。</p>
+    <details><summary>WSL が無い・WSL でも「ssh が見つからない」と出た</summary><p>管理者の権限があれば、Windows の「設定」→「システム」→「オプション機能」で「OpenSSH クライアント」を足せます。足したら、ふつうのコマンドに戻します。足せなければ、「開けなかった・使えない」を押してください。</p><div class="acts">${button("native", "足したので、ふつうのコマンドに戻す")}</div></details>`;
+const SSH_STEP = () => `<label>宛先<input id="dest" value="${S.dest}" placeholder="taro@macbook.local" autocomplete="off" spellcheck="false"></label>
+    <p class="mute">このブラウザーだけが覚え、nd-factory には送りません。パスワードと鍵は入れないでください。分からなければ、MacBook Pro のターミナルで <code>echo "$(whoami)@$(hostname)"</code> を打つと出ます。</p>
+    <p id="bad" role="alert" hidden>宛先は「利用者名@PC の名前」か、SSH の設定の名前で入れてください。「-」では始められません。</p>
+    <pre id="command">${command()}</pre><div class="acts">${button("copy", "コマンドをコピー")}</div>
+    <p>この PC の${S.wsl ? " PowerShell " : "ターミナル"}で打ちます。何も出ずに待ったままなら、つながっています。</p>
+    ${S.wsl ? WSL_NOTE() : ""}`;
+const WAYS = {
+  ssh: { title: "SSH で開く", ok: "つながったので、開く", body: () => `<p>この PC から MacBook Pro へ SSH で入れれば、何も入れずに開けます。</p>${SSH_STEP()}
+    <div class="acts">${button("port", "「Address already in use」と出た")}${S.wsl ? "" : button("wsl", "「ssh が見つからない」と出た（Windows）")}</div>
+    <details><summary>押すだけで開けるようにする（任意）</summary><p>この PC に補助プログラムを入れると、次からコマンドを打たずに開けます。入れなくても、会社の決まりで入れられなくても、上のコマンドで開けます。</p><div class="acts">${button("setup", "入れる手順を見る")}</div></details>` },
+  tailscale: { title: "Tailscale で開く", ok: "両方に入っているので、開く", body: () => `<p>MacBook Pro とこの端末の両方に Tailscale が入っていて、同じアカウントでログインしていれば、開けます。</p>${LEDGER}` },
+  enable: { title: "MacBook Pro の SSH を有効にして開く", ok: "有効にしたので、SSH で開く", body: () => `<p class="warn">MacBook Pro に、同じネットワークから入れる口が増えます。使うと決めたときだけ進めてください。</p>
+    <ol><li>MacBook Pro の「システム設定」→「一般」→「共有」で「リモートログイン」をオンにする</li><li>「アクセスを許可」を「次のユーザのみ」にし、自分だけを選ぶ</li><li>使い終わったら、オフに戻す</li></ol>` },
+  app: { title: "SSH のアプリで開く", ok: "つながったので、開く", body: () => `<p>ポートを転送できる SSH のアプリを、すでに使っている人だけの道です。手元のポート 18081 を、MacBook Pro の 127.0.0.1:18081 へ転送します。</p><p class="mute">アプリを切り替えると、転送が止まることがあります。</p>` },
+  install: { title: "Tailscale を入れて開く", ok: "入れたので、開く", body: () => `<ol><li>MacBook Pro とこの端末に Tailscale を入れる（無料）</li><li>両方で同じアカウントにログインする</li></ol>${LEDGER}` },
+};
+const device = () => (phone() ? "phone" : "pc");
+// 前に開けた道を先に出し、残りは決めた順のまま続ける
+const order = () => { const known = S.known[device()]; return [known, ...ORDER[device()].filter((id) => id !== known)].filter((id) => id !== null); };
+const way = () => {
+  if (S.way === null) return "";
+  const ids = order(), id = ids[S.way];
+  if (id === undefined) return `<section class="way" aria-label="開く道"><h3>この端末からは開けません</h3><p>MacBook Pro で開くか、会話で AI に表示を撮ってもらえます。</p><div class="acts">${button("first", "最初の道から試す", "pri")}</div></section>`;
+  const { title, ok, body } = WAYS[id];
+  return `<section class="way" aria-label="開く道" data-way="${id}"><p class="mute">${S.known[device()] === id ? "前にこの端末で開けた道" : `${S.way + 1} つ目の道（全部で ${ids.length}）`}</p><h3>${title}</h3>${body()}
+    <div class="acts">${button("opened", ok, "pri")}${button("next", "開けなかった・使えない")}</div></section>`;
+};
+const stateOf = (scene) => (["shared", "remote", "known", "helper", "cut", "wsl"].includes(scene) ? "running" : scene in REASON || scene === "nospace" ? "stopped" : scene);
+const env = (scene) => { const state = stateOf(scene); return `${state === "none" ? "" : `<p class="state" data-label><span class="dot" aria-hidden="true"></span>${LABEL[state]}</p>`}${BODY[scene]()}${stateOf(scene) === "running" ? way() : ""}`; };
 
 const PAGES = {
   project: (scene) => {
-    const live = ["running", "shared", "preparing", "remote", "failed"].includes(scene);
+    const live = ["running", "shared", "preparing", "remote", "known", "helper", "cut", "wsl", "failed"].includes(scene);
     return `<h1>acme/shop</h1>${said()}
     <section class="card" aria-label="会話"><h2>会話</h2><p class="talk">カートの数が増えない不具合を直しました。検証環境で開いて試せます。</p>
       <p class="mute">${scene === "shared" ? "このプロジェクトでは、ほかに 1 つのセッションが動いています。" : live ? "このプロジェクトで動いているセッションは、これだけです。" : ""}</p>
@@ -145,12 +191,41 @@ function draw() {
   document.documentElement.dataset.color = $("color").value;
   main.dataset.page = $("page").value;
   main.innerHTML = PAGES[$("page").value](scene);
+  if ($("dest") !== null) $("dest").oninput = () => { S.dest = $("dest").value.trim(); const good = S.dest === "" || DEST.test(S.dest); if (!good) S.dest = ""; $("bad").hidden = good; $("command").innerHTML = command(); };
   main.querySelectorAll("[data-op]").forEach((el) => { el.onclick = () => OPS[el.dataset.op](); });
 }
-const openAt = (place) => { S.said = `（モック）新しいタブで ${URLS[place]} を開きました`; draw(); };
+const openAt = (place) => { S.said = `（モック）新しいタブで ${URLS[place]()} を開きました`; S.way = null; draw(); };
+// 所有PC でない端末から開く。補助プログラムか、覚えた Tailscale があれば、押すだけで開く
+const openAway = () => {
+  if (S.helper && !phone()) openAt("ssh");
+  else if (["tailscale", "install"].includes(S.known[device()])) openAt("tailscale");
+  else { S.way = 0; S.said = ""; draw(); }
+};
+// 場面を選んだときの、覚えた道と補助プログラムの有無
+const enter = () => {
+  const { value: scene } = $("scene");
+  const away = ["remote", "known", "helper", "cut", "leftover", "wsl"].includes(scene);
+  Object.assign(S, { way: scene === "remote" || scene === "wsl" ? 0 : null, same: away ? "other" : null, helper: scene === "helper", wsl: scene === "wsl", dest: ["known", "cut", "wsl"].includes(scene) ? "taro@macbook.local" : "", port: 18081 });
+  S.known = scene === "known" || scene === "cut" ? { pc: "ssh", phone: "tailscale" } : { pc: null, phone: null };
+};
 const OPS = {
-  open: () => { if (phone()) openAt("other"); else if (S.same === null) $("where").showModal(); else openAt(S.same); },
-  stop: () => go("stopped"),
+  open: () => { if (phone() || S.same === "other") openAway(); else if (S.same === null) $("where").showModal(); else openAt("same"); },
+  next: () => { S.way += 1; S.said = ""; draw(); },
+  first: () => { S.way = 0; S.known[device()] = null; draw(); },
+  // 開けた道を、この端末に覚える。SSH を有効にした後は、SSH の道のコマンドへ進む
+  opened: () => {
+    const id = order()[S.way];
+    if (id === "enable") { S.known[device()] = "ssh"; S.way = 0; draw(); return; }
+    if (id === "ssh" && S.dest === "") { S.said = "先に宛先を入れてください"; draw(); return; }
+    S.known[device()] = id === "install" ? "tailscale" : id;
+    openAt(id === "ssh" || id === "app" ? "ssh" : "tailscale");
+  },
+  wsl: () => { S.wsl = true; S.said = "WSL を通すコマンドに替えました。もう一度コピーして、PowerShell で打ってください。"; draw(); },
+  native: () => { S.wsl = false; S.said = "ふつうのコマンドに戻しました。"; draw(); },
+  port: () => { S.port = 28081; S.said = "手元のポートを 28081 に替えました。もう一度コピーして打ってください。"; draw(); },
+  copy: () => { S.said = "（モック）コマンドをコピーしました"; draw(); },
+  setup: () => { S.said = "（モック）補助プログラムを入れる 1 行のコマンドを出しました"; draw(); },
+  stop: () => { S.way = null; go("stopped"); },
   // ほかのセッションが動いていれば、検証環境は止めない
   end: () => { if ($("scene").value === "shared") go("running", "セッションを止めました。"); else go("linked", "セッションを止めました。検証環境も止めました。"); },
   space: () => { S.said = "（モック）所有PC の「ストレージ」を開きました"; draw(); },
@@ -158,10 +233,10 @@ const OPS = {
   start: () => go("running", "動かしました。"),
   remove: () => $("remove").showModal(),
   ask: () => go("preparing", "会話で頼みました。"),
-  ready: () => go("running", "つながりました。"),
 };
-$("where").onclose = () => { const answer = $("where").returnValue; if (answer !== "") { S.same = answer; openAt(answer); } };
+$("where").onclose = () => { const answer = $("where").returnValue; if (answer !== "") { S.same = answer; if (answer === "same") openAt("same"); else openAway(); } };
 $("remove").onclose = () => { if ($("remove").returnValue === "ok") go("none", "消しました。"); $("remove").returnValue = ""; };
+enter();
 draw();
 </script>
 </body>
