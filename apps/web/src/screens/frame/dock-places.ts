@@ -13,7 +13,7 @@ import { approvalKey, waitingPath } from "./bell-items.ts";
 // 開いているファイルのタブは、置き場（screens/local/editor-open-files.ts）が持つので、ここでは URL が指しているセッションだけを持つ
 
 /** URL の ?panel= の種類ごとの、パネルの配置で出すパネル。エディターはセッションで最後に見たファイルのタブに、承認待ちの詳細は行ごとの、実行の詳細と実行の会話は実行ごとの、受け入れテストの詳細はテストごとのパネルに出す */
-const DOCK_OF = { queue: "progress", run: "run", talk: "run", test: "test", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, "progress" | "run" | "test" | "waiting" | "editor">;
+const DOCK_OF = { queue: "progress", scenarios: "scenarios", run: "run", talk: "run", test: "test", approval: "waiting", question: "waiting", verification: "waiting", editor: "editor" } as const satisfies Record<PanelKind, "progress" | "scenarios" | "run" | "test" | "waiting" | "editor">;
 
 /** 会話のページ（R17）のパスか */
 export const isSessionPath = (pathname: string): boolean => idsOfPath(pathname) !== null;
@@ -37,7 +37,8 @@ function dockPanelOf(at: Pick<Place, "pathname" | "search">): DockPanelId | Sess
   const dock = DOCK_OF[kind];
   if (dock === "editor") return sessionFilesId(ids);
   if (dock === "run") return runIdOf(ids, at.search);
-  return dock === "test" ? testIdOf(ids, at.search) : "progress";
+  if (dock === "test") return testIdOf(ids, at.search);
+  return dock === "scenarios" ? dock : "progress";
 }
 
 /** 受け入れテストの詳細を指す後ろの値の、パネルの id */
@@ -79,6 +80,8 @@ function itemOf({ pathname, search }: Pick<Place, "pathname" | "search">): strin
 /** 横のパネルが出している場所。@internal テストが場所を作るのに使う */
 export type DockPlaces = {
   readonly progress: Place | null;
+  // 最後にフォーカスのあった会話のシナリオ。ミッションのセッションのほかでは null
+  readonly scenarios: Place | null;
   // 開いている承認待ちの詳細ごとの、R16 の場所
   readonly details: Readonly<Record<DetailPanelId, Place>>;
   // 最後に見た承認待ちの詳細。閉じたら null。サイドバーの一覧で、この行に印を付ける
@@ -96,11 +99,11 @@ export type DockPlaces = {
 };
 
 /** @internal */
-export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, progress: null, details: {}, detail: null, runs: {}, run: null };
+export const NO_PLACES: DockPlaces = { talk: null, pinned: false, url: null, progress: null, scenarios: null, details: {}, detail: null, runs: {}, run: null };
 
 /** そのパネルが出している場所。開いていなければ null */
 export function dockPlace(places: DockPlaces, id: DockPanelId): Place | null {
-  if (id === "progress") return places.progress;
+  if (id === "progress" || id === "scenarios") return places[id];
   return (isDetailPanelId(id) ? places.details[id] : places.runs[id]) ?? null;
 }
 
@@ -127,17 +130,17 @@ export function shownRun({ runs, run }: DockPlaces, containerId: string): string
 
 /** 開いている横のパネルと、その場所 */
 export const openDocks = (places: DockPlaces): { id: DockPanelId; place: Place }[] =>
-  (["progress", ...openDetailTabs(places).map(({ id }) => id)] as const).flatMap((id) => {
+  (["progress", "scenarios", ...openDetailTabs(places).map(({ id }) => id)] as const).flatMap((id) => {
     const place = dockPlace(places, id);
     return place === null ? [] : [{ id, place }];
   });
 
-/** 開いている横のパネルのうち、会話の部品が中身を描くもの（進捗） */
+/** 開いている横のパネルのうち、会話の部品が中身を描くもの（進捗とシナリオ） */
 export const talkDocks = (places: DockPlaces): { id: DockPanelId; place: Place }[] => openDocks(places).filter(({ id }) => !isDetailTabId(id));
 
 /** そのパネルの場所を替える。null で閉じる */
 function withDock(places: DockPlaces, id: DockPanelId, place: Place | null): DockPlaces {
-  if (id === "progress") return { ...places, progress: place };
+  if (id === "progress" || id === "scenarios") return { ...places, [id]: place };
   if (isDetailPanelId(id)) {
     const { [id]: _closed, ...others } = places.details;
     return place === null ? { ...places, details: others, detail: places.detail === id ? null : places.detail } : { ...places, details: { ...places.details, [id]: place } };
@@ -164,6 +167,12 @@ const queueAt = (pathname: string): Place => ({ pathname, search: withPanel("", 
 
 /** 今の会話に合わせた進捗。会話が無ければ閉じる */
 const following = (talk: string | null): Place | null => (talk === null ? null : queueAt(talk));
+
+/** 会話のシナリオの場所。進捗と同じく、フォーカスを移さない。会話が無ければ閉じる */
+const scenariosOf = (talk: string | null): Place | null => (talk === null ? null : { pathname: talk, search: withPanel("", { panel: "scenarios" }), state: { stay: true }, key: "" });
+
+/** 開いているシナリオを、最後にフォーカスのあった会話に合わせる。固定は無い */
+const withScenarios = (places: DockPlaces): DockPlaces => (places.scenarios === null || places.scenarios.pathname === places.talk ? places : { ...places, scenarios: scenariosOf(places.talk) });
 
 /** URL が at に移った後の進捗（next）を、そのまま残すか。偽なら今の会話に合わせる */
 function keepsProgress({ url, talk, pinned, progress }: DockPlaces, at: Place, byFocus: boolean): boolean {
@@ -196,7 +205,7 @@ export function placeAt(places: DockPlaces, at: Place, traveled = false): DockPl
   const detail = url !== null && isDetailPanelId(url) ? url : null;
   const opened = url === null || isSessionFilesId(url) ? places : withDock(places, url, detail === null ? at : detailPlace(at, itemOfDetail(detail)));
   const run = url !== null && isTalkDetailId(url) ? url : null;
-  const next = { ...opened, detail: detail ?? opened.detail, run: run ?? opened.run, url, talk, pinned };
+  const next = withScenarios({ ...opened, detail: detail ?? opened.detail, run: run ?? opened.run, url, talk, pinned });
   return keepsProgress(next, at, byFocus) ? next : { ...next, progress: following(talk) };
 }
 
@@ -207,15 +216,15 @@ export const sideListPlace = ({ details, detail }: DockPlaces): Place => (detail
 export function withoutSession(places: DockPlaces, pathname: string, next: string | null): DockPlaces {
   const talk = places.talk === pathname ? next : places.talk;
   const { progress } = places;
-  return {
+  return withScenarios({
     ...places,
     talk,
     ...(progress?.pathname === pathname ? { progress: following(talk), pinned: false } : {}),
-  };
+  });
 }
 
 /** 覚えた配置で開いていたもの。pin は進捗を固定した会話のパス、talk は会話のペインで選んでいた会話のパス、details は承認待ちの詳細、runs は実行の詳細・受け入れテストの詳細と、覚えた URL */
-type KeptPlaces = { progress: boolean; pin: string | null; talk: string | null; details: readonly DetailPanelId[]; runs: readonly { id: TalkDetailId; to: string }[] };
+type KeptPlaces = { progress: boolean; scenarios: boolean; pin: string | null; talk: string | null; details: readonly DetailPanelId[]; runs: readonly { id: TalkDetailId; to: string }[] };
 
 /** 前の形から引き継ぐときの、フォーカスのあった横のパネル。ほかのパネルにあったか、どこにも無ければ null */
 type CarriedFocus = { focus: DockPanelId | null };
@@ -237,6 +246,7 @@ export function restored(before: DockPlaces, kept: KeptPlaces, carried: CarriedF
     ...places,
     talk,
     progress,
+    scenarios: places.scenarios ?? (kept.scenarios ? scenariosOf(talk) : null),
     runs: { ...runs, ...places.runs },
     details: { ...details, ...places.details },
     pinned: carried !== null && places.progress !== null ? places.pinned : kept.pin !== null && progress?.pathname === kept.pin,
@@ -247,7 +257,7 @@ export type DockPanels = {
   places: DockPlaces;
   // 実行が動いている会話の進捗を、利用者が閉じていなければ開く
   offer: (pathname: string) => void;
-  // 利用者が閉じていても、最後にフォーカスのあった会話の進捗を開く
+  // 利用者が閉じていても、最後にフォーカスのあった会話の進捗とシナリオを開く
   reopen: () => void;
   // パネルを閉じる。URL がそのパネルを指していれば、会話へ移る。会話が無ければ残った詳細のタブへ、それも無ければ一覧へ移る
   close: (id: DockPanelId) => void;
@@ -257,8 +267,14 @@ export type DockPanels = {
   restore: (kept: KeptPlaces, carried: CarriedFocus | null) => void;
 };
 
-/** 会話の横のパネルの場所を覚える。enabled は、パネルの配置で描く幅か */
-export function useDockPanels(enabled: boolean): DockPanels {
+/** 会話のシナリオの一覧を出すか。まだ分からなければ null */
+export type HasScenarios = (ids: SessionIds) => boolean | null;
+
+/** シナリオを閉じたことを覚える鍵 */
+const SCENARIOS_CLOSED_KEY = "nd-scenarios-pane-closed";
+
+/** 会話の横のパネルの場所を覚える。enabled は、パネルの配置で描く幅か。シナリオは、hasScenarios の会話を見ている間、利用者が閉じていなければいつも開く */
+export function useDockPanels(enabled: boolean, hasScenarios: HasScenarios = () => false): DockPanels {
   const location = useLocation();
   const navigate = useNavigate();
   const traveled = useNavigationType() === "POP";
@@ -272,6 +288,7 @@ export function useDockPanels(enabled: boolean): DockPanels {
     });
   }, []);
   const [closed, setClosed] = useRememberedFlag(PROGRESS_CLOSED_KEY);
+  const [scenariosClosed, setScenariosClosed] = useRememberedFlag(SCENARIOS_CLOSED_KEY);
   let now = kept.places;
   if (enabled && kept.seen !== location) {
     now = placeAt(kept.places, location, traveled);
@@ -281,12 +298,24 @@ export function useDockPanels(enabled: boolean): DockPanels {
   useEffect(() => {
     if (opened) setClosed(false);
   }, [opened, location, setClosed]);
+  const opensScenarios = enabled && now.url === "scenarios";
+  useEffect(() => {
+    if (opensScenarios) setScenariosClosed(false);
+  }, [opensScenarios, location, setScenariosClosed]);
+  // 出す会話か分かるまでは、覚えた配置か URL で開いたものをそのまま残す
+  const talkIds = now.talk === null ? null : idsOfPath(now.talk);
+  const offersScenarios = enabled && talkIds !== null && hasScenarios(talkIds);
+  const places = useMemo((): DockPlaces => {
+    if (offersScenarios === false) return now.scenarios === null ? now : { ...now, scenarios: null };
+    return now.scenarios === null && offersScenarios === true && !scenariosClosed ? { ...now, scenarios: scenariosOf(now.talk) } : now;
+  }, [now, offersScenarios, scenariosClosed]);
 
   const offer = useCallback((pathname: string) => setPlaces((p) => (closed || p.progress !== null || p.talk !== pathname ? p : { ...p, progress: queueAt(pathname) })), [closed, setPlaces]);
   const reopen = useCallback(() => {
     setClosed(false);
+    setScenariosClosed(false);
     setPlaces((p) => (p.progress === null ? { ...p, progress: following(p.talk) } : p));
-  }, [setClosed, setPlaces]);
+  }, [setClosed, setScenariosClosed, setPlaces]);
   const leave = useCallback((pathname: string, next: string | null) => setPlaces((p) => withoutSession(p, pathname, next)), [setPlaces]);
   const restore = useCallback((kept: KeptPlaces, carried: CarriedFocus | null) => setPlaces((p) => restored(p, kept, carried)), [setPlaces]);
   const { talk, url, progress } = now;
@@ -294,13 +323,14 @@ export function useDockPanels(enabled: boolean): DockPanels {
     (id: DockPanelId) => {
       setPlaces((p) => ({ ...withDock(p, id, null), ...(id === "progress" ? { pinned: false } : {}) }));
       if (id === "progress") setClosed(true);
+      if (id === "scenarios") setScenariosClosed(true);
       if (url !== id) return;
       const left = lastDetailTab(withDock(now, id, null))?.place;
       if (talk !== null) void navigate(talk, { replace: true });
       else if (left !== undefined) void navigate({ pathname: left.pathname, search: left.search }, { replace: true, state: BY_FOCUS });
       else void navigate(routePath("R2"), { replace: true, state: { showList: true } });
     },
-    [navigate, now, setClosed, setPlaces, talk, url],
+    [navigate, now, setClosed, setScenariosClosed, setPlaces, talk, url],
   );
   const togglePin = useCallback(
     () => setPlaces((p) => (p.pinned ? { ...p, pinned: false, progress: p.progress?.pathname === p.talk ? p.progress : following(p.talk) } : { ...p, pinned: true })),
@@ -317,5 +347,5 @@ export function useDockPanels(enabled: boolean): DockPanels {
   useEffect(() => {
     if (aligned !== null) void navigate({ pathname: aligned.pathname, search: aligned.search }, { replace: true, state: aligned.state });
   }, [aligned, navigate]);
-  return useMemo(() => ({ places: now, offer, reopen, close, togglePin, leave, restore }), [now, offer, reopen, close, togglePin, leave, restore]);
+  return useMemo(() => ({ places, offer, reopen, close, togglePin, leave, restore }), [places, offer, reopen, close, togglePin, leave, restore]);
 }

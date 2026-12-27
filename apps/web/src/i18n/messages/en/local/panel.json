@@ -2,6 +2,7 @@
   "local": {
     "panel": {
       "queue": "Progress",
+      "scenarios": "Scenarios",
       "run": "Run details",
       "test": "Acceptance test details",
       "approval": "Approval material",

@@ -129,6 +129,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/scenarios.md",
+      "id": "scenarios",
+      "audience": "user",
+      "en": {
+        "title": "Start a task from the Scenarios list",
+        "summary": "In a mission mode session, pick something to make or a setting to go through, and start it from the list"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/onboarding.md",
       "id": "onboarding",
       "audience": "user",

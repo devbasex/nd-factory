@@ -5,8 +5,6 @@
       "open": "Continue thinking",
       "others": "Other themes",
       "allThemes": "All themes",
-      "newTitle": "Start thinking about something new",
-      "newLead": "Start thinking about a new theme in this conversation",
       "newAction": "Start in this conversation",
       "material": {
         "title": "Something to think about",
@@ -18,12 +16,18 @@
       },
       "newPrompt": "I want to start thinking about a new theme. First, let us decide the aim together",
       "makeTitle": "Make something new",
-      "makeLead": "Pick a kind of thing to make, then answer questions to settle the requirements. You can start without filling in the field below",
+      "makeLead": "Pick what to make, then answer questions to settle the requirements",
       "wish": "What you want to make (optional)",
       "scenarioPrompt": "Start with the scenario \"{{name}}\" ({{id}})",
       "wishLine": "What I want to make: {{text}}",
       "setupTitle": "Continue the setup",
-      "setupLead": "Pick one and the conversation walks you through it step by step"
+      "setupLead": "Pick one and the conversation walks you through it step by step",
+      "makeStart": "Start",
+      "blocked": {
+        "stopped": "The session is stopped. Resume it to start a scenario",
+        "offline": "You are offline. Connect to the internet to start a scenario",
+        "working": "Claude is responding. You can start a scenario when it finishes"
+      }
     }
   }
 }

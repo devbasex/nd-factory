@@ -6,7 +6,7 @@ import { ActionNotes } from "../shared/settings-parts.tsx";
 import { useMissionStart } from "../work/mission-start.tsx";
 
 // セットアップの終わりのページの「残りの設定を続ける」（docs/nd-factory/mission-scenarios.md の「セットアップからのつなぎ」）。
-// ミッションのセッションを始め、「設定を進める」の並ぶ開始のページへ移る。会話へは何も送らない。
+// ミッションのセッションを始め、「シナリオ」に「設定を進める」の並ぶ会話へ移る。会話へは何も送らない。
 // 出すかどうか（フィーチャートグル mission_scenarios）は、呼び手が決める
 
 type ContinueProps = { client: RouteClient<"R2">; io: ScreenIo; online: boolean };
