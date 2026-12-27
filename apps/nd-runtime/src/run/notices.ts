@@ -118,7 +118,7 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     );
     for (const { containerId, sessionId } of notices) {
       const reason = failed.get(keyOf(containerId, sessionId));
-      if (reason !== undefined && reason !== unchecked.get(keyOf(containerId, sessionId))) log("session_state_unchecked", { container_id: containerId, session_id: sessionId, reason });
+      if (reason !== undefined && reason !== unchecked.get(keyOf(containerId, sessionId))) log("session_state_unchecked", { session_id: containerId, conversation_id: sessionId, reason });
     }
     unchecked = failed;
   };

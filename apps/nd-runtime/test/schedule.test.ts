@@ -1,5 +1,7 @@
+import { RUNTIME_LOG_PC_REQUESTS } from "@nd-factory/contracts/runtime-log";
 import { describe, expect, it } from "vitest";
 import { nextSend, pickBatch, type SendView } from "../src/run.ts";
+import type { RequestKind } from "../src/schedule.ts";
 
 // 何を送るかの選び方。時計と状態だけを受ける関数なので、規則を 1 行ずつ確かめる
 
@@ -363,5 +365,13 @@ describe("pickBatch", () => {
 
   it("送っていないバイト列も変わった status も無ければ空", () => {
     expect(pickBatch([], [], limits)).toEqual({ chunks: [], statuses: [] });
+  });
+});
+
+describe("ログの対応表の、PC 全体で 1 本の要求", () => {
+  const kinds: readonly RequestKind[] = RUNTIME_LOG_PC_REQUESTS;
+
+  it.each(["chunk", "session_secrets", "cloud_tokens", "session_messages", "browser_connections", "session_reports", "approval"] satisfies RequestKind[])("セッションの分を運ぶ %s は入れない", (kind) => {
+    expect(kinds).not.toContain(kind);
   });
 });

@@ -13,7 +13,7 @@ import { type ClientContext, sendSigned, type SendResult } from "./client.ts";
 import { download, type DownloadLimits } from "./download.ts";
 import { reloadService, restartCommand, RUNTIME_FILE } from "./install.ts";
 import type { Io } from "./io.ts";
-import { openLog } from "./logs.ts";
+import { openLog, type RuntimeLog } from "./logs.ts";
 import type { RuntimeContainer } from "./runtime-container.ts";
 import { nodeMarker, type NodeEnv, nodeSwitchState, rollbackNode, RUNNING_NODE, runningOn, settleNode, switchNode } from "./node-switch.ts";
 import { detectOwnService } from "./own-service.ts";
@@ -109,7 +109,7 @@ export type RuntimeUpdaterDeps = {
   node?: NodeEnv | undefined;
   /** nd ランタイムのコンテナの部分の置き先。無ければ、コンテナの部分を入れない */
   container?: Pick<RuntimeContainer, "stale" | "update" | "keep"> | undefined;
-  log: (kind: string, fields?: Record<string, unknown>) => void;
+  log: RuntimeLog;
 };
 
 /** 見張りは、このプロセスと常駐サービスの終了に巻き込まれないよう、別のプロセスグループで起こす */

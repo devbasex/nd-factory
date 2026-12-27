@@ -2,7 +2,7 @@ import { createClock } from "@nd-factory/core/clock";
 import type { ClientContext } from "../client.ts";
 import type { Io } from "../io.ts";
 import { loadSigner } from "../keystore.ts";
-import { openLog, type RuntimeLogger } from "../logs.ts";
+import { openLog, type RuntimeLog, type RuntimeLogger } from "../logs.ts";
 import { access } from "node:fs/promises";
 import { orMissing, type RuntimeState, updateState } from "../state.ts";
 import type { RunDeps } from "./deps.ts";
@@ -18,8 +18,6 @@ export type RegisteredState = RuntimeState & Required<Pick<RuntimeState, "api" |
 export const isRegistered = (state: RuntimeState | null): state is RegisteredState =>
   state?.api !== undefined && state.token !== undefined && state.key_jwk !== undefined && state.key_storage !== undefined;
 
-type RunLog = (kind: string, fields?: Record<string, unknown>) => void;
-
 export type RunBase = {
   readonly dir: string;
   readonly io: Io;
@@ -32,7 +30,7 @@ export type RunBase = {
   /** 止める合図 */
   readonly signal: AbortSignal | undefined;
   readonly waker: Waker;
-  readonly log: RunLog;
+  readonly log: RuntimeLog;
   readonly logger: RuntimeLogger;
   /** 署名した要求を送るのに要るもの */
   readonly ctx: ClientContext;
@@ -65,12 +63,13 @@ export function createBase(dir: string, io: Io, deps: RunDeps, initial: Register
   const logger = deps.logger ?? openLog(dir, now);
   const logAt = new Map<string, number>();
   /** 同じ種類（送信の失敗は、送信の種類ごと）は 1 分に 1 回まで。理由の種類とラッパーの ID だけを `logs/` に書く（会話のパス・中身・token は書かない） */
-  const log = (kind: string, fields: Record<string, unknown> = {}): void => {
+  const log: RuntimeLog = (name, fields) => {
     const at = now();
-    const key = `${kind}:${String(fields["kind"] ?? "")}:${String(fields["session_id"] ?? "")}:${String(fields["reason"] ?? "")}`;
+    const values: Record<string, unknown> = fields ?? {};
+    const key = [name, ...["kind", "session_id", "conversation_id", "reason"].map((field) => String(values[field] ?? ""))].join(":");
     if (at - (logAt.get(key) ?? Number.NEGATIVE_INFINITY) < LOG_REPEAT_MS) return;
     logAt.set(key, at);
-    logger.warn(kind, fields);
+    logger.warn(name, fields);
   };
   const kept: (() => Partial<RuntimeState>)[] = [];
   return {

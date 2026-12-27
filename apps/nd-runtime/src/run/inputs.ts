@@ -28,6 +28,9 @@ const LANDING_WAIT_MS = 60_000;
 /** 端末の仕事に渡す、会話の指し方 */
 const conversationOf = ({ containerId, sessionId, process }: SessionNotice) => ({ session_id: containerId, conversation_id: sessionId, process: process ?? null });
 
+/** ログに書く、入力の先のセッションと会話 */
+const placeOf = ({ container_id, session_id }: MachineInput): { session_id: string; conversation_id: string } => ({ session_id: container_id, conversation_id: session_id });
+
 export type InputsDeps = {
   readonly link: Link;
   readonly collector: CollectorContext;
@@ -124,9 +127,9 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
   /** 文に添えた画像の受け取り。取れなければ、入力を受け取り直して、新しい取り出し先で試す */
   const messageImages = createMessageImages({
     place: (input, image) => (dev.relay.knows(input.container_id) ? dev.relay.image(dev.added(), input, image) : imageOnce(collector, input, image)),
-    onSettled: (result, { session_id }) => {
+    onSettled: (result, input) => {
       if (result === "retry") inputsDue = true;
-      if (result !== "ready") log("message_image_not_placed", { session_id, reason: result });
+      if (result !== "ready") log("message_image_not_placed", { ...placeOf(input), reason: result });
       waker.wake();
     },
     signal,
@@ -139,12 +142,12 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
       if (paths === null) continue;
       // この 1 行の形は、フロントも会話ログから読み分ける。エージェントが組んだ文と別のセッションから届いた文には、人の印を付けない（packages/contracts/src/hook-notice.ts）
       const from = inputMark(ownerName, input.origin, input.from_short_id);
-      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers, ...paths.map((path, i) => imageLineOf(i + 1, path))].join("\n") }))) log("message_not_placed", { session_id: input.session_id });
+      if (!(await putMessageAt(input, { input_id: input.input_id, text: [from, ...input.answers, ...paths.map((path, i) => imageLineOf(i + 1, path))].join("\n") }))) log("message_not_placed", placeOf(input));
     }
     for (const input of plan.answers) {
       if (placedInputs.has(input.input_id)) continue;
       if (await putAnswerAt(input, { input_id: input.input_id, answers: input.answers })) placedInputs.add(input.input_id);
-      else log("answer_not_placed", { session_id: input.session_id });
+      else log("answer_not_placed", placeOf(input));
     }
   };
 
@@ -186,7 +189,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
       if (state !== null) interrupted.set(input.input_id, state);
       else {
         inputs = inputs.filter((i) => i !== input);
-        log("response_not_interrupted", { session_id: input.session_id });
+        log("response_not_interrupted", placeOf(input));
       }
     }
   };
@@ -209,7 +212,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     if (result === "typed" || result === "half") typedCommands.set(input.input_id, { command: parsed.command, at: now(), sessionId: notice.sessionId });
     if (result === "typed") return;
     reportCommand(input.input_id, result === "half" ? { state: "failed", failure: "unconfirmed" } : { state: "pending" });
-    log("command_not_typed", { session_id: input.session_id, reason: result });
+    log("command_not_typed", { ...placeOf(input), reason: result });
   };
   /** 受け取った許す命令を、端末へ打ち込む（machine-inputs.md の「端末へ打ち込む決まり」）。結果は次に返す */
   const typeCommands = async (): Promise<void> => {
@@ -257,7 +260,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
 
   /** 会話へ渡せなかった文を、診断のログに残す。文の中身は書かない */
   const logUndelivered = (input: MachineInput): void => {
-    const fields = { session_id: input.session_id, ...(input.origin === undefined ? {} : { origin: input.origin }) };
+    const fields = { ...placeOf(input), ...(input.origin === undefined ? {} : { origin: input.origin }) };
     if (lostMessages.has(input.input_id)) return log("message_not_landed", fields);
     const reason = isRefused(input) ? "input_off" : messageImages.failed(input.input_id) ? "image_not_placed" : "conversation_closed";
     log("message_not_delivered", { ...fields, reason });

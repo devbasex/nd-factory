@@ -1,7 +1,8 @@
 import { appendFileSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { createLogger, type Logger } from "@nd-factory/core/log";
+import type { RuntimeLogFields, RuntimeLogName } from "@nd-factory/contracts/runtime-log";
+import { createLogger } from "@nd-factory/core/log";
 import { LOG_DIR } from "./status.ts";
 
 // nd ランタイムのログ。状態ディレクトリの `logs/` に、日付ごとのファイル（`nd-runtime-<YYYY-MM-DD>.log`）へ 1 行の JSON で足し、
@@ -14,8 +15,12 @@ const TOTAL_MAX_BYTES = 10 * 1024 * 1024;
 const FILE_MAX_BYTES = 5 * 1024 * 1024;
 const LOG_NAME = /^nd-runtime-\d{4}-\d{2}-\d{2}(?:\.\d+)?\.log$/;
 
+/** 1 行を書く関数。書ける名前と項目は、行の対応表（packages/contracts/src/runtime-log.ts）が決める。行を足すときは、先に表へ種類・出す範囲・出す項目を書く */
+export type RuntimeLog = <N extends RuntimeLogName>(name: N, fields?: RuntimeLogFields<N>) => void;
+/** 重さごとの書き手 */
+export type LogWriter = { readonly info: RuntimeLog; readonly warn: RuntimeLog; readonly error: RuntimeLog };
 /** ログを書けなかったかを持つロガー（`nd-runtime status` の「ログを書けません」） */
-export type RuntimeLogger = Logger & { failed(): boolean };
+export type RuntimeLogger = LogWriter & { failed(): boolean };
 
 /** `logs/` の下の、変更の時刻が 7 日より前のファイルを消し、残りの合計が 10 MB を超えていれば古いファイルから消す */
 export async function rotateLogs(dir: string, nowMs: number): Promise<void> {

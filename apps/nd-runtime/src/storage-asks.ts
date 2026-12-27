@@ -5,7 +5,6 @@ import { agentMarkOf } from "@nd-factory/contracts/hook-notice";
 import type { StorageStage } from "@nd-factory/contracts/rows/local";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import type { Logger } from "@nd-factory/core/log";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { NOT_DELIVERED, type RelayReading, relayRequestsOf, type RelayWait, relayAndWait, writeRelayResult } from "./approval-triages.ts";
@@ -14,6 +13,7 @@ import { RELAY_ROOT } from "./collect.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
+import type { LogWriter } from "./logs.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { readFlowingIssues } from "./session-queues.ts";
@@ -222,7 +222,7 @@ type ActionOutcome = "done" | "changed" | "failed";
 
 export type StorageAsksDeps = {
   now: () => number;
-  logger: Pick<Logger, "info" | "warn">;
+  logger: Pick<LogWriter, "info" | "warn">;
   /** このマシンのセッション。止まっているものも含む */
   sessions: () => Promise<readonly SessionState[]>;
   /** セッションの候補を集める。読めなければ null */
