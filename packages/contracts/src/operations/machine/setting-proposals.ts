@@ -1,3 +1,4 @@
+// 設定の案の、マシンの経路の形。ファイルの名前に plan を使わない（理由は ../setting-proposals.ts の先頭と同じ）
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { ndfAccountName, ndfAuthKind, ndfAuthState, wrapperId } from "../../rows/local.ts";
@@ -9,7 +10,7 @@ import { requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#1598");
 
-export const SETTING_PLANS_OPERATIONS = [
+export const SETTING_PROPOSALS_OPERATIONS = [
   // ミッションのセッションが、今の設定を読むか、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
   self("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
 ] as const;

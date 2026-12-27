@@ -27,7 +27,7 @@ import { SESSION_HANDOFFS_OPERATIONS } from "./machine/session-handoffs.ts";
 import { SESSION_INSTRUCTIONS_OPERATIONS } from "./machine/session-instructions.ts";
 import { SESSION_MESSAGES_OPERATIONS } from "./machine/session-messages.ts";
 import { SESSION_SECRETS_OPERATIONS } from "./machine/session-secrets.ts";
-import { SETTING_PLANS_OPERATIONS } from "./machine/setting-plans.ts";
+import { SETTING_PROPOSALS_OPERATIONS } from "./machine/setting-proposals.ts";
 import { SETTINGS_BACKUPS_OPERATIONS } from "./machine/settings-backups.ts";
 
 export * from "./machine/acceptance-tests.ts";
@@ -62,7 +62,7 @@ export * from "./machine/session-messages.ts";
 export * from "./machine/session-projects.ts";
 export * from "./machine/session-queues.ts";
 export * from "./machine/session-secrets.ts";
-export * from "./machine/setting-plans.ts";
+export * from "./machine/setting-proposals.ts";
 export * from "./machine/settings-backups.ts";
 export * from "./machine/shared.ts";
 export * from "./machine/socket.ts";
@@ -95,7 +95,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   ...SESSION_INSTRUCTIONS_OPERATIONS,
   ...SESSION_MESSAGES_OPERATIONS,
   ...SESSION_SECRETS_OPERATIONS,
-  ...SETTING_PLANS_OPERATIONS,
+  ...SETTING_PROPOSALS_OPERATIONS,
   ...SETTINGS_BACKUPS_OPERATIONS,
 ] as const;
 
