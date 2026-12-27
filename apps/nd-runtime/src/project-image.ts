@@ -6,6 +6,8 @@ import { buildArgs, digest, SESSION_IMAGE_LABEL, type SessionFiles } from "./ses
 
 /** プロジェクトのイメージの名前。nd ランタイムだけが付け、片付けでは、この名前のタグのうち今のものでも使われているものでもないものを消す */
 export const PROJECT_IMAGE_NAME = "nd-project";
+/** プロジェクトのイメージのタグ。決めた操作を頼む側が渡すのは要約値だけで、名前は本体が付ける */
+export const projectImage = (digest: string): string => `${PROJECT_IMAGE_NAME}:${digest}`;
 /** セッションのコンテナに付ける、使ったプロジェクトの Dockerfile の要約値のラベル。共通のイメージで始めたときは PROJECT_DOCKERFILE_NONE */
 export const PROJECT_DOCKERFILE_LABEL = "dev.nd-factory.project-dockerfile";
 export const PROJECT_DOCKERFILE_NONE = "none";
@@ -20,7 +22,7 @@ export const projectDockerfileDigest = (dockerfile: string): string => digest([d
  * 共通のイメージの ID を入れるので、共通のイメージを同じタグのまま組み立て直しても、プロジェクトのイメージのタグが替わる
  */
 export function projectImageTag(commonImageId: string, dockerfile: string, files: SessionFiles): string {
-  return `${PROJECT_IMAGE_NAME}:${digest([commonImageId, dockerfile, ...FINISHING_FILES.map((name) => files[name])])}`;
+  return projectImage(digest([commonImageId, dockerfile, ...FINISHING_FILES.map((name) => files[name])]));
 }
 
 /**

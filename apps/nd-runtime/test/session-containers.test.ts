@@ -20,7 +20,7 @@ import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
 import { buildStepIn, buildSteps, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
-import { createSessionManager } from "../src/session-manager.ts";
+import { createOperatingManager } from "./fixtures/session-manager.ts";
 import { IN_SUB_REPO } from "../src/session-queues.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
@@ -148,6 +148,8 @@ function fakeDocker() {
       if (first === "container" && args.includes("--format")) {
         const found = fake.containers.get(String(args.at(-1)));
         if (found === undefined) return bad(1, "Error: No such container");
+        // 決めた操作が、打つ前に相手を確かめる読み取り。ID は名前と同じにする
+        if (args.some((a) => a.includes("{{.Id}}"))) return ok(`${String(args.at(-1))} ${found.labels["dev.nd-factory.machine"]} ${found.labels["dev.nd-factory.role"]}\n`);
         // 収集コンテナは、作ったイメージの名前を `sh` の前に持つ。ID は作った名前ごとに 1 つとする
         const from = found.args[found.args.indexOf("sh") - 1] ?? "";
         return ok(args.some((a) => a.includes("{{.Config.Image}}")) ? `${found.running} sha256:${from} ${from}\n` : `${found.running}\n`);
@@ -189,7 +191,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createOperatingManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -1028,7 +1030,7 @@ describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「�
     docker.calls.length = 0;
     expect(await process(m, instruction({ generation: 2 }))).toMatchObject([{ kind: "running" }]);
     expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
-    expect(docker.calls).not.toContainEqual(["rm", NAMES.sidecar]);
+    expect(docker.calls).not.toContainEqual(["rm", "--force", NAMES.sidecar]);
   });
 
   it("設定の前に作った止まっているサイドカーは、次に始めるときに作り直す。中で取ったイメージのボリュームは残す", async () => {
@@ -1041,7 +1043,7 @@ describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「�
     delete old.labels["dev.nd-factory.docker-config"];
     docker.calls.length = 0;
     await process(m, instruction({ generation: 3 }));
-    expect(docker.calls).toContainEqual(["rm", NAMES.sidecar]);
+    expect(docker.calls).toContainEqual(["rm", "--force", NAMES.sidecar]);
     expect(docker.containers.get(NAMES.sidecar)?.args).toContain("--config-file=/work/.nd/run/docker-daemon.json");
     expect(docker.volumes.has(NAMES.images)).toBe(true);
   });
