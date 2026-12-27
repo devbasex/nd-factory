@@ -95,12 +95,12 @@ stateDiagram-v2
     failed --> [*]: 戻す
 ```
 
-図の「戻す」は、フロントから戻す操作である。PC で戻したときは、`saving` を含むどの段でも切り離しを取りやめる。
+図の「戻す」は、フロントから戻す操作である。PC で戻したときは、`saving` を含むどの段でも切り離しを取りやめる。図には主な流れだけを描いた。PC からの `choosing` と `failed` の知らせは、`detach_id` が同じなら、どの段でも受ける。
 
 | 受け渡し | 中身 |
 | --- | --- |
 | `machine_detaches.create` の `connected` | つながっている PC の切り離しを求める印。`step` が `start` なら始め、`answer` なら `detach_id`・一覧の 1 件ごとの答え・確かめた数を渡す。無ければ [無くした・壊れた PC](#無くした壊れた-pc-の切り離し) として扱う |
-| ハートビートの応答の `detach_wanted` | `detach_id` と、受けた答えの全部（まだなら null）。切り離しが続く間は、毎回載せる |
+| ハートビートの応答の `detach_wanted` | `detach_id` と、受けた答えの全部（まだなら null）。切り離しが続く間は、始め直しを待つ `failed` を除いて、毎回載せる。始めるか答えを受けてから 10 秒の間は、`machines.list` を読むたびに [休ませる指示](../pc-stop.md#作った所) と同じ合図を PC に送り、次のハートビートを待たせない |
 | `machine.detach_changes.update` | PC が進みを送る。`choosing` は一覧の全部と、送り直した理由（中身が変わった `changed`・残せなかった `save_failed`）、`saving` は答えのとおりに残し始めること、`failed` は一覧を作れなかった理由（`docker_unavailable`・`too_many_changes`） |
 | `machine.registrations.delete` | PC が、消す前に自分の登録を解除する。端末で打つ `detach` からも頼める |
 | `machines.list` の `detach` | 受けられる版か（`supported`）と、進み・最後に届いた一覧（`progress`）。委任には、見せないセッションの分を除く |
