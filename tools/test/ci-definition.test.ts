@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DECLARATION = join(ROOT, ".ndf", "project.json");
@@ -1196,19 +1196,15 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
   });
 });
 
-type E2eConfig = { globalTimeout?: number; reporter?: unknown };
-
-/** e2e の 2 つの設定を、環境変数 CI の値を決めて読み直す */
-async function e2eConfigs(ci: string | undefined): Promise<{ front: E2eConfig; speed: E2eConfig }> {
-  vi.stubEnv("CI", ci);
-  vi.resetModules();
-  try {
-    const front = await import("../../apps/web/playwright.config.ts");
-    const speed = await import("../../apps/web/playwright.speed.config.ts");
-    return { front: front.default, speed: speed.default };
-  } finally {
-    vi.unstubAllEnvs();
-  }
+/**
+ * apps/web の Playwright の設定の、CI での globalTimeout（ミリ秒）。tools はほかの置き場を import しないので、文字として読む。
+ * 読み込んだ値と、CI でない実行で掛からないことは、apps/web/test/e2e-global-timeout.test.ts が確かめる
+ */
+function ciGlobalTimeout(file: string): number {
+  const text = readFileSync(join(ROOT, "apps", "web", file), "utf8");
+  const minutes = /^ {2}globalTimeout: process\.env\.CI \? (\d+) \* 60_000 : 0,$/m.exec(text)?.[1];
+  if (minutes === undefined) throw new Error(`${file} に「globalTimeout: process.env.CI ? <分> * 60_000 : 0」の行が無い`);
+  return Number(minutes) * 60_000;
 }
 
 /**
@@ -1245,41 +1241,31 @@ function shardSeconds(job: Job | null | undefined, globalTimeouts: { front: numb
 describe("e2e のシャードの時間の上限（#1954）", () => {
   const shard = (workflow: LoadedWorkflow) => workflow.doc.jobs?.["e2e-shard"];
   const limitSeconds = Number(shard(loadWorkflowFile(ROOT, CI_PATH))?.["timeout-minutes"]) * 60;
-  const ciTimeouts = async () => {
-    const { front, speed } = await e2eConfigs("true");
-    return { front: front.globalTimeout ?? 0, speed: speed.globalTimeout ?? 0 };
-  };
+  const ciTimeouts = () => ({ front: ciGlobalTimeout("playwright.config.ts"), speed: ciGlobalTimeout("playwright.speed.config.ts") });
 
-  it("CI では 2 つの設定に globalTimeout が掛かり、ほかの手順の見込みと足してジョブの上限に収まる", async () => {
-    const timeouts = await ciTimeouts();
+  it("CI では 2 つの設定に globalTimeout が掛かり、ほかの手順の見込みと足してジョブの上限に収まる", () => {
+    const timeouts = ciTimeouts();
     expect(timeouts.front).toBeGreaterThan(0);
     expect(timeouts.speed).toBeGreaterThan(0);
     expect(limitSeconds).toBe(15 * 60);
     expect(shardSeconds(shard(loadWorkflowFile(ROOT, CI_PATH)), timeouts)).toBeLessThanOrEqual(limitSeconds);
   });
 
-  it.each(["front", "speed"] as const)("%s の globalTimeout を 1 分延ばすと、合計がジョブの上限を超える", async (name) => {
-    const timeouts = await ciTimeouts();
+  it.each(["front", "speed"] as const)("%s の globalTimeout を 1 分延ばすと、合計がジョブの上限を超える", (name) => {
+    const timeouts = ciTimeouts();
     const longer = { ...timeouts, [name]: timeouts[name] + 60_000 };
     expect(shardSeconds(shard(loadWorkflowFile(ROOT, CI_PATH)), longer)).toBeGreaterThan(limitSeconds);
   });
 
-  it("見込みの無い手順を足すと落ちる", async () => {
+  it("見込みの無い手順を足すと落ちる", () => {
     const added = ciWith(inJob("e2e-shard", "      - run: npm ci\n", "      - run: npm ci\n      - run: npm run other\n"));
-    const timeouts = await ciTimeouts();
+    const timeouts = ciTimeouts();
     expect(() => shardSeconds(shard(added), timeouts)).toThrow("npm run other");
   });
 
-  it("CI でない実行では、どちらの設定にも globalTimeout が掛からない", async () => {
-    const { front, speed } = await e2eConfigs(undefined);
-    expect([front.globalTimeout, speed.globalTimeout]).toEqual([0, 0]);
-  });
-
-  it("成果物は、フロントの e2e の JSON の報告（実行した一覧）と手数の記録だけである", async () => {
+  it("成果物は、フロントの e2e の JSON の報告（実行した一覧）と手数の記録だけである", () => {
     const uploads = (shard(loadWorkflowFile(ROOT, CI_PATH))?.steps ?? []).filter((step) => String(step.uses).startsWith("actions/upload-artifact@"));
     expect(uploads.map((step) => String(step.with?.["path"]).trim().split("\n"))).toEqual([["apps/web/test-results/timings/", "apps/web/test-results/e2e-report.json"]]);
-    const { front } = await e2eConfigs("true");
-    expect(front.reporter).toContainEqual(["json", { outputFile: "test-results/e2e-report.json" }]);
   });
 });
 
