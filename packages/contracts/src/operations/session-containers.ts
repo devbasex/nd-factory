@@ -506,7 +506,7 @@ export const SESSION_CONTAINER_OPERATIONS = [
     item: ORDER_ITEM,
     sameTarget: ["session_id", "repo"],
     result: ordered,
-    reasons: [UNAVAILABLE, ORDER_UNAVAILABLE],
+    reasons: [UNAVAILABLE, ORDER_UNAVAILABLE, RUNTIME_TOO_OLD],
     examples: { normal: [one({ session_id: container(1, {}).session_id, order_id: uuid(0x0d01) })], edge: [] },
   }),
   // 計画に無い自分の Issue / チケットを計画に入れる（計画から外したリポジトリでは、その 1 件だけ実行する。#2275）。同じ Issue の待っている頼みがあれば、同じ ID を返す。

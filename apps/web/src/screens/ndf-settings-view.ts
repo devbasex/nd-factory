@@ -3,6 +3,7 @@ import { isNdfSettingWritable, sameNdfValue } from "@nd-factory/core/ndf-setting
 import type { ListRow, OneItem } from "../app/operations.ts";
 import type { Translator } from "../i18n/translate.ts";
 import type { SessionFeed } from "./local/session-feed.ts";
+import { isThemeTalk } from "./shared/theme-talk.ts";
 
 // ndf設定（R23）の、見る場所の一覧と、行の組み立て。効いている値と決めたスコープは NDF の答えのまま使う
 
@@ -40,8 +41,8 @@ export type NdfPlace = {
 };
 
 type FeedContainer = SessionFeed["containers"][number];
-/** repo の値を読むセッションの順。動いているもの、相談でないものを先にする */
-const readerRank = (c: FeedContainer): number => (c.state === "running" ? 0 : 2) + (c.consultation === null ? 0 : 1);
+/** repo の値を読むセッションの順。動いているもの、テーマの相談でないものを先にする */
+const readerRank = (c: FeedContainer): number => (c.state === "running" ? 0 : 2) + (isThemeTalk(c) ? 1 : 0);
 
 /** 選べる見る場所。マシンごとに、見えるリポジトリと「PC だけ」の順に並べる。コンテナは選ばせず、リポジトリのセッションから裏で読む（#1374） */
 export function placesOf({ machines, containers, repositories }: Pick<SessionFeed, "machines" | "containers" | "repositories">): readonly NdfPlace[] {
@@ -66,7 +67,7 @@ export function placesOf({ machines, containers, repositories }: Pick<SessionFee
         name,
         session,
         sessionIds: sessions.map((c) => c.session_id),
-        repository: reader === undefined || reader.consultation !== null ? null : { projectId: reader.project_id, name },
+        repository: reader === undefined || isThemeTalk(reader) ? null : { projectId: reader.project_id, name },
         live: online && session !== "stopped",
       };
     });

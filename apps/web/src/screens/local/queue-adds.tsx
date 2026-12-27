@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { classifyRead } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
+import { isThemeTalk } from "../shared/theme-talk.ts";
 import type { OrderBlock } from "./queue-order.tsx";
 import type { SessionQueue } from "./queue-view.ts";
 
@@ -83,7 +84,7 @@ export function useQueueAdds(
   const { t } = useI18n();
   const action = useSettingsAction(client, io, { returnTo: "", failed: "local.queue.own.unknown" });
   const [made, setMade] = useState<readonly Made[]>([]);
-  if (block === "not_owner" || container === null || container.consultation !== null) return null;
+  if (block === "not_owner" || container === null || isThemeTalk(container)) return null;
 
   const nowMs = io.clock.epochMs();
   const listed = container.queue_adds ?? [];

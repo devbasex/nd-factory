@@ -12,6 +12,7 @@ import { usePollWhile } from "./shared/poll.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { isThemeTalk } from "./shared/theme-talk.ts";
 
 // プロジェクトの設定の「セッションのイメージ」（docs/nd-factory/detail/project-images.md の「編集のしかた」）。主リポジトリの .ndf/session.Dockerfile を、
 // ndf設定のリポジトリの変更と同じ経路（ndf_setting_pulls.create）で Pull Request にする。Pull Request は、持ち主の主リポジトリのセッションがある PC が作る。
@@ -22,9 +23,9 @@ type Target = { readonly projectId: string; readonly repository: string };
 
 const WAIT_RELOAD_MS = 3_000;
 
-/** Pull Request を作る PC とセッション。持ち主の、主リポジトリの相談でないセッションのうち、最も新しく動いたもの */
+/** Pull Request を作る PC とセッション。持ち主の、主リポジトリのテーマの相談でないセッションのうち、最も新しく動いたもの */
 function sessionFor(containers: readonly Container[], { projectId, repository }: Target): Container | null {
-  const usable = containers.filter((c) => c.project_id === projectId && c.consultation === null && c.state !== "deleting" && c.repository.toLowerCase() === repository.toLowerCase());
+  const usable = containers.filter((c) => c.project_id === projectId && !isThemeTalk(c) && c.state !== "deleting" && c.repository.toLowerCase() === repository.toLowerCase());
   return [...usable].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1))[0] ?? null;
 }
 

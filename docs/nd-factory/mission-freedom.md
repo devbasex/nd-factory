@@ -9,6 +9,7 @@
 - 順 3: MCP・コネクタ・claude.ai の道具を断つ管理の設定を置かず、前に置いたものを消す所。[外すものの一覧](mission-freedom-removals.md) の 6 行目が当たる
 - 順 4: [承認の証拠](#承認の証拠) を nd ランタイムが置く所。NDF はまだ照らさないので（順 5）、証拠の無い承認も通る
 - 順 6: GitHub・Codex・Kiro のログインを渡し、直に clone・push・マージする所。[外すものの一覧](mission-freedom-removals.md) の 1・3・4・15・19 行目が当たる
+- 順 7: Docker・`ndf run`・`ndf supervisor`・バトラー・待機モード・引継ぎの写しを、開発のセッションと同じにする所。[外すものの一覧](mission-freedom-removals.md) の 8・20〜24 行目が当たる。前の版の nd ランタイムは、[使える機能](detail/runtime-update.md#使える機能の知らせ) の `mission_development` で見分ける
 - 順 9: [別のセッションとのやり取り](detail/session-messages.md)。[外すものの一覧](mission-freedom-removals.md) の 12 行目と、11・26 行目のうち `session-messages.ts` の分が当たる
 - 順 10 のうち、ミッションの証明を [受ける側](#受ける側でできていること) と、[証明で通る操作](#証明で通る操作) の処理と、API の [発行](#証明の発行) と、nd ランタイムの [受け取りと差し替え](detail/mission-tokens.md)。フィーチャートグル `mission_token` の既定は On で、AI は `curl` で API を直に呼べる。MCP からは [まだ呼べない](detail/mission-tokens.md#置き場)
 - 順 10 のうち、K6 と K7 の操作だけを [設定の案](mission-setting-plans.md) として出して本人が確定し、ほかの設定は AI が直に変える所。[外すものの一覧](mission-freedom-removals.md) の 9 行目が当たる
@@ -76,7 +77,7 @@ K6〜K10 は、オーナーが「外す」と決めれば設計を直す。K6 �
 | ndf-home | 開発のセッションと同じ `clone`。AI が push・マージする | 変えない |
 | Web の検索と閲覧 | 使える | 変えない |
 | MCP・コネクタ・claude.ai の道具 | 断たない | 変えない |
-| Docker・`ndf supervisor`・`ndf run` | 無し | 有り |
+| Docker・`ndf supervisor`・`ndf run` | 有り。ndf-home が Docker を使わなくても、サイドカーを付ける | 変えない |
 | nd-factory の操作 | AI が本人の権限で API を直に呼ぶ。K6〜K8 だけが残る | 変えない |
 | 案内 | 守ることの一覧 | 場所と道具の説明 |
 

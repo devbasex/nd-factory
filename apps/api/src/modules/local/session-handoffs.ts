@@ -32,9 +32,12 @@ export async function handoffDeletes(db: Db, machineId: string, sessionId: strin
   return rows.map(({ row }) => ({ table: "local", op: "delete", key: sessionHandoffKey(row), condition: ANY, onConflict: "fail" }));
 }
 
-// 写しを渡してよいセッションか。持ち主が今もそのチームの席を持ち、プロジェクトがセッションの後でほかのチームへ移っていない、相談でないセッション
+// テーマの相談（ミッションのセッションでない相談）か。引継ぎ文書を持たない
+const isThemeTalk = (row: SessionContainerRow): boolean => row.consultation !== undefined && row.consultation.mission !== true;
+
+// 写しを渡してよいセッションか。持ち主が今もそのチームの席を持ち、プロジェクトがセッションの後でほかのチームへ移っていない、テーマの相談でないセッション
 async function handable(db: Db, userId: string, row: SessionContainerRow): Promise<boolean> {
-  if (row.consultation !== undefined) return false;
+  if (isThemeTalk(row)) return false;
   const project = await loadProject(db, row.project_id);
   return project?.row.current_team_id === row.team_id && (await seatOf(db, row.team_id as Id<"team">, userId as Id<"usr">)) !== null;
 }
@@ -105,11 +108,11 @@ export const handoffsConsistent = (handoffs: readonly SessionHandoffDocument[]):
 
 /**
  * セッション 1 つの写しを、送られた一覧で今の全部にする。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。
- * このマシンに無いセッションと相談のセッションの写しは受けない（closed）。プロジェクトに登録していないリポジトリの文書は捨てる
+ * このマシンに無いセッションとテーマの相談の写しは受けない（closed）。プロジェクトに登録していないリポジトリの文書は捨てる
  */
 export async function sessionHandoffsCreate(db: Db, machineId: Id<"mch">, request: z.infer<typeof sessionHandoffsRequest>, nowMs: number): Promise<"recorded" | "closed"> {
   const session = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: request.session_id }), "local"))?.row;
-  if (session === undefined || session.consultation !== undefined || session.state === "deleting") return "closed";
+  if (session === undefined || isThemeTalk(session) || session.state === "deleting") return "closed";
   const registered = (await repositoriesOf(db, session.project_id)).map((r) => r.row.github_repo);
   const sent = request.handoffs.filter((h) => registered.some((repo) => sameRepository(repo, h.repository)));
   const before = await loadAll<SessionHandoffRow>(db, sessionHandoffCodec, `MACHINE#${machineId}`, sessionHandoffPrefix(session.session_id), "local");

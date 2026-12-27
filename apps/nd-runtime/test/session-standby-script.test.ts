@@ -148,7 +148,7 @@ describe("待機モードに入る（#1568）", () => {
     }
   });
 
-  it("もう入っていれば何も止めず、入った時刻だけを出す。相談では入らない", async () => {
+  it("もう入っていれば何も止めず、入った時刻だけを出す。テーマの相談では入らない", async () => {
     await writeFile(join(root, "work/.nd/standby"), "2026-12-21T01:00:00.000Z\n");
     const again = await run("standby");
     expect(standbyAt(again.out)).toBe("2026-12-21T01:00:00.000Z");
@@ -256,7 +256,7 @@ describe("待機モードのままの停止と再開（#1568）", () => {
   });
 
   // 手順が使うイメージの中の置き場（/opt/nd-session）を、何もしない偽物に替えて打つ
-  const start = async () => {
+  const start = async (...more: string[]) => {
     const image = join(root, "image");
     await mkdir(image, { recursive: true });
     await writeFile(join(image, "nd-relay-container-setup.sh"), "");
@@ -267,7 +267,7 @@ describe("待機モードのままの停止と再開（#1568）", () => {
     await mkdir(join(root, "relay", SES, "sessions"), { recursive: true });
     await writeFile(join(root, "home/.claude.json"), "{}");
     await symlink("/bin/true", join(root, "bin", "claude"));
-    return await runScript(copy, "start", SES, "acme/web");
+    return await runScript(copy, "start", SES, "acme/web", ...more);
   };
   // 案内の文が何行もあるので、会話の指定がある最後の行を見る
   const spawned = async () => (await log()).find((l) => /--(?:session-id|resume) /.test(l)) ?? "";
@@ -279,6 +279,21 @@ describe("待機モードのままの停止と再開（#1568）", () => {
     expect(ran.out).toBe("");
     expect(await spawned()).toMatch(new RegExp(`--session-id ${HELD} nd-factory .*${DOC}`));
     expect(await exists("standby")).toBe(false);
+  });
+
+  it("ミッションのセッションも、始めた後に待機モードに入り、戻すとバトラーと計画を起こす。テーマの相談は入らない（#2422）", async () => {
+    await start("thm_1");
+    expect(standbyAt((await run("standby")).out)).toBeNull();
+    await rm(join(root, "bin", "claude"));
+    expect((await start("thm_1", "", `mission/${SES}`)).out).toBe("");
+    await rm(join(root, "ndf.log"));
+    expect(standbyAt((await run("standby")).out)).not.toBeNull();
+    expect(await log()).toContain("supervisor --stop");
+    await rm(join(root, "ndf.log"));
+    expect((await run("wake")).code).toBe(0);
+    const calls = await log();
+    expect(calls.findIndex((l) => l.startsWith("relay spawn --name butler"))).toBeGreaterThanOrEqual(0);
+    expect(calls).toContain("supervisor --detach");
   });
 
   it("別の PC から移って初めて起こすと、作り直しの印を消して依存を裏で入れ、移ってきた案内を渡す。次の再開では渡さない（#2349）", async () => {
