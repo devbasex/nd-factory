@@ -7,7 +7,6 @@ import { machineOs, type MachineOs } from "@nd-factory/contracts/rows/local";
 import { registeredToolId } from "@nd-factory/contracts/secret-tools";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import { secretShapeIn } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { NOT_DELIVERED, type RelayReading, relayRequestsOf, relayAndWait, type RelayWait, writeRelayResult } from "./approval-triages.ts";
 import { RELAY_ROOT } from "./collect.ts";
@@ -93,7 +92,6 @@ const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   not_found: "対象が見つからないか、利用者が見られません",
   role_insufficient: "利用者がチームの持ち主ではないので、変えられません。持ち主に頼むよう伝えてください",
   item_invalid: "変更の値がフロントの決まりに合いません",
-  secret_like: "秘密の値の形をした文字があります。秘密の値を案に書かないでください",
   primary_repository_taken: "メインのリポジトリが、ほかのプロジェクトで使われています",
   repository_not_allowed: "GitHub App で選ばれていないリポジトリです。設定の「チーム > GitHub App 連携」で選ぶよう伝えてください",
   feature_disabled: "シークレットの入力のカードは、まだ使えません。フロントの「設定 > アカウント > シークレット」での登録を案内してください",
@@ -120,11 +118,7 @@ const refusalText = ({ reason, index }: Extract<SettingPlanOutcome, { result: "r
     ? reason === "not_found" ? "このセッションが動いていると、サーバーで確かめられませんでした" : reasonText(reason)
     : `changes[${index}]: ${reasonText(reason)}。案の全体を受けていません`;
 
-/** 値の中の文字列を、項目の名前も含めてすべて並べる */
-const stringsIn = (value: unknown): string[] =>
-  typeof value === "string" ? [value] : value !== null && typeof value === "object" ? Object.entries(value).flatMap(([key, inner]) => [key, ...stringsIn(inner)]) : [];
-
-/** 案のファイルを読む。読めないか形が違えば、終了コードと理由の文。秘密の形の文字は、共有の場所へ書く前に断り、値を理由の文に出さない */
+/** 案のファイルを読む。読めないか形が違えば、終了コードと理由の文 */
 async function readPlanFile(file: string): Promise<{ readonly changes: SessionSettingChange[] } | { readonly code: 1 | 2; readonly lines: readonly string[] }> {
   let raw: unknown;
   try {
@@ -132,8 +126,6 @@ async function readPlanFile(file: string): Promise<{ readonly changes: SessionSe
   } catch {
     return { code: 2, lines: [`案 ${file} を JSON として読めません`] };
   }
-  // 形の誤りの文は、知らない項目の名前をそのまま含むので、先に確かめる
-  if (stringsIn(raw).some((text) => secretShapeIn(text) !== null)) return { code: 1, lines: [reasonText("secret_like")] };
   const parsed = planInput.safeParse(raw);
   if (parsed.success) return parsed.data;
   return { code: 2, lines: [`案の形が違います: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("、")}`, USAGE] };

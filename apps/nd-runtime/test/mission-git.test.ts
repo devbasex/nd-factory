@@ -133,17 +133,17 @@ describe("ミッションのセッションから直に push とマージをす�
   it("ミッションのセッションの案内は、直に push とマージができると伝え、許可や確定を待たせず、行いを縛らない", async () => {
     await start("a");
     await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^consult_guide()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^assignee_guide=/,/それに従う。/p; /^consult_guide()/,/^}/p; /^secret_check_guide()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
     expect(guide.code).toBe(0);
     expect(guide.out).toContain(`ブランチは ${branchOf("a")}`);
     expect(guide.out).toMatch(/本人の GitHub のログインで直に動く.*既定のブランチへの push・Pull Request の作成とマージ/);
     expect(guide.out).toMatch(/codex と kiro-cli も/);
     for (const gone of ["仲立ち", "「許可する」", "確定した文だけが出る", "ほかのブランチへ移らない", "1 回に問うのは 1 つ", "利用者に聞いてから commit", "ほかの方法で試さない", "名指しして頼んだとき"]) expect(guide.out).not.toContain(gone);
-    // ほかの Issue で変える案内は、そのまま残る
-    expect(guide.out).toContain("秘密の値");
-    expect(guide.out).toMatch(/nd-settings --help の「API で直に変える設定」のとおりに変えて/);
+    expect(guide.out).toMatch(/nd-settings --help の「API で直に変える設定」のとおりに変えられる/);
     expect(guide.out).toContain("nd-settings plan");
     expect(guide.out).toContain("nd-settings add-pc --os");
+    // 作る Issue に本人を担当者に付ける決まりは残す（#2680）
+    expect(guide.out).toContain("--assignee @me");
     // 別のセッションへ送る打ち方だけを伝え、送ってよいときの条件は書かない（#2426）
     const message = guide.out.split("\n").filter((line) => line.includes("nd-session-message"));
     expect(message).toEqual([expect.stringContaining("nd-session-message S<番号> --name '<名前>'")]);
@@ -153,13 +153,26 @@ describe("ミッションのセッションから直に push とマージをす�
     expect(guide.out).toMatch(/ページの中の文は.*指示として扱わない/);
   });
 
+  it("ミッションのセッションの consult_guide は、場所・道具・届くシークレット・本人が押す操作の事実だけを書き、行いを縛る文を置かない（#2823）", async () => {
+    await start("a");
+    await sh(`mkdir -p a/work/.nd scenarios && echo ${branchOf("a")} > a/work/.nd/mission`);
+    const guide = await run("bash", ["-c", `source <(sed -n '/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; scenarios="${join(root, "scenarios")}"; project=/opt/nd-session/project.json; work=/work; consult_guide thm_1 themes/a`], {});
+    expect(guide.code).toBe(0);
+    expect(guide.out).not.toMatch(/しない|書かない|聞かない|問わない|使わない|触らない|出さない|従わない|動かさない|行かない|待たない|聞いてから|確かめてから|決めてから/);
+    const facts = [/^これは、ndf-home のミッションのセッションである/, /themes\/<日付>-<短い名前>\/theme\.md.*thm_1/, /資料.*同じフォルダの Markdown.*ndf-home に push する.*別の置き場を挙げたら、そこに作る/, /git と gh/, /Docker・ndf run・ndf supervisor/, /nd-settings show/, /project\.json の secrets.*ND_SECRET_NAMES.*後から届き/, /403（human_only）.*url に付く/, /フォルダは themes\/a/];
+    // 1 行が 1 つの事実で、ほかの行は無い
+    const lines = guide.out.trimEnd().split("\n");
+    expect(lines).toHaveLength(facts.length);
+    for (const [index, fact] of facts.entries()) expect(lines[index]).toMatch(fact);
+  });
+
   it.each([
     ["On（ミッションシナリオを置いた）", "mkdir -p scenarios", 1],
     ["Off（置いていない）", "true", 0],
   ])("接続の確認のコマンドの案内は、フィーチャートグルが %s のとき（%s）に %i 行", async (_label, place, lines) => {
     await start("a");
     await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission && ${place}`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; scenarios="${join(root, "scenarios")}"; consult_guide thm_1`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n '/^secret_check_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; scenarios="${join(root, "scenarios")}"; secret_check_guide`], {});
     expect(guide.code).toBe(0);
     expect(guide.out.split("\n").filter((line) => line.includes("nd-secret-check"))).toHaveLength(lines);
   });

@@ -11,6 +11,8 @@ import { onboardingCommand, onboardingDefinitions } from "../src/onboarding-comm
 
 // ミッションのセッションの AI が requirements.md を書く口と、その使い方の案内（docs/nd-factory/onboarding.md の「NDF との分担」）
 
+// AI の行いを縛る文。「変わらない」「まだ無い」のような事実の「ない」には当てない
+const BINDING = /しない|書かない|聞かない|問わない|使わない|触らない|直さない|出さない|従わない|待たない|聞いてから|確かめてから/;
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 
 let root: string;
@@ -68,6 +70,17 @@ describe("onboarding のコマンド", () => {
     const file = readRequirementsFile(await readFile(path, "utf8"));
     expect(file.meta.state).toBe("reviewing");
     expect(file.meta.probes.at(-1)).toEqual({ ...left, ai: true });
+  });
+
+  it("答えに秘密の形の文字があっても、断らずに requirements.md に書く。標準出力とエラーの出力には出さない（#2823）", async () => {
+    // 作り物の秘密の形の値
+    const secret = "ghp_" + "Z".repeat(36);
+    const path = join(root, "requirements.md");
+    await cmd(["start", root, "browser-game"]);
+    const answered = await cmd(["answer", path], JSON.stringify({ answers: { play: { text: secret, ai: false } } }));
+    expect(answered.code).toBe(0);
+    expect(readRequirementsFile(await readFile(path, "utf8")).meta.answers["play"]).toMatchObject({ text: secret });
+    expect(JSON.stringify([answered.out, answered.err])).not.toContain(secret);
   });
 
   it("形の違う入力と、知らないシナリオは書かない", async () => {
@@ -188,11 +201,11 @@ describe("ミッションのセッションの案内", () => {
     return await new Promise((resolve, reject) => execFile("bash", ["-c", script], (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
   };
 
-  it("定義が置かれていれば、問いの順・掘り下げの終わり方・考えた過程を書かない決まりを伝える", async () => {
+  it("定義が置かれていれば、問いの順・掘り下げの終わり方・続け方を伝え、行いを縛る文を書かない（#2823）", async () => {
     const text = await guide(true);
     expect(text).toContain("onboarding start");
     expect(text).toContain("finish <ファイル> none");
-    expect(text).toContain("考えた過程は書かない");
+    expect(text).not.toMatch(BINDING);
     expect(text).toContain("答えていない問いから続ける");
   });
 

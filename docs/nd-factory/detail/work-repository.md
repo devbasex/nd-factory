@@ -230,7 +230,7 @@ nd-factory の中で押すのは、登録で 3 回（作成・使えるように
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（`clone` の 3 つ目の引数）。その後は AI がどのブランチへも移れ、再開しても戻さない |
 | push とマージ | AI が直に行う。Pull Request を作ってマージしても、既定のブランチへ直に push してもよい。止めるのは GitHub のブランチの保護だけである。前の版の nd ランタイム（`direct_github` を知らせないもの）には、差分のコミットが前に指示したものと違えば、API が今までどおり `push` を指示する |
 | 同時に進めたとき | セッションごとに clone とブランチが別なので、作業中はぶつからない。GitHub の側でぶつかれば、マージか push が断られ、AI が取り込み直す |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、始まりのブランチ、push とマージは自分で行うこと、`git`・`gh`・`codex`・`kiro-cli` が本人のログインで使えること、[テーマの資料の置き場](../mission-freedom.md#新しい案内)、Docker・`ndf run`・`ndf supervisor` を使えること、[開発のセッションと同じ道具の説明](session-claude.md#セッションの-claude-への案内)（共有文書・手元の Chrome・プロジェクトの Dockerfile・再起動・担当者）、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方を案内する。Web の検索と閲覧の案内は、テーマの相談と同じ文を使う。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、始まりのブランチ、push とマージは自分で行うこと、`git`・`gh`・`codex`・`kiro-cli` が本人のログインで使えること、[テーマの資料の置き場](../mission-freedom.md#新しい案内)、Docker・`ndf run`・`ndf supervisor` を使えること、[開発のセッションと同じ道具の説明](session-claude.md#セッションの-claude-への案内)（共有文書・手元の Chrome・プロジェクトの Dockerfile・再起動・担当者）、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方を案内する。シークレットの名前の一覧の場所と、本人が押す操作が 403 になることも書く。書くのは [事実だけ](../mission-freedom.md#新しい案内) である。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談には置かない）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)）。オンボーディングのリポジトリも、同じコマンドの `repository` が本人の `gh` のログインで作る（[リポジトリとプロジェクトを作る](../onboarding.md#リポジトリとプロジェクトを作る)）。最初の Issue は `issue` が、開発のセッションは `session` が、1 つずつ作る（[作り始める](../onboarding.md#作り始める)） |
 | ミッションシナリオ | フィーチャートグル `mission_scenarios` が On なら、設定の手順書を root で `/opt/nd-session/mission-scenarios/` に置き、`claude` の入口が `--plugin-dir` で渡す（[配り方](../mission-scenarios.md#配り方)）。置いてあるときだけ、案内に `nd-secret-check` での [接続の確認](../mission-scenarios.md#接続の確認) の仕方を足す |
@@ -270,7 +270,7 @@ API の依頼と答え・フロントのカードは、前の版の nd ランタ
 
 | 決まり | 作り |
 | --- | --- |
-| 送るもの | `consultations.create` に `theme_id` を付けずに、マシンと名前を送る。名前は、テーマの名前・フォルダのパス・書いた短い名前（64 字まで）。「テーマにする」だけは `folder` を添え、AI はそのフォルダに `theme.md` の案を書く（`consult_guide` の案内） |
+| 送るもの | `consultations.create` に `theme_id` を付けずに、マシンと名前を送る。名前は、テーマの名前・フォルダのパス・書いた短い名前（64 字まで）。「テーマにする」だけは `folder` を添え、AI はそのフォルダに `theme.md` の案を書く。`consult_guide` は、フォルダの場所と、`theme.md` がまだ無いことだけを伝える |
 | 数 | 押すたびに新しく始める。ミッションのセッションは 1 つで複数のテーマに触れうるので、テーマとセッションを結ぶ値を持たない。前に始めたセッションは、セッションの一覧から開く |
 | マシン | 選べるマシンが 1 台だけなら欄を出さずにそれを使い、2 台以上なら選ぶ欄を出し、空いているメモリの最も多いものを選んでおく。NDF の認証は読まずに選ばせ、足りなければ準備の段階が失敗として出す |
 | 頼む文 | 準備の場所（R17）へ、頼む文を履歴の値（`state.fill`）で渡す。準備が終わって会話へ移るときも持っていき、開始のページが 1 回だけ入力欄に入れて、履歴の値を消す。送らない。文には、テーマの名前と `theme.md` のパスかフォルダのパスだけを入れる |
