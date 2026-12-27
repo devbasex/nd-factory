@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "22ab0373f5d9ffaa4d76722f0c4ee071bdf20835",
-    "tag": "ndf--v12.20.1"
+    "commit": "56ce8b03ed2e09ff25b46230828335951c8c8b07",
+    "tag": "ndf--v12.20.2"
   },
   "sections": [
     {
@@ -99,6 +99,16 @@
       "en": {
         "title": "Choose whether to see a design or mockup first",
         "summary": "Write one line in the issue to see a design before work starts, or to skip it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-setting.md",
+      "id": "ndf-design-first-setting",
+      "audience": "user",
+      "en": {
+        "title": "Change the design-first setting",
+        "summary": "Turn design approval before work starts off or back on for the whole project"
       }
     },
     {
@@ -260,6 +270,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version.md",
+      "id": "ndf-new-version",
+      "audience": "user",
+      "en": {
+        "title": "Release a new version",
+        "summary": "Ask for a release of merged changes, or have some of them fixed first"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/progress.md",
       "id": "ndf-progress",
       "audience": "user",
@@ -353,6 +373,16 @@
       "en": {
         "title": "Resume stopped work, or stop it yourself",
         "summary": "Find out why work stopped and continue it, or pause work and resume later"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/account-relogin.md",
+      "id": "ndf-account-relogin",
+      "audience": "user",
+      "en": {
+        "title": "Sign in again to a Claude account",
+        "summary": "Renew an expired or expiring sign-in for an account registered with NDF"
       }
     },
     {
