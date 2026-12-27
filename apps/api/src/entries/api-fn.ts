@@ -28,7 +28,7 @@ import { createImageStore } from "../modules/local/input-images.ts";
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
-import { createConnectedSessionReader } from "../modules/local/browser-connections.ts";
+import { createConnectedSessionReader, createDeveloperConnectionReader } from "../modules/local/browser-connections.ts";
 import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi } from "../modules/local/wake.ts";
@@ -433,6 +433,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const settings = apiSettingsOf(env);
   const cognitoAdmin = settings === null ? missingCognitoAdmin : (clients.cognitoAdmin ?? createCognitoAdmin(createCognitoClient({ region: settings.region }), settings.userPoolId, log));
   const scope = createApiScope(db);
+  const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
   const auth: AuthSetup = {
     cognito:
       settings === null
@@ -450,6 +451,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
             ...createAuthReaders(db, cognitoAdmin, settings.config.idpNames),
             mission: createMissionReader(db),
             connectedSession: createConnectedSessionReader(db),
+            developerConnection: createDeveloperConnectionReader({ flags, ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), log }, db, clock),
           },
     clock,
   };
@@ -480,7 +482,6 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   const confirmationStage = confirmationStageOf(env[API_ENV.confirmationStage]);
   // 設定の案は、下で組む同じハンドラーの表を引いて、フロントと同じ操作を呼ぶ
   const operate = createOperate({ scope, stage: confirmationStage, handlers: () => handlers });
-  const flags = endpoint.featureFlags ?? featureFlagsOf(db, clock, log);
   const localDeps = { flags, webOrigin: endpoint.webOrigin, ...images, ...carryAccessOf(env, log), ...cloudSigner, github, ...(endpoint.connections === undefined ? {} : { connections: endpoint.connections }), ...(endpoint.editors === undefined ? {} : { editors: endpoint.editors }), isPrivateRepository, decrypt: createSecretDecryptor(secretsKeyId), registerTransferred, checkTransfer, checkSecretEntry, operate };
   const notices = {
     flags,

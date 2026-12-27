@@ -58,6 +58,7 @@ describe("defineOperation の印の検査の診断", () => {
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["受け口 machine に委任の種類", machine({ delegationKind: "run" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     ["人だけでない操作にミッションの証明に閉じる印", write({ missionClosed: { when: "always", path: "/" } }), "reports.create: ミッションの証明に閉じる印は、人だけの操作が持つ"],
+    ["人だけでない操作につないだタブに閉じる印", write({ closedInTab: true }), "reports.create: つないだタブに閉じる印は、人だけの操作が持つ"],
     ["本人が押すページの path の項目がアイテムに無い", write({ ...CLOSED, missionClosed: { when: "always", path: "/t/{team_id}" } }), "reports.create: 本人が押すページの path の項目がアイテムに無い: team_id"],
     ["list でない読む操作に並び", reportsGetInput(report, { order: "created_at の古い順" }), "reports.get: 並びは list の操作だけが持つ"],
     ["list でない書く操作に並び", write({ order: "created_at の古い順" }), "reports.create: 並びは list の操作だけが持つ"],

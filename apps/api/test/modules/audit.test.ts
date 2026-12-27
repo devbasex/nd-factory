@@ -132,6 +132,7 @@ describe("操作の記録を読む（S11-1）", () => {
         entry: "screen",
         operation: "projects.update",
         target: WEB,
+        developer_mode: null,
         result: { outcome: "ok", status: 200, reasons: [] },
       },
     ]);

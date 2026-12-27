@@ -19,8 +19,10 @@ import {
   type InboundRequest,
   type MachineRecord,
   type MissionRecord,
+  type Principal,
 } from "../src/auth/authenticate.ts";
 import { createClock } from "../src/clock.ts";
+import type { Id } from "../src/ids.ts";
 import { createLogger } from "../src/log.ts";
 import { fakeTable } from "./fakes/table.ts";
 
@@ -762,9 +764,28 @@ describe("authenticate: 手元の Chrome のつないだタブの印", () => {
 
   it("本人の要求は、つないだセッションのミッションの証明と同じ主体になる。引けない値でも、空でも、本人には決まらない", async () => {
     const { deps } = setup();
-    const mission = (sessionId: string | null) => ({ ok: true, principal: { kind: "mission", userId: USER, sessionId }, sessionRevokedAt: null });
+    const mission = (sessionId: string | null) => ({ ok: true, principal: { kind: "mission", userId: USER, sessionId, isTab: true }, sessionRevokedAt: null });
     await expect(authenticate(marked(CONNECTION), deps)).resolves.toEqual(mission(SESSION));
     for (const value of ["bcn_unknown", ""]) await expect(authenticate(marked(value), deps)).resolves.toEqual(mission(null));
+  });
+
+  it("開発者モードが今も効く接続の印なら、本人の主体のまま AI の操作の印が付き、印の無い要求には接続中の印が付く", async () => {
+    const { deps } = setup();
+    const developer = { connectionId: CONNECTION as Id<"bcn">, sessionId: SESSION };
+    const withReader: AuthDeps = { ...deps, readers: { ...deps.readers, developerConnection: async (_principal, value) => (value === null || value === CONNECTION ? developer : null) } };
+    await expect(authenticate(marked(CONNECTION), withReader)).resolves.toMatchObject({ principal: { kind: "human", userId: USER, developer: { kind: "agent", ...developer } } });
+    await expect(authenticate(req("user", cognitoToken()), withReader)).resolves.toMatchObject({ principal: { kind: "human", userId: USER, developer: { kind: "connected" } } });
+    await expect(authenticate(marked("bcn_unknown"), withReader)).resolves.toMatchObject({ principal: { kind: "mission", isTab: true } });
+  });
+
+  it("開発者モードの接続の AI の冪等の鍵は、本人の鍵と重ならず、接続中の印は鍵を変えない", () => {
+    const human: Principal = { kind: "human", userId: USER, cognitoSub: "c", sessionId: "s", boundAuthTime: iso(NOW), authTime: NOW_SEC };
+    const agent: Principal = { ...human, developer: { kind: "agent", connectionId: CONNECTION as Id<"bcn">, sessionId: SESSION } };
+    for (const operation of ["approvals.answer", "logins.create"]) {
+      const own = idempotencyPrincipalKey(human, operation);
+      expect(idempotencyPrincipalKey(agent, operation)).not.toBe(own);
+      expect(idempotencyPrincipalKey({ ...human, developer: { kind: "connected" } }, operation)).toBe(own);
+    }
   });
 
   it("まだ結んでいない人の要求は、AI の操作の印を持つ", async () => {

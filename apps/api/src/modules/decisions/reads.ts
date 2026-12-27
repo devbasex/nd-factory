@@ -3,7 +3,7 @@ import type { Target } from "@nd-factory/core/authorize";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { load, parsed, projectPk, projectTargetOf } from "../projects/rows.ts";
+import { load, parsed, personOf, projectPk, projectTargetOf } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { WAKE_WINDOW_MS } from "../local/inputs.ts";
@@ -103,11 +103,11 @@ export const approvalsListHandler =
     return { result: { ok: true, items: await listViews(deps, ctx, items, waiting), next_cursor: rows.length > limit ? (items.at(-1)?.approval_id ?? null) : null }, writes: [] };
   };
 
-async function answerOf(db: Db, row: ApprovalRow) {
+async function answerOf(db: Db, row: ApprovalRow, reader: Id<"usr">) {
   const answer = row.answer_id === undefined ? null : await load<AnswerRow>(db, answerCodec, answerKey({ project_id: row.project_id, parent_id: row.approval_id, answer_id: row.answer_id }), "decisions");
   if (answer === null) return null;
-  const { word, reason, option, step, answered_by: by, answered_at } = answer.row;
-  return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at };
+  const { word, reason, option, step, answered_by: by, answered_at, developer_mode: mark } = answer.row;
+  return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at, developer_mode: by.user_id === reader ? (mark?.kind ?? null) : null };
 }
 
 export const approvalsGetHandler =
@@ -124,7 +124,7 @@ export const approvalsGetHandler =
     const [material, relay, answer, pullRequest, notWaited, elsewhere] = await Promise.all([
       readMaterial(ctx.db, approval_id),
       row.relay === true ? readRelay(ctx.db, approval_id) : null,
-      answerOf(ctx.db, row),
+      answerOf(ctx.db, row, personOf(ctx)),
       repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
       waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
       waiting && isHandledElsewhere({ ...deps, db: ctx.db }, row, nowMs),

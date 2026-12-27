@@ -5,8 +5,9 @@ import { operationByName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, registrationCodec } from "@nd-factory/contracts/rows/local";
 import { settingsBackupCodec } from "@nd-factory/contracts/rows/local/settings-backups";
-import { developerModeCodec, globalFlagCodec, saasOwnerCodec } from "@nd-factory/contracts/rows/saas";
+import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { authorize } from "@nd-factory/core/authorize";
+import { EDITOR_LINK_TTL_MS } from "@nd-factory/core/editor-tickets";
 import { sealCode, createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { browserConnectionsCreate } from "../../src/modules/local/browser-connections.ts";
@@ -16,7 +17,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, signedIn, WAIT, WORK, WORKING } from "./mission-world.ts";
 import { COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
-import { human, linkGithub, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
+import { human, linkGithub, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
 
 // 発行した証明で API を HTTP の入口から通し、人に限る操作の全部が、設計の表のとおりに通るか断られるかを確かめる
 // （docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。案にする操作の案は setting-plans-human.test.ts が見る
@@ -340,22 +341,6 @@ describe("手元の Chrome のつないだタブの印を付けて、本人の�
     expect(await list()).toHaveLength(1);
   });
 
-  it.each([true, false])("開発者モードを入れたプロジェクトの、開発者モードの接続でも、承認と開発者モードの切り替えは 403 で変わらない（local_browser: %s）", async (on) => {
-    const { w, list, answer } = await waiting("release", "release");
-    w.table.seed("saas", writeRow(saasOwnerCodec, { ...base, user_id: OWNER, added_at: AT }));
-    w.table.seed("saas", writeRow(developerModeCodec, { ...base, user_id: OWNER, project_id: PRJ, added_at: AT }));
-    const mark = await connectionId(w, DEV);
-    const row = w.table.rows("local").find((found) => found["connection_id"] === mark)!;
-    w.table.seed("local", { ...row, developer_mode: true } as never);
-    w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "local_browser", on, updated_at: AT }));
-    w.now.ms += FLAG_CACHE_MS;
-    const call = signedIn(w, ME, mark);
-    expect(await call("approvals.answer", answer)).toMatchObject({ status: 403, reason: "human_only" });
-    expect(await list()).toHaveLength(1);
-    expect(await call("saas_developer_modes.update", { project_id: PRJ, on: false })).toMatchObject({ status: 403, reason: "human_only" });
-    expect(w.table.rows("saas").filter((found) => String(found["sk"]).startsWith("DEVELOPER#"))).toHaveLength(1);
-  });
-
   it.each(CLOSED_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {
     const w = await sessions();
     const mark = await connectionId(w);
@@ -386,6 +371,119 @@ describe("手元の Chrome のつないだタブの印を付けて、本人の�
     const before = state(w);
     expect(await call("local_inputs.create", talk)).toMatchObject({ reason: expect.any(String) });
     expect(state(w)).toBe(before);
+  });
+});
+
+describe("開発者モードの接続の印を付けて、本人のログインで呼ぶ", () => {
+  type Developed = { readonly session?: string; readonly on?: boolean };
+  /** OWNER が PRJ に開発者モードを入れてから、セッションをつなぐ */
+  const developed = async (w: Sessions, { session = DEV, on = true }: Developed = {}) => {
+    for (const user_id of [OWNER, MEMBER]) w.table.seed("saas", writeRow(saasOwnerCodec, { ...base, user_id, added_at: AT }));
+    w.table.seed("saas", writeRow(saasOwnerMarkCodec, { ...base, owners: 2, assigned_at: AT }));
+    for (const project_id of [PRJ, WORK]) w.table.seed("saas", writeRow(developerModeCodec, { ...base, user_id: OWNER, project_id, added_at: AT }));
+    const target = (await connected(w, session)) as { readonly connection_id: string };
+    const row = w.table.rows("local").find((found) => found["connection_id"] === target.connection_id)!;
+    expect(row["developer_mode"]).toBe(true);
+    w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "local_browser", on, updated_at: AT }));
+    w.now.ms += FLAG_CACHE_MS;
+    return { target, mark: target.connection_id, row };
+  };
+  const lastAudit = (w: Sessions, operation?: string) => w.table.rows("audit").findLast((row) => operation === undefined || row["operation"] === operation)!;
+  const OTHER_SIGN_IN = { ...ME, sessionId: "session-2" } as typeof ME;
+
+  it.each(KINDS)("%s の承認に答えられ、記録と承認の履歴に、接続の AI の操作の印が残る", async (_what, step, gate) => {
+    const { w, list, answer } = await waiting(step, gate);
+    const { mark } = await developed(w);
+    expect(await signedIn(w, ME, mark)("approvals.answer", answer)).toMatchObject({ status: 200, item: { state: "answered" } });
+    expect(await list()).toEqual([]);
+    expect(lastAudit(w, "approvals.answer")).toMatchObject({ actor: { kind: "mission", user_id: OWNER, session_id: DEV }, developer_mode: { kind: "agent", connection_id: mark } });
+    const records = async (who: typeof ME) => (await w.read(who, "audit_records.list", { team_id: TEAM })).items.filter((row) => row["operation"] === "approvals.answer");
+    const history = async (who: typeof ME) => (await w.read(who, "approvals.get", { approval_id: answer.approval_id })).item["answer"];
+    expect(await records(ME)).toMatchObject([{ actor: { kind: "mission" }, developer_mode: "agent" }]);
+    expect(await history(ME)).toMatchObject({ word: "approved", developer_mode: "agent" });
+    // 開発者モードがあることを、同じチームのほかの人へ伝えない
+    w.seat(TEAM, MEMBER, "owner");
+    expect(await records(human(MEMBER) as typeof ME)).toMatchObject([{ actor: { kind: "mission" }, developer_mode: null }]);
+    expect(await history(human(MEMBER) as typeof ME)).toMatchObject({ word: "approved", developer_mode: null });
+  });
+
+  it.each(CLOSED_ROWS.filter(([operation]) => operation !== "saas_developer_modes.update"))("人に限る %s の答えは、本人の印の無い要求と同じになる", async (operation, item) => {
+    const answerTo = async (isMarked: boolean) => {
+      const w = await sessions();
+      const { mark } = await developed(w);
+      const { status, reason } = await signedIn(w, ME, isMarked ? mark : undefined)(operation, await itemOf(item, w));
+      return { status, reason };
+    };
+    const answered = await answerTo(true);
+    expect(answered.reason).not.toBe("human_only");
+    expect(answered).toEqual(await answerTo(false));
+  });
+
+  it.each<[string, object]>([
+    ["saas_developer_modes.update", { project_id: PRJ, on: false }],
+    ["saas_owners.add", { user_id: OUTSIDER }],
+    ["saas_owners.remove", { user_id: MEMBER }],
+  ])("%s は、開発者モードの接続でも、ふつうの接続でも 403 で、値が変わらない", async (operation, item) => {
+    const w = await sessions();
+    const { mark, row } = await developed(w);
+    for (const developer_mode of [true, false]) {
+      w.table.seed("local", { ...row, developer_mode } as never);
+      const before = state(w);
+      expect(await signedIn(w, ME, mark)(operation, item)).toMatchObject({ status: 403, reason: "human_only" });
+      expect(state(w)).toBe(before);
+    }
+  });
+
+  type Made = { readonly w: Sessions; readonly row: Record<string, unknown> };
+  it.each<[string, Developed, (made: Made) => unknown]>([
+    ["ミッションのセッションの接続", { session: SES }, () => {}],
+    ["フィーチャートグルが Off", { on: false }, () => {}],
+    ["つないだときに開発者モードでなかった", {}, ({ w, row }) => w.table.seed("local", { ...row, developer_mode: false } as never)],
+    ["開発者モードの行が無くなった", {}, ({ w }) => Promise.all([PRJ, WORK].map((project_id) => w.db.transactWrite([{ op: "delete", table: "saas", key: developerModeKey({ user_id: OWNER, project_id }), condition: { kind: "exists", path: "pk" } } as never])))],
+    ["SaaS オーナーでなくなった", {}, ({ w }) => w.db.transactWrite([{ op: "delete", table: "saas", key: saasOwnerKey({ user_id: OWNER }), condition: { kind: "exists", path: "pk" } } as never])],
+    ["接続を閉じた", {}, ({ w, row }) => w.table.seed("local", { ...row, state: "closed", end_reason: "page" } as never)],
+    ["接続の期限が過ぎた", {}, ({ w }) => (w.now.ms += EDITOR_LINK_TTL_MS)],
+    ["接続の今の状態を読めない", {}, ({ w }) => Object.assign(w.access.store, { editor: async () => Promise.reject(new Error("読めない")) })],
+  ])("%s ときは、承認を 403 で断り、どちらの印も残さない", async (_why, options, spoil) => {
+    const { w, list, answer } = await waiting("release", "release");
+    const { mark, row } = await developed(w, options);
+    await spoil({ w, row });
+    expect(await signedIn(w, ME, mark)("approvals.answer", answer)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(await list()).toHaveLength(1);
+    expect(lastAudit(w, "approvals.answer")).not.toHaveProperty("developer_mode");
+    await signedIn(w, ME)("approvals.list", {});
+    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+  });
+
+  it("印の無い要求は、同じサインインからで、接続が開いている間だけ「接続中」の印が残り、読み出しがそれを返す", async () => {
+    const { w, answer } = await waiting("release", "release");
+    await signedIn(w, ME)("approvals.list", {});
+    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+    const { target } = await developed(w);
+    await signedIn(w, OTHER_SIGN_IN)("approvals.list", {});
+    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+
+    expect(await signedIn(w, ME)("approvals.answer", answer)).toMatchObject({ status: 200 });
+    expect(lastAudit(w)).toMatchObject({ actor: { kind: "human", user_id: OWNER }, developer_mode: { kind: "connected" } });
+    expect((await w.read(ME, "approvals.get", { approval_id: answer.approval_id })).item["answer"]).toMatchObject({ developer_mode: "connected" });
+    expect((await w.read(ME, "audit_records.list", { team_id: TEAM })).items.find((row) => row["operation"] === "approvals.answer")).toMatchObject({ actor: { kind: "human" }, developer_mode: "connected" });
+    expect(await signedIn(w, ME)("saas_owners.add", { user_id: OUTSIDER })).toMatchObject({ status: 200 });
+    expect((await w.read(human(MEMBER), "saas_audit_records.list", {})).items[0]).toMatchObject({ operation: "saas_owners.add", developer_mode: "connected" });
+
+    await w.read(ME, "browser_connections.close", { ...target, reason: "page" });
+    await signedIn(w, ME)("approvals.list", {});
+    expect(lastAudit(w)).not.toHaveProperty("developer_mode");
+  });
+
+  it("会話へ送る文にはセッションの AI からの文の印が付き、問いへの答えは本人の答えとして渡る", async () => {
+    const w = await sessions();
+    const call = signedIn(w, ME, (await developed(w)).mark);
+    expect(await call("local_inputs.create", talk)).toMatchObject({ status: 200 });
+    expect((await w.inputs()).at(-1)).toMatchObject({ origin: "session_message", from_session: { session_id: DEV } });
+    expect(await call("local_inputs.create", { ...talk, question_id: QUESTION })).toMatchObject({ status: 200 });
+    const given = (await w.inputs()).find((row) => row.question_id === QUESTION);
+    expect(given).toBeDefined();
+    expect(given).not.toHaveProperty("from_session");
   });
 });
 

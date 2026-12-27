@@ -220,7 +220,8 @@ export function localInputsCreateHandler(deps: LocalDeps): Handler {
   return async (item, ctx) => {
     const given = inputFieldsOf(item);
     if (given === null) return { result: { ok: false, status: 400, reason: "item_invalid" }, writes: [] };
-    const sender = await missionSender(ctx);
+    // 問いへの答えは、ミッションの証明では認可が断つ。開発者モードの接続の AI の答えは、本人の答えとして渡す
+    const sender = given.questionId === null ? await missionSender(ctx) : {};
     if (sender === null) return { result: NOT_FOUND, writes: [] };
     const fields = { ...given, withOrigin: { ...given.withOrigin, ...sender } };
     const open = await openSession(item, ctx);

@@ -5,7 +5,7 @@ import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
-import type { Principal } from "./auth/authenticate.ts";
+import { developerAgentOf, developerMarkOf, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeAtomically, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
 import type { Db, Row } from "./db.ts";
@@ -109,8 +109,11 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
   const mcp = actor.mcpClientName === null || !MCP_CLIENT_NAME.test(actor.mcpClientName) ? {} : { mcp_client_name: actor.mcpClientName };
   if (p === null) return { kind: null, ...mcp };
   switch (p.kind) {
-    case "human":
-      return { kind: p.kind, user_id: p.userId, ...mcp };
+    case "human": {
+      // 開発者モードの接続の AI の操作は、本人でなく、つないだセッションの AI として残す
+      const agent = developerAgentOf(p);
+      return agent === null ? { kind: p.kind, user_id: p.userId, ...mcp } : { kind: "mission", user_id: p.userId, session_id: agent.sessionId, ...mcp };
+    }
     case "mission":
       return { kind: p.kind, user_id: p.userId, ...(p.sessionId === null ? {} : { session_id: p.sessionId }), ...mcp };
     case "delegation":
@@ -127,6 +130,12 @@ function actorColumns(actor: AuditActor): Record<string, unknown> {
     case "migration":
       return { kind: p.kind, ...mcp };
   }
+}
+
+// 開発者モードの接続の印の列
+function developerColumn({ principal }: AuditActor): Pick<AuditRow, "developer_mode"> {
+  const mark = principal === null || principal.kind === "system" || principal.kind === "migration" ? undefined : developerMarkOf(principal);
+  return mark === undefined ? {} : { developer_mode: mark };
 }
 
 // ID の形（<種類の頭>_<UUIDv7>）。許した鍵に個人情報（メールアドレスなど）や本文が入っても写さないよう、鍵に加えて値の形も照らす
@@ -165,6 +174,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.settings === undefined ? {} : { settings: entry.settings }),
     ...(entry.github === undefined ? {} : { github: entry.github }),
     ...(entry.browser === undefined ? {} : { browser: entry.browser }),
+    ...developerColumn(entry.actor),
     ...(entry.contextExtension === undefined ? {} : { context_extension: entry.contextExtension }),
     ...(entry.connector === undefined ? {} : { connector: entry.connector }),
     ...(entry.feature === undefined ? {} : { feature: entry.feature }),

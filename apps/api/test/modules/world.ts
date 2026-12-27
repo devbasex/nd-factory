@@ -18,6 +18,7 @@ import { createApiScope } from "../../src/entries/api-fn.ts";
 import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/index.ts";
 import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
+import { createAuditHandlers } from "../../src/modules/audit/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
@@ -148,6 +149,7 @@ export function world(options: { images?: ImageStore; plan?: string; issues?: Fa
     ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
+    ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
     ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), isPrivateRepository }),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository })),

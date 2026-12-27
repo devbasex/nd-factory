@@ -14,7 +14,7 @@ import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
 import { expect } from "vitest";
 import { type ApiDeps, createApiHandler } from "../../src/entries/api-fn.ts";
-import { createConnectedSessionReader } from "../../src/modules/local/browser-connections.ts";
+import { createConnectedSessionReader, createDeveloperConnectionReader } from "../../src/modules/local/browser-connections.ts";
 import { queuesHeartbeat } from "../../src/modules/local/containers.ts";
 import { contextExtensionsHeartbeat } from "../../src/modules/local/context-extensions.ts";
 import { buildDevContainersWrite } from "../../src/modules/local/dev-containers.ts";
@@ -22,6 +22,7 @@ import type { EditorAccess } from "../../src/modules/local/editors.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { createMissionReader, issueMissionToken } from "../../src/modules/local/mission-tokens.ts";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
+import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { readMachine } from "../../src/modules/machines/rows.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
@@ -136,10 +137,11 @@ function callerOf(handler: ReturnType<typeof createApiHandler>, headers: Readonl
 }
 
 /** `principal` の本人のログインで、HTTP の入口から呼ぶ。`mark` は、手元の Chrome のつないだタブの印の値で、省くと付けない */
-export function signedIn(w: Pick<ReturnType<typeof world>, "db" | "deps" | "log" | "clock">, principal: Principal, mark?: string) {
+export function signedIn(w: Pick<ReturnType<typeof world>, "db" | "deps" | "log" | "clock"> & { readonly access?: EditorAccess }, principal: Principal, mark?: string) {
   if (principal.kind !== "human") throw new Error("本人のログインだけを受ける");
   const claims = { sub: principal.cognitoSub, username: "google_acme", originJti: principal.sessionId, authTime: w.clock.epochMs() / 1000 };
-  const readers = { sessionRevocation: async () => null, userOfSubject: async () => ({ userId: principal.userId, boundAuthTime: principal.boundAuthTime }), connectedSession: createConnectedSessionReader(w.db) } as Partial<AuthReaders> as AuthReaders;
+  const developerConnection = createDeveloperConnectionReader({ flags: featureFlagsOf(w.db, w.clock, w.log), ...(w.access === undefined ? {} : { editors: w.access }), log: w.log }, w.db, w.clock);
+  const readers = { developerConnection, sessionRevocation: async () => null, userOfSubject: async () => ({ userId: principal.userId, boundAuthTime: principal.boundAuthTime }), connectedSession: createConnectedSessionReader(w.db) } as Partial<AuthReaders> as AuthReaders;
   const auth = { cognito: async () => ({ ok: true, value: claims }), webhookSecret: null, clock: w.clock, readers } as unknown as ApiDeps["auth"];
   return callerOf(createApiHandler({ ...w.deps, auth, log: () => w.log }), { authorization: "Bearer a.b.c", ...(mark === undefined ? {} : { [AGENT_CONNECTION_HEADER]: mark }) });
 }

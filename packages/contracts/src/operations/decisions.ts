@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
+import { developerMarkKind } from "../rows/audit.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
@@ -115,9 +116,10 @@ const approvalDetail = z.strictObject({
       outcome: z.strictObject({ created: z.boolean(), reason: z.enum(["destination_unregistered", "visibility_widened"]).nullable() }).nullable(),
     })
     .nullable(),
+  // developer_mode は、手元の Chrome の開発者モードの印。回答した本人が読むときだけ返す。
   // option は `ndf ask` の質問の回答で選んだ選択肢の名前、step は検証依頼の「期待と違う」で違った手順の番号
   answer: z
-    .strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), step: verifyStepNumber.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at })
+    .strictObject({ word: approvalWord, reason: text.nullable(), option: option.nullable(), step: verifyStepNumber.nullable(), answered_by_name: z.string().min(1).max(100), answered_at: at, developer_mode: developerMarkKind.nullable() })
     .nullable(),
   // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」）。付けていなければ null
   relay: relayMaterial.nullable(),
@@ -515,7 +517,7 @@ const answered = (d: ApprovalDetail, word: AnswerWord): ApprovalDetail => ({
   // 起票の依頼の答えは、NDF へ渡さない
   delivery: d.gate === "issue_request" ? null : "pending",
   issue_request: d.issue_request === null ? null : { ...d.issue_request, outcome: { created: word === "approved", reason: null } },
-  answer: { word, reason: ANSWER_REASONS[word] ?? null, option: word === "reply" ? "足さない" : null, step: word === "different" ? 1 : null, answered_by_name: "acme", answered_at: ANSWERED_AT },
+  answer: { word, reason: ANSWER_REASONS[word] ?? null, option: word === "reply" ? "足さない" : null, step: word === "different" ? 1 : null, answered_by_name: "acme", answered_at: ANSWERED_AT, developer_mode: null },
 });
 
 // 長い本文の見本。英数字を長く続けると、生成の秘密の形の照らしが遅くなるので、日本語の文字にする。

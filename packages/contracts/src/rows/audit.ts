@@ -44,6 +44,12 @@ export type AuditGithub = z.infer<typeof auditGithub>;
 // つないだ・切った記録には、開発者モードかどうかも残す（頼んだ記録と、足す前の記録には無い）
 export const auditBrowser = z.strictObject({ event: z.enum(["requested", "connected", "disconnected"]), origins: browserConnectionRow.shape.origins, reason: browserEndReason.nullable(), developer_mode: z.boolean().optional() });
 export type AuditBrowser = z.infer<typeof auditBrowser>;
+// 開発者モードの接続（docs/nd-factory/local-browser.md の「記録の残り方」）の印。agent は、つないだタブからの AI の操作で、接続の ID を持つ。
+// connected は、その接続が開いている間に、同じサインインから来た印の無い要求。AI がページから取り出した token で送ったかは見分けられない
+export const developerMark = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("agent"), connection_id: idOf("bcn") }), z.strictObject({ kind: z.literal("connected") })]);
+export type DeveloperMark = z.infer<typeof developerMark>;
+// 読み出しが返す印の種類
+export const developerMarkKind = z.enum(["agent", "connected"]);
 // 会話の量の上限の延長への答え（docs/nd-factory/context-extension.md の「API とフロント」）
 export const auditContextExtension = z.strictObject({ wait_id: contextExtensionWait.shape.wait_id, answer: contextExtensionAnswer });
 export type AuditContextExtension = z.infer<typeof auditContextExtension>;
@@ -84,6 +90,8 @@ export const auditRow = auditRecordRow(1, {
   github: auditGithub.optional(),
   // 手元の Chrome への接続を頼んだ・つないだ・切った行だけが持つ
   browser: auditBrowser.optional(),
+  // 開発者モードの接続が開いている間の、その接続の AI と、同じサインインの要求の行だけが持つ
+  developer_mode: developerMark.optional(),
   // 会話の量の上限の延長に答えた要素だけが持つ
   context_extension: auditContextExtension.optional(),
   // コネクタの道具を呼んだ行だけが持つ
