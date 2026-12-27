@@ -15,6 +15,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
 import { NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_STATUS_RESULTS, NDF_STOP_RESULTS, NDF_SUPERVISOR_STATUS_VERSIONS, ndfRunArgs, ndfRunOnceArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput } from "@nd-factory/contracts/ndf-run";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { z } from "zod";
@@ -33,8 +34,8 @@ import {
   withFixedContract,
 } from "./ndf-contract-fetch.ts";
 
-/** 食い違い。`check` は照らすことの番号（詳細設計の 1〜5）、`path` は NDF のリポジトリの中の契約のファイル（5 はコード）のパス */
-export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5; path: string; id?: string; detail: string };
+/** 食い違い。`check` は照らすことの番号（詳細設計の 1〜6）、`path` は NDF のリポジトリの中の契約のファイル（5 はコード、6 は見本）のパス */
+export type ContractFinding = { check: 1 | 2 | 3 | 4 | 5 | 6; path: string; id?: string; detail: string };
 
 const schemaNode = z.record(z.string(), z.unknown());
 /** 引数 1 つの形。`items` は、並びで受ける引数（位置引数の `issues`）の 1 件の形 */
@@ -162,9 +163,24 @@ function checkVersions(files: ContractFiles): ContractFinding[] {
   });
 }
 
-/** 照らすこと 1〜5 を照らし、食い違いを返す */
+/** 6: NDF が配る環境定義の見本を、nd ランタイムが受ける（#2903） */
+function checkLocalEnvSamples(files: ContractFiles): ContractFinding[] {
+  return Object.entries(files.samples).flatMap(([path, text]) => {
+    if (text === null) return [{ check: 6 as const, path, detail: "環境定義の見本が無い" }];
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return [{ check: 6 as const, path, detail: "環境定義の見本が JSON でない" }];
+    }
+    const parsed = parseLocalEnvDefinition(value);
+    return parsed.ok ? [] : parsed.violations.map((violation) => ({ check: 6 as const, path, id: violation.path, detail: `環境定義の見本を受けない: ${violation.rule}` }));
+  });
+}
+
+/** 照らすこと 1〜6 を照らし、食い違いを返す */
 export function compareContract(files: ContractFiles): ContractFinding[] {
-  return [...checkArgs(files), ...checkResult(files), ...checkVersions(files)];
+  return [...checkArgs(files), ...checkResult(files), ...checkVersions(files), ...checkLocalEnvSamples(files)];
 }
 
 function cell(text: string): string {
@@ -255,11 +271,11 @@ export async function mainNdfContractCheck(
     // 読めたコミットを先に出す
     const lines = [`read: fixed ${fixed.commit}`, ...(tip === null ? [] : [`read: tip ${tip.commit}`])];
     const fixedFindings = compareContract(fixed);
-    lines.push(`checked: fixed ${fixed.commit} 1-5`);
+    lines.push(`checked: fixed ${fixed.commit} 1-6`);
     let tipFindings: ContractFinding[] | null = null;
     if (tip !== null) {
       tipFindings = compareContract(tip);
-      lines.push(`checked: tip ${tip.commit} 1-5`);
+      lines.push(`checked: tip ${tip.commit} 1-6`);
     }
     const code = fixedFindings.length > 0 ? 1 : 0;
 
