@@ -43,7 +43,7 @@ type Link = {
   close(): void;
 };
 
-export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted"> & { readonly now: () => number }): BrowserLinks {
+export function createBrowserLinks(deps: Omit<EditorLinkDeps, "omitted" | "terminals"> & { readonly now: () => number }): BrowserLinks {
   /** セッションごとに 1 つ */
   const links = new Map<string, Link>();
 

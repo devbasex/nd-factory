@@ -1,8 +1,10 @@
 import { sessionInstructionsResponse, sessionReportsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
-import { createIsolatedDockerExec } from "../../docker-config.ts";
+import { createIsolatedDockerExec, createIsolatedDockerRunner } from "../../docker-config.ts";
 import { createBrowserLinks } from "../../browser-links.ts";
 import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
+import { createSessionTerminals } from "../../session-terminals.ts";
+import { openTerminalShell } from "../../terminal-shell.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
@@ -11,6 +13,11 @@ import { isSettled, isUnanswered, type Step } from "../link.ts";
 export function createArea({ base: { deps, dir, io, log, now, persist }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
+  const docker = deps.sessionDocker ?? createIsolatedDockerRunner(dir, io.env, io.home);
+  const terminals = createSessionTerminals({
+    openShell: async (sessionId, folder, size) => await openTerminalShell(docker, sessions.containerOf(sessionId), folder, size),
+    log,
+  });
   /** エディターと手元の Chrome の、中継へのつなぎ。起こす合図の WebSocket とも、要求を 1 本ずつ送る列とも別に動く */
   const linkDeps: EditorLinkDeps = {
     exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
@@ -23,6 +30,7 @@ export function createArea({ base: { deps, dir, io, log, now, persist }, link: {
       const leftBytes = from === "left" ? storage.sessionBytes(sessionId) : null;
       return reply.ok && leftBytes !== null ? { ...reply, left_bytes: leftBytes } : reply;
     },
+    terminals,
     log,
   };
   const editorLinks = createEditorLinks(linkDeps);
@@ -38,6 +46,8 @@ export function createArea({ base: { deps, dir, io, log, now, persist }, link: {
     }
     interruptions.instructed(data.instructions);
     sessionContainers.accept(data.instructions, data.enabled_team_ids ?? []);
+    // つないだ直後の要求に間に合うよう、開いてよい ID を先に受ける
+    terminals.accept(data.terminals ?? []);
     editorLinks.accept(data.editors ?? []);
     browserLinks.accept(data.browsers ?? []);
     if (sessions.generations.note(data.instructions)) await persist();
@@ -69,6 +79,7 @@ export function createArea({ base: { deps, dir, io, log, now, persist }, link: {
     },
     busy: () => browserLinks.busy(),
     close: () => {
+      terminals.closeAll();
       editorLinks.closeAll();
       browserLinks.closeAll();
     },

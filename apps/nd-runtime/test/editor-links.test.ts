@@ -12,6 +12,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { createEditorLinks, editorFilesArgs, type EditorLinkDeps, type EditorLinks } from "../src/editor.ts";
 import { editorFilesCommand } from "../src/editor-files.ts";
 import { createCarryOmittedStore } from "../src/session-carry-omitted.ts";
+import { createSessionTerminals } from "../src/session-terminals.ts";
 
 // nd ランタイムが中継へつなぎ、ファイルの操作を docker exec の 1 本で運ぶこと（session-editor.md の「開くまでの流れ」「中継の運び方」「切るとき」）。
 // 偽の中継は、nd ランタイムの接続を ws で受け、通の中身を開かずに、ブラウザーの側（運び方の片端）との間で、届く順を入れ替えながら渡す
@@ -68,7 +69,7 @@ async function browserSide(): Promise<Browser> {
   return { endpoint, got, upgrade, frames, runtime };
 }
 
-function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: EditorLinkDeps["exec"]; omitted?: EditorLinkDeps["omitted"] } = {}): EditorLinks {
+function start(over: { log?: (kind: string, fields?: Record<string, unknown>) => void; exec?: EditorLinkDeps["exec"]; omitted?: EditorLinkDeps["omitted"]; terminals?: EditorLinkDeps["terminals"] } = {}): EditorLinks {
   links = createEditorLinks({
     exec:
       over.exec ??
@@ -79,6 +80,7 @@ function start(over: { log?: (kind: string, fields?: Record<string, unknown>) =>
       }),
     container: (sessionId) => `nd-${sessionId}`,
     omitted: over.omitted ?? (async () => ({ ok: false, error: "not_found" })),
+    terminals: over.terminals ?? createSessionTerminals({ openShell: () => Promise.reject(new Error("使わない")), log: () => undefined }),
     log: over.log ?? (() => undefined),
     relayOptions: { retransmitMs: 200 },
   });

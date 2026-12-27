@@ -25,6 +25,7 @@
     "./browser-relay": "./src/browser-relay.ts",
     "./editor-files": "./src/editor-files.ts",
     "./editor-relay": "./src/editor-relay.ts",
+    "./terminal-relay": "./src/terminal-relay.ts",
     "./editor-tickets": "./src/editor-tickets.ts",
     "./audit": "./src/audit.ts",
     "./ndf-setting": "./src/ndf-setting.ts",

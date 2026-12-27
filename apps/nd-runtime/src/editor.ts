@@ -7,6 +7,7 @@ import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
 import { openRelayLink, type RelayLinkDeps } from "./relay-link.ts";
 import type { CarryOmittedFrom } from "./session-carry-omitted.ts";
 import { SCRIPT } from "./session-containers.ts";
+import type { SessionTerminals } from "./session-terminals.ts";
 
 // セッションのエディター（docs/nd-factory/detail/session-editor.md）の、nd ランタイムの側。docker の引数を組むことと、中継へのつなぎを持つ。
 // コンテナの中のファイルの操作は editor-files.ts にある
@@ -20,7 +21,8 @@ export function editorFilesArgs(container: string, repository: string): string[]
 }
 
 // ---- 中継へのつなぎ（docs/nd-factory/detail/session-editor.md の「開くまでの流れ」「中継の運び方」） ----
-// 指示で受けたエディターごとに中継へ 1 本つなぎ（relay-link.ts）、ファイルの操作は、エディターの接続ごとに docker exec -i を 1 本だけ打って運ぶ
+// 指示で受けたエディターごとに中継へ 1 本つなぎ（relay-link.ts）、ファイルの操作は、エディターの接続ごとに docker exec -i を 1 本だけ打って運ぶ。
+// ターミナルパネル（terminal-panel.md）の入出力も同じ 1 本に載せ、session-terminals.ts へ渡す
 
 /** エディターの接続 1 本（docker exec -i）。stream は、コンテナの中の editor-files の標準入出力 */
 export type EditorExec = { readonly stream: Duplex; kill(): void };
@@ -32,6 +34,8 @@ export type EditorLinkDeps = RelayLinkDeps & {
   readonly container: (sessionId: string) => string;
   /** セッションの、引き継がなかったものの一覧。投げない。from は、受け取ったコピーの一覧（received）か、移動済みのセッションの元の PC に残した一覧（left）か */
   readonly omitted: (sessionId: string, from: CarryOmittedFrom) => Promise<CarryListReply>;
+  /** ターミナルパネルのシェル。中継が切れても残るので、つなぎの外で持つ */
+  readonly terminals: SessionTerminals;
 };
 
 export type EditorLinks = {
@@ -61,6 +65,10 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
 
   const start = async (editor: SessionEditorInstruction): Promise<void> => {
     let closed = false;
+    const terminals = deps.terminals.connect(editor, {
+      send: (channel, data) => relay.send({ channel, kind: RELAY_KINDS.terminal, data }),
+      busy: () => relay.busy(),
+    });
 
     // ファイルの操作。コンテナの中のプログラムを 1 本だけ打ち（中継へつなぐのと並べて打つ）、要求の番号（channel）で答えを返す。
     // 中身は運び方が暗号化して送り、ログには理由のコードだけを書く
@@ -132,11 +140,13 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       relay.send({ channel, kind: RELAY_KINDS.carry, data: new TextEncoder().encode(JSON.stringify(reply)) });
     };
 
-    // 知らない種類の項目（前の版のフロントが送る VS Code の通信など）と、一覧だけの接続（carry_only）に来たファイルの操作は捨てる
+    // 知らない種類の項目（前の版のフロントが送る VS Code の通信など）と、一覧だけの接続（carry_only）に来たファイルの操作とターミナルは捨てる
     const onItems = (items: RelayItem[]): void => {
       for (const item of items) {
         if (item.kind === RELAY_KINDS.carry) void carryOp(item.channel, item.data);
-        else if (item.kind === RELAY_KINDS.files && editor.carry_only !== true) fileOp(item.channel, item.data);
+        else if (editor.carry_only === true) continue;
+        else if (item.kind === RELAY_KINDS.files) fileOp(item.channel, item.data);
+        else if (item.kind === RELAY_KINDS.terminal) terminals.receive(item.channel, item.data);
       }
     };
 
@@ -147,6 +157,7 @@ export function createEditorLinks(deps: EditorLinkDeps): EditorLinks {
       onItems,
       onClosed: () => {
         stopFiles();
+        terminals.disconnect();
         links.delete(editor.editor_id);
       },
     }).catch((error: unknown) => {

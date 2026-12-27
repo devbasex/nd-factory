@@ -667,8 +667,14 @@ export type SessionInstruction = z.infer<typeof sessionInstruction>;
 export const EDITOR_TICKET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export const sessionEditorInstruction = z.strictObject({ session_id: idOf("ses"), editor_id: idOf("edt"), repository: githubRepo, relay_url: z.url({ protocol: /^wss$/ }), ticket: z.string().regex(EDITOR_TICKET_PATTERN), carry_only: z.literal(true).optional() });
 export type SessionEditorInstruction = z.infer<typeof sessionEditorInstruction>;
+// ターミナルパネルのターミナル 1 つを、開いてよい（open）か、すぐ終えるか（close）。nd ランタイムは、open を受けた ID だけを開く（docs/nd-factory/terminal-panel.md の「API の操作」）。
+// まだどの API も載せない。載せるのは、読める nd ランタイムを見分ける印を要求に足すとき（#1592 の 2/4）
+export const sessionTerminalInstruction = z.strictObject({ session_id: idOf("ses"), terminal_id: idOf("trm"), action: z.enum(["open", "close"]) });
+export type SessionTerminalInstruction = z.infer<typeof sessionTerminalInstruction>;
 // 1 回の応答で渡すエディターの数の上限
 export const SESSION_EDITORS_MAX = 16;
+// 1 回の応答で渡すターミナルの指示の数の上限（エディターの数 × セッションごとの 8 つ）
+const SESSION_TERMINALS_MAX = SESSION_EDITORS_MAX * 8;
 // ---- 手元の Chrome への接続（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」） ----
 
 // セッションの AI が頼む接続（machine.browser_connections.create）。目的とオリジン（無ければ空）だけを送り、カードに出す。押すのは本人で、頼んだだけではつながらない。
@@ -691,7 +697,7 @@ export type BrowserConnectionInstruction = z.infer<typeof browserConnectionInstr
 // 1 回の応答で渡す接続の数の上限
 export const BROWSER_CONNECTIONS_MAX = 16;
 // enabled_team_ids は、指示に出るチームのうち、持ち主が今席を持ち、このマシンで使用するもの。editors と browsers は、要求に同じ名前を付けた nd ランタイムにだけ載せる
-export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
+export const sessionInstructionsResponse = z.strictObject({ instructions: z.array(sessionInstruction).max(SESSION_CONTAINERS_MAX), enabled_team_ids: z.array(idOf("team")).max(SESSION_CONTAINERS_MAX).optional(), editors: z.array(sessionEditorInstruction).max(SESSION_EDITORS_MAX).optional(), terminals: z.array(sessionTerminalInstruction).max(SESSION_TERMINALS_MAX).optional(), browsers: z.array(browserConnectionInstruction).max(BROWSER_CONNECTIONS_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 
 // step は段階が進んだこと、それ以外は指示が終わったこと。unsaved は、確認の要る中身が見つかり、消さなかった（state は今のコンテナの状態）
 export const sessionReport = z.discriminatedUnion("kind", [
