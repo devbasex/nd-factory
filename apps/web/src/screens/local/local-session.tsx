@@ -53,6 +53,7 @@ import { openPlanOf } from "./editor-state.ts";
 import { useAttachedElements } from "./attached-elements.ts";
 import { conversationKey, keptDrafts } from "./kept-draft.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
+import { keepFieldFocus, passFieldFocus } from "./composer-press.ts";
 import { type ComposerPreset, MessageComposer } from "./message-composer.tsx";
 import { isMessage, matchDelivered, sentTexts } from "./message-history.ts";
 import { delayReasonOf } from "./message-delay.ts";
@@ -1320,7 +1321,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           </p>
         ) : null}
         {!io.online() ? <p className="nd-note">{t("local.session.olderOffline")}</p> : null}
-        <section className="nd-chat" aria-label={t("local.session.flow")}>
+        <section className="nd-chat" aria-label={t("local.session.flow")} onMouseDown={keepFieldFocus} onClickCapture={passFieldFocus}>
           {transcript.failed ? <Loading /> : null}
           {units.length === 0 && !transcript.failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
           {fresh ? <SessionStartPanel client={client} io={io} machineId={machineId} containerId={containerId} onFill={onFill} /> : null}
