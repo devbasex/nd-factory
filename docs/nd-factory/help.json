@@ -377,6 +377,15 @@
       ]
     },
     {
+      "title": "PC から nd-factory を取り除くマニュアル",
+      "summary": "残っている変更の残し方を選び、PC から nd-factory のものをすべて削除する",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "covers": [
+        "apps/nd-runtime/src/detach*.ts"
+      ]
+    },
+    {
       "title": "止まった仕事を続ける・自分で止める",
       "summary": "止まった理由を調べて続きを進め、進んでいる仕事を自分で止めて後で再開する",
       "section": "うまくいかないとき",

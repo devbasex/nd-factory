@@ -89,6 +89,8 @@ PC で `hook-install` を打っても、何も変えずに断る。セッショ�
 "<状態ディレクトリ>/bin/nd-runtime" uninstall --purge  # 状態ディレクトリ（端末キーのファイル・状態・ログ）も消す
 ```
 
+セッションのコンテナとログインも含めてすべて消すときは、[`detach`](../nd-factory/manual/detach-pc.md) を打つ。`--purge` で先に登録の記録を消すと、`detach` は打てなくなる。
+
 `--purge` を付けないときは、状態ディレクトリ（登録と端末キー）を残すので、`install` をもう一度打てば元に戻る。自動起動だけを無効にして（`systemctl --user disable`）サービスが動き続けているときも、設定を消す前にサービスを止める。サービスも hook も入っていなければ、何もせずに終わる。OS の鍵の保管庫（Keychain・TPM）に作ったキーは、この手順では消えない。
 
 ### 1.4 OS ごとの対処
@@ -198,7 +200,7 @@ nd ランタイム 0.1.x が受けていた `--lane-repo` と `--concurrency` �
 - 作るものには、どれもラベル `dev.nd-factory.machine` が付く。`docker ps -a --filter label=dev.nd-factory.machine` で見られる。このラベルの無いコンテナとボリュームには触れない
 - 止める・消すのはフロントから行う。フロントの削除は、保存していない変更を先に調べる。`docker rm` と `docker volume rm` は調べずに消す
 - コンテナの中の NDF は、セッションを始めるときと再開するときに新しい版になる。長い会話を自動要約でなく NDF の中継で続ける仕組みは、nd ランタイム 0.6.2 で入った。それより前から動いているセッションは、フロントで停止してから再開すると効く
-- `uninstall` とマシンの登録の解除は、コンテナとボリュームを消さない。先にフロントで削除する。GitHub と Claude のログインの入ったボリューム `nd-auth-<マシンの ID>` は、最後に `docker volume rm` で消す
+- `uninstall` とマシンの登録の解除は、コンテナとボリュームを消さない。GitHub と Claude のログインの入ったボリューム `nd-auth-<マシンの ID>` も残る。PC から nd-factory のものをすべて消すときは、`uninstall` でなく `detach` を打つ（[PC から nd-factory を取り除くマニュアル](../nd-factory/manual/detach-pc.md)）
 
 ### 1.7 収集コンテナとボリューム
 

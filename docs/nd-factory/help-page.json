@@ -328,6 +328,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/detach-pc.md",
+      "id": "detach-pc",
+      "audience": "user",
+      "en": {
+        "title": "Remove nd-factory from a PC",
+        "summary": "Choose how to keep unsaved changes, then delete everything nd-factory put on the PC"
+      }
+    },
+    {
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/stopped-work.md",
       "id": "ndf-stopped-work",
