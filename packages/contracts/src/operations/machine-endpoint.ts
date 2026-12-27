@@ -61,6 +61,7 @@ import {
   questionId,
   SESSION_CONTAINERS_MAX,
   SESSION_HANDOFFS_MAX,
+  dockerProblem,
   projectImageProblem,
   repositoryFacts,
   machineOwnService,
@@ -696,8 +697,9 @@ export const sessionInstructionsResponse = z.strictObject({ instructions: z.arra
 export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("step"), step: sessionStep }),
   // repository は、クローンして確かめた値。知らせない前の版の nd ランタイムは付けない。live_secrets は、後から渡した値をシェルが始まるたびに読む仕組みを置けたこと。
-  // project_image は、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ付けない
-  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional(), project_image: projectImageProblem.optional() }),
+  // project_image は、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ付けない。
+  // docker_problem は、ミッションのセッションでサイドカーを起こせず、Docker の無いまま始めた理由
+  z.strictObject({ ...containerIdent, kind: z.literal("running"), repository: repositoryFacts.optional(), live_secrets: z.literal(true).optional(), project_image: projectImageProblem.optional(), docker_problem: dockerProblem.optional() }),
   // 動いているセッションへ後から渡した組（版 revision）を、コンテナの置き場へ置けた（secrets.md の「届ける道」）。指示とは別に、動いている間に送る。
   // missing_clis は、組を使うのに要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）。どれも入ったか要らなければ付けない
   z.strictObject({ ...containerIdent, kind: z.literal("secrets_placed"), revision: z.int().min(1), missing_clis: z.array(sessionCli).min(1).max(sessionCli.options.length).optional() }),

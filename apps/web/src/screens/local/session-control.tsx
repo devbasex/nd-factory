@@ -9,6 +9,7 @@ import { MenuGroup, type MenuIcon, MenuItem, MenuToggle } from "../../ui/menu.ts
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { DockerProblemNote } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
 import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
@@ -491,6 +492,7 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
       )}
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
+      {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {container.state === "deleting" ? <LeftKept feed={held} left={leftBehind(held, container)} /> : null}
       {title === null ? null : (

@@ -29,6 +29,7 @@ import type { CarryReceiver } from "./session-carry-receiver.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { hasSecretsTmpfs, type Mask, maskedResult, maskOf, type ReceivedSecrets, SECRETS_FILE, SECRETS_LOADER, SECRETS_TMPFS, valuesIn } from "./session-secrets.ts";
 import { ndfInSession } from "./session-shell.ts";
+import { NARROW_INNER_USER, needsNarrowIds, placeNarrowIds } from "./sidecar-ids.ts";
 import { isErrno } from "./state.ts";
 
 // フロントからの指示で、セッションのコンテナを作り、止め、起こし直し、消す（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。
@@ -101,6 +102,8 @@ const OLD_MANAGED_SETTINGS_FILE = "/etc/claude-code/managed-settings.json";
 const SESSION_USER = "node";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
 const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
+/** サイドカーを起こせず、Docker の無いまま始めた理由を置くファイル（session.sh の docker_problem）。ミッションのセッションにだけ置き、中の利用者は読むだけ */
+const DOCKER_PROBLEM_FILE = "/opt/nd-session/docker-problem.json";
 /** セッションのコンテナに付ける、主リポジトリのラベル。裏の見回りで、この PC にセッションのあるプロジェクトの Dockerfile を読むのに使う */
 export const REPOSITORY_LABEL = `${LABEL}.repository`;
 /** プロジェクトのイメージの起動の確かめ（project-images.md の「プロジェクトのイメージ」）。セッションの利用者で、会話の道具が起動する */
@@ -1303,8 +1306,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /** 作業場所を、サイドカーの中の 1000 番の利用者にも書けるようにする。前の版のイメージから作ったコンテナにも効くよう、今のイメージの一時のコンテナで打つ */
-  const shareWork = async (tag: string, work: string): Promise<void> => {
-    const shared = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(work, WORK)], ["share"]), START_MS);
+  const shareWork = async (tag: string, work: string, narrow: boolean): Promise<void> => {
+    const shared = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(work, WORK)], ["share", ...(narrow ? [NARROW_INNER_USER] : [])]), START_MS);
     // ACL の無いファイルシステムなど。中の 0 番の利用者では今までどおり書けるので、続ける
     if (shared.code !== 0) deps.onProblem("session_work_not_shared");
   };
@@ -1337,7 +1340,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     await countMemoryKills(sidecar, sessionId);
   };
 
-  const ensureSidecar = async (names: Names, sessionId: string): Promise<void> => {
+  const ensureSidecar = async (names: Names, sessionId: string, narrow: boolean): Promise<void> => {
     const latest = await pullLatest(SIDECAR_IMAGE, "session_sidecar_image_not_pulled");
     let found = await inspectContainer(names.sidecar, sessionId);
     // 止まっているサイドカーが前のイメージか、ビルドキャッシュの上限の設定の前に作ったものなら、作り直す。中で取ったイメージは別のボリューム（names.images）にあるので残る
@@ -1382,14 +1385,36 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // 置き場（/work/.nd/run）はセッションの利用者のものなので、その利用者で置く
       const placed = await writeFileAs(SESSION_USER, names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG);
       if (placed?.code !== 0) throw new SessionFailure("container_failed", placed === null ? "" : textOf(placed));
+      const ids = narrow ? await placeNarrowIds(run, names.sidecar) : null;
+      if (ids !== null && ids.code !== 0) throw new SessionFailure("container_failed", textOf(ids));
       await deps.beforeSidecar?.(sessionId);
       await must("container_failed", ["start", names.sidecar]);
       // 強制終了の数は、起動のたびに 0 から始まる
       memoryKills.set(sessionId, 0);
     }
     for (let tries = 0; (await run(["exec", names.container, "docker", "version"])).code !== 0; tries += 1) {
-      if (tries >= SIDECAR_TRIES) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
+      // 起動に失敗して終わったサイドカーは、待っても応えない
+      if (tries >= SIDECAR_TRIES || (await inspectContainer(names.sidecar, sessionId))?.running !== true) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
       await wait(1_000);
+    }
+  };
+
+  /**
+   * サイドカーを起こす。ミッションのセッションは Docker を使わない会話もできるので、起こせなければ理由を返して Docker の無いまま始める。
+   * Docker を使うリポジトリの開発のセッションは、失敗にする
+   */
+  const startSidecar = async (i: SessionInstruction, names: Names, tag: string): Promise<string | undefined> => {
+    try {
+      const narrow = await needsNarrowIds(run, tag);
+      await shareWork(tag, names.work, narrow);
+      await ensureSidecar(names, i.session_id, narrow);
+      return undefined;
+    } catch (error) {
+      if (missionBranchOf(i) === null || !(error instanceof SessionFailure) || error.code !== "container_failed") throw error;
+      deps.onProblem("session_sidecar_not_started");
+      // 応えないサイドカーを残さない。次に始めるときに作り直す
+      await run(["rm", "--force", names.sidecar]);
+      return masks.get(i.session_id)?.(error.text) ?? error.text;
     }
   };
 
@@ -1700,7 +1725,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
    * ミッションのセッションにだけ要るものを、会話の前に置く（mission-freedom.md の「新しい形」）。
    * NDF に承認の証拠との照合を求める印だけは、置けなければ始めない。無いまま始めると、中の AI が打った承認を NDF が受ける
    */
-  const placeMission = async (i: SessionInstruction, container: string): Promise<void> => {
+  const placeMission = async (i: SessionInstruction, container: string, dockerProblem: string | undefined): Promise<void> => {
     if (!(await writeApprovalFile(container, APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text))) {
       if (signal?.aborted === true) throw new Superseded();
       throw new SessionFailure("container_failed", "承認の証拠の置き場を用意できませんでした");
@@ -1708,6 +1733,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     // 置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
     if (!(await writeRootFile(container, ONBOARDING_FILE, onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
     await placeMissionScenarios(container, deps.usesMissionScenarios?.() === true);
+    // 会話の案内が、Docker を使えない理由を読む。起こせれば前に置いたものを消す。置けなくても始める
+    if (!(await writeRootFile(container, DOCKER_PROBLEM_FILE, dockerProblem === undefined ? "" : JSON.stringify({ text: dockerProblem }))) && signal?.aborted !== true) deps.onProblem("docker_problem_not_noted");
     // 証明は、始めたと知らせた後に届く。案内に載せる呼び方だけを、会話の前に置く
     if ((deps.missionApi?.() ?? null) !== null && !(await placeMissionToken(i.session_id, "")) && signal?.aborted !== true) deps.onProblem("mission_token_not_placed");
   };
@@ -1818,10 +1845,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const unread = i.consultation === undefined ? [] : await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
     await restoreCarry(i, names.container, step);
     // ミッションのセッションは ndf-home のほかのリポジトリも clone して開発するので、ndf-home が Docker を使わなくても付ける
+    let dockerProblem: string | undefined;
     if (missionBranchOf(i) !== null || (!themeTalk && cloned.includes("docker: yes"))) {
       step("sidecar");
-      await shareWork(tag, names.work);
-      await ensureSidecar(names, i.session_id);
+      dockerProblem = await startSidecar(i, names, tag);
     }
 
     await placeHandoff(i, names.container, step);
@@ -1834,7 +1861,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
       if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
     }
-    if (missionBranchOf(i) !== null) await placeMission(i, names.container);
+    if (missionBranchOf(i) !== null) await placeMission(i, names.container, dockerProblem);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
     await mustBeGranted(i);
@@ -1844,7 +1871,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const facts = themeTalk ? undefined : repositoryFactsOf(cloned);
     // シークレットの置き場を付けない相談には、後からも渡せない
     const live = (i.consultation === undefined || i.secrets === true) && (await readsLiveSecrets(names.container));
-    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }) };
+    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }), ...(dockerProblem === undefined ? {} : { docker_problem: dockerProblem }) };
   };
 
   // ---- 止める・削除する ----

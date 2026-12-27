@@ -11,7 +11,7 @@ import { firstMessage } from "./conversation-ids.ts";
 import { inputFromSession } from "./inputs.ts";
 import { continueFrom } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
-import { projectImageProblem, sessionProblem } from "./session-problems.ts";
+import { dockerProblem, projectImageProblem, sessionProblem } from "./session-problems.ts";
 import { QUEUE_ADDS_MAX, queueAdd } from "./own-issues.ts";
 import { continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, queueOrder } from "./session-queues.ts";
 
@@ -112,6 +112,8 @@ export const sessionContainerRow = overwriteRow(1, {
   live_secrets: z.literal(true).optional(),
   // 最後に始めたか再開したときに、プロジェクトのイメージを用意できず、共通のイメージで始めた理由（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
   project_image: projectImageProblem.optional(),
+  // 最後に始めたか再開したときに、サイドカーを起こせず Docker の無いまま始めた理由。ミッションのセッションだけ。起こせれば無い
+  docker_problem: dockerProblem.optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い

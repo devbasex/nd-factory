@@ -387,6 +387,16 @@
       ]
     },
     {
+      "title": "セッションで Docker を使えないとき",
+      "summary": "出力の言葉から理由を見分け、PC の設定を直して、セッションの中で Docker を使えるようにする",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "covers": [
+        "apps/nd-runtime/src/sidecar-ids.ts",
+        "apps/web/src/screens/local/docker-help.tsx"
+      ]
+    },
+    {
       "title": "PC から nd-factory を取り除くマニュアル",
       "summary": "残っている変更の残し方を選び、PC から nd-factory のものをすべて削除する",
       "section": "うまくいかないとき",

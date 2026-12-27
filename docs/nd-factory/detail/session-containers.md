@@ -5,6 +5,7 @@ covers:
   - "apps/nd-runtime/src/session-shell.ts"
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
   - "apps/nd-runtime/src/session-generations.ts"
+  - "apps/nd-runtime/src/sidecar-ids.ts"
   - "apps/api/src/modules/local/containers.ts"
   - "apps/api/src/modules/local/context-extensions.ts"
   - "apps/api/src/modules/local/missions.ts"
@@ -35,7 +36,7 @@ flowchart LR
   subgraph PC["利用者のマシン"]
     N["nd ランタイム<br/>登録の token・端末キー"]
     subgraph S1["セッション 1"]
-      C1["セッションのコンテナ<br/>Claude Code・NDF・gh・git・tmux"] --- K1["Docker のサイドカー<br/>要るリポジトリだけ"]
+      C1["セッションのコンテナ<br/>Claude Code・NDF・gh・git・tmux"] --- K1["Docker のサイドカー<br/>要るセッションだけ"]
     end
     C2["セッション 2 のコンテナ"]
     A[("認証ボリューム<br/>マシンに 1 つ")]
@@ -129,7 +130,7 @@ sequenceDiagram
 | `container` | コンテナを作って起動する。別の PC から移ってきたときは、先に [作業場所を始めの中身にする](../session-move.md#前の作業場所が残っているとき) | `name_taken`・`container_failed`・`carry_failed` |
 | `repository` | clone する | `clone_failed`・`issue_authors_open`（[公開リポジトリ](machine-security.md#公開リポジトリ)） |
 | `carry` | 別の PC から移ってきたときだけ、受け取った [再開用のコピー](../session-move.md#移した先での戻し方) を作業場所へ戻す | `carry_invalid`・`carry_failed` |
-| `sidecar` | `docker` を使うリポジトリと、ミッションのセッション（ndf-home のほかのリポジトリも clone して開発するため）だけ、[作業場所の権限](#中の利用者の番号) を付け、[設定を置いて](storage-cleanup.md) サイドカーを起こす | `container_failed` |
+| `sidecar` | `docker` を使うリポジトリと、ミッションのセッション（ndf-home のほかのリポジトリも clone して開発するため）だけ、[作業場所の権限](#中の利用者の番号) を付け、[設定を置いて](storage-cleanup.md) サイドカーを起こす | `container_failed`。ミッションのセッションは [失敗にせず始める](#サイドカーを起こせないとき) |
 | `secrets` | 渡すシークレットか [クラウドの 1 時間の証明](secrets.md#渡し方) があるときと、アカウントの全部を受け取るミッションのセッションで、受け取ってコンテナの中の [メモリの上の置き場](secrets.md#コンテナへの展開) に書く。証明は、以後も期限の前に入れ替える | `secrets_unavailable`。0.9.0 より前の nd ランタイムには指示を渡さず `runtime_outdated`。証明を受け取れない前の版には、証明の無いまま始めさせる |
 | `claude` | [tmux の設定](session-terminal.md) と [hook の元になる nd ランタイム](machine-conversations.md#動いているセッションへの反映) を今の版に置き直し、[AI の CLI を最新にし](session-images.md#ai-の-cli-を最新にする)（要る [クラウドの CLI](session-images.md#クラウドの-cli) も無ければ入れる）、[NDF を新しくし](session-handoffs.md#自動要約より先に中継を切り替える)、[PC の NDF の設定を渡し](ndf-settings.md#正本と受け渡し)、[起こしてよいかを確かめ](../session-move.md#2-台で動かさない守り)、hook を入れ、Claude Code を起動し（[会話が始まらなければ 1 回起こし直す](machine-conversations.md#始まらない会話の起こし直し)）、停止で中断したキューと実行を続け、停止のときに順番待ちだった実行を戻す | `claim_failed`・`claude_login_required`・`claude_failed` |
 
@@ -169,7 +170,7 @@ sequenceDiagram
 
 ## コンテナの中の Docker
 
-`docker` を使うリポジトリ（compose のファイルか Dockerfile を持つもの）にだけ、セッションごとに rootless の Docker をサイドカーとして付ける。
+`docker` を使うリポジトリ（compose のファイルか Dockerfile を持つもの）のセッションと、ミッションのセッションにだけ、セッションごとに rootless の Docker をサイドカーとして付ける。
 
 | 案 | 隔離 | 判断 |
 | --- | --- | --- |
@@ -187,6 +188,34 @@ sequenceDiagram
 - セッションのコンテナを起こし直すとネットワークが替わるので、サイドカーは必ずその後に起動する
 - サイドカーのイメージ（`docker:dind-rootless`）は、始めるときと再開するときに最新を取る。止まっているサイドカーが前のイメージなら、作り直す。中で取ったイメージは別のボリュームにあるので残る。動いているサイドカーは作り直さない。最新を取れなければ、ログに `session_sidecar_image_not_pulled` を残し、手元のイメージで始める
 - サイドカーのビルドキャッシュは 10 GB までに保つ（[ビルドキャッシュの上限](storage-cleanup.md#判断の要らない片付けと抑制と停止)）
+
+### サイドカーを起こせないとき
+
+起動に失敗して終わったサイドカーは、応えるのを待たずに失敗とみなす。
+
+| セッション | 動き |
+| --- | --- |
+| Docker を使うリポジトリの開発のセッション | `sidecar` の段階の `container_failed` で失敗にする。準備のページに、サイドカーの出力の末尾と [直し方のマニュアル](../manual/docker-sidecar.md) へのリンクを出す |
+| ミッションのセッション | Docker の無いまま始める。ログに `session_sidecar_not_started` を残す。Docker を使わない会話まで止めないためである |
+
+- ミッションのセッションでは、理由（サイドカーの出力の末尾）をセッションの行の `docker_problem` に残し、会話の見出しに 1 回だけ、同じリンクを添えて出す。起こせなかったサイドカーは消し、次に再開したときに作り直す。起こせれば `docker_problem` も消える
+- nd ランタイムは同じ理由を root でコンテナの `/opt/nd-session/docker-problem.json` に置き、会話の案内がそれを読む。AI は、Docker の要る作業を頼まれたときだけ伝える。置けなくてもセッションは始め、ログに `docker_problem_not_noted` を残す
+
+### 利用者の番号を置き換える Docker
+
+PC の Docker が rootless か `userns-remap` だと、コンテナの中で使える番号は 0〜65535 番ほどしか無い。サイドカーのイメージは、中の利用者に 100000 番から 65536 個を割り当てるので、無い番号の割り当てになり、カーネルが `newuidmap: write to uid_map failed: Operation not permitted` で拒む。
+
+nd ランタイムは、サイドカーを起こす前に、一時のコンテナの `/proc/self/uid_map` で使える番号の数を読む。165536 個に足りなければ、1〜999 番と 1001〜65535 番を割り当てる `/etc/subuid` と `/etc/subgid` をサイドカーに置く。中の 0〜65534 番を使え、中の 1000 番は 1001 番になるので、[作業場所の権限](#中の利用者の番号) も 1001 番に付ける。片付けの一時のサイドカーも同じにする。足りているとき、数を読めないとき、65536 個にも足りないときは、イメージの既定のまま変えない。65536 個に足りない PC では上の範囲も割り当てられず、起動は失敗するので、[マニュアル](../manual/docker-sidecar.md) で PC の割り当てを増やす。
+
+2026-12-27 に、rootless の Docker（Engine 29.10.2・arm64）の上で確かめた。
+
+| 条件 | 結果 |
+| --- | --- |
+| 既定の範囲（100000 番から） | `newuidmap: write to uid_map failed: Operation not permitted` |
+| 上の範囲 | 起動した。中で 0 番・1000 番・65534 番のコンテナが動き、0 番と 1000 番は権限を付けた作業場所に書けた |
+| 上の範囲に `no-new-privileges` を足す | `newuidmap: Could not set caps` |
+| 上の範囲で、`newuidmap` のファイルの権限（capability）を落とす | `newuidmap: Could not set caps` |
+| 上の範囲で、コンテナから `SETUID` を外す | `fork/exec /usr/bin/newuidmap: operation not permitted` |
 
 ### サイドカーのメモリの上限
 
@@ -211,7 +240,7 @@ sequenceDiagram
 
 rootless の Docker は、サイドカーの中で動かすコンテナの利用者の番号（UID）を、別の番号に置き換える。中の 0 番は `/work` の持ち主（1000 番）になるが、中の 1000 番は 100999 番になり、`/work` の持ち主と合わない。手を打たないと、`user: "${UID:-1000}:${GID:-1000}"` と書いた compose は `/work` に書けない。
 
-そこで nd ランタイムは、clone の後・サイドカーの起動の前に、`/work` へ ACL（持ち主とグループのほかに、利用者ごとに足す権限）を付け、1000 番と 100999 番の両方に読み書きを許す。ディレクトリには既定の ACL も付けるので、後から作るファイルにも効く。
+そこで nd ランタイムは、clone の後・サイドカーの起動の前に、`/work` へ ACL（持ち主とグループのほかに、利用者ごとに足す権限）を付け、1000 番と 100999 番の両方に読み書きを許す。ディレクトリには既定の ACL も付けるので、後から作るファイルにも効く。100999 番は、サイドカーのイメージの既定の割り当てでの番号である。[割り当てを変えたとき](#利用者の番号を置き換える-docker) は 1001 番に読み替える。
 
 | 決まり | 理由 |
 | --- | --- |
