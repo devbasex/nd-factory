@@ -1,8 +1,10 @@
 ---
 covers:
+  - "apps/nd-runtime/scripts/build-session-script.ts"
   - "apps/nd-runtime/scripts/session-image.ts"
   - "apps/nd-runtime/session/*Dockerfile"
   - "apps/nd-runtime/session/*.sh"
+  - "apps/nd-runtime/session/parts/**/*.sh"
   - "apps/nd-runtime/src/session-image.ts"
   - "apps/nd-runtime/src/build-cache.ts"
   - "apps/nd-runtime/src/docker-config.ts"
@@ -250,6 +252,21 @@ Claude Code の全画面の表示は、環境変数（`CLAUDE_CODE_NO_FLICKER=0`
 | --- | --- |
 | Claude Code の要約値は、組み立ての後にもう一度、配布元の manifest と照らす | 組み立ての `clis.sh` は照合してから入れるが、置くイメージの中の本体が配布元のままであること（本体を変えない、の条件）を、置くものそのもので確かめる |
 | Kiro が初めて使うときに入ることも、置く前に確かめる | 置いたイメージで Kiro を使えないと、どの PC でも、外部の AI のレビューの Kiro が失敗し続ける。配布元に届かなければ、置かずに止まる（パイプラインを止めたときと同じく運用の知らせに届く） |
+
+### コンテナの中の手順の組み立て
+
+コンテナの中の手順（`session/session.sh`）は、`session/parts/` に置いた手順の断片から `npm run generate` が組み立てる生成物で、手で直さない。分けて置くのは、別々の機能を足す Pull Request が、案内の一覧やコマンドの並びの同じ行を書き換えて衝突しないようにするためである。案内もコマンドも、ファイルを 1 つ足すだけで手順に入る。
+
+| 手順の断片 | 中身 | 足し方 |
+| --- | --- | --- |
+| `parts/head.sh` | どの断片も使う置き場の場所と、失敗を返す部品 | — |
+| `parts/shared/<話題>.sh` | 2 つ以上の断片が使う関数と変数 | 1 つの話題を 1 つのファイルに置く。読み込みのときに使ってよい変数は、`head.sh` と同じファイルのものだけ。ほかの断片のものは関数の中で使う |
+| `parts/guides/<4 桁の番号>-<名前>.sh` | Claude Code に渡す [案内](session-claude.md) の 1 つ | 関数 `tell_<名前>` を書く（名前の `-` は `_` にする）。引数は `session_guide` と同じ 3 つで、渡さない会話では何も出さずに 0 で終える。番号の順に出る |
+| `parts/commands/<名前>.sh` | nd ランタイムが打つコマンドの 1 つ | `case` の枝を 1 つ、`<名前>)` から `;;` まで書く。別名は `<名前> \| <別名>)` のように後ろへ並べる |
+
+- 組み立ては `scripts/build-session-script.ts` が行う。名前がファイルと合わない断片か、同じ名前の案内かコマンドがあれば、黙って落とさずに止まる
+- **コンテナへは 1 つのファイルで渡す**。nd ランタイムは、動いているコンテナの手順も入れ替える。分けたまま読み込む形にすると、入れ替えの途中で新旧の断片が混ざりうる
+- 組み立てた `session.sh` もコミットする。イメージの組み立てとテストが、このファイルをそのまま読むためである。マージで衝突したら `npm run generate` で作り直す（[マージで作り直すファイル](repository.md#マージで作り直すファイル)）
 
 ### Kiro は初めて使うときに入れる
 

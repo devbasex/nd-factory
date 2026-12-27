@@ -133,7 +133,7 @@ describe("ミッションのセッションから直に push とマージをす�
   it("ミッションのセッションの案内は、直に push とマージができると伝え、許可や確定を待たせず、行いを縛らない", async () => {
     await start("a");
     await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^assignee_guide=/,/それに従う。/p; /^consult_guide()/,/^}/p; /^secret_check_guide()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^assignee_guide=/,/それに従う。/p; /^consult_guide()/,/^}/p; /^secret_check_guide()/,/^}/p; /^with_tools()/p; /^tell_[a-z_]*()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
     expect(guide.code).toBe(0);
     expect(guide.out).toContain(`ブランチは ${branchOf("a")}`);
     expect(guide.out).toMatch(/本人の GitHub のログインで直に動く.*既定のブランチへの push・Pull Request の作成とマージ/);

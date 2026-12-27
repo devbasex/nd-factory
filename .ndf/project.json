@@ -19,6 +19,7 @@
           "packages/contracts/generated/**",
           "packages/contracts/src/operations/machine-endpoint.generated.ts",
           "apps/api/src/modules/local/parts.generated.ts",
+          "apps/nd-runtime/session/session.sh",
           "packages/contracts/schema/settings.schema.json",
           "packages/contracts/schema/approval-evidence.schema.json",
           "infra/settings.example.json",
