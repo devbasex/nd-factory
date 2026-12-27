@@ -1,0 +1,7 @@
+{
+  "term": "受付",
+  "identifier": "gate",
+  "context": "local",
+  "meaning": "ローカル検証環境の前に 1 つ置き、PC のポートを出すただ 1 つのコンテナ（Caddy）。名前・合言葉の Cookie・オリジンを調べ、本人のほかからの要求を止めてからアプリへ渡す。操作の記録の「入口」とは別のもの（#2791 の設計。まだ作っていない）",
+  "source": "docs/nd-factory/local-environment.md"
+}

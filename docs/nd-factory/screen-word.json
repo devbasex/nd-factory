@@ -840,6 +840,12 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/manual/add-project.md": {
+      "lines": 3,
+      "reasons": [
+        "other_product"
+      ]
+    },
     "docs/nd-factory/mission-mode.md": {
       "lines": 5,
       "reasons": [
@@ -1033,6 +1039,12 @@
       "lines": 5,
       "reasons": [
         "definition"
+      ]
+    },
+    "docs/nd-factory/test-procedure/local-browser.md": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
       ]
     },
     "docs/nd-factory/verification-browser.md": {

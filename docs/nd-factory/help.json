@@ -89,6 +89,29 @@
       ]
     },
     {
+      "title": "設計の資料や見本を、先に作って見せてもらうかを決める",
+      "summary": "作り始める前に設計や見本を見たいか、待たずに作ってほしいかを、Issue に 1 行で書く",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-choice.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_first.py",
+        "plugins/ndf/src/ndf/domains/run/design_judge.py",
+        "plugins/ndf/src/ndf/domains/run/design_ahead.py"
+      ]
+    },
+    {
+      "title": "承認した Issue を分けて作る",
+      "summary": "分けた Issue の番号を元の Issue に書き、同じ質問に答え直さずに作り始めてもらう",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/split-issue.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/inherited_approval.py",
+        "plugins/ndf/src/ndf/domains/run/split.py"
+      ]
+    },
+    {
       "title": "Slack の内容を AI に読んでもらう",
       "summary": "Slack を読むことを AI に許可し、会話を探して読んでもらう",
       "section": "使い方",
@@ -163,6 +186,17 @@
         "apps/web/src/screens/local/requirements-card.tsx",
         "apps/nd-runtime/src/onboarding-*.ts",
         "packages/contracts/src/onboarding.ts"
+      ]
+    },
+    {
+      "title": "会話からプロジェクトを追加し、最初のセッションを始めるマニュアル",
+      "summary": "質問に答えてチームとリポジトリを決め、カードでプロジェクトを作り、最初のセッションを始める",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/add-project.md",
+      "covers": [
+        "apps/web/src/screens/local/setting-plans.tsx",
+        "apps/web/src/screens/local/plan-github.tsx",
+        "packages/contracts/data/mission-scenarios/skills/add-project/SKILL.md"
       ]
     },
     {

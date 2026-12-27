@@ -145,7 +145,7 @@ function fakeDocker() {
       }
       if (first === "container") {
         const found = fake.containers.get(third);
-        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels }, State: { Running: found.running }, Mounts: found.args.flatMap((arg) => (/^type=volume/.test(arg) ? [{ Destination: /,dst=([^,]+)/.exec(arg)?.[1] }] : [])), Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
+        return found === undefined ? bad(1, "Error: No such container") : ok(JSON.stringify([{ Config: { Labels: found.labels, Env: found.args.flatMap((arg, i) => (found.args[i - 1] === "--env" ? [arg] : [])) }, State: { Running: found.running }, Mounts: found.args.flatMap((arg) => (/^type=volume/.test(arg) ? [{ Destination: /,dst=([^,]+)/.exec(arg)?.[1] }] : [])), Image: "sha256:made", HostConfig: { Memory: found.memory ?? 0, Tmpfs: found.args.includes("--tmpfs") ? { "/run/nd-secrets": "" } : null } }]));
       }
       if (first === "volume" && second === "inspect") {
         const found = fake.volumes.get(third);
@@ -779,6 +779,18 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(manager(docker), instruction())).toEqual([{ ...DONE, kind: "failed", step, problem: { code: problem, text: "理由" } }]);
     // 書き込めると確かめるまで、コンテナを作らない
     expect(docker.containers.has(NAMES.container)).toBe(name !== "access");
+  });
+
+  it("始められなかった理由と、会話が始まらずに起こし直したことを、渡した値を伏せて呼ぶ側へ伝える（#2802）", async () => {
+    const troubles: unknown[] = [];
+    const docker = fakeDocker();
+    const m = manager(docker, { onStartTrouble: (...of: unknown[]) => void troubles.push(of) });
+    docker.scripts["start"] = ok("relaunched: 会話が始まりません\n");
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(troubles.splice(0)).toEqual([[SES, { step: "claude", problem: "claude_failed", text: "会話が始まりません", relaunched: true }]]);
+    docker.scripts["start"] = bad(14, "会話が始まりません");
+    await process(m, instruction({ generation: 2 }));
+    expect(troubles.splice(0)).toEqual([[SES, { step: "claude", problem: "claude_failed", text: "会話が始まりません", relaunched: false }]]);
   });
 
   it("使用するチームの外と、チームの分からない指示では始めない。停止は受ける", async () => {
@@ -2507,6 +2519,21 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([expect.objectContaining({ session_id: SES, killed: 3, total: 3 })]);
   });
 
+  it("セッションを始められなければ、段階と理由を nd ランタイムのログに残す（#2802）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const docker = fakeDocker();
+    docker.scripts["start"] = bad(14, "Claude Code の会話が始まりません");
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.server.enabledTeams = [TEAM];
+    h.server.sessionInstructions = [instruction()];
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const { io } = h;
+    const lines = () => io.err.filter((line) => line.includes("session_start_trouble"));
+    await h.runUntil(() => lines().length > 0);
+    await h.stop();
+    expect(JSON.parse(lines()[0] ?? "null")).toMatchObject({ level: "warn", session_id: SES, step: "claude", problem: "claude_failed", text: "Claude Code の会話が始まりません", relaunched: false });
+  });
+
   it("コンテナの中の実行が待つ承認を、要約値で知らせ、求められた資料を 1 回送り、答えをコンテナの中で打つ", async () => {
     h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
@@ -2944,6 +2971,39 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     expect(inside.findIndex((c) => c.endsWith(`start ${SES} acme/notes thm_01890a5d-ac96-774b-bcce-0000000000c2  ${BRANCH}`))).toBeGreaterThan(cloned);
   });
 
+  describe("開発のセッションと同じ始め方（#2422）", () => {
+    const mission = (over: Partial<SessionInstruction> = {}): SessionInstruction => consulting({ branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true }, ...over });
+
+    it("ミッションのセッションは、ndf-home が Docker を使わなくてもサイドカーを付けて起こしてから会話を始め、質問と承認をフロントで受ける印を持つ", async () => {
+      const docker = fakeDocker();
+      docker.scripts["clone"] = ok("docker: no\nndf: no\nlogin: acme-dev\n");
+      expect(await process(manager(docker), mission())).toEqual([{ ...DONE, kind: "running", repository: { ndf: false, branches: [], github_login: "acme-dev" } }]);
+      expect(docker.containers.get(NAMES.sidecar)?.running).toBe(true);
+      expect(docker.containers.get(NAMES.container)?.args).toContain("NDF_ASK_SCREEN=1");
+      const usable = docker.calls.findIndex((c) => c.join(" ") === `exec ${NAMES.container} docker version`);
+      expect(usable).toBeGreaterThan(-1);
+      expect(docker.calls.findIndex((c) => c.includes("start") && c.includes(SES))).toBeGreaterThan(usable);
+    });
+
+    it("前の版が作った、印の無いミッションのコンテナは、作業場所を残したまま再開で作り直す。新しい形のものは作り直さない", async () => {
+      const docker = fakeDocker();
+      const m = manager(docker);
+      await process(m, mission());
+      const made = docker.containers.get(NAMES.container) as { args: string[] };
+      made.args = made.args.filter((arg) => arg !== "NDF_ASK_SCREEN=1");
+      await process(m, mission({ kind: "stop", generation: 2 }));
+      docker.calls.length = 0;
+      expect(await process(m, mission({ generation: 3 }))).toEqual([{ ...DONE, generation: 3, kind: "running" }]);
+      expect(sessionCreates(docker)).toHaveLength(1);
+      expect(docker.containers.get(NAMES.container)?.args).toContain("NDF_ASK_SCREEN=1");
+      expect(docker.calls.filter((c) => c[0] === "volume" && c[1] === "rm" && c.includes(NAMES.work))).toEqual([]);
+      await process(m, mission({ kind: "stop", generation: 4 }));
+      docker.calls.length = 0;
+      await process(m, mission({ generation: 5 }));
+      expect(sessionCreates(docker)).toEqual([]);
+    });
+  });
+
   const MISSION: Partial<SessionInstruction> = { branch: `mission/${SES}`, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c2", web: false, mission: true } };
   it("アカウントのシークレットを Claude の前に置き、動いている間に届く組も受け取れると知らせる。値は引数に載せない（#2413）", async () => {
     const VALUE = "acme-account-value-1";
@@ -3030,7 +3090,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     expect(docker.calls.some((c) => c.includes("start") && c.includes("acme/notes"))).toBe(false);
   });
 
-  it("ミッションのセッションにだけ、シナリオの定義を Claude Code の起動の前に root で読むだけで置き、ほかの相談では消す（#1813）", async () => {
+  it("ミッションのセッションにだけ、シナリオの定義を Claude Code の起動の前に root で読むだけで置き、ほかの相談には置かない（#1813）", async () => {
     const FILE = "/opt/nd-session/onboarding.json";
     const claudeAt = (docker: FakeDocker) => docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start"));
     const docker = fakeDocker();
@@ -3045,7 +3105,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
 
     const other = fakeDocker();
     expect((await process(manager(other), consulting()))[0]?.kind).toBe("running");
-    expect(other.calls.filter((c) => c.includes(FILE))).toEqual([["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", FILE]]);
+    expect(other.calls.filter((c) => c.includes(FILE))).toEqual([]);
   });
 
   describe("承認の証拠の置き場（#2418）", () => {
@@ -3117,18 +3177,18 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
       expect(at).toBeLessThan(docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
     });
 
-    it.each([
-      ["トグルが Off のミッションのセッション", mission, false],
-      ["トグルが On でも、ミッションでない相談", consulting(), true],
-    ])("置かずに、前に置いたものを消す: %s", async (_name, given, on) => {
+    it("トグルが Off なら置かずに、前に置いたものを消す", async () => {
       const docker = fakeDocker();
-      expect((await process(manager(docker, { usesMissionScenarios: () => on }), given))[0]?.kind).toBe("running");
+      expect((await process(manager(docker, { usesMissionScenarios: () => false }), mission))[0]?.kind).toBe("running");
       expect(placedIn(docker)).toEqual([{}]);
     });
 
-    it("トグルが On でも、プロジェクトのセッションには何もしない", async () => {
+    it.each([
+      ["プロジェクトのセッション", instruction()],
+      ["ミッションでない相談", consulting()],
+    ])("トグルが On でも、何もしない: %s", async (_name, given) => {
       const docker = fakeDocker();
-      expect((await process(manager(docker, { usesMissionScenarios: () => true }), instruction()))[0]?.kind).toBe("running");
+      expect((await process(manager(docker, { usesMissionScenarios: () => true }), given))[0]?.kind).toBe("running");
       expect(docker.calls.flat()).not.toContain("mission-scenarios");
     });
 
@@ -3746,7 +3806,7 @@ esac
   };
   /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く。
    * 運用上限を渡されなければ、本物の tmux と同じく、サーバーを最初に立てた起動の値を引き継ぐ */
-  const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
+  const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{"role":"organizer"}' > "${root}/${SES}/sessions/a.json"; } ;;`;
   /** 版 `version` を答える偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
   const spawned = async ({ more = [], vars = {}, path = "", version = "12.7.0", claude = { projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } } }: { more?: readonly string[]; vars?: Record<string, string>; path?: string; version?: string; claude?: object } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
@@ -4046,7 +4106,15 @@ esac
       expect(await readFile(join(root, ".nd", "butler.log"), "utf8")).not.toContain(value);
     });
 
-    it("start: 相談には立てない", async () => {
+    it("start: ミッションのセッションにも立てる。その後のハートビートでも立て直せる（#2422）", async () => {
+      await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`] });
+      expect(split((await spawnedAs("butler")) as Spawned).rest).toEqual(BUTLER_ARGS(join(root, "web")));
+      await rm(join(root, "butler-spawned"));
+      expect(await keep([organizerRow(true)], { saved: null })).toBe(0);
+      expect(await spawnedAs("butler")).not.toBeNull();
+    });
+
+    it("start: テーマの相談には立てない", async () => {
       await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c1"] });
       expect(await spawnedAs("butler")).toBeNull();
     });
@@ -4124,6 +4192,25 @@ esac
       expect(about).not.toEqual([]);
       expect(about.filter((text) => /ない|ません|禁|避け|やめ|断/.test(text))).toEqual([]);
     });
+  });
+
+  it("start: ミッションのセッションに、共有文書・手元の Chrome・Dockerfile・再起動・担当者・Docker と ndf run の説明を渡し、案内を作り直しても残す（#2422）", async () => {
+    await writeFile(join(root, "project-image.json"), JSON.stringify({ code: "build_failed", text: "" }));
+    const vars = { ND_PROJECT_IMAGE: join(root, "project-image.json") };
+    const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`], vars });
+    const given = args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    // `claude` の入口は、中継が使い回す引数の案内を、控えから作り直す
+    const real = join(root, "bin", "claude-real");
+    await writeFile(real, `#!/bin/bash\nprintf '%s\\0' "$@"\n`, { mode: 0o755 });
+    const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+    const rebuilt = await new Promise<string>((resolve, reject) =>
+      execFile("bash", [script, "claude", "claude", "--append-system-prompt", given], { env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: real, ND_LANGUAGE: join(root, "none"), ...vars } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+    );
+    for (const guide of [given, rebuilt]) {
+      for (const part of [/nd-doc publish/, /nd-browser connect/, /\.ndf\/session\.Dockerfile/, /共通のイメージで始まった（理由: build_failed）/, /ndf-ask:session-restart/, /Issue を作るときは、本人を担当者に付ける.*--assignee @me.*利用者がほかの担当者を挙げたら、それに従う/, /nd-session-message/, /Docker・ndf run・ndf supervisor を、開発のセッションと同じに使える/, new RegExp(`始まりのブランチは mission/${SES} で`), /ID thm_01890a5d-ac96-774b-bcce-0000000000c2 の theme\.md/]) expect(guide).toMatch(part);
+      expect(guide).not.toMatch(/ndf supervisor は使わない/);
+      expect(guide.split("\n").filter((line) => line.startsWith("- Issue を作るときは"))).toHaveLength(1);
+    }
   });
 
   it("start: ミッションの証明の宛先が置いてあるときだけ、nd-factory の API の呼び方を案内する（#2506）", async () => {
@@ -4301,10 +4388,24 @@ esac
     expect(guide?.includes("nd-session-message S<番号> --name '<名前>'")).toBe(more.length === 0);
   });
 
+  it("start: ミッションのセッションでも、落ちた計画を再開する。テーマの相談では何も続けない（#2422）", async () => {
+    expect(await supervisor("supervisor queue", ["start", SES, "acme/web", "thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`])).toEqual(["supervisor --resume --detach"]);
+    await rm(join(root, "ran"));
+    await writeFile(join(root, "ran"), "");
+    expect(await supervisor("supervisor queue", ["start", SES, "acme/web", "thm_01890a5d-ac96-774b-bcce-0000000000c1"])).toEqual([""]);
+  });
+
+  /** 中継が動いている会話の、hook が書いたセッションファイル。無ければ、start が会話を起こし直す */
+  const placeConversation = async (): Promise<void> => {
+    await mkdir(join(root, SES, "sessions"), { recursive: true });
+    await writeFile(join(root, SES, "sessions", "a.json"), '{"role":"organizer"}');
+  };
+
   /** 改名の前の版は queue、後の版は supervisor と queue の両方を受ける。打った引数を残し、中断を求められたら中断済みにする */
   const supervisor = async (names: string, args: string[]): Promise<string[]> => {
     const bin = join(root, "bin");
     for (const dir of [bin, join(root, "web"), join(root, ".nd")]) await mkdir(dir, { recursive: true });
+    await placeConversation();
     const ndf = `#!/bin/bash
 case "$1" in
 relay) [ "$2" != ls ] || echo '{"items":[{"name":"session","running":true}]}'; exit ;;
@@ -4674,6 +4775,7 @@ esac
     type Status = Record<string, [result: string, updatedAt?: string]>;
     const prepare = async () => {
       for (const dir of [join(root, "bin"), join(root, "web"), join(root, ".nd")]) await mkdir(dir, { recursive: true });
+      await placeConversation();
       for (const name of ["sh", "node"]) await writeFile(join(root, "bin", name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
       const ndf = `#!/bin/bash
 case "$*" in

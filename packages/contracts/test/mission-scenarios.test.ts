@@ -58,9 +58,9 @@ describe("「シークレットの登録とテスト」の手順書", () => {
     body = (await readPluginFiles(DIR))["skills/register-secret/SKILL.md"] ?? "";
   });
 
-  it("「初期設定」の次に一覧へ出て、「初期設定」のシークレットの案内から呼ばれる", async () => {
+  it("一覧の最後に出て、「初期設定」のシークレットの案内から呼ばれる", async () => {
     const files = await readPluginFiles(DIR);
-    expect(missionScenarioList(files).map(({ id }) => id)).toEqual(["setup", "register-secret"]);
+    expect(missionScenarioList(files).map(({ id }) => id)).toEqual(["setup", "add-project", "register-secret"]);
     expect(files["skills/setup/SKILL.md"]).toContain("nd-factory:register-secret");
   });
 
@@ -75,6 +75,37 @@ describe("「シークレットの登録とテスト」の手順書", () => {
   it("接続の確認の結果の種類ごとに、次にすることが 1 行ずつある", () => {
     const rows = [...body.matchAll(/^\| [^|]*（`([a-z_]+)`） \| [^|]+ \| [^|]+ \|$/gm)].map(([, result]) => result);
     expect(rows.sort()).toEqual([...secretCheckResult.options].sort());
+  });
+});
+
+describe("「プロジェクトの追加」の手順書", () => {
+  let files: Readonly<Record<string, string>>;
+  let body: string;
+  beforeAll(async () => {
+    files = await readPluginFiles(DIR);
+    body = files["skills/add-project/SKILL.md"] ?? "";
+  });
+
+  it("日本語と英語の名前と説明を持って一覧に出て、「初期設定」から呼ばれ、シークレットは登録の手順書を呼ぶ", () => {
+    expect(missionScenarioList(files).find(({ id }) => id === "add-project")).toMatchObject({ name: { ja: "プロジェクトの追加", en: "Add a project" }, summary: { ja: expect.stringMatching(/./), en: expect.stringMatching(/./) } });
+    expect(files["skills/setup/SKILL.md"]).toContain("nd-factory:add-project");
+    expect(body).toContain("nd-factory:register-secret");
+  });
+
+  // 割り当てるチームと、共有文書を見られる人は、本人がカードで決める（P2）。ほかは AI が直に進める
+  it("カードで待つのは、プロジェクトの作成と共有文書の置き場だけにする", () => {
+    const kinds = new Set<string>(settingChange.options.map((option) => option.shape.kind.value));
+    const named = [...body.matchAll(/`([a-z_]+)`/g)].map(([, name = ""]) => name).filter((name) => kinds.has(name));
+    expect([...new Set(named)].sort()).toEqual(["project_create", "shared_document_place"]);
+  });
+
+  it("最初のセッションを始める要素が、API の受ける形に合う", () => {
+    const values: Record<string, string> = { project_id: "prj_01935b4e-7c2a-7d10-8f3e-000000000001", machine_id: "mch_01935b4e-7c2a-7d10-8f3e-000000000001", repository: "acme/web", idempotency_key: "01935b4e-7c2a-4d10-8f3e-000000000001" };
+    const written = body.split("\n").find((line) => line.includes("`session_containers/create` に"));
+    const sample = JSON.parse(/`(\{.*\})`/.exec(written?.replaceAll(/"?<[^>]+>"?/g, '"x"') ?? "")?.[1] ?? "{}") as Record<string, string>;
+    expect(Object.keys(sample)).toContain("first_message");
+    const { item } = OPERATIONS.find((op) => op.name === "session_containers.create") as unknown as { item: { safeParse: (value: unknown) => { success: boolean; error?: unknown } } };
+    expect(item.safeParse(Object.fromEntries(Object.keys(sample).map((key) => [key, values[key] ?? "x"]))).error).toBeUndefined();
   });
 });
 

@@ -35,9 +35,9 @@ const io = {
   clock: { epochMs: () => NOW },
 } as unknown as ScreenIo;
 
-type Options = { found?: OwnIssues | null; queue?: SessionQueue | null; adds?: Add[]; block?: OrderBlock | null; refused?: string; locale?: "ja" | "en" };
+type Options = { found?: OwnIssues | null; queue?: SessionQueue | null; adds?: Add[]; block?: OrderBlock | null; refused?: string; locale?: "ja" | "en"; consultation?: ContainerRow["consultation"] };
 
-function setup({ found = foundOf(), queue = queueOf(queued("#11")), adds = [], block = null, refused, locale = "ja" }: Options = {}) {
+function setup({ found = foundOf(), queue = queueOf(queued("#11")), adds = [], block = null, refused, locale = "ja", consultation = null }: Options = {}) {
   const sent: { name: string; item: Record<string, unknown> }[] = [];
   const reply = (result: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION });
   const client = {
@@ -48,7 +48,7 @@ function setup({ found = foundOf(), queue = queueOf(queued("#11")), adds = [], b
     },
   } as unknown as RouteClient<"R17">;
   function Panel({ now, list }: { now: SessionQueue | null; list: Add[] }) {
-    const container = { machine_id: MACHINE, session_id: SES, state: "running", consultation: null, queue_adds: list } as unknown as ContainerRow;
+    const container = { machine_id: MACHINE, session_id: SES, state: "running", consultation, queue_adds: list } as unknown as ContainerRow;
     const own = useQueueAdds(client, io, { container, queue: now, block });
     return <QueuePanelBody queue={now} own={own} receivedAt={null} halted={false} search="" now={NOW} />;
   }
@@ -169,6 +169,12 @@ describe("カードの読み取り", () => {
   it("持ち主でなければカードを出さない。実行の無いセッションでも、持ち主には出す", () => {
     expect(card(setup({ block: "not_owner" }).host)).toBeNull();
     expect(card(setup({ queue: null }).host)).not.toBeNull();
+  });
+
+  it("ミッションのセッションでは、開発のセッションと同じに出す。テーマの相談には出さない（#2422）", () => {
+    const theme = { theme_id: "thm_a", web: false } as NonNullable<ContainerRow["consultation"]>;
+    expect(card(setup({ consultation: { ...theme, mission: true } }).host)).not.toBeNull();
+    expect(card(setup({ consultation: theme }).host)).toBeNull();
   });
 });
 

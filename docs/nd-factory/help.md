@@ -1,6 +1,6 @@
 # ヘルプ
 
-フロントのどこからでも開ける「ヘルプ」に、nd-factory と NDF の使い方・設置・開発の文書を並べ、同じパネルで探して読めるようにする設計である。設計は 2026-12-26 に承認を受けた。目次のデータ・文書の取り込み・CI の検査と、ヘルプのパネル・サインインの前のページはできた。**検索と、本文の英語はまだ作っていない**（[作りの分け方](#作りの分け方)）。
+フロントのどこからでも開ける「ヘルプ」に、nd-factory と NDF の使い方・設置・開発の文書を並べ、同じパネルで探して読めるようにする設計である。設計は 2026-12-26 に承認を受けた。目次のデータ・文書の取り込み・CI の検査と、ヘルプのパネル・サインインの前のページ・検索はできた。**本文の英語はまだ作っていない**（[作りの分け方](#作りの分け方)）。
 
 nd-factory が回す開発（B）のための製品の機能である。Issue は [#2619](https://github.com/devbasex/nd-factory/issues/2619)、見た目は [モック](mock/help/README.md) にある。文書の新しさを保つ巡回は NDF が受け持つ（[devbasex/ai-plugins#7224](https://github.com/devbasex/ai-plugins/issues/7224)）。
 
@@ -44,6 +44,7 @@ nd-factory が回す開発（B）のための製品の機能である。Issue �
 | --- | --- |
 | `apps/web/src/screens/help/catalog.ts` | 目次の行を言語ごとに並べる。文書の中のリンクの行き先を決める |
 | `apps/web/src/screens/help/help.tsx` | 目次と文書を描き、読んでいた位置を覚える。文書の本文と一緒に、ヘルプを開いたときだけ読む |
+| `apps/web/src/screens/help/search.ts` | 本文を見出しで区切り、語を含む文書を選んで並べ、当たった所を切り出す |
 | `apps/web/src/screens/frame/help-link.tsx` | ヘッダーの「?」 |
 | `apps/web/scripts/help-plugin.ts` | 目次・本文・画像を、組み立てのときに入れる |
 
@@ -198,13 +199,15 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 1. 語と文書の両方を NFKC でそろえ、小文字にする。全角と半角、大文字と小文字を区別しない
 2. 空白で分けた語の**すべて**を、題・説明・見出し・本文のどこかに含む文書を残す
 3. 題に当たったものを先に、次に使う人の文書を先に、最後に見出し・本文の順に並べる
-4. 当たった見出しと前後の文を出し、語に印を付ける。押すと、その見出しへ移る
+4. 当たった見出しと前後の文を出し、語に印を付ける。押すと、その見出しへ移る。1 本の文書で出すのは、語がいちばん多く当たった見出し 1 つで、同じ数なら見出しに当たったものを選ぶ。題か説明にだけ当たった文書は、目次と同じ説明を出し、押すと先頭を開く
+
+見出しの行き先を表示とそろえるため、探す本文は、文書を描くのと同じ構文木から作る。全部の文書では 1 秒ほどかかることがあるので、ヘルプを開いている間に 1 本ずつ作っておく。語のそろえ方と分け方は、[検索・コマンド](detail/web-ui.md#検索コマンド) と同じ関数を使う。外部の資料は探さない。
 
 当たりが無ければ「「（語）」に当たる文書がありません。別の語か、短い語で試してください。」と、目次へ戻るボタンを出す。変換の途中では絞らない。文書から目次へ戻っても、語は残す。
 
 | 案 | 1 週間のダウンロード | ライセンス | 判断 |
 | --- | --- | --- | --- |
-| **文字列が含まれるかだけを見る（自前、約 30 行）** | — | — | 採る。日本語を語に分けなくてよい |
+| **文字列が含まれるかだけを見る（自前、約 100 行）** | — | — | 採る。日本語を語に分けなくてよい |
 | [MiniSearch](https://github.com/lucaong/minisearch) 7.3.0 | 約 749 万 | MIT | 採らない。空白で語を分けるので、日本語には分け方を自前で足す。索引の量も増える |
 | [Fuse.js](https://github.com/krisk/Fuse) 7.5.0 | 約 1,913 万 | Apache-2.0 | 採らない。あいまいに当てるので、関係の無い文書が混ざる |
 | [FlexSearch](https://github.com/nextapps-de/flexsearch) 0.8.212 | 約 116 万 | Apache-2.0 | 採らない。日本語の分け方は自前になる。最後の更新は 2025-09 |
@@ -251,7 +254,6 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 
 ### 今ある文書の直し
 
-- `browser-extension.md` の「拡張機能を開発する人」を分け、使う人の手順だけを「手元の Chrome をつなぐ」として載せる
 - ai-plugins の `docs/plugin-development-guide.md` と `docs/versioning-and-distribution.md` は、直す人向けにそのまま載せる。`plugins/ndf/README.md` と `docs/project-overview.md` は載せない。構成の説明が主で、使う人の文書は上の 4 本が受け持つ
 
 ### 書き方
@@ -282,7 +284,7 @@ ai-plugins の載せる範囲に新しい文書が足されると、`include` �
 | 2 | nd-factory | ヘルプのパネル、ヘッダーの入口、R30、サインインの前のページ、画像とリンク | 1 |
 | 3 | nd-factory | 検索 | 2 |
 | 4 | nd-factory | 会話まわりの 4 本（`conversation`・`sessions`・`approvals`・`progress`） | 1 |
-| 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`）と、`browser-extension.md` の分割 | 1 |
+| 5 | nd-factory | 設定まわりの 6 本（`workspace`・`documents`・`mission`・`teams-and-projects`・`secrets-and-logins`・`troubleshooting`） | 1 |
 | 6 | nd-factory | `machines.md`（#1772 をこの置き場に合わせる） | 1 と、#1772 が待つもの |
 | 7 | ai-plugins | `docs/ndf/manual/` の 4 本 | 設計の承認 |
 | 8 | nd-factory | 7 の文書を目次に載せ、NDF の版を上げる。巡回の設定を入れる | 1・7 と、devbasex/ai-plugins#7224 |

@@ -108,7 +108,7 @@ function Connection(target: ConnectionTarget<"R29">) {
           </Button>
         </div>
       ) : (
-        <BrowserInstallGuide io={io} titleKey="local.browser.page.guideTitle" lastKey="local.browser.guideLast" />
+        <BrowserInstallGuide titleKey="local.browser.page.guideTitle" lastKey="local.browser.guideLast" />
       )}
       <BrowserUpdateGuide io={io} />
       {failure === null ? null : (

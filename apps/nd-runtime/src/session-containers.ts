@@ -54,6 +54,8 @@ const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 const SHORT_MS = 60_000;
 const START_MS = 5 * 60_000;
 const LONG_MS = 30 * 60_000;
+/** 会話を起こす手順 `start` の上限。会話が始まらなければ 1 回起こし直すので、待ちが 2 回分ある */
+const START_CLAUDE_MS = 10 * 60_000;
 /** バトラーの立て直しが続けて何回失敗したら、記録に残すか */
 const BUTLER_FAILURES_TO_REPORT = 3;
 /** NDF の更新を待つ長さ。中の手順が自分で打ち切る長さの合計より長くする */
@@ -74,6 +76,8 @@ const PREPARE_STOP_MS = 15 * 60_000;
 const FORCE_STOP_MS = 30_000;
 // 止める手順が、支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を出す行の頭（session.sh の stop）
 const LEFT_PREFIX = "left: ";
+/** 会話を起こす手順が、会話が始まらずに 1 回起こし直したときに出す行の頭。続きは理由（session.sh の `unstarted`） */
+const RELAUNCHED_PREFIX = "relaunched: ";
 /** 待機モードに入る手順を待つ長さ。引継ぎ（150 秒）と、バトラーと計画の停止が収まる長さにする */
 const STANDBY_MS = 5 * 60_000;
 /** 待機モードから戻す手順が続けて何回失敗したら、記録に残すか */
@@ -224,6 +228,8 @@ export type SessionManagerDeps = {
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
   onTmpNotCleared?: (sessionId: string, left: number, kilobytes: number) => void;
+  /** セッションを始められなかったか、会話が始まらずに起こし直した（`relaunched`）。`text` は手順の出力の末尾で、渡した値は伏せてある */
+  onStartTrouble?: (sessionId: string, trouble: { readonly step: SessionStep; readonly problem: SessionProblemCode; readonly text: string; readonly relaunched: boolean }) => void;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか（disk-space.md の「段階と動き」） */
   startsStopped?: () => boolean;
   /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
@@ -529,14 +535,19 @@ const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== nu
 // consult は、相談のリポジトリとブランチのラベルを持つか。差分を読むときに使う。この機能より前に作った相談のコンテナは持たない
 // mission は、ミッションのセッションのブランチのラベルを持つか。承認の証拠を置くかを決めるときに使う
 // github は、GitHub のログインの置き場をマウントしているか。前の版が作った相談のコンテナは持たない
-type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly mission: boolean; readonly github: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
+// asks は、`ndf ask` の質問と承認をフロントで受ける印（ASK_SCREEN_ENV）を持つか。前の版が作ったミッションのセッションのコンテナは持たない
+type Inspected = { readonly running: boolean; readonly memory: number; readonly image: string; readonly secrets: boolean; readonly consult: boolean; readonly mission: boolean; readonly github: boolean; readonly asks: boolean; readonly dockerfile: string; readonly dockerConfig: string | null };
 /** セッションに使うイメージ。dockerfile はコンテナのラベルに付けるプロジェクトの Dockerfile の要約値、problem は共通のイメージに戻した理由 */
 type ProjectChoice = { readonly image: string; readonly dockerfile: string; readonly problem?: ProjectImageProblem };
 const CONSULT_REPO_LABEL = `${LABEL}.consult-repo`;
 const CONSULT_BRANCH_LABEL = `${LABEL}.consult-branch`;
+/** `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く */
+const ASK_SCREEN_ENV = "NDF_ASK_SCREEN=1";
 
 /** ミッションのセッションのブランチ（mission/<セッションの ID>）。ミッションのセッションでなければ null */
 const missionBranchOf = (i: Pick<SessionInstruction, "consultation" | "branch">): string | null => (i.consultation?.mission === true ? i.branch : null);
+/** テーマの相談（ミッションのセッションでない相談）か。開発の工程を流さない */
+const isThemeTalk = (i: Pick<SessionInstruction, "consultation" | "branch">): boolean => i.consultation !== undefined && missionBranchOf(i) === null;
 
 // consult-diff の出力。上限で切るのは diffOf
 const rawDiff = z
@@ -688,7 +699,7 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   const inspectContainer = async (name: string, sessionId: string): Promise<Inspected | null> => {
     const found = await inspect("container", name, sessionId);
     const labels = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels;
-    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, mission: labels?.[CONSULT_BRANCH_LABEL] === missionBranch(sessionId), github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
+    return found === null ? null : { memory: Number((found["HostConfig"] as { Memory?: number } | undefined)?.Memory ?? 0), running: (found["State"] as { Running?: boolean } | undefined)?.Running === true, image: String(found["Image"] ?? ""), secrets: hasSecretsTmpfs(found["HostConfig"] as Parameters<typeof hasSecretsTmpfs>[0]), consult: labels?.[CONSULT_REPO_LABEL] !== undefined, mission: labels?.[CONSULT_BRANCH_LABEL] === missionBranch(sessionId), github: ((found["Mounts"] ?? []) as readonly { Destination?: string }[]).some((m) => m.Destination === GITHUB_LOGIN_DIR), asks: (found["Config"] as { Env?: readonly string[] | null } | undefined)?.Env?.includes(ASK_SCREEN_ENV) === true, dockerfile: labels?.[PROJECT_DOCKERFILE_LABEL] ?? PROJECT_DOCKERFILE_NONE, dockerConfig: labels?.[SIDECAR_DOCKER_CONFIG_LABEL] ?? null };
   };
   const ensureVolume = async (name: string, sessionId: string): Promise<void> => {
     if ((await inspect("volume", name, sessionId)) === null) await must("container_failed", ["volume", "create", ...labels(sessionId, "volume"), name]);
@@ -1545,8 +1556,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     const lacksSecrets = (i.secrets === true || i.cloud_tokens === true) && !found.secrets;
     // 相談のラベルの無い前のコンテナでは差分を読めず、ログインの無い前のコンテナでは GitHub・Codex・Kiro を使えない
     const lacksConsult = i.consultation !== undefined && !(found.consult && found.github);
+    // 印の無い前のミッションのコンテナでは、承認と質問がフロントに出ない
+    const lacksAsks = missionBranchOf(i) !== null && !found.asks;
     const otherDockerfile = !found.running && chosen.problem === undefined && found.dockerfile !== chosen.dockerfile;
-    if (!lacksSecrets && !lacksConsult && !otherDockerfile) return found;
+    if (!lacksSecrets && !lacksConsult && !lacksAsks && !otherDockerfile) return found;
     // 置き場・ラベル・マウントは作るときにしか決められない。作業も会話もボリュームにあるので、コンテナだけを作り直す
     await halt(i);
     if ((await inspectContainer(names.sidecar, i.session_id)) !== null) await must("container_failed", ["rm", "--force", names.sidecar]);
@@ -1606,9 +1619,8 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       `ND_RELAY_CONTAINER_NAME=${i.repository.slice(i.repository.indexOf("/") + 1)}`,
       "--env",
       `NDF_HOST_DISK_FILE=${hostDiskFile(i.session_id)}`,
-      // `ndf ask` の質問を、フロントが読んで回答を返す印（decisions.md の「質問を会話の中で受ける」）。無ければ会話は標準の質問で聞く。
-      // 相談では、会話のほかに写しを残さないよう渡さない。シークレットの置き場は、アカウントのものを受け取るミッションのセッションには付ける
-      ...(i.consultation === undefined ? ["--env", "NDF_ASK_SCREEN=1"] : []),
+      // テーマの相談では、会話のほかに写しを残さないよう渡さない。シークレットの置き場は、アカウントのものを受け取るミッションのセッションには付ける
+      ...(isThemeTalk(i) ? [] : ["--env", ASK_SCREEN_ENV]),
       ...(i.consultation === undefined || i.secrets === true ? ["--tmpfs", SECRETS_TMPFS] : []),
       ...volume(names.work, WORK),
       ...authMounts(names.auth),
@@ -1620,8 +1632,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const execIn = async (names: Names, command: readonly string[], timeoutMs: number, options: readonly string[] = []): Promise<CommandResult> => await run(["exec", ...options, names.container, ...SCRIPT, ...command], timeoutMs);
   /** 会話を起こす手順 `start` を打つ。延長に答えられる印があれば、セッションの中継にそれを名乗らせる（context-extension.md） */
-  const startClaude = async (i: SessionInstruction, names: Names, more: readonly string[] = []): Promise<string> =>
-    await script(await execIn(names, ["start", i.session_id, i.repository, ...more], START_MS, i.context_extension === true ? ["--env", "ND_CONTEXT_EXTENSION=1"] : []), "claude_failed");
+  const startClaude = async (i: SessionInstruction, names: Names, more: readonly string[] = []): Promise<void> => {
+    const result = await execIn(names, ["start", i.session_id, i.repository, ...more], START_CLAUDE_MS, i.context_extension === true ? ["--env", "ND_CONTEXT_EXTENSION=1"] : []);
+    const relaunched = result.stdout.split("\n").find((line) => line.startsWith(RELAUNCHED_PREFIX));
+    if (relaunched !== undefined) deps.onStartTrouble?.(i.session_id, { step: "claude", problem: "claude_failed", text: relaunched.slice(RELAUNCHED_PREFIX.length), relaunched: true });
+    await script(result, "claude_failed");
+  };
 
   /**
    * Claude Code を起動する前に、手順と AI の CLI と NDF を今の版にし、設定と対話の言語を渡す。対話の言語は、指示に無ければ前に置いたものを消す。
@@ -1681,38 +1697,36 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
   };
 
   /**
-   * 相談のセッション。開発のセッションと同じに、コンテナの中で本人のログインで取得する。サイドカーは付けない。
-   * ミッションのセッションは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（mission-work.md の「複数のセッション」）。
-   * ミッションのセッションには、本人のアカウントのシークレットを開発のセッションと同じ道で置き、動いている間の変更も届ける
+   * ミッションのセッションにだけ要るものを、会話の前に置く（mission-freedom.md の「新しい形」）。
+   * NDF に承認の証拠との照合を求める印だけは、置けなければ始めない。無いまま始めると、中の AI が打った承認を NDF が受ける
    */
-  const startConsultation = async (i: SessionInstruction, { theme_id, folder }: NonNullable<SessionInstruction["consultation"]>, names: Names, tag: string, { running, keepsValues }: BroughtUp, step: Step): Promise<SessionReport> => {
-    const mission = missionBranchOf(i);
-    await script(await execIn(names, ["clone", i.repository, ...(mission === null ? [i.branch ?? ""] : ["", mission])], LONG_MS), "clone_failed");
-    const unread = await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
-    await restoreCarry(i, names.container, step);
-    await placeValues(i, names.container, running, keepsValues, step);
-    step("claude");
-    await refreshContainer(i, names.container);
-    await noteMaterials(i, names.container, unread);
-    // Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
-    if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
-    // NDF に承認の証拠との照合を求める印。無いまま始めると、中の AI が打った承認を NDF が受けるので、置けなければ始めない
-    if (mission !== null && !(await writeApprovalFile(names.container, APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text))) {
+  const placeMission = async (i: SessionInstruction, container: string): Promise<void> => {
+    if (!(await writeApprovalFile(container, APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text))) {
       if (signal?.aborted === true) throw new Superseded();
       throw new SessionFailure("container_failed", "承認の証拠の置き場を用意できませんでした");
     }
-    // シナリオの定義は、ミッションのセッションにだけ置く。置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
-    if (!(await writeRootFile(names.container, ONBOARDING_FILE, mission === null ? "" : onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
-    await placeMissionScenarios(names.container, mission !== null && deps.usesMissionScenarios?.() === true);
+    // 置けなければ記録に残し、案内からオンボーディングの決まりを外して始める
+    if (!(await writeRootFile(container, ONBOARDING_FILE, onboardingDefinitions())) && signal?.aborted !== true) deps.onProblem("onboarding_not_placed");
+    await placeMissionScenarios(container, deps.usesMissionScenarios?.() === true);
     // 証明は、始めたと知らせた後に届く。案内に載せる呼び方だけを、会話の前に置く
-    if (mission !== null && (deps.missionApi?.() ?? null) !== null && !(await placeMissionToken(i.session_id, "")) && signal?.aborted !== true) deps.onProblem("mission_token_not_placed");
-    // ミッションのセッションは、6 番目にセッションのブランチを渡す（フォルダは空）
-    const missionArgs = mission !== null ? [folder ?? "", mission] : folder === undefined ? [] : [folder];
-    await mustBeGranted(i);
-    await startClaude(i, names, [theme_id, ...missionArgs]);
-    await refreshHook(i.session_id);
-    const live = i.secrets === true && (await readsLiveSecrets(names.container));
-    return { session_id: i.session_id, generation: i.generation, kind: "running", ...(live ? { live_secrets: true as const } : {}) };
+    if ((deps.missionApi?.() ?? null) !== null && !(await placeMissionToken(i.session_id, "")) && signal?.aborted !== true) deps.onProblem("mission_token_not_placed");
+  };
+
+  /** 会話を起こす手順 `start` に渡す、テーマの ID・theme.md の案のフォルダ・ミッションのセッションのブランチ。開発のセッションでは空 */
+  const consultationArgs = (i: SessionInstruction): string[] => {
+    if (i.consultation === undefined) return [];
+    const { theme_id, folder } = i.consultation;
+    const mission = missionBranchOf(i);
+    if (mission !== null) return [theme_id, folder ?? "", mission];
+    return folder === undefined ? [theme_id] : [theme_id, folder];
+  };
+
+  /** リポジトリを取得する手順 `clone` に渡す、取得するブランチと、ミッションのセッションのブランチ。ミッションのセッションは既定のブランチを取得し、初めて取得したときに自分のブランチを起こす */
+  const branchArgs = (i: SessionInstruction): string[] => {
+    const mission = missionBranchOf(i);
+    if (mission !== null) return ["", mission];
+    // 移ってきたときは既定のブランチを取る。元のブランチは、GitHub に無いことがある。戻す処理が、元のブランチにする
+    return [i.carry === true && i.consultation === undefined ? "" : (i.branch ?? "")];
   };
 
   /**
@@ -1786,9 +1800,10 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
     step("access");
     await prepareAccess(i, names, tag);
 
-    // 相談は、プロジェクトのセッションでないので共通のイメージで始める
+    // テーマの相談は、開発の作業をしないので共通のイメージで始め、サイドカーも付けない
+    const themeTalk = isThemeTalk(i);
     let chosen: ProjectChoice = { image: tag, dockerfile: PROJECT_DOCKERFILE_NONE };
-    if (i.consultation === undefined) {
+    if (!themeTalk) {
       step("project_image");
       chosen = await projectImageOf(i.repository, names.auth, tag);
     }
@@ -1799,11 +1814,11 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("repository");
     await placeReceivedProject(i.session_id);
-    if (i.consultation !== undefined) return await startConsultation(i, i.consultation, names, tag, { running, keepsValues }, step);
-    // 移ってきたときは既定のブランチを取る。元のブランチは、GitHub に無いことがある。戻す処理が、元のブランチにする
-    const cloned = await script(await execIn(names, ["clone", i.repository, i.carry === true ? "" : (i.branch ?? "")], LONG_MS), "clone_failed");
+    const cloned = await script(await execIn(names, ["clone", i.repository, ...branchArgs(i)], LONG_MS), "clone_failed");
+    const unread = i.consultation === undefined ? [] : await withExchange(i, tag, async ({ github, workplace }) => await copyMaterials(i, github, workplace));
     await restoreCarry(i, names.container, step);
-    if (cloned.includes("docker: yes")) {
+    // ミッションのセッションは ndf-home のほかのリポジトリも clone して開発するので、ndf-home が Docker を使わなくても付ける
+    if (missionBranchOf(i) !== null || (!themeTalk && cloned.includes("docker: yes"))) {
       step("sidecar");
       await shareWork(tag, names.work);
       await ensureSidecar(names, i.session_id);
@@ -1814,14 +1829,21 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
     step("claude");
     await refreshContainer(i, names.container);
+    if (i.consultation !== undefined) {
+      await noteMaterials(i, names.container, unread);
+      // 前の版が置いた管理の設定。Claude Code の起動の前に消す。消せなければ記録に残し、道具が断たれたまま始める
+      if (!(await writeRootFile(names.container, OLD_MANAGED_SETTINGS_FILE, "")) && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed");
+    }
+    if (missionBranchOf(i) !== null) await placeMission(i, names.container);
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     if (!(await writeRootFile(names.container, PROJECT_IMAGE_FILE, chosen.problem === undefined ? "" : JSON.stringify(chosen.problem))) && signal?.aborted !== true) deps.onProblem("project_image_not_noted");
     await mustBeGranted(i);
-    await startClaude(i, names);
+    await startClaude(i, names, consultationArgs(i));
     // 起動の前に今の版を置けなかったコンテナでは、上の手順が hook を前の版に戻す
     await refreshHook(i.session_id);
-    const facts = repositoryFactsOf(cloned);
-    const live = await readsLiveSecrets(names.container);
+    const facts = themeTalk ? undefined : repositoryFactsOf(cloned);
+    // シークレットの置き場を付けない相談には、後からも渡せない
+    const live = (i.consultation === undefined || i.secrets === true) && (await readsLiveSecrets(names.container));
     return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }) };
   };
 
@@ -1975,7 +1997,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (error instanceof Superseded || signal?.aborted === true) return;
       const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : i.kind === "push" ? "push_failed" : i.kind === "hand" ? "hand_failed" : i.kind === "run" ? "run_not_started" : "delete_failed";
       if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
-      report({ ...ident, kind: "failed", step: at, problem: error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" } });
+      const problem = error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" };
+      if (i.kind === "start") deps.onStartTrouble?.(i.session_id, { step: at, problem: problem.code, text: problem.text, relaunched: false });
+      report({ ...ident, kind: "failed", step: at, problem });
     }
   };
 

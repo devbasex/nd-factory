@@ -623,6 +623,16 @@ const hand = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   return instruct(row, { state: "running", step: "hand", instruction: "hand", handover }, ctx.clock.iso());
 };
 
+/**
+ * 計画・キュー・設定の取り込みなど、開発のセッションだけの操作を断る答え。受けてよければ null。テーマの相談は、開発の工程を流さないので、無いときと同じに断る。
+ * ミッションのセッションは、開発のセッションと同じ始め方を通す版の nd ランタイムのマシンにあるときだけ受ける（docs/nd-factory/mission-freedom.md の「新しい形」）
+ */
+export function developmentRefused(row: Pick<SessionContainerRow, "consultation">, machine: Pick<MachineRow, "runtime_version" | "runtime_features">): HandlerOutput | null {
+  if (row.consultation === undefined) return null;
+  if (row.consultation.mission !== true) return NOT_FOUND;
+  return supportsFeature(machine, "mission_development") ? null : refuse(409, "runtime_outdated");
+}
+
 // フロントが見せた実行。その後に動いていれば null。続きを流すのはセッションのリポジトリの中なので、ほかのリポジトリの名前が付いたものは外す
 async function shownRun(ctx: HandlerContext, row: SessionContainerRow, { issue, updated_at }: ChangeItem): Promise<QueueRun | null> {
   const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
@@ -631,8 +641,8 @@ async function shownRun(ctx: HandlerContext, row: SessionContainerRow, { issue, 
 
 // 止まった実行の続きを流す指示を残す。始めるときと同じ照らしを通す
 const continueRun: Change = async (row, ctx, machine, item) => {
-  // 相談では開発の工程を流さない
-  if (row.consultation !== undefined) return NOT_FOUND;
+  const refused = developmentRefused(row, machine);
+  if (refused !== null) return refused;
   const last = row.continued_run;
   if (row.instruction === "run" && last?.issue === item.issue && last?.run_updated_at === item.updated_at) return accepted(row);
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
@@ -678,7 +688,9 @@ const dismissItem: Change = async (row, ctx, _machine, { repo, name, reason = nu
 // 行の queue_order に最新の 1 つを持ち、ハートビートの応答で nd ランタイムへ渡す。停止・再開などの指示と並んでも、どちらも止めない。
 // フロントが見せた順番待ちの項目と、最後に届いたキューのそのリポジトリの順番待ちの項目がそろわなければ、見せた後に変わったので断る
 const orderQueue: Change = async (row, ctx, machine, { repo, names }) => {
-  if (row.consultation !== undefined || repo === undefined || names === undefined) return NOT_FOUND;
+  if (repo === undefined || names === undefined) return NOT_FOUND;
+  const refused = developmentRefused(row, machine);
+  if (refused !== null) return refused;
   if (row.state !== "running") return STATE_MISMATCH;
   if (stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true) return refuse(409, "containers_unavailable");
   const queue = await readQueue(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
@@ -910,10 +922,12 @@ function isConversationLive(row: SessionContainerRow, conversations: readonly Li
 /** コンテナの `nd-doc` に渡す、プロジェクトの共有文書の置き場 */
 export const documentPlaceOf = (webOrigin: string, team_id: string, project: ProjectRow): SharedDocumentPlace => ({ web_origin: webOrigin, team_id, project_id: project.project_id, github_repo: project.shared_documents?.github_repo ?? null });
 
-// 始めるか動いているセッションごとの、共有文書の置き場（shared-documents.md の「置き場をコンテナへ伝える」）。相談のセッションと、
+// 始めるか動いているセッションごとの、共有文書の置き場（shared-documents.md の「置き場をコンテナへ伝える」）。テーマの相談と、前の版の nd ランタイムのミッションのセッションと、
 // 持ち主の席が無いチームと、セッションの後でほかのチームへ移ったプロジェクトの分は返さない
 export async function sessionDocumentPlaces(db: Db, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, webOrigin: string): Promise<SessionDocumentPlace[]> {
-  const rows = (await readContainers(db, machineId)).filter((row) => isActive(row) && row.consultation === undefined);
+  const machine = await readMachine(db, userId, machineId);
+  if (machine === null) return [];
+  const rows = (await readContainers(db, machineId)).filter((row) => isActive(row) && developmentRefused(row, machine) === null);
   const seatless = await seatlessSessions(db, userId, rows);
   const projects = new Map(await Promise.all([...new Set(rows.map((row) => row.project_id))].map(async (id) => [id, (await loadProject(db, id))?.row] as const)));
   return rows.flatMap(({ session_id, team_id, project_id }) => {
@@ -942,7 +956,8 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
         session_id: row.session_id,
         project: {
           name,
-          consultation: row.consultation !== undefined,
+          // 真なら、nd ランタイムは計画・引継ぎの写し・サブリポジトリの取得をしない
+          consultation: machine === null ? row.consultation !== undefined : developmentRefused(row, machine) !== null,
           repositories: [...repositories]
             .sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at))
             .slice(0, SESSION_PROJECT_REPOSITORIES_MAX)

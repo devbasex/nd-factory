@@ -11,7 +11,7 @@ import { supportsFeature } from "../machines/features.ts";
 import { stateOf } from "../machines/limits.ts";
 import { load, loadAll, repositoriesOf } from "../projects/rows.ts";
 import { readContainers } from "./consultations.ts";
-import { allowedProject, allowedRepository, patched, problemText, readContainer, readQueue } from "./containers.ts";
+import { allowedProject, allowedRepository, developmentRefused, patched, problemText, readContainer, readQueue } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownSession } from "./inputs.ts";
 import { ANY, isExpired } from "./rows.ts";
@@ -31,11 +31,11 @@ const refuse = (status: number, reason: string): HandlerOutput => ({ result: { o
 
 type Opened = { readonly machine: MachineRow; readonly row: SessionContainerRow };
 
-/** 持ち主本人の、計画を持つセッション。ほかの人・委任・相談のセッションには null */
+/** 持ち主本人の、計画を持つセッション。ほかの人・委任・テーマの相談と、前の版の nd ランタイムのミッションのセッションには null */
 async function openedBy(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<Opened | null> {
   const own = isSelf(ctx.principal) ? await ownSession(ctx, item) : null;
   const row = own === null ? null : await readContainer(ctx.db, own.machine.machine_id, own.sessionId);
-  return own === null || row === null || row.consultation !== undefined ? null : { machine: own.machine, row };
+  return own === null || row === null || developmentRefused(row, own.machine) !== null ? null : { machine: own.machine, row };
 }
 
 /** nd ランタイムに頼めない理由。頼めれば null */

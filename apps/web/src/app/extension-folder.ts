@@ -4,7 +4,7 @@ import { url, version as latest } from "virtual:nd-browser-extension";
 import { isOlderExtension } from "./browser-extension.ts";
 import type { ScreenIo } from "./operations.ts";
 
-// 手元の Chrome の拡張機能を、利用者が選んだフォルダーに直に書く（docs/nd-factory/detail/browser-extension.md の「フォルダーに書く」）。
+// 手元の Chrome の拡張機能を、利用者が選んだフォルダーに直に書く（docs/nd-factory/detail/browser-extension.md の「フォルダーに書いて更新する」）。
 // 使うのは File System Access API で、Chrome の系統のブラウザーにだけある
 
 type Asked = { mode: "readwrite" };
@@ -15,8 +15,6 @@ type Picker = { showDirectoryPicker(options: Asked & { id: string }): Promise<Ex
 const MANIFEST = "manifest.json";
 /** 束ねるたびに名前の変わるファイルの置き場（Vite の既定） */
 const HASHED = "assets";
-/** 空のフォルダーにも、OS が自分で作るファイル */
-const OS_FILE = /^(\..*|desktop\.ini)$/i;
 
 /** フォルダーに書けるブラウザーか */
 export const canWriteFolder = (): boolean => "showDirectoryPicker" in window;
@@ -67,15 +65,14 @@ async function readJson(folder: FileSystemDirectoryHandle | null, name: string):
   }
 }
 
-/** この拡張機能のフォルダーなら、そのバージョン。空なら empty、ほかのものなら foreign */
-async function inspect(folder: FileSystemDirectoryHandle): Promise<{ version: string } | "empty" | "foreign"> {
+/** この拡張機能のフォルダーなら、そのバージョン。違えば null */
+async function inspect(folder: FileSystemDirectoryHandle): Promise<{ version: string } | null> {
   const manifest = (await readJson(folder, MANIFEST)) as { name?: unknown; version?: unknown } | null;
   const locales = await found(folder.getDirectoryHandle("_locales"));
   const messages = (await readJson(locales && (await found(locales.getDirectoryHandle("ja"))), "messages.json")) as { name?: { message?: unknown } } | null;
   // マニフェストの名前は文言の名前だけなので、中身は文言のファイルで見る
   if (manifest?.name === "__MSG_name__" && typeof manifest.version === "string" && String(messages?.name?.message).startsWith("nd-factory ")) return { version: manifest.version };
-  for await (const [name, { kind }] of folder.entries()) if (kind === "directory" || !OS_FILE.test(name)) return "foreign";
-  return "empty";
+  return null;
 }
 
 async function writeFile(file: FileSystemFileHandle, content: BufferSource): Promise<void> {
@@ -136,15 +133,14 @@ async function removeOld(folder: FileSystemDirectoryHandle, files: Unzipped): Pr
 }
 
 /**
- * 配布中の拡張機能を `folder` に書く。もう新しければ書かない。この拡張機能のフォルダーでなければ、何も書かずに foreign を返す。
- * 空のフォルダーを受けるのは、初めて入れるとき（install）だけ
+ * 配布中の拡張機能を `folder` に書く。もう新しければ書かない。この拡張機能のフォルダーでなければ、何も書かずに foreign を返す
  */
-export async function writeExtension(folder: ExtensionFolder, task: "install" | "update", download: NonNullable<ScreenIo["download"]>): Promise<"written" | "foreign"> {
+export async function writeExtension(folder: ExtensionFolder, download: NonNullable<ScreenIo["download"]>): Promise<"written" | "foreign"> {
   const asked: Asked = { mode: "readwrite" };
   if ((await folder.queryPermission(asked)) !== "granted" && (await folder.requestPermission(asked)) !== "granted") throw new Error("フォルダーへの書き込みが許可されていない");
   const now = await inspect(folder);
-  if (now === "foreign" || (now === "empty" && task === "update")) return "foreign";
-  if (now !== "empty" && !isOlderExtension(now.version, latest)) return "written";
+  if (now === null) return "foreign";
+  if (!isOlderExtension(now.version, latest)) return "written";
   const files = unzipSync(await download(url));
   await replaceFiles(folder, files);
   await removeOld(folder, files).catch(() => undefined);
