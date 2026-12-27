@@ -1,12 +1,11 @@
 import { sessionHandoffGetResponse, sessionHandoffsResponse } from "@nd-factory/contracts/machine-endpoint";
-import { RUNTIME_CONTAINER } from "../../runtime-container.ts";
-import { createHandoffSender, readHandoffNote } from "../../session-handoffs.ts";
+import { createHandoffSender } from "../../session-handoffs.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, type SendFailure, type Step } from "../link.ts";
 
 /** 引継ぎ文書。変わった写しを送り、「前のセッションから続ける」で始めるセッションに置く文書を受け取る（session-handoffs.ts） */
-export function createArea({ base: { log, signal }, link, collector, runtimeContainer, sessions: { handoffReceiver, manager: sessionContainers } }: RunContext): RunArea {
+export function createArea({ base: { log }, link, sessions: { handoffReceiver, jobs, manager: sessionContainers } }: RunContext): RunArea {
   const { exchange, finish } = link;
   const handoffSender = createHandoffSender();
 
@@ -16,11 +15,11 @@ export function createArea({ base: { log, signal }, link, collector, runtimeCont
     handoffSender.keep(new Set(sessions.map((s) => s.session_id)));
     let changed = false;
     for (const { session_id } of sessions.filter((s) => s.state === "running")) {
-      const read = await readHandoffNote(collector.docker, runtimeContainer.open() ? RUNTIME_CONTAINER : collector.name, session_id, signal);
+      const read = await jobs.read_handoffs({ session_id });
       if (read === null || !handoffSender.update(session_id, read.handoffs)) continue;
       changed = true;
       // 本文と名前は残さない。上限を超えた文書の数だけを残す
-      if (read.tooLarge > 0) log("session_handoff_too_large", { session_id, count: read.tooLarge });
+      if (read.too_large > 0) log("session_handoff_too_large", { session_id, count: read.too_large });
     }
     return changed;
   };

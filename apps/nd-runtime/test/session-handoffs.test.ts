@@ -6,7 +6,7 @@ import { SESSION_HANDOFF_BODY_MAX, SESSION_HANDOFFS_MAX } from "@nd-factory/cont
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { hookCommand } from "../src/hook.ts";
-import { collectHandoffs, createHandoffReceiver, createHandoffSender, HANDOFFS_FILE, noteHandoffs, readHandoffNote } from "../src/session-handoffs.ts";
+import { collectHandoffs, createHandoffReceiver, createHandoffSender, createRelayFileReader, HANDOFFS_FILE, noteHandoffs, readHandoffNote } from "../src/session-handoffs.ts";
 import { sha256Hex } from "../src/tail.ts";
 import { fakeIo } from "./support.ts";
 
@@ -140,10 +140,10 @@ describe("ホストが読んで送る", () => {
 
   it("収集コンテナで共有ディレクトリの写しを読み、本文の SHA-256 を計算し直す。無い・形が違えば null", async () => {
     const calls: string[][] = [];
-    expect(await readHandoffNote(runner({ code: 0, stdout: JSON.stringify(NOTE), stderr: "" }, calls), "nd-relay-collector", SES)).toEqual({ handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], tooLarge: 1 });
+    expect(await readHandoffNote(createRelayFileReader(runner({ code: 0, stdout: JSON.stringify(NOTE), stderr: "" }, calls), () => "nd-relay-collector"), SES)).toEqual({ handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], too_large: 1 });
     expect(calls).toEqual([["exec", "nd-relay-collector", "cat", `/nd-relay/${SES}/${HANDOFFS_FILE}`]]);
     for (const result of [{ code: 1, stdout: "", stderr: "No such file" }, { code: 0, stdout: "{", stderr: "" }, { code: 0, stdout: JSON.stringify({ ...NOTE, extra: 1 }), stderr: "" }, new Error("docker が無い")]) {
-      expect(await readHandoffNote(runner(result), "nd-relay-collector", SES)).toBeNull();
+      expect(await readHandoffNote(createRelayFileReader(runner(result), () => "nd-relay-collector"), SES)).toBeNull();
     }
   });
 

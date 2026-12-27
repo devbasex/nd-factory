@@ -1,5 +1,4 @@
-import type { SessionDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
-import { placeSharedDocuments } from "../docker-operations/session-files.ts";
+import type { SessionJobParams } from "@nd-factory/contracts/runtime-channel";
 import type { SessionManager } from "../session-containers.ts";
 import type { ManagerDeps } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -16,10 +15,9 @@ export function createPlacedLists(deps: ManagerDeps, { placeFile }: ContainerFil
 
   // ---- 共有文書の置き場 ----
 
-  const placeDocument = async (sessionId: string, place: SessionDocumentPlace["place"] | null, text: string): Promise<void> => {
+  const placeDocument = async (sessionId: string, place: SessionJobParams<"place_documents">["place"], text: string): Promise<void> => {
     documentPlaces.set(sessionId, text);
-    const done = await placeSharedDocuments(deps, sessionId, place).then(({ code }) => code === 0, () => false);
-    if (done) return;
+    if (await deps.jobs.place_documents({ session_id: sessionId, place })) return;
     // 待つ間に新しい置き場を置き始めていれば、その結果に任せる
     if (documentPlaces.get(sessionId) === text) documentPlaces.delete(sessionId);
     if (signal?.aborted !== true) deps.onProblem("session_documents_not_placed");

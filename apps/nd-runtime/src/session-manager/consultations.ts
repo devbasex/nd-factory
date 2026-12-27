@@ -1,14 +1,13 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import type { ConsultationDiff } from "@nd-factory/contracts/rows/local";
-import { CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, diffOf, EXIT_CODES, handedUrls, LABEL, SESSION_LABEL, SessionFailure, sessionNames, tail } from "../session-containers.ts";
+import { CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, handedUrls, LABEL, SESSION_LABEL, SessionFailure, tail } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
 
-// 相談とミッションのセッションの、GitHub への受け渡しと差分
+// 相談とミッションのセッションの、GitHub への受け渡し
 
 /** 相談のセッション */
-export function createConsultations(deps: ManagerDeps, { run, operate, inspect }: SessionHost, { ensureImage, presentImage }: SessionImages) {
+export function createConsultations(deps: ManagerDeps, { run, operate }: SessionHost, { ensureImage }: SessionImages) {
   const { machineId } = deps;
 
   /** 相談のセッションの AI は自分で push する。前の API が残した push の指示には、しないことだけを知らせる */
@@ -33,17 +32,6 @@ export function createConsultations(deps: ManagerDeps, { run, operate, inspect }
     return { session_id: i.session_id, generation: i.generation, kind: "handed", urls, problem: code === null ? null : { code, text: tail(result.stderr) } };
   };
 
-  /** 相談の作業場所を、ログインもネットワークも無い一時のコンテナで読み、差分を作る */
-  const consultationDiff = async (sessionId: string): Promise<ConsultationDiff | null | undefined> => {
-    const found = await inspect("container", sessionNames(sessionId, machineId).container, sessionId).catch(() => null);
-    const own = (found?.["Config"] as { Labels?: Record<string, string> } | undefined)?.Labels ?? {};
-    const repository = own[CONSULT_REPO_LABEL];
-    const tag = repository === undefined ? null : await presentImage().catch(() => null);
-    if (repository === undefined || tag === null) return undefined;
-    const result = await operate({ name: "one_off_run", task: { kind: "consult_diff", session_id: sessionId, repository, branch: own[CONSULT_BRANCH_LABEL] || null } }).catch(() => null);
-    return result?.code === 0 ? diffOf(result.stdout) : undefined;
-  };
-
   const missions = async (): Promise<string[]> => {
     const format = `{{.Label "${SESSION_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
     const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
@@ -53,6 +41,6 @@ export function createConsultations(deps: ManagerDeps, { run, operate, inspect }
     });
   };
 
-  return { refusePush, hand, consultationDiff, missions };
+  return { refusePush, hand, missions };
 }
 export type Consultations = ReturnType<typeof createConsultations>;

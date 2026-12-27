@@ -62,8 +62,8 @@ const BUNDLES: Readonly<Record<BundledFile, (parts: SessionOperationParts) => Pl
 
 /** `nd-doc` の入口。hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しが動かなければ、イメージの版を使う（session.sh の `runtime`） */
 const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime nd-doc "$@"`;
-/** 共有文書の置き場と `nd-doc` の入口を置く。null なら消す。組み立ては操作を通さずにこれを呼ぶ（サービスがセッションへ送る置き場は、操作の引数に要る `repositories` を持たない） */
-export async function placeSharedDocuments(deps: ExecDeps, sessionId: string, place: SharedDocumentPlace | null): Promise<CommandResult> {
+/** 共有文書の置き場と `nd-doc` の入口を置く。null なら消す */
+async function placeSharedDocuments(deps: ExecDeps, sessionId: string, place: SharedDocumentPlace | null): Promise<CommandResult> {
   const text = place === null ? "" : JSON.stringify(place);
   const command = place === null ? ["rm", "-f", DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY] : ["sh", ...placeDocumentsArgs(DOCUMENT_PLACE_FILE, text, DOCUMENT_ENTRY_TEXT)];
   return await execIn(deps, sessionId, ROOT, command, text);

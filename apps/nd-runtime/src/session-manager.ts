@@ -69,9 +69,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   return {
     ...running,
     ...createOneOffArgs(deps, host, images),
-    consultationDiff: consultations.consultationDiff,
     missions: consultations.missions,
-    placeCloudTokens: tokens.writeCloudTokens,
+    placeCloudTokens: tokens.renewCloudTokens,
     placeMissionToken: tokens.placeMissionToken,
     maskOf: secrets.maskOf,
     values: {
@@ -79,6 +78,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
       takeGivenSecrets: secrets.takeGivenSecrets,
       secretsPlaced: (sessionId) => deps.onSecretsPlaced?.(sessionId),
       takeCloudTokens: tokens.takeCloudTokens,
+      receivedCloudTokens: tokens.receivedCloudTokens,
       missionApi: () => deps.missionApi?.() ?? null,
     },
     giveSecrets: secrets.giveSecrets,
