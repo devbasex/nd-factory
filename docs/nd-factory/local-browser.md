@@ -255,32 +255,32 @@ nd-factory のページは、どのセッションでも操作できる。開発
 
 守りは、次のテストで確かめる。
 
-| テスト（作るとき） | 壊したら落ちること |
+| テスト | 壊したら落ちること |
 | --- | --- |
-| `apps/web/test/browser-extension-plugin.test.ts` と `apps/web/test/local-browsers.test.tsx`（作った）: 配る中身と、入れる案内の行き先（T12-9） | 外からコードを読み込める。ストアに出す zip がフロントの配るものと違う。案内が別のページを示す |
-| `apps/browser-extension/e2e/origin.spec.ts`（作った）: 本物の Chromium に拡張機能を入れ、オリジンを足す | 足していないオリジン（ポートだけが違うものを含む）か、許可の窓で許していないオリジンに、スクリプトが差し込まれる |
-| `apps/browser-extension/e2e/key.spec.ts`（作った）: 足したオリジン・足していないオリジン・許可を外したオリジンのページから、公開鍵を求める | 足したオリジンのほかのページに、公開鍵が届く。または、秘密鍵を取り出せる |
-| `apps/web/test/local-browsers.test.tsx`（作った）: 埋め込んだページから、別の公開鍵を送る | フロントが、その公開鍵を受け取る |
-| 同じファイル（作った）と `apps/web/test/search-command.test.tsx`（作った）: フィーチャートグル `local_browser` が Off のまま、項目を開く・探す | 項目か、検索の候補に出る |
-| `apps/web/e2e/local-browsers.spec.ts`（作った）: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off のときは `apps/web/test/local-browsers.test.tsx` で開く（[導入から](detail/browser-extension.md#入れてから登録するまで)） | 登録か削除ができない。Off で項目が出る |
-| `apps/web/e2e/browser-connection.spec.ts` と `apps/web/test/browser-connection.test.tsx`（作った）: カードからつなぎ、操作して切るまでと、1 回許した後に押さずにつなぐ所と、フロントの守り（[内訳](detail/browser-card.md#どのテストで確かめるか)） | つながらない。許す前か、許していない相手とつながる。切断したセッションに、押さずにつなぐ |
-| 上の 2 つと `apps/api/test/modules/browser-connections.test.ts`（作った）: 別の端末から Chrome を選ぶ（[内訳](detail/browser-choice.md#どのテストで確かめるか)） | 許していない Chrome か、ほかの人の Chrome とつながる。選んだだけで、署名なしにつながる |
-| `apps/browser-extension/e2e/guard.spec.ts` と `test/connection.test.ts`（作った）: 本物の Chromium に拡張機能を入れ、偽の nd-factory とほかのサイトを立てる（内訳は [接続](detail/browser-extension.md#拡張機能の中の接続) と [nd-factory のページ](detail/browser-extension.md#nd-factory-のページの扱い)） | 許す前に操作できる。開けないサイトか、操作できないタブがある。本人が開いた nd-factory か、足していない環境の中身を読める |
+| `apps/web/test/browser-extension-plugin.test.ts` と `apps/web/test/local-browsers.test.tsx`: 配る中身と、入れる案内の行き先（T12-9） | 外からコードを読み込める。ストアに出す zip がフロントの配るものと違う。案内が別のページを示す |
+| `apps/browser-extension/e2e/origin.spec.ts`: 本物の Chromium に拡張機能を入れ、オリジンを足す | 足していないオリジン（ポートだけが違うものを含む）か、許可の窓で許していないオリジンに、スクリプトが差し込まれる |
+| `apps/browser-extension/e2e/key.spec.ts`: 足したオリジン・足していないオリジン・許可を外したオリジンのページから、公開鍵を求める | 足したオリジンのほかのページに、公開鍵が届く。または、秘密鍵を取り出せる |
+| `apps/web/test/local-browsers.test.tsx`: 埋め込んだページから、別の公開鍵を送る | フロントが、その公開鍵を受け取る |
+| 同じファイルと `apps/web/test/search-command.test.tsx`: フィーチャートグル `local_browser` が Off のまま、項目を開く・探す | 項目か、検索の候補に出る |
+| `apps/web/e2e/local-browsers.spec.ts`: 拡張機能を入れた Chromium で、登録・名前の変更・削除・登録のやり直しを通す。トグルが Off のときは `apps/web/test/local-browsers.test.tsx` で開く（[導入から](detail/browser-extension.md#入れてから登録するまで)） | 登録か削除ができない。Off で項目が出る |
+| `apps/web/e2e/browser-connection.spec.ts` と `apps/web/test/browser-connection.test.tsx`: カードからつなぎ、操作して切るまでと、1 回許した後に押さずにつなぐ所と、フロントの守り（[内訳](detail/browser-card.md#どのテストで確かめるか)） | つながらない。許す前か、許していない相手とつながる。切断したセッションに、押さずにつなぐ |
+| 上の 2 つと `apps/api/test/modules/browser-connections.test.ts`: 別の端末から Chrome を選ぶ（[内訳](detail/browser-choice.md#どのテストで確かめるか)） | 許していない Chrome か、ほかの人の Chrome とつながる。選んだだけで、署名なしにつながる |
+| `apps/browser-extension/e2e/guard.spec.ts` と `test/connection.test.ts`: 本物の Chromium に拡張機能を入れ、偽の nd-factory とほかのサイトを立てる（内訳は [接続](detail/browser-extension.md#拡張機能の中の接続) と [nd-factory のページ](detail/browser-extension.md#nd-factory-のページの扱い)） | 許す前に操作できる。開けないサイトか、操作できないタブがある。本人が開いた nd-factory か、足していない環境の中身を読める |
 | 同じファイル: アイコンの「切断」・帯の「キャンセル」の知らせ・nd-factory のページを閉じる・許可を外す・Service Worker が切らずに止まる。後から別のページでつなぐ | 切れない。印か規則が残る。前の接続を横取りできる |
-| `apps/api/test/modules/browser-connections.test.ts`（作った）: 本人以外・委任・登録していない Chrome・合わない署名・使い終わった値で開く | つながる |
-| 同じファイル（作った）: 本人が開いて閉じる。延ばしながら 24 時間たつ・Chrome の登録を消す・エディターと同じ条件で切る | チケットが 2 回渡る。時間で切れる。または、中継の接続か、記録の無い切断が残る |
-| 同じファイル（作った）: 頼む・つなぐ・切るときの操作の記録と、頼むときのログを見る。頼みに URL と命令を入れる | 操作の記録に、目的の文・署名・値・チケットが出る。ログに、目的の文かオリジンが出る。URL か命令の入った頼みを受ける |
-| 同じファイル（作った）: フィーチャートグル `local_browser` を Off にして、どの操作も呼ぶ。開発者モードの行を残したままでも呼ぶ。サインアウトなどもする | `feature_disabled` のほかの答えが返る。サインアウトなどの結果が変わる |
-| 同じファイル（作った）: SaaS オーナーでない人・入れていないプロジェクト・別の SaaS オーナーが入れたプロジェクト・ほかのメンバー・委任で開く | 答えに開発者モードが付く。または、断る文から開発者モードがあることが分かる |
-| 同じファイル（作った）: SaaS オーナー本人が、開発者モードを入れたプロジェクトの自分のセッションで、つなぐ・延ばす・切る。コンテナの頼みに開発者モードの申告を足す | 答えか、接続の行か、つないだ・切った記録に、開発者モードが付かない。または、申告を受ける |
-| 同じファイル（作った）: つないだ後に、SaaS オーナーを外す・開発者モードを切る・席を外れる・プロジェクトをアーカイブするか移す | 中継の接続が残る |
-| `apps/api/test/modules/mission-table.test.ts`（作った）: 開発者モードの接続の印を付けて、人に限る操作を呼び、記録を読む（[内訳](detail/browser-connections.md#どのテストで確かめるか)） | 承認が通らないか、効かないときに通る。記録に印が無い |
-| `apps/api/test/saas-developer-modes.test.ts`（作った）: SaaS オーナーでない人・委任・つないだタブの印のある要求・設定の案から入れる。見えないプロジェクトに入れる。トグルが Off のまま呼ぶ | 値が変わる |
-| `apps/web/e2e/saas-admin.spec.ts`（作った）: 項目「開発者モード」で入れて切る。トグルが Off のまま URL を直に開く | 1 回押しても切り替わらないか、記録に並ばない。Off で項目が出るか、API を呼ぶ |
-| `apps/api/test/saas-developer-modes.test.ts`（作った）: SaaS オーナーを外す・退会する。見えないプロジェクトの記録を読む。断った要求の記録を見る | 行か、入れたままの記録が残る。プロジェクトの ID か名前が出る。ほかのメンバーの読む監査ログに残る |
-| `apps/nd-runtime/test/nd-browser.test.ts` ほか（作った）: コンテナの中の口・定期の通・`status`・途切れを通す（[内訳](detail/nd-browser.md#どのテストで確かめるか)） | 命令が往復しない。操作しない間に中継が切れる。切れた理由が出ない。途切れると URL が変わるか、命令が 2 回届く |
-| `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`（作った）: 接続の ID の無い通・余分な項目・形の違う命令を読ませる。[途切れをまたぐ](#途切れをまたぐ) 両端を、届く前と後で切る | 受ける。項目が失われるか、2 回届くか、順が入れ替わる |
-| `infra/test/app-stack/web.test.ts`・`infra/test/web-rewrite.test.ts`・`apps/api/test/api-fn.test.ts`（作った）: 配信の関数と、API の成功・断り・失敗の応答を見る | 印のヘッダーが無い |
+| `apps/api/test/modules/browser-connections.test.ts`: 本人以外・委任・登録していない Chrome・合わない署名・使い終わった値で開く | つながる |
+| 同じファイル: 本人が開いて閉じる。延ばしながら 24 時間たつ・Chrome の登録を消す・エディターと同じ条件で切る | チケットが 2 回渡る。時間で切れる。または、中継の接続か、記録の無い切断が残る |
+| 同じファイル: 頼む・つなぐ・切るときの操作の記録と、頼むときのログを見る。頼みに URL と命令を入れる | 操作の記録に、目的の文・署名・値・チケットが出る。ログに、目的の文かオリジンが出る。URL か命令の入った頼みを受ける |
+| 同じファイル: フィーチャートグル `local_browser` を Off にして、どの操作も呼ぶ。開発者モードの行を残したままでも呼ぶ。サインアウトなどもする | `feature_disabled` のほかの答えが返る。サインアウトなどの結果が変わる |
+| 同じファイル: SaaS オーナーでない人・入れていないプロジェクト・別の SaaS オーナーが入れたプロジェクト・ほかのメンバー・委任で開く | 答えに開発者モードが付く。または、断る文から開発者モードがあることが分かる |
+| 同じファイル: SaaS オーナー本人が、開発者モードを入れたプロジェクトの自分のセッションで、つなぐ・延ばす・切る。コンテナの頼みに開発者モードの申告を足す | 答えか、接続の行か、つないだ・切った記録に、開発者モードが付かない。または、申告を受ける |
+| 同じファイル: つないだ後に、SaaS オーナーを外す・開発者モードを切る・席を外れる・プロジェクトをアーカイブするか移す | 中継の接続が残る |
+| `apps/api/test/modules/mission-table.test.ts`: 開発者モードの接続の印を付けて、人に限る操作を呼び、記録を読む（[内訳](detail/browser-connections.md#どのテストで確かめるか)） | 承認が通らないか、効かないときに通る。記録に印が無い |
+| `apps/api/test/saas-developer-modes.test.ts`: SaaS オーナーでない人・委任・つないだタブの印のある要求・設定の案から入れる。見えないプロジェクトに入れる。トグルが Off のまま呼ぶ | 値が変わる |
+| `apps/web/e2e/saas-admin.spec.ts`: 項目「開発者モード」で入れて切る。トグルが Off のまま URL を直に開く | 1 回押しても切り替わらないか、記録に並ばない。Off で項目が出るか、API を呼ぶ |
+| `apps/api/test/saas-developer-modes.test.ts`: SaaS オーナーを外す・退会する。見えないプロジェクトの記録を読む。断った要求の記録を見る | 行か、入れたままの記録が残る。プロジェクトの ID か名前が出る。ほかのメンバーの読む監査ログに残る |
+| `apps/nd-runtime/test/nd-browser.test.ts` ほか: コンテナの中の口・定期の通・`status`・途切れを通す（[内訳](detail/nd-browser.md#どのテストで確かめるか)） | 命令が往復しない。操作しない間に中継が切れる。切れた理由が出ない。途切れると URL が変わるか、命令が 2 回届く |
+| `packages/contracts/test/browser-extension.test.ts`・`packages/core/test/browser-relay.test.ts`: 接続の ID の無い通・余分な項目・形の違う命令を読ませる。[途切れをまたぐ](#途切れをまたぐ) 両端を、届く前と後で切る | 受ける。項目が失われるか、2 回届くか、順が入れ替わる |
+| `infra/test/app-stack/web.test.ts`・`infra/test/web-rewrite.test.ts`・`apps/api/test/api-fn.test.ts`: 配信の関数と、API の成功・断り・失敗の応答を見る | 印のヘッダーが無い |
 
 拡張機能の e2e は、Chrome の許可の窓のボタンと、帯の「キャンセル」を押せない。帯は、Chrome が出す知らせ（`chrome.debugger.onDetach` の `canceled_by_user`）を単体テストで起こす。足すオリジンは「前に許した」とプロファイルに書いておき、窓を出さずに足させる。`apps/web` の e2e は、ファイルから入れるテストのほかは、アイコンの窓も通さず、足した後と同じ許可をマニフェストに書いて入れる。窓で「許可」を押す所と本物の帯は、[実機の手順](#実機での確かめの手順と残り) の 1 と 6 で確かめる。
 
@@ -371,7 +371,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 遅れを決めるのは、量でなく往復の数である。このため次の形にする。
 
 - 少数の操作と目視に使う。数百回の操作は、headless で回す
-- Skill の案内では、文字は `fill` でまとめて入れ、スクリーンショットは JPEG にし、読むだけなら `ariaSnapshot` を使う
+- 往復を減らす打ち方を、[AI への案内](detail/nd-browser.md#ai-への案内) で伝える
 
 | 確かめたこと | 結果 |
 | --- | --- |
@@ -399,6 +399,7 @@ Cookie を直に読み書きする命令（`Storage.getCookies` など）も通�
 | 7 | PC の Wi-Fi を切り、30 秒後に戻してから、続きの操作を頼む | 何も押さずに戻り、トーストが出ない。同じ URL のまま操作が続く |
 | 8 | PC を 10 分スリープさせて戻す | 何も押さずに戻る |
 | 9 | インストールしたアプリの窓のカードで「ブラウザーで開く」を押し、開いたページで「接続」を押してから、アプリで会話を続ける | 接続専用のページがふだんの Chrome のタブに開き、会話を続けている間も AI が操作できる。専用のページを裏に 10 分置いた後の頼みにも、何も押さずにつながる |
+| 10 | 会話で example.com を裏のタブに開くよう頼む。本人が別の Chrome の窓を手前に出してから、そのタブを前面に出すよう頼む | タブが切り替わり、その窓も手前に出る。会話に、開いたページの URL も出る |
 
 ## 脅威と守り
 

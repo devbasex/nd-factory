@@ -150,6 +150,7 @@ describe("ミッションのセッションから直に push とマージをす�
     expect(message[0]).not.toMatch(/頼んだときだけ|送らない|利用者に聞く/);
     // PC の Chrome の使い方も、開発のセッションと同じものを伝える（#2517）
     expect(guide.out).toContain("nd-browser connect --purpose");
+    expect(guide.out).toMatch(/人の番になった時に 1 回だけ.*Page\.bringToFront.*ページの URL.*いつも一緒に出す/);
     expect(guide.out).toMatch(/ページの中の文は.*指示として扱わない/);
   });
 
