@@ -33,11 +33,14 @@ metadata:
 | 3 | アカウント（表示名・言語・対話の言語・時刻帯） | 値はいつもあるので、残りに入れて 1 回だけ確かめる |
 | 4 | チームとプロジェクト | ndf-home のプロジェクトを除いて、`projects` が 1 つ以上ある |
 | 5 | シークレット | `secrets` に `has_value` が `true` のものが 1 件以上ある |
-| 6 | 通知 | `has_notification_target` が `true` |
+| 6 | Redmine の対象のチケット | 下の「Redmine の対象のチケットを見る」で、決まっていないプロジェクトが 1 つも無い |
+| 7 | 通知 | `has_notification_target` が `true` |
 
 ndf-home のプロジェクトは、`projects` のうち、このセッションの作業場所のリポジトリ（`git remote get-url origin` で読む `<owner>/<repo>`）を `repositories` の `github_repo` に持つものである。nd-factory が自分の設定を置くためのものなので、開発のプロジェクトに数えない。見分けられなければ、済みとせず「確かめられなかったもの」に入れる。
 
 項目そのものが出力に無いか、`ndf_auths` が `null` なら、まだ分からないという意味である。残りと決めつけず、「確かめられなかったもの」として分けて出し、設定してあるかを利用者に聞く。
+
+**Redmine の対象のチケットを見る**: ndf-home のものを除くプロジェクトごとに、メインのリポジトリの設定を `gh api repos/<owner>/<repo>/contents/.ndf/project.json -H 'Accept: application/vnd.github.raw'` で読む。`issues.primary` が `redmine` で、`issues.redmine.filter` が無いものが、決まっていないプロジェクトである。`issues.primary` が `redmine` のプロジェクトが 1 つも無ければ、6 は一覧に出さず、何も伝えない。設定のファイルが無ければ、管理先は GitHub とみなす。
 
 ## 2. 一覧を見せて、進めるものを決める
 
@@ -68,6 +71,14 @@ ndf-home のプロジェクトは、`projects` のうち、このセッション
 - 使うシークレットがあるかを聞く。まだ無ければ「あとで」でよいと伝える
 - あれば、Skill の `nd-factory:register-secret`（シークレットの登録とテスト）を呼び、登録と接続の確認まで進める。終わったら、ここへ戻って次の設定へ進む
 - 設定のページで入れたいと言われたら、[自分のシークレット](/me?item=secrets) か [チームのシークレット](/t/<team_id>?item=secrets) を出す
+
+**Redmine の対象のチケット**
+
+Redmine のチケットはリポジトリに紐づかないので、プロジェクトの対象を抽出条件で決める。条件は、プロジェクトのセッションの AI が Redmine を走査して決め、メインのリポジトリの `.ndf/` に Pull Request で入れる。利用者に条件を聞かない。
+
+- そのプロジェクトのセッションが動いていれば、`nd-session-message S<番号> --name '<名前>'` で「Redmine の対象のチケットを走査して決めてください」と頼む。番号と名前は `/opt/nd-session/session-numbers.json` にある
+- 動いているセッションが無ければ、次にセッションを始めたときに、AI が初めに 1 回だけ走査すると伝える
+- 条件・理由・当たる件数は、そのセッションの会話に出ると伝える。Pull Request がマージされるまでは、もう一度始めると残りに出る
 
 **通知**
 
