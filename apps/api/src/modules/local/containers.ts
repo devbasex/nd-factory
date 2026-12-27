@@ -23,8 +23,6 @@ import {
   sessionContainerCodec,
   sessionContainerKey,
   type SessionContainerRow,
-  ndfValuesKey,
-  ownIssuesKey,
   sessionQueueCodec,
   sessionQueueKey,
   type MachineStopMark,
@@ -32,7 +30,6 @@ import {
   type SessionQueueRow,
   type UnsavedWork,
 } from "@nd-factory/contracts/rows/local";
-import { acceptanceTestPrefix, acceptanceTestsPrefix } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { isSelf } from "@nd-factory/core/auth";
@@ -53,23 +50,23 @@ import { accountSecretRows } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { conversationLanguageOfUser, timeZoneOfUser } from "../users/profile.ts";
 import type { LocalDeps } from "./index.ts";
-import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, purgeConsultation, readContainers } from "./consultations.ts";
+import { hiddenContainers, isWorkRepositoryPrivate, isWorkSession, readContainers } from "./consultations.ts";
 import { ownMachine, ownSession, readInputs, WAKE_WINDOW_MS } from "./inputs.ts";
 import { type AskAudit, askConversationWrites, askedFailures, type AutoAsks, autoAskWrites, conversationOf, failureOfDigest, messageWrites, triagerOf } from "./queue-asks.ts";
-import { ANY, isMovedAway, type ListedSessionRow, purgePrefix, readSessions } from "./rows.ts";
+import { ANY, isMovedAway, type ListedSessionRow, readSessions } from "./rows.ts";
 import { legacyName, nameWrite, startedName } from "./session-names.ts";
 import { backfillWrites, nextSessionNumber, readSessionNumber, sessionNumberWrite } from "./session-numbers.ts";
 import { chooseClouds } from "./session-clouds.ts";
+import { deletedWrites, purgeSession } from "./session-deletions.ts";
 import { stillSeated } from "./session-givable.ts";
 import { accountDigest, addedSecrets, chooseSecrets, clisFor, givenSecrets, secretsAfterChange, secretsGivenText, takesAccountSecrets, takesLiveSecrets, wantsSecrets } from "./session-secrets.ts";
-import { continuedFrom, handoffDeletes } from "./session-handoffs.ts";
-import { diffDelete, diffRefusal, readDiff } from "./consultation-diffs.ts";
+import { continuedFrom } from "./session-handoffs.ts";
+import { diffRefusal, readDiff } from "./consultation-diffs.ts";
 import { afterRestartStop, isRestartCancelled, isRestarting, RESTART_CANCELLED, restartEnd, restartStart } from "./session-restarts.ts";
 import { type HandItem, handoverOf, handoverToDeliver, interruptedHandover, withoutTexts } from "./handovers.ts";
 import { materialsFor, materialsVisible } from "./consultation-materials.ts";
 import { missionSender } from "./missions.ts";
 import { markQueueViewed } from "./queue-views.ts";
-import { purgeTalks } from "./run-talks.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
 import { type CarryAccess, carriedCopies, carryFor, carryMachinesOf, discardCarry, isMoveOn, usableCarries } from "./session-carries.ts";
@@ -1294,23 +1291,6 @@ async function reportedChange(db: Db, row: SessionContainerRow, report: SessionR
 // 動いたか失敗した知らせの、まだ起こしてよいかを確かめていない移す元。無ければ null
 const reportedSource = async (db: Db, row: SessionContainerRow, report: SessionReport): Promise<SessionContainerRow | null> => (report.kind === "running" || report.kind === "failed" ? await openSourceOf(db, row) : null);
 
-// 削除したセッションの、行と別に消すもの。相談は会話も、実行の会話の会話ログ（#1458）と受け入れテストの見出しと行（#2520）はどのセッションでも消す
-async function purgeSession(db: Db, machineId: Id<"mch">, row: SessionContainerRow, userId: string | undefined): Promise<void> {
-  if (row.consultation !== undefined) await purgeConsultation(db, userId, row);
-  await purgeTalks(db, machineId, row.session_id);
-  for (const prefix of [acceptanceTestsPrefix(row.session_id), acceptanceTestPrefix(row.session_id)]) await purgePrefix(db, machineId, prefix);
-}
-
-// 削除したセッションのキューと ndf設定の値と引継ぎ文書の写しは、行と一緒に消す
-const deletedWrites = async (db: Db, row: SessionContainerRow): Promise<TransactItem[]> => [
-  { table: "local", op: "delete", key: sessionContainerKey(row), condition: cond.eq("version", row.version), onConflict: "fail" },
-  { table: "local", op: "delete", key: sessionQueueKey(row), condition: ANY, onConflict: "fail" },
-  { table: "local", op: "delete", key: ownIssuesKey(row), condition: ANY, onConflict: "fail" },
-  { table: "local", op: "delete", key: ndfValuesKey({ machine_id: row.machine_id, place: row.session_id }), condition: ANY, onConflict: "fail" },
-  ...(await handoffDeletes(db, row.machine_id, row.session_id)),
-  ...(row.consultation === undefined ? [] : [diffDelete(row.machine_id, row.session_id)]),
-];
-
 // 知らせで行から消す印。再起動の印は、状態の変わる知らせ（止まった・失敗）で消す。支度の段階の知らせでは残す（消すと、止まった後に再開しない）
 function endedMarks(row: SessionContainerRow, report: SessionReport, after: Patch): (keyof Patch)[] {
   const marks: (keyof Patch)[] = [];
@@ -1337,7 +1317,7 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     // 起こしてよいかを確かめていない移す先の、動いた知らせは受けない
     if (after === null || (source !== null && report.kind === "running")) return "closed";
     const isDeleted = after === "deleted";
-    if (isDeleted) await purgeSession(db, machineId, row, notice?.userId);
+    if (isDeleted) await purgeSession(db, row, notice?.userId);
     const items = isDeleted ? await deletedWrites(db, row) : changedWrites(row, report, after, source, now);
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = isDeleted ? null : restartEnd(row, after);
