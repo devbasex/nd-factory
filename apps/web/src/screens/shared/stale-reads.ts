@@ -125,6 +125,9 @@ export const STALE_READS = {
   "session_editors.close": [],
   "session_editors.extend": [],
   "session_editors.open": [],
+  // ターミナルも同じ（開いたタブは terminal-tabs.ts が持つ）
+  "session_terminals.close": [],
+  "session_terminals.open": [],
   "session_queue_items.dismiss": ["session_queues.list", "waiting_counts.get"],
   // 結果はコンテナの行（queue_order）で、NDF が受けた並びはキューで届く
   "session_queue_order.update": ["session_containers.list", "session_queues.list"],

@@ -1,6 +1,7 @@
 import { carryListReply, type CarryListReply, type CarryListRequest } from "@nd-factory/contracts/session-carry";
 import { EDITOR_FILE_EVENT_CHANNEL, type EditorFileEvent, type EditorFileReply, type EditorFileRequest } from "@nd-factory/core/editor-files";
-import { RELAY_KINDS, type RelayItem } from "@nd-factory/core/editor-relay";
+import { RELAY_KINDS, RELAY_LIMITS, type RelayItem } from "@nd-factory/core/editor-relay";
+import type { TerminalRequest } from "@nd-factory/core/terminal-relay";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { classifyDirect } from "../shared/write.ts";
 import { blockOfRefusal, type EditorBlock } from "./editor-state.ts";
@@ -8,7 +9,8 @@ import { connectRelay, type RelaySocketOptions } from "./relay-socket.ts";
 
 // エディターのパネルが中継へ直につなぐ 1 本（docs/nd-factory/detail/session-editor.md の「軽いエディターに替える」の「決めたこと」）。
 // フロントのオリジンから、チケットを Sec-WebSocket-Protocol に載せてつなぎ、nd ランタイムと鍵を交わし、ファイルの操作を項目の種類 files で運ぶ。
-// 別の PC で再開したときに引き継がなかったものの一覧も、項目の種類 carry で同じ 1 本に載せる。要求ごとに番号（channel）を振り、nd ランタイムは同じ番号で答える。変わった知らせは番号 0 で届く。中身は暗号文だけが中継を通る
+// 別の PC で再開したときに引き継がなかったものの一覧も、項目の種類 carry で同じ 1 本に載せる。要求ごとに番号（channel）を振り、nd ランタイムは同じ番号で答える。変わった知らせは番号 0 で届く。
+// ターミナルパネルの入出力も、項目の種類 terminal で同じ 1 本に載せる（番号の振り方と中身の読み方は terminal-tabs.ts）。中身は暗号文だけが中継を通る
 
 /** 答えが来ないときに失敗とみなすまでの長さ */
 const REPLY_TIMEOUT_MS = 30_000;
@@ -35,13 +37,19 @@ export type FilesLink = {
   request(request: EditorFileRequest): Promise<EditorFileReply>;
   /** 引き継がなかったものの一覧を受け取る。切れたか、答えが来なければ null */
   omitted(): Promise<CarryList | null>;
+  /** ターミナルの要求を送る。答えは待たず、nd ランタイムからの項目は onTerminal で受ける。切れていれば捨てる */
+  sendTerminal(channel: number, request: TerminalRequest): void;
   /** 接続を閉じる。待っている要求は failed で返す */
   close(): void;
 };
 
-export type FilesLinkOptions = Omit<RelaySocketOptions, "onItems"> & {
+export type FilesLinkOptions = Omit<RelaySocketOptions, "onItems" | "probeMs" | "probeWhen"> & {
   /** 見張るファイルが変わった */
   readonly onEvent: (event: EditorFileEvent) => void;
+  /** ターミナルの項目が届いた */
+  readonly onTerminal?: (channel: number, data: Uint8Array) => void;
+  /** ターミナルを使っているか。使っている間は、無通信で中継が切れないように通を流す。省くと流さない */
+  readonly usesTerminals?: () => boolean;
 };
 
 function parse(data: Uint8Array): unknown {
@@ -70,6 +78,7 @@ export function connectFilesLink(options: FilesLinkOptions): FilesLink {
   };
   const onItems = (items: RelayItem[]): void => {
     for (const item of items) {
+      if (item.kind === RELAY_KINDS.terminal) options.onTerminal?.(item.channel, item.data);
       if (item.kind !== RELAY_KINDS.files && item.kind !== RELAY_KINDS.carry) continue;
       const value = parse(item.data);
       if (item.channel === EDITOR_FILE_EVENT_CHANNEL) {
@@ -94,6 +103,7 @@ export function connectFilesLink(options: FilesLinkOptions): FilesLink {
       finish();
       options.onClosed();
     },
+    ...(options.usesTerminals === undefined ? {} : { probeMs: RELAY_LIMITS.keepAliveMs, probeWhen: options.usesTerminals }),
   });
 
   /** 要求を 1 つ送り、同じ番号の答えを待つ。切れたか、答えが来なければ null */
@@ -126,6 +136,11 @@ export function connectFilesLink(options: FilesLinkOptions): FilesLink {
     async omitted() {
       const reply = carryListReply.safeParse(await ask(RELAY_KINDS.carry, { op: "omitted" }));
       return reply.success && reply.data.ok ? reply.data : null;
+    },
+    sendTerminal(channel, request) {
+      void relay.ready.then((endpoint) => {
+        if (!relay.closed()) endpoint.send({ channel, kind: RELAY_KINDS.terminal, data: new TextEncoder().encode(JSON.stringify(request)) });
+      });
     },
     close() {
       finish();
