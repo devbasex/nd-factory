@@ -94,13 +94,13 @@ export function createCarryMaker(deps: CarryMakerDeps) {
   /** 1 つの分を送る。API が受けなければ偽。送れなければ、新しい送り先を受け取って試し直す */
   const sendPart = async (request: SessionCarryPartRequest, file: string, signal: AbortSignal): Promise<boolean> => {
     for (let tries = 1; ; tries += 1) {
-      const target = await ask("session_carries/create", request, sessionCarryCreateResponse, signal);
+      const target = await ask(request.session_id, "session_carries/create", request, sessionCarryCreateResponse, signal);
       if (target?.result !== "ready") return false;
       if (await upload(target, file, signal)) break;
       if (tries >= UPLOAD_TRIES) throw new CarryRefused("failed", "暗号文を送れない");
       await orAbort(deps.sleep(UPLOAD_RETRY_MS), signal);
     }
-    const done = await ask("session_carries/complete", request, sessionCarryCompleteResponse, signal);
+    const done = await ask(request.session_id, "session_carries/complete", request, sessionCarryCompleteResponse, signal);
     if (done?.result !== "recorded") return false;
     deps.onSent({ session_id: request.session_id, part: request.part, bytes: request.bytes, omitted: request.omitted });
     return true;
@@ -108,7 +108,7 @@ export function createCarryMaker(deps: CarryMakerDeps) {
 
   const copy = async (session_id: string, generation: number, out: string, onFirst: () => void, signal: AbortSignal): Promise<void> => {
     await recovered;
-    const listed = await ask("receiving_keys/list", {}, receivingKeysListResponse, signal);
+    const listed = await ask(session_id, "receiving_keys/list", {}, receivingKeysListResponse, signal);
     if (listed === null) return;
     const { trusted, rejected } = await verifyPeers(listed.keys);
     if (rejected.length > 0) deps.onProblem("session_carry_peer_rejected", { session_id, reason: "signature" });

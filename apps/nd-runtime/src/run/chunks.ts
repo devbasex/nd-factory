@@ -218,8 +218,7 @@ export function createChunks({ ctx, dir, keep, log, now, persist }: RunBase, { l
       roundRemaining = false;
       return {};
     }
-    link.lastRequestAtMs = at;
-    link.lastRequestKind = "chunk";
+    link.mark("chunk", chunks.map(({ conv }) => conv.containerId));
     link.wakePending = false;
     const result = await sendSigned("local_messages/create", parsed.data, ctx);
     if (result.kind !== "ok") {

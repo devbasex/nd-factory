@@ -187,7 +187,7 @@ describe("sendSigned", () => {
     );
     await seed(server.origin);
     const result = await sendSigned("heartbeats/create", BODY, context());
-    expect(result).toEqual({ kind: "retry", reason: String(status) });
+    expect(result).toMatchObject({ kind: "retry", reason: String(status) });
     const state = (await readState(dir))!;
     expect(state.machine_state).toBe("pending");
     expect(state.server_nonce).toBeUndefined();
@@ -242,7 +242,7 @@ describe("sendSigned", () => {
   ])("%s 401 use_dpop_nonce では、登録し直しの印を書かずに retry を返す", async (_name, headers, requests) => {
     server = await startServer((_req, res) => reply(res, 401, { reason: "use_dpop_nonce" }, headers));
     await seed(server.origin);
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: "use_dpop_nonce" });
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject({ kind: "retry", reason: "use_dpop_nonce" });
     expect(server.requests).toHaveLength(requests);
     await expect(stat(join(dir, REREGISTER_FLAG_FILE))).rejects.toThrow();
   });
@@ -253,7 +253,7 @@ describe("sendSigned", () => {
   ])("%i の扱い", async (status, expected) => {
     server = await startServer((_req, res) => reply(res, status, { reason: "body_invalid" }));
     await seed(server.origin);
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(expected);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject(expected);
     expect(server.requests).toHaveLength(1);
   });
 
@@ -331,10 +331,10 @@ describe("応答の署名の検証", () => {
     let by: Installation | null = null;
     server = await signedServer(() => by);
     await seed(server.origin, { response_trust: { key: api.key } });
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject(refused);
     expect(await readState(dir)).toMatchObject({ token: TOKEN, machine_state: "pending", response_unverified: true });
     by = await makeInstallation(clock);
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject(refused);
     by = api;
     expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
     expect((await readState(dir))!.token).toBe(NEW_TOKEN);
@@ -343,7 +343,7 @@ describe("応答の署名の検証", () => {
   it.each([302, 401, 426, 400])("署名の無い %i では、止まらず、版の食い違いの印も登録し直しの印も書かない", async (status) => {
     server = await signedServer(() => null, status, { reason: "machine_suspended" }, { location: "/elsewhere" });
     await seed(server.origin, { response_trust: { key: "k".repeat(43) } });
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject(refused);
     expect(server.requests).toHaveLength(1);
     for (const file of [OUTDATED_FILE, REREGISTER_FLAG_FILE]) await expect(stat(join(dir, file))).rejects.toThrow();
   });
@@ -351,7 +351,7 @@ describe("応答の署名の検証", () => {
   it.each([429, 503])("API の手前が返した署名の無い %i は、送り直すだけで報告しない", async (status) => {
     server = await signedServer(() => null, status, {}, { "retry-after": "86400" });
     await seed(server.origin, { response_trust: { key: "k".repeat(43) } });
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: String(status) });
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual({ kind: "retry", reason: String(status), response: { status, reason: null, signed: false } });
     expect((await readState(dir))!.response_unverified).toBeUndefined();
   });
 
@@ -366,7 +366,7 @@ describe("応答の署名の検証", () => {
     expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
     expect((await readState(dir))!.response_trust).toEqual({ key: api.key });
     by = null;
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject(refused);
   });
 
   it("配布キーの切り替えの途中は、新しいキーへ進み、前のキーの応答を受けずに送り直す。報告はしない", async () => {
@@ -379,7 +379,7 @@ describe("応答の署名の検証", () => {
     by = after;
     expect((await sendSigned("heartbeats/create", BODY, context())).kind).toBe("ok");
     by = before;
-    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(refused);
+    expect(await sendSigned("heartbeats/create", BODY, context())).toMatchObject(refused);
     expect(await readState(dir)).toMatchObject({ response_trust: { key: after.key, previous: { key: before.key } } });
     expect((await readState(dir))!.response_unverified).toBeUndefined();
     by = after;

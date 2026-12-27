@@ -398,7 +398,17 @@ nd-doc publish <ファイル> --project <プロジェクトの ID>    # プロ�
 
 ### ログ
 
-nd ランタイムのログは、状態ディレクトリの `logs/` に日付ごとのファイル（`nd-runtime-<日付>.log`）で残る。7 日を過ぎたファイルを消し、合計が 10 MB を超えたら古いファイルから消す。送信の失敗は `send_failed` の行に、送信の種類（`kind`。`heartbeat`・`chunk`・`settings` など）と理由（`reason`）で残る。会話の中身・token・会話ログのパスはログに書かない。
+nd ランタイムのログは、状態ディレクトリの `logs/` に日付ごとのファイル（`nd-runtime-<日付>.log`）で残る。7 日を過ぎたファイルを消し、合計が 10 MB を超えたら古いファイルから消す。会話の中身・token・会話ログのパスはログに書かない。
+
+API への送信と、起こす合図の接続が続かないときは、次の行を見る。
+
+| 行 | 分かること |
+| --- | --- |
+| `send_failed` | 送信の種類（`kind`。`heartbeat`・`chunk`・`settings` など）と理由（`reason`）、失敗が始まった時刻（`since`）と続いた回数（`failures`）。同じ失敗は 1 分に 1 回まで残す。応答があれば、状態コード（`status`）と API が返した理由の名前（`api_reason`）も残る。`signed` が `false` なら、API ではなく、手前の API Gateway などが返したかもしれない |
+| `send_recovered` | 失敗が続いた後に通ったこと。続いた長さ（`lasted_ms`）と回数（`failures`） |
+| `wake_closed` | 起こす合図の接続が切れた理由（`reason`）。`closed` は切断、`error` は回線の誤り、`pong_timeout` は相手が応えない、`rejected` は接続を拒まれた。分かるときは、WebSocket の終了の番号（`close_code`）・誤りの名前（`error`）・状態コード（`status`）も残る |
+
+特定のセッションの分を運ぶ送信の `send_failed` と `send_recovered` には、そのセッションの ID（`session_id`）も入る。
 
 ### 1 つの会話だけ送らない（`ND_RUNTIME_NO_RELAY`）
 

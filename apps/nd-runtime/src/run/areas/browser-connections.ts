@@ -24,7 +24,7 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
 
   type Answer = { readonly outcome: BrowserConnectionOutcome | null; readonly failed: SendFailure | null };
   const readStatus = async (session_id: string): Promise<Answer> => {
-    const { data, failed } = await exchange("browser_connections", "browser_connections/get", { session_id }, browserConnectionsGetResponse);
+    const { data, failed } = await exchange("browser_connections", "browser_connections/get", { session_id }, browserConnectionsGetResponse, [session_id]);
     if (data === null) return { outcome: refusalOf(failed), failed };
     return { outcome: { result: "status", ended: data.ended, waiting: data.waiting }, failed };
   };
@@ -42,7 +42,7 @@ export function createArea({ base: { log, signal }, link: { exchange, finish }, 
       await settle(item, { result: "restart" });
       return {};
     }
-    const { data, failed } = await exchange("browser_connections", "browser_connections/create", { session_id: item.session_id, generation, purpose: item.purpose, origins: item.origins }, browserConnectionsCreateResponse);
+    const { data, failed } = await exchange("browser_connections", "browser_connections/create", { session_id: item.session_id, generation, purpose: item.purpose, origins: item.origins }, browserConnectionsCreateResponse, [item.session_id]);
     const outcome = data !== null ? ({ result: "asked", connection_id: data.connection_id } as const) : refusalOf(failed);
     if (outcome !== null) await settle(item, outcome);
     // 使えないと分かった答えは失敗に数えず、次の頼みを待たせない

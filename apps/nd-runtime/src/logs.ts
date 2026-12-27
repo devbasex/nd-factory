@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeLogFields, RuntimeLogName } from "@nd-factory/contracts/runtime-log";
-import { createLogger } from "@nd-factory/core/log";
+import { createLogger, errorNameOf } from "@nd-factory/core/log";
 import { LOG_DIR } from "./status.ts";
 
 // nd ランタイムのログ。状態ディレクトリの `logs/` に、日付ごとのファイル（`nd-runtime-<YYYY-MM-DD>.log`）へ 1 行の JSON で足し、
@@ -21,6 +21,11 @@ export type RuntimeLog = <N extends RuntimeLogName>(name: N, fields?: RuntimeLog
 export type LogWriter = { readonly info: RuntimeLog; readonly warn: RuntimeLog; readonly error: RuntimeLog };
 /** ログを書けなかったかを持つロガー（`nd-runtime status` の「ログを書けません」） */
 export type RuntimeLogger = LogWriter & { failed(): boolean };
+
+/** ログに書く誤りの名前。失敗のコード（`ENOENT` など）があればそれ、無ければ誤りの型の名前。文はパスや中身を含みうるので使わない */
+export function failureNameOf(error: unknown): string {
+  return error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : errorNameOf(error);
+}
 
 /** `logs/` の下の、変更の時刻が 7 日より前のファイルを消し、残りの合計が 10 MB を超えていれば古いファイルから消す */
 export async function rotateLogs(dir: string, nowMs: number): Promise<void> {
