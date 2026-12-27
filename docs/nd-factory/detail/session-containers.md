@@ -1,6 +1,8 @@
 ---
 covers:
   - "apps/nd-runtime/src/session-containers.ts"
+  - "apps/nd-runtime/src/session-manager.ts"
+  - "apps/nd-runtime/src/session-manager/**"
   - "apps/nd-runtime/src/session-secrets.ts"
   - "apps/nd-runtime/src/session-shell.ts"
   - "apps/nd-runtime/src/session-cloud-tokens.ts"
@@ -53,10 +55,10 @@ flowchart LR
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| セッションのコンテナ | `src/session-containers.ts`・`src/session-image.ts`・`src/project-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを、フロントの `screens/shared/theme-talk.ts` はテーマの相談かの見分けを持つ |
+| セッションのコンテナ | `src/session-containers.ts`・`src/session-manager.ts`・`src/session-manager/`・`src/session-image.ts`・`src/project-image.ts`・`session/`・`modules/local/containers.ts` | コンテナを作り、止め、起こし直し、消す。nd ランタイムの側の分け方は [セッションの管理の分け方](#セッションの管理の分け方) にある。`session/` はイメージの定義と、コンテナの中の手順。`modules/local/consultations.ts` は [相談](work-repository.md#相談のコンテナ) だけの決まりを、`modules/local/consultation-diffs.ts` と `src/consultation-diffs.ts` は相談の [書く前の差分](work-repository.md#書く前の差分) の受け取りと送りを、フロントの `screens/shared/theme-talk.ts` はテーマの相談かの見分けを持つ |
 | 削除のときに DB から消すもの | `modules/local/session-deletions.ts` | nd ランタイムが削除を終えたと知らせたときに、コンテナの行と同じトランザクションで消す行（キュー・ndf設定の値・引継ぎ文書の写しなど）と、その前に消す [実行の会話](session-queues.md#実行の会話の履歴)・受け入れテストの結果・相談の会話 |
 | ミッションの証明の決まり | `modules/local/missions.ts` | [ミッションの証明](../mission-freedom.md#受ける側でできていること) で呼ぶ操作のうち、要素ごとに断るものと、送る文に付ける送り元の印。印は、手元の Chrome のつないだタブから送る文にも付ける |
-| バトラー | `src/session-containers.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
+| バトラー | `src/session-manager/standby.ts`・`session/session.sh` | [バトラーを常駐させる](#バトラーを常駐させる) |
 | セッションの名前 | `modules/local/session-names.ts`・`modules/local/containers.ts` | 名前を決めずに始めたときの名前と、名前の無い前からのセッションへ一度だけ付ける名前（決め方は [名前と短いセッション ID](local-conversation.md#名前と短いセッション-id)） |
 | 別の PC で再開するときの行 | `modules/local/session-moves.ts`・`modules/local/containers.ts` | 移す準備・取りやめ・失敗・起こしてよいかの確かめで、元の PC と移す先の行をそろえて書き換える（[2 台で動かさない守り](../session-move.md#2-台で動かさない守り)） |
 | 再開用のコピー | `modules/local/session-carries.ts`・`modules/local/containers.ts` | コピーの [受け渡し](../session-move.md#コピーの受け渡し) と、[消す時](../session-move.md#置き場と消える時)。[PC ごとの切り替え](machines.md#読み出し) を切ったときの消去と、定期ジョブの仕事もここに持つ |
@@ -66,6 +68,26 @@ flowchart LR
 | ミッションの証明 | `modules/local/mission-tokens.ts`・`src/session-mission-tokens.ts` | 証明の [発行](../mission-freedom.md#証明の発行) と、示された証明の行の読み出し。nd ランタイムの [受け取りと差し替え](mission-tokens.md) |
 | コネクタの証明 | `modules/local/connector-proofs.ts` | 証明の発行と、呼び出しごとの確かめ（[コネクタの証明](../connectors.md#コネクタの証明)） |
 | 外から打つ `ndf` の環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡す。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |
+
+### セッションの管理の分け方
+
+コンテナを作る・止める・消す手順は、変わる理由ごとに `src/session-manager/` のファイルへ分け、`src/session-manager.ts` の `createSessionManager` が 1 つに組み立てる。呼び手が使うのは、この組み立てたものだけである。1 つの手順を直すときに、ほかの手順を読まずに済ませるためである。
+
+| 受け持つこと | 場所（`src/session-manager/`） |
+| --- | --- |
+| `docker` の呼び出しに共通する守り | `host.ts` |
+| 指示の受け取りと順番 | `instructions.ts`・`queue.ts` |
+| 始める・再開する | `start.ts`（順番を決める）・`preparation.ts`・`container.ts`・`sidecar.ts`・`materials.ts`・`missions.ts` |
+| 止める・削除する | `stop.ts`・`remove.ts` |
+| [イメージ](session-images.md) の用意と片付け | `images.ts`・`project-images.ts`・`image-upkeep.ts` |
+| シークレットと証明を渡す | `secrets.ts`・`tokens.ts` |
+| 動いているコンテナの中身を今のものに替える | `container-files.ts`・`container-tools.ts`・`hooks.ts`・`placed-lists.ts`・`placed-projects.ts` |
+| 動いているセッションの様子と、常駐するもの | `running.ts`・`standby.ts`・`collector.ts` |
+| 相談の差分と受け渡し・一時のコンテナの引数 | `consultations.ts`・`one-off-args.ts` |
+
+- **`docker` に共通する守りは `host.ts` に置く**。自分のラベルの付いたものかの確かめ、コンテナを作る引数の検査、呼び出しの失敗の種類への直し方である。コンテナを作るときは、必ずこの引数の検査を通す。標準入力で中身を渡す `docker exec` は、結果の扱いが手順ごとに違うので、それぞれの部品が直接打つ
+- **部品どうしは、`createSessionManager` が引数で渡す**。どの手順が何に頼るかを、組み立ての 1 か所で読めるようにするためである
+- **名前・ラベル・待ちの上限と、`SessionManager` の型は `src/session-containers.ts` に置く**。どの手順からも読むので、このファイルからは手順を読み込まず、読み込みが循環しないようにする
 
 ## 指示と知らせ
 
@@ -198,7 +220,7 @@ sequenceDiagram
 | Docker を使うリポジトリの開発のセッション | `sidecar` の段階の `container_failed` で失敗にする。準備のページに、サイドカーの出力の末尾と [直し方のマニュアル](../manual/docker-sidecar.md) へのリンクを出す |
 | ミッションのセッション | Docker の無いまま始める。ログに `session_sidecar_not_started` を残す。Docker を使わない会話まで止めないためである |
 
-- ミッションのセッションでは、理由（サイドカーの出力の末尾）をセッションの行の `docker_problem` に残し、会話の見出しに 1 回だけ、同じリンクを添えて出す。起こせなかったサイドカーは消し、次に再開したときに作り直す。起こせれば `docker_problem` も消える
+- ミッションのセッションでは、理由（サイドカーの出力の末尾。渡したシークレットの値は伏せる）をセッションの行の `docker_problem` に残し、会話の見出しに 1 回だけ、同じリンクを添えて出す。起こせなかったサイドカーは消し、次に再開したときに作り直す。起こせれば `docker_problem` も消える
 - nd ランタイムは同じ理由を root でコンテナの `/opt/nd-session/docker-problem.json` に置き、会話の案内がそれを読む。AI は、Docker の要る作業を頼まれたときだけ伝える。置けなくてもセッションは始め、ログに `docker_problem_not_noted` を残す
 
 ### 利用者の番号を置き換える Docker

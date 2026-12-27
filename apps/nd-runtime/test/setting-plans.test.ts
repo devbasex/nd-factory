@@ -15,11 +15,12 @@ import { ndSettingsCommand, type PlacedSettingPlan, settingPlanRequestsOf, write
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
 const PLAN = "spl_01890a5d-ac96-774b-bcce-000000000002";
 const REQUEST_ID = "01890a5d-ac96-474b-8cce-000000000001";
-// 作り物の秘密の形の値。どこにも出ないことを見る
+// 作り物の秘密の形の値
 const SECRET = "ghp_" + "Z".repeat(36);
 const MACHINE = "mch_01890a5d-ac96-774b-bcce-000000000005";
 const TEAM = "team_01890a5d-ac96-774b-bcce-000000000006";
 const CHANGE = { kind: "project_create", team_id: TEAM, name: "acme-docs", primary_repository: "acme/docs" };
+const ENTRY = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm" };
 
 let home: string;
 let relayRoot: string;
@@ -105,14 +106,15 @@ describe("コンテナの中の nd-settings", () => {
     expect((await command(["show"])).code).toBe(1);
   });
 
-  it("秘密の形の文字を含む案は、値にも項目の名前にも在れば、依頼を書かずに断り、値を出さない", async () => {
-    for (const change of [{ ...CHANGE, name: SECRET }, { ...CHANGE, [SECRET]: "x" }, { kind: SECRET }]) {
-      const refused = await command(["plan", "--file", await planFile({ changes: [change] })], { result: "planned", plan_id: PLAN });
-      expect([refused.code, refused.err]).toEqual([1, expect.stringContaining("秘密の値")]);
-      expect(refused.seen).toEqual([]);
-      expect(refused.out + refused.err).not.toContain(SECRET);
+  it("秘密の形の文字が案の値か項目の名前にあっても、断らずに依頼を書く（#2823）", async () => {
+    const changes = [{ ...CHANGE, name: SECRET }, { ...ENTRY, tool: undefined, name: "ASIA" + "Z".repeat(16), description: "作業に使う" }];
+    for (const change of changes) {
+      const planned = await command(["plan", "--file", await planFile({ changes: [change] })], { result: "planned", plan_id: PLAN });
+      expect([planned.code, planned.err]).toEqual([0, ""]);
+      expect(planned.seen).toEqual([{ request_id: expect.any(String), changes: [JSON.parse(JSON.stringify(change))] }]);
     }
-    expect(await readdir(plansDir()).catch(() => [])).toEqual([]);
+    // 知らない欄は、名前が秘密の形かによらず、同じ形の誤りになる
+    for (const key of [SECRET, "extra"]) expect(await command(["plan", "--file", await planFile({ changes: [{ ...CHANGE, [key]: "x" }] })])).toMatchObject({ code: 2, err: expect.stringContaining("案の形が違います") });
   });
 
   it("人に限ったままの操作・知らない欄・壊れたファイルは、依頼を書かずに 2 で断る", async () => {
@@ -132,8 +134,6 @@ describe("コンテナの中の nd-settings", () => {
 });
 
 describe("シークレットの入力のカードの案（#2184）", () => {
-  const ENTRY = { kind: "secret_entry", place: { holder: "user", project_ids: [] }, name: "NPM_TOKEN", secret_kind: "env", delivery: "ask", tool: "npm" };
-
   it("値の無い案を出し、値をカードに入れてもらうよう伝える", async () => {
     const planned = await command(["plan", "--file", await planFile({ changes: [ENTRY] })], { result: "planned", plan_id: PLAN });
     expect([planned.code, planned.out]).toEqual([0, expect.stringContaining("この会話のカードに値を入れる")]);

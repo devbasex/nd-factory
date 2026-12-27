@@ -1385,7 +1385,7 @@ const currentSettings = z.strictObject({
   plans: z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) })),
 });
 export type CurrentSettings = z.infer<typeof currentSettings>;
-// planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission・secret_like と、
+// planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission と、
 // 変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
 export const settingPlanResponse = z.strictObject({
   result: z.discriminatedUnion("result", [

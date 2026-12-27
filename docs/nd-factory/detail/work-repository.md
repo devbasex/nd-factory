@@ -35,10 +35,10 @@ covers:
 | 候補 | `ndf-homes.ts` | [ndf-home を作る・つなぐ](#ndf-home-を作るつなぐ) のための、印と中身の有無の読み出し |
 | 登録・変更・解除 | `work-repository.ts` | 登録してよいかの判定と、プロジェクトと利用者の行の書き込み。[別のリポジトリへの変更](ndf-home-removal.md#別のリポジトリへの変更) と [登録の解除](ndf-home-removal.md#登録の解除)。GitHub で変えた名前を数の ID から引く（`currentRepository`） |
 | 読み出し | `themes.ts`・`theme-file.ts` | テーマとフォルダの一覧、`theme.md` の節の取り出し |
-| 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-containers.ts` の `placeMission`・`consultationArgs`・`session/session.sh` の `clone` | [相談のコンテナ](#相談のコンテナ) の開始と、会話を残す長さ |
-| 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-containers.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
+| 相談 | `modules/local/containers.ts`・`modules/local/consultations.ts`・`apps/nd-runtime/src/session-manager/missions.ts` の `placeMission`・`session-manager/preparation.ts` の `consultationArgs`・`session/session.sh` の `clone` | [相談のコンテナ](#相談のコンテナ) の開始と、会話を残す長さ |
+| 材料 | `modules/local/consultation-materials.ts`・`apps/nd-runtime/src/session-manager/materials.ts` の `copyMaterials`・`session/session.sh` の `consult-material`・`consult-materials`・`consult-notes` | [材料を足す](#材料を足す) で選べるかの判定と、写しを作って置き換えること |
 | 書く前の差分 | `modules/local/consultation-diffs.ts`・`apps/nd-runtime/src/consultation-diffs.ts`・`session/session.sh` の `consult-diff` | [書く前の差分](#書く前の差分) を作り、送り、フロントに返し、push の前に照らす |
-| 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-containers.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
+| 既存のプロジェクトへ伝える | `modules/local/handovers.ts`・`packages/core/src/handover-check.ts`・`apps/nd-runtime/src/session-manager/consultations.ts` の `hand`・`session/session.sh` の `consult-issue` | [既存のプロジェクトへ伝える](#既存のプロジェクトへ伝える) の照らし・渡す前の検査・Issue の作成 |
 | GitHub への書き込みの依頼 | `modules/local/github-requests.ts`・`packages/contracts/src/operations/github-requests.ts`・`apps/web/src/screens/local/github-requests.tsx` | 前の版の nd ランタイムのための、[本人への依頼・答え・カード](#github-の仲立ち) |
 | フロント | `apps/web/src/screens/work/` | 設定の「アカウント」の項目「ndf-home」と、テーマのページ（R24）。GitHub で作る欄は `ndf-home-create.tsx` で、セットアップ（R18）の「ndf-home を作成」も同じものを使う。リポジトリの選び方は `ndf-home-choice.tsx`、今のリポジトリと「別のリポジトリに変更」「登録を解除」は `ndf-home-now.tsx`、動いているセッションで断る表示は `ndf-home-sessions.tsx`、[設定の控えの状態と上書き](settings-backup.md#フロントの表示) は `ndf-home-backup.tsx`、[控えからの取り込み](settings-backup.md#取り込みの表示) は `ndf-home-import.tsx`。テーマ・フォルダ・セットアップの終わりのページからミッションのセッションを始める所は `mission-start.tsx`（[テーマからミッションのセッションを始める](#テーマからミッションのセッションを始める)）。「ndf-home」には、[考える材料](mission-mode.md#考える材料) を出すかの切り替えも置く（端末ごと。既定は出す） |
 
@@ -230,7 +230,7 @@ nd-factory の中で押すのは、登録で 3 回（作成・使えるように
 | ブランチ | API が `mission/<セッションの ID>` を行の `branch` に置く。nd ランタイムは既定のブランチを取得し、初めて取得したときにセッションのブランチを起こす（`clone` の 3 つ目の引数）。その後は AI がどのブランチへも移れ、再開しても戻さない |
 | push とマージ | AI が直に行う。Pull Request を作ってマージしても、既定のブランチへ直に push してもよい。止めるのは GitHub のブランチの保護だけである。前の版の nd ランタイム（`direct_github` を知らせないもの）には、差分のコミットが前に指示したものと違えば、API が今までどおり `push` を指示する |
 | 同時に進めたとき | セッションごとに clone とブランチが別なので、作業中はぶつからない。GitHub の側でぶつかれば、マージか push が断られ、AI が取り込み直す |
-| 案内 | 相談の案内（`consult_guide`）の代わりに、始まりのブランチ、push とマージは自分で行うこと、`git`・`gh`・`codex`・`kiro-cli` が本人のログインで使えること、[テーマの資料の置き場](../mission-freedom.md#新しい案内)、Docker・`ndf run`・`ndf supervisor` を使えること、[開発のセッションと同じ道具の説明](session-claude.md#セッションの-claude-への案内)（共有文書・手元の Chrome・プロジェクトの Dockerfile・再起動・担当者）、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方を案内する。Web の検索と閲覧の案内は、テーマの相談と同じ文を使う。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
+| 案内 | 相談の案内（`consult_guide`）の代わりに、始まりのブランチ、push とマージは自分で行うこと、`git`・`gh`・`codex`・`kiro-cli` が本人のログインで使えること、[テーマの資料の置き場](../mission-freedom.md#新しい案内)、Docker・`ndf run`・`ndf supervisor` を使えること、[開発のセッションと同じ道具の説明](session-claude.md#セッションの-claude-への案内)（共有文書・手元の Chrome・プロジェクトの Dockerfile・再起動・担当者）、[別のセッションへ指示を送る](session-messages.md#送るコマンド) 打ち方を案内する。シークレットの名前の一覧の場所と、本人が押す操作が 403 になることも書く。書くのは [事実だけ](../mission-freedom.md#新しい案内) である。ブランチは `start` が `/work/.nd/mission` に控え、[案内を差し替える](session-claude.md#セッションの-claude-への案内) ときに使う |
 | 初めの差分 | セッションのブランチが GitHub にまだ無い間は、取得した既定のブランチと比べる（`consult-diff`） |
 | オンボーディング | nd ランタイムは、始めるたびに Claude Code を起こす前に、シナリオの定義と上限を root で `/opt/nd-session/onboarding.json` に置く（`644`。中の利用者は読むだけ。ほかの相談には置かない）。置けなければ記録に `onboarding_not_placed` を残して始める。ファイルがあるときだけ、案内に進め方を足す。AI は `requirements.md` を、コンテナの中の `node /opt/nd-session/nd-runtime.mjs onboarding`（`apps/nd-runtime/src/onboarding-command.ts`）だけで読み書きする（[NDF との分担](../onboarding.md#ndf-との分担)）。オンボーディングのリポジトリも、同じコマンドの `repository` が本人の `gh` のログインで作る（[リポジトリとプロジェクトを作る](../onboarding.md#リポジトリとプロジェクトを作る)）。最初の Issue は `issue` が、開発のセッションは `session` が、1 つずつ作る（[作り始める](../onboarding.md#作り始める)） |
 | ミッションシナリオ | フィーチャートグル `mission_scenarios` が On なら、設定の手順書を root で `/opt/nd-session/mission-scenarios/` に置き、`claude` の入口が `--plugin-dir` で渡す（[配り方](../mission-scenarios.md#配り方)）。置いてあるときだけ、案内に `nd-secret-check` での [接続の確認](../mission-scenarios.md#接続の確認) の仕方を足す |
@@ -270,7 +270,7 @@ API の依頼と答え・フロントのカードは、前の版の nd ランタ
 
 | 決まり | 作り |
 | --- | --- |
-| 送るもの | `consultations.create` に `theme_id` を付けずに、マシンと名前を送る。名前は、テーマの名前・フォルダのパス・書いた短い名前（64 字まで）。「テーマにする」だけは `folder` を添え、AI はそのフォルダに `theme.md` の案を書く（`consult_guide` の案内） |
+| 送るもの | `consultations.create` に `theme_id` を付けずに、マシンと名前を送る。名前は、テーマの名前・フォルダのパス・書いた短い名前（64 字まで）。「テーマにする」だけは `folder` を添え、AI はそのフォルダに `theme.md` の案を書く。`consult_guide` は、フォルダの場所と、`theme.md` がまだ無いことだけを伝える |
 | 数 | 押すたびに新しく始める。ミッションのセッションは 1 つで複数のテーマに触れうるので、テーマとセッションを結ぶ値を持たない。前に始めたセッションは、セッションの一覧から開く |
 | マシン | 選べるマシンが 1 台だけなら欄を出さずにそれを使い、2 台以上なら選ぶ欄を出し、空いているメモリの最も多いものを選んでおく。NDF の認証は読まずに選ばせ、足りなければ準備の段階が失敗として出す |
 | 頼む文 | 準備の場所（R17）へ、頼む文を履歴の値（`state.fill`）で渡す。準備が終わって会話へ移るときも持っていき、開始のページが 1 回だけ入力欄に入れて、履歴の値を消す。送らない。文には、テーマの名前と `theme.md` のパスかフォルダのパスだけを入れる |

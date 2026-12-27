@@ -57,7 +57,7 @@ const DETAIL_RESULTS = new Set(["running", "stopped", "stopped_by_user", "lost",
 const UNFINISHED_RESULTS = new Set(["running", "waiting", "queued", "stopped", "stopped_by_user", "lost"]);
 const isFinished = (result: string): boolean => !UNFINISHED_RESULTS.has(result);
 /**
- * セッションのリポジトリの作業場所。コンテナを作るときに、リポジトリの名前を環境変数に渡している（session-containers.ts）。
+ * セッションのリポジトリの作業場所。コンテナを作るときに、リポジトリの名前を環境変数に渡している（session-manager/container.ts）。
  * コンテナの既定の場所は git の外で、`ndf` はそこでは読めない。入れないときの sh の終了コードは 2 で、知らない名前を断る `ndf` と同じなので、1 にする
  */
 const IN_REPO = `cd "/work/$ND_RELAY_CONTAINER_NAME" || exit 1; ${SESSION_ENV}exec ndf --output-format=json "$@"`;
