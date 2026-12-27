@@ -561,6 +561,39 @@ describe("準備のページ", () => {
     expect(calls.filter(({ name }) => name === "session_containers.resume").map(({ item }) => item)).toEqual([{ machine_id: MACHINE, session_id: SELF }]);
   });
 
+  it("「やり直す」で準備が終わったら、会話へ移る（#2802）", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      let row = container(SELF, { state: "failed", step: "claude", problem: { code: "claude_failed", text: "" } });
+      let conversations: unknown[] = [];
+      const { client } = clientOf({
+        "session_containers.list": () => ({ ok: true, items: [row], next_cursor: null }),
+        "session_containers.resume": () => ({ ok: true, item: { session_id: SELF, state: "resuming" } }),
+        "session_secrets.list": () => ({ ok: true, items: [], next_cursor: null }),
+        "session_clouds.list": () => ({ ok: true, items: [], next_cursor: null }),
+        "local_sessions.list": () => ({ ok: true, items: conversations, next_cursor: null }),
+      });
+      const { host } = render(
+        <>
+          <SessionPreparing client={client as never} io={screenIo} machineId={MACHINE} sessionId={SELF} />
+          <Where />
+        </>,
+      );
+      await settleAll();
+      const before = whereIn(host);
+      click(buttonNamed(host, "やり直す"));
+      await settleAll();
+      row = container(SELF);
+      conversations = [{ machine_id: MACHINE, container_id: SELF, session_id: "talk-1", agent_id: null, role: "organizer", started_at: "2026-01-03T00:00:00.000Z", state: { kind: "waiting" } }];
+      await act(async () => void vi.advanceTimersByTime(2000));
+      await settleAll();
+      expect(before).not.toContain("talk-1");
+      expect(whereIn(host)).toContain("talk-1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Docker のサイドカーの段階は、その段階にいるときだけ出し、クローンの失敗と見せない（#1886）", async () => {
     const failed = await show({ state: "failed", step: "sidecar", problem: { code: "container_failed", text: "docker-daemon.json: Permission denied" } });
     expect([failed.stepOf("repository"), failed.stepOf("sidecar")]).toEqual(["done", "failed"]);

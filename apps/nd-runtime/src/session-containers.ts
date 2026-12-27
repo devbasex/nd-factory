@@ -54,6 +54,8 @@ const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 const SHORT_MS = 60_000;
 const START_MS = 5 * 60_000;
 const LONG_MS = 30 * 60_000;
+/** 会話を起こす手順 `start` の上限。会話が始まらなければ 1 回起こし直すので、待ちが 2 回分ある */
+const START_CLAUDE_MS = 10 * 60_000;
 /** バトラーの立て直しが続けて何回失敗したら、記録に残すか */
 const BUTLER_FAILURES_TO_REPORT = 3;
 /** NDF の更新を待つ長さ。中の手順が自分で打ち切る長さの合計より長くする */
@@ -74,6 +76,8 @@ const PREPARE_STOP_MS = 15 * 60_000;
 const FORCE_STOP_MS = 30_000;
 // 止める手順が、支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）を出す行の頭（session.sh の stop）
 const LEFT_PREFIX = "left: ";
+/** 会話を起こす手順が、会話が始まらずに 1 回起こし直したときに出す行の頭。続きは理由（session.sh の `unstarted`） */
+const RELAUNCHED_PREFIX = "relaunched: ";
 /** 待機モードに入る手順を待つ長さ。引継ぎ（150 秒）と、バトラーと計画の停止が収まる長さにする */
 const STANDBY_MS = 5 * 60_000;
 /** 待機モードから戻す手順が続けて何回失敗したら、記録に残すか */
@@ -224,6 +228,8 @@ export type SessionManagerDeps = {
   onOutOfMemory: (sessionId: string, killed: number, total: number) => void;
   /** 止まっていたセッションを始め直すときに、`/tmp` に消せないものが残った（disk-space.md の「始め直すときに /tmp を空にする」） */
   onTmpNotCleared?: (sessionId: string, left: number, kilobytes: number) => void;
+  /** セッションを始められなかったか、会話が始まらずに起こし直した（`relaunched`）。`text` は手順の出力の末尾で、渡した値は伏せてある */
+  onStartTrouble?: (sessionId: string, trouble: { readonly step: SessionStep; readonly problem: SessionProblemCode; readonly text: string; readonly relaunched: boolean }) => void;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか（disk-space.md の「段階と動き」） */
   startsStopped?: () => boolean;
   /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
@@ -1626,8 +1632,12 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
 
   const execIn = async (names: Names, command: readonly string[], timeoutMs: number, options: readonly string[] = []): Promise<CommandResult> => await run(["exec", ...options, names.container, ...SCRIPT, ...command], timeoutMs);
   /** 会話を起こす手順 `start` を打つ。延長に答えられる印があれば、セッションの中継にそれを名乗らせる（context-extension.md） */
-  const startClaude = async (i: SessionInstruction, names: Names, more: readonly string[] = []): Promise<string> =>
-    await script(await execIn(names, ["start", i.session_id, i.repository, ...more], START_MS, i.context_extension === true ? ["--env", "ND_CONTEXT_EXTENSION=1"] : []), "claude_failed");
+  const startClaude = async (i: SessionInstruction, names: Names, more: readonly string[] = []): Promise<void> => {
+    const result = await execIn(names, ["start", i.session_id, i.repository, ...more], START_CLAUDE_MS, i.context_extension === true ? ["--env", "ND_CONTEXT_EXTENSION=1"] : []);
+    const relaunched = result.stdout.split("\n").find((line) => line.startsWith(RELAUNCHED_PREFIX));
+    if (relaunched !== undefined) deps.onStartTrouble?.(i.session_id, { step: "claude", problem: "claude_failed", text: relaunched.slice(RELAUNCHED_PREFIX.length), relaunched: true });
+    await script(result, "claude_failed");
+  };
 
   /**
    * Claude Code を起動する前に、手順と AI の CLI と NDF を今の版にし、設定と対話の言語を渡す。対話の言語は、指示に無ければ前に置いたものを消す。
@@ -1987,7 +1997,9 @@ export function createSessionManager(deps: SessionManagerDeps): SessionManager {
       if (error instanceof Superseded || signal?.aborted === true) return;
       const otherwise: SessionProblemCode = i.kind === "start" ? "container_failed" : i.kind === "stop" ? "stop_failed" : i.kind === "push" ? "push_failed" : i.kind === "hand" ? "hand_failed" : i.kind === "run" ? "run_not_started" : "delete_failed";
       if (!(error instanceof SessionFailure)) deps.onProblem("session_error");
-      report({ ...ident, kind: "failed", step: at, problem: error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" } });
+      const problem = error instanceof SessionFailure ? { code: error.code, text: mask(error.text) } : { code: otherwise, text: "" };
+      if (i.kind === "start") deps.onStartTrouble?.(i.session_id, { step: at, problem: problem.code, text: problem.text, relaunched: false });
+      report({ ...ident, kind: "failed", step: at, problem });
     }
   };
 

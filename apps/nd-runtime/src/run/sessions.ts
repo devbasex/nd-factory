@@ -142,6 +142,8 @@ export function createSessions({ deps, dir, io, initial, keep, log, logger, mach
     // 増えたときだけ呼ばれるので、間引かずに残す
     onOutOfMemory: (session_id, killed, total) => logger.warn("session_out_of_memory", { session_id, killed, total }),
     onTmpNotCleared: (session_id, left, kilobytes) => logger.warn("session_tmp_not_cleared", { session_id, left, kilobytes }),
+    // text は、フロントの準備のページに出すものと同じ。Claude Code の端末の表示の中身は入らない（session.sh の `unstarted`）
+    onStartTrouble: (session_id, trouble) => logger.warn("session_start_trouble", { session_id, ...trouble }),
     startsStopped,
     beforeSidecar,
     releaseCarry: carries.release,
