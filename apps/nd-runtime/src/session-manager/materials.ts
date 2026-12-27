@@ -1,39 +1,27 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
-import type { SessionProblemCode } from "@nd-factory/contracts/rows/local";
-import { authMounts, LONG_MS, SCRIPT, sessionNames, SHORT_MS, Superseded, volume, WORK } from "../session-containers.ts";
+import type { OneOffTask } from "@nd-factory/contracts/runtime-channel/session-containers";
+import { SCRIPT, SHORT_MS, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 
 // 相談の材料の受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」、work-repository.md の「材料を足す」）
 
-/** 相談のリポジトリの受け渡しのボリュームを、一時のコンテナの中でマウントする場所 */
-export const EXCHANGE = "/nd-exchange";
 /** 相談の材料に入れる、閉じた Issue の日数（work-repository.md の「材料を足す」） */
 const MATERIAL_CLOSED_DAYS = 30;
 
-/** 相談の受け渡しの一時のコンテナで、session.sh の手順を 1 つ打つ */
-type ExchangeStep = (command: readonly string[], otherwise: SessionProblemCode) => Promise<string>;
-
 /** 相談の材料 */
-export function createMaterials(deps: ManagerDeps, { must, launch, inspect, ensureVolume, oneOff }: SessionHost) {
-  const { docker, machineId, signal, now } = deps;
+export function createMaterials(deps: ManagerDeps, { operate, mustOperate }: SessionHost) {
+  const { docker, signal, now } = deps;
 
   /**
    * GitHub から読んだ材料を、受け渡しのボリュームで相談の作業場所へ渡す。GitHub のログインを渡す一時のコンテナには、相談の作業場所をマウントしない。
    * 作業場所をマウントする一時のコンテナは、ログインもネットワークも持たない
    */
-  const withExchange = async <T>(i: SessionInstruction, tag: string, work: (steps: { github: ExchangeStep; workplace: ExchangeStep }) => Promise<T>): Promise<T> => {
-    const names = sessionNames(i.session_id, machineId);
-    const clear = async (): Promise<void> => {
-      if ((await inspect("volume", names.exchange, i.session_id)) !== null) await must("container_failed", ["volume", "rm", names.exchange]);
-    };
+  const withExchange = async <T>({ session_id }: SessionInstruction, work: () => Promise<T>): Promise<T> => {
+    const clear = async (): Promise<void> => void (await mustOperate("container_failed", { name: "session_volume_remove", session_id, volume: "exchange" }));
     await clear();
-    await ensureVolume(names.exchange, i.session_id);
-    const step = async (mounts: readonly string[], command: readonly string[], otherwise: SessionProblemCode): Promise<string> => await script(await launch(oneOff(tag, ["--cap-drop", "ALL", ...volume(names.exchange, EXCHANGE), ...mounts], command), LONG_MS), otherwise);
+    await mustOperate("container_failed", { name: "exchange_volume_create", session_id });
     try {
-      return await work({
-        github: async (command, otherwise) => await step(authMounts(names.auth, ["gh"]), command, otherwise),
-        workplace: async (command, otherwise) => await step(["--network", "none", ...volume(names.work, WORK)], command, otherwise),
-      });
+      return await work();
     } finally {
       await clear().catch(() => undefined);
     }
@@ -43,20 +31,22 @@ export function createMaterials(deps: ManagerDeps, { must, launch, inspect, ensu
    * 人が選んだプロジェクトの材料の写しを、相談の作業場所の外（clone の外）に置き換える（work-repository.md の「材料を足す」）。始めるたびと再開するたびに読み直し、
    * 渡されなかったプロジェクト（選ばなくなったか、見えなくなったもの）の写しは消す。読めなかったリポジトリを返し、そのリポジトリの写しが無くても始める
    */
-  const copyMaterials = async (i: SessionInstruction, github: ExchangeStep, workplace: ExchangeStep): Promise<string[]> => {
+  const copyMaterials = async (i: SessionInstruction): Promise<string[]> => {
+    const { session_id } = i;
+    const step = async (task: OneOffTask): Promise<string> => await script(await operate({ name: "one_off_run", task }), "clone_failed");
     const materials = i.materials ?? [];
     const since = new Date(now() - MATERIAL_CLOSED_DAYS * 86_400_000).toISOString().slice(0, 10);
     const unread: string[] = [];
     for (const { project_id, repositories } of materials) {
       for (const r of repositories) {
-        await github(["consult-material", project_id, r.github_repo, r.primary ? "yes" : "no", r.branch ?? "", since, ...r.doc_paths], "clone_failed").catch((error: unknown) => {
+        await step({ kind: "consult_material", session_id, project_id, repository: r.github_repo, primary: r.primary, branch: r.branch, since, doc_paths: r.doc_paths }).catch((error: unknown) => {
           if (error instanceof Superseded) throw error;
           unread.push(`${project_id}/${r.github_repo}`);
         });
       }
     }
     // 消せなければ始めない。見えなくなったプロジェクトの写しを、AI に読ませない
-    await workplace(["consult-materials", ...materials.map((m) => m.project_id)], "clone_failed");
+    await step({ kind: "consult_materials", session_id, project_ids: materials.map((m) => m.project_id) });
     if (unread.length > 0) deps.onProblem("consultation_material_not_read");
     return unread;
   };

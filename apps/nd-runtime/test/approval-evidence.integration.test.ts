@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCommandRunner } from "../src/command.ts";
 import { COLLECTOR_IMAGE } from "../src/session-image.ts";
 import { sessionNames } from "../src/session-containers.ts";
-import { createSessionManager } from "../src/session-manager.ts";
+import { createOperatingManager } from "./fixtures/session-manager.ts";
 
 // 承認の証拠を、コンテナの中の利用者が書けず、消せず、置き場ごと差し替えられないこと（#2418。ndf-contract.md の「承認の証拠」）。
 // セッションのコンテナと同じ権限（--cap-drop ALL・no-new-privileges・利用者 node）のコンテナへ、本物の nd ランタイムの道で証拠を置く。
@@ -39,13 +39,12 @@ describe("承認の証拠の持ち主（本物の Docker）", () => {
   });
 
   it("証拠は root のもので、中の利用者は読めるが、書けず、消せず、足せず、置き場ごと差し替えられない", async () => {
-    const manager = createSessionManager({
+    const manager = createOperatingManager({
       dir,
       machineId: MACHINE,
       docker: createCommandRunner("docker"),
       collectorName: "nd-relay-collector",
       bundlePath: join(dir, "nd-runtime.mjs"),
-      jobs: { place_documents: async () => true, renew_cloud_tokens: async () => true },
       receiveSecrets: async () => [],
       receiveCloudTokens: async () => false,
       receiveHandoff: async () => null,

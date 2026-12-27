@@ -1,17 +1,13 @@
 import type { SessionJobParams } from "@nd-factory/contracts/runtime-channel";
-import { SESSION_NUMBERS_FILE } from "../session-numbers.ts";
-import { SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
+import type { SessionManager } from "../session-containers.ts";
 import type { ManagerDeps } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
 
 // 動いているコンテナに置く、共有文書の置き場と短いセッション ID の一覧。前に置いたものから変わったときだけ置く
 
-/** `nd-doc` の入口。hook と同じ写しを先に使うので、nd ランタイムを更新すると、動いているコンテナでも新しい版になる。写しが動かなければ、イメージの版を使う（session.sh の `runtime`） */
-export const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime nd-doc "$@"`;
-
 /** コンテナに置く一覧 */
-export function createPlacedLists(deps: ManagerDeps, { writeRootFile }: ContainerFiles) {
-  const { machineId, signal } = deps;
+export function createPlacedLists(deps: ManagerDeps, { placeFile }: ContainerFiles) {
+  const { signal } = deps;
   /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
   const documentPlaces = new Map<string, string>();
   /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
@@ -31,8 +27,7 @@ export function createPlacedLists(deps: ManagerDeps, { writeRootFile }: Containe
 
   const placeNumbers = async (sessionId: string, text: string): Promise<void> => {
     numberLists.set(sessionId, text);
-    const { container } = sessionNames(sessionId, machineId);
-    const done = await writeRootFile(container, SESSION_NUMBERS_FILE, text);
+    const done = await placeFile(sessionId, "numbers", text);
     if (done) return;
     // 待つ間に新しい一覧を置き始めていれば、その結果に任せる
     if (numberLists.get(sessionId) === text) numberLists.delete(sessionId);

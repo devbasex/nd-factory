@@ -1,5 +1,5 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import { authMounts, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, handedUrls, LABEL, LONG_MS, refuseUnsafeArgs, SESSION_LABEL, SessionFailure, sessionNames, tail } from "../session-containers.ts";
+import { CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, handedUrls, LABEL, SESSION_LABEL, SessionFailure, tail } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
@@ -7,8 +7,8 @@ import type { SessionImages } from "./images.ts";
 // 相談とミッションのセッションの、GitHub への受け渡し
 
 /** 相談のセッション */
-export function createConsultations(deps: ManagerDeps, { run, oneOff }: SessionHost, { ensureImage }: SessionImages) {
-  const { docker, machineId, signal } = deps;
+export function createConsultations(deps: ManagerDeps, { run, operate }: SessionHost, { ensureImage }: SessionImages) {
+  const { machineId } = deps;
 
   /** 相談のセッションの AI は自分で push する。前の API が残した push の指示には、しないことだけを知らせる */
   const refusePush = async (_i: SessionInstruction, step: Step): Promise<SessionReport> => {
@@ -24,10 +24,8 @@ export function createConsultations(deps: ManagerDeps, { run, oneOff }: SessionH
     step("hand");
     const { handover } = i;
     if (i.consultation === undefined || handover === undefined) throw new SessionFailure("hand_failed", "");
-    const names = sessionNames(i.session_id, machineId);
-    const args = oneOff(await ensureImage(), ["--interactive", "--cap-drop", "ALL", ...authMounts(names.auth, ["gh"])], ["consult-issue", handover.repository, handover.private ? "private" : "public"]);
-    refuseUnsafeArgs(args);
-    const result = await docker(args, { input: JSON.stringify(handover.texts), timeoutMs: LONG_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => ({ code: 124, stdout: "", stderr: "" }));
+    await ensureImage();
+    const result = await operate({ name: "one_off_run", task: { kind: "consult_issue", handover } }).catch(() => ({ code: 124, stdout: "", stderr: "" }));
     const urls = handedUrls(result.stdout);
     // 時間切れでは、作ったかを確かめられない
     const code = result.code === 0 ? null : (EXIT_CODES[result.code] ?? (result.code === 124 ? "hand_unknown" : "hand_failed"));

@@ -16,6 +16,8 @@
     "machine_starts.create": { "sameTarget": ["machine_id"] },
     "machine_storage_alerts.acknowledge": { "sameTarget": ["machine_id"] },
     "machine.heartbeats.create": { "pending": true },
-    "machine.runtime_updates.create": { "pending": true }
+    "machine.runtime_updates.create": { "pending": true },
+    "machine.detach_changes.update": { "pending": true },
+    "machine.registrations.delete": { "pending": true }
   }
 }

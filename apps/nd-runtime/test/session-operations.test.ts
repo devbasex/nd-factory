@@ -7,7 +7,7 @@ import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { DockerOperationDeps, SessionOperationParts } from "../src/docker-operations/area.ts";
 import { createExecStreams } from "../src/docker-operations/streams.ts";
 import { runDockerOperation } from "../src/docker-operations.ts";
-import { sessionNames } from "../src/session-containers.ts";
+import { type LocalOperate, SessionFailure, sessionNames, Stalled } from "../src/session-containers.ts";
 import { type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { createSessionHost } from "../src/session-manager/host.ts";
 import { maskOf, type SessionValues } from "../src/session-secrets.ts";
@@ -349,8 +349,24 @@ it("取り決めの版は 5 で、版 4 のコンテナの部分も受ける", (
   expect([3, 4, 5, 6].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
-it("セッションの管理は、渡された手段で操作を直に行う", async () => {
-  const { run } = setup();
-  const host = createSessionHost({ docker: () => Promise.reject(new Error("直に打たない")), machineId: MACHINE_ID, onProblem: () => undefined, operate: run });
-  expect(await host.operate({ name: "session_part_stop", session_id: OWN, part: "session" })).toMatchObject({ code: 0 });
+describe("セッションの管理が操作を直に行う入口", () => {
+  const hostOf = (operate: LocalOperate) => createSessionHost({ docker: () => Promise.reject(new Error("直に打たない")), machineId: MACHINE_ID, onProblem: () => undefined, operate });
+  const stop = { name: "session_part_stop", session_id: OWN, part: "session" } as const;
+
+  it("コマンドの結果を返し、本体が断った操作は、コマンドの失敗として返す", async () => {
+    const { run } = setup();
+    const host = hostOf(run);
+    expect(await host.operate(stop)).toMatchObject({ code: 0 });
+    expect(await host.operate({ ...stop, session_id: NEW })).toMatchObject({ code: 1 });
+    await expect(host.mustOperate("stop_failed", { ...stop, session_id: NEW })).rejects.toMatchObject({ code: "stop_failed" });
+  });
+
+  it("終わらなかった操作は、`docker` を直に打ったときと同じ種類の失敗にする", async () => {
+    const failing = (error: string) => hostOf(async () => ({ error, text: "理由" })).operate(stop);
+    await expect(failing("name_taken")).rejects.toMatchObject({ code: "name_taken", text: "理由" });
+    await expect(failing("stalled")).rejects.toBeInstanceOf(Stalled);
+    await expect(failing("ENOENT")).rejects.toMatchObject({ code: "docker_unavailable" });
+    expect(await failing("ETIMEDOUT")).toMatchObject({ code: 124 });
+    await expect(failing("failed")).rejects.not.toBeInstanceOf(SessionFailure);
+  });
 });

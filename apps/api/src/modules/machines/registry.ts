@@ -9,6 +9,7 @@ import type { Db } from "@nd-factory/core/db";
 import { hiddenContainers } from "../local/consultations.ts";
 import { EMPTY_LIST, readsOwnLocal } from "../local/visibility.ts";
 import { isPlanning } from "../operate.ts";
+import { detachView, readDetachChanges } from "./detach-rows.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
@@ -91,10 +92,11 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     const nowMs = ctx.clock.epochMs();
     await wakeRequested(deps, ctx, page);
     await wakeStops(deps, ctx, page);
-    const hidden = page.some((row) => row.stop !== undefined) ? await hiddenContainers(ctx) : new Set<string>();
+    const detaching = await readDetachChanges(ctx.db, page);
+    const hidden = page.some((row) => row.stop !== undefined || row.detach !== undefined) ? await hiddenContainers(ctx) : new Set<string>();
     const items = page.map((row) => {
       const view = machineView(row, deps.limits, nowMs, deps.release?.version ?? null);
-      return { ...view, stop: withoutHidden(view.stop, hidden) };
+      return { ...view, stop: withoutHidden(view.stop, hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
     });
     return {
       result: { ok: true, items, next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },
@@ -122,10 +124,14 @@ export async function retireMachine(deps: Pick<MachineDeps, "connections" | "edi
   const writes = buildRetire(row, kind, ctx.clock.epochMs());
   // 設定の案を受けるときは、まだ解除しないので切らない
   if (isPlanning(ctx)) return writes;
-  await cutConnection(deps, ctx.db, row.user_id as Id<"usr">, row.machine_id as Id<"mch">);
-  // そのマシンのエディターと手元の Chrome への接続をすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」）
-  await closeLinks({ access: deps.editors, db: ctx.db, nowMs: ctx.clock.epochMs(), log: deps.log }, row.machine_id, () => true, "machine");
+  await cutMachine(deps, ctx.db, row, ctx.clock.epochMs());
   return writes;
+}
+
+/** 登録を解除するマシンの接続を切る。そのマシンのエディターと手元の Chrome への接続もすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」） */
+export async function cutMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, db: Db, row: MachineRow, nowMs: number): Promise<void> {
+  await cutConnection(deps, db, row.user_id as Id<"usr">, row.machine_id as Id<"mch">);
+  await closeLinks({ access: deps.editors, db, nowMs, log: deps.log }, row.machine_id, () => true, "machine");
 }
 
 async function cutConnection(deps: Pick<MachineDeps, "connections" | "log">, db: Db, owner: Id<"usr">, machineId: Id<"mch">): Promise<void> {
