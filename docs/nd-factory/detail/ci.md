@@ -228,9 +228,6 @@ Renovate が上げない固定（例外）は次だけにする。
 | 例外 | 理由 | 何に合わせた最新か |
 | --- | --- | --- |
 | モックのビューアーの `node:24-alpine` | 手元でだけ組み、検査に使わない。組むたびに最新を取る | Lambda の実行環境と同じメジャー版の、組んだ時の最新 |
-| 呼び出しのワークフローの見本の、再利用のワークフローのコミットと `PINNED_CODE_SHA`・起動の見本の `CODE_SHA` | 秘密を渡す相手のコードを、照らしたコミットに縛る（[漏れの検査](leak-check.md)） | 最新にしない。見本を直すときに人が決める |
-| 非公開の検査（`leak-check-secret.yml`）が使う gitleaks | 呼び出しのワークフローの固定の SHA の `install-gitleaks.sh` を使う。秘密を受けて動くコードなので、人が読んで確かめてから固定の SHA を上げる（[運用の手順](../../operations/ci-checks.md#見本の写し直しと固定の-sha-の更新)） | 固定の SHA を上げた時の `install-gitleaks.sh` の版 |
-| 呼び出しのワークフローの見本の `actions/create-github-app-token` | 人が検査用の非公開リポジトリへ写す見本で、ここを上げても写しは変わらない | 写した先で上げる |
 
 ```mermaid
 flowchart LR

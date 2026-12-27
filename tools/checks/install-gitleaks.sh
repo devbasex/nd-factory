@@ -2,8 +2,8 @@
 # gitleaks を固定の版で置き、配布元のチェックサムのファイルで確かめる（#96 #101 の決定 4。設計は docs/nd-factory/detail/leak-check.md）。
 # 同じ版の既定の設定のファイル（config/gitleaks.toml）も、gitleaks の隣に gitleaks.default.toml として置く
 # （leak-scan.sh が、全体の許可のパス条件を外した設定を作る。#98）。
-# gitleaks の版を持つのは、このリポジトリでこのスクリプトだけである。ci.yml の leak-check・leak-check-push と
-# leak-check-secret.yml は、それぞれのチェックアウトにあるこのスクリプトを 1 行で呼ぶ。
+# gitleaks の版を持つのは、このリポジトリでこのスクリプトだけである。ci.yml の leak-check と
+# leak-check-push.yml は、それぞれのチェックアウトにあるこのスクリプトを 1 行で呼ぶ。
 # 版は Renovate が新しい版の Pull Request で上げる（#1364。設計は docs/nd-factory/detail/ci.md の「道具とイメージの版」）。人は書き換えない。
 # 配布の資産は手元の CPU（uname -m）で選ぶ。置けるのは Linux の x86_64（linux_x64。CI の runner）と aarch64・arm64（linux_arm64）だけである（#977）。
 #

@@ -2,9 +2,7 @@
 covers:
   - ".gitleaks.toml"
   - ".githooks/pre-commit"
-  - ".github/workflows/leak-check-secret.yml"
   - ".github/workflows/leak-check-push.yml"
-  - "tools/checks/export-tree.sh"
   - "tools/checks/install-gitleaks.sh"
   - "tools/checks/leak-scan-secret.sh"
   - "tools/checks/staged-leak-scan.sh"
@@ -20,11 +18,9 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 規則 | `.gitleaks.toml`・`tools/checks/gitleaks-default.toml` | 秘密の形と、アカウントの番号・ARN・端点などの形 |
-| 秘密の規則での探し | `leak-scan-secret.sh`・`.github/workflows/leak-check-secret.yml`・`.github/workflows/leak-check-push.yml` | 実際の値の規則を足して探す。`leak-check-push.yml` は `main` への push ごとに動く（`main` への push では全体の `ci` を流さないので、`ci.yml` と別のワークフローにしてある） |
+| 秘密の規則での探し | `leak-scan-secret.sh`・`.github/workflows/leak-check-push.yml` | 実際の値の規則を足して探す。`leak-check-push.yml` は `main` への push ごとに動く（`main` への push では全体の `ci` を流さないので、`ci.yml` と別のワークフローにしてある） |
 | 手元 | `.githooks/pre-commit`・`staged-leak-scan.sh`・`src/hooks-path.ts` | commit しようとする中身だけを探す |
-| 道具 | `install-gitleaks.sh`・`export-tree.sh` | 版を固定し、配布元のチェックサムで確かめて入れる・木と履歴を取り出す |
-| 呼び出しの見本 | [leak-check-caller.yml](../../operations/leak-check-caller.yml) | 非公開のリポジトリに写して使うワークフロー。探しが成功したときだけ、公開の head に成功のステータスを付ける |
-| 起動の見本 | [leak-check-dispatch.yml](../../operations/leak-check-dispatch.yml) | 非公開のリポジトリに写して使うワークフロー。`main` 向けの Pull Request ごとに呼び出しのワークフローを起動する |
+| 道具 | `install-gitleaks.sh` | 版を固定し、配布元のチェックサムで確かめて入れる |
 
 ## いつ、どの規則で探すか
 
@@ -70,49 +66,6 @@ tools/checks/leak-scan.sh git tools/checks/gitleaks-default.toml --range "$range
 tools/checks/leak-scan.sh git .gitleaks.toml --range "$range" --paths
 ```
 
-## 非公開の検査の流れ
-
-```mermaid
-sequenceDiagram
-    participant N as 起動する側
-    participant P as 非公開のリポジトリ
-    participant J as leak-check-secret.yml（固定の SHA）
-    N->>P: Pull Request の番号・3 つの SHA・検査のコードの SHA・設定の世代
-    P->>P: 世代が今の値と同じで、検査のコードの SHA が固定の SHA と同じかを確かめる
-    P->>J: 固定の SHA で、入力と秘密を渡して呼ぶ
-    J->>J: 取り込んだ参照と親が、入力の SHA と同じかを確かめる
-    J->>J: マージ後の木と履歴を取り出し、秘密の規則を足して探す
-    J-->>P: 成功か失敗
-    P->>P: 成功なら、探した組と検査のコードを読み直す（秘密は受けない）
-    P->>N: 成功のときだけ、head に成功のステータス leak-check-secret を付ける
-```
-
-起動する側は、非公開のリポジトリの起動のワークフロー（見本は [leak-check-dispatch.yml](../../operations/leak-check-dispatch.yml)）である。15 分ごとに、公開のリポジトリの開いた `main` 向けの Pull Request を読み、同じリポジトリのブランチから出たものの、まだ探していない head と世代の組ごとに起動する。持ち主が手で起動してもよい。
-
-秘密を受けて動くのは、持ち主が承認して呼び出しのワークフローに固定したコミット（固定の SHA）の、ワークフローとスクリプトと設定だけである。Pull Request のコミットは読むだけで、動かさない。探すのはマージした後の木である。base と head を別々に探すと、合わせて初めて当たる値を見落とす。
-
-世代は、秘密か呼び出しのワークフローを変えるたびに上げる番号で、`0` は切り替え中を表す。変える前の規則で得た結果を、後から使わせないためである。
-
-### 固定の SHA
-
-呼び出しのワークフローは、`leak-check-secret.yml` を `devbasex/nd-factory/.github/workflows/leak-check-secret.yml@<固定の SHA>` の形で、40 桁のコミットの SHA で呼ぶ。`@main` のような名前で呼ぶと、同じ名前のタグがブランチより優先されるので、公開のリポジトリに `main` という名前のタグを作れる人が、秘密を受けるワークフローを差し替えられる。結果を後から退けても、そのときには秘密はもう渡っている。SHA で呼べば、版は実行の前に決まる。
-
-| 項目 | 決まり |
-| --- | --- |
-| 固定の SHA | 持ち主が下の「秘密を受けて動くコードと設定の一覧」を読んで承認した、`main` の上のコミット。呼び出しのワークフローの `uses:` の `@` の後と、世代の確かめのジョブの `PINNED_CODE_SHA` の 2 か所に同じ値で書く |
-| 検査のコードのコミット（`code_sha`） | 起動する側が渡す。固定の SHA と同じでなければ、呼び出しのワークフローが秘密を渡す前に失敗する。再利用できるワークフローは `code_sha` のスクリプトと設定を動かすので、動かすコードも固定の SHA に限るためである |
-| 照合 | 呼び出しのワークフローは、同じ実行の中で固定の SHA の `leak-check-secret.yml` を呼んで成功したときだけ報告する。手で起動した結果を確かめるときは、実行の `referenced_workflows` に、`path` が `devbasex/nd-factory/.github/workflows/leak-check-secret.yml@<code_sha>` の項目がちょうど 1 つあり、その `sha` が `code_sha` と同じ |
-| CI の定義のテスト | 見本の `uses:` の `@` の後が 40 桁の SHA でなければ（`@main`・タグの名前・短い SHA）、`callerViolations` が `uses` の印で落とす。`PINNED_CODE_SHA` が `uses:` の SHA と違うか、`inputs.code_sha` と照合しなければ、`code-sha` の印で落とす |
-| 起動の見本 | `CODE_SHA` に固定の SHA と同じ値を書く。違えば、CI の定義のテストの `dispatcherViolations` が `code-sha` の印で落とす |
-
-検査のコード（一覧のファイル）を `main` で変えたら、変更の入った `main` の先頭を読んで承認し、世代を切り替えて、非公開のリポジトリの写しの固定の SHA をそのコミットに更新する。続けて、見本の 3 か所（呼び出しの見本の 2 か所と起動の見本の `CODE_SHA`）を同じ SHA にする Pull Request を出す。更新するまでは、固定の SHA から `main` の先頭までに一覧のファイルの変更があるので、報告のジョブは成功のステータスを付けない。手順は [運用の手順](../../operations/ci-checks.md#見本の写し直しと固定の-sha-の更新) にある。
-
-### 木と履歴の取り出し
-
-`export-tree.sh` は、Git に保存された中身をそのまま書き出し、別の手順で数え直して照らす。`git archive` は使わない。Pull Request の `.gitattributes` に従うので、作者が探す対象を変えられる。リンクは、リンク先の文字列を中身とするファイルとして書き、木の外を指させない。書いたファイルは実行できない。
-
-履歴は、途中のコミットに現れたパスの名前と、ファイルの中身も取り出す。gitleaks はパッチの文字だけを読むので、名前だけにある値と、バイナリの中身を見落とすためである。中身は元のパスに置き、パスを条件にする規則を同じように効かせる。
-
 ## 手元の検査
 
 `git commit` のときに、ステージした中身だけを Pull Request と同じ 2 つの規則で探す。秘密は受けない。ファイルの名前は出すが、当たった値は出さない。規則も、ステージした中身から読む。探すものと規則が、同じ commit のものになる。
@@ -146,8 +99,6 @@ Linux の x86_64 か aarch64（arm64）で `PATH` に gitleaks が無ければ�
 
 | 起きたこと | 扱い |
 | --- | --- |
-| 起動の後に push されたか、base が進んだ | 取り込んだ参照が入力の SHA と違うので、失敗にする |
-| 取り出した木か履歴が元と食い違う | 失敗にする。パスを含みうる診断は出さない |
 | 秘密の規則が空 | 失敗にする。規則なしで通ったことに気づけない |
 | gitleaks が落ちた・時間が切れた | 失敗にする。見つからなかったのと区別する |
 | CI で gitleaks を入れられない | [一時的な失敗なら取り直し](#gitleaks-が無いとき)、それでも取れないか照合に失敗すれば、ジョブを失敗にする |
@@ -158,12 +109,11 @@ Linux の x86_64 か aarch64（arm64）で `PATH` に gitleaks が無ければ�
 
 - **履歴も探す**。次の commit で消しても、公開の履歴には残る。一度入った値は、取り替えるしかない
 - **秘密の規則を、Pull Request の実行に渡さない**。だれでも出せる Pull Request のコードが、規則を読み出せてしまう
-- **`main` へのマージの条件に、実際の値の探しを入れない**（2026-12-22）。値は push した時点で公開されるので、マージの前に止めても漏れは防げず、早く気づけるだけである。前は非公開のリポジトリの検査を条件にする設計だったが、15 分ごとの起動を待ち、最新の `main` の取り込みも求めるので、すべての Pull Request が `main` へ向くとマージが詰まる。commit の前の手元の検査と、秘密を使わない `leak-check`（必須）は残る
-- **Pull Request の作者で扱いを分けない**。fork と Dependabot の Pull Request には秘密が渡らない。起動する側を 1 つにすれば、どれも同じ規則で探せる
+- **`main` へのマージの条件に、実際の値の探しを入れない**。値は push した時点で公開されるので、マージの前に止めても漏れは防げず、早く気づけるだけである。採らなかった案: Pull Request ごとに非公開のリポジトリで探し、成功のステータスを条件にする（定期の起動を待ち、最新の `main` の取り込みも求めるので、すべての Pull Request が `main` へ向くとマージが詰まる）。マージの前は、commit の前の手元の検査と、秘密を使わない `leak-check`（必須）で探す
+- **Pull Request の作者で扱いを分けない**。fork と Dependabot の Pull Request には秘密が渡らない。`leak-check` はどの Pull Request でも秘密を受けないので、どれも同じ規則で探せる
 - **当たりの中身をログに出さない**。検査のログも公開で、ログが漏れの場所になる。push の探しでは、実際の値の当たりの場所も出さない。公開のコードのどの行が実際の値かが分かる
 - **push の探しの秘密を、`main` だけが使える環境に置く**。Pull Request がワークフローを書き換えても受け取れない
-- **非公開の検査の呼ぶ先を SHA に固定する**。名前で呼ぶと、同じ名前のタグで秘密を受けるワークフローを差し替えられ、実行の後の照合では秘密が渡るのを止められない。代わりに検査のコードを `main` で変えるたびに写しの SHA の更新が要るが、世代の切り替えと同じ手順で行う。採らなかった案: `@main` のまま `main` という名前のタグの作成を持ち主が見張る（見落とすと秘密が渡る）
-- **CI の定義をテストで縛る**。起動の条件・秘密を読む手順・使ってよいコマンドを一覧で持ち、外れたら落とす。ワークフローの 1 行の変更で、秘密が外へ出る道ができる
+- **CI の定義をテストで縛る**。起動の条件・秘密を読むジョブ・探しの範囲を決めて持ち、外れたら落とす。ワークフローの 1 行の変更で、秘密が外へ出る道ができる
 - **既定の規則を写して固定する**。道具の更新で規則が黙って減ることを防ぎ、変わった分を差分で読める
 - **例に使ってよい値を限る**。例だけを通す決まりにすれば、実際の値に似た例と本物を見分けなくて済む
 - **手元でも止める**。push した後に見つかると、値の取り替えが要る。commit の前なら、書き直すだけで済む。途中のコミットに残ると、履歴を書き直して強制 push しないと外れない
@@ -173,20 +123,15 @@ Linux の x86_64 か aarch64（arm64）で `PATH` に gitleaks が無ければ�
 仕組みでは止められず、持ち主が見張る。見る所は [運用の手順](../../operations/ci-checks.md) にある。
 
 - `main` へマージできる人と、ルールセットを外せる人は、ワークフローかスクリプトを書き換えて秘密を読める
-- 非公開のリポジトリに書ける人も、秘密を読める
 - 実際の値を含む変更は、`main` へのマージの前に止まらない。`main` への push の後の `leak-check-push` で見つける。成功していないコミットは、NDF がリリースの承認を求めない（[待つ検査の設定](repository.md#決めたことと理由)）
 
 ## 秘密を受けて動くコードと設定の一覧
 
-非公開の検査の結果は、次のファイルで決まる。これを変える Pull Request は、変える前の規則での検査だけでは足りない。足すときは、この一覧にも足す。
+実際の値の探し（`leak-check-push`）では、次のファイルが秘密を受けて動くか、探し方を決める。これを変える Pull Request では、秘密を外へ送る処理が無いかをレビューで見る。`main` へ入る前のコミットを手元で秘密つきで探すときは、先に全体を読む。足すときは、この一覧にも足す。
 
 | 対象 | 当たり方 |
 | --- | --- |
-| `.github/workflows/leak-check-secret.yml` | パスが同じ |
-| `tools/checks/export-tree.sh`・`leak-scan-secret.sh`・`leak-scan.sh`・`install-gitleaks.sh` | パスが同じ |
+| `.github/workflows/leak-check-push.yml` | パスが同じ |
+| `tools/checks/leak-scan-secret.sh`・`leak-scan.sh`・`install-gitleaks.sh` | パスが同じ |
 | `tools/checks/leak_scan/` | この下のすべて。これから足すものも当たる |
 | `.gitleaks.toml`・`tools/checks/gitleaks-default.toml` | パスが同じ |
-
-## 使わなくなった非公開の検査
-
-`main` 宛ての Pull Request を非公開のリポジトリで探す検査（`leak-check-secret.yml`・起動と呼び出しの見本・ステータス `leak-check-secret`・検査用の GitHub App）は、`main` を唯一の幹にしたとき（[#1914](https://github.com/devbasex/nd-factory/issues/1914)）に起動を止めた。`main` のルールセットは、このステータスを必須にしない。上の呼び出しの流れと固定の SHA の章、この検査のコードと見本は、切り替えの後の Pull Request でまとめて消す。
