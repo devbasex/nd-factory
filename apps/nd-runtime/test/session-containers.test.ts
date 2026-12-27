@@ -781,6 +781,18 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.containers.has(NAMES.container)).toBe(name !== "access");
   });
 
+  it("始められなかった理由と、会話が始まらずに起こし直したことを、渡した値を伏せて呼ぶ側へ伝える（#2802）", async () => {
+    const troubles: unknown[] = [];
+    const docker = fakeDocker();
+    const m = manager(docker, { onStartTrouble: (...of: unknown[]) => void troubles.push(of) });
+    docker.scripts["start"] = ok("relaunched: 会話が始まりません\n");
+    expect(await process(m, instruction())).toEqual([{ ...DONE, kind: "running" }]);
+    expect(troubles.splice(0)).toEqual([[SES, { step: "claude", problem: "claude_failed", text: "会話が始まりません", relaunched: true }]]);
+    docker.scripts["start"] = bad(14, "会話が始まりません");
+    await process(m, instruction({ generation: 2 }));
+    expect(troubles.splice(0)).toEqual([[SES, { step: "claude", problem: "claude_failed", text: "会話が始まりません", relaunched: false }]]);
+  });
+
   it("使用するチームの外と、チームの分からない指示では始めない。停止は受ける", async () => {
     const docker = fakeDocker();
     const m = manager(docker);
@@ -2507,6 +2519,21 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([expect.objectContaining({ session_id: SES, killed: 3, total: 3 })]);
   });
 
+  it("セッションを始められなければ、段階と理由を nd ランタイムのログに残す（#2802）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const docker = fakeDocker();
+    docker.scripts["start"] = bad(14, "Claude Code の会話が始まりません");
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.server.enabledTeams = [TEAM];
+    h.server.sessionInstructions = [instruction()];
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const { io } = h;
+    const lines = () => io.err.filter((line) => line.includes("session_start_trouble"));
+    await h.runUntil(() => lines().length > 0);
+    await h.stop();
+    expect(JSON.parse(lines()[0] ?? "null")).toMatchObject({ level: "warn", session_id: SES, step: "claude", problem: "claude_failed", text: "Claude Code の会話が始まりません", relaunched: false });
+  });
+
   it("コンテナの中の実行が待つ承認を、要約値で知らせ、求められた資料を 1 回送り、答えをコンテナの中で打つ", async () => {
     h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;
@@ -3779,7 +3806,7 @@ esac
   };
   /** 中継を立てる偽の ndf。立てた名前の順と、名前ごとの引数・運用上限（`NDF_CONTEXT_LIMIT`）・環境を残し、オーガナイザーなら hook の代わりにセッションファイルを書く。
    * 運用上限を渡されなければ、本物の tmux と同じく、サーバーを最初に立てた起動の値を引き継ぐ */
-  const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{}' > "${root}/${SES}/sessions/a.json"; } ;;`;
+  const relaySpawn = (): string => `"relay spawn") shift 2; echo "$2" >> "${root}/order"; [ -e "${root}/server-limit" ] || printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/server-limit"; printf '%s' "\${NDF_CONTEXT_LIMIT:-$(cat "${root}/server-limit")}" > "${root}/$2-limit"; printf '%s\\0' "$@" > "${root}/$2-spawned"; env -0 > "${root}/$2-environment"; [ "$2" != session ] || { mkdir -p "${root}/${SES}/sessions"; echo '{"role":"organizer"}' > "${root}/${SES}/sessions/a.json"; } ;;`;
   /** 版 `version` を答える偽の CLI で start を打ち、中継へ渡した引数と運用上限（`NDF_CONTEXT_LIMIT`）を返す */
   const spawned = async ({ more = [], vars = {}, path = "", version = "12.7.0", claude = { projects: { [join(root, "web")]: { hasTrustDialogAccepted: true } } } }: { more?: readonly string[]; vars?: Record<string, string>; path?: string; version?: string; claude?: object } = {}): Promise<Spawned> => {
     const bin = join(root, "bin");
@@ -4368,10 +4395,17 @@ esac
     expect(await supervisor("supervisor queue", ["start", SES, "acme/web", "thm_01890a5d-ac96-774b-bcce-0000000000c1"])).toEqual([""]);
   });
 
+  /** 中継が動いている会話の、hook が書いたセッションファイル。無ければ、start が会話を起こし直す */
+  const placeConversation = async (): Promise<void> => {
+    await mkdir(join(root, SES, "sessions"), { recursive: true });
+    await writeFile(join(root, SES, "sessions", "a.json"), '{"role":"organizer"}');
+  };
+
   /** 改名の前の版は queue、後の版は supervisor と queue の両方を受ける。打った引数を残し、中断を求められたら中断済みにする */
   const supervisor = async (names: string, args: string[]): Promise<string[]> => {
     const bin = join(root, "bin");
     for (const dir of [bin, join(root, "web"), join(root, ".nd")]) await mkdir(dir, { recursive: true });
+    await placeConversation();
     const ndf = `#!/bin/bash
 case "$1" in
 relay) [ "$2" != ls ] || echo '{"items":[{"name":"session","running":true}]}'; exit ;;
@@ -4741,6 +4775,7 @@ esac
     type Status = Record<string, [result: string, updatedAt?: string]>;
     const prepare = async () => {
       for (const dir of [join(root, "bin"), join(root, "web"), join(root, ".nd")]) await mkdir(dir, { recursive: true });
+      await placeConversation();
       for (const name of ["sh", "node"]) await writeFile(join(root, "bin", name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
       const ndf = `#!/bin/bash
 case "$*" in

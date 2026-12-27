@@ -39,7 +39,7 @@ case "$*" in
   "relay handoff butler --wait "*) cat "${root}/butler.json" ;;
   "relay handoff --all --wait "*) cat "${root}/handoff.json" ;;
   "relay account list") echo '{"items":[{}]}' ;;
-  "relay spawn --name session "*) touch "${root}/relay/${SES}/sessions/1.json" ;;
+  "relay spawn --name session "*) echo '{"role":"organizer"}' > "${root}/relay/${SES}/sessions/1.json" ;;
   "supervisor --detach") printf '%s' "$NDF_CONTEXT_LIMIT" > "${root}/supervisor-limit"; [ ! -e "${root}/detach-fails" ] || { echo "計画を起こせない" >&2; exit 1; } ;;
 esac
 `;
@@ -265,6 +265,8 @@ describe("待機モードのままの停止と再開（#1568）", () => {
     await writeFile(copy, (await readFile(SCRIPT, "utf8")).replaceAll("/opt/nd-session", image));
     // 起動した会話が書くセッションファイル（消してから待つので、中継の起動の偽物が書く）
     await mkdir(join(root, "relay", SES, "sessions"), { recursive: true });
+    // 中継が動いているときは、その会話のセッションファイルがもうある
+    await writeFile(join(root, "relay", SES, "sessions/1.json"), '{"role":"organizer"}');
     await writeFile(join(root, "home/.claude.json"), "{}");
     await symlink("/bin/true", join(root, "bin", "claude"));
     return await runScript(copy, "start", SES, "acme/web", ...more);

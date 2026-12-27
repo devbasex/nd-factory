@@ -1655,6 +1655,8 @@ else:
 # $5 は theme.md の案を置くフォルダ（今あるテーマなら空）、$6 はミッションのセッションのブランチ。$4 があって $6 が無ければテーマの相談で、開発の工程を流さない
 start)
   id=$2 dir=$(clone_dir "$3") theme=${4-} consulting=${4-}
+  # 会話の始まりを待つ回数（1 回は 1 秒と、中継の一覧を読む時間）。起こした後と、前に起こした中継が動いていたとき
+  start_tries=${ND_START_TRIES:-60} recheck_tries=10
   cd "$dir"
   if [ -n "${6-}" ]; then
     consulting=
@@ -1679,14 +1681,40 @@ start)
   screen() { tmux -L ndf-lanes capture-pane -p -t "$wrapper" 2> /dev/null || true; }
   # 選択画面で止まっているか（src/terminal.ts の awaitsChoice と同じ印）
   blocked() { screen | grep -qiE '❯ *[0-9]+\.|enter to [a-z]'; }
-  unstarted() { (umask 077; screen > "$work/.nd/screen.log"); fail 14 "$1。止まったときの端末の画面は、コンテナの中の $work/.nd/screen.log にあります"; }
+  save_screen() { (umask 077; screen > "$work/.nd/screen.log"); }
   row() { ndf relay ls | jq -r --arg n "$wrapper" ".items[] | select(.name == \$n) | $1"; }
-  if [ "$(row .running)" != true ]; then
-    [ "$(ndf relay account list 2> /dev/null | jq '.items | length' || true)" -gt 0 ] || claude auth status > /dev/null 2>&1 || fail 13 "Claude にログインしていません"
-    # 最後の会話。区切らずに落ちたときは NDF の一覧から、どちらにも無ければ（初回）セッションの ID から決める
+  relaying() { [ "$(row .running)" = true ]; }
+  # SessionStart の hook がオーガナイザーのセッションファイルを書けば、会話が始まっている。同じ置き場にある、バトラーの会話と状態のファイルは数えない
+  conversing() {
+    local file
+    for file in "$relay/$id/sessions/"*.json; do
+      ! jq -e '.role == "organizer"' "$file" > /dev/null 2>&1 || return 0
+    done
+    return 1
+  }
+  # 最後の会話。区切らずに落ちたときは NDF の一覧から、どちらにも無ければ（初回）セッションの ID から決める
+  last_conversation() {
+    local last
     last=$(row '.session_id // empty')
     [ -n "$last" ] || last=$(cat "$work/.nd/conversation" 2> /dev/null || echo "${id#ses_}")
-    first=()
+    echo "$last"
+  }
+  # 再開した会話が選択画面で止まっているときは、止めずに残す。nd ランタイムが会話に知らせ、人が端末で答えると続く
+  answerable() { has_transcript "$(last_conversation)" && blocked; }
+  # 会話の始まりを $1 回まで待つ。中継が終わるか、動いたまま始まらなければ 1 を返す
+  await_conversation() {
+    for _ in $(seq "$1"); do
+      ! conversing || return 0
+      relaying || { sleep 2; relaying || return 1; }
+      sleep 1
+    done
+    conversing || answerable
+  }
+  # 会話の始まらない中継を止める。次に起こすときに置き場のセッションファイルを消すので、先に立ったバトラーも止め、下の start_butler で立て直す
+  stop_relays() { for name in "$butler" "$wrapper"; do ndf relay stop "$name" > /dev/null || true; done; }
+  launch() {
+    local last how first=() more=() prompt
+    last=$(last_conversation)
     if has_transcript "$last"; then
       how=--resume
       prompt=$(resume_prompt)
@@ -1698,18 +1726,35 @@ start)
     fi
     rm -f "$relay/$id/sessions/"*.json
     trust "$dir"
-    more=()
     # 会話の量の上限の延長に答えられると NDF へ名乗る（docs/nd-factory/context-extension.md）。バトラーの中継には渡さない
     [ -z "${ND_CONTEXT_EXTENSION-}" ] || more+=(NDF_RELAY_EXTENSION=1)
     with_secrets env "${more[@]}" ndf relay spawn --name "$wrapper" --cwd "$dir" -- --permission-mode bypassPermissions --append-system-prompt "$(session_guide "$theme" "${5-}")" "$how" "$last" "${first[@]}" > "$work/.nd/spawn.log" 2>&1 || fail 14 "$(tail -c 800 "$work/.nd/spawn.log")"
-    # SessionStart の hook がセッションファイルを書けば、起動している
-    for _ in $(seq 60); do
-      compgen -G "$relay/$id/sessions/*.json" > /dev/null && break
-      [ "$(row .running)" = true ] || { sleep 2; [ "$(row .running)" = true ] || unstarted "Claude Code が会話の始まる前に終わりました"; }
-      sleep 1
-    done
-    # 再開した会話が選択画面で止まっているときは、止めずに残す。nd ランタイムが会話に知らせ、人が端末で答えると続く
-    compgen -G "$relay/$id/sessions/*.json" > /dev/null || { [ "$how" = --resume ] && blocked; } || unstarted "Claude Code の会話が始まりません"
+  }
+  # 始まらなかった理由。端末の表示の中身は書かない
+  unstarted() {
+    if ! relaying; then echo "Claude Code が会話の始まる前に終わりました"
+    elif blocked; then echo "Claude Code の会話が始まりません（端末が、選ぶ答えを待っています）"
+    else echo "Claude Code の会話が始まりません"; fi
+  }
+  started=
+  # 前に打った start が失敗し、中継だけが動いていることがある。会話の無いまま済んだことにすると、フロントは会話を開けないので、起こし直す（#2802）
+  if relaying; then
+    if await_conversation "$recheck_tries"; then started=yes; else stop_relays; fi
+  fi
+  if [ -z "$started" ]; then
+    [ "$(ndf relay account list 2> /dev/null | jq '.items | length' || true)" -gt 0 ] || claude auth status > /dev/null 2>&1 || fail 13 "Claude にログインしていません"
+    launch "$@"
+    if ! await_conversation "$start_tries"; then
+      # ほかのセッションの停止と重なったときなど、1 回目だけ始まらないことがある。nd ランタイムはこの行を読んで、ログに残す
+      save_screen
+      echo "relaunched: $(unstarted)"
+      stop_relays
+      launch "$@"
+      if ! await_conversation "$start_tries"; then
+        save_screen
+        fail 14 "$(unstarted)。止まったときの端末の画面は、コンテナの中の $work/.nd/screen.log にあります"
+      fi
+    fi
   fi
   rm -f "$standby_held" "$resume_handoff" "$resume_working"
   # テーマの相談では、バトラーもキューも使わない

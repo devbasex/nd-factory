@@ -56,7 +56,7 @@ case "$*" in
 "relay handoff --all --wait "*) echo '{"items":[{"name":"session","done":true,"handoff":"/work/web/.ndf/handoff/login.md"}]}' ;;
 "relay account list") echo '{"items":[{}]}' ;;
 "relay stop session") sed -i 's/"running":true/"running":false/' "${root}/relay.json" ;;
-"relay spawn --name session "*) printf '%s\\0' "$@" > "${root}/spawned"; echo spawn >> "${root}/spawns"; sed -i 's/"running":false/"running":true/' "${root}/relay.json"; touch "${root}/relay/${SES}/sessions/1.json" ;;
+"relay spawn --name session "*) printf '%s\\0' "$@" > "${root}/spawned"; echo spawn >> "${root}/spawns"; sed -i 's/"running":false/"running":true/' "${root}/relay.json"; echo '{"role":"organizer"}' > "${root}/relay/${SES}/sessions/1.json" ;;
 esac
 `,
     { mode: 0o755 },
