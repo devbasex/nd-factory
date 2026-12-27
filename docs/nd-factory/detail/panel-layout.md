@@ -21,25 +21,22 @@ covers:
 ---
 # パネルの配置の作り
 
-設計 [パネルの配置](../panel-layout.md) のうち、できた部分の作りを書く。4 つのペインと、出現場所の記憶（[開く場所](#開く場所)）はできている。これから変える所は [入っている作りのうち変えるもの](../panel-layout-build.md#入っている作りのうち変えるもの) にある。チャットモードの枠で 640 px 以上に限り、サイドバー・会話・文書・進捗・シナリオ・実行の詳細・受け入れテストの詳細・承認待ちの詳細・エディターを Dockview のパネルに置き、設定のルートを開くと設定のパネルを足す。利用者はサイドバーのほかをドラッグ・「⋯」・キーボードで動かせる。1024 px 以上は 4 つのペインの形、640〜1023 px は [2 列の形](#2-列の形) で描く。640 px 未満のフロントは Dockview を描かず、1 つずつ出す枠（[フロントの部品と見た目](web-ui.md#パネルの配置)）で描く。
+設計 [パネルの配置](../panel-layout.md) のうち、できた部分の作りを書く。4 つのペインと、出現場所の記憶（[開く場所](#開く場所)）はできている。これから変える所は [入っている作りのうち変えるもの](../panel-layout-build.md#入っている作りのうち変えるもの) にある。チャットモードの枠で 640 px 以上に限り、サイドバーと会話・文書・進捗などの中身を Dockview のパネルに置く。利用者はサイドバーのほかをドラッグ・「⋯」・キーボードで動かせる。1024 px 以上は 4 つのペインの形、640〜1023 px は [2 列の形](#2-列の形) で描く。640 px 未満のフロントは Dockview を描かず、1 つずつ出す枠（[フロントの部品と見た目](web-ui.md#パネルの配置)）で描く。
 
 ## モジュールの構成
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | 種類とペインの表 | `apps/web/src/ui/panels.ts` | パネルの種類（出現場所の初期値・動かせるか・閉じられるか・何ごとに 1 つ開くかなど）と、4 つのペイン（名前・下限）。640 px 未満の下端の帯から開く中身も、同じ表の題とアイコンで決める |
-| 配置 | `apps/web/src/screens/frame/panel-layout.tsx`・`layout-*.ts` | Dockview を描き、タブ・「⋯」・境目・閉じ方・覚えた配置をつなぐ |
+| 配置 | `apps/web/src/screens/frame/panel-layout.tsx`・`layout-*.ts` | Dockview を描き、タブ・「⋯」・境目・閉じ方・覚えた配置をつなぐ（[配置の部品の分け方](#配置の部品の分け方)） |
 | アクティビティバー | `apps/web/src/screens/frame/activity-bar.tsx` | サイドバーの中身を選び、畳み、新しいセッションと設定を開く（[アクティビティバーとサイドバー](#アクティビティバーとサイドバー)） |
-| リポジトリと検索 | `apps/web/src/screens/local/side-files.tsx`・`editor-connection.ts` | サイドバーのツリーと検索と、ファイルのタブと分け合うセッションごとの接続（[リポジトリと検索](side-files.md)） |
 | ペイン | `apps/web/src/screens/frame/panes.ts` | 4 つのペインを Dockview の組で作り、パネルを動かし、落とす位置と大きさを決める（[4 つのペイン](#4-つのペイン)） |
-| 枠との口 | `apps/web/src/screens/frame/panel-dock.ts` | 枠が 1 度だけ作り、配置が Dockview を結ぶ口（開いている会話のタブへ移る・承認待ちの詳細・実行の詳細・文書のタブを固定する・最大化したペインの後ろのサイドバーを見せる・システムメッセージの履歴を開く・初めの配置に戻す）。Dockview は型だけを使う（[束ねた JS の量](../panel-layout-build.md#束ねた-js-の量)） |
-| 横のパネルの場所 | `apps/web/src/screens/frame/dock-places.ts` | 進捗・シナリオ・実行の詳細・受け入れテストの詳細・承認待ちの詳細のパネルが、それぞれどの URL の中身を出しているかを覚え、開く・閉じる・進捗を固定する（[進捗と承認待ちの詳細](#進捗と承認待ちの詳細)） |
+| 枠との口 | `apps/web/src/screens/frame/panel-dock.ts` | 枠が 1 度だけ作り、配置が Dockview を結ぶ口（タブへ移る・固定する・サイドバーを見せる・初めの配置に戻すなど）。Dockview は型だけを使う（[束ねた JS の量](../panel-layout-build.md#束ねた-js-の量)） |
+| 横のパネルの場所 | `apps/web/src/screens/frame/dock-places.ts` | 横のパネル（進捗・詳細など）が、それぞれどの URL の中身を出しているかを覚え、開く・閉じる・固定する（[進捗と承認待ちの詳細](#進捗と承認待ちの詳細)） |
 | 形が替わるときの引き継ぎ | `apps/web/src/screens/frame/carried-panels.ts` | 幅が 640 px か 1024 px を跨いで配置の形が替わるときに、開いているパネルとフォーカスを次の形へ渡す（[形が替わるとき](#形が替わるとき)） |
 | 中身の場所 | `apps/web/src/screens/shared/place.tsx` | パネルの中身が、URL の代わりに自分の場所を読み、自分のパスで進むリンクを作る |
 | 描き先 | `apps/web/src/screens/frame/panel-hosts.tsx` | 中身を portal で描く要素と、それを付け替える部品。要素は種類ごとに 1 つで、ファイルのタブ・承認待ちの詳細・実行の詳細はパネルごとに作る |
-| 詳細のタブの口 | `apps/web/src/screens/frame/detail-tab.ts` | 承認待ちの詳細・実行の詳細・受け入れテストの詳細の中身が、タブの題と、中身が見つからないことと、出さないこと（フィーチャートグルが Off）を自分のタブへ伝える（[進捗と承認待ちの詳細](#進捗と承認待ちの詳細)） |
-| 実行の詳細 | `apps/web/src/screens/local/run-detail.tsx` など | 実行の詳細と実行の会話を、会話のタブから離して描く（[実行の詳細のタブの作り](run-detail.md)） |
-| 受け入れテストの詳細 | `apps/web/src/screens/local/acceptance-detail.tsx` | 受け入れテスト 1 件を、実行の詳細と同じく会話のタブから離して描く（[詳細の作り](acceptance-tests.md#詳細)） |
+| 詳細のタブの口 | `apps/web/src/screens/frame/detail-tab.ts` | 詳細の中身が、タブの題と、中身が見つからないことと、出さないこと（フィーチャートグルが Off）を自分のタブへ伝える（[進捗と承認待ちの詳細](#進捗と承認待ちの詳細)） |
 | パネルの中身と URL | `apps/web/src/screens/frame/panel-routes.ts` | 会話・ページのタブと、設定・ヘルプのパネルに描く中身（ルートと URL）を決め、タブの選択と閉じた操作を URL へ移す |
 | 覚える所 | `apps/web/src/screens/frame/kept-layout.ts` | 配置を形ごとに分けて端末に版とともに置き、読めない値を捨て、やめたパネルとエディターのパネルを外す。出現場所と、サイドバーの開閉・幅・選んだ中身と、文書の一覧で選んだプロジェクトも同じ値に置く |
 | 前の配置の移し | `apps/web/src/screens/frame/previous-layout.ts` | 形の版 4 の配置を、近いペインへ移す（[前の配置](#前の配置)） |
@@ -47,21 +44,37 @@ covers:
 | タブの中の値 | `apps/web/src/screens/frame/session-tab.ts` | チャットのタブの中で会話の部品が読む値（自分のパス・URL が指しているか・セッションの名前） |
 | 会話への頼み | `apps/web/src/screens/frame/talk-request.ts` | 承認待ちの詳細の「質問する」とファイルの名前を、その会話の入力欄とファイルのタブへ渡す（[進捗と承認待ちの詳細](#進捗と承認待ちの詳細)） |
 | 文書のパネル | `apps/web/src/screens/frame/document-tabs.ts` | URL の文書をタブで開き、前のプレビューのタブと入れ替える（[文書のパネル](#文書のパネル)） |
-| 文書の一覧で選んだもの | `apps/web/src/screens/frame/document-choice.ts` | サイドバーの文書の一覧に出すプロジェクト・リポジトリ・版を持つ（[文書の一覧の作り](side-documents.md)） |
-| 文書の URL | `apps/web/src/screens/documents/document-url.ts` | R22 の URL から、指す文書のタブか、文書の一覧かを決める |
 | 送る欄 | `apps/web/src/ui/panel-body.ts` | パネルの中でスクロールする欄の選び方 |
+
+パネルの中身のうち、[リポジトリと検索](side-files.md)・[文書の一覧](side-documents.md)・[文書ビューア](documents.md)・[実行の詳細](run-detail.md)・[受け入れテストの詳細](acceptance-tests.md#詳細)の作りは、それぞれの詳細設計書にある。
+
+### 配置の部品の分け方
+
+`panel-layout.tsx` は、Dockview に渡す部品（パネルの中身・タブ・「⋯」）を描き、動きは次のファイル（`apps/web/src/screens/frame/`）に任せる。変わる理由ごとに分け、1 つの操作を直すときに読む範囲を狭くするためである。
+
+| ファイル | 受け持つこと |
+| --- | --- |
+| `layout-state.ts` | 配置の部品が受け取る値と、描いている間に持つ値（`LayoutState`）。パネルを足すペインもここで決める |
+| `layout-bind.ts` | Dockview の用意ができたときに覚えた配置を開き、Dockview の知らせ（タブの選択・移動・ドロップ・大きさ）を受ける。枠との口も結ぶ |
+| `layout-sync.ts` | URL・横のパネルの場所・開いているファイル・サイドバーの開閉に、配置を合わせる |
+| `layout-moves.ts` | `layout-sync.ts` の逆で、フォーカスのあるパネルに URL を合わせる |
+| `layout-close.ts` | 種類ごとの閉じ方と、閉じた後に見るタブ |
+| `layout-sashes.ts` | ペインの境目のキーボードと読み上げ |
+
+- **描いている間に持つ値は `LayoutState` の 1 つにまとめ、描き直しても作り直さない**。Dockview の知らせは、結んだときの関数が受け続ける。受け取った値を関数の中に閉じ込めると古い値で動くので、描くたびに `now` を替え、どのファイルもそこから今の値を読む
+- **配置を URL に合わせて変える間は、`quietly` で囲む**。配置を変えると Dockview がフォーカスの移動を知らせる。囲まないと、その知らせで URL がもう一度替わる
 
 ## 入れた版と境目のキーボード
 
 `apps/web` の依存に `dockview-react` を、版を固定して入れている。選んだ理由と保守の状況は[ライブラリ](../panel-layout-build.md#ライブラリ)にあり、版は Renovate が上げる。
 
-パネルの種類（`PANEL_KINDS`）とペイン（`PANES`）の表は `apps/web/src/ui/panels.ts` に、Dockview の色の当て方は `apps/web/src/ui/ui.css` の `.nd-panels` に置く（[色](../panel-layout-build.md#色)）。種類を足すときは表に 1 行を足すだけにし、開く場所の処理は書かない。[パネルの種類](../panel-layout.md#パネルの種類) のうち、ターミナルの行はまだ無い。
+Dockview の色の当て方は `apps/web/src/ui/ui.css` の `.nd-panels` に置く（[色](../panel-layout-build.md#色)）。パネルの種類を足すときは、種類の表（`PANEL_KINDS`）に 1 行を足すだけにし、開く場所の処理は書かない。[パネルの種類](../panel-layout.md#パネルの種類) のうち、ターミナルの行はまだ無い。
 
 ## 初めの配置の描き方
 
 640 px 以上に限り、サイドバー・会話・進捗を 3 つのパネルとして、それぞれの出現場所に描く。既定の幅は、サイドバーが 270 px、進捗のあるサブペインが 360 px である。640〜1023 px では、進捗を会話と同じペインのタブにする（[2 列の形](#2-列の形)）。
 
-- サイドバー・セッションの一覧・承認待ちの一覧・文書の一覧・ページ・進捗・シナリオ・実行の詳細・承認待ちの詳細・ファイルのタブ・設定・ヘルプの中身は、パネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。会話のタブの部品が描くもの（進捗など）のほかは、幅を跨いでも作り直さない。付け替える間に外れたフォーカスは、付け替えた後に同じ要素へ戻す
+- 会話・文書・システムメッセージの履歴のほかの中身は、パネルの外の要素（`screens/frame/panel-hosts.tsx`）へ portal で描き、その要素だけを枠か Dockview のパネルへ付け替える。会話のタブの部品が描くもの（進捗など）のほかは、幅を跨いでも作り直さない。付け替える間に外れたフォーカスは、付け替えた後に同じ要素へ戻す
 - システムメッセージの履歴は URL に依らず、パネルに直に描く
 - パネルの間の線は `--dv-separator-border` で引き、`.nd-panels` で `--color-border` へ当てる。CSP は変えない。どちらも e2e（`e2e/panel-layout.spec.ts`）が確かめる
 
@@ -101,7 +114,7 @@ covers:
 - **落とす位置は、Dockview の `dropPositionResolver` で決める**（`dropPosition`）。出ていないペインの側の端（25%）だけを端とし、ほかはどこでも真ん中、つまりそのペインのタブにする。Dockview に組を分けさせないよう、端へのドロップは `onWillDrop` で止め、自分でペインを作って動かす。配置の全体の端へのドロップ（`dndEdges`）は切る
 - **落ちるペインの名前は、落とす枠の CSS（`ui.css` の `--nd-drop-pane`）で出す**。枠は Dockview が描くので、要素を足さずに済ませるためである
 
-確かめる e2e は `e2e/panel-layout.spec.ts`・`e2e/panel-layout-touch.spec.ts`（指）・`e2e/editor-panel.spec.ts`・`e2e/document-panel.spec.ts`、出現場所と「初めの配置に戻す」は `e2e/pane-memory.spec.ts`、位置と大きさの計算は `test/panes.test.ts` である。
+ペインの動きは `e2e/panel-layout.spec.ts`、出現場所と「初めの配置に戻す」は `e2e/pane-memory.spec.ts`、位置と大きさの計算は `test/panes.test.ts` が確かめる。
 
 ### 開く場所
 
@@ -167,7 +180,7 @@ covers:
 - **行の指定の無い R16（`/approvals`。`?open=notices` から移ったときも同じ）を 640 px 以上で開くと、ベルと同じ関数でサイドバーを承認待ちの一覧に替える**（`ui/app-frame.tsx`。URL の見分けは `dock-places.ts` の `isWaitingList`）。承認待ちの詳細は開かず、覚えた配置の会話・文書・進捗はそのまま出し、URL は `/approvals` のままにする。替えるのは URL を開いたときの 1 回だけで、その後に畳むこともほかの中身を選ぶこともできる。配置を描く幅では、最大化したペインの後ろのサイドバーを見せられるよう、覚えた配置を読み終えてから替える
 - **R16 を開いたときに会話も承認待ちの詳細も開いていなければ、ページのタブに「サイドバーの一覧から、回答や対処をするものを選んでください」を出す**。待つものが無ければ、無いことを出す
 
-e2e（`e2e/activity-bar.spec.ts`・`e2e/side-pane.spec.ts`）が確かめる。人のマークのメニューは `e2e/account-menu.spec.ts` が、承認待ちの一覧の件数・行・材料と、ベルと R16 での開き方は `e2e/dock-panels.spec.ts` が確かめる。
+バーとサイドバーの動きは `e2e/activity-bar.spec.ts`・`e2e/side-pane.spec.ts` が、承認待ちの一覧の開き方は `e2e/dock-panels.spec.ts` が確かめる。
 
 ## 設定のパネル
 
@@ -181,16 +194,12 @@ e2e（`e2e/activity-bar.spec.ts`・`e2e/side-pane.spec.ts`）が確かめる。�
 - **つながっていないと開けないルート（ルートの表の `offline` が偽の R9・R27・R28 など）は、設定のパネルの中だけに「オンラインになると表示できます」を出す**。会話のパネルはそのまま使える
 - **640 px 未満では、設定のパネルを並べず、設定のページを 1 つで描く**。描き先の要素だけを付け替えるので、幅が 640 px や 1024 px を跨いでも、開いた項目・入力の途中の値・フォーカスを保つ
 
-確かめる e2e は `e2e/panel-settings.spec.ts` と `e2e/document-panel.spec.ts` である。
-
 ### ヘルプのパネル
 
 [ヘルプ](../help.md#開き方) は、設定のパネルと同じ作りの 2 つ目のパネルである。ルートと種類の対（`ui/panels.ts` の `ROUTED_KINDS`・`routedKindOf`）だけを足し、開く・残す・タブの選択で URL を替える・閉じる処理は同じものを使う。違うのは次の 2 つである。
 
 - **見えない間も部品を残す**。読むだけで URL を自分では移さず、API も呼ばないためである。読んでいた文書と位置が、タブを替えても残る
 - **640 px 未満では、本文の上の「閉じる」で、開く前の URL へ戻る**（`panel-routes.ts` の `leaveHelp`）。URL から直に開いて前のページが無ければ、最初のページ（R2）へ移る
-
-確かめる e2e は `e2e/help.spec.ts` である。
 
 ## チャットのタブ
 
@@ -261,7 +270,7 @@ e2e（`e2e/activity-bar.spec.ts`・`e2e/side-pane.spec.ts`）が確かめる。�
 
 640 px 以上では、一覧がサイドバーか進捗のタブに見えているので出さない。下端の帯は「セッション」「リポジトリ」「＋ 新しいセッション」の 3 つである。
 
-確かめる e2e は `e2e/dock-panels.spec.ts` である（800 px の 2 列と 390 px の戻るリンクも、ここで見る）。更新が重なっても押した依頼が開くことは、`test/dock-panels.test.tsx` が確かめる。詳細を開くペインは `e2e/pane-memory.spec.ts`、前の配置から外すことは `test/kept-layout.test.ts` が確かめる。
+一覧と詳細の動きは、どの幅も `e2e/dock-panels.spec.ts` が、更新が重なっても押した依頼が開くことは `test/dock-panels.test.tsx` が確かめる。
 
 ## ファイルのタブ
 
@@ -278,7 +287,7 @@ e2e（`e2e/activity-bar.spec.ts`・`e2e/side-pane.spec.ts`）が確かめる。�
 - **ファイルのタブは、覚える配置に書かない**（`kept-layout.ts` の `keepLayout`）。前の版の配置に残る `editor:<コンテナ>` と `editor` は、読むときにそのパネルだけを外す
 - **エディターを読むだけにするかは、会話の部品でなく、セッションの一覧の今の会話の状態から引く**（`session-list.ts` の `currentConversation`）。会話が隠れている間も、会話のタブを閉じた後も、[AI の作業中は読むだけにすること](session-editor.md#ai-が編集しているファイル)が届く
 
-確かめる e2e は `e2e/editor-panel.spec.ts` と `e2e/side-files.spec.ts` である。置き場の消し方・見張り・閉じ方・プレビューの引き継ぎは `test/editor-open-files.test.tsx`、覚える配置から外すことは `test/kept-layout.test.ts` が確かめる。
+タブの動きは `e2e/editor-panel.spec.ts`、置き場は `test/editor-open-files.test.tsx` が確かめる。
 
 ## 文書のパネル
 
@@ -297,4 +306,4 @@ e2e（`e2e/activity-bar.spec.ts`・`e2e/side-pane.spec.ts`）が確かめる。�
 - **文書のパネルの題は、URL が指すタブだけをページの題（h1）にし、ほかは h2 にする**（`ui/top-bar.tsx` の `PageTitleContext`）。文書のパネルはほかのルートへ移っても残るので、h1 のままでは題が 2 つになる。見た目は変えない
 - **URL が文書を指す間も、進捗は最後にフォーカスのあった会話に合わせる**。本文の上の帯と `#main` の置き場所は[設定のパネル](#設定のパネル)と同じ決まりにする
 
-確かめる e2e は `e2e/document-panel.spec.ts` である。承認待ちの詳細を開いても文書が入れ替わらないことは `e2e/pane-memory.spec.ts` が、2 列の形での入れ替えと、形が替わっても固定を引き継ぐことは `test/panel-layout.test.tsx` が確かめる。
+文書のタブの動きは `e2e/document-panel.spec.ts` が、形が替わっても固定を引き継ぐことは `test/panel-layout.test.tsx` が確かめる。
