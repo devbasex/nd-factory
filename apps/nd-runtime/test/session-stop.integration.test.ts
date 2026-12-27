@@ -72,6 +72,7 @@ describe("停止の後に、コンテナの中で何も動いていない（#160
       docker: createCommandRunner("docker"),
       collectorName: "nd-relay-collector",
       bundlePath: join(dir, "nd-runtime.mjs"),
+      jobs: { place_documents: async () => true, renew_cloud_tokens: async () => true },
       receiveSecrets: async () => [],
       receiveCloudTokens: async () => false,
       receiveHandoff: async () => null,

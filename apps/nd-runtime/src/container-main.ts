@@ -4,7 +4,7 @@ import { collectRequest } from "@nd-factory/contracts/machine-endpoint";
 import { CHANNEL_PROTOCOL, type DockerOperation, RPC_ERROR, SESSION_JOBS, type SessionJobName } from "@nd-factory/contracts/runtime-channel";
 import { commandOutcome } from "@nd-factory/contracts/runtime-channel/command";
 import { z } from "zod";
-import { collectResponseOf, RELAY_ROOT } from "./collect.ts";
+import { collectResponseOf, readRelayFile, RELAY_ROOT } from "./collect.ts";
 import type { CommandRunner } from "./command.ts";
 import { createRpcPeer, RpcRefusal } from "./rpc-peer.ts";
 import { createSessionJobs } from "./session-jobs.ts";
@@ -42,7 +42,7 @@ export async function containerMain(argv: readonly string[], io: ContainerIo): P
     if ("error" in outcome) throw Object.assign(new Error("コマンドが終わりませんでした"), { code: outcome.error });
     return outcome;
   };
-  const jobs = createSessionJobs({ runnerOf: (sessionId, command) => execOf(sessionId, command), maskedRunnerOf: (sessionId, command) => execOf(sessionId, command, { masked: true }), operate });
+  const jobs = createSessionJobs({ runnerOf: (sessionId, command) => execOf(sessionId, command), maskedRunnerOf: (sessionId, command) => execOf(sessionId, command, { masked: true }), operate, readRelayFile: async (sessionId, file) => await readRelayFile(io.relayRoot ?? RELAY_ROOT, sessionId, file) });
   const peer = createRpcPeer(io.stdin, io.stdout, async (method, params) => {
     if (method === "collect") return await collectResponseOf(io.relayRoot ?? RELAY_ROOT, paramsOf(collectRequest, params));
     if (!isSessionJob(method)) throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");

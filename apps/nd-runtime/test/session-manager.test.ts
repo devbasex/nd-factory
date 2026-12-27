@@ -42,7 +42,7 @@ function make(answer: Answer, over: object = {}) {
     return answer(args, line) ?? (/^(?:container|volume) inspect /.test(line) ? bad("Error: no such container") : ok());
   };
   const m: SessionManager = createSessionManager({
-    dir: root, machineId: MACHINE_ID, docker, collectorName: COLLECTOR, bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined,
+    dir: root, machineId: MACHINE_ID, docker, collectorName: COLLECTOR, bundlePath: join(root, "nd-runtime.mjs"), jobs: { place_documents: async () => true, renew_cloud_tokens: async () => true }, wait: async () => undefined,
     receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined,
     onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: (reason) => void problems.push(reason), ...over,
   });

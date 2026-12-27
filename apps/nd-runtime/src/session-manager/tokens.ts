@@ -12,10 +12,25 @@ import type { SecretPlacer } from "./secrets.ts";
 export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: ContainerFiles, { placeSecrets }: SecretPlacer) {
   const { docker, machineId, signal } = deps;
 
-  /** クラウドの証明を標準入力でコンテナの置き場へ書く。証明を引数に載せない。`how` は session.sh の `cloud` の動き */
-  const cloudScript = async (container: string, how: "write" | "empty" | "remove", tokens?: CloudTokens): Promise<boolean> => {
-    const placed = await docker(["exec", "--interactive", container, ...SCRIPT, "cloud", how], { input: tokens === undefined ? "" : JSON.stringify(tokens), timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-    return placed?.code === 0;
+  /** 入れ替えの途中の証明。仕事には値を渡さず、書く操作（docker-operations/session-values.ts）がここから読む */
+  const received = new Map<string, CloudTokens>();
+
+  /** 動いているコンテナの証明を入れ替える。null なら空にする。できたら真 */
+  const renewCloudTokens = async (sessionId: string, tokens: CloudTokens | null): Promise<boolean> => {
+    if (tokens === null) return await deps.jobs.renew_cloud_tokens({ session_id: sessionId, tokens: "none" });
+    received.set(sessionId, tokens);
+    try {
+      return await deps.jobs.renew_cloud_tokens({ session_id: sessionId, tokens: "received" });
+    } finally {
+      received.delete(sessionId);
+    }
+  };
+  const receivedCloudTokens: SessionValues["receivedCloudTokens"] = (sessionId) => received.get(sessionId) ?? null;
+
+  /** 置いたクラウドの証明を消す */
+  const removeCloudTokens = async (container: string): Promise<boolean> => {
+    const removed = await docker(["exec", "--interactive", container, ...SCRIPT, "cloud", "remove"], { input: "", timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+    return removed?.code === 0;
   };
 
   /** ミッションの証明を標準入力でコンテナの置き場へ書く。空の文字列なら、呼び方だけを置く。null なら消す */
@@ -42,12 +57,12 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     // 止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した証明を残さない。
     // 前の版の手順は `cloud` を知らないが、そのコンテナには証明も無いので、渡さないなら消せなくても続ける
     if (running && i.cloud_tokens === true) await replaceScript(container).catch(() => undefined);
-    const removed = !running || (await cloudScript(container, "remove"));
+    const removed = !running || (await removeCloudTokens(container));
     if (i.cloud_tokens !== true) return;
     if (!removed) throw new SessionFailure("secrets_unavailable", "");
-    const received = await takeCloudTokens(i);
+    const placed = await takeCloudTokens(i);
     if (signal?.aborted === true) throw new Superseded();
-    if (!received) throw new SessionFailure("secrets_unavailable", "");
+    if (!placed) throw new SessionFailure("secrets_unavailable", "");
   };
 
   /** シークレットとクラウドの証明を置く。止めると置き場は空になる。動いているコンテナで始め直すときは、前に渡した値を残さない */
@@ -57,6 +72,6 @@ export function createTokenPlacer(deps: ManagerDeps, { replaceScript }: Containe
     if (i.cloud_tokens === true || keepsValues) await placeCloudTokens(i, container, running);
   };
 
-  return { cloudScript, takeCloudTokens, placeMissionToken, placeValues };
+  return { renewCloudTokens, receivedCloudTokens, takeCloudTokens, placeMissionToken, placeValues };
 }
 export type TokenPlacer = ReturnType<typeof createTokenPlacer>;

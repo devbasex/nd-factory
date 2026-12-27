@@ -57,6 +57,12 @@ export const VALUE_OPERATIONS = {
       return (await deps.sessionParts.values().takeCloudTokens({ session_id, generation })) ? placedOf(true) : NOT_RECEIVED;
     }),
   session_cloud_tokens_remove: async (deps, { session_id }) => await settled(async () => placedOf((await stepIn(deps, session_id, ["cloud", "remove"], "")).code === 0)),
+  session_cloud_tokens_renew: async (deps, { session_id, tokens }) =>
+    await settled(async () => {
+      if (tokens === "none") return placedOf((await stepIn(deps, session_id, ["cloud", "empty"], "")).code === 0);
+      const received = deps.sessionParts.values().receivedCloudTokens(session_id);
+      return received === null ? NOT_RECEIVED : placedOf((await stepIn(deps, session_id, ["cloud", "write"], JSON.stringify(received))).code === 0);
+    }),
   session_mission_token_prepare: async (deps, { session_id }) =>
     await settled(async () => {
       const api = deps.sessionParts.values().missionApi();

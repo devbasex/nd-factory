@@ -1,6 +1,6 @@
-import { DOCUMENT_ENTRY, DOCUMENT_PLACE_FILE, placeDocumentsArgs } from "../shared-documents.ts";
+import type { SessionJobParams } from "@nd-factory/contracts/runtime-channel";
 import { SESSION_NUMBERS_FILE } from "../session-numbers.ts";
-import { SCRIPT, type SessionManager, sessionNames, SHORT_MS } from "../session-containers.ts";
+import { SCRIPT, type SessionManager, sessionNames } from "../session-containers.ts";
 import type { ManagerDeps } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
 
@@ -11,7 +11,7 @@ export const DOCUMENT_ENTRY_TEXT = `#!/bin/sh\nexec ${SCRIPT.join(" ")} runtime 
 
 /** コンテナに置く一覧 */
 export function createPlacedLists(deps: ManagerDeps, { writeRootFile }: ContainerFiles) {
-  const { docker, machineId, signal } = deps;
+  const { machineId, signal } = deps;
   /** コンテナに置いた共有文書の置き場（JSON）。置かないと決めて消したら空の文字列 */
   const documentPlaces = new Map<string, string>();
   /** コンテナに置いた短いセッション ID の一覧（JSON）。置かないと決めて消したら空の文字列 */
@@ -19,14 +19,11 @@ export function createPlacedLists(deps: ManagerDeps, { writeRootFile }: Containe
 
   // ---- 共有文書の置き場 ----
 
-  const placeDocument = async (sessionId: string, place: string): Promise<void> => {
-    documentPlaces.set(sessionId, place);
-    const { container } = sessionNames(sessionId, machineId);
-    const command = place === "" ? ["rm", "-f", DOCUMENT_PLACE_FILE, DOCUMENT_ENTRY] : ["sh", ...placeDocumentsArgs(DOCUMENT_PLACE_FILE, place, DOCUMENT_ENTRY_TEXT)];
-    const done = await docker(["exec", "--interactive", "--user", "0", container, ...command], { input: place, timeoutMs: SHORT_MS, ...(signal === undefined ? {} : { signal }) }).then((result) => result.code === 0, () => false);
-    if (done) return;
+  const placeDocument = async (sessionId: string, place: SessionJobParams<"place_documents">["place"], text: string): Promise<void> => {
+    documentPlaces.set(sessionId, text);
+    if (await deps.jobs.place_documents({ session_id: sessionId, place })) return;
     // 待つ間に新しい置き場を置き始めていれば、その結果に任せる
-    if (documentPlaces.get(sessionId) === place) documentPlaces.delete(sessionId);
+    if (documentPlaces.get(sessionId) === text) documentPlaces.delete(sessionId);
     if (signal?.aborted !== true) deps.onProblem("session_documents_not_placed");
   };
 
@@ -47,7 +44,7 @@ export function createPlacedLists(deps: ManagerDeps, { writeRootFile }: Containe
       const place = places.find((p) => p.session_id === session_id)?.place;
       const text = place === undefined ? "" : JSON.stringify(place);
       if (state !== "running") documentPlaces.delete(session_id);
-      else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, text);
+      else if (documentPlaces.get(session_id) !== text) void placeDocument(session_id, place ?? null, text);
     }
   };
 

@@ -42,8 +42,8 @@ const setup = (over: Partial<SessionOperationParts> = {}, answer: (args: readonl
   const labelsOf = (machine: string, session: string, role: string) => ({ "dev.nd-factory.machine": machine, "dev.nd-factory.session": session, "dev.nd-factory.role": role });
   const own = namesOf(OWN);
   const taken = namesOf(TAKEN);
-  const containers = new Map([
-    [own.container, labelsOf(MACHINE_ID, OWN, "session")],
+  const containers = new Map<string, Record<string, string>>([
+    [own.container, { ...labelsOf(MACHINE_ID, OWN, "session"), "dev.nd-factory.consult-repo": "acme/notes", "dev.nd-factory.consult-branch": "notes" }],
     [own.sidecar, labelsOf(MACHINE_ID, OWN, "docker")],
     [taken.container, labelsOf("mch_other", TAKEN, "session")],
     [taken.sidecar, labelsOf("mch_other", TAKEN, "docker")],
@@ -82,6 +82,7 @@ const setup = (over: Partial<SessionOperationParts> = {}, answer: (args: readonl
     },
     secretsPlaced: (sessionId) => placed.push(sessionId),
     takeCloudTokens: async () => true,
+    receivedCloudTokens: () => ({ token: TOKEN }) as never,
     missionApi: () => "https://nd.example.com",
   };
   const signal = new AbortController().signal;
@@ -114,7 +115,7 @@ const TASKS = [
   task("unsaved_work", session),
   task("consult_material", { ...session, project_id: PROJECT, repository: "acme/web", primary: true, branch: null, since: "2026-12-01", doc_paths: ["docs"] }),
   task("consult_materials", { ...session, project_ids: [PROJECT] }),
-  task("consult_diff", { ...session, repository: "acme/web", branch: "main" }),
+  task("consult_diff", session),
   task("consult_issue", { handover: { repository: "acme/web", private: true, texts: { issues: [{ title: "題", body: "文" }], mvv: null } } }),
   task("forget_relay", session),
   task("project_image_check", { image: DIGEST }),
@@ -195,6 +196,7 @@ it.each([
   ["ボリュームの名前", create({ session_id: "ses_x,src=/" })],
   ["サイドカーの引数", { name: "sidecar_create", ...session, device: "/dev/sda" }],
   ["一時のコンテナの、決まったもののほかの仕事", task("shell", { command: "sh" })],
+  ["相談の差分のリポジトリ", task("consult_diff", { ...session, repository: "acme/other", branch: null })],
   ["一時のコンテナの利用者", task("unsaved_work", { ...session, user: "0" })],
   ["組み立てのタグ", { name: "session_image_build", layer: "session", timeout_ms: 1_000, tag: "node:alpine" }],
   ["組み立ての追加の権限", { name: "project_image_build", image: DIGEST, dockerfile: "FROM a", timeout_ms: 1_000, allow: "security.insecure" }],
@@ -261,6 +263,8 @@ describe("シークレットと証明", () => {
     { name: "session_secrets_give", ...received, revision: 2 },
     { name: "session_cloud_tokens_place", ...received },
     { name: "session_cloud_tokens_remove", ...session },
+    { name: "session_cloud_tokens_renew", ...session, tokens: "received" },
+    { name: "session_cloud_tokens_renew", ...session, tokens: "none" },
     { name: "session_mission_token_prepare", ...session },
     { name: "session_mission_token_remove", ...session },
   ];
@@ -340,9 +344,9 @@ describe("イメージ", () => {
   });
 });
 
-it("取り決めの版は 4 で、版 3 のコンテナの部分も受ける", () => {
-  expect(CHANNEL_PROTOCOL).toBe(4);
-  expect([2, 3, 4, 5].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
+it("取り決めの版は 5 で、版 4 のコンテナの部分も受ける", () => {
+  expect(CHANNEL_PROTOCOL).toBe(5);
+  expect([3, 4, 5, 6].map((protocol) => acceptsProtocol(protocol))).toEqual([false, true, true, false]);
 });
 
 it("セッションの管理は、渡された手段で操作を直に行う", async () => {

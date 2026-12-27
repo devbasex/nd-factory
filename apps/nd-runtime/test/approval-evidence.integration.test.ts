@@ -45,6 +45,7 @@ describe("承認の証拠の持ち主（本物の Docker）", () => {
       docker: createCommandRunner("docker"),
       collectorName: "nd-relay-collector",
       bundlePath: join(dir, "nd-runtime.mjs"),
+      jobs: { place_documents: async () => true, renew_cloud_tokens: async () => true },
       receiveSecrets: async () => [],
       receiveCloudTokens: async () => false,
       receiveHandoff: async () => null,

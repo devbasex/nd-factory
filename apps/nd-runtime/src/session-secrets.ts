@@ -1,4 +1,4 @@
-import { type SessionInstruction, type SessionSecrets, sessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import { type CloudTokens, type SessionInstruction, type SessionSecrets, sessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import type { CommandResult } from "./command.ts";
@@ -34,6 +34,8 @@ export type SessionValues = {
   secretsPlaced(sessionId: string): void;
   /** クラウドの証明を受け取って置く。受け取れなければ偽 */
   takeCloudTokens(session: Session): Promise<boolean>;
+  /** 入れ替えの途中の、受け取ってまだ書いていないクラウドの証明。無ければ null */
+  receivedCloudTokens(sessionId: string): CloudTokens | null;
   /** ミッションの証明で呼ぶ API の origin。渡さない設定なら null */
   missionApi(): string | null;
 };

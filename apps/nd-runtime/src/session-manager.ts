@@ -1,5 +1,5 @@
 import { createClock } from "@nd-factory/core/clock";
-import { type SessionManager, type SessionManagerDeps, sessionNames } from "./session-containers.ts";
+import { type SessionManager, type SessionManagerDeps } from "./session-containers.ts";
 import { createSessionHost, type ManagerDeps } from "./session-manager/host.ts";
 import { createInstructionQueue } from "./session-manager/queue.ts";
 import { createImageBuilder, createSessionImages } from "./session-manager/images.ts";
@@ -69,9 +69,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   return {
     ...running,
     ...createOneOffArgs(deps, host, images),
-    consultationDiff: consultations.consultationDiff,
     missions: consultations.missions,
-    placeCloudTokens: async (sessionId, sent) => await tokens.cloudScript(sessionNames(sessionId, deps.machineId).container, sent === null ? "empty" : "write", sent ?? undefined),
+    placeCloudTokens: tokens.renewCloudTokens,
     placeMissionToken: tokens.placeMissionToken,
     maskOf: secrets.maskOf,
     values: {
@@ -79,6 +78,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
       takeGivenSecrets: secrets.takeGivenSecrets,
       secretsPlaced: (sessionId) => deps.onSecretsPlaced?.(sessionId),
       takeCloudTokens: tokens.takeCloudTokens,
+      receivedCloudTokens: tokens.receivedCloudTokens,
       missionApi: () => deps.missionApi?.() ?? null,
     },
     giveSecrets: secrets.giveSecrets,

@@ -19,8 +19,11 @@ import { makeInstallation } from "../../../packages/core/test/fakes/response-key
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
-import { buildStepIn, buildSteps, diffOf, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
+import { diffOf } from "../src/consultation-diffs.ts";
+import { buildStepIn, buildSteps, type ImageProgress, isImageFailure, refuseUnsafeArgs, sessionNames, sidecarMemory, type SessionManager } from "../src/session-containers.ts";
 import { createSessionManager } from "../src/session-manager.ts";
+import { DOCUMENT_ENTRY_TEXT } from "../src/session-manager/placed-lists.ts";
+import { placeDocumentsArgs } from "../src/shared-documents.ts";
 import { IN_SUB_REPO } from "../src/session-queues.ts";
 import { COLLECTOR_IMAGE, readSessionFiles, type SessionFiles, sessionImageTags, SIDECAR_IMAGE } from "../src/session-image.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
@@ -148,6 +151,8 @@ function fakeDocker() {
       if (first === "container" && args.includes("--format")) {
         const found = fake.containers.get(String(args.at(-1)));
         if (found === undefined) return bad(1, "Error: No such container");
+        // 決めた操作が、相手を確かめて ID を引く。偽の Docker では、ID を名前と同じにする
+        if (args.some((a) => a.startsWith("{{.Id}} "))) return ok(`${String(args.at(-1))} ${found.labels["dev.nd-factory.machine"]} ${found.labels["dev.nd-factory.role"]}\n`);
         // 収集コンテナは、作ったイメージの名前を `sh` の前に持つ。ID は作った名前ごとに 1 つとする
         const from = found.args[found.args.indexOf("sh") - 1] ?? "";
         return ok(args.some((a) => a.includes("{{.Config.Image}}")) ? `${found.running} sha256:${from} ${from}\n` : `${found.running}\n`);
@@ -189,7 +194,7 @@ function fakeDocker() {
 type FakeDocker = ReturnType<typeof fakeDocker>;
 
 const manager = (docker: FakeDocker, over: object = {}): SessionManager =>
-  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
+  createSessionManager({ dir: root, machineId: MACHINE_ID, docker: docker.runner, collectorName: "nd-relay-collector", bundlePath: join(root, "nd-runtime.mjs"), jobs: { place_documents: async () => true, renew_cloud_tokens: async () => true }, wait: async () => undefined, freeMemory: () => 4096, receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined, onProblem: () => undefined, ...over });
 const instruction = (over: Partial<SessionInstruction> = {}): SessionInstruction => ({ session_id: SES, generation: 1, kind: "start", repository: "acme/web", branch: null, confirmed: null, team_id: TEAM, ...over });
 /** 指示を 1 つ終わらせ、できた知らせを送ったことにして返す */
 const process = async (m: SessionManager, ...instructions: SessionInstruction[]): Promise<SessionReport[]> => {
@@ -2409,17 +2414,27 @@ describe("クラウドの証明（#1020）", () => {
     expect(report).toMatchObject({ kind: "failed", step: "secrets", problem: { code: "secrets_unavailable" } });
   });
 
-  it("証明は標準入力だけで置き場へ書き、期限が過ぎたら空にする", async () => {
+  it("証明の入れ替えは、値を載せずに仕事へ頼み、書く間だけ本体が値を持つ", async () => {
     const docker = fakeDocker();
-    const m = manager(docker);
+    const asked: unknown[] = [];
+    let done = true;
     const tokens: CloudTokens = { expires_at: "2026-12-17T01:00:00.000Z", aws: { token: "acme-cloud-token-1", role_arn: "arn:aws:iam::123456789012:role/acme-deploy", session_name: SES } };
+    const m: SessionManager = manager(docker, {
+      jobs: {
+        place_documents: async () => true,
+        renew_cloud_tokens: async (params: object) => {
+          asked.push({ ...params, held: m.values.receivedCloudTokens(SES) });
+          return done;
+        },
+      },
+    });
     expect(await m.placeCloudTokens(SES, tokens)).toBe(true);
     expect(await m.placeCloudTokens(SES, null)).toBe(true);
-    expect(cloudCalls(docker)).toEqual(["write", "empty"]);
-    expect(docker.inputs.filter((c) => c.args.at(-1) === "write").map((c) => JSON.parse(c.input) as unknown)).toEqual([tokens]);
-    expect(docker.calls.flat().join(" ")).not.toContain("acme-cloud-token-1");
-    docker.scripts["cloud"] = bad(1, "書けません");
+    done = false;
     expect(await m.placeCloudTokens(SES, tokens)).toBe(false);
+    expect(asked).toEqual([{ session_id: SES, tokens: "received", held: tokens }, { session_id: SES, tokens: "none", held: null }, { session_id: SES, tokens: "received", held: tokens }]);
+    expect(m.values.receivedCloudTokens(SES)).toBeNull();
+    expect(docker.calls).toEqual([]);
   });
 });
 
@@ -3281,24 +3296,10 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     });
   });
 
-  it("相談のコンテナにリポジトリとブランチのラベルを付け、差分はログインもネットワークも無い一時のコンテナで作る（#819）", async () => {
+  it("相談のコンテナに、差分を読むリポジトリとブランチのラベルを付ける（#819）", async () => {
     const docker = fakeDocker();
-    const m = manager(docker);
-    await process(m, consulting({ branch: "notes" }));
+    await process(manager(docker), consulting({ branch: "notes" }));
     expect(docker.containers.get(NAMES.container)?.labels).toMatchObject({ "dev.nd-factory.consult-repo": "acme/notes", "dev.nd-factory.consult-branch": "notes" });
-    docker.scripts["consult-diff"] = ok(JSON.stringify({ commit: COMMIT, base: null, behind: false, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n", cut: false }] }));
-    expect(await m.consultationDiff(SES)).toEqual({ commit: COMMIT, base: null, behind: false, complete: true, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] });
-    const step = oneOffs(docker).at(-1);
-    expect(step).toMatchObject({ step: "consult-diff", offline: true });
-    expect(step?.mounts.some((mount) => LOGIN.test(mount))).toBe(false);
-    expect(docker.calls.at(-1)?.slice(-3)).toEqual(["consult-diff", "acme/notes", "notes"]);
-    // 読めなければ送らない。ふつうのセッションでは読まない
-    docker.scripts["consult-diff"] = bad(1, "差分を作れませんでした");
-    expect(await m.consultationDiff(SES)).toBeUndefined();
-    await process(m, instruction({ session_id: SES2 }));
-    const runs = oneOffs(docker).length;
-    expect(await m.consultationDiff(SES2)).toBeUndefined();
-    expect(oneOffs(docker)).toHaveLength(runs);
   });
 
   it("ラベルの無い前の相談のコンテナは、始め直すときに作り直す（#819）", async () => {
@@ -3377,48 +3378,51 @@ describe("共有文書の置き場（#862）", () => {
   const place = (github_repo: string | null) => ({ web_origin: "https://nd.example.com", team_id: TEAM, project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo }) as const;
   const RUNNING = [{ session_id: SES, state: "running" as const }];
   const PLACE_FILE = "/opt/nd-session/nd-doc.json";
-  const calls = (docker: FakeDocker) => docker.calls.filter((c) => c.includes(PLACE_FILE));
-  const placed = (docker: FakeDocker) => docker.inputs.filter((c) => c.args.includes(PLACE_FILE)).map((c) => (c.input === "" ? null : (JSON.parse(c.input) as unknown)));
+  /** 置く仕事を頼んだ中身を残す。`answer` が置けたかを答える */
+  const placing = (answer: () => boolean = () => true) => {
+    const placed: unknown[] = [];
+    const jobs = {
+      place_documents: async ({ place: given }: { place: unknown }) => {
+        placed.push(given);
+        return answer();
+      },
+      renew_cloud_tokens: async () => true,
+    };
+    return { placed, jobs };
+  };
 
-  it("変わったときだけ置き直し、載らなくなれば消す。止まっているコンテナには触れない", async () => {
-    const docker = fakeDocker();
-    const m = manager(docker);
+  it("変わったときだけ置き直し、載らなくなれば消す。止まっているコンテナには触れない", () => {
+    const { placed, jobs } = placing();
+    const m = manager(fakeDocker(), { jobs });
     m.placeDocuments([{ session_id: SES, place: place(null) }], [{ session_id: SES, state: "stopped" }]);
-    expect(calls(docker)).toEqual([]);
+    expect(placed).toEqual([]);
     for (const repository of [null, "acme/shared", "acme/shared"]) m.placeDocuments([{ session_id: SES, place: place(repository) }], RUNNING);
     m.placeDocuments([], RUNNING);
-    expect(placed(docker)).toEqual([place(null), place("acme/shared"), null]);
-    expect(calls(docker).at(-1)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container, "rm", "-f", PLACE_FILE, "/usr/local/bin/nd-doc"]);
+    expect(placed).toEqual([place(null), place("acme/shared"), null]);
   });
 
   it("置けなければ記録に残し、次に試し直す。始め直したコンテナにも置き直す", async () => {
-    const docker = fakeDocker();
     const problems: string[] = [];
     let fail = true;
-    const runner: CommandRunner = async (args, opts) => {
-      const result = await docker.runner(args, opts);
-      return fail && args.includes(PLACE_FILE) ? bad(1, "") : result;
-    };
-    const m = manager(docker, { docker: runner, onProblem: (reason: string) => problems.push(reason) });
+    const { placed, jobs } = placing(() => !fail);
+    const m = manager(fakeDocker(), { jobs, onProblem: (reason: string) => problems.push(reason) });
     const given = [{ session_id: SES, place: place("acme/shared") }];
     m.placeDocuments(given, RUNNING);
     await vi.waitFor(() => expect(problems).toEqual(["session_documents_not_placed"]));
     fail = false;
     m.placeDocuments(given, RUNNING);
     m.placeDocuments(given, RUNNING);
-    expect(calls(docker)).toHaveLength(2);
+    expect(placed).toHaveLength(2);
     await process(m, instruction());
     m.placeDocuments(given, RUNNING);
-    expect(calls(docker)).toHaveLength(3);
+    expect(placed).toHaveLength(3);
   });
 
   it("置く手順は、置き場のファイルと、nd ランタイムを呼ぶ nd-doc を書く", async () => {
-    const docker = fakeDocker();
-    manager(docker).placeDocuments([{ session_id: SES, place: place("acme/shared") }], RUNNING);
-    const call = calls(docker)[0]!;
+    const text = JSON.stringify(place("acme/shared"));
     const [file, entry] = [join(root, "nd-doc.json"), join(root, "nd-doc")];
-    const args = call.slice(call.indexOf("sh") + 1).map((arg) => (arg === PLACE_FILE ? file : arg === "/usr/local/bin/nd-doc" ? entry : arg));
-    const done = spawnSync("sh", args, { input: docker.inputs[0]!.input, encoding: "utf8" });
+    const args = placeDocumentsArgs(PLACE_FILE, text, DOCUMENT_ENTRY_TEXT).map((arg) => (arg === PLACE_FILE ? file : arg === "/usr/local/bin/nd-doc" ? entry : arg));
+    const done = spawnSync("sh", args, { input: text, encoding: "utf8" });
     expect([done.status, done.stderr]).toEqual([0, ""]);
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual(place("acme/shared"));
     expect((await stat(entry)).mode & 0o777).toBe(0o755);
@@ -3434,7 +3438,7 @@ describe("共有文書の置き場（#862）", () => {
     server.documentPlaces = [{ session_id: SES, place: place("acme/shared") }];
     await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
     h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
-    await h.runUntil(() => server.sessionReports.filter((r) => r.kind === "running").length === 2 && calls(docker).some((c) => c.includes(sessionNames(SES2, MACHINE_ID).container)));
+    await h.runUntil(() => server.sessionReports.filter((r) => r.kind === "running").length === 2 && docker.calls.some((c) => c.includes(PLACE_FILE) && c.includes(sessionNames(SES2, MACHINE_ID).container)));
     const given = docker.inputs.filter((c) => c.args.includes(PLACE_FILE) && c.input !== "");
     expect(given.length).toBeGreaterThan(0);
     for (const { args, input } of given) expect([args.includes(NAMES.container), JSON.parse(input)]).toEqual([true, place("acme/shared")]);
@@ -4786,10 +4790,7 @@ echo '{"metrics":{"state":"'$state'","repos":["/work/web"],"runner":null}}'
       const opts = { encoding: "utf8", env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_IMAGE_RUNTIME: imageRuntime, ND_APPROVALS_ENTRY: join(bin, "nd-approvals") } } as const;
       expect(spawnSync("bash", [script, "approvals-entry"], opts).status).toBe(0);
       // nd-doc の入口は、nd ランタイムがコンテナへ渡す文から作る
-      const docker = fakeDocker();
-      manager(docker).placeDocuments([{ session_id: SES, place: { web_origin: "https://nd.example.com", team_id: TEAM, project_id: "prj_01890a5d-ac96-774b-bcce-0000000000b1", github_repo: null } }], [{ session_id: SES, state: "running" }]);
-      const text = docker.calls.flat().find((arg) => arg.startsWith("#!/bin/sh"))!;
-      await writeFile(join(bin, "nd-doc"), text.replace("/opt/nd-session/session.sh", `"${script}"`), { mode: 0o755 });
+      await writeFile(join(bin, "nd-doc"), DOCUMENT_ENTRY_TEXT.replace("/opt/nd-session/session.sh", `"${script}"`), { mode: 0o755 });
       return ["nd-doc", "nd-approvals", "nd-storage"].map((name) => {
         const done = spawnSync(join(bin, name), ["a b"], opts);
         return { name, status: done.status, stdout: done.stdout, stderr: done.stderr };
