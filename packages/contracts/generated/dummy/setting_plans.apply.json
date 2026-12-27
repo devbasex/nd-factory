@@ -146,11 +146,6 @@
     {
       "ok": false,
       "status": 409,
-      "reason": "credential_rotation_in_progress"
-    },
-    {
-      "ok": false,
-      "status": 409,
       "reason": "sessions_not_stopped"
     },
     {

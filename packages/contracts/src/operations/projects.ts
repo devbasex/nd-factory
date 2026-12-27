@@ -277,10 +277,9 @@ const INCOMING: IncomingTransferRow = {
   created_at: "2026-01-02T00:00:00.000Z",
 };
 
-// 割り当ての移行の間と、資格情報の差し替えの保留の間は 409（I20）
+// 割り当ての移行の間は 409（I20）
 export const TRANSFER_BLOCKED = [
   { code: "project_transfer_in_progress", status: 409, when: "always" },
-  { code: "credential_rotation_in_progress", status: 409, when: "always" },
 ] as const;
 
 export const SESSIONS_NOT_STOPPED = { code: "sessions_not_stopped", status: 409, when: "always" } as const;
@@ -626,7 +625,7 @@ export const PROJECT_OPERATIONS = [
     item: itemWith(REASON_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
-    // 差し替えの途中・割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
+    // 割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
     reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, SESSIONS_NOT_STOPPED],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
