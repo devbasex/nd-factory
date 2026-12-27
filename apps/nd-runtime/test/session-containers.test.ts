@@ -3686,13 +3686,13 @@ describe("session.sh", { timeout: 30_000 }, () => {
       expect(await readdir(root)).not.toContain("plugins");
     });
 
-    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る。`local` は、clone の個人設定に書いてある queue.sub_repository の値 */
-    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean; local?: Record<string, boolean> } = {}): Promise<string[]> => {
+    /** 計画の状態 `status`（`<root>` は作業場所に置き換える）を答え、`--detach` と `settings set` を打った場所と引数を joined に残す ndf で、project の手順を打ち、打った順に返す。`old` なら、設定のキーを知らない版として断る。`local` は、clone の個人設定に書いてある queue.sub_repository の値。`patrols` なら、サブリポジトリごとの巡回の設定を受け、前の印を読むのも書くのも joined に残して断る版。`both` なら、その設定も前の印も知っている版 */
+    const calls = async (status: object, more: { consultation?: boolean; gh?: string; old?: boolean; patrols?: boolean; both?: boolean; local?: Record<string, boolean> } = {}): Promise<string[]> => {
       await written(["acme/plugins", "acme/docs"], more.consultation);
       for (const name of ["plugins", "docs"]) await mkdir(join(root, name, ".git"), { recursive: true });
       for (const [name, value] of Object.entries(more.local ?? {})) await writeFile(join(root, name, "local"), String(value));
       for (const dir of [join(root, "web", ".git"), join(root, ".nd"), join(root, "bin")]) await mkdir(dir, { recursive: true });
-      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings get queue.sub_repository") ${more.old === true ? "exit 2" : `if [ -e local ]; then echo '{"items":[{"scope":"local","value":'"$(cat local)"'}]}'; else echo '{"items":[{"scope":"default","value":false}]}'; fi`} ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
+      await writeFile(join(root, "bin", "ndf"), `#!/bin/bash\ncase "$*" in\n${more.patrols === true ? `"settings schema") echo '{"items":[{"key":"queue.scope"},{"key":"queue.sub_patrols"}]}' ;;\n*queue.sub_repository*) echo "$PWD $*" >> "${root}/joined"; exit 2 ;;\n` : ""}${more.both === true ? `"settings schema") echo '{"items":[{"key":"queue.sub_patrols"},{"key":"queue.sub_repository"}]}' ;;\n` : ""}"supervisor --status") echo '${JSON.stringify(status).replaceAll("<root>", root)}' ;;\n"supervisor --detach"*) echo "$PWD $*" >> "${root}/joined" ;;\n"settings get queue.sub_repository") ${more.old === true ? "exit 2" : `if [ -e local ]; then echo '{"items":[{"scope":"local","value":'"$(cat local)"'}]}'; else echo '{"items":[{"scope":"default","value":false}]}'; fi`} ;;\n"settings set"*) echo "$PWD $*" >> "${root}/joined"; exit ${more.old === true ? 2 : 0} ;;\nesac\n`, { mode: 0o755 });
       // 立ち上がりを見る回数だけ子を起こさず、1 回見て諦めた後の判断を確かめる
       await writeFile(join(root, "bin", "seq"), "#!/bin/sh\necho 1\n", { mode: 0o755 });
       expect(await run(["project"], more.gh ?? "echo true", undefined, { ND_SECRETS: join(root, "none") })).toBe(0);
@@ -3708,10 +3708,11 @@ describe("session.sh", { timeout: 30_000 }, () => {
     const marked = (name: string) => `${join(root, name)} settings set queue.sub_repository true --scope local --by nd-factory`;
     const added = (name: string) => `${join(root, name)} supervisor --detach --scope label:nd-factory-needs`;
     it.each([
-      ["NDF にサブリポジトリとして扱うよう伝えてから計画へ加える", false],
-      ["サブリポジトリの設定を知らない版の NDF でも、範囲を付けて計画へ加える", true],
-    ])("project: %s（#2194）", async (_name, old) => {
-      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, { old })).toEqual([marked("plugins"), added("plugins"), marked("docs"), added("docs")]);
+      ["NDF にサブリポジトリとして扱うよう伝えてから計画へ加える", {}],
+      ["サブリポジトリの設定を知らない版の NDF でも、範囲を付けて計画へ加える", { old: true }],
+      ["巡回の設定も前の印も知っている版の NDF には、前の印で伝える", { both: true }],
+    ])("project: %s（#2194）", async (_name, version) => {
+      expect(await calls({ metrics: { ...RUNNING, repos: WEB } }, version)).toEqual([marked("plugins"), added("plugins"), marked("docs"), added("docs")]);
     });
 
     it("project: 計画に既にあるサブリポジトリにも、サブリポジトリとして扱うよう伝える。主リポジトリには伝えない（#2194）", async () => {
@@ -3725,6 +3726,13 @@ describe("session.sh", { timeout: 30_000 }, () => {
 
     it("project: 計画に既にあるサブリポジトリも、個人設定に書いてある値は書き換えない（#2682）", async () => {
       expect(await calls({ metrics: { ...RUNNING, repos: [...WEB, planned("plugins"), planned("docs")] } }, { local: { plugins: false } })).toEqual([marked("docs")]);
+    });
+
+    it.each([
+      ["計画に無いサブリポジトリは、範囲を付けて加えるだけ", WEB, () => [added("plugins"), added("docs")]],
+      ["計画に既にあるサブリポジトリには、何も打たない", [...WEB, planned("plugins"), planned("docs")], () => []],
+    ])("project: サブリポジトリごとの巡回の設定を受ける NDF では、前の印を書かず、読みもしない。%s（#2684）", async (_name, repos, expected) => {
+      expect(await calls({ metrics: { ...RUNNING, repos } }, { patrols: true, local: { plugins: false } })).toEqual(expected());
     });
 
     describe("人が計画から外したサブリポジトリ（#2191）", () => {

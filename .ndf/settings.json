@@ -1,5 +1,11 @@
 {
   "version": 1,
+  "queue": {
+    "sub_patrols": {
+      "devbasex/ai-plugins": "same_as_main",
+      "devbasex/devbase": {}
+    }
+  },
   "organizer": {
     "commands": {
       "nd-approvals": {

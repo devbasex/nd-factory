@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CommandRunner } from "../src/command.ts";
 import { hookCommand } from "../src/hook.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
 import { listMessages, putMessage } from "../src/messages.ts";
@@ -615,12 +616,28 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
   beforeEach(async () => {
     projectFile = join(home, "project.json");
     await writeFile(projectFile, JSON.stringify(PROJECT));
+    patrols = null;
+    schemaKeys = ["queue.sub_patrols"];
+    asked = [];
   });
+  /** 主リポジトリの設定 queue.sub_patrols の値（null なら書いていない）。"refused" なら、読むのを断る */
+  let patrols: Readonly<Record<string, unknown>> | "refused" | null;
+  /** NDF が知っている設定のキー */
+  let schemaKeys: readonly string[];
+  /** 打った場所と引数 */
+  let asked: string[];
+  const ndf: CommandRunner = async (args, opts) => {
+    asked.push(`${opts?.cwd} ${args.join(" ")}`);
+    if (args[1] === "schema") return { code: 0, stdout: JSON.stringify({ items: schemaKeys.map((key) => ({ key })) }), stderr: "" };
+    if (patrols === "refused") return { code: 2, stdout: JSON.stringify({ items: [] }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ items: [{ value: patrols }] }), stderr: "" };
+  };
+
   /** hook を 1 回打ち、標準出力の JSON の文脈を返す。何も出さなければ null。短いセッション ID の一覧は置かない */
   const contextOf = async (stdin: string): Promise<{ event: string; text: string } | null> => {
     const fake = fakeIo({ home, env: {}, stdin });
     fake.io.scriptPath = join(state, "nd-runtime.mjs");
-    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile, workDir: home })).toBe(0);
+    expect(await hookCommand(fake.io, relayRoot, undefined, { numbersFile: join(home, "none.json"), projectFile, workDir: home, ndf })).toBe(0);
     expect(fake.err).toEqual([]);
     if (fake.out.length === 0) return null;
     const { hookSpecificOutput } = JSON.parse(fake.out.join("\n")) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
@@ -637,8 +654,6 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
         "- acme/web（主リポジトリ。clone の場所は /work/web）",
         "- acme/plugins（サブリポジトリ。clone の場所は /work/plugins）",
         "利用者に問わずに ndf supervisor の計画へ加えてよい",
-        "個人設定（scope が local）の値が false のサブリポジトリは、巡回を戻したものなので、主リポジトリと同じに扱い、見つけた改善の起票と着手をしてよい",
-        "それ以外（値が true か、scope が default で値を書いていないもの）で流してよいのは、利用者が求めたものと、主リポジトリの開発・運用に必要なものだけである。どちらでもない改善は、見つけても起票も着手もしない",
         "人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない",
         "- ACME_TOKEN（環境変数に値）: 社内のレジストリへの push",
         "- ACME_CONFIG（環境変数にファイルのパス）: 用途の説明は無い",
@@ -650,11 +665,60 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     }
   });
 
+  it.each([
+    ["メインと同じ", { "acme/plugins": "same_as_main" }, "- acme/plugins: メインと同じ"],
+    ["巡回しない", { "acme/plugins": {} }, "- acme/plugins: 巡回しない"],
+    ["選んだ種類と頻度", { "Acme/Plugins": { discover: { interval_seconds: 86400 }, docs: {} } }, "- acme/plugins: 選んだ種類だけ: 課題発見（interval_seconds=86400）、文書の巡回"],
+    ["ほかのサブリポジトリだけを選んである", { "acme/docs": {} }, "- acme/plugins: まだ選んでいない（NDF は、棚卸しと文書の巡回だけを行う）"],
+    ["主リポジトリに設定が無い", null, "- acme/plugins: まだ選んでいない（主リポジトリに設定が無い"],
+  ])("サブリポジトリの巡回を、主リポジトリの設定から伝える: %s（#2684）", async (_name, values, line) => {
+    patrols = values;
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain(line);
+    expect(text).toContain("「メインと同じ」のサブリポジトリは、主リポジトリと同じに扱い");
+    expect(text).not.toContain("queue.sub_repository");
+    expect(asked).toContain("/work/web settings get queue.sub_patrols");
+  });
+
+  it("マージされて巡回の値が変わったら、動いている会話の次の発言で 1 回だけ知らせ、再開の後も同じ値を伝える（#2684）", async () => {
+    patrols = { "acme/plugins": {} };
+    await contextOf(input());
+    patrols = { "acme/plugins": "same_as_main" };
+    const changed = (await contextOf(prompt("続けて")))?.text ?? "";
+    expect(changed).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
+    expect(changed).toContain("- acme/plugins: メインと同じ");
+    expect(await contextOf(prompt("続けて"))).toBeNull();
+    expect((await contextOf(input({ source: "resume" })))?.text).toContain("- acme/plugins: メインと同じ");
+  });
+
+  it.each([
+    ["設定を知らない", ["queue.sub_repository"], "refused" as const],
+    ["設定も前の印も知っている", ["queue.sub_patrols", "queue.sub_repository"], { "acme/plugins": "same_as_main" }],
+  ])("巡回の設定を受けない版の NDF では、前の印で見分ける説明を渡す: %s（#2684）", async (_name, keys, values) => {
+    schemaKeys = keys;
+    patrols = values;
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("ndf settings get queue.sub_repository を打って見分ける");
+    expect(text).toContain("巡回を戻したものなので、主リポジトリと同じに扱い");
+    expect(text).not.toContain("queue.sub_patrols");
+  });
+
+  it.each([
+    ["設定のファイルが壊れている", "refused" as const],
+    ["知らない形の値", { "acme/plugins": "weekly" }],
+  ])("巡回の設定を受ける版で値を読めなければ、読めなかったことを伝え、前の印は案内しない: %s（#2684）", async (_name, values) => {
+    patrols = values;
+    const text = (await contextOf(input()))?.text ?? "";
+    expect(text).toContain("サブリポジトリの巡回の設定を読めなかった");
+    expect(text).not.toContain("queue.sub_repository");
+  });
+
   it("相談では、同じ設定を渡し、計画へは加えないことを伝える", async () => {
     await writeFile(projectFile, JSON.stringify({ ...PROJECT, consultation: true, secrets: [], clouds: [] }));
     const text = (await contextOf(input()))?.text ?? "";
     for (const part of ["- acme/plugins（サブリポジトリ", "相談なので、ndf supervisor の計画へは加えない", "渡したシークレットは無い", "クラウドの連携: 無い"]) expect(text).toContain(part);
     expect(text).not.toContain("問わずに");
+    expect(asked).toEqual([]);
   });
 
   it.each([["ミッションのセッション", true], ["開発のセッション", false]])("%s では、シークレットの名前を渡し、値を書かない案内を添えるか: ミッションなら添えない（#2823）", async (_name, mission) => {
@@ -673,7 +737,7 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
     await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories: [...PROJECT.repositories, { github_repo: "acme/docs", primary: false }] }));
     const changed = await contextOf(prompt("続けて"));
     expect(changed?.event).toBe("UserPromptSubmit");
-    expect(changed?.text).toMatch(/^nd-factory: フロントでプロジェクトの設定が変わった。/);
+    expect(changed?.text).toMatch(/^nd-factory: プロジェクトの設定が変わった。/);
     expect(changed?.text).toContain("- acme/docs（サブリポジトリ");
     expect(await contextOf(prompt("続けて"))).toBeNull();
   });
