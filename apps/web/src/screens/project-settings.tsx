@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { reasonKey } from "../i18n/translate.ts";
@@ -29,12 +30,13 @@ import { type SettingsItem, SettingsFrame, useOpenItem } from "./settings/settin
 import { PaneHeading, usePaneFocus } from "./settings/settings-pane.tsx";
 import { type PendingEntry, projectNameOf, ReasonField, usePendingEntry, withdrawEntry } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
+import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { SecretNames } from "./shared/secret-names.tsx";
 import { ActionNotes, AskDialog, KeptNote } from "./shared/settings-parts.tsx";
 
-// プロジェクトの設定（R28）。8 つの項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」）。項目は 1 つだけ開き、よくする操作は行のボタンから始める。
+// プロジェクトの設定（R28）。項目の行と、足りないものの欄（docs/nd-factory/project-settings.md の「項目の行」）。項目は 1 つだけ開き、よくする操作は行のボタンから始める。
 // オフラインでは「読めない」ページで、つながっていない端末で開いても中身を出さない。割り当てを移す・取り下げる・永久にアーカイブするは
 // 確定待ちの操作で、表示したまま接続が切れたときだけ確定待ちに置ける（web-data.md の「操作の 3 つの扱い」）。
 // メンバーには操作を出さず、読む項目だけを出す（決定 120）
@@ -325,6 +327,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   // 項目の中で読むものを、行の印と今の値と、足りないものの欄に使う
   const [secrets, setSecrets] = useState<readonly Secret[] | null>(null);
   const [imagePull, setImagePull] = useState<RowFacts["imagePull"]>(null);
+  const hasLocalEnvs = useContext(FeatureFlagsContext).get("local_environment") === true;
   const { open, show } = useOpenItem(true);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [asked, setAsked] = useState<SecretAsk | null>(null);
@@ -371,7 +374,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
   else {
     const { repositories } = detail;
     const primary = repositories.find((r) => r.primary);
-    const summaries = rowSummaries(t, { project, repositories, teamName: teamNameOf(frame, project.team_id), secrets, imagePull, pending: pending !== null || withdrawalPending !== null });
+    const summaries = rowSummaries(t, { project, repositories, teamName: teamNameOf(frame, project.team_id), secrets, imagePull, pending: pending !== null || withdrawalPending !== null, localEnvs: hasLocalEnvs ? <LocalEnvsSummary {...{ client, io, returnTo }} target={{ projectId }} /> : null });
     const propsAt = (item: ProjectItemId): ProjectItemProps => ({ project, owner, action: actionAt(item), client, io, returnTo, read });
     const lost: LostSecrets = { client, io, returnTo };
     // クラウドの連携も同じプロジェクトの版で送り、リポジトリの追加は版を上げる。名前か置き場かリポジトリを送っている間は止め、前の結果と「元に戻す」を消させる
@@ -401,6 +404,7 @@ export function ProjectSettingsScreen({ client, io, frame, params, list }: Route
           onWithdrawPending={(entry) => withdrawPending(io, entry, actionAt("assignment"), reload)}
         />
       ),
+      "local-env": hasLocalEnvs ? <LocalEnvs {...{ client, io, returnTo }} target={{ projectId }} empty={<p className="nd-note">{t("local.env.askInTalk")}</p>} /> : null,
       danger: owner && pending === null ? <DangerSection read={lost} project={project} action={actionAt("danger")} locked={action.busy || action.left !== null} /> : null,
     };
     const place = project.shared_document_repository;

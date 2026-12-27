@@ -1,5 +1,6 @@
 import { type ReactNode, useContext, useId, useState } from "react";
 import { useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
@@ -483,6 +484,7 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
   const { t } = useI18n();
   const { container, asking, action } = control;
   const held = useContext(SessionFeedContext);
+  const hasLocalEnvs = useContext(FeatureFlagsContext).get("local_environment") === true;
   const title = asking === null ? null : CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
   return (
     <>
@@ -492,6 +494,11 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
           {t("local.control.unsaved.kept")} <UnsavedCounts unsaved={container.unsaved} />
         </p>
       )}
+      {container.state === "stopped" && container.stopped_local_env !== undefined && hasLocalEnvs ? (
+        <p role="status" data-part="control-local-env">
+          {t("local.env.stoppedWith")}
+        </p>
+      ) : null}
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
       {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}

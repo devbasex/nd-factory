@@ -2,7 +2,9 @@ import type { MessageFeature } from "@nd-factory/contracts/feature-flags";
 import { lazy, type ReactNode, Suspense } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
+import { LocalEnvs, LocalEnvsSummary } from "../shared/local-envs.tsx";
 import { PlaceContext } from "../shared/place.tsx";
+import { Button } from "../../ui/button.tsx";
 import { ScenarioPanel } from "../mission/mission-scenarios.tsx";
 import { AcceptanceDetail } from "./acceptance-detail.tsx";
 import { ApprovalPanel, QueuePanel } from "./approval-panel.tsx";
@@ -44,14 +46,43 @@ function RunBody({ talk, state, search, kind }: BodyProps & { kind: "run" | "tal
   );
 }
 
+/** このセッションのプロジェクトの、この PC の検証環境。閉じて始める。フィーチャートグル local_environment が Off の間と、プロジェクトの検証環境を使わないミッションのセッションでは出さない */
+function TalkLocalEnv({ talk }: Pick<BodyProps, "talk">) {
+  const { t } = useI18n();
+  const { client, io, place, container, isSession, stopped, refused, returnTo, writing, panels } = talk;
+  if (!isSession || container === null || container.consultation !== null || place.flags.get("local_environment") !== true) return null;
+  const source = { client, io, returnTo, target: { machineId: container.machine_id, projectId: container.project_id } };
+  const ask = () => {
+    writing.appendDraft(t("local.env.askDraft"));
+    // パネルが会話を覆っていれば、閉じて入力欄を見せる
+    if (panels.panel !== null) panels.closePanel();
+  };
+  return (
+    <section className="nd-queue-card" data-card="local-env" aria-label={t("local.env.title")}>
+      <details>
+        <summary>
+          {t("local.env.title")}{" "}
+          <span className="nd-note">
+            <LocalEnvsSummary {...source} />
+          </span>
+        </summary>
+        <LocalEnvs {...source} empty={<Button disabled={stopped || refused} onClick={ask}>{t("local.env.ask")}</Button>} />
+      </details>
+    </section>
+  );
+}
+
 function QueueBody({ talk, state, search }: BodyProps) {
   const { client, io, place, queueRow, approvals, queue, panels } = talk;
   const { machine_id: machineId, container_id: containerId } = place.opened;
   return (
-    <QueuePanel
-      waiting={approvals.waiting}
-      queue={talk.isSession ? <SessionQueuePanel client={client} device={io.device} machineId={machineId} containerId={containerId} waiting={approvals.asks} queue={queue.queue} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queue.receivedAt} halted={state.halted} beforeResume={queue.beforeResume} search={search} opened={panels.content} now={panels.now} ordering={queue.ordering} own={queue.own} /> : null}
-    />
+    <>
+      <TalkLocalEnv talk={talk} />
+      <QueuePanel
+        waiting={approvals.waiting}
+        queue={talk.isSession ? <SessionQueuePanel client={client} device={io.device} machineId={machineId} containerId={containerId} waiting={approvals.asks} queue={queue.queue} place={queueRow === null ? null : { machine_id: queueRow.machine_id, session_id: queueRow.session_id }} triage={queueRow ?? {}} receivedAt={queue.receivedAt} halted={state.halted} beforeResume={queue.beforeResume} search={search} opened={panels.content} now={panels.now} ordering={queue.ordering} own={queue.own} /> : null}
+      />
+    </>
   );
 }
 

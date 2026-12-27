@@ -65,6 +65,11 @@ export const STALE_READS = {
   "machine_stops.create": ["machines.list"],
   "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],
+  // 開いても、状態は変わらない
+  "local_envs.open": [],
+  "local_envs.remove": ["local_envs.list"],
+  "local_envs.start": ["local_envs.list"],
+  "local_envs.stop": ["local_envs.list"],
   "machines.create": ["machines.list"],
   "machine_detaches.create": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],

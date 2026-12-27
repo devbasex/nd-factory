@@ -129,3 +129,39 @@ export function createStreamRunner(command: string): StreamRunner {
 
 /** 標準入力の中身で `$1` のファイルを置き換えるシェルの文。`$2` は中身のバイト数で、途中で切れたら変えずに 1 で終わる */
 export const receiveFile = (mode: string): string => `new="$1.$$"; cat > "$new" && [ "$(wc -c < "$new")" -eq "$2" ] && chmod ${mode} "$new" && mv -f "$new" "$1" || { rm -f "$new"; exit 1; }`;
+
+/** 2 つの子プロセスの終わり方。先のものの標準出力は、後のものが読むので空になる */
+type PipedResult = { readonly from: CommandResult; readonly to: CommandResult };
+/** 同じコマンドを 2 つ打ち、先のものの標準出力を、後のものの標準入力へそのまま流す。中身は文字列にしない（tar を渡せる） */
+export type PipeRunner = (from: readonly string[], to: readonly string[], opts: { input: string; timeoutMs: number }) => Promise<PipedResult>;
+
+/** 本物の実行器。起動できないか、時間内に終わらなければ投げる（時間切れは `code: "ABORT_ERR"`） */
+export function createPipeRunner(command: string): PipeRunner {
+  return async (from, to, { input, timeoutMs }) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const start = (args: readonly string[]) => {
+      const child = spawn(command, [...args], { stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL" });
+      // 先に終わった相手へ書いた失敗は、終了コードで分かる
+      child.stdin.on("error", () => undefined);
+      return child;
+    };
+    const source = start(from);
+    const sink = start(to);
+    const ended = (child: typeof source, stdout: Buffer[]): Promise<CommandResult> => {
+      const stderr: Buffer[] = [];
+      child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+      return new Promise((resolve, reject) => {
+        child.on("error", reject);
+        child.on("close", (code) => resolve({ code: code ?? 1, stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8") }));
+      });
+    };
+    const out: Buffer[] = [];
+    sink.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    source.stdout.pipe(sink.stdin);
+    // 後のものが先に終わったら、先のものを書き込みで待たせない
+    sink.on("close", () => source.stdout.destroy());
+    source.stdin.end(input);
+    const [first, second] = await Promise.all([ended(source, []), ended(sink, out)]);
+    return { from: first, to: second };
+  };
+}

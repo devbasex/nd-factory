@@ -78,6 +78,30 @@
         "other_product"
       ]
     },
+    "apps/nd-runtime/session/parts/commands/claude.sh": {
+      "lines": 1,
+      "reasons": [
+        "other_product"
+      ]
+    },
+    "apps/nd-runtime/session/parts/commands/start.sh": {
+      "lines": 4,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/nd-runtime/session/parts/guides/0100-base.sh": {
+      "lines": 3,
+      "reasons": [
+        "old_mark"
+      ]
+    },
+    "apps/nd-runtime/session/parts/shared/butler.sh": {
+      "lines": 2,
+      "reasons": [
+        "old_mark"
+      ]
+    },
     "apps/nd-runtime/session/session.sh": {
       "lines": 10,
       "reasons": [

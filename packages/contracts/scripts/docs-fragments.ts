@@ -17,10 +17,23 @@ export function fragmentsOf(docs: string, document: string): Fragment[] {
     .map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") }));
 }
 
-/** 断片をつないだ文書の全体。表の行が続く所は詰め、ほかは空行で分ける（続く表が 1 つの表に読める） */
+/** 箇条書きの項目の始まり。番号の箇条書きは、番号を 1 つ目のかっこに取る */
+const LIST_ITEM = /^(?:[-*+]|(\d+)\.) /;
+/** 表の見出しの区切りの行（`| --- | :-: |`） */
+const TABLE_RULE = /^\|(?:\s*:?-+:?\s*\|)+\s*$/;
+
+/** `next` が `prev` と同じ表・同じ箇条書きの続きか（空行を挟まない）。見出しの 2 行で始まる表と、番号の有無が違う箇条書きは別のもの */
+function continues(prev: string, next: string): boolean {
+  const [first = "", second = ""] = next.split("\n");
+  if (first.startsWith("|") && prev.slice(prev.lastIndexOf("\n") + 1).startsWith("|")) return !TABLE_RULE.test(second);
+  const [before, after] = [LIST_ITEM.exec(prev), LIST_ITEM.exec(first)];
+  return before !== null && after !== null && (before[1] === undefined) === (after[1] === undefined);
+}
+
+/** 断片をつないだ文書の全体。NDF の `ndf records docs build` が組み立てる文書と同じになる（tools/test/assembled-docs.integration.test.ts が確かめる） */
 export function documentOf(docs: string, document: string): string {
-  return fragmentsOf(docs, document).reduce((text, fragment) => {
-    const row = /(^|\n)\|[^\n]*\n*$/.test(text) && fragment.text.startsWith("|");
-    return text === "" ? fragment.text : `${text.trimEnd()}${row ? "\n" : "\n\n"}${fragment.text}`;
-  }, "");
+  const parts = fragmentsOf(docs, document)
+    .map(({ text }) => text.replace(/^\n+|\n+$/g, ""))
+    .filter((text) => text !== "");
+  return parts.map((text, i) => `${i === 0 ? "" : continues(parts[i - 1] ?? "", text) ? "\n" : "\n\n"}${text}`).join("") + (parts.length === 0 ? "" : "\n");
 }

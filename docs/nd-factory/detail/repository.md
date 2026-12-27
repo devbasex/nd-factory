@@ -50,7 +50,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | まとめの文書（Git に置かない） | 断片（ふだん変える） |
 | --- | --- |
 | `docs/nd-factory/README.md`・`docs/nd-factory/design.md`・`docs/nd-factory/disk-space.md`・`docs/nd-factory/requirements.md`・`docs/nd-factory/mock/README.md` | `docs/nd-factory/fragments/<文書のパス>/<順番>[-<名前>].md` |
-| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
+| `docs/nd-factory/detail/` の `machines.md`・`machine-setup.md`・`local-conversation.md`・`web-screens.md`・`web-settings.md`・`web-panels.md`・`web-routes.md`・`web-navigation.md`・`web-foundation.md`・`web-ui.md`・`decisions.md`・`contracts.md`・`web-data.md`・`machine-security.md`・`secrets.md`・`storage-reserve.md`・`session-containers.md`・`work-repository.md`・`api.md`・`panel-layout.md`・`app-stack.md` | `docs/nd-factory/fragments/detail/<文書>/<順番>[-<名前>].md`。`covers:` は先頭の断片にある |
 | 用語集の文書（`docs/nd-factory/glossary.md`・`docs/nd-factory/glossary/*.md`） | 新しい語と改名した語は `docs/nd-factory/glossary/terms/<語>.json`。`docs/nd-factory/glossary.json` は、今ある語を直す・消すときだけ変える |
 
 - 断片は、段落・見出し・コードブロック・表の 1 行・箇条書きの 1 項目のどれか 1 つである。順番の数の昇順に並べ、同じ数の中は名前の順に並べる
@@ -112,7 +112,7 @@ AI の記憶や引継ぎの文書には、指針を書かない。1 人の AI �
 | 生成するファイル | 作り直すコマンド |
 | --- | --- |
 | `package-lock.json` | `npm install --package-lock-only` |
-| 契約の生成物（`packages/contracts/generated/**`・設定と [承認の証拠](ndf-contract.md#承認の証拠) の JSON Schema・`infra/settings.example.json`・[マシンの経路の形](contracts.md#モジュールの構成) を集めた `machine-endpoint.generated.ts`）と、API の [手元の会話の入口](machines.md#モジュールの構成) を集めた `parts.generated.ts` と、フロントの色の CSS・経路と操作の対応表・翻訳のファイルを合わせたもの | `npm run generate` |
+| 契約の生成物（`packages/contracts/generated/**`・設定と [承認の証拠](ndf-contract.md#承認の証拠) の JSON Schema・`infra/settings.example.json`・[マシンの経路の形](contracts.md#モジュールの構成) を集めた `machine-endpoint.generated.ts`）と、API の [手元の会話の入口](machines.md#モジュールの構成) を集めた `parts.generated.ts` と、[コンテナの中の手順](session-images.md#コンテナの中の手順の組み立て) の `session.sh` と、フロントの色の CSS・経路と操作の対応表・翻訳のファイルを合わせたもの | `npm run generate` |
 
 - **生成物の衝突は、作り直せば必ず解ける**。並んで進む Pull Request が同じ契約や依存を変えると、生成物だけがぶつかる。AI に手で合わせさせると、時間がかかるうえ、元と食い違う中身を作りうる
 - **`npm run generate` の組は、このコマンドが書くファイルと同じにする**。挙げ漏らしたファイルが衝突すると AI に回り、挙げすぎると生成物でないファイルの衝突を作り直しで上書きしてしまう。生成物を足したら、ここにも足す。古い生成物は CI の `check` が落とす（[契約の生成物](contracts.md#流れ)）
