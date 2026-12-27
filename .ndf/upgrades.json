@@ -41,6 +41,10 @@
       "state": "done",
       "ndf_version": "12.7.0"
     },
+    "sub-patrols": {
+      "state": "done",
+      "ndf_version": "12.20.4"
+    },
     "verify-environments": {
       "state": "done",
       "ndf_version": "12.4.49"

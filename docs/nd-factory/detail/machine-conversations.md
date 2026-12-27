@@ -15,7 +15,6 @@ covers:
   - "apps/nd-runtime/src/docker-operations.ts"
   - "apps/nd-runtime/src/docker-operations/area.ts"
   - "apps/nd-runtime/src/docker-operations/auth.ts"
-  - "apps/nd-runtime/src/docker-operations/dev-containers.ts"
   - "apps/nd-runtime/src/docker-operations/queues.ts"
   - "apps/nd-runtime/src/docker-operations/sessions.ts"
   - "apps/nd-runtime/src/conversations.ts"

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { collectResponse, type CollectRequest, type CollectResponse, type MessageState, type ProjectDocumentPlace, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
+import type { CollectRequest, CollectResponse, MessageState, ProjectDocumentPlace, SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, type DevContainer, type DevContainerRequest } from "@nd-factory/contracts/rows/local";
-import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
+import type { DevContainerCommand, DevContainersFound } from "@nd-factory/contracts/runtime-channel/dev-containers";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { COLLECT_TIMEOUT_MS, type CollectResult, type Cursor, DEV_CONTAINER_ID_FILE, DEV_RELAY_DIR } from "./collect.ts";
 import type { CommandResult } from "./command.ts";
@@ -18,6 +18,7 @@ import { sha256Hex } from "./tail.ts";
 // 持ち主がフロントかラベルで選んだコンテナにだけ、`docker exec` で配布物と hook を置き、hook が知らせた会話の会話ログを `docker exec` で読む。
 // 共有文書の置き場と `nd-doc` も、同じように置く。
 // 置くのはコンテナの中だけの場所で、利用者の settings.json と、ほかのコンテナと共有しうるホームとボリュームには書かない。
+// 置く・消す・読む・渡す順を進めるのは開発コンテナの範囲の仕事（session-jobs/dev-containers.ts）で、ここは持ち主の選びを持ち、頼まれたコマンドを打ってよいかを決めて打つ。
 // 置く前と読む前に、今も自分のコンテナかを確かめ直す。フロントからの答えと文を渡してよいかは、呼ぶ側（run.ts）が決める
 
 const DEV_DIR = "/opt/nd-runtime";
@@ -86,6 +87,11 @@ type ResponseOf<Op extends CollectRequest["op"]> = Extract<CollectResponse, { op
 /** 1 つのコンテナを読んだ結果。`fresh` が偽なら、この回は読めず、会話の一覧は前の回のもの（`reads` は空） */
 export type DevRead = { readonly containerId: string; readonly fresh: boolean; readonly result: CollectResult };
 
+/** 調べた結果と、持ち主の選び */
+export type ChosenScan = DevContainerScan & Pick<DevContainersFound, "chosen">;
+/** 調べた回に、持ち主の選びのとおりにするコンテナ。`key` は、置き終えたか消し終えたかを覚える印 */
+type Plan = { readonly choice: DevContainerChoice; readonly key: string };
+
 type Shown = { readonly container_id: string; readonly dockerId: string; readonly name: string };
 
 /** 開発コンテナの中で打つもの。`args` は `sh` の引数 */
@@ -98,6 +104,8 @@ const documentsExec = (text: string): DevExec => ({ args: placeDocumentsArgs(DEV
 type DevContainerRelayDeps = DevContainerDeps & {
   readonly bundlePath: string;
   readonly choices: readonly DevContainerChoice[];
+  /** 開発コンテナ 1 つに、会話の読み書きを頼む（session-jobs/dev-containers.ts）。できなければ null */
+  readonly ask: (dockerId: string, request: CollectRequest) => Promise<CollectResponse | null>;
   /** 作り直したコンテナに設置した。会話ログのファイルの同一性が変わっている */
   readonly onRecreated: (containerId: string) => void;
   readonly onProblem: (reason: "install_failed" | "uninstall_failed" | "not_read" | "documents_not_placed") => void;
@@ -115,6 +123,8 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
 
   /** Docker のコンテナの ID ごとの、最後に調べたときの単位と Node.js */
   let scanned: DevContainerScan["facts"] = new Map();
+  /** 最後に調べたときの、Docker のコンテナの ID ごとの、選びのとおりにするもの */
+  let plans: ReadonlyMap<string, Plan> = new Map();
 
   /** 決まったコマンドの引数と標準入力。開発コンテナの中で打つのは、ここで組むものだけ */
   const execOf = async (command: DevContainerCommand, to: { readonly container_id: string; readonly nodes: readonly string[] }): Promise<DevExec> => {
@@ -134,22 +144,13 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   const exec = (dockerId: string, { args, input, timeoutMs }: DevExec): Promise<CommandResult> =>
     deps.docker(["exec", "--interactive", "--user", "0", dockerId, "sh", ...args], { input, timeoutMs, ...(deps.signal === undefined ? {} : { signal: deps.signal }) });
 
-  /** 今も自分のコンテナかを確かめてから、中で打つ。できなければ偽 */
-  const execMine = async (added: ReadonlySet<string>, dockerId: string, command: DevExec): Promise<boolean> => {
-    try {
-      if ((await confirmMine(deps, added, [dockerId]))?.get(dockerId)?.running !== true) return false;
-      return (await exec(dockerId, command)).code === 0;
-    } catch {
-      deps.signal?.throwIfAborted();
-      return false;
-    }
-  };
-
   /** 持ち主の選びから見て、そのコマンドを打ってよいか。`input` は、会話への送信を持ち主が PC で許しているか */
   const allows = (choice: DevContainerChoice, command: DevContainerCommand, input: boolean): boolean => {
     if (command.kind === "uninstall" || !choice.shown) return command.kind === "uninstall" && !choice.shown;
-    // 会話へ何かを置くのは、送信を許しているときだけ
-    return command.kind !== "collect" || command.request.op === "collect" || input;
+    if (command.kind !== "collect" || input) return true;
+    // 会話へ何かを置くのは、送信を許しているときだけ。許しを取り消した後も、置いたものの片付けは行う
+    const { request } = command;
+    return request.op === "collect" || (request.op === "answer" && request.answer === null) || (request.op === "message" && request.message === null);
   };
 
   const change = (unit: string, to: Partial<DevContainerChoice>): void => {
@@ -178,39 +179,36 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
     }
   };
 
-  /** 選びのとおりに、置くか消す。済んだ後の一覧の 1 件を返す */
-  const settle = async (item: DevContainer, scan: DevContainerScan, added: ReadonlySet<string>): Promise<DevContainer> => {
-    const id = item.docker_container_id;
-    const facts = scan.facts.get(id);
-    const choice = choices.find((c) => c.unit === facts?.unit);
-    if (item.state !== "not_installed" || facts === undefined || choice === undefined) return item;
-    // 同じ単位のコンテナが 2 つ動いていれば、一覧の先のものだけを扱う
-    if (scan.listed.find((c) => c.state === "not_installed" && scan.facts.get(c.docker_container_id)?.unit === choice.unit) !== item) return item;
-    const { container_id, shown, unit } = choice;
-    const key = JSON.stringify([shown, facts.started_at, facts.nodes]);
-    const settled: DevContainer = shown ? { ...item, state: "shown", container_id } : item;
-    if (done.get(id) === key) return settled;
-    if (!shown) {
-      if (await execMine(added, id, await execOf({ kind: "uninstall" }, { container_id, nodes: facts.nodes }))) {
-        done.set(id, key);
-        documentPlaces.delete(id);
-        last.delete(container_id);
-        return settled;
-      }
-      deps.onProblem("uninstall_failed");
-      return { ...item, state: "shown", container_id };
+  /** 選びのとおりにするコンテナを決める */
+  const planOf = (scan: DevContainerScan): ReadonlyMap<string, Plan> => {
+    const planned = new Map<string, Plan>();
+    const units = new Set<string>();
+    for (const { docker_container_id: id, state } of scan.listed) {
+      const facts = scan.facts.get(id);
+      const choice = choices.find((c) => c.unit === facts?.unit);
+      // 同じ単位のコンテナが 2 つ動いていれば、一覧の先のものだけを扱う
+      if (state !== "not_installed" || facts === undefined || choice === undefined || units.has(choice.unit)) continue;
+      units.add(choice.unit);
+      planned.set(id, { choice, key: JSON.stringify([choice.shown, facts.started_at, facts.nodes]) });
     }
-    if (!(await execMine(added, id, await execOf({ kind: "install" }, { container_id, nodes: facts.nodes })))) {
-      deps.onProblem("install_failed");
-      return { ...item, state: "install_failed" };
-    }
+    return planned;
+  };
+
+  /** 選びのとおりに置き終えたか消し終えたことを覚える */
+  const noteSettled = ({ docker_container_id: id, name }: DevContainer, { choice, key }: Plan): void => {
+    if (done.get(id) === key) return;
     done.set(id, key);
-    if (choice.installed !== null && choice.installed.docker_container_id !== id) {
+    const { container_id, installed, shown, unit } = choice;
+    if (!shown) {
+      documentPlaces.delete(id);
+      last.delete(container_id);
+      return;
+    }
+    if (installed !== null && installed.docker_container_id !== id) {
       last.delete(container_id);
       deps.onRecreated(container_id);
     }
-    change(unit, { installed: { docker_container_id: id, name: item.name.slice(0, CONTAINER_NAME_MAX) } });
-    return settled;
+    change(unit, { installed: { docker_container_id: id, name: name.slice(0, CONTAINER_NAME_MAX) } });
   };
 
   // 会話ログのパスは、別のコンテナでも同じになる（ホームを共有していれば、同じファイルのこともある）。
@@ -219,14 +217,8 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
   const inside = (containerId: string, path: string): string => path.slice(containerId.length + 1);
 
   const ask = async <Op extends CollectRequest["op"]>(dockerId: string, request: CollectRequest & { op: Op }): Promise<ResponseOf<Op> | null> => {
-    try {
-      const result = await exec(dockerId, collectExec(request));
-      const parsed = result.code === 0 ? collectResponse.parse(JSON.parse(result.stdout)) : null;
-      return parsed?.op === request.op ? (parsed as ResponseOf<Op>) : null;
-    } catch {
-      deps.signal?.throwIfAborted();
-      return null;
-    }
+    const response = await deps.ask(dockerId, request);
+    return response?.op === request.op ? (response as ResponseOf<Op>) : null;
   };
 
   /** コンテナの答えのうち、そのコンテナの会話だけを取り、パスにコンテナの ID を付ける */
@@ -272,22 +264,35 @@ export function createDevContainerRelay(deps: DevContainerRelayDeps) {
       wanted = requests;
       return changed;
     },
-    /** 調べた一覧に持ち主の選びを当て、置くか消すかを終えた後の一覧を返す */
-    apply: async (scan: DevContainerScan, added: ReadonlySet<string>): Promise<readonly DevContainer[]> => {
+    /** 調べた一覧に持ち主の選びを当て、選びのとおりにするコンテナを返す */
+    choose: (scan: DevContainerScan): DevContainersFound["chosen"] => {
       scanned = scan.facts;
       applyWanted(scan);
       applyLabels(scan);
-      return await Promise.all(scan.listed.map((item) => settle(item, scan, added)));
+      plans = planOf(scan);
+      return [...plans].map(([id, { choice, key }]) => ({ docker_container_id: id, container_id: choice.container_id, shown: choice.shown, settled: done.get(id) === key }));
     },
+    /** 組み立て終えた一覧を受け、置き終えたか消し終えたことを覚える。調べた一覧に無いものと、会話のコンテナの ID が選びと違うものは捨てる */
+    accept: (listed: readonly DevContainer[]): readonly DevContainer[] =>
+      listed.filter((item) => {
+        const plan = plans.get(item.docker_container_id);
+        if (!scanned.has(item.docker_container_id) || (item.container_id !== undefined && item.container_id !== plan?.choice.container_id)) return false;
+        if (plan === undefined) return true;
+        const { shown } = plan.choice;
+        if ((item.state === "shown") === shown) noteSettled(item, plan);
+        else deps.onProblem(shown ? "install_failed" : "uninstall_failed");
+        return true;
+      }),
     /**
-     * nd ランタイムのコンテナが頼んだ、決まったコマンドを打つ（docker-operations/dev-containers.ts）。置くのと読むのは持ち主が表示を始めたコンテナ、消すのは表示をやめたコンテナにだけ打つ。
+     * 開発コンテナの範囲の仕事が頼んだ、決まったコマンドを打つ（docker-operations/dev-containers.ts）。置くのと読むのは持ち主が表示を始めたコンテナ、消すのは表示をやめたコンテナにだけ打つ。
      * それ以外と、今は自分のものと確かめられないコンテナなら null
      */
     run: async (added: ReadonlySet<string>, input: boolean, dockerId: string, command: DevContainerCommand): Promise<CommandResult | null> => {
       const facts = scanned.get(dockerId);
-      const choice = choices.find(({ unit }) => unit === facts?.unit);
-      if (facts === undefined || choice === undefined || !allows(choice, command, input)) return null;
-      const prepared = await execOf(command, { container_id: choice.container_id, nodes: facts.nodes });
+      // nd ランタイムを起こし直した直後と、一時的に中を見られなかった回は、前に置いたコンテナの ID で選びと結び付ける
+      const choice = choices.find(({ unit, installed }) => (facts === undefined ? installed?.docker_container_id === dockerId : unit === facts.unit));
+      if (choice === undefined || !allows(choice, command, input) || (command.kind === "install" && facts === undefined)) return null;
+      const prepared = await execOf(command, { container_id: choice.container_id, nodes: facts?.nodes ?? [] });
       return (await confirmMine(deps, added, [dockerId]))?.get(dockerId)?.running === true ? await exec(dockerId, prepared) : null;
     },
     /** 表示しているコンテナに、共有文書の置き場と `nd-doc` を置く（docs/nd-factory/shared-documents.md の「置き場をコンテナへ伝える」）。前に置いたものから変わったときだけ置き、止まっているものと置けなかったものは、次に呼ばれたときに試し直す */

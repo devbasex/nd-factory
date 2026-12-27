@@ -242,6 +242,7 @@ describe("開発コンテナ", () => {
     scan: async () => ({
       listed: [{ docker_container_id: DEV, name: "web-dev-1", source: null, state: "not_installed" }],
       facts: new Map(),
+      chosen: [],
       excluded: [
         { id: HIDDEN, name: "others-db", reason: "not_mine" },
         { id: "c".repeat(64), name: "api-dev-1", reason: "unreadable" },

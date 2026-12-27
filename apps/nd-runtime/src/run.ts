@@ -215,7 +215,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   const link = createLink(base, await readSendTimes(dir), (state) => socket.afterOk(state));
   const updates = createUpdates(link, updater, updateDue);
   const readings = createReadings(base);
-  const dev = await createDevWatch(base, collector, readings);
+  const dev = await createDevWatch(base, collector, readings, () => sessions.jobs);
   const featureFlags = createFeatureFlagHolder();
   const sessions = createSessions(base, {
     docker: sessionDocker,
