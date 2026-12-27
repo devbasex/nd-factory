@@ -100,6 +100,7 @@ export const patched = (row: SessionContainerRow, patch: Patch, now: string, rem
   update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...[...removes, ...(row.context_extension !== undefined && patch.state !== undefined && patch.state !== "running" ? ["context_extension" as const] : [])].map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict: "state_mismatch",
+  ...(patch.state === undefined || patch.state === row.state ? {} : { stateChange: { from: row.state, to: patch.state } }),
 });
 
 // マシンへの新しい指示。前の世代の知らせは、この後は受けない

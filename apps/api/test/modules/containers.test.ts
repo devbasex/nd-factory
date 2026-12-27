@@ -1228,6 +1228,27 @@ describe("ハートビート", () => {
     const reported = await send(at, { path: "/v1/machine/session_reports/create", body: { reports: [{ session_id, generation: 2, kind: "stopped" }] }, token: bodyOf(heartbeat)["token"] as string, nonce: serverNonceOf(heartbeat) });
     expect([reported.statusCode, bodyOf(reported)["results"]]).toEqual([200, ["recorded"]]);
     expect(lines.map((line) => JSON.parse(line)).filter((line) => line.reason !== undefined)).toMatchObject([{ request_id: expect.any(String), endpoint: "machine", session_id, reason: "restart_cancelled" }]);
+    // 知らせで状態が変わったことを、操作の名前と変わる前と後だけで残す（#2886）
+    const changes = lines.filter((line) => line.includes("state_from"));
+    expect(changes.map((line) => JSON.parse(line))).toMatchObject([{ operation: "machine.session_reports.create", state_from: "stopping", state_to: "stopped" }]);
+    expect(changes.join("\n")).not.toMatch(/(ses|mch|usr)_/);
+    // 読む・書くと結果は、終わりの行が持つ
+    expect(lines.map((line) => JSON.parse(line)).filter((line) => line.read_units !== undefined)).toMatchObject([{ operation: "machine.heartbeats.create" }, { operation: "machine.session_reports.create", access: "write", outcome: "ok" }]);
+  });
+
+  it("人の操作で状態が変わると、操作の名前と変わる前と後の行が残り、状態の変わらない書き込みでは残らない（#2886）", async () => {
+    const lines: string[] = [];
+    const at = setup({ logSink: (line) => lines.push(line) });
+    const session = await at.running();
+    const changes = () => lines.filter((line) => line.includes("state_from"));
+    expect(await at.call(human(OWNER), "session_containers.rename", { machine_id: MCH, session_id: session, name: "acme" }, false)).toMatchObject({ ok: true });
+    expect(changes()).toEqual([]);
+    expect(await at.change("stop", session)).toMatchObject({ ok: true });
+    expect(changes().map((line) => JSON.parse(line))).toMatchObject([{ operation: "session_containers.stop", state_from: "running", state_to: "stopping" }]);
+    expect(changes().join("\n")).not.toMatch(/(ses|mch|usr)_/);
+    // 断った要求では残らない
+    expect(await at.change("stop", `ses_${uuid(999)}`)).toMatchObject({ ok: false });
+    expect(changes()).toHaveLength(1);
   });
 
   it("PC 本体のストレージの空きを測れていないことを machines.list に出し、測れるようになって載らなくなったら消す（#1902）", async () => {

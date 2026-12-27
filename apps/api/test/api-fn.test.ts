@@ -14,7 +14,7 @@ import { dispatch, type DispatchDeps, type Handler } from "@nd-factory/core/disp
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
@@ -75,7 +75,7 @@ function setup(handler: Handler = echo) {
     clock,
     log: (context) => createLogger(context, (line) => lines.push(line)),
   };
-  return { store, lines, handle: createApiHandler(deps) };
+  return { store, lines, deps, handle: createApiHandler(deps) };
 }
 
 function event(path: string, body: string | undefined, opts: { base64?: boolean; method?: string; token?: string | null } = {}): APIGatewayProxyEventV2 {
@@ -662,6 +662,30 @@ describe("エンドポイント machine の経路", () => {
       },
     };
     expect(structured(await createApiHandler(deps)(event("/v1/machine/heartbeats/create", "{}", { token: null }), context())).statusCode).toBe(503);
+  });
+
+  it.each([
+    { path: "/v1/teams/get", body: '[{"label":"one"}]', operation: "teams.get" },
+    { path: "/v1/machine/session_reports/create", body: "{}", operation: "machine.session_reports.create" },
+  ])("残り時間が 0.5 秒を切ると、時間切れになりそうな操作の名前を 1 回だけ残す（$operation）", async ({ path, body, operation }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { lines, deps } = setup(() => new Promise(() => {}));
+    void createApiHandler({ ...deps, machine: () => new Promise(() => {}) })(event(path, body), context(10_000));
+    const near = () => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["error"] === "DeadlineNearError");
+    await vi.advanceTimersByTimeAsync(9_499);
+    expect(near()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(near()).toMatchObject([{ level: "warn", request_id: "req-1", fn: "api-fn", operation }]);
+  });
+
+  it("間に合った要求では、時間切れの手前の行を残さない", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { lines, handle } = setup();
+    await handle(event("/v1/teams/get", '[{"label":"one"}]'), context(10_000));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(lines.join("\n")).not.toContain("DeadlineNearError");
   });
 
   it("既定の依存は machine の処理を持つ", () => {

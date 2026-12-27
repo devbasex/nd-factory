@@ -2,15 +2,15 @@
 
 nd-factory 自体の開発（A）で、検証環境の関数が何をなぜ失敗したかを、セッションから調べられない。決まった集計だけを返す読み取り専用の関数（**診断の関数**）を 1 つ作り、[確認のロール](detail/pipeline.md#確認のロール) には、その関数を呼ぶ権限だけを足す。採らなかった案は[手段を比べる](#手段を比べる)にある。
 
-依頼は [#2819](https://github.com/devbasex/nd-factory/issues/2819) で、[自己診断の手段 4](self-diagnosis.md#手段-4-api-の関数の失敗の理由を読む) に当たる。[#2769](https://github.com/devbasex/nd-factory/issues/2769)（読み取りの量）と [#2809](https://github.com/devbasex/nd-factory/issues/2809)（ログとフロントの置き場の量）が待つ手段も、読み取りの権限を何度も広げないよう、ここで 1 つにまとめる。**この文書は設計で、コードと AWS の権限はまだ変えていない。**
+依頼は [#2819](https://github.com/devbasex/nd-factory/issues/2819) で、[自己診断の手段 4](self-diagnosis.md#手段-4-api-の関数の失敗の理由を読む) に当たる。[#2769](https://github.com/devbasex/nd-factory/issues/2769)（読み取りの量）と [#2809](https://github.com/devbasex/nd-factory/issues/2809)（ログとフロントの置き場の量）が待つ手段も、読み取りの権限を何度も広げないよう、ここで 1 つにまとめる。**この設計は承認済みである（[#2872](https://github.com/devbasex/nd-factory/pull/2872)）。関数のログに[足すログ](#足すログ)の 3 つは足した（[#2886](https://github.com/devbasex/nd-factory/issues/2886)）。診断の関数はまだ作っておらず、AWS の権限も変えていない。**
 
 ## 今の姿
 
 - 確認のロールが読めるログは、反映の CodeBuild の分だけである。関数のログは、ほかのチームの ID が出るので[許していない](detail/pipeline.md#このロールの形の理由)
 - 失敗の理由は、もうログにある。理由の行は `operation`（操作の名前）と `error`（例外の名前）を、要求の終わりの行は `status` と `read_units` を持つ（`packages/core/src/dispatch/dispatch.ts`・`apps/api/src/modules/machines/endpoint.ts`）。#1265 の `AccessDeniedException` も、この形で残っていた
-- 次の 3 つは、ログからも分からない
+- 次の 3 つは、設計のときはログからも分からなかった。[足すログ](#足すログ)で、分かるようにした
 
-| 分からないこと | 理由 |
+| 分からなかったこと | 理由（足す前） |
 | --- | --- |
 | 時間切れになった操作の名前（#1901） | Lambda が出す `Task timed out` の行に操作の名前が無く、要求の終わりの行も出ない |
 | 成功した要求のうち、どれが状態を変える操作か | 終わりの行に、読むだけの操作かどうかの印が無い |
@@ -113,13 +113,16 @@ aws lambda invoke --function-name "<診断の関数の名前>" --cli-binary-form
 
 ### 足すログ
 
-[分からないこと](#今の姿)の 3 つは、API の関数のログに足す。
+[分からなかったこと](#今の姿)の 3 つを、API の関数のログに足した。状態の変化の行は、状態を変える定期ジョブの関数も出す。
 
 | 足すもの | 中身 |
 | --- | --- |
-| 終わりの行の項目 | `access`（`read` か `write`。操作の定義から引く）。マシンの API の行には、結果の `outcome` も足す |
-| 時間切れの手前の行 | 残り時間が 0.5 秒を切ったときに 1 行。`operation` と `error: "DeadlineNearError"` |
+| 終わりの行の項目 | `access`（`read` か `write`。操作の定義から引く。表に無い操作は `null`）。マシンの API の行には、結果の `outcome` も足す（HTTP の状態が 400 以上なら `rejected`、ほかは `ok`） |
+| 時間切れの手前の行 | 残り時間が 0.5 秒を切ったときに warn で 1 行。`operation` と `error: "DeadlineNearError"`。残りの 0.5 秒で間に合った要求にも残る |
 | セッションの状態の変化の行 | `operation` か `job` と、`state_from`・`state_to`。セッション・PC・利用者の ID は書かない |
+
+- 状態の変化の行は、書き込みが確定した後にだけ出す。変化は書き込みの件に添えて渡すので、条件が外れて書かなかった変化は残らない（`packages/core/src/state-changes.ts`）
+- セッションを始めて行ができたときと、削除が済んで行が消えたときは、変わる前か後の状態が無いので出さない。始めた・削除を指示した・削除が済んだ知らせは、終わりの行の操作の名前（`session_containers.create`・`session_containers.delete`・`machine.session_reports.create`）で追う
 
 ## 時刻で並べて追う
 
