@@ -11,7 +11,6 @@
         "docs/operations/ci-checks.md",
         "docs/operations/editor-measurement.md",
         "docs/operations/retire-accounts-table.md",
-        "docs/nd-factory/manual/acceptance-tests.md",
         "docs/nd-factory/manual/local-environment.md"
       ]
     },
@@ -323,6 +322,15 @@
       "covers": [
         "apps/web/src/screens/project-sub-patrols.tsx",
         "apps/web/src/screens/project-sub-patrols-view.ts"
+      ]
+    },
+    {
+      "title": "「受け入れテスト」のカードのマニュアル",
+      "summary": "人にしかできない確認を「進捗」から選んで始め、結果を答える",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/acceptance-tests.md",
+      "covers": [
+        "apps/web/src/screens/local/acceptance-*"
       ]
     },
     {
