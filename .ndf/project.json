@@ -200,6 +200,7 @@
       "version_form": "datetime",
       "tag": "{version}",
       "github_release": true,
+      "ci": { "workflow": "ci.yml", "checks": ["leak-check-push"] },
       "cd": null,
       "deliveries": [
         {

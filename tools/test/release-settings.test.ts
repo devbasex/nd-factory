@@ -13,6 +13,7 @@ interface Declaration {
     release: {
       tag: string | null;
       github_release: boolean;
+      ci?: { workflow?: string; checks?: string[] };
       deliveries: { kind: string; channel?: string }[];
     };
     deploy_environments: { name: string; role: string; channel?: string; approval?: boolean }[];
@@ -29,6 +30,10 @@ describe("リリースの設定", () => {
     expect(strategy.release_strategy).toBe("trunk");
     expect(strategy.branches).toEqual({ production: "main", base: "main" });
     expect(strategy.release).toMatchObject({ tag: "{version}", github_release: true });
+  });
+
+  it("リリースの前に、NDF が全体の ci を起動し、leak-check-push の成功を待つ", () => {
+    expect(strategy.release.ci).toEqual({ workflow: "ci.yml", checks: ["leak-check-push"] });
   });
 
   it("本番の環境は、リリースの前に承認を求める", () => {
