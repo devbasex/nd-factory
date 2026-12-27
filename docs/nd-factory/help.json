@@ -157,6 +157,16 @@
       ]
     },
     {
+      "title": "「進捗」の「開発の流れ」のカードのマニュアル",
+      "summary": "PR を出してからマージまでの時間と取り消した PR の数を、前の週と比べて読む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/delivery-flow.md",
+      "covers": [
+        "apps/web/src/screens/local/delivery-flow.tsx",
+        "apps/nd-runtime/src/delivery-flow.ts"
+      ]
+    },
+    {
       "title": "「自分のIssue / Ticket」のマニュアル",
       "summary": "計画に入っていない自分の Issue とチケットを見つけ、計画に入れる",
       "section": "使い方",

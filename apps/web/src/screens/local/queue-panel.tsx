@@ -63,6 +63,7 @@ import { AcceptanceCard, AcceptanceWaitText } from "./acceptance-card.tsx";
 import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./acceptance-view.ts";
 import { landedAdds, placingAdds, type QueueAdds } from "./queue-adds.tsx";
 import { type AskNow, askedEntry, askNow } from "./queue-ask.ts";
+import { DeliveryFlowCard } from "./delivery-flow.tsx";
 import { JudgeTalksCard, RunTalkRows } from "./run-talks.tsx";
 import { talkDetailOf } from "../frame/dock-places.ts";
 import { PanelDockContext } from "../frame/panel-dock.ts";
@@ -940,6 +941,8 @@ export function QueuePanelBody({
   const placing = placingAdds(own);
   // ドラッグは、着手前のカードと「自分のIssue / Ticket」のカードをまたぐので、パネルの全体で受ける
   const dragged = (children: ReactNode) => <DragDropProvider sensors={narrow ? NO_SENSORS : DRAG_SENSORS}>{children}</DragDropProvider>;
+  // キューを 1 度も受けていない間は、集計を受けていないとも言えないので出さない
+  const flow = queue === null ? null : <DeliveryFlowCard flows={queue.delivery_flows} />;
   if (!hasQueue(queue)) {
     const empty = (
       <>
@@ -947,7 +950,14 @@ export function QueuePanelBody({
         <AcceptanceCard lists={acceptance} search={search} opened={opened} />
       </>
     );
-    if (own === null) return empty;
+    if (own === null) {
+      return (
+        <>
+          {empty}
+          {flow}
+        </>
+      );
+    }
     return dragged(
       <>
         {empty}
@@ -957,6 +967,7 @@ export function QueuePanelBody({
           </Card>
         </PlaceZone>
         <OwnIssuesCard own={own} queue={queue} />
+        {flow}
       </>,
     );
   }
@@ -1086,6 +1097,7 @@ export function QueuePanelBody({
         );
       })}
       <JudgeTalksCard talks={queue.talks} search={search} />
+      {flow}
     </div>
     </OpenedContext>,
   );

@@ -55,6 +55,7 @@ nd ランタイムは、動いているセッションのコンテナごとに�
 | 並び順を受ける印（`order`） | 名前が `supervisor` で読め、順番待ちの行があり、`ndf --version` が 12.4.31 以上のときだけ true | 項目を付けない。フロントは [並び順を変える](local-conversation.md#順番待ちの並び順を変える) 持ち手を出さない |
 | ほかのマシンが流している Issue の今の工程（`holder.step`。キューの 1 件） | `items[].holder.step`（`locked` の項目だけ）。ロックを持つマシンの名前と最後に進んだ時刻は、フロントに出さないので送らない | 項目を付けない。前のバージョンの NDF が掛けたロックでは工程が null。フロントは状態の語だけを出す |
 | 運用の Issue の次の手順（`operation`。手順の番号・行う人・すること・AI が代われない理由と、続けて同じ人が行う手順の番号。キューの 1 件） | `items[].operation`（渡している `handed` と、回答が届いた `operation_answered` の項目だけ）。文は伏せ字を通して 500 字までにし、行う人の語（`ai`・`human`）は訳さずに写す。残る手順が無ければ `step` が null | 項目を付けない。形の違うものも同じ。フロントは状態の語だけを出す（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
+| 開発の流れの指標（`delivery_flows`。リポジトリごと） | `ndf run --report` の週ごとの集計。1 時間に 1 回だけ読む（[開発の流れの指標](delivery-flow.md#値の取り方)） | 2 つの値のどちらかが無ければ、値の代わりに理由を送る。集計を 1 度も読めていなければ項目を付けない |
 | 担当者のために計画から外れた Issue の数（`outside_assignee`） | `metrics.repos[].outside_why` の `no_assignee`（担当者がいない）と `other_assignee`（ほかの人の担当）の件数の合計。番号は送らない | 項目を付けない。どちらも 0 のときも付けない |
 | 始めたリリースの進み（`release_progress`。今のステップ・バージョン・PR・始めた時刻。キューの 1 件） | 種類が `release` の `items[]` の `step`・`version`・`pr`・`started_at`。出すかを問うだけの行（`step` が無い）には付けない | 項目を付けない。フロントは名前と状態だけを出す（[進捗のカード](local-conversation.md#進捗と実行の詳細)） |
 | 実行してよい範囲の外なので計画から外れた Issue の数（`outside`） | `metrics.repos[].outside` の合計（担当者のための分を含む） | 項目を付けない。0 のときも付けない |

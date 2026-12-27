@@ -50,6 +50,7 @@ const NARROW_SPECS = {
       "activity-bar",
       "approval-panel",
       "composer-room",
+      "delivery-flow",
       "dock-panels",
       "editor-panel",
       "frame",
