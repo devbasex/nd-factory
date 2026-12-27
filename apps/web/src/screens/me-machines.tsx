@@ -19,6 +19,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { FieldAlert, TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { collectedPlaces } from "./local/group-sessions.ts";
+import { restOf } from "./local/machine-rest.ts";
 import { MachineDot } from "./local/machine-status.tsx";
 import { useForgetRemovedMachines } from "./local/session-cache.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
@@ -35,6 +36,7 @@ import { readNdfAuths } from "./setup/setup-feed.ts";
 import { projectNameOf, ReasonField } from "./shared/decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
@@ -203,7 +205,7 @@ export function MachinesScreen({ client, io, frame }: RouteScreenProps<"R19">) {
         id: "environment",
         title: "settings.machines.environment",
         state: environmentState(machine),
-        value: machine.state === "suspended" ? t("settings.machines.suspended") : <MachineSeen machine={machine} />,
+        value: machine.state === "suspended" ? t("settings.machines.suspended") : restOf(machine) === null ? <MachineSeen machine={machine} /> : <MachineStateText machine={machine} />,
         body: <Environment machine={machine} client={client} io={io} reload={read.reload} onUpdate={() => setUpdating(true)} />,
       },
       {
@@ -344,7 +346,7 @@ function MachineSeen({ machine }: { machine: Machine }) {
 
 type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void };
 
-// 動作環境。キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
+// 動作環境。休ませる・戻す（#1924）・キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
 function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps & { onUpdate: () => void }) {
   const { t } = useI18n();
   return (
@@ -355,6 +357,7 @@ function Environment({ machine, client, io, reload, onUpdate }: EnvironmentProps
       <p className="nd-note">
         <MachineSeen machine={machine} />
       </p>
+      <MachineStop key={machine.machine_id} machine={machine} client={client} io={io} reload={reload} />
       {machine.key_storage === null ? null : <p className="nd-note">{t(KEY_STORAGE_KEYS[machine.key_storage])}</p>}
       {machine.key_storage === "file" ? <p className="nd-note">{t("screens.me.machines.keyInFile")}</p> : null}
       {machine.collector_state === null ? null : <p className="nd-note">{t(COLLECTOR_KEYS[machine.collector_state])}</p>}

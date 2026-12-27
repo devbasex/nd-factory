@@ -222,6 +222,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "id": "pc-stop",
+      "audience": "user",
+      "en": {
+        "title": "Rest your PC and bring it back",
+        "summary": "Stop all work on your PC, then continue from where you left off"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",

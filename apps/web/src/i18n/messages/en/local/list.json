@@ -62,7 +62,9 @@
         "title": "Delete selected sessions? ({{count}})",
         "body": "This deletes the containers and the work in them, and cannot be undone. A session whose unsaved changes differ from the counts shown here is kept.",
         "unsaved": "Sessions with unsaved changes that will also be deleted: {{count}}. The following changes will be lost."
-      }
+      },
+      "rested": "Machine {{name}} is resting ({{count}}). Once you bring it back, its sessions appear here and can be deleted.",
+      "quit": "nd-factory was quit on machine {{name}} ({{count}}). Run `node nd-runtime.mjs start` on the PC to bring it back, and its sessions appear here and can be deleted."
     }
   }
 }

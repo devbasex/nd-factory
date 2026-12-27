@@ -48,7 +48,8 @@
         "dockerNotRestarted": "Docker stopped because the disk was full and could not be started automatically",
         "authReading": "Checking NDF authentication",
         "authMissing": "Required NDF authentication (GitHub and a Claude account) is incomplete",
-        "teamOff": "Use for this team is turned off"
+        "teamOff": "Use for this team is turned off",
+        "resting": "Resting. Press \"Bring back\" under \"Your machines\" in settings, or run `node nd-runtime.mjs start` on the PC, to use it"
       },
       "prep": {
         "heading": "Preparing the session",

@@ -4,6 +4,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { ControlButtons, controlBlock, ControlNotices, prepOf, useSessionControl } from "../src/screens/local/session-control.tsx";
 import { useResume } from "../src/screens/local/session-secrets.tsx";
 import { act } from "react";
+import { stopOf } from "./support/machine-stop.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
 // セッションの停止・再開・削除（#667）。指示を送ってからの流れは e2e（session-control.spec.ts）で確かめる
@@ -169,6 +170,18 @@ describe("停止・再開・削除のボタン", () => {
     unmountAll();
     await act(async () => answers.forEach((answer) => answer({ kind: "response", result: { ok: true, results: [{ ok: true, items: [], next_cursor: null }] } })));
     expect([answers.length, send.mock.calls]).toEqual([2, []]);
+  });
+
+  it("休ませた PC では、再開だけを止めて戻し方を出し、削除は受ける（#1924）", () => {
+    const rested = show(container({ state: "stopped" }), machine({ stop: stopOf() }));
+    expect(buttons(rested)).toEqual([["resume", true], ["delete", false]]);
+    expect(reason(rested)).toContain("「所有PC」の「戻す」");
+    expect(reason(rested)).toContain("node nd-runtime.mjs start");
+    // 再起動も断る。止める・削除する指示は届く
+    expect(buttons(show(container(), machine({ stop: stopOf({ mark: { phase: "stopping" } }) })))).toEqual([["restart", true], ["stop", false], ["delete", false]]);
+    // オフラインでも、連絡が無いことを異常として出さない
+    const away = show(container({ state: "stopping", step: "settle" }), machine({ state: "offline", stop: stopOf() }));
+    expect(away.querySelector('[data-part="control-unreachable"]')).toBeNull();
   });
 
   it("停止と再起動は確かめずに送り（#1494）、未保存の変更があるものの削除では数を示す", () => {

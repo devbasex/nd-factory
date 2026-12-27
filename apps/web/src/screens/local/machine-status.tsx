@@ -4,11 +4,12 @@ import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { MachineNotice } from "./machine-notices.ts";
+import { stoppedKindOf } from "./machine-rest.ts";
 
 // マシンの状態の点と文言の描き方。R2・R14・R17 が使う
 
 type MachineRow = ListRow<"machines.list">;
-type DotState = "online" | "offline" | "paused" | "pending" | "suspended";
+type DotState = "online" | "offline" | "paused" | "pending" | "suspended" | "rested" | "quit";
 
 // 色だけに頼らないよう、状態ごとに形の違う印にし、読み上げには文字を添える
 const DOTS: Record<DotState, { mark: string; key: MessageKey }> = {
@@ -17,11 +18,13 @@ const DOTS: Record<DotState, { mark: string; key: MessageKey }> = {
   paused: { mark: "‖", key: "local.machines.state.paused" },
   pending: { mark: "◌", key: "local.machines.state.pending" },
   suspended: { mark: "✕", key: "local.machines.state.suspended" },
+  rested: { mark: "■", key: "local.machines.state.rested" },
+  quit: { mark: "□", key: "local.machines.state.quit" },
 };
 
 export function MachineDot({ machine }: { machine: MachineRow }) {
   const { t } = useI18n();
-  const state: DotState = machine.state === "online" && machine.paused ? "paused" : machine.state;
+  const state: DotState = stoppedKindOf(machine) ?? (machine.state === "online" && machine.paused ? "paused" : machine.state);
   const dot = DOTS[state];
   if (dot === undefined) return null;
   return (

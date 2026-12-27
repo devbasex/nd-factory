@@ -3754,6 +3754,13 @@ summary.nd-run-line::after {
   padding-block: var(--space-2);
   overflow-wrap: anywhere;
 }
+.nd-rest-steps {
+  list-style: none;
+  padding: 0;
+}
+.nd-rest-steps > [aria-current="step"] {
+  font-weight: 700;
+}
 .nd-machine-item code {
   margin-inline: var(--space-1);
 }

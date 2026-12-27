@@ -7,6 +7,7 @@ import { createSystemMessageHistory } from "../src/ui/system-message-history.ts"
 import { createSystemMessages, SystemMessagesContext } from "../src/ui/system-messages.ts";
 import { NOTICE_MS, ToastStack } from "../src/ui/toast-stack.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { stopOf } from "./support/machine-stop.ts";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
 // 会話を開いた PC の知らせを、システムメッセージにする（#2224）
@@ -29,7 +30,7 @@ afterEach(() => {
 function open(first: Machine | readonly Machine[], watched: WatchedMachines = new Map([[MACHINE, false]])) {
   const history = createSystemMessageHistory({ epochMs: () => NOW });
   const store = createSystemMessages(undefined, history.record);
-  const { client, calls } = clientOf({ "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }) });
+  const { client, calls } = clientOf({ "machine_starts.create": () => ({ ok: true, item: { machine_id: MACHINE } }), "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }) });
   const node = (machines: Machine | readonly Machine[], current: boolean) => (
     <SystemMessagesContext value={store}>
       <MachineMessages machines={[machines].flat()} current={current} watched={watched} client={client as unknown as RouteClient<"R19">} io={io} reload={() => {}} />
@@ -70,6 +71,23 @@ describe("PC のシステムメッセージ", () => {
       expect(toast.querySelector("strong")!.textContent).toBe("acme-pc");
       expect(toast.querySelector("a")!.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
     }
+  });
+
+  it("休ませた PC は、オフラインと Docker の停止の代わりに休止中と「戻す」を出し、終了した PC には「戻す」を出さない（#1924）", async () => {
+    Object.defineProperty(navigator, "locks", { value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) }, configurable: true });
+    const away = { state: "offline", collector_state: "docker_unavailable" };
+    const { host, rows, read, calls } = open(machineOf({ ...away, stop: stopOf() }));
+    expect(rows()).toEqual([["rest", "action"]]);
+    expect(host.querySelector("[data-message]")!.textContent).toContain("休止中（");
+    click(buttonNamed(host, "戻す"));
+    await settle();
+    expect(calls.filter(({ name }) => name === "machine_starts.create").map(({ item }) => item)).toEqual([expect.objectContaining({ machine_id: MACHINE, generation: 7 })]);
+    read(machineOf({ ...away, stop: stopOf({ mark: { kind: "quit" } }) }));
+    expect(rows()).toEqual([["rest", "action"]]);
+    expect(host.querySelector("[data-message]")!.textContent).toMatch(/終了しました（.*node nd-runtime\.mjs start/u);
+    expect(buttonNamed(host, "戻す")).toBeUndefined();
+    read(machineOf());
+    expect(rows()).toEqual([]);
   });
 
   it("更新の途中は進み、終われば数秒で消える知らせ、失敗は対処が要る知らせになる", () => {

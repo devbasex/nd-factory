@@ -244,6 +244,16 @@
       ]
     },
     {
+      "title": "PC を休ませる・戻す",
+      "summary": "自分の PC の仕事をまとめて止め、後で続きから再開する",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "covers": [
+        "apps/web/src/screens/shared/machine-stop.tsx",
+        "apps/web/src/screens/local/machine-rest.ts"
+      ]
+    },
+    {
       "title": "ヘルプの使い方",
       "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
       "section": "使い方",

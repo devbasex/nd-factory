@@ -10,6 +10,7 @@ import { useForgetRemovedMachines } from "../src/screens/local/session-cache.ts"
 import { useSessionFeed } from "../src/screens/local/session-feed.ts";
 import { teamChoices } from "../src/screens/local/session-list.ts";
 import { type ListMode, SessionNav } from "../src/screens/local/session-nav.tsx";
+import { stopOf } from "./support/machine-stop.ts";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 
 // 枠の左の列のセッションの一覧と、チームの切り替え（docs/nd-factory/detail/local-conversation.md の「セッションの一覧」）
@@ -162,6 +163,32 @@ describe("プロジェクトの一覧を読み終えたか（#2391）", () => {
     const { host } = render(<Shown />);
     await act(async () => {});
     expect(host.querySelector("output")?.textContent).toBe(expected);
+  });
+});
+
+describe("休ませた PC（#1924）", () => {
+  const OTHER_SES = SES.replace("e401", "e402");
+  const sessions = [SES, OTHER_SES].map((id) => inContainer(id, "web", { session_id: `claude-${id.slice(-3)}` }));
+  const containers = [heldContainer(), heldContainer({ session_id: OTHER_SES })];
+  const states = (host: HTMLElement) => [...host.querySelectorAll("[data-local-session]")].map((row) => [row.getAttribute("data-local-session"), row.querySelector('[data-part="container-state"]')?.textContent ?? null]).sort();
+
+  it("休ませる操作で止めたセッションの行だけに「休止中」を出し、PC 別の一覧に知らせと「戻す」を出す", async () => {
+    const { host } = show({ machines: [machineRow({ state: "offline", stop: stopOf() })], sessions, containers, writer: true });
+    await until(() => expect(states(host)).toEqual([["claude-401", "休止中"], ["claude-402", null]]));
+    click(buttonNamed(host, "PC 別"));
+    await until(() => expect(host.querySelector('[data-notice="rest"]')).not.toBeNull());
+    expect(host.querySelector('[data-notice="rest"]')!.textContent).toMatch(/^休止中（.+ から）/u);
+    expect(buttonNamed(host, "戻す")).toBeDefined();
+    expect(host.querySelector('[data-notice="offline"]')).toBeNull();
+    expect(host.querySelector(".nd-machine-dot")!.getAttribute("data-state")).toBe("rested");
+  });
+
+  it("止めていない PC では、休止中を出さず、オフラインの知らせを出す", async () => {
+    const { host } = show({ machines: [machineRow({ state: "offline" })], sessions, containers, writer: true });
+    await until(() => expect(states(host)).toEqual([["claude-401", null], ["claude-402", null]]));
+    click(buttonNamed(host, "PC 別"));
+    await until(() => expect(host.querySelector('[data-notice="offline"]')).not.toBeNull());
+    expect(host.querySelector('[data-notice="rest"]')).toBeNull();
   });
 });
 
