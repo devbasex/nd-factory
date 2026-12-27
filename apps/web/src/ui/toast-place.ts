@@ -86,6 +86,21 @@ export function useToastShift(stack: RefObject<HTMLElement | null>, edge: "top" 
   return shift;
 }
 
+/** トーストが覆う高さを、端から離した幅も含めて --nd-toasts-space に出す。履歴の一覧が、どの行もトーストに隠れない所まで送れるよう余白に使う */
+export function useToastsSpace(stack: RefObject<HTMLElement | null>, shift: number): void {
+  useLayoutEffect(() => {
+    const element = stack.current;
+    if (element === null || typeof ResizeObserver === "undefined") return;
+    const { style } = document.documentElement;
+    const sizes = new ResizeObserver(() => style.setProperty("--nd-toasts-space", `${element.offsetHeight + shift}px`));
+    sizes.observe(element);
+    return () => {
+      sizes.disconnect();
+      style.removeProperty("--nd-toasts-space");
+    };
+  }, [stack, shift]);
+}
+
 /** トーストの中のフォーカスしていた要素が消えたら、次のトーストか、トーストへ入る前の要素へ戻す */
 export function useFocusKept(stack: RefObject<HTMLElement | null>, rows: string): void {
   const [last] = useState<{ inside: boolean; before: HTMLElement | null }>(() => ({ inside: false, before: null }));

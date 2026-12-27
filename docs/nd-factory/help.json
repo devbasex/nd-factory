@@ -266,6 +266,17 @@
       ]
     },
     {
+      "title": "消えた知らせを「システムメッセージの履歴」で見返すマニュアル",
+      "summary": "数秒で消えた知らせや閉じた知らせを読み返し、直っていない問題の対処へ進む",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/system-message-history.md",
+      "covers": [
+        "apps/web/src/screens/frame/message-history.tsx",
+        "apps/web/src/screens/frame/messages-button.tsx",
+        "apps/web/src/screens/frame/open-messages.ts"
+      ]
+    },
+    {
       "title": "ヘルプの使い方",
       "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
       "section": "使い方",

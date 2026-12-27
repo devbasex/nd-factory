@@ -11,6 +11,7 @@ import type { SessionFeed } from "../local/session-feed.ts";
 import { NewSessionDialog } from "../local/new-session-dialog.tsx";
 import { withoutPanel } from "../local/side-panel.tsx";
 import type { SideKindId } from "../../ui/panels.ts";
+import { useOpenMessages } from "./open-messages.ts";
 import { FileSearchContext, PanelDockContext, showSideKind } from "./panel-dock.ts";
 import { type Candidate, candidatesOf, findCandidates, MAX_PER_KIND } from "./search-candidates.ts";
 import { useShortcut } from "./shortcut.ts";
@@ -40,6 +41,7 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
   const dock = useContext(PanelDockContext);
   const fileSearch = useContext(FileSearchContext);
   const openList = useContext(DocumentListContext);
+  const openMessages = useOpenMessages();
   const close = () => setShown(null);
 
   const shortcut = useShortcut("k", () => setShown("search"));
@@ -73,7 +75,8 @@ export function SearchCommand({ feed, teamId, owned, onTeamList, side }: SearchC
     } else if ("open" in go) {
       if (go.open === "newSession") return setShown("newSession");
       close();
-      fileSearch?.open();
+      if (go.open === "messages") openMessages?.();
+      else fileSearch?.open();
     }
     else {
       close();

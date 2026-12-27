@@ -6,6 +6,7 @@ import { Icon } from "../../ui/button.tsx";
 import { Menu } from "../../ui/menu.tsx";
 import type { Attention } from "../settings/attention.ts";
 import { AttentionCount, attentionPath } from "../settings/settings-frame.tsx";
+import { MESSAGES_PAGE_STATE } from "../../ui/panels.ts";
 import type { BarStop } from "./activity-bar.tsx";
 import { badgeCount } from "./bell-items.ts";
 import { ThemePicker } from "./theme-choice.tsx";
@@ -24,6 +25,8 @@ export type AccountMenuProps = {
   signout: ReactNode;
   // 開いている設定のパネルのタブへ、開いていた項目のまま移る操作。パネルを開いていなければ null
   focusSettings?: (() => void) | null;
+  // システムメッセージの履歴のページの入口を出すか。下端の帯の入口が無い、スマートフォンの幅だけで渡す
+  hasMessages?: boolean;
   // アクティビティバーの人のマークの止まり方。スマートフォンの幅のヘッダーに置くときは渡さない
   stop?: BarStop;
 };
@@ -37,7 +40,7 @@ const DIRECT_ITEMS = [
 // アカウントのメニュー。人のマークから開く。設定（とその下のシークレット・通知）・マシン・ndf設定・プロジェクト・チーム・サインアウトを開き、配色テーマを選べる。設定の要対応の件数を、人のマークと「設定」に出す。
 // 一番上に名前と所属チームの数を出す。要対応があれば、その下に 1 件だけ出し、直す項目へ直に移る。出す 1 件は、設定の上の「対応する」がほかの区分から選ぶのと同じ先頭の 1 件（fewer-actions.md の「設定の入口」）。
 // 行の数はチームとプロジェクトの数で変えず、「設定」の位置を保つ（web-navigation.md の「ナビゲーション」、#1558）
-export function AccountMenu({ name, teams, team = null, projects = projectsPath(), attention, signout, focusSettings = null, stop }: AccountMenuProps) {
+export function AccountMenu({ name, teams, team = null, projects = projectsPath(), attention, signout, focusSettings = null, hasMessages = false, stop }: AccountMenuProps) {
   const { t } = useI18n();
   const { pathname, search } = useLocation();
   const me = routePath("R14");
@@ -111,6 +114,13 @@ export function AccountMenu({ name, teams, team = null, projects = projectsPath(
                 </li>
               );
             })}
+            {hasMessages ? (
+              <li>
+                <Link to={routePath("R2")} state={MESSAGES_PAGE_STATE} onClick={close} data-account="messages">
+                  {t("systemMessages.history.title")}
+                </Link>
+              </li>
+            ) : null}
             <li>
               <Link to={machines} aria-current={here(machines)} onClick={close}>
                 {t("frame.account.machines")}

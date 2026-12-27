@@ -241,6 +241,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/system-message-history.md",
+      "id": "system-message-history",
+      "audience": "user",
+      "en": {
+        "title": "Look back at system messages",
+        "summary": "Read messages that disappeared or that you closed, and go on to fix open problems"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",

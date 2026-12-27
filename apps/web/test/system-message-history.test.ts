@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
-import { createSystemMessageHistory, HISTORY_LIMIT, HISTORY_MS } from "../src/ui/system-message-history.ts";
+import { createSystemMessageHistory, HISTORY_LIMIT, HISTORY_MS, historyRowId } from "../src/ui/system-message-history.ts";
 import { createSystemMessages, type SystemMessage } from "../src/ui/system-messages.ts";
 
 // システムメッセージの履歴（#2225）。口（createSystemMessages）に渡したものが、どう残り、まとまり、消えるか
@@ -34,6 +34,7 @@ async function tabOf(device: Pick<ScreenDevice, "readSnapshot" | "remember"> | n
   return { history, close, toasts: snapshot, sync: async (messages: SystemMessage[], at = time.now, scope = "pc-1") => ((time.now = at), sync([scope], messages), history.idle()) };
 }
 const open = async (device = deviceOf()) => ({ ...device, ...(await tabOf(device.device)) });
+const clearAll = (history: ReturnType<typeof createSystemMessageHistory>) => history.clear(new Set(history.snapshot().map(historyRowId)));
 const countsOf = (history: ReturnType<typeof createSystemMessageHistory>) => history.snapshot().map(({ kind, count }) => [kind, count]);
 
 describe("まとめ", () => {
@@ -133,16 +134,65 @@ describe("まだ見ていない件数と、まとめて消すこと", () => {
 
   it("まとめて消すと端末からも消え、出したままのトーストの読み直しでは戻らない", async () => {
     const { history, sync, state, toasts } = await open();
-    await sync([docker]);
-    history.clear();
-    await sync([docker]);
+    const done = update("notice", "done", "local.runtimeUpdate.done");
+    await sync([done]);
+    clearAll(history);
+    await sync([done]);
     expect(history.snapshot()).toEqual([]);
     expect(JSON.parse(state.stored!)).toEqual({ rows: [] });
     expect(toasts()).toHaveLength(1);
   });
+
+  it("消すのは選んだ行のうち、直ったものと対処の要らないものだけで、直っていない行と選んでいない行は残る", async () => {
+    const { history, sync } = await open();
+    await sync([docker, update("notice", "done", "local.runtimeUpdate.done")], START);
+    await sync([{ ...docker, scope: "pc-2" }], START, "pc-2");
+    await sync([], START + 1_000, "pc-2");
+    const [notice] = history.snapshot().filter(({ style }) => style === "notice");
+    history.clear(new Set([historyRowId(notice!)]));
+    expect(history.snapshot().map(({ scope, kind }) => `${scope}/${kind}`).sort()).toEqual(["pc-1/collector", "pc-2/collector"]);
+    clearAll(history);
+    expect(history.snapshot()).toMatchObject([{ scope: "pc-1", resolvedAt: null }]);
+  });
+
+  it("元に戻すと消した行が端末にも戻り、消した後に届いた行も残る", async () => {
+    const { history, sync, state } = await open();
+    await sync([update("notice", "done", "local.runtimeUpdate.done")], START);
+    const undo = clearAll(history);
+    await sync([docker], START + 1_000);
+    expect(countsOf(history)).toEqual([["collector", 1]]);
+    undo();
+    await history.idle();
+    expect(countsOf(history)).toEqual([["collector", 1], ["update", 1]]);
+    expect((JSON.parse(state.stored!) as { rows: unknown[] }).rows).toHaveLength(2);
+  });
+
+  it("端末のデータの持ち主が替わった後に元に戻しても、前の持ち主の行は戻らない", async () => {
+    const { history, sync } = await open();
+    await sync([update("notice", "done", "local.runtimeUpdate.done")]);
+    const undo = clearAll(history);
+    history.attach(deviceOf().device);
+    await history.idle();
+    undo();
+    expect(history.snapshot()).toEqual([]);
+  });
 });
 
 describe("端末への書き込み", () => {
+  it("端末のデータを開いている間は読み込み中、読めれば保存でき、使えないか読めなければ保存できないと分かる", async () => {
+    const { history, state, device } = await open();
+    expect(history.storage()).toBe("saved");
+    history.attach(null, true);
+    expect(history.storage()).toBe("reading");
+    history.attach(null);
+    expect(history.storage()).toBe("unsaved");
+    state.isReadable = false;
+    history.attach(device);
+    expect(history.storage()).toBe("reading");
+    await history.idle();
+    expect(history.storage()).toBe("unsaved");
+  });
+
   it("残すのは決めた項目だけで、題・文・部品に会話の本文やシークレットがあっても入らない", async () => {
     const { sync, state } = await open();
     const record = { ...docker.record, body: "会話の本文" };

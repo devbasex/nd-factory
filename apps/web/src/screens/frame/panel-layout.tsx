@@ -26,6 +26,7 @@ import {
   useState,
 } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Icon } from "../../ui/button.tsx";
@@ -44,6 +45,7 @@ import { addCarried, type CarriedPanels, carriedFrom, focusCarried, focusedDock,
 import { BY_FOCUS, dockPlace, type DockPanels, type DockPlaces, idsOfPath, isByFocus, isSessionPath, lastDetailTab, openDocks, talkDocks } from "./dock-places.ts";
 import { documentTabs, documentUrlOfPanel, showDocument } from "./document-tabs.ts";
 import { keepHomes, keepLayout, keepSizes, keptHomes, keptLayout, keptSizes } from "./kept-layout.ts";
+import { MessageHistory } from "./message-history.tsx";
 import { type DockState, hidePanel, type PanelDock } from "./panel-dock.ts";
 import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
 import { dropPosition, fitPanes, moveToPane, type OpenHome, openPane, paneAt, type PaneSizes, sizesOf } from "./panes.ts";
@@ -260,8 +262,20 @@ function DocumentSlot({ api, containerApi, params }: IDockviewPanelProps<{ to: s
   );
 }
 
+/** システムメッセージの履歴。どの URL にも依らないので、パネルの中に直に描く */
+function MessagesSlot({ api }: IDockviewPanelProps) {
+  const { shown, box, onScroll } = useShownBody(api);
+  return (
+    <div className="nd-slot" ref={box} data-panel-host="messages" onScrollCapture={onScroll}>
+      <div className="nd-body">
+        <MessageHistory shown={shown} />
+      </div>
+    </div>
+  );
+}
+
 // サイドバーの中身は、サイドバー（side）が描く
-const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot };
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, settings: Slot, help: HelpSlot, messages: MessagesSlot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
@@ -329,6 +343,11 @@ function toggleMaximized(group: IDockviewPanel["group"]): void {
   else if (group.api.location.type === "grid" && group.api.isVisible) group.api.maximize();
 }
 
+/** そのパネルのペインで選んでいるタブへ、フォーカスを移す */
+function focusTab(panel: IDockviewPanel | undefined): void {
+  panel?.group.element.querySelector<HTMLElement>(".dv-tab.dv-active-tab")?.focus();
+}
+
 /** id のパネルがプレビューのタブなら固定する */
 function pinPanel(containerApi: DockviewApi, id: string): void {
   const panel = containerApi.getPanel(id);
@@ -376,7 +395,7 @@ function GroupActions({ activePanel, group, containerApi }: IDockviewHeaderActio
                   done();
                   moveToPane(containerApi, [activePanel], pane);
                   // 空いたペインは「⋯」ごと消えるので、キーボードで続けられるよう、動かしたタブへフォーカスを移す
-                  activePanel.group.element.querySelector<HTMLElement>(".dv-tab.dv-active-tab")?.focus();
+                  focusTab(activePanel);
                 }}
                 data-control={`move-to-${pane}`}
               >
@@ -820,6 +839,11 @@ export function PanelLayout({
       const file = openFileAt(panel.id)?.file;
       if (file !== undefined && isRead(file) && file.dirty) panel.api.setActive();
       closeOpenFile(panel.id);
+    } else if (kind === "messages") {
+      if (api === null) return;
+      hidePanel(api, panel);
+      // 閉じたタブと一緒に消えたフォーカスを、残ったタブへ置く
+      if (document.activeElement === document.body) focusTab(api.activePanel);
     } else if (isDockPanelId(panel.id)) panels.close(panel.id);
   };
   // ファイルのタブを、開いているファイルに合わせて出し入れする。どこで閉じても（「×」・確認の後・セッションの削除など）、ここで外す。URL が指していたファイルを外したら真
@@ -836,13 +860,13 @@ export function PanelLayout({
   };
   // URL が指していたファイルを閉じた後に、隣のタブへ移る。何も残っていなければ R2 の一覧へ移る
   const leaveFile = (api: DockviewApi) => {
-    const next = [api.activePanel, lastTalk.current?.activePanel, ...api.panels].find((panel) => panel != null && panel.api.component !== "side" && api.getPanel(panel.id) !== undefined);
+    const next = [api.activePanel, lastTalk.current?.activePanel, ...api.panels].find((panel) => panel != null && panel.api.component !== "side" && panel.api.component !== "messages" && api.getPanel(panel.id) !== undefined);
     pointedFile.current = null;
     if (next == null) return void latest.current.navigate(routePath("R2"), { replace: true, state: { showList: true } });
     quietly(() => next.api.setActive());
     followFocus(next);
     // 閉じたタブか本文と一緒に消えたフォーカスを、移った先のタブへ置く
-    if (document.activeElement === document.body) next.group.element.querySelector<HTMLElement>(".dv-tab.dv-active-tab")?.focus();
+    if (document.activeElement === document.body) focusTab(next);
   };
   // サイドバーを、開閉に合わせて出し入れする。中身はアクティビティバーで選ぶので、タブの列を出さない。
   // 覚えた配置は、列を出した形のものや、サイドバーを最大化したものがあるので、開き直したときもここで合わせる
@@ -956,6 +980,18 @@ export function PanelLayout({
     shown.reopen();
     followFocus(target);
   };
+
+  // システムメッセージの履歴を前に出す。URL は変えない
+  dock.state.openMessages = (api) => {
+    const panel = api.getPanel("messages") ?? api.addPanel({ id: "messages", component: "messages", title: t(PANEL_KINDS.messages.title), inactive: true, position: { referenceGroup: homeIn(api)("messages") } });
+    if (!panel.group.api.isVisible) api.exitMaximizedGroup();
+    panel.api.setActive();
+    // 押した入口（トーストと検索・コマンド）が消えて、元の要素へフォーカスを戻した後に移す
+    requestAnimationFrame(() => focusTab(panel));
+  };
+  // トグルを読み終えて Off なら、覚えた配置に残る履歴を外す
+  const flags = useContext(FeatureFlagsContext);
+  const hidesMessages = flags.size > 0 && flags.get("message_history") !== true;
 
   // 出ていないペインの側の端へ落とすとそのペインを出し、ほかはどこへ落としてもそのペインのタブにする
   const [dropResolver] = useState(() => ({
@@ -1104,6 +1140,14 @@ export function PanelLayout({
     if (isFileClosed && !opened) leaveFile(api);
     else pointedFile.current = panels.places.url !== null && isSessionFilesId(panels.places.url) ? (panelOfUrl(api, panels.places.url)?.id ?? null) : null;
   }, [ready, urlKey, panels.places, openFiles]);
+  useEffect(() => {
+    const api = dock.state.api;
+    if (!ready || api === null) return;
+    const panel = api.getPanel("messages");
+    if (hidesMessages && panel !== undefined) quietly(() => hidePanel(api, panel));
+    if (dock.state.opensMessages) dock.state.openMessages(api);
+    dock.state.opensMessages = false;
+  }, [ready, hidesMessages]);
   // 会話のつながりは一覧が届いてから分かり、後から変わるので、描くたびに、つながる会話のタブを 1 つにまとめる
   useLayoutEffect(() => {
     const api = dock.state.api;

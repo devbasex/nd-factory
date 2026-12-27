@@ -1,9 +1,10 @@
 import { type CSSProperties, type RefObject, useContext, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import { NARROW_MEDIA, useMedia } from "../screens/documents/media.ts";
+import { useOpenMessages } from "../screens/frame/open-messages.ts";
 import { Button, Icon } from "./button.tsx";
 import { messageId, type MessageStyle, type SystemMessage, SystemMessagesContext, useSystemMessages } from "./system-messages.ts";
-import { useFocusKept, useToastShift } from "./toast-place.ts";
+import { useFocusKept, useToastShift, useToastsSpace } from "./toast-place.ts";
 
 // システムメッセージをトーストで出す（docs/nd-factory/detail/web-ui.md の「システムメッセージとトースト」）。どのページでも同じ場所に置き、本文を動かさない
 
@@ -45,6 +46,14 @@ type ToastsProps = { stack: RefObject<HTMLElement | null>; edge: "top" | "bottom
 function Toasts({ stack, edge, rows, more, open, onOpen, said }: ToastsProps) {
   const { t } = useI18n();
   const shift = useToastShift(stack, edge);
+  useToastsSpace(stack, shift);
+  const store = useContext(SystemMessagesContext);
+  const openMessages = useOpenMessages();
+  // 残りは履歴で読む。出しているものも閉じて一覧を隠さない。期限のある問いだけは、答えられるよう残す
+  const toHistory = () => {
+    for (const message of store.snapshot()) if (message.first !== true) store.close(messageId(message));
+    openMessages?.();
+  };
   return (
     <section ref={stack} className="nd-toasts" aria-label={t("systemMessages.label")} data-part="toasts" style={{ "--nd-toast-shift": `${shift}px` } as CSSProperties}>
       <ul>
@@ -53,8 +62,8 @@ function Toasts({ stack, edge, rows, more, open, onOpen, said }: ToastsProps) {
         ))}
       </ul>
       {more <= 0 ? null : (
-        <Button aria-expanded={open} data-part="toast-more" onClick={() => onOpen(!open)}>
-          {open ? t("systemMessages.fold") : t("systemMessages.more", { count: more })}
+        <Button aria-expanded={openMessages === null ? open : undefined} data-part="toast-more" onClick={openMessages === null ? () => onOpen(!open) : toHistory}>
+          {open && openMessages === null ? t("systemMessages.fold") : t("systemMessages.more", { count: more })}
         </Button>
       )}
     </section>

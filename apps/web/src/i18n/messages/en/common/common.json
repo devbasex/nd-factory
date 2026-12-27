@@ -116,6 +116,7 @@
     "mission_token": "Let the AI in mission sessions operate nd-factory with your permissions",
     "connectors": "Connect external services once and use them from AI in any session (connectors)",
     "connectors_notion": "Use Notion through connectors",
-    "acceptance_tests": "Receive and return the list of acceptance tests (Off until the whole feature is ready)"
+    "acceptance_tests": "Receive and return the list of acceptance tests (Off until the whole feature is ready)",
+    "message_history": "Open the system message history"
   }
 }

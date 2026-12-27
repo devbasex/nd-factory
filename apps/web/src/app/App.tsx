@@ -59,6 +59,7 @@ import { type SidePane, useSidePane } from "../screens/frame/side-pane.ts";
 import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
+import { MessagesButton } from "../screens/frame/messages-button.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { MachineMessages, type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
@@ -76,7 +77,7 @@ import { AllowedDomainsContext } from "../ui/external-link.ts";
 import type { CATALOG } from "../ui/catalog.ts";
 import { AppFrame } from "../ui/app-frame.tsx";
 import { EmptyState } from "../ui/empty-state.tsx";
-import { bandKindOf, type EditorPanelId, DOCUMENTS_PAGE_STATE, isBandDocuments, isBandSearch, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, routedKindOf, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { bandKindOf, type EditorPanelId, DOCUMENTS_PAGE_STATE, isBandDocuments, isBandSearch, isMessagesPage, PANED_MEDIA, PANEL_KINDS, PANELS_MEDIA, itemOfDetail, routedKindOf, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { drawsInTab, type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { Button } from "../ui/button.tsx";
@@ -84,7 +85,7 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { writingHere } from "../ui/draft.ts";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { SIDE_WIDTH } from "../ui/side-width.ts";
-import { createSystemMessageHistory } from "../ui/system-message-history.ts";
+import { createSystemMessageHistory, SystemMessageHistoryContext } from "../ui/system-message-history.ts";
 import { createSystemMessages, type SystemMessages, SystemMessagesContext } from "../ui/system-messages.ts";
 import { ToastStack } from "../ui/toast-stack.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
@@ -133,6 +134,7 @@ const SideDocuments = lazy(async () => ({ default: (await import("../screens/doc
 const DocumentListPage = lazy(async () => ({ default: (await import("../screens/documents/side-documents.tsx")).DocumentListPage }));
 
 // ndf-home のリポジトリのテーマ（R24）も、同じ Markdown の部品を使う
+const MessageHistoryPage = lazy(async () => ({ default: (await import("../screens/frame/message-history.tsx")).MessageHistoryPage }));
 const EditorFileView = lazy(async () => ({ default: (await import("../screens/local/editor-file-view.tsx")).EditorFileView }));
 const SideFiles = lazy(async () => ({ default: (await import("../screens/local/side-files.tsx")).SideFiles }));
 // 接続専用のページ（R29）は、フィーチャートグルが On の人が、アプリの窓から開くときにだけ使う
@@ -895,6 +897,9 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
   // 同じく、文書の一覧も 1 つのページで開く。作業場所の上の「文書」から来て、まだプロジェクトの決まっていない間は、url が null
   const hereDocuments = paned ? null : documentUrlOf(urlTextOf(here));
   const documentsPage = (workspace && isBandDocuments(visit)) || hereDocuments?.names === false ? { url: hereDocuments } : null;
+  // システムメッセージの履歴も 1 つのページで開く。横に並べる幅ではパネルに開く
+  const hasMessages = !paned && flags.get("message_history") === true;
+  const messagesPage = hasMessages && route.id === "R2" && isMessagesPage(visit);
   const teamId = seatedTeam(feed, choice.teamId);
   const owned = (source.teams ?? []).filter((team) => team.my_role === "owner");
   // 設定の要対応は、枠が読んだチームとマシンから数える。チームの区分は、ヘッダーで選んだチームか席のある最初のチームを開く
@@ -915,6 +920,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       attention={attention}
       signout={signout === null ? null : <SignoutAction entry={signout} online={online} />}
       focusSettings={paneled && settings !== null ? () => panels.onFocus("settings") : null}
+      hasMessages={hasMessages}
       stop={stop}
     />
   );
@@ -924,7 +930,7 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
     <AnsweredContext value={answered}>
     <TalkRequestContext value={paneled ? talkRequest : null}>
     <AppFrame
-      view={route.id === "R2" && !workspace ? "list" : "main"}
+      view={route.id === "R2" && !workspace && !messagesPage ? "list" : "main"}
       sidePane={choice.side}
       activity={paned ? <ActivityBar side={choice.side} account={account} feed={feed} teamId={teamId} owned={owned} /> : null}
       teams={
@@ -960,7 +966,13 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
           setup={<SetupEntry />}
         />
       }
-      bar={<StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talk)} />}
+      bar={
+        <>
+          <StatusLine online={online} facts={online ? feed.facts : null} ndf={openNdfVersion(feed.rows, talk)} />
+          <MessagesButton />
+        </>
+      }
+      toasts={<ToastStack />}
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       sessions={{
         // ページのタブに描くルートか。会話・文書・承認待ち・問い合わせは自分のパネルに描く。設定のパネルにフォーカスがある間は、前に見ていた中身で決める
@@ -1006,13 +1018,16 @@ function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state:
       }
       routed={{ bodies: { settings: settingsBody, help: helpBody }, focus: panels.focus, onFocus: panels.onFocus, onClose: panels.onClose }}
     >
-      {documentsPage !== null ? (
+      {messagesPage ? (
+        <Suspense fallback={<Loading />}>
+          <MessageHistoryPage />
+        </Suspense>
+      ) : documentsPage !== null ? (
         <PhoneDocuments deps={deps} state={state} io={io} url={documentsPage.url} choice={documentChoice} />
       ) : workspace ? <PhoneWorkspace deps={deps} state={state} io={io} searching={isBandSearch(visit)} /> : pageShown === null ? <NoConversation /> : screenOf(pageShown, panels.chatKept)}
     </AppFrame>
     <OpenFilesKeeper client={filesClient} />
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={storageClient} io={io} reload={feed.reload} />
-    <ToastStack />
     {current === null || current.machine_id === given?.machine_id ? null : <Navigate to={`${sessionPath(current)}${search}`} replace state={visit} />}
     </TalkRequestContext>
     </AnsweredContext>
@@ -1187,7 +1202,6 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
   const [history] = useState(() => createSystemMessageHistory(clock));
   const [systemMessages] = useState(() => createSystemMessages(undefined, history.record));
-  useEffect(() => history.attach(device?.screen ?? null), [history, device]);
   const [watched, setWatched] = useState<WatchedMachines>(new Map());
   const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
   useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
@@ -1199,6 +1213,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const offlineData = routeId === "R29" ? undefined : deps.offlineData;
   const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
   const [deviceProblem, setDeviceProblem] = useState<DeviceProblem | null>(null);
+  useEffect(() => history.attach(device?.screen ?? null, deviceOpening), [history, device, deviceOpening]);
   useEffect(() => {
     if (offlineData === undefined) return;
     let stop: (() => void) | undefined;
@@ -1253,6 +1268,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                               <SaasAdminContext value={saasAdmin}>
                                 <SaasLeftContext value={saasLeft}>
                                   <SystemMessagesContext value={systemMessages}>
+                                  <SystemMessageHistoryContext value={history}>
                                     <ContextExtension deps={deps} state={state} />
                                     {frameless || flags.get("local_browser") !== true ? null : <ChromePresence deps={deps} state={state} />}
                                     <WatchMachineContext value={watch}>
@@ -1262,6 +1278,7 @@ function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                         </NewSessionDraftContext>
                                       </WatchedContext>
                                     </WatchMachineContext>
+                                  </SystemMessageHistoryContext>
                                   </SystemMessagesContext>
                                 </SaasLeftContext>
                               </SaasAdminContext>

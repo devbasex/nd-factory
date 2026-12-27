@@ -2,9 +2,8 @@ import { createContext, useContext, useEffect, useMemo } from "react";
 import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatDateTime } from "../../i18n/format.ts";
 import { machineSettingsPath, routePath } from "../../routes/route-table.ts";
-import { messageId, type MessageLine, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
+import { lineText, messageId, type MessageLine, type MessageStyle, type SystemMessage, SystemMessagesContext } from "../../ui/system-messages.ts";
 import { type MachineNotice, machineNotices } from "../local/machine-notices.ts";
 import { UPDATE_GROUP_SCOPE, updateGroups, updateMessage } from "./runtime-update.tsx";
 
@@ -61,14 +60,13 @@ export function MachineMessages({ machines, current, watched, client, io, reload
   const i18n = useI18n();
   const store = useContext(SystemMessagesContext);
   const messages = useMemo(() => {
-    const { t, locale, timeZone } = i18n;
+    const { t } = i18n;
     const groups = updateGroups(machines, (id) => watched.has(id), i18n);
     const own = machines.flatMap((machine): SystemMessage[] => {
       const saysOffline = watched.get(machine.machine_id);
       if (saysOffline === undefined) return [];
       const base = { scope: machine.machine_id, title: machine.name };
       const link = (key: "local.notices.updateSteps" | "systemMessages.openEnvironment") => <Link to={machineSettingsPath(machine.machine_id)}>{t(key)}</Link>;
-      const textOf = ({ key, values }: MachineNotice) => t(key, { ...values, ...(values?.at === undefined ? {} : { at: formatDateTime(values.at, { locale, timeZone }) }) });
       const notices = machineNotices(machine);
       const outdated = notices.find(({ kind }) => kind === "outdated");
       const update = updateMessage({ machine, client, io, returnTo: routePath("R19"), reload, steps: link("local.notices.updateSteps") }, i18n, outdated === undefined ? null : lineOf(outdated));
@@ -82,7 +80,7 @@ export function MachineMessages({ machines, current, watched, client, io, reload
             // 受信が途絶えた時刻が違えば、別の出来事である
             mark: kind === "offline" ? `${key}:${values?.at ?? ""}` : key,
             style: NOTICE_STYLES[kind],
-            text: textOf(notice),
+            text: lineText(lineOf(notice), i18n),
             record: { lines: [lineOf(notice)], targets: [{ machine_id: machine.machine_id }] },
             detail: link(steps === true ? "local.notices.updateSteps" : "systemMessages.openEnvironment"),
             quiet: kind === "offline" && saysOffline,
