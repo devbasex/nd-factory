@@ -18,7 +18,7 @@
 * { box-sizing: border-box; min-width: 0 }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.7 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
 h1, h2, p, ol, dl, dd { margin: 0 }
-h1 { font-size: 20px } h2 { font-size: 16px }
+h1 { font-size: 20px } h2 { font-size: 16px } h3 { margin: 0; font-size: 15px }
 .mute { color: var(--mute); font-size: 13px }
 button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
 button:disabled { opacity: .5; cursor: not-allowed }
@@ -32,7 +32,8 @@ button:disabled { opacity: .5; cursor: not-allowed }
 main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 380px; align-items: start }
 main[data-view=phone] { max-width: 390px; grid-template-columns: minmax(0, 1fr) }
 @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr) } }
-main h1, #said { grid-column: 1 / -1 }
+main h1, #said, main[data-page=machine] .card { grid-column: 1 / -1 }
+.env { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line) }
 .card { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
 .warn { padding: 10px 12px; border-radius: 8px; background: var(--warnbg) }
 .acts { display: flex; flex-wrap: wrap; gap: 8px }
@@ -54,7 +55,8 @@ dialog form { display: grid; gap: 12px }
 </head>
 <body>
 <div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
-<label>場面 <select id="scene"><option value="running">1 動作中</option><option value="preparing">2 準備中</option><option value="stopped">3 停止中</option><option value="failed">4 起動できない</option><option value="offline">5 所有PC がオフライン</option><option value="none">6 まだ無い</option><option value="remote">7 Tailscale が未設定</option></select></label>
+<label>場所 <select id="page"><option value="project">プロジェクト</option><option value="machine">所有PC</option></select></label>
+<label>場面 <select id="scene"><option value="running">1 動作中</option><option value="shared">2 動作中・ほかのセッションも動いている</option><option value="preparing">3 準備中</option><option value="stopped">4 停止中・本人が止めた</option><option value="idle">5 停止中・使わなかった</option><option value="linked">6 停止中・最後のセッションが止まった</option><option value="rested">7 停止中・PC を休ませた</option><option value="storage">8 停止中・空きが少ない</option><option value="nospace">9 空きが足りず動かせない</option><option value="failed">10 起動できない</option><option value="offline">11 所有PC がオフライン</option><option value="none">12 まだ無い</option><option value="remote">13 Tailscale が未設定</option></select></label>
 <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
 <label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
 <main id="main"></main>
@@ -68,7 +70,7 @@ dialog form { display: grid; gap: 12px }
 const $ = (id) => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const main = $("main");
-for (const id of ["scene", "view", "color"]) {
+for (const id of ["page", "scene", "view", "color"]) {
   if (query.has(id)) $(id).value = query.get(id);
   $(id).onchange = () => { S.said = ""; draw(); };
 }
@@ -77,45 +79,82 @@ const go = (scene, said = "") => { $("scene").value = scene; S.said = said; draw
 // same は「このブラウザーは所有PC か」の答え。null はまだ聞いていない
 const S = { said: "", same: null };
 const URLS = { same: "http://shop.localhost:18081", other: "https://macbook.example-tailnet.ts.net:18081" };
+// 止まっている場面と、その理由の文。どれも色の付き方は停止中と同じ
+const KEPT = "データは残っています。";
+const REASON = {
+  stopped: `止めました。${KEPT}`,
+  idle: `1 時間使わなかったので、止めました。${KEPT}`,
+  linked: `最後のセッションが止まったので、止めました。${KEPT}`,
+  rested: `PC を休ませたので、止めました。${KEPT}`,
+  storage: `ストレージの空きが少ないので、止めました。${KEPT}`,
+};
 const LABEL = { running: "動作中", preparing: "準備中", stopped: "停止中", failed: "起動できません", offline: "所有PC がオフラインです" };
 // 390 px の幅のときは、所有PC ではないので聞かない
 const phone = () => $("view").value === "phone";
 
 const button = (op, text, kind = "", off = false) => `<button data-op="${op}" class="${kind}" ${off ? "disabled" : ""}>${text}</button>`;
-const facts = `<dl class="facts"><dt>動いているコード</dt><dd>feature/cart（12:10 に反映）</dd><dt>動いている PC</dt><dd>MacBook Pro</dd></dl>`;
-const detail = `<details><summary>くわしく</summary><pre>web  メモリ 312 MB / 1 GB
-db   メモリ  88 MB / 512 MB
-データ 1.2 GB</pre></details>`;
+const facts = `<dl class="facts"><dt>コード</dt><dd>feature/cart（12:10 に反映）</dd><dt>動かす PC</dt><dd>MacBook Pro</dd></dl>`;
+// 「動かす」「止める」のすぐ上に出す
+const memory = { on: `<p data-memory>メモリ 0.5 GB を使っています（うち DB 0.1 GB）</p>`, off: `<p data-memory>メモリは使っていません（動かすと約 0.5 GB）</p>` };
+const detail = `<details><summary>くわしく</summary><pre>web  メモリ 480 MB / 1 GB
+db   メモリ  60 MB / 512 MB
+データ 1.2 GB・作り直せるもの 4.4 GB</pre></details>`;
 
+const running = () => `${facts}${memory.on}<div class="acts">${button("open", "アプリを開く", "pri")}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>
+    <p class="mute">1 時間使わないか、最後のセッションが止まると、止まります。データは残ります。</p>${detail}`;
+const stopped = (reason) => `<p data-reason>${reason}</p>${facts}${memory.off}<div class="acts">${button("start", "動かす", "pri")}${button("open", "アプリを開く", "", true)}${button("remove", "消す", "danger")}</div>`;
 const BODY = {
-  running: () => `${facts}<div class="acts">${button("open", "アプリを開く", "pri")}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>
-    <p class="mute">24 時間使わないと止まります。データは残ります。</p>${detail}`,
-  preparing: () => `<p>イメージを組み立てています（初回は数分かかります）</p><div class="acts">${button("open", "アプリを開く", "pri", true)}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>`,
-  stopped: () => `<p>24 時間使わなかったので止めました。データは残っています。</p>${facts}<div class="acts">${button("start", "動かす", "pri")}${button("open", "アプリを開く", "", true)}${button("remove", "消す", "danger")}</div>`,
-  failed: () => `<p class="warn">web が起動しませんでした。会話で「検証環境を直して」と頼めます。</p><pre>Error: connect ECONNREFUSED db:5432</pre>
+  running,
+  shared: running,
+  ...Object.fromEntries(Object.entries(REASON).map(([scene, reason]) => [scene, () => stopped(reason)])),
+  preparing: () => `<p>イメージを組み立てています（初回は数分かかります）</p>${memory.on}<div class="acts">${button("open", "アプリを開く", "pri", true)}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>`,
+  nospace: () => `<p class="warn">ストレージの空きが足りないので、動かせません。あと 3 GB 空けてください（使う見込み 5 GB）。</p>${memory.off}<div class="acts">${button("space", "ストレージの内訳を見る", "pri")}${button("start", "動かす", "", true)}${button("open", "アプリを開く", "", true)}${button("remove", "消す", "danger")}</div>`,
+  failed: () => `<p class="warn">web が起動しませんでした。会話で「検証環境を直して」と頼めます。</p><pre>Error: connect ECONNREFUSED db:5432</pre>${memory.off}
     <div class="acts">${button("start", "もう一度動かす", "pri")}${button("open", "アプリを開く", "", true)}${button("remove", "消す", "danger")}</div>`,
   offline: () => `<p>最後に届いた状態: 動作中（11:40）。MacBook Pro がつながると操作できます。</p><div class="acts">${button("open", "アプリを開く", "pri", true)}${button("stop", "止める", "", true)}${button("remove", "消す", "danger", true)}</div>`,
   none: () => `<p>アプリを所有PC の中で動かして、試せます。</p><div class="acts">${button("ask", "AI に作ってもらう", "pri")}</div>`,
   remote: () => `${facts}<div class="warn"><p><b>この端末から開くには、Tailscale が要ります（無料）</b></p>
     <ol><li>MacBook Pro とこの端末に Tailscale を入れる</li><li>両方で同じアカウントにログインする</li></ol>
     <p class="mute">PC の名前が、証明書の公開の台帳に載ります。本名や会社名が入っていれば、先に PC の名前を変えてください。</p></div>
-    <div class="acts">${button("ready", "入れたので、つなぐ", "pri")}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>`,
+    ${memory.on}<div class="acts">${button("ready", "入れたので、つなぐ", "pri")}${button("stop", "止める")}${button("remove", "消す", "danger")}</div>`,
 };
+const stateOf = (scene) => (scene === "remote" || scene === "shared" ? "running" : scene in REASON || scene === "nospace" ? "stopped" : scene);
+const env = (scene) => { const state = stateOf(scene); return `${state === "none" ? "" : `<p class="state" data-label><span class="dot" aria-hidden="true"></span>${LABEL[state]}</p>`}${BODY[scene]()}`; };
+
+const PAGES = {
+  project: (scene) => {
+    const live = ["running", "shared", "preparing", "remote", "failed"].includes(scene);
+    return `<h1>acme/shop</h1>${said()}
+    <section class="card" aria-label="会話"><h2>会話</h2><p class="talk">カートの数が増えない不具合を直しました。検証環境で開いて試せます。</p>
+      <p class="mute">${scene === "shared" ? "このプロジェクトでは、ほかに 1 つのセッションが動いています。" : live ? "このプロジェクトで動いているセッションは、これだけです。" : ""}</p>
+      ${live ? `<div class="acts">${button("end", "セッションを止める")}</div>` : ""}</section>
+    <section class="card" aria-label="検証環境" data-state="${stateOf(scene)}"><h2>検証環境</h2>${env(scene)}</section>`;
+  },
+  machine: (scene) => `<h1>所有PC: MacBook Pro</h1>${said()}
+    <section class="card" aria-label="この PC の検証環境"><h2>検証環境</h2>
+      <section class="env" aria-label="検証環境" data-state="${stateOf(scene)}"><h3>acme/shop</h3>${env(scene)}</section>
+      <section class="env" aria-label="acme/blog の検証環境" data-state="stopped"><h3>acme/blog</h3><p class="state"><span class="dot" aria-hidden="true"></span>停止中</p>
+        <p>${REASON.idle}</p><p class="mute">データ 0.4 GB</p><p>メモリは使っていません（動かすと約 0.9 GB）</p>
+        <div class="acts">${button("other", "動かす", "", scene === "offline")}${button("other", "消す", "danger", scene === "offline")}</div></section></section>`,
+};
+const said = () => `<p id="said" role="status" ${S.said === "" ? "hidden" : ""} class="warn">${S.said}</p>`;
 
 function draw() {
   const { value: scene } = $("scene");
   main.dataset.view = $("view").value;
   document.documentElement.dataset.color = $("color").value;
-  const state = scene === "remote" ? "running" : scene;
-  main.innerHTML = `<h1>acme/shop</h1><p id="said" role="status" ${S.said === "" ? "hidden" : ""} class="warn">${S.said}</p>
-    <section class="card" aria-label="会話"><h2>会話</h2><p class="talk">カートの数が増えない不具合を直しました。検証環境で開いて試せます。</p><p class="mute">セッションを止めても、検証環境は動き続けます。</p></section>
-    <section class="card" aria-label="検証環境" data-state="${state}"><h2>検証環境</h2>${state === "none" ? "" : `<p class="state" data-label><span class="dot" aria-hidden="true"></span>${LABEL[state]}</p>`}${BODY[scene]()}</section>`;
+  main.dataset.page = $("page").value;
+  main.innerHTML = PAGES[$("page").value](scene);
   main.querySelectorAll("[data-op]").forEach((el) => { el.onclick = () => OPS[el.dataset.op](); });
 }
 const openAt = (place) => { S.said = `（モック）新しいタブで ${URLS[place]} を開きました`; draw(); };
 const OPS = {
   open: () => { if (phone()) openAt("other"); else if (S.same === null) $("where").showModal(); else openAt(S.same); },
-  stop: () => go("stopped", "止めました。「動かす」で戻せます。"),
+  stop: () => go("stopped"),
+  // ほかのセッションが動いていれば、検証環境は止めない
+  end: () => { if ($("scene").value === "shared") go("running", "セッションを止めました。"); else go("linked", "セッションを止めました。検証環境も止めました。"); },
+  space: () => { S.said = "（モック）所有PC の「ストレージ」を開きました"; draw(); },
+  other: () => { S.said = "（モック）acme/blog の操作は、見た目だけです"; draw(); },
   start: () => go("running", "動かしました。"),
   remove: () => $("remove").showModal(),
   ask: () => go("preparing", "会話で頼みました。"),
