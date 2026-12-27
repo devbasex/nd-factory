@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { hookCommand } from "../src/hook.ts";
 import { sessionLanguageText } from "../src/session-language.ts";
-import { listMessages, putMessage } from "../src/messages.ts";
+import * as messages from "../src/messages.ts";
 import { main } from "../src/main.ts";
-import { listQuestions, putAnswer } from "../src/questions.ts";
+import * as questions from "../src/questions.ts";
 import { listSessions } from "../src/sessions.ts";
 import { processStart } from "../src/processes.ts";
 import type * as SessionLanguageModule from "../src/session-language.ts";
@@ -22,6 +22,35 @@ vi.mock("../src/session-numbers.ts", async (importOriginal) => ({ ...(await impo
 vi.mock("../src/session-project.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionProjectModule>()), SESSION_PROJECT_FILE: "/nonexistent/project.json" }));
 
 const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
+
+const { listMessages } = messages;
+const { listQuestions } = questions;
+const realTimeout = globalThis.setTimeout;
+/** hook が次に見に行くまでの長さ（questions.ts の POLL_MS） */
+const POLL_MS = 500;
+let placing = false;
+// hook の見回りを、待たずに進める。文か答えを置いている間は進めず、置いた直後の状態を hook が先に変えないようにする
+beforeEach(() => {
+  vi.stubGlobal("setTimeout", (run: () => void, ms?: number) => {
+    const step = (): void => (placing ? void realTimeout(step, 5) : run());
+    return ms === POLL_MS ? realTimeout(step, 5) : realTimeout(run, ms);
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+async function whilePaused<T>(place: () => Promise<T>): Promise<T> {
+  placing = true;
+  try {
+    // 見に行っている途中の hook が、待ちに戻るまで
+    await new Promise((resolve) => realTimeout(resolve, 20));
+    return await place();
+  } finally {
+    placing = false;
+  }
+}
+const putMessage = (...args: Parameters<typeof messages.putMessage>) => whilePaused(() => messages.putMessage(...args));
+const putAnswer = (...args: Parameters<typeof questions.putAnswer>) => whilePaused(() => questions.putAnswer(...args));
 
 let home: string;
 let state: string;

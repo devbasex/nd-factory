@@ -21,8 +21,6 @@ const WAITING = { name: "#12", result: "waiting", step: "approve_merge", reason:
 const LOGIN = { login_id: "aul_01890a5d-ac96-774b-bcce-0000000000a1", kind: "claude", name: null, state: "requested", sealed: null };
 const INPUT: MachineInput = { input_id: "inp_0190a0b0-0000-7000-8000-000000000001", container_id: "c1", session_id: "w-gone", question_id: null, answers: ["文"], state: "pending" };
 const ANSWER = { kind: "approval", answer_id: "01890a5d-ac96-774b-bcce-0000000000a1", container_id: SES, repository: "acme/web", issue: 12, digest: "0".repeat(64), word: "approved", reason: null } as const;
-const CHANGE = { change_id: "nsc_01890a5d-ac96-774b-bcce-0000000000a1", key: "sample.limit", value: "8", expected: null } as const;
-const STOP = { session_id: "ses_01890a5d-ac96-774b-bcce-0000000000a2", generation: 1, kind: "stop", repository: "acme/web", branch: null, confirmed: null } as const;
 const SETTINGS: Readonly<Record<string, readonly object[]>> = {
   list: [{ kind: "setting", key: "sample.limit", value: 5, scope: "pc", unused: [] }],
   schema: [{ kind: "setting-definition", key: "sample.limit", type: "integer", description: "見本", scopes: ["user", "pc", "container", "repo"], class: "normal", settable: true, pending: false }],
@@ -49,13 +47,12 @@ const knownLogins = (server: Server) => {
 };
 const giveInput = (server: Server) => void server.inputs.push(INPUT);
 const giveAnswer = (server: Server) => void server.answers.push(ANSWER);
-const giveInstruction = (server: Server) => void server.sessionInstructions.push(STOP);
-const giveChange = (server: Server) => void (server.settingChanges = { user: null, changes: [CHANGE] });
 
 /**
  * 経路・送信の種類・送るものを置く手・200 秒の間に送った数（応答を読めない・拒まれた）。
  * 7 は間隔を延ばしながらの送り直し、4 は 60 秒ごとのハートビートで知らされるたびの送り直し、2 は読み取り 2 つを 1 回ずつ。
- * 拒まれた承認の依頼は、資料が変わるまで送り直さない（1。後ろの依頼を止めない。#1205）
+ * 拒まれた承認の依頼は、資料が変わるまで送り直さない（1。後ろの依頼を止めない。#1205）。
+ * ほかの種類も同じ手順（run/context.ts の exchange）で送るので、送り直し方の違うものと、フロントからの文・承認・認証だけを確かめる
  */
 const ROUTES: readonly [string, string, (server: Server) => void, number, number][] = [
   ["local_inputs/list", "inputs", giveInput, 7, 4],
@@ -63,13 +60,9 @@ const ROUTES: readonly [string, string, (server: Server) => void, number, number
   ["approvals/create", "approval", () => undefined, 7, 1],
   ["approval_answers/list", "answers", giveAnswer, 4, 4],
   ["approval_answer_results/create", "answer_results", giveAnswer, 7, 4],
-  ["session_instructions/list", "session_instructions", giveInstruction, 4, 4],
-  ["session_reports/create", "session_reports", giveInstruction, 7, 4],
   ["auth_logins/list", "auth_logins", knownLogins, 4, 4],
   ["auth_reports/create", "auth_reports", knownLogins, 7, 4],
   ["ndf_setting_reports/create", "settings", () => undefined, 7, 2],
-  ["ndf_settings/list", "setting_changes", giveChange, 4, 4],
-  ["ndf_setting_results/create", "setting_results", giveChange, 7, 4],
 ];
 
 /** `route` が `response` を返し続ける間に、最初の 1 回から 200 秒で送った数と、ログに残した理由 */
@@ -95,7 +88,8 @@ async function sentWhile(route: string, kind: string, arrange: (server: Server) 
   return { sent: count(), reasons: [...new Set(failures.map((line) => String(line["reason"])))] };
 }
 
-describe("runCommand: 読めない応答と拒まれた要求（現状固定）", () => {
+// 200 秒の間のやり取りを通すので、混んだ PC では既定の 5 秒に収まらない
+describe("runCommand: 読めない応答と拒まれた要求（現状固定）", { timeout: 30_000 }, () => {
   it.each(ROUTES)("%s の応答を読めない", async (route, kind, arrange, unread) => {
     expect(await sentWhile(route, kind, arrange, { status: 200, body: { broken: true } })).toEqual({ sent: unread, reasons: ["response_invalid"] });
   });

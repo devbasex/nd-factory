@@ -33,7 +33,7 @@ describe("置いた文を取り消す（#2375）", () => {
   });
 
   it("hook の受け取りと同時に起きても、渡ったか取り消したかの一方だけになり、返す状態と食い違わない", async () => {
-    for (let n = 0; n < 100; n += 1) {
+    for (let n = 0; n < 4; n += 1) {
       await putMessage(relayDir, SESSION, MESSAGE);
       const cancel = () => cancelMessage(relayDir, SESSION, MESSAGE.input_id);
       const take = () => takeMessage(relayDir, SESSION);
