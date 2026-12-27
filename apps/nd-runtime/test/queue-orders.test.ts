@@ -2,6 +2,7 @@ import { queueOrderResult, type QueueOrderWanted } from "@nd-factory/contracts/m
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { createQueueOrderRunner } from "../src/queue-orders.ts";
+import { localJobs } from "./fixtures/session-jobs.ts";
 
 // フロントで決めた順番待ちの並び順を、コンテナの中の `ndf supervisor --order` へ渡す（#1580）
 
@@ -27,7 +28,7 @@ function fakeContainer(answer: CommandResult = json(0, { status: "ok", items: []
 }
 
 async function process(container: ReturnType<typeof fakeContainer> | null, ...orders: QueueOrderWanted[]) {
-  const runner = createQueueOrderRunner({ sessionPlace: async (id) => (container !== null && id === SESSION ? { container_id: id, run: container.run } : null), onDone: () => undefined });
+  const runner = createQueueOrderRunner({ jobs: localJobs((_id, command) => container!.run(command)), isRunning: async (id) => container !== null && id === SESSION, onDone: () => undefined });
   runner.accept(orders);
   await runner.idle();
   const results = [...runner.results()];
@@ -85,9 +86,10 @@ describe("指示を順に打つ仕組み（現状固定）", () => {
     let done = 0;
     let broken = true;
     const runner = createQueueOrderRunner({
-      sessionPlace: async (id) => {
+      jobs: localJobs((_id, command) => container.run(command)),
+      isRunning: async (id) => {
         if (broken) throw new Error("読めない");
-        return id === SESSION ? { container_id: id, run: container.run } : null;
+        return id === SESSION;
       },
       onDone: () => void (done += 1),
     });
@@ -107,7 +109,7 @@ describe("指示を順に打つ仕組み（現状固定）", () => {
     const stop = new AbortController();
     stop.abort();
     let done = 0;
-    const runner = createQueueOrderRunner({ sessionPlace: async (id) => ({ container_id: id, run: container.run }), signal: stop.signal, onDone: () => void (done += 1) });
+    const runner = createQueueOrderRunner({ jobs: localJobs((_id, command) => container.run(command)), isRunning: async () => true, signal: stop.signal, onDone: () => void (done += 1) });
     runner.accept([wanted()]);
     await runner.idle();
     expect(container.calls).toEqual([]);
@@ -117,7 +119,7 @@ describe("指示を順に打つ仕組み（現状固定）", () => {
 
   it("送っていない結果は sent で受けたものだけを消す", async () => {
     const container = fakeContainer();
-    const runner = createQueueOrderRunner({ sessionPlace: async (id) => ({ container_id: id, run: container.run }), onDone: () => undefined });
+    const runner = createQueueOrderRunner({ jobs: localJobs((_id, command) => container.run(command)), isRunning: async () => true, onDone: () => undefined });
     runner.accept([wanted(), wanted({ order_id: "01890a5d-ac96-774b-bcce-0000000000d2" })]);
     await runner.idle();
     const [first, second] = runner.results();

@@ -1,11 +1,12 @@
 import { askIdOf, knowsStatusVersion, NDF_RUN_STATUS_VERSIONS, NDF_STATUS_ARGS, NDF_SUPERVISOR_NAMES, NDF_SUPERVISOR_STATUS_VERSIONS, NDF_SUPERVISOR_STATUS_ARGS, ndfRunArgs, ndfRunOnceArgs, type NdfRunCommand, ndfStatusItem, ndfStatusOutput, ndfSupervisorAnswerArgs, ndfSupervisorAskArgs, ndfSupervisorAsking, ndfSupervisorOrderArgs, ndfVersionAtLeast } from "@nd-factory/contracts/ndf-run";
 import { STOP_TEXT_MAX } from "@nd-factory/contracts/rows/common";
+import type { PlanFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { z } from "zod";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { type Approval, approvalOf, cut, type SupervisorApproval, supervisorApprovalOf } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
-import { type PlanFacts, planFactsOf } from "./plan-facts.ts";
+import { planFactsOf } from "./plan-facts.ts";
 import { isErrno } from "./state.ts";
 
 // セッションのコンテナの中の `ndf run` を、NDF の公開の口だけで読み、答えを渡す。待っている承認は `ndf run --status`、答えを渡せる版かは `ndf --version` で見る。

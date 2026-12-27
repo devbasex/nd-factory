@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { ACCEPTANCE_BATCH_MAX, type AcceptanceSummaries, type AcceptanceTestsCreateRequest } from "@nd-factory/contracts/machine-endpoint";
-import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, type AcceptanceTest, acceptanceTest, acceptanceTestsHeading } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import { ACCEPTANCE_REPOSITORIES_MAX, ACCEPTANCE_TESTS_MAX, type AcceptanceTest, acceptanceTest } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import { type AcceptanceList, acceptanceList } from "@nd-factory/contracts/runtime-channel/queues";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { canonical, cut } from "./approvals.ts";
+import { cloneOf, type SessionPlace } from "./session-approvals.ts";
+import { readAsks } from "./session-asks.ts";
 import { safeText } from "./session-queues.ts";
 
 // 受け入れテストの行（`ndf supervisor --status` の `metrics.acceptance_tests`）を、リポジトリごとの一覧にして送る形にする
@@ -45,9 +48,6 @@ const row = z.looseObject({
 });
 type Row = z.infer<typeof row>;
 
-/** 1 つのリポジトリの一覧。total は待っているものが無い行の全部の数で、tests は上限までの行 */
-const acceptanceList = z.strictObject({ github: githubRepo, ...acceptanceTestsHeading.shape, tests: z.array(acceptanceTest).max(ACCEPTANCE_TESTS_MAX) });
-export type AcceptanceList = z.infer<typeof acceptanceList>;
 /** 残しておく一覧のファイルの形（セッションの ID ごと） */
 export const savedAcceptanceLists = z.record(z.string(), z.array(acceptanceList));
 
@@ -135,6 +135,13 @@ export async function acceptanceListsOf({ rows, readAt, previous, githubOf, read
   }
   const built = [...found].filter(([key]) => !unnamed.has(key)).flatMap(([, { github, tests }]) => listOf(github, [...tests.values()], readAt));
   return { lists: [...unread, ...built].slice(0, ACCEPTANCE_REPOSITORIES_MAX), dropped };
+}
+
+/** 回答を待つ検証依頼の行の ID。読めなければ null */
+export async function readAskedTests(place: SessionPlace, signal?: AbortSignal): Promise<ReadonlySet<string> | null> {
+  const clone = await cloneOf(place, signal);
+  const asks = clone === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
+  return asks === null ? null : new Set(asks.waiting.flatMap(({ material }) => material.verify?.acceptance_test_id ?? []));
 }
 
 /** ハートビートに載せる要約値と数 */

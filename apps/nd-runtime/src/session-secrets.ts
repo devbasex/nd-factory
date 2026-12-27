@@ -88,15 +88,20 @@ export function maskOf(values: readonly string[]): Mask {
   };
 }
 
-/** コマンドの出力から、渡した値を伏せる。JSON なら文字列の値ごとに伏せ、引用符や改行を含む値も見落とさない */
-export function maskedResult(result: CommandResult, mask: Mask): CommandResult {
-  let stdout: string;
+/** JSON の文字列の値ごとに伏せる。JSON でなければ null */
+function maskedJson(text: string, mask: Mask): string | null {
   try {
-    stdout = JSON.stringify(JSON.parse(result.stdout, (_key, value: unknown) => (typeof value === "string" ? mask(value) : value)));
+    return JSON.stringify(JSON.parse(text, (_key, value: unknown) => (typeof value === "string" ? mask(value) : value)));
   } catch {
-    stdout = mask(result.stdout);
+    return null;
   }
-  return { ...result, stdout, stderr: mask(result.stderr) };
+}
+
+/** コマンドの出力から、渡した値を伏せる。JSON なら文字列の値ごとに伏せ、引用符や改行を含む値も見落とさない。JSON の行が混ざる出力は、行ごとに伏せる */
+export function maskedResult(result: CommandResult, mask: Mask): CommandResult {
+  const lines = result.stdout.split("\n").map((text) => ({ text, json: /^\s*[{[]/.test(text) ? maskedJson(text, mask) : null }));
+  const byLine = lines.some(({ json }) => json !== null) ? lines.map(({ text, json }) => json ?? mask(text)).join("\n") : null;
+  return { ...result, stdout: maskedJson(result.stdout, mask) ?? byLine ?? mask(result.stdout), stderr: mask(result.stderr) };
 }
 
 /** コンテナの中の置き場から、渡した値を読み直した出力。置き場もファイルも無ければ空 */

@@ -6,6 +6,8 @@ import type { CommandRunner } from "../command.ts";
 export type SessionJobsDeps = {
   /** セッションのコンテナの中で、コマンドを打つ実行器 */
   readonly runnerOf: (sessionId: string, command: string) => CommandRunner;
+  /** 出力の全部から、渡したシークレットの値を伏せて返す実行器。伏せるのは本体で、コンテナの部分は伏せた後の出力だけを受ける */
+  readonly maskedRunnerOf: (sessionId: string, command: string) => CommandRunner;
   /** Docker の決めた操作を 1 つ行い、結果を返す。断られたか行えなければ投げる。コンテナの部分では本体に頼み、`timeoutMs` まで待つ */
   readonly operate: (operation: DockerOperation, timeoutMs: number) => Promise<unknown>;
   readonly signal?: AbortSignal | undefined;

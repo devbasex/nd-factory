@@ -1,10 +1,11 @@
 import type { OwnIssuesResult, OwnIssuesWanted } from "@nd-factory/contracts/machine-endpoint";
-import { OWN_ISSUES_MAX, type OwnIssuesFound, ownIssue, ownIssuesFound, QUEUE_TITLE_MAX, type TitleMissing } from "@nd-factory/contracts/rows/local";
+import { OWN_ISSUES_MAX, type OwnIssuesFound, ownIssuesFound, QUEUE_TITLE_MAX, type TitleMissing } from "@nd-factory/contracts/rows/local";
+import type { SessionJobParams, SessionJobResult, SessionJobs } from "@nd-factory/contracts/runtime-channel";
+import type { PlanFacts, RawOwnIssues } from "@nd-factory/contracts/runtime-channel/queues";
 import type { IssueTracker } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { readPlanFacts } from "./ndf-runs.ts";
-import type { PlanFacts } from "./plan-facts.ts";
 import { createSerialResults, type SerialResults } from "./serial-results.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { githubOfOrigin, safeText, TITLE_MISSING, trackerOfProject } from "./session-queues.ts";
@@ -13,7 +14,7 @@ import { SESSION_ENV } from "./session-shell.ts";
 import { isErrno } from "./state.ts";
 
 // 計画に無い自分の Issue / チケットを、セッションのコンテナの中で読む（#2615。docs/nd-factory/detail/own-issues.md）。
-// `gh` と redmine-cli は本人の資格情報で読むので、本人が見られないものは返らない。送るのは番号・題・リンク・更新の時刻だけで、題は伏せてから切る
+// `gh` と redmine-cli は本人の資格情報で読むので、本人が見られないものは返らない。送るのは番号・題・リンク・更新の時刻だけで、題は、渡したシークレットの値を本体が伏せてから切る
 
 /** 1 回のコマンドを待つ上限（ミリ秒） */
 const READ_TIMEOUT_MS = 30_000;
@@ -246,7 +247,7 @@ async function readRedmine(place: SessionPlace, github: string, { path, tracker 
 
 /** 計画のどの状態にも無いものだけを、リポジトリと合わせて新しい順に並べたもの */
 type Outside = Found & { readonly github: string };
-type Reading = { readonly clones: ReadonlyMap<string, Clone>; readonly plan: PlanFacts; readonly mask: Mask };
+type Reading = { readonly clones: ReadonlyMap<string, Clone>; readonly plan: PlanFacts };
 
 const plannedIn = ({ clones, plan }: Reading, github: string) => {
   const clone = clones.get(github.toLowerCase());
@@ -284,11 +285,11 @@ function restOf(reading: Reading, { github, issues, total }: Stream, tracker: Is
   return count === 0 ? {} : { rest: { count, url: listUrl(github, tracker), ...(unread > 0 && maybePlanned > 0 ? { at_least: true as const } : {}) } };
 }
 
-function foundOf(reading: Reading, streams: readonly Stream[]): OwnIssuesFound {
+function foundOf(reading: Reading, streams: readonly Stream[]): RawOwnIssues {
   const outside = outsideOf(reading, streams);
   const trackerOf = (github: string): IssueTracker | null => reading.clones.get(github.toLowerCase())?.tracker ?? null;
   const hidden = outside.slice(OWN_ISSUES_MAX);
-  return ownIssuesFound.parse({
+  return {
     problem: null,
     repositories: streams.map((stream) => {
       const { github, unread } = stream;
@@ -296,10 +297,8 @@ function foundOf(reading: Reading, streams: readonly Stream[]): OwnIssuesFound {
       const rest = restOf(reading, stream, tracker, hidden.filter((one) => one.github === github).length);
       return { github, ...(tracker === null ? {} : { tracker }), ...(unread === undefined ? {} : { unread }), ...rest };
     }),
-    issues: outside.slice(0, OWN_ISSUES_MAX).map(({ github, number, title, updated_at }) =>
-      ownIssue.parse({ github, number, title: safeText(reading.mask(title), QUEUE_TITLE_MAX), url: issueUrl(github, trackerOf(github), number), updated_at, reason: reasonOf(reading, github, number) }),
-    ),
-  });
+    issues: outside.slice(0, OWN_ISSUES_MAX).map(({ github, number, title, updated_at }) => ({ github, number, title, url: issueUrl(github, trackerOf(github), number), updated_at, reason: reasonOf(reading, github, number) })),
+  };
 }
 
 /** 上限までの並びを確かめるのに、続きを読むリポジトリ。上限に届いていれば、その最後より新しいものが残り得るものだけにする */
@@ -308,32 +307,16 @@ function unsettled(reading: Reading, streams: readonly Stream[]): Stream[] {
   return streams.filter(({ next, issues }) => next !== null && (last === undefined || (issues.at(-1)?.updated_at ?? "") > last));
 }
 
-export type OwnIssuesDeps = {
-  /** 動いているセッションのコンテナ。無ければ null */
-  readonly sessionPlace: (sessionId: string) => Promise<SessionPlace | null>;
-  /** 渡したシークレットの値を伏せる。分からなければ null（題を送らない） */
-  readonly maskOf: (sessionId: string) => Promise<Mask | null>;
-  /** 周期の読み取りで覚えた計画。まだ読めていなければ null */
-  readonly planOf: (sessionId: string) => PlanFacts | null;
-  readonly nowMs: () => number;
-  readonly signal?: AbortSignal | undefined;
-};
+const unreadable = (problem: Problem): RawOwnIssues & OwnIssuesFound => ({ problem, repositories: [], issues: [] });
 
-const unreadable = (problem: Problem): OwnIssuesFound => ({ problem, repositories: [], issues: [] });
-
-/** 頼み 1 つを読む。続きを読む間は、読めた分を onPart に渡す。止める合図のほかでは投げない */
-export async function readOwnIssues(wanted: OwnIssuesWanted, deps: OwnIssuesDeps, onPart: (found: OwnIssuesFound) => void): Promise<OwnIssuesFound> {
-  const { signal, nowMs } = deps;
-  const place = await deps.sessionPlace(wanted.session_id);
-  const mask = place === null ? null : await deps.maskOf(wanted.session_id);
-  if (place === null || mask === null) return unreadable("other");
+/** 頼み 1 つを読む。続きを読む間は、読めた分を yield で渡す。題は伏せていない。止める合図のほかでは投げない */
+async function* findOwnIssues(place: SessionPlace, { wanted, now, plan: known }: SessionJobParams<"read_own_issues">, signal?: AbortSignal): AsyncGenerator<RawOwnIssues, RawOwnIssues, undefined> {
   const [configured, clones] = await Promise.all([configuredLogin(place, signal), readClones(place, wanted.repositories, signal)]);
   if (clones === null) return unreadable("other");
-  const known = deps.planOf(wanted.session_id);
-  const plan = known !== null && nowMs() - known.at < PLAN_KEEP_MS ? known : await readPlanFacts(place.run("ndf"), [...clones.values()][0]?.path ?? "/work", nowMs(), signal);
+  const plan = known !== null && now - known.at < PLAN_KEEP_MS ? known : await readPlanFacts(place.run("ndf"), [...clones.values()][0]?.path ?? "/work", now, signal);
   // 計画を読めなければ、計画に無いとは言えない
   if (plan === null) return unreadable("other");
-  const reading: Reading = { clones, plan, mask };
+  const reading: Reading = { clones, plan };
   const isRedmine = (github: string): boolean => clones.get(github.toLowerCase())?.tracker != null;
   const streams = wanted.repositories.filter((github) => !isRedmine(github)).map((github): Stream => ({ github, issues: [], total: 0, next: null }));
   // GitHub から読むなら、初めの 1 回でアカウントも確かめる。初めの行までの往復を 1 回減らすため
@@ -357,10 +340,47 @@ export async function readOwnIssues(wanted: OwnIssuesWanted, deps: OwnIssuesDeps
     due = unsettled(reading, streams);
     const isLast = (due.length === 0 || round === ROUNDS_MAX - 1) && tickets.length === reads.length;
     const part = isLast ? null : foundOf(reading, [...streams, ...tickets]);
-    if (part !== null && part.issues.length > 0) onPart(part);
+    if (part !== null && part.issues.length > 0) yield part;
   }
   await redmine;
   return foundOf(reading, wanted.repositories.flatMap((github) => [...streams, ...tickets].find((one) => one.github === github) ?? []));
+}
+
+/** 仕事 `read_own_issues` の実装。読めた分だけを返した頼みは、次に頼まれるまで続きを持つ。持っていなければ（通り道が切れた後など）、初めから読む */
+export function createOwnIssuesReads(placeOf: (sessionId: string) => SessionPlace, signal?: AbortSignal) {
+  const reading = new Map<string, ReturnType<typeof findOwnIssues>>();
+  return async (params: SessionJobParams<"read_own_issues">): Promise<SessionJobResult<"read_own_issues">> => {
+    const { session_id, read_id } = params.wanted;
+    const read = reading.get(read_id) ?? findOwnIssues(placeOf(session_id), params, signal);
+    reading.delete(read_id);
+    const { done, value } = await read.next();
+    if (done !== true) reading.set(read_id, read);
+    return { found: value, more: done !== true };
+  };
+}
+
+export type OwnIssuesDeps = {
+  readonly jobs: SessionJobs;
+  /** セッションのコンテナが動いているか */
+  readonly isRunning: (sessionId: string) => Promise<boolean>;
+  /** 渡したシークレットの値を伏せる。分からなければ null（題を送らない） */
+  readonly maskOf: (sessionId: string) => Promise<Mask | null>;
+  /** 周期の読み取りで覚えた計画。まだ読めていなければ null */
+  readonly planOf: (sessionId: string) => PlanFacts | null;
+  readonly nowMs: () => number;
+  readonly signal?: AbortSignal | undefined;
+};
+
+/** 頼み 1 つを読み、題を伏せてから切る。続きを読む間は、読めた分を onPart に渡す */
+export async function readOwnIssues(wanted: OwnIssuesWanted, { jobs, isRunning, maskOf, planOf, nowMs }: Omit<OwnIssuesDeps, "signal">, onPart: (found: OwnIssuesFound) => void): Promise<OwnIssuesFound> {
+  const mask = (await isRunning(wanted.session_id)) ? await maskOf(wanted.session_id) : null;
+  if (mask === null) return unreadable("other");
+  for (;;) {
+    const { found, more } = await jobs.read_own_issues({ wanted, now: nowMs(), plan: planOf(wanted.session_id) });
+    const safe = ownIssuesFound.parse({ ...found, issues: found.issues.map((issue) => ({ ...issue, title: safeText(mask(issue.title), QUEUE_TITLE_MAX) })) });
+    if (!more) return safe;
+    onPart(safe);
+  }
 }
 
 /** 受け取った頼みを、裏で 1 つずつ読む。送り終えた頼みがもう一度届いたら（サーバーが書けなかった）、読み直す */

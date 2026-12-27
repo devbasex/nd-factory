@@ -4,6 +4,7 @@ import type { CommandRunner } from "../src/command.ts";
 import type { DockerOperationDeps } from "../src/docker-operations/area.ts";
 import { createExecStreams } from "../src/docker-operations/streams.ts";
 import { runDockerOperation } from "../src/docker-operations.ts";
+import { maskOf } from "../src/session-secrets.ts";
 import { sessionNames } from "../src/session-containers.ts";
 import { fakePartDocker, noOperationTargets } from "./fixtures/runtime-container.ts";
 import { MACHINE_ID } from "./support.ts";
@@ -65,6 +66,14 @@ it("標準入力を渡せる", async () => {
   const run = setup({ docker: async (args, opts) => (args[0] === "exec" ? (inputs.push([args, opts?.input]), { code: 0, stdout: "", stderr: "" }) : await docker.run(args)) }).run;
   await run(exec({ input: "渡す文" }));
   expect(inputs).toEqual([[["exec", "--interactive", "--user", "node", `id-${nameOf(OWN)}`, "cat"], "渡す文"]]);
+});
+
+it("伏せて返すと頼まれたら、成功した出力の JSON の行からも値を伏せる。値が分からなければ出力を返さない", async () => {
+  const { docker } = setup();
+  const answer: CommandRunner = async (args) => (args[0] === "exec" ? { code: 0, stdout: `{"a":"pass\\"word-1"}\n警告 plain-word-2\n`, stderr: "" } : await docker.run(args));
+  const known = setup({ docker: answer, maskOf: async () => maskOf(['pass"word-1', "plain-word-2"]) });
+  expect(await known.run(exec({ masked: true }))).toMatchObject({ code: 0, stdout: '{"a":"[redacted]"}\n警告 [redacted]\n' });
+  expect(await setup({ docker: answer }).run(exec({ masked: true }))).toEqual({ error: "EMASK" });
 });
 
 it("時間切れは種類だけを返し、`ndf` の失敗の出力からは、渡したシークレットの値を伏せてからコンテナの部分へ返す", async () => {

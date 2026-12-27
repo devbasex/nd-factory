@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueAddResult, type QueueAddWanted } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PlanFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { type PlanFacts, planFactsOf } from "../src/plan-facts.ts";
+import { planFactsOf } from "../src/plan-facts.ts";
 import { createQueueAdder } from "../src/queue-adds.ts";
+import { localJobs } from "./fixtures/session-jobs.ts";
 
 // 計画に無い自分の Issue / チケットを、NDF の計画に入れる（#2615。own-issues.md の「計画に入れる」）。コンテナの中のコマンドは偽物
 
@@ -68,7 +70,7 @@ function world() {
       : json(0, { items: w.flowing.map((name) => ({ name, result: "running" })) });
   const gh: CommandRunner = async () => json(0, { data: { viewer: { databaseId: w.viewer, login: "mika" } } });
   const place = { container_id: SESSION, run: (command: string): CommandRunner => (command === "ndf" ? ndf : command === "gh" ? gh : sh) };
-  const start = () => createQueueAdder({ dir, sessionPlace: async () => place, maskOf: async () => (text) => text, planOf: () => w.known, nowMs: () => w.now, onAsked: () => undefined, onDone: () => undefined });
+  const start = () => createQueueAdder({ dir, jobs: localJobs((_id, command) => place.run(command)), isRunning: async () => true, maskOf: async () => (text) => text, planOf: () => w.known, nowMs: () => w.now, onAsked: () => undefined, onDone: () => undefined });
   let adder = start();
   /** 頼みが届いた（ハートビートのたびに毎回届く）。送る結果を返し、送り終えたものにする */
   const deliver = async (add: QueueAddWanted = wanted()) => {

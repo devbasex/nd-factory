@@ -2,12 +2,11 @@ import { join } from "node:path";
 import type { HeartbeatContainers, HeartbeatQueue, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "../command.ts";
-import { allot, applyLimit, type ConcurrencySettings, limitsOf, loadOf, readDockerMemory } from "../concurrency.ts";
+import { type ConcurrencySettings, loadOf, readDockerMemory } from "../concurrency.ts";
 import { createQueueOrderRunner } from "../queue-orders.ts";
-import { type IssueFacts, newIssueFacts, readSessionQueue, type SavedTitles, savedTitlesFile, titlesToSave } from "../session-queues.ts";
+import { type IssueFacts, newIssueFacts, type SavedTitles, savedTitlesFile, titlesToSave } from "../session-queues.ts";
 import { createStandby } from "../session-standby.ts";
 import { readTextOrNull, writeSmall } from "../state.ts";
-import { storageCap } from "../storage-cleanup.ts";
 import type { Storage } from "./storage.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
@@ -40,10 +39,11 @@ export type QueuesDeps = {
 };
 
 export function createQueues({ dir, log, now, signal, status }: RunBase, { docker, sessions, notices, storage, readSoon }: QueuesDeps) {
-  const sessionContainers = sessions.manager;
+  const { jobs, manager: sessionContainers } = sessions;
   /** フロントで決めた順番待ちの並び順の受け渡し（#1580）。結果は次のハートビートで送る。打ち終えたら、NDF が返す並びを次の間隔を待たずに読む */
   const queueOrders = createQueueOrderRunner({
-    sessionPlace: async (containerId) => (await sessions.places()).find((place) => place.container_id === containerId) ?? null,
+    jobs,
+    isRunning: sessions.isRunning,
     signal,
     onDone: readSoon,
   });
@@ -81,9 +81,14 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
       issueFacts.set(session_id, known);
       const mask = await sessionContainers.maskOf(session_id);
       const viewed = queueViewed?.session_id === session_id ? queueViewed : null;
-      const queue = mask === null ? null : await readSessionQueue(docker, sessions.containerOf(session_id), at, known, mask, (reason) => log("session_queue_not_read", { session_id, reason }), signal, viewed);
+      const found = mask === null ? null : await jobs.read_queue({ session_id, now: at, facts: known, viewed });
+      for (const reason of found?.problems ?? []) log("session_queue_not_read", { session_id, reason });
+      // 読む間に本体が変えた値（シークレットを渡し直した時刻と、置き場の外と分かった会話）は、本体のものを残す
+      const facts = { ...(found?.facts ?? known), secretsAt: known.secretsAt, talksOutside: known.talksOutside };
+      issueFacts.set(session_id, facts);
+      const queue = found?.queue ?? null;
       read.set(session_id, queue);
-      saved.set(session_id, titlesToSave(known));
+      saved.set(session_id, titlesToSave(facts));
       if (queue === null || JSON.stringify(queue) === JSON.stringify(sessionQueues.get(session_id))) continue;
       sessionQueues.set(session_id, queue);
       changed = true;
@@ -102,17 +107,14 @@ export function createQueues({ dir, log, now, signal, status }: RunBase, { docke
   /** 同時実行の上限を割り振り、変わったコンテナのキューに伝える（runner.md の「同時実行の上限」） */
   const balanceQueues = async (read: ReadonlyMap<string, SessionQueue | null>): Promise<void> => {
     if (concurrencySettings === null || read.size === 0) return;
-    const chosen = limitsOf(concurrencySettings, await readDockerMemory(docker, signal));
-    // ストレージの抑制は半分、停止は今動いている数に固定する（disk-space.md の「段階と動き」）
-    const limits = { ...chosen, machine: storageCap(storage.stage(), chosen.machine) };
     // 読めなかったコンテナは、前に読めたキューの上限を使っているとみなす
     const loads = [...read].map(([id, queue]) => (queue === null ? { ...loadOf(id, null), limit: sessionQueues.get(id)?.concurrency ?? null } : loadOf(id, queue)));
-    const allotted = allot(loads, limits, appliedLimits, lastAllotted);
+    const allotted = await jobs.allot_slots({ settings: concurrencySettings, memory_bytes: await readDockerMemory(docker, signal), storage_stage: storage.stage(), loads, previous: appliedLimits, last: lastAllotted });
     lastAllotted = allotted.last;
     for (const load of loads) {
       const limit = allotted.limits.get(load.id);
       if (load.running === null || !load.planned || limit === undefined || limit === load.limit) continue;
-      const applied = await applyLimit(docker, sessions.containerOf(load.id), limit, read.get(load.id)?.command ?? "supervisor", signal);
+      const applied = await jobs.limit_queue({ session_id: load.id, limit, command: read.get(load.id)?.command ?? "supervisor" });
       if (applied === "applied") appliedLimits.set(load.id, limit);
       else if (applied === "failed") log("queue_concurrency_not_set", { reason: "failed" });
     }

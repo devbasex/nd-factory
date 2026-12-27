@@ -6,9 +6,10 @@ import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { type IssueFacts, newIssueFacts, readSessionQueue } from "../src/session-queues.ts";
+import { type IssueFacts, newIssueFacts } from "../src/session-queues.ts";
 import { maskOf } from "../src/session-secrets.ts";
 import { ndfInSession, SESSION_ENV } from "../src/session-shell.ts";
+import { readQueueIn } from "./fixtures/session-jobs.ts";
 
 // nd ランタイムがコンテナの外から打つ `ndf` の環境（#2440）。本物の sh と、session.sh が置く本物の読み込みのスクリプトで動かし、ndf と redmine-cli だけを偽物にする
 
@@ -71,7 +72,7 @@ const dockerOf = (calls: string[], edit: (script: string) => string = (script) =
 };
 /** 題と、読めなかった理由。Issue 1・2 の順 */
 const titles = async (facts: IssueFacts = newIssueFacts(), at = NOW, asked: Asked = { calls: [], reasons: [] }, edit?: (script: string) => string) => {
-  const queue = await readSessionQueue(dockerOf(asked.calls, edit), "nd-ses_a", at, facts, maskOf([KEY, LATER]), (reason) => asked.reasons.push(reason));
+  const queue = await readQueueIn(dockerOf(asked.calls, edit), "nd-ses_a", at, facts, maskOf([KEY, LATER]), (reason) => asked.reasons.push(reason));
   const text = JSON.stringify([queue, asked]);
   for (const value of [KEY, LATER]) for (const shown of [value, JSON.stringify(value).slice(1, -1)]) expect(text).not.toContain(shown);
   return queue?.runs.map((run) => run.title ?? run.title_missing);

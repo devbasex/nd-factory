@@ -1,4 +1,5 @@
 import type { DeliveryFlow } from "@nd-factory/contracts/rows/local";
+import type { queueFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { z } from "zod";
 
 // 開発の流れの指標（docs/nd-factory/detail/delivery-flow.md。#1834）。`ndf run --report` の週ごとの集計から、いちばん新しい週の値を取る。
@@ -68,7 +69,7 @@ export function deliveryFlowOf(json: unknown, name: string): DeliveryFlow | null
 }
 
 /** リポジトリの作業場所（主リポジトリは null）ごとに覚えておく、最後に読めた値と、次に読む時刻（ミリ秒） */
-export type FlowFacts = Map<string | null, { readonly nextAt: number; readonly flow: DeliveryFlow | null }>;
+export type FlowFacts = z.infer<typeof queueFacts>["flows"];
 
 /**
  * リポジトリごとの値。間隔が過ぎたものだけを read で読み直し、読めなければ前の値を残す。

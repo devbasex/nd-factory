@@ -2,6 +2,8 @@
 covers:
   - "apps/nd-runtime/src/session-queues.ts"
   - "apps/nd-runtime/src/queue-orders.ts"
+  - "apps/nd-runtime/src/session-jobs/queues.ts"
+  - "packages/contracts/src/runtime-channel/queues.ts"
   - "packages/contracts/src/queue-order.ts"
   - "apps/api/src/modules/local/queue-views.ts"
   - "apps/api/src/modules/local/queue-asks.ts"
@@ -17,10 +19,27 @@ covers:
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのキュー | `src/session-queues.ts`・`modules/local/containers.ts` | コンテナの中の `ndf` から [キュー](#セッションのキュー) を読んで写し、セッションごとの行に残す |
+| キューの範囲の仕事 | `src/session-jobs/queues.ts`・`packages/contracts/src/runtime-channel/queues.ts` | キューの読み取り・並び順・計画への追加・自分の Issue・受け入れテストの読み取りと、同時実行の割り振りを、[セッションの仕事](machine-inputs.md#モジュールの構成) にそろえる（[どこで読み、どこで決めるか](#どこで読みどこで決めるか)） |
 | 失敗の自動の頼み | `modules/local/queue-asks.ts`・`modules/local/containers.ts` | キューの失敗の段を決め、今頼む段の文を会話への文の行にする。その行を組む処理は、セッションの [最初の文](api.md#最初の文) を送るときにも使う。段を尽くした失敗の印と、次に期限を見る時刻（`failure_due`）をコンテナの行に書く（[キューの失敗を会話へ自動で頼む](decisions.md#キューの失敗を会話へ自動で頼む)） |
 | 計画に無い自分の Issue / チケット | `modules/local/own-issues.ts`・nd ランタイムの `src/own-issues.ts`・`src/queue-adds.ts` | [読み、計画に入れる](own-issues.md) |
 | 開いた実行 | `modules/local/queue-views.ts` | フロントが詳細を開いている実行を残し、ハートビートの応答で nd ランタイムへ渡す（[開いた実行の工程ごとの経過](#開いた実行の工程ごとの経過)） |
 | 実行の会話 | `modules/local/run-talks.ts`・nd ランタイムの `src/run-talks.ts`・フロントの `screens/local/run-talks.tsx` | 開いた実行の会話を残し、その会話ログを nd ランタイムから受けて別の行に置き、[実行の詳細のタブ](run-detail.md)で読むだけの形で出す（[実行の会話の履歴](#実行の会話の履歴)） |
+
+## どこで読み、どこで決めるか
+
+[nd ランタイムのコンテナ](../runtime-split.md#機能ごとの置き場) の部分が、セッションの中身を読んでキューを組み立て、同時実行の割り振りを決める。コンテナの部分が動かないか、名乗りにその仕事が無ければ、本体が同じ実装で行うので、フロントに出るものは変わらない。
+
+| 部分 | 行うこと |
+| --- | --- |
+| コンテナの部分 | キューと実行の読み取り（`read_queue`）・並び順を渡す（`find_clone`・`order_queue`）・計画への追加の確かめと頼みと見直し（`check_queue_add`・`give_queue_add`・`settle_queue_add`）・自分の Issue の読み取り（`read_own_issues`）・受け入れテストの一覧の組み立て（`build_acceptance_lists`）・同時実行の割り振り（`allot_slots`）と、決めた上限を伝えること（`limit_queue`） |
+| 本体 | 読む間隔・覚えておく値・打った頼みの記録・サーバーとの受け渡し・Docker のメモリの量の読み取り・シークレットの値を伏せること |
+
+- **覚えておく値は本体が持つ**。題・状態・計画の番号などは、読むたびに仕事へ渡し、読んだ後のものを受け取る。コンテナの部分が途中で切れても、本体が同じ値から読み直せる。読む間に本体が変えたもの（シークレットを渡し直した時刻と、置き場の外と分かった会話）は、本体の値を残す
+- **キューの文に入ったシークレットの値は、本体が出力から伏せてからコンテナの部分へ渡す**。伏せる値の一覧を渡すと、コンテナの部分が値をまとめて持つことになるので、一覧は渡さない。キューの読み取りでは、決めた操作 `session_exec` に `masked` を付けて頼み、成功した出力も JSON の文字列の値ごとに伏せて受ける。渡した値が分からなければ、出力を渡さない
+- **キューのうち、origin・`.ndf/project.json`・NDF の版の読み取りは伏せずに渡す**。伏せると、[チケットの管理先](#チケットの管理先) の URL などが欠けるためである。自分の Issue の題は、本体が受け取った後に [伏せてから切る](own-issues.md#nd-ランタイムの読み方)
+- **並び順と計画への追加は、コンテナの部分から答えを受けられなくても打ち直さない**。NDF が受けた後に切れたのかもしれず、本体でもう一度打つと二重に効くためである。[並び順の頼み](#順番待ちの並び順) は、受けたか分からないことを理由にして失敗を返す。計画への追加は、[打つ前の記録](own-issues.md#計画に入れる) を見て、計画に現れたか、流れているかで決める
+- 読むだけの仕事と、同じ上限を伝える `limit_queue` は、くり返しても結果が変わらないので、本体がやり直す
+- Docker を操作するのは本体だけで、コンテナの部分には Docker のソケットも端末キーも渡さない
 
 ## ndf run の進み具合
 
