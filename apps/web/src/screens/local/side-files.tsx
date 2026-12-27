@@ -13,7 +13,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { Menu, MenuCopy, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import type { SessionIds } from "../../ui/panels.ts";
-import { FileSearchContext } from "../frame/panel-dock.ts";
+import { FileSearchContext } from "../frame/file-search.ts";
 import { isRenameKey, RENAME_KEYS } from "../frame/shortcut.ts";
 import { EditorBlockNotice } from "./editor-block.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
