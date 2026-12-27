@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "3e07a1956c2ef0910d289872ed1fe257aac1b602",
-    "tag": "ndf--v12.20.0"
+    "commit": "22ab0373f5d9ffaa4d76722f0c4ee071bdf20835",
+    "tag": "ndf--v12.20.1"
   },
   "sections": [
     {
@@ -89,6 +89,26 @@
       "en": {
         "title": "Answer the approval before work starts",
         "summary": "Read the request, then approve it, ask for changes, or cancel it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/design-first-choice.md",
+      "id": "ndf-design-first-choice",
+      "audience": "user",
+      "en": {
+        "title": "Choose whether to see a design or mockup first",
+        "summary": "Write one line in the issue to see a design before work starts, or to skip it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/split-issue.md",
+      "id": "ndf-split-issue",
+      "audience": "user",
+      "en": {
+        "title": "Split an approved issue",
+        "summary": "List the new issues in the approved one so you are not asked the same question again"
       }
     },
     {
