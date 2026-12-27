@@ -118,7 +118,7 @@ export async function createBrowserWorld(peer: Peer, { resumable = false } = {})
       return { stream: Duplex.from({ readable: output, writable: input }), kill: () => void input.end() };
     },
     container: (sessionId) => `nd-${sessionId}`,
-    log: (kind, fields) => logs.push(JSON.stringify({ kind, ...fields })),
+    log: (kind, fields) => void logs.push(JSON.stringify({ kind, ...fields })),
     now: Date.now,
   });
   const relayUrl = `ws://127.0.0.1:${(relay.address() as { port: number }).port}/acme-test-ws`;

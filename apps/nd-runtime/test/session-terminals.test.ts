@@ -28,7 +28,7 @@ function fakeShell(): FakeShell {
   return shell;
 }
 
-const start = (openShell: () => Promise<TerminalShell> = async () => fakeShell()) => createSessionTerminals({ openShell, log: (kind, fields) => logs.push(JSON.stringify({ kind, fields })), onUnlinked: () => void (unlinked += 1) });
+const start = (openShell: () => Promise<TerminalShell> = async () => fakeShell()) => createSessionTerminals({ openShell, log: (kind, fields) => void logs.push(JSON.stringify({ kind, fields })), onUnlinked: () => void (unlinked += 1) });
 
 /** 中継の 1 本の代わり。届いた知らせと出力を溜める */
 function viewer(terminals: ReturnType<typeof start>, session_id = SESSION) {

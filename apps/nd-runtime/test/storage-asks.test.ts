@@ -476,7 +476,7 @@ describe("現状固定: 段階の移り変わりと読めないとき", () => {
     let failSessions = true;
     const asks = createStorageAsks({
       ...pc.deps(),
-      logger: { info: () => undefined, warn: (message: string) => void warned.push(message) },
+      logger: { info: () => undefined, warn: (message) => void warned.push(message) },
       sessions: async () => {
         if (failSessions) throw new Error("docker ps failed");
         return pc.sessions;

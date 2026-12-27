@@ -4,6 +4,7 @@ import { encodeTerminalEvent, encodeTerminalOutput, type TerminalEvent, type Ter
 import serializeAddon from "@xterm/addon-serialize";
 import headless from "@xterm/headless";
 import { DockerEndpointError } from "./docker-engine.ts";
+import type { RuntimeLog } from "./logs.ts";
 import type { TerminalShell } from "./terminal-shell.ts";
 
 // ターミナルパネルの、nd ランタイムの側（docs/nd-factory/terminal-panel.md の「コンテナの側」「切れたとき・閉じたとき」）。
@@ -29,7 +30,7 @@ type TerminalViewer = {
 export type SessionTerminalDeps = {
   /** セッションのコンテナの folder で、新しいシェルを起こす */
   readonly openShell: (sessionId: string, folder: string, size: TerminalSize) => Promise<TerminalShell>;
-  readonly log: (kind: string, fields?: Record<string, unknown>) => void;
+  readonly log: RuntimeLog;
   /** ターミナルを映していた中継が切れた。守りのために切られたのかを、待つ時間を数えながらすぐ確かめさせる */
   readonly onUnlinked: () => void;
 };

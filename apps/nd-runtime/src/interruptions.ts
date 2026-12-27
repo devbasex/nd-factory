@@ -1,7 +1,7 @@
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
 import { BROKEN_REPOSITORIES_MAX, BROKEN_REPOSITORY_NAME_MAX, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
-import type { Logger } from "@nd-factory/core/log";
 import type { CommandRunner } from "./command.ts";
+import type { LogWriter } from "./logs.ts";
 import { forceStopSessions, isMachineStopped, readRunning, readStopMark, type SessionStopDeps, settleStart, type StopMark, writeRunning } from "./pc-stops.ts";
 import { containerImage, LABEL, sessionNames } from "./session-containers.ts";
 
@@ -40,7 +40,7 @@ export type InterruptionDeps = {
   now: () => number;
   /** 確かめが済み、ハートビートで再開を頼めるようになった */
   onChecked: () => void;
-  logger: Pick<Logger, "info" | "warn">;
+  logger: Pick<LogWriter, "info" | "warn">;
 };
 
 export type Interruptions = {

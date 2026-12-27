@@ -227,7 +227,7 @@ it("断った頼みが続いて 10 回を超えたら、通り道を閉じる。
   const empty = { op: "collect", containers: [], sessions: [], statuses: [], reads: [], questions: [], messages: [] };
   const asks = (count: number) => speaking((sha256) => [{ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256, protocol: 1 } }, ...Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 2, method: "docker", params: { name: "run_anything", secret: "値" } }))], sha256Hex, empty);
   docker.agent = asks(10);
-  const container = await create({ log: (kind, fields = {}) => void written.push({ kind, ...fields }) });
+  const container = await create({ log: (kind, fields) => void written.push({ kind, ...fields }) });
   const refused = () => written.filter((line) => line["kind"] === "runtime_container_refused");
   await place(container);
   await container.keep();

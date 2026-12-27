@@ -1,0 +1,216 @@
+// nd ランタイムのログの行の対応表（docs/nd-factory/runtime-log-reading.md の「ログの種類と、だれに出すか」）。
+// 行の名前ごとに、種類・出す範囲・出す項目を持つ。ログを書く関数の型（apps/nd-runtime/src/logs.ts）もここから作り、
+// 表に無い名前と項目は型の検査が落とす。セッションの中へログを出す側は、この表が許した行と項目だけを出す
+
+// 種類。connection はサーバーへの要求、wake は起こす合図、update は版の入れ替え、service は nd ランタイムの起動・停止、
+// storage は PC 本体の空き、session はセッションの開始・停止・受け渡し
+export const RUNTIME_LOG_KINDS = ["connection", "wake", "update", "service", "storage", "session"] as const;
+type RuntimeLogKind = (typeof RUNTIME_LOG_KINDS)[number];
+
+type RuntimeLogLine = {
+  readonly kind: RuntimeLogKind;
+  // 出す範囲。
+  // - all: 全体。セッションにもプロジェクトにも結び付かない行で、だれにでも出す
+  // - session: 行の session_id が、読むコンテナ（セッション）の ID と同じときだけ出す。無い行と空の行は出さない
+  // - request: 要求の種類（項目 kind）で分ける。RUNTIME_LOG_PC_REQUESTS にあれば all、無ければ session と同じに扱う
+  // - none: 出さない。どのセッションの行か分からない行と、ほかのセッションの数が入る行。迷う行もここに置く
+  readonly scope: "all" | "session" | "request" | "none";
+  // 出す項目
+  readonly shown?: readonly string[];
+  // 書くが、出さない項目（PC を特定できる値など）。none の行の項目はすべてここに置く
+  readonly hidden?: readonly string[];
+  // session の行のうち、セッションの分からないときも書く行。session_id を省ける
+  readonly sessionOptional?: true;
+};
+
+// PC 全体で 1 本の要求の種類。特定のセッションの分を運ぶ要求・結果を返す要求・迷う要求は入れない
+export const RUNTIME_LOG_PC_REQUESTS = [
+  "connect",
+  "heartbeat",
+  "inputs",
+  "answers",
+  "session_instructions",
+  "auth_logins",
+  "secret_scans",
+  "secret_checks",
+  "secret_transfers",
+  "setting_changes",
+  "settings_backup",
+  "runtime_update",
+  "receiving_key",
+] as const;
+
+// session_id は、いつもコンテナ（セッション）の ID である。開発コンテナの行にはそのコンテナの ID を入れるので、どのセッションにも一致しない。
+// 中の Claude Code の会話の ID は conversation_id に書く
+export const RUNTIME_LOG_LINES = {
+  // ---- サーバーへの要求 ----
+  // status は状態コード、api_reason は API が返した理由の名前、signed は応答に API の署名があったか、since は失敗が始まった時刻、failures は続いた回数
+  send_failed: { kind: "connection", scope: "request", shown: ["kind", "session_id", "reason", "status", "api_reason", "signed", "since", "failures"] },
+  // 失敗が続いた後に通った。lasted_ms は失敗が続いた長さ
+  send_recovered: { kind: "connection", scope: "request", shown: ["kind", "session_id", "since", "lasted_ms", "failures"] },
+  limited: { kind: "connection", scope: "all", shown: ["reason", "retry_after"] },
+  clock_skew_waiting: { kind: "connection", scope: "all" },
+  stopped: { kind: "connection", scope: "all", shown: ["reason", "status"] },
+  // キーの保存先と、署名の失敗の詳しい文は出さない
+  run_error: { kind: "connection", scope: "all", shown: ["reason"], hidden: ["key_storage", "detail"] },
+  goodbye_not_sent: { kind: "connection", scope: "all", shown: ["reason"] },
+  // 会話の送信の要求で、複数のセッションの分を運ぶ
+  request_invalid: { kind: "connection", scope: "none", hidden: ["reason"] },
+  response_invalid: { kind: "connection", scope: "none", hidden: ["reason"] },
+
+  // ---- 起こす合図 ----
+  wake_connected: { kind: "wake", scope: "all", shown: ["reconnect"] },
+  // error は回線の誤りの名前、close_code は WebSocket の終了の番号
+  wake_closed: { kind: "wake", scope: "all", shown: ["reason", "status", "connected_ms", "error", "close_code"] },
+
+  // ---- 版の入れ替え ----
+  runtime_outdated: { kind: "update", scope: "all", shown: ["min_version"] },
+  runtime_update_started: { kind: "update", scope: "all", shown: ["version"] },
+  runtime_updated: { kind: "update", scope: "all", shown: ["version", "node"] },
+  runtime_update_failed: { kind: "update", scope: "all", shown: ["version", "reason"] },
+  runtime_rolled_back: { kind: "update", scope: "all", shown: ["from", "to", "reason", "node"] },
+  // 新しい版が起動の途中で落ちた。step は落ちた段階、error は誤りの名前
+  run_start_failed: { kind: "update", scope: "all", shown: ["version", "step", "error"] },
+  node_switched: { kind: "update", scope: "all", shown: ["node", "service"] },
+  node_switch_failed: { kind: "update", scope: "all", shown: ["node", "reason", "code"] },
+  runtime_container_updated: { kind: "update", scope: "all", shown: ["version"] },
+  runtime_container_not_updated: { kind: "update", scope: "all", shown: ["version", "reason"] },
+  runtime_container_rolled_back: { kind: "update", scope: "all", shown: ["version"] },
+
+  // ---- nd ランタイムの起動と停止 ----
+  // last_alive_at は前に動いていた最後の時刻、previous_stopped は前の回が run_stopped を残して終わったか
+  run_started: { kind: "service", scope: "all", shown: ["version", "last_alive_at", "previous_stopped"] },
+  run_stopped: { kind: "service", scope: "all", shown: ["reason", "exit_code"] },
+  clock_jumped: { kind: "service", scope: "all", shown: ["moved_ms"] },
+  paused: { kind: "service", scope: "all" },
+  resumed: { kind: "service", scope: "all" },
+  pause_log_locked: { kind: "service", scope: "all" },
+  pause_log_unreadable: { kind: "service", scope: "all" },
+  pc_stop_failed: { kind: "service", scope: "all", shown: ["kind"] },
+  power_watch_unavailable: { kind: "service", scope: "all", shown: ["command"] },
+  status_write_failed: { kind: "service", scope: "all", shown: ["reason"] },
+  collector_unavailable: { kind: "service", scope: "all", shown: ["reason"] },
+  runtime_container_opened: { kind: "service", scope: "all", shown: ["version"] },
+  runtime_container_failed: { kind: "service", scope: "all", shown: ["reason"] },
+  runtime_container_stopped: { kind: "service", scope: "all", shown: ["reason"] },
+  runtime_container_not_ready: { kind: "service", scope: "all", shown: ["reason"] },
+  // どのセッションのための仕事か分からない
+  runtime_container_refused: { kind: "service", scope: "none", hidden: ["operation"] },
+  runtime_container_job_failed: { kind: "service", scope: "none", hidden: ["job"] },
+  // プロジェクトのリポジトリや、会話を動かす PC の持ち主のログインに結び付く
+  ndf_auth_problem: { kind: "service", scope: "none", hidden: ["reason"] },
+  ndf_settings_not_read: { kind: "service", scope: "none", hidden: ["reason"] },
+  ndf_settings_not_written: { kind: "service", scope: "none", hidden: ["reason"] },
+  settings_backup_written: { kind: "service", scope: "none", hidden: ["state"] },
+  settings_backup_not_written: { kind: "service", scope: "none", hidden: ["reason"] },
+  // 開発コンテナは、どのセッションのものでもない
+  dev_container_problem: { kind: "service", scope: "none", hidden: ["reason"] },
+  dev_containers_not_read: { kind: "service", scope: "none", hidden: ["reason"] },
+
+  // ---- PC 本体の空き ----
+  // last_measured_at は最後に測れた時刻、step は止まっている段階
+  storage_unmeasured: { kind: "storage", scope: "all", shown: ["kind", "reason", "last_measured_at", "step"] },
+  // gap_ms は途切れた長さ
+  storage_measured: { kind: "storage", scope: "all", shown: ["gap_ms"] },
+  storage_stage_changed: { kind: "storage", scope: "all", shown: ["from", "to", "reasons", "free_bytes", "kind"] },
+  storage_docker_disk_missing: { kind: "storage", scope: "all" },
+  storage_history_written: { kind: "storage", scope: "all" },
+  storage_history_write_failed: { kind: "storage", scope: "all", shown: ["reason"] },
+  storage_os_notice: { kind: "storage", scope: "all", shown: ["notice", "result"] },
+  storage_docker_restart_waiting: { kind: "storage", scope: "all", shown: ["attempt"] },
+  storage_reserve_phase: { kind: "storage", scope: "all", shown: ["phase", "desktop", "full", "free_bytes", "tries"] },
+  storage_reserve_not_created: { kind: "storage", scope: "all", shown: ["result"] },
+  storage_reserve_short: { kind: "storage", scope: "all", shown: ["short_bytes", "free_bytes"] },
+  storage_reserve_released: { kind: "storage", scope: "all", shown: ["free_bytes"] },
+  storage_reserve_missing: { kind: "storage", scope: "all" },
+  storage_reserve_failed: { kind: "storage", scope: "all", shown: ["reason"] },
+  storage_cleaned: { kind: "storage", scope: "session", shown: ["session_id", "test_containers"] },
+  storage_cleanup_failed: { kind: "storage", scope: "session", sessionOptional: true, shown: ["session_id", "target"] },
+  // 片付けの判断。session_id が空の行は、どのセッションのものでもない
+  storage_decision: { kind: "storage", scope: "session", shown: ["session_id", "by", "kind", "operation", "outcome"] },
+  storage_decision_not_recorded: { kind: "storage", scope: "none", hidden: ["operation"] },
+  storage_judge_unavailable: { kind: "storage", scope: "none", hidden: ["reason"] },
+  storage_asks_failed: { kind: "storage", scope: "none", hidden: ["target"] },
+  // ほかのセッションの数が入る
+  storage_sessions_resume_asked: { kind: "storage", scope: "none", hidden: ["count"] },
+  host_disk_not_delivered: { kind: "storage", scope: "none", hidden: ["containers", "reason"] },
+
+  // ---- セッション ----
+  // text は手順の出力の末尾で、渡した値を伏せたもの
+  session_start_trouble: { kind: "session", scope: "session", shown: ["session_id", "step", "problem", "text", "relaunched"] },
+  // 止める・削除・続きを流す指示の失敗。instruction は指示の種類で、ほかの項目は session_start_trouble と同じ
+  session_instruction_failed: { kind: "session", scope: "session", shown: ["session_id", "instruction", "step", "problem", "text", "relaunched"] },
+  // exit_code は失敗したコマンドの終了コード
+  session_container_problem: { kind: "session", scope: "session", sessionOptional: true, shown: ["session_id", "reason", "exit_code"] },
+  session_out_of_memory: { kind: "session", scope: "session", shown: ["session_id", "killed", "total"] },
+  session_tmp_not_cleared: { kind: "session", scope: "session", shown: ["session_id", "left", "kilobytes"] },
+  session_checked: { kind: "session", scope: "session", shown: ["session_id", "broken", "runs"] },
+  session_check_failed: { kind: "session", scope: "session", shown: ["session_id"] },
+  session_not_read: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "reason"] },
+  session_state_unchecked: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "reason"] },
+  session_queue_not_read: { kind: "session", scope: "session", shown: ["session_id", "reason"] },
+  session_handoff_too_large: { kind: "session", scope: "session", shown: ["session_id", "count"] },
+  session_message_sent: { kind: "session", scope: "session", shown: ["session_id", "result", "reason"] },
+  session_carry_sent: { kind: "session", scope: "session", shown: ["session_id", "part", "bytes", "omitted"] },
+  session_carry_failed: { kind: "session", scope: "session", shown: ["session_id", "reason"] },
+  session_carry_peer_rejected: { kind: "session", scope: "session", shown: ["session_id", "reason"] },
+  session_carry_received: { kind: "session", scope: "session", shown: ["session_id", "part", "bytes", "omitted", "kept", "runs"] },
+  session_carry_not_received: { kind: "session", scope: "session", shown: ["session_id", "part", "reason"] },
+  message_not_landed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "origin"] },
+  message_not_delivered: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "origin", "reason"] },
+  message_not_placed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id"] },
+  message_image_not_placed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "reason"] },
+  answer_not_placed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id"] },
+  response_not_interrupted: { kind: "session", scope: "session", shown: ["session_id", "conversation_id"] },
+  command_not_typed: { kind: "session", scope: "session", shown: ["session_id", "conversation_id", "reason"] },
+  acceptance_tests_dropped: { kind: "session", scope: "session", shown: ["session_id", "count"] },
+  browser_connection_asked: { kind: "session", scope: "session", shown: ["session_id", "result"] },
+  feature_usage_read: { kind: "session", scope: "session", shown: ["session_id", "result"] },
+  context_extension_not_given: { kind: "session", scope: "session", shown: ["session_id"] },
+  mission_token_not_removed: { kind: "session", scope: "session", shown: ["session_id"] },
+  // ほかのセッションの数が入る
+  containers_swept: { kind: "session", scope: "none", hidden: ["count"] },
+  sessions_stopped_for_os: { kind: "session", scope: "none", hidden: ["count", "left"] },
+  sessions_not_stopped_for_os: { kind: "session", scope: "none" },
+  secret_checks_started: { kind: "session", scope: "none", hidden: ["checks"] },
+  // どのセッションの行か分からない
+  session_project_dockerfile: { kind: "session", scope: "none", hidden: ["repository", "commit", "digest"] },
+  session_ndf_not_read: { kind: "session", scope: "none", hidden: ["reason"] },
+  queue_concurrency_not_set: { kind: "session", scope: "none", hidden: ["reason"] },
+  approval_triages_not_read: { kind: "session", scope: "none", hidden: ["reason"] },
+  approval_triages_not_written: { kind: "session", scope: "none", hidden: ["reason"] },
+  approval_answer_not_done: { kind: "session", scope: "none", hidden: ["reason"] },
+  approval_rejected: { kind: "session", scope: "none", hidden: ["step", "status", "reason"] },
+  settings_planned: { kind: "session", scope: "none", hidden: ["kinds", "result"] },
+  secret_planned: { kind: "session", scope: "none", hidden: ["action", "candidates", "entries", "result"] },
+  secret_scanned: { kind: "session", scope: "none", hidden: ["scans", "candidates"] },
+  secret_transferred: { kind: "session", scope: "none", hidden: ["entries", "unread", "result"] },
+  terminal_opened: { kind: "session", scope: "none" },
+  terminal_open_failed: { kind: "session", scope: "none", hidden: ["reason"] },
+  terminal_resize_failed: { kind: "session", scope: "none" },
+  terminal_ended: { kind: "session", scope: "none", hidden: ["reason"] },
+  terminal_end_failed: { kind: "session", scope: "none", hidden: ["reason"] },
+  editor_files_failed: { kind: "session", scope: "none", hidden: ["reason"] },
+  editor_linked: { kind: "session", scope: "none" },
+  editor_unlinked: { kind: "session", scope: "none" },
+  editor_refused: { kind: "session", scope: "none", hidden: ["status"] },
+  editor_relay_error: { kind: "session", scope: "none", hidden: ["reason"] },
+  browser_linked: { kind: "session", scope: "none" },
+  browser_unlinked: { kind: "session", scope: "none" },
+  browser_refused: { kind: "session", scope: "none", hidden: ["status"] },
+  browser_relay_error: { kind: "session", scope: "none", hidden: ["reason"] },
+  browser_port_failed: { kind: "session", scope: "none", hidden: ["reason"] },
+} as const satisfies Record<string, RuntimeLogLine>;
+
+type Lines = typeof RUNTIME_LOG_LINES;
+export type RuntimeLogName = keyof Lines;
+
+type FieldValue = string | number | boolean | null | readonly string[];
+type FieldNames<L, K extends "shown" | "hidden"> = L extends { readonly [P in K]: readonly (infer F extends string)[] } ? F : never;
+// session の行は、セッションの分からないときも書く行を除いて、session_id が要る
+type RequiredField<L> = L extends { readonly sessionOptional: true } ? never : L extends { readonly scope: "session" } ? "session_id" : never;
+
+// 行に書ける項目。表に無い項目は書けない
+export type RuntimeLogFields<N extends RuntimeLogName> = { readonly [F in RequiredField<Lines[N]>]: string } & {
+  readonly [F in Exclude<FieldNames<Lines[N], "shown"> | FieldNames<Lines[N], "hidden">, RequiredField<Lines[N]>>]?: FieldValue;
+};

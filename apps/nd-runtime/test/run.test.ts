@@ -195,6 +195,11 @@ describe("runCommand: 開かないもの", () => {
     await h.runUntil(() => h!.server.heartbeats.some((b) => b.rejected_sessions === 4));
     const heartbeat = h.server.heartbeats.find((b) => b.rejected_sessions === 4)!;
     expect(heartbeat.sessions.map((s) => s.session_id)).toEqual(["w-ok"]);
+    // どのコンテナの会話かを、コンテナの ID で記録に残す（読めなければ会話の ID は空）。パスは残さない
+    const unread = h.io.err.filter((line) => line.includes('"session_not_read"'));
+    expect(unread.map((line) => (JSON.parse(line) as Record<string, unknown>)["session_id"])).toEqual(unread.map(() => CONTAINER_ID));
+    expect(unread).not.toEqual([]);
+    expect(unread.join("\n")).not.toContain(h.root);
     // 理由の種類とラッパーの ID だけをログに出し、パスと会話の中身を出さない
     const logged = h.io.err.join("\n");
     expect(logged).toContain("outside_volume");
@@ -1612,7 +1617,7 @@ describe("runCommand: フロントから会話へ送る文", () => {
       await harness.runUntil(() => harness.server.inputs.length === 0);
       expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered" });
       await harness.settle();
-      expect(undelivered(harness)).toMatchObject([{ session_id: "w-org", reason: "conversation_closed", origin: "secrets_given" }]);
+      expect(undelivered(harness)).toMatchObject([{ session_id: CONTAINER_ID, conversation_id: "w-org", reason: "conversation_closed", origin: "secrets_given" }]);
       expect(harness.io.err.join("\n")).not.toContain("ACME_TOKEN");
     });
 
@@ -2262,7 +2267,7 @@ describe("runCommand: 会話の状態", () => {
 
   describe("プロセスの有無を確かめられなかった理由を、記録に残す（#2722）", () => {
     const reasons = (harness: Harness): unknown[] =>
-      harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "session_state_unchecked").map((line) => [line["session_id"], line["reason"]]);
+      harness.io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "session_state_unchecked").map((line) => [line["session_id"], line["conversation_id"], line["reason"]]);
 
     it.each([
       { reason: "exec_failed", name: "docker exec が失敗した", breakIt: (harness: Harness) => setProcesses(harness, null) },
@@ -2277,7 +2282,7 @@ describe("runCommand: 会話の状態", () => {
       const beats = heartbeatCount(harness);
       await harness.runFor(300_000, 10_000);
       expect(heartbeatCount(harness)).toBeGreaterThan(beats + 2);
-      expect(reasons(harness)).toEqual([["w-org", reason]]);
+      expect(reasons(harness)).toEqual([[CONTAINER_ID, "w-org", reason]]);
     });
 
     it("一度確かめられた後にまた確かめられなくなると、もう 1 回残す", async () => {
@@ -2289,7 +2294,7 @@ describe("runCommand: 会話の状態", () => {
       await harness.runFor(130_000, 10_000);
       setProcesses(harness, null);
       await harness.runFor(130_000, 10_000);
-      expect(reasons(harness)).toEqual([["w-org", "exec_failed"], ["w-org", "exec_failed"]]);
+      expect(reasons(harness)).toEqual([[CONTAINER_ID, "w-org", "exec_failed"], [CONTAINER_ID, "w-org", "exec_failed"]]);
     });
   });
 

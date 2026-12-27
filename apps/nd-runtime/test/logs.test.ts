@@ -63,7 +63,7 @@ describe("rotateLogs", () => {
 describe("openLog", () => {
   it("1 行の JSON が今日のファイルに足され、秘密の形の値が伏せられる", async () => {
     const logger = openLog(dir, () => NOW);
-    logger.warn("send_failed", { reason: "503", token: TOKEN });
+    logger.warn("send_failed", { reason: "503", api_reason: TOKEN });
     logger.info("run_started", { version: "0.1.0" });
     const text = await readFile(join(logs, "nd-runtime-2026-12-10.log"), "utf8");
     const lines = text.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -73,22 +73,35 @@ describe("openLog", () => {
     expect(logger.failed()).toBe(false);
   });
 
+  it("対応表に無い名前と項目、セッションの ID の無いセッションの行は、型の検査で落ちる", () => {
+    const { warn } = openLog(dir, () => NOW);
+    const wrong = (): void => {
+      // @ts-expect-error 表に無い名前
+      warn("no_such_line");
+      // @ts-expect-error 表に無い項目
+      warn("limited", { transcript_path: "/tmp/a.jsonl" });
+      // @ts-expect-error session の行に session_id が無い
+      warn("session_not_read", { reason: "unreadable" });
+    };
+    expect(wrong).toBeTypeOf("function");
+  });
+
   it("日付が変わると次の日のファイルへ移る", async () => {
     let now = NOW;
     const logger = openLog(dir, () => now);
-    logger.info("first");
+    logger.info("paused");
     now = NOW + DAY;
-    logger.info("second");
+    logger.info("resumed");
     expect(await listLogs()).toEqual(["nd-runtime-2026-12-10.log", "nd-runtime-2026-12-11.log"]);
-    expect(await readFile(join(logs, "nd-runtime-2026-12-11.log"), "utf8")).toContain('"msg":"second"');
+    expect(await readFile(join(logs, "nd-runtime-2026-12-11.log"), "utf8")).toContain('"msg":"resumed"');
   });
 
   it("5 MB を超えると番号の付いたファイルへ移る", async () => {
     await logFile("nd-runtime-2026-12-10.log", 5 * MB - 10, NOW);
     const logger = openLog(dir, () => NOW);
-    logger.info("overflow", { note: "x".repeat(100) });
+    logger.info("run_started", { version: "x".repeat(100) });
     expect(await listLogs()).toEqual(["nd-runtime-2026-12-10.1.log", "nd-runtime-2026-12-10.log"]);
-    expect(await readFile(join(logs, "nd-runtime-2026-12-10.1.log"), "utf8")).toContain('"msg":"overflow"');
+    expect(await readFile(join(logs, "nd-runtime-2026-12-10.1.log"), "utf8")).toContain('"msg":"run_started"');
   });
 
   it("書けないときに投げず、書けなかったことを覚える", async () => {

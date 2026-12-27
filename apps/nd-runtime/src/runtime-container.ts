@@ -8,6 +8,7 @@ import { COLLECT_TIMEOUT_MS, type CollectPart, parseCollected, RELAY_ROOT } from
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { operationName, runDockerOperation } from "./docker-operations.ts";
 import type { EditorExec } from "./editor.ts";
+import type { RuntimeLog } from "./logs.ts";
 import { createRpcPeer, type RpcPeer, RpcRefusal } from "./rpc-peer.ts";
 import { LABEL, RELAY_VOLUME } from "./session-containers.ts";
 import type { JobPart } from "./session-jobs.ts";
@@ -77,7 +78,7 @@ export type RuntimeContainerDeps = {
   now: () => number;
   /** 本体の取り決めの版（テストが差し替える） */
   protocol?: number;
-  log: (kind: string, fields?: Record<string, unknown>) => void;
+  log: RuntimeLog;
 };
 
 export type RuntimeContainer = CollectPart & JobPart & {

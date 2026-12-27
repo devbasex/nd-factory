@@ -2,8 +2,8 @@ import { join } from "node:path";
 import { type MachineStorage, type OsNoticeResult, storageAlert, type StorageAlertLevel, type StorageNoticeKind, type StorageStage } from "@nd-factory/contracts/rows/local";
 import { STORAGE_NOTICE_TOP_MAX } from "@nd-factory/contracts/rows/notices";
 import { acknowledgeStorageAlert, nextStorageAlert, storageAlertLevelOf, storageNoticeText } from "@nd-factory/contracts/storage-alerts";
-import type { Logger } from "@nd-factory/core/log";
 import { z } from "zod";
+import type { LogWriter } from "./logs.ts";
 import type { OsNotifier } from "./os-notice.ts";
 import { readTextOrNull, writeSmall } from "./state.ts";
 
@@ -30,7 +30,7 @@ export type StorageNotifierDeps = {
   readonly note: (line: { type: "os_notice"; at: string; notice: StorageNoticeKind; result: OsNoticeResult }) => Promise<void>;
   /** サーバーからマシンの名前を受けるまでの名前 */
   readonly hostname: () => string;
-  readonly logger: Pick<Logger, "info" | "warn">;
+  readonly logger: Pick<LogWriter, "info" | "warn">;
 };
 
 export type StorageFacts = {

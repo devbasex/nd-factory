@@ -1,5 +1,5 @@
-import type { Logger } from "@nd-factory/core/log";
 import type { StreamProcess, StreamRunner } from "./command.ts";
+import type { LogWriter } from "./logs.ts";
 
 // スリープとシャットダウンを先に知る（docs/nd-factory/disk-space.md の「連絡が途絶えたとき」）。外のライブラリを使わず、OS の標準の仕組みを子のプロセスで受ける。
 // 受けたら、サーバーへ理由（offline_reason）を送り終えるまで待つ。受けられないとき（相互運用を切っている・D-Bus が無い）は、起きた後の時計の飛びから
@@ -72,7 +72,7 @@ export type PowerWatchDeps = {
   /** 起きた後に、スリープしていた間が分かった */
   readonly onSlept: (fromMs: number, atMs: number) => void;
   readonly now: () => number;
-  readonly logger: Pick<Logger, "info" | "warn">;
+  readonly logger: Pick<LogWriter, "info" | "warn">;
 };
 
 /** 見張りを始める。返す関数で止める */
