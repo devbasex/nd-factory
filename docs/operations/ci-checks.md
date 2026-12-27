@@ -241,4 +241,4 @@ gitleaks は、Linux の x86_64（WSL2 を含む）と aarch64（arm64）では�
 - main への push で、gitleaks の設定の結合のテスト（`npm run test:integration -- leak-scan`）を打たなくなった。結合のテストは Pull Request の `leak-check` で打つ。環境 `leak-scan` を持つ `leak-check-push` では依存の導入の処理を動かさないためである
 - Pull Request の `leak-check` は、秘密が空でも、同じリポジトリのブランチの Pull Request で落ちなくなった。実際の値の規則では、マージの後の `leak-check-push` が探す
 - main への push の `nd-real-value` の当たりは、件数の行だけになった。場所は「当たりの場所を手元で引く」で引く
-- main への push で全体の `ci`（`ref-check` を含む）を流さなくなった（#1841）。main への push の漏れの検査は、これまでどおり `leak-check-push` が push ごとに行う。全体の `ci` は、main の 1 日 3 回の定期と手動で流す（[main の定期の全体の実行](../nd-factory/detail/ci.md#main-の定期の全体の実行)）
+- main への push で全体の `ci`（`ref-check` を含む）を流さなくなった（#1841）。main への push の漏れの検査は、これまでどおり `leak-check-push` が push ごとに行う。全体の `ci` は、main の 1 日 3 回の定期と手動で流す（[main の定期の全体の実行](../nd-factory/detail/ci-schedule.md#main-の定期の全体の実行)）

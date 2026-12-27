@@ -306,7 +306,7 @@ jobs:
 
   # フロントの主なページのスマートフォンの機種の枠でのスクリーンショットの比べ（#1273）。文字の描き方は OS とフォントで変わるので、前のスクリーンショットを撮ったのと同じ
   # Playwright のイメージ（要約値で固定）の中で打つ。イメージの版は apps/web/package.json の @playwright/test と同じにし、Renovate が両方を 1 つの Pull Request で上げる。
-  # 差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 e2e-screens-diff に残す。スクリーンショットの更新の手順は docs/nd-factory/detail/ci.md の「スクリーンショットの比べ」。
+  # 差が出たら落ち、前と今のスクリーンショットと差の画像を成果物 e2e-screens-diff に残す。スクリーンショットの更新の手順は docs/nd-factory/detail/ci-e2e.md の「スクリーンショットの比べ」。
   # e2e に関わらない変更だけの Pull Request（e2e-scope が false）と、e2e-scope が飛ばされた回（全体の回が成功したコミットの定期の回）で飛ぶ。
   # e2e-scope が落ちたときは動く
   e2e-screens:

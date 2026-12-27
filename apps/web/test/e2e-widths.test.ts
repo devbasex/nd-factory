@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import e2e from "../playwright.config.ts";
 import speed from "../playwright.speed.config.ts";
 
-// 幅の枠が打つ spec（docs/nd-factory/detail/ci.md の「幅の枠」）
+// 幅の枠が打つ spec（docs/nd-factory/detail/ci-e2e.md の「幅の枠」）
 
 const matchOf = (config: PlaywrightTestConfig, name: string) => {
   const project = config.projects?.find((p) => p.name === name);
