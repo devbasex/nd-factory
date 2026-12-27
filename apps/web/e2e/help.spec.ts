@@ -156,6 +156,8 @@ test("検索は nd-factory と ai-plugins の両方の文書に当たり、ど�
   const idsOf = (ndf: boolean) => documents.filter(({ repository }) => (repository !== undefined) === ndf).map(({ id }) => id);
   await field.fill("Issue");
   for (const ids of [idsOf(false), idsOf(true)]) {
+    // 目次へ戻る移動は後から描かれる。行をまとめて読む前に、絞った結果が出るのを待つ
+    await expect(help(page).getByRole("status")).toHaveText(/^\d+ 件の文書$/);
     const shown = await help(page).locator("[data-help]").evaluateAll((rows) => rows.map((element) => (element as HTMLElement).dataset["help"]!));
     const id = shown.find((each) => ids.includes(each))!;
     const name = (await row(page, id).locator("b").textContent())!;
