@@ -41,6 +41,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   session_pause: ["session_containers.pause"],
   // 選ぶ操作（plugins.*）は、まだ無い
   plugins: "unmeasured",
+  // 伝える入口は、まだ無い
+  problem_report: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

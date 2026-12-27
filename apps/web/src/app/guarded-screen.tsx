@@ -1,5 +1,7 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useRouteError } from "react-router";
 import { useI18n } from "../i18n/context.ts";
+import { rememberRenderFailure } from "../offline/front-failures.ts";
 import { type RouteDef, ROUTES } from "../routes/route-table.ts";
 import { ErrorBoundary } from "../screens/shared/error-boundary.tsx";
 import { usePlace } from "../screens/shared/place.tsx";
@@ -36,6 +38,13 @@ export function GuardedScreen({ route, io, reload, children }: { route: RouteDef
       {children(used)}
     </ErrorBoundary>
   );
+}
+
+// フロントの外の枠まで描けなかったときの表示
+export function FrameFailed({ reload }: { reload: () => void }) {
+  const error = useRouteError();
+  useEffect(() => rememberRenderFailure(error), [error]);
+  return <ErrorNotice code="unavailable" onRetry={reload} />;
 }
 
 // 会話のルート（R17）。パネルの配置のチャットのタブは、URL の外でこのルートの部品を描く
