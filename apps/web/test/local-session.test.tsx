@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import type * as coreLog from "@nd-factory/core/log";
 import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get.json";
-import { act, useEffect, useState } from "react";
+import { act, type ContextType, type ReactNode, useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { LocalSession, LocalSessionScreen, markOf } from "../src/screens/local/local-session.tsx";
+import { createI18n } from "../src/i18n/context.ts";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
+import { type DockPlaces, NO_PLACES } from "../src/screens/frame/dock-places.ts";
+import { DockPanelsContext, HostSlot, usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
 import { PROGRESS_CLOSED_KEY } from "../src/screens/local/progress-pane.ts";
 import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
@@ -2116,4 +2121,152 @@ it("応答に続きが足されて最後の時刻と token の数が変わって
   const grown = { ...unit, key: "2", lastAt: "2026-01-02T00:00:09.000Z", outputTokens: 900, blocks: [...unit.blocks, { type: "text", text: "続き" }], source: { lines: [1, 2] } } as const;
   expect(markOf(grown)).toBe(markOf(unit));
   expect(markOf({ ...unit, blocks: [{ type: "text", text: `別の${text}` }] })).not.toBe(markOf(unit));
+});
+
+// LocalSession を分ける前の振る舞い（現状固定。#2848）。横のパネル・つながった会話・読み出しの失敗の、ほかのテストが通らない分岐を固定する
+describe("LocalSession の現状固定（#2848）", () => {
+  const SES = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+  const PATH = `/m/${MACHINE}/c/${SES}/sessions/session`;
+  const fresh = () => new Date().toISOString();
+  const containerRow = (over: Row = {}): Row => ({ machine_id: MACHINE, session_id: SES, project_id: "prj_1", repository: "acme/acme-app", branch: null, name: null, state: "running", step: null, problem: null, unsaved: null, consultation: null, updated_at: "2026-01-02T00:00:00.000Z", ...over });
+  const talkRow = (over: Row = {}): Row => sessionRow({ container_id: SES, session_id: "session", place: { name: "acme-app" }, state: { kind: "waiting", at: fresh() }, ...over });
+  const queued = (result: string): Row => ({
+    machine_id: MACHINE,
+    session_id: SES,
+    queue: { status_version: "1", state: "running", concurrency: 2, running: null, items: [{ kind: "issue", repo: "acme-app", name: "#1", result, reason: null, title: null, position: null, waits: null }], runs: [] },
+    received_at: "2026-01-02T00:00:00.000Z",
+  });
+  const none = async () => ({ ok: true, items: [], next_cursor: null });
+
+  type Show = { world?: Partial<World>; feed?: Row; flags?: readonly string[]; at?: string; docks?: Partial<DockPlaces> | null; queue?: readonly Row[]; talk?: TalkRequest | null; online?: boolean };
+  type Dock = NonNullable<ContextType<typeof DockPanelsContext>>;
+  const calls = { offer: vi.fn(), close: vi.fn(), leave: vi.fn(), reopen: vi.fn(), togglePin: vi.fn(), restore: vi.fn() };
+  function Docked({ docks, children }: { docks: Partial<DockPlaces> | null; children: ReactNode }) {
+    const hosts = usePanelHosts();
+    const value: Dock | null = docks === null ? null : { places: { ...NO_PLACES, ...docks }, hosts, ...calls };
+    return (
+      <DockPanelsContext value={value}>
+        {children}
+        <HostSlot host={hosts.dock("progress")} />
+      </DockPanelsContext>
+    );
+  }
+
+  let where = { pathname: "", search: "" };
+  function Where() {
+    const { pathname, search } = useLocation();
+    where = { pathname, search };
+    return null;
+  }
+
+  async function show({ world: over = {}, feed = {}, flags = [], at = PATH, docks = null, queue = [], talk = null, online = true }: Show = {}) {
+    for (const call of Object.values(calls)) call.mockClear();
+    const world = worldOf({ session: talkRow(), replies: { "session_queues.list": async () => ({ ok: true, items: queue, next_cursor: null }), "github_requests.list": none, "session_messages.list": none, "session_setting_plans.list": none }, ...over });
+    const view = render(
+      <FeatureFlagsContext value={new Map(flags.map((flag) => [flag, true]))}>
+        <SessionFeedContext value={{ ...NO_FEED, containers: [containerRow()], ...feed } as never}>
+          <TalkRequestContext value={[talk, () => {}]}>
+            <Docked docks={docks}>
+              <LocalSession client={online ? clientOf(world) : OFFLINE} io={io(online)} frame={FRAME} machineId={MACHINE} containerId={SES} sessionId="session" />
+              <Where />
+            </Docked>
+          </TalkRequestContext>
+        </SessionFeedContext>
+      </FeatureFlagsContext>,
+      {},
+      at,
+    );
+    await advance(0);
+    await advance(0);
+    return { ...view, world };
+  }
+  const place = (search: string, pathname = PATH) => ({ pathname, search, state: null, key: "k" });
+
+  it("パネルの配置では、この会話を指す進捗だけを描き、会話を覆わず、動いている実行があれば進捗を開くよう頼む", async () => {
+    const { host } = await show({ docks: { progress: place("?panel=queue") }, queue: [queued("running")], at: `${PATH}?panel=queue` });
+    expect(host.querySelectorAll('[data-panel="queue"]')).toHaveLength(1);
+    expect(host.querySelector('[data-panel="queue"] [data-entry="acme-app/#1"]')).not.toBeNull();
+    expect(host.querySelector(".nd-local-session")?.getAttribute("data-paneled")).toBe("false");
+    expect(calls.offer).toHaveBeenCalledWith(PATH);
+    unmountAll();
+    const other = await show({ docks: { progress: place("?panel=queue", `/m/${MACHINE}/c/${SES}/sessions/another`) }, queue: [queued("done")] });
+    expect(other.host.querySelector('[data-panel="queue"]')).toBeNull();
+    expect(calls.offer).not.toHaveBeenCalled();
+  });
+
+  it("パネルの配置で見つからない会話を開くと、その会話のパネルを閉じるよう頼む", async () => {
+    const { host } = await show({ world: { session: null }, docks: {} });
+    expect(host.querySelector(".nd-local-session")).toBeNull();
+    expect(calls.leave).toHaveBeenCalledWith(PATH, null);
+  });
+
+  it("シナリオのパネルは、フィーチャートグルが On のミッションの会話だけに出す。作業中は始められない理由を出す", async () => {
+    const mission = { containers: [containerRow({ consultation: { mission: true } })] };
+    const off = await show({ feed: mission, at: `${PATH}?panel=scenarios` });
+    expect(off.host.querySelector('[data-panel="scenarios"]')).toBeNull();
+    unmountAll();
+    const on = await show({ feed: mission, flags: ["mission_scenarios"], at: `${PATH}?panel=scenarios`, world: { session: talkRow({ state: { kind: "working", at: fresh() } }) } });
+    const panel = on.host.querySelector('[data-panel="scenarios"]')!;
+    expect(panel).not.toBeNull();
+    expect(text(panel as HTMLElement)).toContain(createI18n("ja", "UTC", () => 0).t("screens.mission.blocked.working"));
+  });
+
+  it("受け入れテストの詳細は、フィーチャートグルが Off の間は出さない", async () => {
+    const { host } = await show({ at: `${PATH}?panel=test&repo=acme-app&id=1` });
+    expect(host.querySelector('[data-panel="test"]')).toBeNull();
+  });
+
+  it("進捗のパネルを閉じると、URL から後ろの値を外して会話へ戻る", async () => {
+    const { host } = await show({ at: `${PATH}?panel=queue`, queue: [queued("running")] });
+    click(buttonNamed(host.querySelector<HTMLElement>('[data-panel="queue"]')!, "閉じる"));
+    await advance(0);
+    expect(where).toEqual({ pathname: PATH, search: "" });
+    expect(host.querySelector('[data-panel="queue"]')).toBeNull();
+  });
+
+  it("同じセッションで別の会話が動いていれば、終わった会話では再開を勧めず、動いている会話への行き先を出す", async () => {
+    const ended = talkRow({ state: { kind: "ended", at: "2026-01-02T00:00:00.000Z" } });
+    const next = talkRow({ session_id: "next", started_at: "2026-01-02T01:00:00.000Z", last_chunk_at: "2026-01-02T01:00:00.000Z" });
+    const listed = (row: Row) => ({ row, earlier: [], expired: false });
+    const { host } = await show({ world: { session: ended }, feed: { kind: "ready", rows: [listed(ended), listed(next)] } });
+    expect(host.querySelector(`.nd-composer a[href="/m/${MACHINE}/c/${SES}/sessions/next"]`)).not.toBeNull();
+    expect(host.querySelector('[data-part="composer-resume"] [data-control="resume"]')).toBeNull();
+  });
+
+  it("前の会話が期限で消えていれば、流れの先頭にそのことを 1 行出す", async () => {
+    const row = talkRow({ continues: "gone" });
+    const { host } = await show({ world: { session: row, main: chunks([human(1)], 1) }, feed: { kind: "ready", rows: [{ row, earlier: [], expired: true }] } });
+    expect([...host.querySelectorAll(".nd-chat li")].map((li) => li.textContent)[0]).toBe(createI18n("ja", "UTC", () => 0).t("local.session.olderExpired"));
+  });
+
+  it("一覧に無い会話を開いている間は、止まった置き場の会話も読むよう頼み、一覧にあれば頼まない", async () => {
+    const watchPast = vi.fn(() => () => {});
+    await show({ feed: { kind: "ready", watchPast } });
+    expect(watchPast).toHaveBeenCalledTimes(1);
+    unmountAll();
+    watchPast.mockClear();
+    await show({ feed: { kind: "ready", watchPast, rows: [{ row: talkRow(), earlier: [], expired: false }] } });
+    expect(watchPast).not.toHaveBeenCalled();
+    unmountAll();
+    // 移した先の会話は、元の PC の会話とつながるまで読む
+    await show({ feed: { kind: "ready", watchPast, followsMoves: true, containers: [containerRow({ moved_from: "mch_other" })], rows: [{ row: talkRow(), earlier: [], expired: false }] } });
+    expect(watchPast).toHaveBeenCalledTimes(1);
+  });
+
+  it("1 度も読めないうちに読み出しが失敗したら、読めないことと読み直すボタンを出す", async () => {
+    const { host } = await show({ world: { status: 500 } });
+    await advance(10_000);
+    expect(host.querySelector(".nd-local-session")).toBeNull();
+    expect(buttonNamed(host, createI18n("ja", "UTC", () => 0).t("common.retry"))).toBeDefined();
+  });
+
+  it("コンテキストが上限に達した会話では、入力欄の上に上限の案内を出し、会話が終わっていれば出さない", async () => {
+    const status = { context: { used_tokens: 200_000, limit: 200_000 } };
+    const note = (host: HTMLElement) => host.querySelector('.nd-context-limit');
+    const full = await show({ world: { session: talkRow({ status }) } });
+    expect(note(full.host)).not.toBeNull();
+    unmountAll();
+    const over = await show({ world: { session: talkRow({ status, state: { kind: "ended", at: fresh() } }) } });
+    expect(note(over.host)).toBeNull();
+  });
 });
