@@ -211,6 +211,30 @@ test.describe("タブを開く窓", () => {
     expect(at).not.toBe(app);
     expect(await worker().evaluate(async (id) => (await chrome.windows.get(id)).type, at)).toBe("normal");
   });
+
+  /** タブが窓の中で前に出ているかと、その窓が前に出ているか */
+  const placeOf = (tab: number) =>
+    worker().evaluate(async (id) => {
+      const { active, windowId } = await chrome.tabs.get(id);
+      return { active, focused: (await chrome.windows.get(windowId)).focused };
+    }, tab);
+
+  test("裏のタブへ Page.bringToFront を送ると、そのタブが前面に出る", async () => {
+    await front.allow(context, staging!.origin);
+    const tab = await front.open(staging!.origin);
+    expect(await placeOf(tab)).toMatchObject({ active: false });
+    await front.result(tab, "Page.bringToFront");
+    await expect.poll(() => placeOf(tab)).toEqual({ active: true, focused: true });
+  });
+
+  test("別の窓の裏にあるタブへ Page.bringToFront を送ると、その窓も前に出る", async () => {
+    await front.allow(context, staging!.origin);
+    const tab = await front.open(staging!.origin);
+    await openInFront("normal");
+    await expect.poll(() => placeOf(tab)).toEqual({ active: false, focused: false });
+    await front.result(tab, "Page.bringToFront");
+    await expect.poll(() => placeOf(tab)).toEqual({ active: true, focused: true });
+  });
 });
 
 test.describe("命令", () => {
