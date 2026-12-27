@@ -4,10 +4,12 @@ import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { startEvery } from "../shared/poll.ts";
 import { containerKey } from "./session-list.ts";
 import { connectFilesLink, type FilesLink, openEditor, type Opened } from "./editor-files-link.ts";
+import { createSessionTerminals, openTerminal } from "./terminal-tabs.ts";
 import { EDITOR_DROP_WAIT_MS, EDITOR_EXTEND_INTERVAL_MS, EDITOR_LINGER_MS, type EditorBlock, editorBlockOf } from "./editor-state.ts";
 
 // リポジトリのツリー・検索・開いているファイルが分け合う、セッションごとに 1 本のファイルの操作の接続（docs/nd-factory/panel-layout.md の「リポジトリと検索」）。
-// どれかが使っている間つなぎ、どれも使わなくなったら、しばらく残してから切る。ファイルの名前も中身も、このページのメモリの外へ残さない
+// どれかが使っている間つなぎ、どれも使わなくなったら、しばらく残してから切る。
+// ターミナルパネル（terminal-tabs.ts）も同じ 1 本に載せる（docs/nd-factory/terminal-panel.md の「運ぶ道」）。ファイルの名前も中身も、このページのメモリの外へ残さない
 
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
@@ -43,6 +45,8 @@ function createSessionFiles(place: FilesPlace) {
   // 開く前に分かる、開けない理由が無いか
   let allowed = false;
   let opening = false;
+  // 中継を開く操作の列。ファイルの操作とターミナルが、別々に中継を開かないようにする
+  let turn: Promise<unknown> = Promise.resolve();
   let link: FilesLink | null = null;
   let editorId: string | null = null;
   let dropTimer: ReturnType<typeof setTimeout> | undefined;
@@ -80,6 +84,7 @@ function createSessionFiles(place: FilesPlace) {
     link?.close();
     link = null;
     closeEditor();
+    terminals.dropped();
   };
 
   /** 使う部品が無いまま、接続を終える。前に読んだツリーは残す */
@@ -89,7 +94,11 @@ function createSessionFiles(place: FilesPlace) {
   };
 
   /** つながらない理由を出す。使う部品が無ければ、出さずに終える */
-  const refuse = (refused: EditorBlock): void => (holders > 0 ? set({ refused }) : end());
+  const refuse = (refused: EditorBlock): void => {
+    if (holders === 0) return end();
+    set({ refused });
+    terminals.refused(refused);
+  };
 
   // 切れたら新しいチケットを受けてつなぎ直し、30 秒戻らなければ、つながらないことを出す
   const connect = ({ relay_url, ticket }: Opened): void => {
@@ -101,11 +110,14 @@ function createSessionFiles(place: FilesPlace) {
       onLinked: () => {
         clearTimeout(dropTimer);
         set({ linked: true, refused: state.refused === "dropped" ? null : state.refused });
+        terminals.linked();
       },
       onClosed: () => {
         // 残しているだけの接続は、つなぎ直さない
         if (holders === 0) return end();
+        link = null;
         set({ linked: false });
+        terminals.dropped();
         clearTimeout(dropTimer);
         dropTimer = setTimeout(() => refuse("dropped"), EDITOR_DROP_WAIT_MS);
         void open();
@@ -113,6 +125,8 @@ function createSessionFiles(place: FilesPlace) {
       onEvent: (event) => {
         for (const listen of listeners) listen(event);
       },
+      onTerminal: (channel, data) => terminals.receive(channel, data),
+      usesTerminals: () => terminals.inUse(),
     });
     // 開いている間は、10 分ごとに結んだ接続の期限を延ばす（裏のタブでも）。延ばせなかった（もう閉じた）ときは、中継が切った知らせで開き直す
     stopExtending ??= startEvery(() => {
@@ -120,20 +134,35 @@ function createSessionFiles(place: FilesPlace) {
     }, EDITOR_EXTEND_INTERVAL_MS);
   };
 
+  /** 前の開く操作が終わってから work を行う */
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const done = turn.then(work);
+    turn = done.catch(() => undefined);
+    return done;
+  };
+
+  /** 開いた中継へつなぐ。前の中継は閉じる。もう要らなければ、つながずに閉じる */
+  const adopt = (opened: Opened, isWanted: boolean): void => {
+    closeEditor();
+    editorId = opened.editor_id;
+    if (!isWanted) return disconnect();
+    set({ refused: null, opened: true, linked: false });
+    connect(opened);
+  };
+
   const open = async (): Promise<void> => {
     if (opening || client === null) return;
+    const by = client;
     opening = true;
-    const result = await openEditor(client, place).catch((): EditorBlock => "failed");
-    opening = false;
-    if (typeof result === "string") {
-      return refuse(result);
-    }
-    closeEditor();
-    editorId = result.editor_id;
-    // 開くのを待つ間に、残す長さを過ぎたか、開けなくなった
-    if ((holders === 0 && lingerTimer === null) || !allowed) return disconnect();
-    set({ refused: null, opened: true, linked: false });
-    connect(result);
+    await inTurn(async () => {
+      // 順を待つ間に、ターミナルが中継を開いていれば、それを使う
+      const result = link !== null ? null : await openEditor(by, place).catch((): EditorBlock => "failed");
+      opening = false;
+      if (result === null) return;
+      if (typeof result === "string") return refuse(result);
+      // 開くのを待つ間に、残す長さを過ぎたか、開けなくなった
+      adopt(result, (holders > 0 || lingerTimer !== null) && allowed);
+    });
   };
 
   /** 使う部品があり、開けない理由が無ければ開く。開いた後にセッションが止まったかマシンが離れたら閉じる（API もそのエディターを閉じる） */
@@ -146,6 +175,53 @@ function createSessionFiles(place: FilesPlace) {
       set({ opened: false, linked: false });
     }
   };
+
+  /** 部品が使い始める。返す関数で使い終える */
+  const hold = (by: LocalClient): (() => void) => {
+    stopLingering();
+    holders += 1;
+    client = by;
+    sync();
+    return () => {
+      holders -= 1;
+      if (holders > 0) return;
+      if (!allowed || state.refused !== null) return end();
+      lingerTimer = setTimeout(end, EDITOR_LINGER_MS);
+    };
+  };
+
+  const allow = (next: boolean): void => {
+    allowed = next;
+    sync();
+  };
+
+  /** 新しいチケットで開き直す */
+  const retry = (): void => {
+    disconnect();
+    set({ refused: null, opened: false, linked: false });
+    sync();
+  };
+
+  const terminals = createSessionTerminals(place, {
+    linkedId: () => (state.linked ? editorId : null),
+    open: (by, terminalId) =>
+      inTurn(async () => {
+        const asked = link === null ? null : editorId;
+        const opened = await openTerminal(by, place, { terminal_id: terminalId, editor_id: asked });
+        if (typeof opened === "string") return opened;
+        if (opened.link !== null) {
+          client = by;
+          adopt(opened.link, allowed);
+        }
+        return { terminal_id: opened.terminal_id, editor_id: opened.link?.editor_id ?? asked };
+      }),
+    send: (channel, request) => link?.sendTerminal(channel, request),
+    hold,
+    allow,
+    retry: () => {
+      if (state.refused !== null) retry();
+    },
+  });
 
   return {
     /** どのセッションの接続か */
@@ -169,29 +245,11 @@ function createSessionFiles(place: FilesPlace) {
       watchers.add(notify);
       return () => void watchers.delete(notify);
     },
-    /** 部品が使い始める。返す関数で使い終える */
-    hold(by: LocalClient) {
-      stopLingering();
-      holders += 1;
-      client = by;
-      sync();
-      return () => {
-        holders -= 1;
-        if (holders > 0) return;
-        if (!allowed || state.refused !== null) return end();
-        lingerTimer = setTimeout(end, EDITOR_LINGER_MS);
-      };
-    },
-    allow(next: boolean) {
-      allowed = next;
-      sync();
-    },
-    /** 新しいチケットで開き直す */
-    retry() {
-      disconnect();
-      set({ refused: null, opened: false, linked: false });
-      sync();
-    },
+    hold,
+    allow,
+    retry,
+    /** このセッションのターミナル */
+    terminals,
     async request(one: EditorFileRequest): Promise<EditorFileReply> {
       const reply = await (link?.request(one) ?? FAILED);
       if (reply.ok && !isSameRepositories(reply.others ?? [], state.others)) set({ others: reply.others ?? [] });
@@ -210,6 +268,7 @@ function createSessionFiles(place: FilesPlace) {
     /** 接続を切り、ファイルの名前と中身を捨てる */
     forget() {
       allowed = false;
+      terminals.forget();
       listings.clear();
       disconnect();
       set(INITIAL);

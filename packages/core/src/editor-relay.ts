@@ -92,6 +92,8 @@ export type RelayEndpointOptions = {
   readonly retransmitMs?: number;
   /** この間隔で、中身の無い包みを流す。相手は項目の無い包みとして受け、受け取りを返すので、中継の両方の接続に通が流れる。省くと流さない */
   readonly keepAliveMs?: number;
+  /** 今、keepAliveMs の包みを流すか。偽の間は流さず、途切れも数えない。省くといつも流す */
+  readonly keepAliveWhen?: () => boolean;
   /** 鍵を交わした後、keepAliveMs の 3 回分の間、相手から何も届かなければ呼ぶ */
   readonly onSilent?: () => void;
 };
@@ -307,7 +309,7 @@ export async function createRelayEndpoint(side: RelaySide, transport: RelayTrans
 
   let silentTicks = 0;
   const keepAlive = (): void => {
-    if (keys === null) return;
+    if (keys === null || options.keepAliveWhen?.() === false) return;
     silentTicks += 1;
     if (silentTicks > SILENT_TICKS) return options.onSilent?.();
     // 送り待ちがあるときは、その通か送り直しが流れている

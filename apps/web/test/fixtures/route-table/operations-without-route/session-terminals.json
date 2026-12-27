@@ -1,7 +1,0 @@
-{
-  "reason": "ターミナルパネルを開く・閉じる操作。フロントのパネルを作る課題（#1592 の 3/4）がつなぐ",
-  "operations": [
-    "session_terminals.open",
-    "session_terminals.close"
-  ]
-}

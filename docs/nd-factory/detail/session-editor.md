@@ -78,7 +78,7 @@ A を推す理由は 3 つある。使わない月の費用が 0 で、今の起
 | 中継の Lambda は、通の中身を開かずに相手の接続へ渡す。バイナリーのフレームは運ばない | 中身を読まないので、ログに出しようがない。両端は base64 の文字だけを送る |
 | 相手がまだつないでいない間の通は捨てる。両端は、相手の最初の通（公開鍵）を受けてから送る。相手の公開鍵の通より先に届いた中身の通は、捨てずに鍵を交わすまで待たせる | 中継に通を溜める場所を持たない。公開鍵の返しと続く中身の通も、届く順が入れ替わる |
 | 片方の接続が切れたら、中継がもう片方も切る | 片側だけ残った接続で、相手のいない通を受けない |
-| 2 時間や無通信の 10 分の上限などで切れたら、フロントが新しいチケットでつなぎ直す（[エディターのパネル](web-panels.md#エディターのパネル)）。無通信を防ぐ [定期の通](nd-browser.md#中継の無通信の上限) は、手元の Chrome の接続だけが流す | 書きかけはフロントに残るので、つなぎ直せば続けられる |
+| 2 時間や無通信の 10 分の上限などで切れたら、フロントが新しいチケットでつなぎ直す（[エディターのパネル](web-panels.md#エディターのパネル)）。無通信を防ぐ [定期の通](nd-browser.md#中継の無通信の上限) は、手元の Chrome の接続と、[ターミナルを使っている間](../terminal-panel.md#運ぶ道) のこの中継だけが流す | 書きかけはフロントに残るので、つなぎ直せば続けられる |
 
 **中身は、ブラウザーと nd ランタイムの間で暗号化する**。それぞれがつなぐたびに P-256 の鍵の組を作り、最初の通で公開鍵を交わし、ECDH と HKDF-SHA-256 で向きごとの AES-256-GCM の鍵を作る。[認証コードの渡し方](machine-auth.md#認証コードの渡し方) と同じ部品である。中継・API Gateway・Lambda には暗号文しか見えないので、どのログの設定でも中身は残らない。乗っ取った中継が公開鍵をすり替えれば読めるが、それは中継が通信を止められるのと同じ、中継を信じる範囲の中のことである。
 
@@ -270,6 +270,6 @@ sequenceDiagram
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
 | セッションのエディター | `packages/core/src/editor-relay.ts`・`packages/core/src/editor-tickets.ts`・`modules/editors/`・`modules/local/editors.ts`・`entries/editor-relay-fn.ts`・`apps/nd-runtime/src/editor.ts`・`relay-link.ts`（中継へ 1 本つなぐ。手元の Chrome も使う） | [セッションのエディター](session-editor.md) の中継の運び方（束ねる・縮める・暗号化・分ける・並べ直す）、接続チケットとその表、中継の Lambda、開く・閉じる・期限を延ばす操作と nd ランタイムへのチケットの受け渡しと切ること、nd ランタイムの中継へのつなぎと、引き継がなかったものの一覧の答え。フロントのパネルは [エディターのパネル](web-panels.md#エディターのパネル)、ファイルの操作は [エディターのファイルの操作](session-editor-files.md) |
-| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントのパネルはまだ無い |
+| ターミナルの入出力 | `packages/core/src/terminal-relay.ts`・`apps/nd-runtime/src/session-terminals.ts`・`terminal-shell.ts`・`docker-engine.ts` | 同じ中継の 1 本に載せる要求と知らせの形、API が渡した ID だけを開くこと・切れたシェルを残すこと・表示の送り直し、コンテナの中のシェルを起こして子ごと終えること、Docker の Engine API の端末の口。決まりは [ターミナルパネル](../terminal-panel.md) にある。フロントは [接続と状態](../terminal-panel.md#フロントの接続と状態) だけがあり、パネルはまだ無い |
 | ターミナルを開く・閉じる操作 | `modules/local/terminals.ts`・`modules/local/terminal-rows.ts` | 持ち主本人のログインかを確かめて ID を渡すこと、切る条件でシェルを終えさせる指示、終わったターミナルの行の片付け（[API の操作](../terminal-panel.md#api-の操作)） |
 | 手元の Chrome の操作を載せる形 | `packages/core/src/browser-relay.ts` | 同じ中継の運び方に、Chrome の操作の頼み・答え・知らせを載せて読む（[中継に載せる形](../local-browser.md#中継に載せる形)）。中継が途切れても続きから運ぶ [流れ](nd-browser.md#途切れをまたぐ流れ) と、操作が続いているとみなす条件も持つ。条件は、[nd ランタイムの自動の更新](runtime-update.md) と [フロントの切り替え](web-data.md#版の切り替え) が共に使う |
