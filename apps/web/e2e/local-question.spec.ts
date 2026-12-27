@@ -54,9 +54,7 @@ test("説明と見本と直前の本文のリンクが出て、複数の問い�
   await expect(card).toContainText("src/invoice/list.ts:42 の今の実装に合わせる");
   await expect(card.locator('[data-part="preview"]')).toHaveText("2026-12-02\n2026-12-01");
   // 直前の本文はカードのすぐ上に続き、#番号はセッションのリポジトリの Issue を指す
-  await page.getByRole("button", { name: "#108" }).first().click();
-  await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/issues/108");
-  await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click();
+  await expect(page.getByRole("link", { name: "#108" }).first()).toHaveAttribute("href", "https://github.com/acme/web-app/issues/108");
   await card.getByRole("button", { name: "src/invoice/list.ts:42" }).click();
   await expect(page.getByRole("dialog")).toContainText("https://github.com/acme/web-app/blob/4e1c9a7/src/invoice/list.ts#L42");
   await page.getByRole("dialog").getByRole("button", { name: "キャンセル" }).click();

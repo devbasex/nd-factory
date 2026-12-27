@@ -1,5 +1,11 @@
 {
   "version": 1,
+  "queue": {
+    "sub_patrols": {
+      "devbasex/ai-plugins": "same_as_main",
+      "devbasex/devbase": {}
+    }
+  },
   "organizer": {
     "commands": {
       "nd-approvals": {
@@ -50,6 +56,12 @@
       "staging-screen": {
         "about": "nd-factory の検証環境のフロント（main の反映先）。検証用の利用者でログインできる。検証用の利用者は、検証用の PC（Linux と macOS）を登録したチームと非公開のリポジトリを持ち、フロントからその PC でセッションを始め・止め・再開できる。オーナーの本物のアカウントとセッションには触れない。URL はリポジトリと Issue に書かない",
         "reach": "playwright。環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイルの url・username・password・totp_secret でログインする（値は出力・Issue・コミットに書かない）",
+        "parallel": 1,
+        "needs_env": ["VERIFY_BROWSER_LOGIN"]
+      },
+      "staging": {
+        "about": "検証環境（main の反映先）の API と Lambda の関数を、フィーチャートグルを試す人にだけ On にして呼んだときの振る舞い。今の対象は、コネクタの中継の関数 connector-fn の関数の URL で、30 秒を超える応答が途中で切れずに流れることと、関数の 5 分の上限での切れ方（docs/nd-factory/connectors.md の「確かめていないこと」）。試す人は検証用の利用者だけで、オーナーとほかの利用者には触れない。フロントの見え方だけの確かめは staging-screen、セッションのコンテナの中の確かめは session-container で行う",
+        "reach": "staging-screen と同じ playwright のログイン（環境変数 VERIFY_BROWSER_LOGIN が指す JSON のファイル）で検証環境のフロントに入り、検証用の利用者のセッションの中から curl で関数の URL を呼ぶ。AWS の認証は使わない。どの手順も AI が行い、オーナーに作業を頼まない。(1) 反映済みか: フロントの /config.json の api_url の API を呼び、応答のヘッダー nd-service-version の + の後のコミットの番号を読む（ログインは要らず、断られた応答にも載る）。確かめる変更のマージのコミットを C、読んだ番号を D として、git merge-base --is-ancestor C D が 0 で終われば反映済み。1 なら、まだ反映されていない。(2) トグル: フロントの /admin?item=flags で、トグル connectors の「利用者ごとの設定」に、ログインした検証用の利用者本人だけを On で追加する。足す前の利用者の段の値（無い・On・Off）を控える。全体の値は変えない。効くまで最大 30 秒待つ。(3) 関数の URL と 30 秒を超える応答: 検証用の利用者のプロジェクトで、名前の頭が ndf-verify- のセッションを新しく始める。関数の URL は、そのセッションの Claude Code に --mcp-config で渡った MCP サーバー connectors の url から、証明は /run/nd-secrets/connector/proof から、会話で Claude に打たせるシェルの中で変数に入れ、値を出力しない。まず tools/call で connectors_list を呼び、HTTP 200 で、読む道具を使える接続があることを見る。次に、その接続の読む道具を connectors_call で呼ぶ。送るのは POST で、ヘッダーは authorization: Bearer <証明>・content-type: application/json・accept: application/json, text/event-stream、curl には -N -sS --max-time 330 と -w '%{http_code} %{time_total}' を付け、届いた行ごとに時刻を付ける（道具の返した中身は出さず、行の種類だけを残す）。読むのは、HTTP の状態・curl の終了コード・合計の秒数・「: keepalive」の行（約 15 秒ごと）と結果の data: の行が届いた時刻。curl が 0 で終わり、合計が 30 秒を超え、: keepalive が途中で届き続け、最後に送った id の結果の行があれば、途中で切れずに流れた。30 秒以下で終わった応答では、確かめたことにしない。(4) 5 分の上限: 同じ呼び方で、結果の行が無いまま約 300 秒で接続が閉じ、curl が 0 でも 28 でもない終了コード（例: 18・92）で終われば、関数の上限で切れた。最後の : keepalive の時刻・合計の秒数・終了コードを切れ方として書く。中継は相手への要求を、一覧の読み直しは 60 秒、呼び出しは 180 秒で自分から打ち切り、道具の結果の文で答えるので、300 秒より前に isError の結果の行が届いたら、それは中継の期限であって 5 分の上限ではない。curl が 28 で終わったら、330 秒までに切れなかったと書く。どちらも、上限での切れ方は確かめられなかったと書く。終わりに、途中で止めたときも、トグル connectors の利用者の段の値を控えた値へ戻し（無かったなら外す）、自分で始めたセッションだけを消す。してよい操作: 対象は検証環境だけ。変えてよい設定は、検証用の利用者に対するトグル connectors だけで、ほかに行うのは、自分の ndf-verify- のセッションの開始と削除、コネクタの読む道具の呼び出しだけ。してはいけない操作: 本番環境への操作、ほかの利用者の値・全体の値・ほかのトグル（connectors.notion を含む）の変更、SaaS オーナーの追加と削除、コネクタの接続と切断、AWS の資源の作成・変更・削除、cdk bootstrap の実行と更新、反映の開始とやり直し。届く手段が無いとして止める条件（どれかに当たれば、確かめたことにせず、当たった条件を書く）: connector-fn か関数の URL が検証環境にまだ無い（それを足したコミットが (1) で反映済みでない場合を含む）。要る bootstrap の更新が済んでいない（確かめる行の Issue の「着手の条件」で、その更新の行が [x] でない）。検証用の利用者が SaaS オーナーでなく、/admin が開かないか connectors を変えられない。セッションに MCP サーバー connectors の登録か証明のファイルが無い。connectors を On にして 30 秒待っても関数の URL が 401 を返す。読む道具を使える接続が無いか、30 秒を超える呼び出しを作れない。検証用の PC がつながっていないか、会話が答えない。(3) だけ読めて (4) を読めないときは、(3) の結果だけを書き、(4) は確かめられなかったと書く。関数の URL・フロントと API の URL・アカウント ID・ARN・profile の名前・証明とログインの値・PC の名前・道具の返した中身は、出力・確かめの結果・Issue・コミットに書かない。結果に書くのは、HTTP の状態・秒数・行の種類・終了コードだけ",
         "parallel": 1,
         "needs_env": ["VERIFY_BROWSER_LOGIN"]
       },

@@ -98,9 +98,14 @@ describe("始める手順の途中の失敗", () => {
     expect(await reportsOf(m, instruction())).toEqual([{ session_id: SES, generation: 1, kind: "failed", step: "container", problem: { code: "container_failed", text: "no space" } }]);
   });
 
-  it("サイドカーの Docker が応えなければ、60 回待ってから、サイドカーのログを添えて失敗する", async () => {
+  it("動いているサイドカーの Docker が応えなければ、60 回待ってから、サイドカーのログを添えて失敗する", async () => {
     const waits: number[] = [];
-    const { m } = make((args, line) => (line.includes("session.sh clone") ? ok("docker: yes\n") : line === `exec ${NAMES.container} docker version` ? bad() : args[0] === "logs" ? ok("dockerd: failed") : undefined), { wait: async (ms: number) => void waits.push(ms) });
+    let started = false;
+    const { m } = make((args, line) => {
+      if (line === `start ${NAMES.sidecar}`) started = true;
+      if (started && line === `container inspect ${NAMES.sidecar}`) return ok(JSON.stringify([{ Config: { Labels: LABELS }, State: { Running: true } }]));
+      return line.includes("session.sh clone") ? ok("docker: yes\n") : line === `exec ${NAMES.container} docker version` ? bad() : args[0] === "logs" ? ok("dockerd: failed") : undefined;
+    }, { wait: async (ms: number) => void waits.push(ms) });
     expect(await reportsOf(m, instruction())).toMatchObject([{ kind: "failed", step: "sidecar", problem: { code: "container_failed", text: "dockerd: failed" } }]);
     expect(waits).toEqual(Array.from({ length: 60 }, () => 1_000));
   });

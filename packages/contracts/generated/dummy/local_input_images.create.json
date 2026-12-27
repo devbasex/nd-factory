@@ -71,11 +71,6 @@
     {
       "ok": false,
       "status": 409,
-      "reason": "repository_not_private"
-    },
-    {
-      "ok": false,
-      "status": 409,
       "reason": "images_unsupported"
     }
   ],

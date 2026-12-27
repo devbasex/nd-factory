@@ -1,8 +1,11 @@
+import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { readDockerMemory } from "../concurrency.ts";
 import { SIDECAR_DOCKER_CONFIG, SIDECAR_DOCKER_CONFIG_LABEL, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG_VERSION, SIDECAR_IMAGE } from "../session-image.ts";
-import { LABEL, LONG_MS, SessionFailure, sessionNames, sidecarMemory, START_MS, textOf, volume, WORK } from "../session-containers.ts";
+import { LABEL, LONG_MS, missionBranchOf, SessionFailure, sessionNames, sidecarMemory, START_MS, textOf, volume, WORK } from "../session-containers.ts";
+import { NARROW_INNER_USER, needsNarrowIds, placeNarrowIds } from "../sidecar-ids.ts";
 import type { ManagerDeps, Names, SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
+import type { SecretPlacer } from "./secrets.ts";
 
 // Docker のサイドカー（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。起こし、メモリの上限を合わせ、メモリ不足の強制終了を数える
 
@@ -41,7 +44,7 @@ const sidecarArgs = (names: Names, labels: readonly string[], dockerMemory: numb
 ];
 
 /** サイドカー */
-export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFileAs }: ContainerFiles) {
+export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFileAs }: ContainerFiles, { masked }: Pick<SecretPlacer, "masked">) {
   const { docker, machineId, signal, wait } = deps;
   const { run, must, launch, labels, inspectContainer, ensureVolume, oneOff, pullLatest } = host;
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
@@ -51,8 +54,8 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFile
   let checkingSidecars = false;
 
   /** 作業場所を、サイドカーの中の 1000 番の利用者にも書けるようにする。前の版のイメージから作ったコンテナにも効くよう、今のイメージの一時のコンテナで打つ */
-  const shareWork = async (tag: string, work: string): Promise<void> => {
-    const shared = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(work, WORK)], ["share"]), START_MS);
+  const shareWork = async (tag: string, work: string, narrow: boolean): Promise<void> => {
+    const shared = await launch(oneOff(tag, ["--user", "0", "--network", "none", ...volume(work, WORK)], ["share", ...(narrow ? [NARROW_INNER_USER] : [])]), START_MS);
     // ACL の無いファイルシステムなど。中の 0 番の利用者では今までどおり書けるので、続ける
     if (shared.code !== 0) deps.onProblem("session_work_not_shared");
   };
@@ -85,7 +88,7 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFile
     await countMemoryKills(sidecar, sessionId);
   };
 
-  const ensureSidecar = async (names: Names, sessionId: string): Promise<void> => {
+  const ensureSidecar = async (names: Names, sessionId: string, narrow: boolean): Promise<void> => {
     const latest = await pullLatest(SIDECAR_IMAGE, "session_sidecar_image_not_pulled");
     let found = await inspectContainer(names.sidecar, sessionId);
     // 止まっているサイドカーが前のイメージか、ビルドキャッシュの上限の設定の前に作ったものなら、作り直す。中で取ったイメージは別のボリューム（names.images）にあるので残る
@@ -105,14 +108,36 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFile
       // 置き場（/work/.nd/run）はセッションの利用者のものなので、その利用者で置く
       const placed = await writeFileAs(SESSION_USER, names.container, SIDECAR_DOCKER_CONFIG_PATH, SIDECAR_DOCKER_CONFIG);
       if (placed?.code !== 0) throw new SessionFailure("container_failed", placed === null ? "" : textOf(placed));
+      const ids = narrow ? await placeNarrowIds(run, names.sidecar) : null;
+      if (ids !== null && ids.code !== 0) throw new SessionFailure("container_failed", textOf(ids));
       await deps.beforeSidecar?.(sessionId);
       await must("container_failed", ["start", names.sidecar]);
       // 強制終了の数は、起動のたびに 0 から始まる
       memoryKills.set(sessionId, 0);
     }
     for (let tries = 0; (await run(["exec", names.container, "docker", "version"])).code !== 0; tries += 1) {
-      if (tries >= SIDECAR_TRIES) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
+      // 起動に失敗して終わったサイドカーは、待っても応えない
+      if (tries >= SIDECAR_TRIES || (await inspectContainer(names.sidecar, sessionId))?.running !== true) throw new SessionFailure("container_failed", textOf(await run(["logs", "--tail", "20", names.sidecar])));
       await wait(1_000);
+    }
+  };
+
+  /**
+   * サイドカーを起こす。ミッションのセッションは Docker を使わない会話もできるので、起こせなければ理由を返して Docker の無いまま始める。
+   * Docker を使うリポジトリの開発のセッションは、失敗にする
+   */
+  const startSidecar = async (i: SessionInstruction, names: Names, tag: string): Promise<string | undefined> => {
+    try {
+      const narrow = await needsNarrowIds(run, tag);
+      await shareWork(tag, names.work, narrow);
+      await ensureSidecar(names, i.session_id, narrow);
+      return undefined;
+    } catch (error) {
+      if (missionBranchOf(i) === null || !(error instanceof SessionFailure) || error.code !== "container_failed") throw error;
+      deps.onProblem("session_sidecar_not_started");
+      // 応えないサイドカーを残さない。次に始めるときに作り直す
+      await run(["rm", "--force", names.sidecar]);
+      return masked(i.session_id, error.text);
     }
   };
 
@@ -129,6 +154,6 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { writeFile
     checkingSidecars = false;
   };
 
-  return { shareWork, ensureSidecar, checkSidecars };
+  return { startSidecar, checkSidecars };
 }
 export type Sidecars = ReturnType<typeof createSidecars>;

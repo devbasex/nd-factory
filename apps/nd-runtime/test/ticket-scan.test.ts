@@ -126,7 +126,16 @@ describe("会話への案内", () => {
     track("github");
     const text = guide();
     expect(text).toContain("担当者");
-    expect(text).not.toMatch(/Redmine|nd-ticket-scan/);
+    expect(text).not.toContain("nd-ticket-scan");
+  });
+
+  it("Issue と PR の番号の書き方は、前の版の案内で始めた会話でも、どの会話にも渡す（#1969）", () => {
+    const butler = /^butler_guide='(.*)$/m.exec(readFileSync(SCRIPT, "utf8"))?.[1] ?? "";
+    for (const text of [guide("\n- 前の版の案内"), guide(`\n${butler}`)]) {
+      expect(text).not.toContain("- 前の版の案内");
+      expect(text).toMatch(/番号を書くときは、毎回、GitHub へのリンクにする.*ほかのリポジトリのものは.*owner\/name#番号 の形で書く/);
+      expect(text).toMatch(/管理先が Redmine のリポジトリでは、チケットの番号を GitHub へのリンクにせず、#R番号 の形で書く/);
+    }
   });
 
   it("人と話さないバトラーと、ミッションのセッションには渡さない", () => {

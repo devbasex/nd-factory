@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -11,6 +11,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { CommandBlock, RunOnMachine } from "../shared/run-on-machine.tsx";
+import { untilCleanup } from "../shared/until-cleanup.ts";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
@@ -169,6 +170,33 @@ function PlaceLine({ project = null, machine, session, branch, folder, now }: Pi
   );
 }
 
+// ndf-home のリポジトリが GitHub で公開に変わったことの知らせ（docs/nd-factory/detail/work-repository.md の「private でなくなったときの知らせ」）。
+// 知らせるだけで、何も止めない。読めなかったときは、公開とは言えないので何も出さない
+function ExposedLine({ client, projectId, online }: { client: LocalClient; projectId: string; online: boolean }) {
+  const { t } = useI18n();
+  const [repository, setRepository] = useState<string | null>(null);
+  useEffect(() => {
+    if (!online) return;
+    return untilCleanup(
+      client.call("themes.list", [{ project_id: projectId }]),
+      (reply) => {
+        const first = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+        const set = first?.ok === true ? first.items[0] : undefined;
+        setRepository(set?.private === false ? set.repository : null);
+      },
+      () => setRepository(null),
+    );
+  }, [client, projectId, online]);
+  return repository === null ? null : (
+    <p className="nd-note" role="status" data-part="exposed">
+      {t("screens.work.exposed", { repository })}{" "}
+      <a className="nd-inline" href={`https://github.com/${repository}/settings`} target="_blank" rel="noopener noreferrer">
+        {t("screens.work.exposedOpen")}
+      </a>
+    </p>
+  );
+}
+
 export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, editorButton = null, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -259,6 +287,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
       {terminal ? <TerminalDialog machine={machine} session={session} container={container} onClose={() => setTerminal(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
       <PlaceLine project={project} machine={machine} session={session} branch={branch} folder={data.folder} now={now} />
+      {container?.consultation == null ? null : <ExposedLine key={container.project_id} client={client} projectId={container.project_id} online={io.online()} />}
     </header>
   );
 }

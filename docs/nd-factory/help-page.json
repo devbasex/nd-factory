@@ -232,6 +232,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/ndf-home-visibility.md",
+      "id": "ndf-home-visibility",
+      "audience": "user",
+      "en": {
+        "title": "When your ndf-home becomes public",
+        "summary": "Read the notice above the conversation, and make ndf-home private again"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/session-messages.md",
       "id": "session-messages",
       "audience": "user",
@@ -247,6 +256,15 @@
       "en": {
         "title": "Look back at system messages",
         "summary": "Read messages that disappeared or that you closed, and go on to fix open problems"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/pc-stop.md",
+      "id": "pc-stop",
+      "audience": "user",
+      "en": {
+        "title": "Rest your PC and bring it back",
+        "summary": "Stop all work on your PC, then continue from where you left off"
       }
     },
     {
@@ -363,6 +381,15 @@
       "en": {
         "title": "Fix a startup configuration you made yourself",
         "summary": "Change the Node.js path in your configuration to clear the notice"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/docker-sidecar.md",
+      "id": "docker-sidecar",
+      "audience": "user",
+      "en": {
+        "title": "When Docker is unavailable in a session",
+        "summary": "Find the cause from the output and fix the PC settings so that Docker works in the session"
       }
     },
     {

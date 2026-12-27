@@ -37,6 +37,8 @@ function fakeDocker() {
     closed: new Set<string>(),
     /** 一時のサイドカーの Docker が応えないか */
     cleanupDown: false,
+    /** コンテナの中の `/proc/self/uid_map`。空なら読めない */
+    uidMap: "",
     calls: [] as string[][],
     runner: (async (args) => {
       fake.calls.push([...args]);
@@ -51,10 +53,18 @@ function fakeDocker() {
         fake.pc.delete(name);
         return ok();
       }
-      if (first === "run" && args.includes("--detach")) {
+      if (first === "run" && name === "/proc/self/uid_map") return ok(fake.uidMap);
+      if (first === "cp") return ok();
+      if (first === "start") {
+        const found = fake.pc.get(name);
+        if (found === undefined) return bad("No such container");
+        found.running = true;
+        return ok();
+      }
+      if (first === "create" || (first === "run" && args.includes("--detach"))) {
         const option = (key: string) => args[args.indexOf(key) + 1] ?? "";
         const volume = /src=([^,]+)/.exec(option("--mount"))?.[1] ?? "";
-        fake.pc.set(option("--name"), { running: true, session: /session=(.+)$/.exec(args.find((a) => a.includes(".session=")) ?? "")?.[1] ?? "", role: "cleanup", volume });
+        fake.pc.set(option("--name"), { running: first === "run", session: /session=(.+)$/.exec(args.find((a) => a.includes(".session=")) ?? "")?.[1] ?? "", role: "cleanup", volume });
         return ok("id\n");
       }
       if (first === "run") {
@@ -192,6 +202,18 @@ describe("止まっているセッションの片付け", () => {
     expect(fake.pc.has(cleanupSidecarName(SES, MACHINE_ID))).toBe(false);
   });
 
+  it("PC の Docker が利用者の番号を置き換えていれば、一時のサイドカーにも番号の範囲を置いてから起こして片付ける（#2837）", async () => {
+    const fake = fakeDocker();
+    fake.uidMap = "         0       1000          1\n         1     100000      65536\n";
+    const inner: Inner = { cache: 15 * GB, containers: [] };
+    addSession(fake, SES, false, inner);
+    await cleanerOf(fake, { now: T0 }).cleaner.tick("normal");
+    const name = cleanupSidecarName(SES, MACHINE_ID);
+    expect(fake.calls.filter((c) => ["create", "cp", "start"].includes(String(c[0]))).map((c) => [c[0], c[0] === "create" ? c[c.indexOf("--name") + 1] : c.at(-1)])).toEqual([["create", name], ["cp", `${name}:/etc/subuid`], ["cp", `${name}:/etc/subgid`], ["start", name]]);
+    expect(inner.cache).toBe(10 * GB);
+    expect(fake.pc.has(name)).toBe(false);
+  });
+
   it("セッションのコンテナがすべて止まっていても、nd ランタイムだけで判断の要らない片付けが終わる", async () => {
     const fake = fakeDocker();
     const first: Inner = { cache: 40 * GB, containers: [test("a", "7", "exited")] };
@@ -247,7 +269,7 @@ describe("止まっているセッションの片付け", () => {
   it.each([
     { at: "サイドカーの状態を読む間", match: (a: readonly string[]) => a[0] === "container", started: 0 },
     { at: "最初の rm の間", match: (a: readonly string[]) => a[0] === "rm", started: 0 },
-    { at: "docker run の間", match: (a: readonly string[]) => a[0] === "run", started: 1 },
+    { at: "docker run の間", match: (a: readonly string[]) => a[0] === "run" && a.includes("--detach"), started: 1 },
   ])("$at に再開されたら、release が戻った後に一時のサイドカーは動いておらず、後から起きることも無い", async ({ match, started }) => {
     const fake = fakeDocker();
     const inner: Inner = { cache: 15 * GB, containers: [] };

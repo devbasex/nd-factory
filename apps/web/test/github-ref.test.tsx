@@ -47,6 +47,33 @@ describe("refParts", () => {
   });
 });
 
+describe("持ち主を省いた `name#番号`（#1969）", () => {
+  const refs = (text: string, repositories: string[]) => refParts(text, "acme/app", null, repositories).filter((p) => typeof p !== "string");
+
+  it("登録したリポジトリの名前と 1 つだけ合えば、そのリポジトリを指す", () => {
+    expect(refs("plugins#7043 と Plugins#2", ["acme/app", "acme/plugins"])).toEqual([
+      { text: "plugins#7043", repo: "acme/plugins", number: 7043 },
+      { text: "Plugins#2", repo: "acme/plugins", number: 2 },
+    ]);
+  });
+
+  it.each([
+    ["合うものが無い", ["acme/app"]],
+    ["持ち主違いで 2 つ合う", ["acme/plugins", "example/plugins"]],
+  ])("%sなら、文字のまま残す", (_name, repositories) => {
+    expect(refs("plugins#7043", repositories)).toEqual([]);
+  });
+
+  it("`owner/name#番号` の後ろだけや、語の途中は当てない", () => {
+    expect(refs("other/plugins#1 と a/b/plugins#2 と x-plugins#3 と plugins#4a", ["acme/plugins"])).toEqual([{ text: "other/plugins#1", repo: "other/plugins", number: 1 }]);
+  });
+
+  it("管理先が Redmine でも GitHub を指し、`redmine#番号` はチケットのままにする", () => {
+    const redmine = { url: "https://redmine.example.com" };
+    expect(refParts("plugins#7 redmine#8", "acme/app", redmine, ["acme/plugins", "acme/redmine"])).toEqual([{ text: "plugins#7", repo: "acme/plugins", number: 7 }, " ", { text: "#R8", redmine, number: 8 }]);
+  });
+});
+
 describe("GithubRef と RefText", () => {
   it("Issue と PR を /issues/<番号> の新しいタブで開くリンクにする。リポジトリが分からなければ文字だけ", () => {
     const { host } = render(

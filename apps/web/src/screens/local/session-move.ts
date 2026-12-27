@@ -1,7 +1,7 @@
 import { SESSION_CONTAINERS_MAX, type SessionStep } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { BLOCK_KEYS, type MachineAuth, type MachineBlock, machineBlock } from "./new-session.ts";
+import { BLOCK_KEYS, type MachineAuth, type MachineBlock, startBlock } from "./new-session.ts";
 import { isMovedRow } from "./session-move-chain.ts";
 
 // 停止中のセッションを別の PC で再開するとき（docs/nd-factory/session-move.md の「フロント」）の、フロントを持たない判定。
@@ -10,7 +10,7 @@ import { isMovedRow } from "./session-move-chain.ts";
 type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
-/** 移す先の PC を選べない理由。machineBlock の理由に、移すときだけの理由を足したもの */
+/** 移す先の PC を選べない理由。startBlock の理由に、移すときだけの理由を足したもの */
 type MoveBlock = MachineBlock | "moveUnsupported" | "sessionsFull" | "carryMissing" | "carryNotForMachine";
 
 export const MOVE_BLOCK_KEYS: Record<MoveBlock, MessageKey> = {
@@ -44,7 +44,7 @@ type Facts = {
 };
 
 function targetBlock({ container, containers, teamId, authOf }: Facts, machine: MachineRow): MoveBlock | null {
-  const block = machineBlock(machine, teamId, authOf(machine.machine_id));
+  const block = startBlock(machine, teamId, authOf(machine.machine_id));
   if (block !== null) return block;
   // session_move は、この項目ができる前に端末へ置いた写しには無い
   if (machine.session_move !== true) return "moveUnsupported";
@@ -66,7 +66,7 @@ export function moveChoices(facts: Facts): readonly MoveChoice[] {
     .map((machine): MoveChoice => ({ machine, isSource: false, block: targetBlock(facts, machine) }))
     .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || a.machine.name.localeCompare(b.machine.name));
   // 元の PC では、今の「再開」と同じく NDF の認証の不足で止めない
-  return [{ machine: source, isSource: true, block: machineBlock(source, teamId, "unknown") }, ...others];
+  return [{ machine: source, isSource: true, block: startBlock(source, teamId, "unknown") }, ...others];
 }
 
 /** 再開する PC。人が選んだ PC が使えればそれ、元の PC が切れていれば使える別の PC、ほかは元の PC */

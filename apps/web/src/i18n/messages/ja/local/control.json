@@ -12,6 +12,10 @@
         },
         "next": "主リポジトリの .ndf/session.Dockerfile を直すと、新しいセッションと次の再開から効きます"
       },
+      "dockerProblem": {
+        "title": "PC で Docker のサイドカーを起動できなかったため、このセッションでは Docker を使えません。会話はこのまま続けられます",
+        "help": "PC の設定の直し方を読む"
+      },
       "menuOf": "{{name}} の操作",
       "group": {
         "view": "表示",

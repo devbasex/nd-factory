@@ -70,7 +70,8 @@
         "working": "Claude reads it at the next break between tools or when the response ends",
         "waiting": "Waiting for your machine to pick up the message. If it takes more than a minute, check the conversation in the terminal, or stop and resume the session",
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
-        "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal"
+        "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal",
+        "resting": "Your machine is resting. The message is delivered when you bring it back"
       },
       "voice": {
         "start": "Start voice input",

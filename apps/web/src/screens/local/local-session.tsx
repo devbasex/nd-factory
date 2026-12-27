@@ -21,6 +21,7 @@ import { type TranscriptStream, useTranscript } from "../../transcript/use-trans
 import { Button } from "../../ui/button.tsx";
 import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
+import { type RefRepo, RefRepoContext } from "../../ui/github-ref.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
@@ -89,7 +90,7 @@ import { SessionStatusBar, useStatusNow } from "./session-status-view.tsx";
 import { type LocalInput, type QuestionAnswers, QuestionAnswersContext } from "./question-answer.tsx";
 import { RequirementsAnswersContext } from "./requirements-card.tsx";
 import { type SafetyChoices, SafetyChoicesContext } from "./safety-card.tsx";
-import { SessionRepoContext, sessionRepoOf } from "./session-links.ts";
+import { mainRepoOf, type SessionRepo, SessionRepoContext, sessionRepoOf } from "./session-links.ts";
 import { type SubagentSource } from "./tool-view.tsx";
 import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 import { TranscriptDetailContext, useTranscriptDetail } from "./transcript-detail.ts";
@@ -892,6 +893,11 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
     () => ({ session: sessionRepository, repositories: feed.repositories.filter((row) => row.project_id === projectId).map((row) => row.github_repo) }),
     [sessionRepository, projectId, feed.repositories],
   );
+  // 会話の番号の行き先。状態と一覧は届くたびに作り直されるので、中身が同じなら同じ値を渡し、すべての発言を描き直さない
+  const mainRepo = useRef<SessionRepo | null>(null);
+  mainRepo.current = mainRepoOf(session?.status, container?.repository ?? null, mainRepo.current);
+  const refsKey = JSON.stringify({ repo: mainRepo.current?.repository ?? null, redmine: mainRepo.current?.redmine ?? null, repositories: knownRepos.repositories } satisfies RefRepo);
+  const refs = useMemo(() => JSON.parse(refsKey) as RefRepo, [refsKey]);
   // 流れに描く単位。内部の行と思考は、切り替えを入れたときだけ出す。ほかの判定は元の並び（transcript.units）を読む
   const { detail, setDetail } = useTranscriptDetail();
   const shown = useMemo(() => shownUnits(transcript.units, detail), [transcript.units, detail]);
@@ -1329,6 +1335,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
           <QuestionAnswersContext value={answers}>
           <SafetyChoicesContext value={safetyChoices}>
           <RequirementsAnswersContext value={requirementsAnswers}>
+            <RefRepoContext value={refs}>
             <SessionRepoContext value={repo}>
             <ReadImagesContext value={readImages}>
               <ConversationFlow
@@ -1396,6 +1403,7 @@ export function LocalSession({ client, io, frame, machineId, containerId, sessio
               </ConversationFlow>
             </ReadImagesContext>
             </SessionRepoContext>
+            </RefRepoContext>
           </RequirementsAnswersContext>
           </SafetyChoicesContext>
           </QuestionAnswersContext>

@@ -598,6 +598,9 @@ describe("準備のページ", () => {
     const failed = await show({ state: "failed", step: "sidecar", problem: { code: "container_failed", text: "docker-daemon.json: Permission denied" } });
     expect([failed.stepOf("repository"), failed.stepOf("sidecar")]).toEqual(["done", "failed"]);
     expect(failed.host.querySelector('[data-part="prep-problem"] pre')!.textContent).toContain("docker-daemon.json");
+    // 直し方のヘルプへは、サイドカーの失敗からだけつなぐ（#2837）
+    expect(failed.host.querySelector('[data-part="docker-help"]')!.getAttribute("href")).toBe("/help/docker-sidecar");
+    expect((await show({ state: "failed", step: "container", problem: { code: "container_failed", text: "" } })).host.querySelector('[data-part="docker-help"]')).toBeNull();
     expect((await show({ state: "preparing", step: "repository" })).stepOf("sidecar")).toBeUndefined();
   });
 

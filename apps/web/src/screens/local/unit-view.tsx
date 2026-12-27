@@ -5,7 +5,6 @@ import { createContext, type MouseEvent, type ReactNode, useContext, useEffect, 
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { CopyButton } from "../../ui/copy-button.tsx";
-import { DocumentBody } from "../../ui/document-body.tsx";
 import { MARKS, StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
@@ -13,6 +12,7 @@ import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/types.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
+import { MessageMarkdown, PlainMessage } from "./message-text.tsx";
 import { LinkedText } from "./question-option.tsx";
 import { FromSession } from "./from-session.tsx";
 import { Disclosure, FoldedText, NO_SUBAGENTS, type SubagentSource, ToolCallCard, ToolGroupCard, ToolOutput } from "./tool-view.tsx";
@@ -52,12 +52,12 @@ function SourceView({ source, sources }: { source: SourceRef; sources: SourceLoa
   );
 }
 
-// asks は、同じ発言に問い（AskUserQuestion）があること。問いの直前の本文は、カードと同じくリポジトリへのリンクを付ける（#624）
+// asks は、同じ発言に問い（AskUserQuestion）があること。問いの直前の本文は、カードと同じく `ファイル名:行` のリンクも付ける（#624）
 function Block({ block, images, subagents, asks }: { block: AssistantBlock; images: ImageLoader; subagents: SubagentSource; asks: boolean }) {
   const { t } = useI18n();
   switch (block.type) {
     case "text":
-      return asks ? <LinkedText markdown={block.text} copyCode /> : <DocumentBody markdown={block.text} links="app-or-https-confirm" copyCode />;
+      return asks ? <LinkedText markdown={block.text} copyCode /> : <MessageMarkdown markdown={block.text} />;
     case "thinking":
       // 本文が空の思考は、shownUnits が流れから除く
       return (
@@ -81,7 +81,7 @@ function Block({ block, images, subagents, asks }: { block: AssistantBlock; imag
 function DocumentDisclosure({ label, markdown }: { label: ReactNode; markdown: string }) {
   return (
     <Disclosure label={label}>
-      <DocumentBody markdown={markdown} links="app-or-https-confirm" copyCode />
+      <MessageMarkdown markdown={markdown} />
     </Disclosure>
   );
 }
@@ -208,7 +208,7 @@ function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "hu
     <>
       {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
       {unit.agent === undefined ? null : <AgentNote agent={unit.agent} />}
-      {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" />}
+      {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" render={(shown) => <PlainMessage text={shown} />} />}
       {paths.map((path, i) => {
         const name = t("local.message.image.name", { number: i + 1 });
         const image = path === null ? undefined : read.get(path);

@@ -32150,35 +32150,6 @@
                 },
                 "reason": {
                   "type": "string",
-                  "const": "repository_not_private"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
                   "const": "images_unsupported"
                 },
                 "fields": {
@@ -32616,35 +32587,6 @@
                 "reason": {
                   "type": "string",
                   "const": "local_machine_read_only"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
-                  "const": "repository_not_private"
                 },
                 "fields": {
                   "type": "array",
@@ -34136,6 +34078,11 @@
                       "text"
                     ],
                     "additionalProperties": false
+                  },
+
+                  "docker_problem": {
+                    "type": "string",
+                    "maxLength": 1000
                   },
 
                   "continue_from": {
@@ -38223,35 +38170,6 @@
                 },
                 "reason": {
                   "type": "string",
-                  "const": "repository_not_private"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
                   "const": "runtime_outdated"
                 },
                 "fields": {
@@ -38761,35 +38679,6 @@
                 "reason": {
                   "type": "string",
                   "const": "too_many_secrets"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
-                  "const": "repository_not_private"
                 },
                 "fields": {
                   "type": "array",
@@ -41932,35 +41821,6 @@
                 },
                 "reason": {
                   "type": "string",
-                  "const": "repository_not_private"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
                   "const": "runtime_outdated"
                 },
                 "fields": {
@@ -42384,35 +42244,6 @@
                 "reason": {
                   "type": "string",
                   "const": "too_many_secrets"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
-                  "const": "repository_not_private"
                 },
                 "fields": {
                   "type": "array",
@@ -45253,7 +45084,6 @@
           ],
           "additionalProperties": false
         },
-
         {
           "oneOf": [
             {
@@ -45531,35 +45361,6 @@
                 "reason": {
                   "type": "string",
                   "const": "local_machine_read_only"
-                },
-                "fields": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "ok",
-                "status",
-                "reason"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "ok": {
-                  "type": "boolean",
-                  "const": false
-                },
-                "status": {
-                  "type": "number",
-                  "const": 409
-                },
-                "reason": {
-                  "type": "string",
-                  "const": "repository_not_private"
                 },
                 "fields": {
                   "type": "array",

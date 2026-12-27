@@ -9,8 +9,10 @@ import { MenuGroup, type MenuIcon, MenuItem, MenuToggle } from "../../ui/menu.ts
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { DockerProblemNote } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
-import { BLOCK_KEYS, machineBlock } from "./new-session.ts";
+import { isResting, PREP_STEP_LIMITS } from "./machine-rest.ts";
+import { BLOCK_KEYS, machineBlock, startBlock } from "./new-session.ts";
 import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
 import { LeftKept } from "./session-left.tsx";
 import { leftBehind, MOVE_BLOCK_KEYS } from "./session-move.ts";
@@ -45,7 +47,7 @@ const KINDS: Record<ContainerRow["state"], readonly ControlKind[]> = {
 // 区切りは 120 秒とスーパーバイザーの後始末の 30 秒、引継ぎは会話ごとの 120 秒と後始末の 30 秒（会話は並べて待つ）、push はリポジトリごとに 60 秒。
 // 止める段階と削除の段階は、ほかの文言で出す
 type PrepStep = "settle" | "handoff" | "push" | "stop" | "delete";
-const PREP_LIMITS: Record<PrepStep, number | null> = { settle: 150_000, handoff: 150_000, push: 60_000, stop: null, delete: null };
+const PREP_LIMITS: Record<PrepStep, number | null> = { ...PREP_STEP_LIMITS, stop: null, delete: null };
 const isPrepStep = (step: ContainerRow["step"]): step is PrepStep => step !== null && step in PREP_LIMITS;
 
 /** 支度の間なら、その段階と、上限を過ぎたか。強制で止めている途中は支度をしないので null @internal */
@@ -96,7 +98,8 @@ export function controlBlock(kind: ControlKind, { online, machine, teamId }: { o
   if (kind === "give") return null;
   if (machine === null) return BLOCK_KEYS.offline;
   // NDF の認証の不足では止めない。再開で足りなければ、準備の段階が失敗として出す
-  const block = machineBlock(machine, kind === "resume" ? teamId : null, "unknown");
+  // 休ませた PC でも、止める・削除する指示は届く
+  const block = kind === "resume" || kind === "restart" ? startBlock(machine, kind === "resume" ? teamId : null, "unknown") : machineBlock(machine, null, "unknown");
   return block === null ? null : BLOCK_KEYS[block];
 }
 
@@ -213,7 +216,7 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
     },
     asking,
     prep: prepOf(container, io.clock.epochMs()),
-    unreachable: progressOf(container) !== undefined && machine !== null && machineBlock(machine, null, "unknown") === "offline",
+    unreachable: progressOf(container) !== undefined && machine !== null && !isResting(machine) && machineBlock(machine, null, "unknown") === "offline",
     forceNow: () => {
       setSent({ at: container.updated_at, kind: container.state === "deleting" ? "delete" : restarting ? "restart" : "stop" });
       if (container.state === "deleting") action.run("session_containers.delete", { force: true }, { ids }, "local.control.forceDeleteSent");
@@ -491,6 +494,7 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
       )}
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
+      {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {container.state === "deleting" ? <LeftKept feed={held} left={leftBehind(held, container)} /> : null}
       {title === null ? null : (

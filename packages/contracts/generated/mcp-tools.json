@@ -17812,6 +17812,11 @@
                       "additionalProperties": false
                     },
 
+                    "docker_problem": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+
                     "continue_from": {
                       "type": "object",
                       "properties": {

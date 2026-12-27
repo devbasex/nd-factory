@@ -1,6 +1,7 @@
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { refusesStart } from "./machine-rest.ts";
 import { containerKey } from "./session-list.ts";
 
 // 新しいセッション（docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）の、フロントを持たない判定。
@@ -10,7 +11,7 @@ type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /** マシンを選べない理由。null は選べる */
-export type MachineBlock = "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "storageReserving" | "dockerNotRestarted" | "authReading" | "authMissing" | "teamOff";
+export type MachineBlock = "resting" | "offline" | "pending" | "suspended" | "paused" | "outdated" | "dockerUnknown" | "dockerUnavailable" | "dockerTooOld" | "storageReserving" | "dockerNotRestarted" | "authReading" | "authMissing" | "teamOff";
 
 /** 必須の NDF の認証がそろっているか。reading は読んでいる途中、unknown は読めなかった */
 export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
@@ -18,7 +19,7 @@ export type MachineAuth = "ready" | "missing" | "reading" | "unknown";
 export type MachineChoice = { machine: MachineRow; block: MachineBlock | null };
 
 /**
- * マシンを使えない理由。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
+ * マシンに指示が届かない理由と、使えない理由。始める・再開するときは、休ませた PC も断る startBlock を使う。直す順（つながる → 動作環境 → NDF の認証 → 使用するチーム）の最初の 1 つだけを返す。
  * teamId が null なら使用するチームを、auth が unknown なら NDF の認証を見ない
  */
 export function machineBlock(machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null {
@@ -41,16 +42,20 @@ export function machineBlock(machine: MachineRow, teamId: string | null, auth: M
   return null;
 }
 
+/** セッションを始める・再開する・再起動するときに、マシンを使えない理由。API は、休ませた PC をほかの理由より先に断る */
+export const startBlock = (machine: MachineRow, teamId: string | null, auth: MachineAuth): MachineBlock | null => (refusesStart(machine) ? "resting" : machineBlock(machine, teamId, auth));
+
 /** 選べるマシンを、空いているメモリの多い順に先に並べ、選べないマシンを理由と後に並べる。teamId はプロジェクトのチーム */
 export function machineChoices(machines: readonly MachineRow[], teamId: string | null, authOf: (machineId: string) => MachineAuth): MachineChoice[] {
   const free = (m: MachineRow) => m.free_memory_bytes ?? -1;
   return machines
-    .map((machine) => ({ machine, block: machineBlock(machine, teamId, authOf(machine.machine_id)) }))
+    .map((machine) => ({ machine, block: startBlock(machine, teamId, authOf(machine.machine_id)) }))
     .sort((a, b) => Number(a.block !== null) - Number(b.block !== null) || free(b.machine) - free(a.machine) || a.machine.name.localeCompare(b.machine.name));
 }
 
 /** 理由の文言のキー */
 export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
+  resting: "local.start.block.resting",
   offline: "local.start.block.offline",
   pending: "local.start.block.pending",
   suspended: "local.start.block.suspended",

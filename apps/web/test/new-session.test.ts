@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ListRow } from "../src/app/operations.ts";
 import { knownRepository, machineChoices, type MachineAuth, repoSituation, suggestionFor, unregisteredRepos } from "../src/screens/local/new-session.ts";
 import { containerKey } from "../src/screens/local/session-list.ts";
+import { stopOf } from "./support/machine-stop.ts";
 
 // 新しいセッションの判定（#627）。選べないマシンの理由・勧める作業・プロジェクトの候補
 
@@ -80,6 +81,13 @@ const container = (n: number, over: Partial<ContainerRow> = {}): ContainerRow =>
 });
 
 const ready = (): MachineAuth => "ready";
+
+describe("休ませた PC", () => {
+  it("オフラインでも、休止中を理由に選べない PC として後に並べる（#1924）", () => {
+    const rested = machine(1, { state: "offline", free_memory_bytes: 64 * GB, stop: stopOf() });
+    expect(machineChoices([rested, machine(2)], TEAM, () => "ready").map((c) => [c.machine.name, c.block])).toEqual([["acme-pc-2", null], ["acme-pc-1", "resting"]]);
+  });
+});
 
 describe("選べるマシン", () => {
   it("選べないマシンは理由を添え、選べるマシンの後に並べる", () => {

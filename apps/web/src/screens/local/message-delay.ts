@@ -1,5 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
+import { isResting } from "./machine-rest.ts";
 
 // 送った文が PC の Claude Code に届かないときに出す理由（docs/nd-factory/detail/local-conversation.md の「届かない理由」）
 
@@ -7,8 +8,9 @@ import type { MessageKey } from "../../i18n/translate.ts";
 const DELIVERY_TARGET_MS = 10_000;
 
 /** 会話に文が届いていない理由。当てはまるもののうち、先に片付けないと届かないものを先に出す */
-export function delayReasonOf(machine: Pick<ListRow<"machines.list">, "state" | "paused"> | null, session: Pick<ListRow<"local_sessions.list">, "state" | "open_questions"> | null): MessageKey {
+export function delayReasonOf(machine: Pick<ListRow<"machines.list">, "state" | "paused" | "stop"> | null, session: Pick<ListRow<"local_sessions.list">, "state" | "open_questions"> | null): MessageKey {
   const state = session?.state ?? null;
+  if (machine !== null && isResting(machine)) return "local.message.delay.resting";
   if (machine !== null && machine.state !== "online") return "local.message.delay.offline";
   if (machine?.paused === true) return "local.message.delay.paused";
   // `ndf ask` の質問（答えられる問いの ID が無い）を待つ間は、会話が続く。質問への回答を待たずに渡る

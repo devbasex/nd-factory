@@ -2,6 +2,7 @@ import type { Logger } from "@nd-factory/core/log";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { BUILD_CACHE_MAX, SIDECAR_IMAGE } from "./session-image.ts";
+import { needsNarrowIds, placeNarrowIds } from "./sidecar-ids.ts";
 import type { StorageStage } from "@nd-factory/contracts/rows/local";
 
 // 判断の要らない片付けと、段階に応じた抑制と停止（#1761。設計は docs/nd-factory/disk-space.md の「溜まる元を絞る」「消し方」「段階と動き」）。
@@ -185,11 +186,12 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
     const start = async (): Promise<CommandResult | null> => {
       // 前の回に消し損ねたものがあれば消してから作る
       await run(["rm", "--force", name]);
+      const narrow = await needsNarrowIds(run, SIDECAR_IMAGE);
       if (mark.released) return null;
-      return await run(
+      const started = await run(
         [
-          "run",
-          "--detach",
+          // 番号の範囲は、起こす前に置く
+          ...(narrow ? ["create"] : ["run", "--detach"]),
           "--rm",
           "--name",
           name,
@@ -212,6 +214,9 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
         ],
         PRUNE_MS,
       );
+      if (!narrow || started?.code !== 0) return started;
+      const placed = await placeNarrowIds(run, name);
+      return placed?.code === 0 ? await run(["start", name]) : placed;
     };
     try {
       const starting = start();
