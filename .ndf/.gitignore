@@ -1,4 +1,6 @@
 # 個人の宣言。各自の機械の値を書き、コミットしない（worktree Skill の references/declaration.md）
 worktree.local.json
+# NDF の設定の個人設定（ndf settings が書く）。行が無いと NDF が足し、メインディレクトリに変更が残って早送りが止まる
+settings.local.json
 # nd-feature-usage が書く、使われ方の少ない機能の名前（docs/nd-factory/feature-usage.md）
 unused-features.json
