@@ -117,7 +117,7 @@ function useLostToast(client: CardProps["client"], io: ScreenIo) {
       else raise(place, failure);
     };
     // 印は毎回替える。同じ端末のほかのタブで見せ終えていても、このページで開いていた会話のことは出す
-    store.sync([id.scope], [{ ...id, mark: newIdempotencyKey(io.clock), style: "notice", title: t(title), detail: <Reconnect io={io} onPress={reconnect} /> }]);
+    store.sync([id.scope], [{ ...id, mark: newIdempotencyKey(io.clock), style: "notice", title: t(title), record: { title: { key: title }, lines: [], targets: [{ machine_id: place.machine_id, session_id: place.session_id }] }, detail: <Reconnect io={io} onPress={reconnect} /> }]);
   };
   return { raise, close };
 }

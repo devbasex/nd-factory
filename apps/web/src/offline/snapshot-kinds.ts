@@ -37,6 +37,8 @@ const SNAPSHOT_KINDS = {
   "team-places": { operations: [] },
   // サイドバーに固定したセッションと、外したセッション
   "session-marks": { operations: [] },
+  // システムメッセージの履歴（#2225）。期限と件数の上限は ui/system-message-history.ts が持つ
+  "system-messages": { operations: [] },
   // 止まった置き場の会話（過去のセッション）の最後に読んだ値。枠の一覧（local-sessions）は動いている置き場の会話だけを持つ（#1267）
   "past-sessions": { operations: [] },
   // 進捗のカードに出す受け入れテストの、最後に受け取った一覧（#2522）。セッションごとに 1 つ
