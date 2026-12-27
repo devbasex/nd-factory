@@ -176,7 +176,7 @@ sequenceDiagram
 
 ### nd ランタイムとの間の形
 
-形は `packages/contracts/src/operations/machine-endpoint.ts` にある。受けるのは [接続の API](#接続の-api)、送るのは [nd ランタイム](detail/nd-browser.md) である。
+形は `packages/contracts/src/operations/machine/browser-connections.ts` にある。受けるのは [接続の API](#接続の-api)、送るのは [nd ランタイム](detail/nd-browser.md) である。
 
 | 形 | 中身 |
 | --- | --- |

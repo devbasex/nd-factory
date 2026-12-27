@@ -4,6 +4,7 @@ import { connectionSignatureText } from "@nd-factory/contracts/browser-extension
 import { operationByName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type MachineRow, registrationCodec } from "@nd-factory/contracts/rows/local";
+import type { LocalEnvRow } from "@nd-factory/contracts/rows/local/local-envs";
 import { settingsBackupCodec } from "@nd-factory/contracts/rows/local/settings-backups";
 import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { authorize } from "@nd-factory/core/authorize";
@@ -158,6 +159,12 @@ const stoppedBackup = (w: Sessions) => {
   return { project_id: WORK, commit: COMMIT };
 };
 
+/** トグルを On にして検証環境を 1 つ置き、それを指す要素を返す */
+const localEnvIn = (state: LocalEnvRow["state"]) => (w: Sessions) => {
+  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "local_environment", on: true, updated_at: AT }));
+  return w.localEnv({ state });
+};
+
 const SESSION_ROWS: readonly Row<Sessions>[] = [
   // 移しを始めると、そのプロジェクトのセッションには証明を発行しない。ミッションのセッションが ndf-home で動く、こちらの支度で見る
   [
@@ -195,6 +202,8 @@ const SESSION_ROWS: readonly Row<Sessions>[] = [
   ["browser_connections.extend", connected],
   ["browser_connections.close", async (w) => ({ ...(await connected(w)), reason: "page" })],
   ["dev_containers.update", { machine_id: MCH, docker_container_id: DOCKER, show: true }],
+  ["local_envs.start", localEnvIn("stopped")],
+  ["local_envs.stop", localEnvIn("running")],
   ["ndf_auths.update", { machine_id: MCH, kind: "claude", name: "sub", unused: true }],
   ["ndf_auths.delete", { machine_id: MCH, kind: "claude", name: "main" }],
   ["ndf_auth_logins.create", { machine_id: MCH, kind: "claude", name: "main" }],
@@ -261,6 +270,8 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["consultations.hand", on(DEV, HAND)],
   ["github_requests.answer", on(DEV, { request_id: REQUEST, decision: "deny", read: null })],
   ["github_requests.dismiss", on(DEV, { request_id: REQUEST })],
+  ["local_envs.open", localEnvIn("running")],
+  ["local_envs.remove", localEnvIn("running")],
   ["session_terminals.open", on(DEV)],
   ["session_terminals.close", on(DEV, { terminal_id: `trm_${uuid(0x75)}` })],
   ["session_messages.dismiss", { machine_id: MCH, input_id: `inp_${uuid(0x74)}` }],

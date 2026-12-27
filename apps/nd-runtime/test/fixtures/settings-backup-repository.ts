@@ -4,44 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
 import { gitConfigEnv } from "../support.ts";
+import { FAKE_GH } from "./fake-gh.ts";
 
 // 設定の控えの書き出し（session.sh の settings-backup）を本物の git で打つための、ndf-home の代わり。
 // GitHub の代わりに手元の bare のリポジトリと、Pull Request を prs.json に持ち、マージを本物の git で行う偽の gh を使う
 
 const SCRIPT = join(import.meta.dirname, "../../session/session.sh");
-
-const GH = `#!/usr/bin/env node
-const { execFileSync } = require("node:child_process");
-const fs = require("node:fs");
-const root = process.env.ROOT, args = process.argv.slice(2), line = args.join(" ");
-const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const prs = JSON.parse(fs.readFileSync(root + "/prs.json", "utf8"));
-const save = () => fs.writeFileSync(root + "/prs.json", JSON.stringify(prs));
-const out = (value) => process.stdout.write(execFileSync("jq", ["-r", opt("--jq")], { input: JSON.stringify(value) }));
-const fail = (text) => { console.error(text); process.exit(1); };
-if (line.startsWith("auth token")) process.exit(process.env.NO_LOGIN ? 1 : 0);
-else if (line.startsWith("api user")) out({ id: 7, login: "acme-dev", name: null });
-else if (line.startsWith("api repos/")) out({ permissions: { push: !process.env.NO_PUSH }, visibility: process.env.VISIBILITY ?? "private" });
-else if (line.startsWith("pr list")) out(prs.filter((p) => p.state === "OPEN" && p.headRefName === opt("--head") && p.baseRefName === opt("--base")));
-else if (line.startsWith("pr create")) {
-  const number = 41 + prs.length;
-  prs.push({ number, state: "OPEN", headRefName: opt("--head"), baseRefName: opt("--base"), isCrossRepository: false, title: opt("--title"), body: opt("--body") });
-  save();
-  console.log("https://github.com/" + opt("--repo") + "/pull/" + number);
-} else if (line.startsWith("pr merge")) {
-  if (process.env.BEFORE_MERGE) execFileSync("bash", ["-euc", process.env.BEFORE_MERGE], { cwd: root });
-  if (process.env.NO_MERGE) fail("the base branch policy prohibits the merge");
-  const pr = prs.find((p) => String(p.number) === args[2]);
-  const git = (...a) => execFileSync("git", ["-C", root + "/origin.git", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  const head = git("rev-parse", pr.headRefName);
-  if (head !== opt("--match-head-commit")) fail("head branch was modified");
-  let tree;
-  try { tree = git("merge-tree", "--write-tree", "main", head); } catch { fail("Pull request is not mergeable: the merge commit cannot be cleanly created."); }
-  git("update-ref", "refs/heads/main", git("-c", "user.name=x", "-c", "user.email=ops@example.com", "commit-tree", tree, "-p", "main", "-p", head, "-m", "merge"));
-  pr.state = "MERGED";
-  save();
-} else process.exit(9);
-`;
 
 type Ran = { readonly code: number; readonly stdout: string; readonly stderr: string };
 const IDENT = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
@@ -62,7 +30,7 @@ export async function createBackupRepository(repository: string) {
     return stdout.trim();
   };
   for (const dir of ["bin", "home", "tmp"]) await mkdir(join(root, dir));
-  await writeFile(join(root, "bin", "gh"), GH, { mode: 0o755 });
+  await writeFile(join(root, "bin", "gh"), FAKE_GH, { mode: 0o755 });
   await writeFile(join(root, "prs.json"), "[]");
   await sh("git init -q --bare -b main origin.git && git init -q -b main first && cd first && echo memo > memo.md && git add -A && git commit -qm x && git push -q ../origin.git main");
   return {

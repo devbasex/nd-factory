@@ -123,6 +123,14 @@ export function appResourceNames(s: Naming) {
   };
 }
 
+// Lambda の関数でない（CloudFront の関数）名前のキー
+const CLOUDFRONT_FUNCTION_KEYS: readonly string[] = ["webRewriteFunction", "webMarkFunction"] satisfies (keyof AppResourceNames)[];
+
+// 構造化したログを出すアプリの Lambda の関数。ロググループの名前は関数と同じ（log-groups.ts）
+export function appFunctionNames(s: Naming): string[] {
+  return Object.entries(appResourceNames(s)).flatMap(([key, name]) => (key.endsWith("Function") && !CLOUDFRONT_FUNCTION_KEYS.includes(key) ? [name] : []));
+}
+
 // db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
 export const USERS_TABLE_CONSTRUCT_ID = "DbUsers";
 
@@ -153,6 +161,8 @@ export function pipelineResourceNames(s: Naming) {
     stalledFunction: resourceName(s, "pipeline-stalled"),
     settingsParameter: settingsParameterName(s),
     checkRole: resourceName(s, "check"),
+    // 診断の関数・そのロググループ・回数の表（diagnosis-function.ts）。アプリの反映のロールが触れる名前（<prefix>-<environment>- で始まる）から外す
+    diagnosis: `${s.prefix}_${s.environment}_check-read`,
   };
 }
 

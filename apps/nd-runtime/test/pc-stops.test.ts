@@ -360,7 +360,8 @@ describe("フロントから受けた休ませる・戻す（#1769）", () => {
 
   it("止めている途中に今すぐ止めるを受けると、Git の書き込みを待たずに強制へ切り替える", async () => {
     const docker = fakeDocker({ [`nd-${RUNNING_A}`]: 1_000_000 });
-    const { orders } = ordersOf(docker);
+    // 待つたびにほかの処理へ譲る。譲らないと、Git を待つ繰り返しが終わるまで、2 つ目の指示を出せない
+    const { orders } = ordersOf(docker, { wait: () => new Promise((resolve) => setImmediate(resolve)) });
 
     orders.accept({ kind: "rest", order_id: ORDER, force: false });
     // 止める順が Git を待ち始めるまで進める

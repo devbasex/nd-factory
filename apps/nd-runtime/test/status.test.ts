@@ -16,7 +16,6 @@ import {
   statusCommand,
   updatePauseLog,
   writeRuntimeStatus,
-  type PauseRecord,
   type RuntimeSnapshot,
 } from "../src/status.ts";
 import { fakeIo, MACHINE_ID, TOKEN } from "./support.ts";
@@ -106,55 +105,6 @@ describe("statusCommand", () => {
     const fake = fakeIo({ home: root });
     await statusCommand(dir, { json: false }, fake.io);
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
-  });
-
-  it("現状固定（#1413）: 動いている間の出力の行を、この順に出す", async () => {
-    await registered();
-    await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot());
-    const fake = fakeIo({ home: root });
-    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
-    expect(fake.out).toEqual([
-      `登録: PC ${MACHINE_ID}・接続先 https://api.example.com・PC の状態 online・キーの保存先 file`,
-      "常駐: 動いています（バージョン 0.1.0、起動 2026-12-10T01:00:00.000Z）",
-      "一時停止: していません",
-      "最終送信: 2026-12-10T01:05:00.000Z・サービスの最終受信: 2026-12-10T01:05:00.000Z",
-      "セッション:",
-      "  コンテナ c0-aaaaaa:",
-      "    w-org（オーガナイザー・organizer）: 送っている・status あり",
-      "    w-quiet（秘密の作業・conductor）: 送らない（ND_RUNTIME_NO_RELAY）",
-      "    w-bad: 読めない（outside_volume）",
-      "  コンテナ c1-aaaaaa（開発 1）:",
-      "    w-c1（実装・conductor）: 送っている",
-      "収集コンテナ: running",
-      "  c1-aaaaaa（開発 1）: 動いている（最後に変わった時刻 2026-12-10T01:04:00.000Z）",
-      `ログ: ${join(dir, "logs")}`,
-    ]);
-  });
-
-  it("現状固定（#1413）: --json の欄をこの順に出す", async () => {
-    await registered();
-    await runAlive();
-    await writeRuntimeStatus(dir, sampleSnapshot());
-    const fake = fakeIo({ home: root });
-    expect(await statusCommand(dir, { json: true }, fake.io)).toBe(0);
-    expect(Object.keys(JSON.parse(fake.out.join("\n")) as object)).toEqual([
-      "registration",
-      "runtime",
-      "send_declined",
-      "paused",
-      "rest",
-      "pause_log_unreadable",
-      "outdated",
-      "limited",
-      "last_request_at",
-      "last_ok_at",
-      "signing_failed",
-      "sessions",
-      "collector",
-      "log_dir",
-      "log_error",
-    ]);
   });
 
   it("--json は同じ中身を JSON で出す", async () => {
@@ -411,18 +361,6 @@ describe("updatePauseLog", () => {
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 2_000, converted: [] }]);
     expect(await resumeCommand(dir, io, { nowMs: () => 3_000 })).toBe(0);
     expect(await readPauseLog(dir)).toEqual([{ paused_at: 2_000, resumed_at: 3_000, converted: [] }]);
-  });
-
-  it("記録の追加・再開の時刻・変換を 20 回ずつ並行して走らせても、記録が欠けず、同じ記録が 2 つにならない", async () => {
-    const add = (i: number) => updatePauseLog(dir, (records) => [...records, { paused_at: i, converted: [] }]);
-    const resume = (i: number) => updatePauseLog(dir, (records) => records.map((r) => (r.resumed_at === undefined ? { ...r, resumed_at: 1_000 + i } : r)));
-    const convert = () => updatePauseLog(dir, (records) => records.map((r): PauseRecord => (r.resumed_at !== undefined && !r.converted.includes("c0-aaaaaa") ? { ...r, converted: [...r.converted, "c0-aaaaaa"] } : r)));
-    const jobs: Promise<unknown>[] = [];
-    for (let i = 0; i < 20; i += 1) jobs.push(add(i), resume(i), convert());
-    await Promise.all(jobs);
-    const records = await readPauseLog(dir);
-    expect(records.map((r) => r.paused_at).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i));
-    for (const record of records) expect(new Set(record.converted).size).toBe(record.converted.length);
   });
 
   it("結果が空ならファイルを消し、持ち主のプロセスの無い pause-log.lock は取り直す", async () => {

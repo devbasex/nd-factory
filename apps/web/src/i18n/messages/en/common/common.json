@@ -119,6 +119,7 @@
     "acceptance_tests": "Receive and return the list of acceptance tests (Off until the whole feature is ready)",
     "message_history": "Open the system message history",
     "terminal_panel": "Open a shell in the session container from the terminal panel",
+    "local_environment": "Run the app under development in a local environment on your PC and open it",
     "machine_detach": "Detach a lost or broken machine from the web app"
   }
 }

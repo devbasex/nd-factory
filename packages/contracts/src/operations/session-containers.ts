@@ -6,6 +6,7 @@ import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
+import { localEnvName } from "../rows/local/local-envs.ts";
 import { commitSha, githubRepo, repoDirectory } from "../values.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -95,6 +96,8 @@ const sessionContainer = z.strictObject({
   unsaved: unsavedWork.nullable(),
   // 最後に止めたときに、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無ければ無い
   stop_left: stopLeft.optional(),
+  // 最後に止めたときに、連れて止めた検証環境の名前。止めていないか、フィーチャートグル local_environment が Off なら無い
+  stopped_local_env: localEnvName.optional(),
   // このセッションの待っている承認の依頼が変わると変わる値。フロントは、これが変わったときだけ approvals.list を読み直す（web-data.md の「承認待ちの読み直し」）。
   // GitHub を読まずに作り、中身に意味は無い。委任での読み出しと、値を作れなかったときは無い
   approvals_mark: z.string().min(1).max(64).optional(),

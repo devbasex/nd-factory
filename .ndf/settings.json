@@ -65,6 +65,18 @@
         "parallel": 1,
         "needs_env": ["VERIFY_BROWSER_LOGIN"]
       },
+      "aws-logs": {
+        "about": "検証環境（main の反映先）の AWS の、反映の結果と、サーバーの関数のログの集計。失敗した操作の名前とエラーの種類・状態を変える操作とセッションの状態の変化・操作ごとの読み取り単位を、件数と時刻と量だけで読む。ログの本文と、チーム・利用者・プロジェクト・PC・セッションの ID は読めない。ロググループの保持の期限と量・フロントの置き場の量は staging-aws-read で確かめる",
+        "reach": "手順は docs/operations/develop-with-nd-factory.md の「検証環境の AWS を確かめる」に従い、確認のロールの AWS の連携を選んで始めたセッションで aws コマンドを打つ。環境変数 CHECK_INSTALLATION と AWS_REGION が要る。反映の結果は、パイプラインの実行の一覧と段ごとの結果で読む。サーバーのログの集計は、診断の関数で読む。診断の関数の名前は \"${CHECK_INSTALLATION%-*}_${CHECK_INSTALLATION##*-}_check-read\" で、aws lambda invoke --cli-binary-format raw-in-base64-out --payload で呼ぶ。頼みは {\"kind\":\"failures か changes か reads\",\"from\":\"<UTC の時刻>\",\"to\":\"<UTC の時刻>\"} で、期間は 24 時間まで、30 日前まで。failures の失敗した要求の数は status のある行で数える。reads は docs/nd-factory/detail/cost.md の「読み取りの量の見張り」のクエリと同じ集計で、全操作の合計は total にある。1 回に読んだ量は --log-type Tail の LogResult を base64 で解いた行の bytes_scanned で読む。1 日（UTC）に全部のセッションを合わせて 30 回までなので、同じ頼みを繰り返さない。読むだけで、反映の開始・やり直し・停止と資源の変更はしない。出力をそのまま Issue・Pull Request・コミットに写さず、確かめた結果だけを書く。アカウント ID・資源の名前・設置の名前・額は書かない。次のときは届く手段が無いとして止め、当たった条件を書く（管理者の権限で代えない）: AWS の認証が無い、AccessDeniedException で断られた（足りない操作の名前を書く）、診断の関数が検証環境にまだ無い、答えが {\"refused\":\"daily_limit\"}（resets_at の後にやり直す）か {\"refused\":\"query_failed\"}",
+        "parallel": 1,
+        "needs_env": ["CHECK_INSTALLATION", "AWS_REGION"]
+      },
+      "staging-aws-read": {
+        "about": "検証環境（main の反映先）の AWS の、ロググループごとの保持の期限（無いものは null）・残る量・1 日に書く量と、フロントの置き場の個数と容量。/aws/lambda/ と /aws/codebuild/ の下の、前の版が残したものを含む。失敗・読み取りの量・反映の結果は aws-logs で確かめる",
+        "reach": "手順は docs/operations/develop-with-nd-factory.md の「検証環境の AWS を確かめる」に従い、確認のロールの AWS の連携を選んで始めたセッションで aws コマンドを打つ。環境変数 CHECK_INSTALLATION と AWS_REGION が要る。量は診断の関数で読む。診断の関数の名前は \"${CHECK_INSTALLATION%-*}_${CHECK_INSTALLATION##*-}_check-read\" で、aws lambda invoke --cli-binary-format raw-in-base64-out --payload で呼ぶ。頼みは {\"kind\":\"storage\"} だけで、期間を付けない。rows の retention_days が null のロググループには期限が無い。bytes_per_day は済んだ 7 日の平均で、web_bucket の量には測った日（measured_on）が付く。1 日（UTC）に全部のセッションを合わせて 30 回までなので、同じ頼みを繰り返さない。読むだけで、反映の開始・やり直し・停止と資源の変更はしない。出力をそのまま Issue・Pull Request・コミットに写さず、確かめた結果だけを書く。アカウント ID・資源の名前・設置の名前・額は書かない。次のときは届く手段が無いとして止め、当たった条件を書く（管理者の権限で代えない）: AWS の認証が無い、AccessDeniedException で断られた（足りない操作の名前を書く）、診断の関数が検証環境にまだ無い、答えが {\"refused\":\"daily_limit\"}（resets_at の後にやり直す）か {\"refused\":\"query_failed\"}",
+        "parallel": 1,
+        "needs_env": ["CHECK_INSTALLATION", "AWS_REGION"]
+      },
       "ci": {
         "about": "このリポジトリの GitHub Actions の CI（ワークフロー ci の check のジョブと、それが結果をまとめる check-static（lint・型検査・生成物の差・deps-check・knip）と check-test (1)〜(3)（単体テスト）。ubuntu の使い捨ての実行環境で流す）。ci は Pull Request・main の 1 日 3 回の定期（UTC の 0・5・10 時台）と手動の実行で動き、main への push（マージ）では動かない。NDF の作業を動かす機械の外なので、/opt/nd-session/project.json などその機械にしか無いファイルは無い。手元で npm run check を流しても、この環境で確かめたことにはならない",
         "reach": "gh コマンドで読むだけ。確かめる変更を含むコミット（マージ後なら main の定期（--event schedule）か手動の実行、マージ前なら PR の実行）の ci の実行を gh run list --workflow ci.yml --branch <ブランチ> --json databaseId,headSha,event,conclusion,status で探し、headSha が確かめるコミットかその後のコミットであることを確かめてから（main の定期の回は、先頭のコミットで全体の回が既に成功していれば schedule-scope だけで終わるので、check が飛ばされた回は、同じコミットの前の回を読む）、gh run view <id> --json jobs で check のジョブの conclusion を、落ちていれば gh run view <id> --log-failed で落ちたテストを読む。実行の再実行・取り消し・ワークフローの起動はしない",

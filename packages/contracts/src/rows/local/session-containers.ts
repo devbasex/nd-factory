@@ -12,6 +12,7 @@ import { inputFromSession } from "./inputs.ts";
 import { continueFrom } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
 import { dockerProblem, projectImageProblem, sessionProblem } from "./session-problems.ts";
+import { localEnvName } from "./local-envs.ts";
 import { QUEUE_ADDS_MAX, queueAdd } from "./own-issues.ts";
 import { continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, queueOrder } from "./session-queues.ts";
 
@@ -148,6 +149,8 @@ export const sessionContainerRow = overwriteRow(1, {
   force: z.literal(true).optional(),
   // 最後に止めたときの、支度で済まなかったもの（#1494）。無ければ無い。次の指示を出したときに消す（再起動で再開しても、再開の後に残す）
   stop_left: stopLeft.optional(),
+  // 最後に止めたときに、最後のセッションだったので連れて止めた検証環境の名前（docs/nd-factory/local-environment.md の「最後のセッションが止まったとき」）。止めていなければ無い。次の指示を出したときに消す
+  stopped_local_env: localEnvName.optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い。始める段階 handoff で、マシンがこの文書を受け取って置く
   continue_from: continueFrom.optional(),
   // 始めるときに添えた最初の文。会話ができたら手元の入力の行に移し、同じトランザクションでこの欄を消す（1 回だけ送る）。添えなかったか、送った後は無い

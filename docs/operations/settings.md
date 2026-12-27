@@ -11,7 +11,7 @@
 | `prefix` | 必須 | 資源の接頭辞。小文字の英数字とハイフンで 3〜20 文字。`aws` で始めない | すべてのスタック（名前と利用者プールのドメイン） |
 | `environment` | 必須 | 環境の名前。小文字の英数字で 2〜10 文字 | すべてのスタック（名前とタグ） |
 | `launch_declared` | 任意 | 商用利用を宣言したか（`true` か `false`）。`environment_kind` とともに人の確定の段階を決める。2 つのどちらかが無ければ段階は `human`（[api.md の「人の確定の段階」](../nd-factory/detail/api.md#人の確定の段階)）。運用する環境では、この 2 つのキーを含む版の準備と反映が動いてから書く | アプリのスタック（API の関数の環境変数 `ND_CONFIRMATION_STAGE`）・反映のパイプライン（反映の直前の検査） |
-| `environment_kind` | 任意 | 環境の種類（`development` か `production`）。`launch_declared` が `true` で `production` なら段階は `human`、ほかは `ai` | 同上。ほかに、設定の「SaaS 管理」が一覧の上に出す環境の種類（API の関数の環境変数 `ND_ENVIRONMENT_KIND`。書いていなければ「種類が設定されていません」） |
+| `environment_kind` | 任意 | 環境の種類（`development` か `production`）。`launch_declared` が `true` で `production` なら段階は `human`、ほかは `ai` | 同上。ほかに、設定の「SaaS 管理」が一覧の上に出す環境の種類（API の関数の環境変数 `ND_ENVIRONMENT_KIND`。書いていなければ「種類が設定されていません」）と、`pipeline.check_role` のある設置で[診断の関数](../nd-factory/server-diagnosis.md)を作るか（`development` のときだけ。パイプラインのスタック） |
 | `login.google` | 必須 | Google でログインを受ける。`client_id` が無い間は IdP を作らず、フロントは「設定の待ち」を示す | アプリのスタック |
 | `login.google.client_id` | 任意 | Google の Web アプリのクライアントの ID。secret は秘密の器 `<prefix>/<environment>/google-oauth` に入れる。値を入れて確かめた後にだけ書く（[idp-and-apps.md](idp-and-apps.md)） | アプリのスタック |
 | `login.github` | 任意 | GitHub でのサインインを受ける。無ければサインインの手段は Google だけで、GitHub の資源を作らない。あっても `client_id` が無い間は、client secret を入れる秘密の器 `<prefix>/<environment>/github-oauth` だけを作る（[idp-and-apps.md の「GitHub の OAuth App」](idp-and-apps.md#github-の-oauth-app)） | アプリのスタック・設置のコマンド（足りない設定の一覧） |
@@ -113,6 +113,6 @@
 
 新しい設定をアプリへ反映する実行は、起点のブランチへの push で始める。パイプラインを手で始めた実行（`aws codepipeline start-pipeline-execution` や CodePipeline のコンソールの画面の「変更をリリースする」）は、反映の段の直前の検査が「起点のブランチへの push で始まった実行でない」として止める。手順 7 でマージする Pull Request が無いときは、設定を変えた記録の Pull Request などを起点のブランチへマージして実行を始める。
 
-この版の設定のファイルには、本番の区分（`environment_kind`）と商用利用の開始の宣言（`launch_declared`）を書けない。書くと、`nd-setup diff` が設定の検査で止まる。2 つのキーは、[人の確定の段階を実装する課題](https://github.com/devbasex/nd-factory/issues/181)で足す。2 つのキーを扱える版で商用利用の開始を準備するときは、設計の[「人の確定の段階」の「商用利用の開始」](../nd-factory/detail/api.md#人の確定の段階)に従う。人の承認を待たない今の反映のパイプラインは、商用利用を宣言した本番の設定を反映しない。
+設定のファイルには、環境の種類（`environment_kind`）と商用利用の開始の宣言（`launch_declared`）も書ける。`environment_kind` を `development` にすると、`pipeline.check_role` のある設置では、パイプラインのスタックが[診断の関数](../nd-factory/server-diagnosis.md)とそれを呼ぶ権限も作る。2 つのキーの意味と、書いてよくなる時期は[キー](#キー)の表にある。商用利用の開始を準備するときは、設計の[「人の確定の段階」の「商用利用の開始」](../nd-factory/detail/api.md#人の確定の段階)に従う。人の承認を待たない今の反映のパイプラインは、商用利用を宣言した本番の設定を反映しない。
 
 手元のコピーを失ったら、パラメーターから読み直す（`aws ssm get-parameter --name /<prefix>/<environment>/settings`）。

@@ -2,6 +2,7 @@ import { type SecretRef, SECRET_CONTEXT } from "@nd-factory/contracts/rows/secre
 import type { Settings } from "@nd-factory/contracts/settings";
 import type { Stack } from "aws-cdk-lib";
 import { CfnOIDCProvider, PolicyStatement, Role, WebIdentityPrincipal } from "aws-cdk-lib/aws-iam";
+import { addDiagnosisFunction } from "./diagnosis-function.ts";
 import { TAG_KEYS, pipelineResourceNames } from "./naming.ts";
 
 // 確認のロール: オーガナイザーのセッションが、反映の結果とシークレットの鍵の文脈の効きを確かめる（docs/nd-factory/detail/pipeline.md の
@@ -62,4 +63,9 @@ export function addCheckRole(stack: Stack, s: Settings, { issuer_url, subject }:
       },
     }),
   );
+  // アプリの関数のログは、決まった集計だけを返す診断の関数を通して読む。本文を読める関数なので、環境の種類が無い設定でも作らない
+  if (s.environment_kind === "development") {
+    const diagnosis = addDiagnosisFunction(stack, s, appStack);
+    role.addToPolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: [diagnosis.functionArn] }));
+  }
 }

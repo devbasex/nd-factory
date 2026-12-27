@@ -97,6 +97,7 @@ import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorCo
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
+import { localEnvKey, localEnvRow } from "../../src/rows/local/local-envs.ts";
 import { sessionTerminalKey, sessionTerminalRow } from "../../src/rows/local/session-terminals.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
@@ -588,6 +589,28 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       runtime_ticket: "pending",
       created_at: AT,
       expire_at: 1_900_000_000,
+    },
+  },
+  local_env: {
+    schema: localEnvRow,
+    keyOf: localEnvKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      project_id: id("prj", 1),
+      name: "shop",
+      state: "running",
+      reason: null,
+      memory_mb: { total: 540, db: 60 },
+      storage_mb: { data: 1229, rebuildable: 4505 },
+      urls: { local: "http://shop.localhost:18081", tailnet: null },
+      code_at: AT,
+      gate_key: "EXAMPLE-".repeat(5),
+      request: null,
+      reported_at: AT,
     },
   },
   session_terminal: {
