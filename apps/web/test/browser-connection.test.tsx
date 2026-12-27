@@ -102,6 +102,8 @@ afterEach(async () => {
   // 切った後の後始末は続きの非同期で進む。終わる前に jsdom が片付くと落ちるので、進め切る
   await act(async () => {
     disconnectBrowser("page");
+    // つながっていた中継は、相手が切るのを本物の時計で待つ。答えないと、その時計が jsdom の片付いた後に鳴る
+    for (const one of FakeWorker.all) if (!one.terminated) one.onmessage?.({ data: { type: "closed" } });
     await new Promise((resolve) => setImmediate(resolve));
   });
   unmountAll();
