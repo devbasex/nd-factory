@@ -60,6 +60,8 @@ export const FEATURE_FLAGS = {
   message_history: { descriptionKey: "feature_flag.message_history", defaultValue: true, kind: "release", removeBy: "2027-03-27", issue: "#2783" },
   // ターミナルパネル（docs/nd-factory/terminal-panel.md）。開く操作。フロントのパネルができるまで通して使えないので、Off にしておく
   terminal_panel: { descriptionKey: "feature_flag.terminal_panel", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#1592" },
+  // ローカル検証環境（docs/nd-factory/local-environment.md）。状態を読む操作と、開く・動かす・止める・消す操作。nd ランタイム・フロント・ストレージの片付けがそろうまで通して使えないので、Off にしておく
+  local_environment: { descriptionKey: "feature_flag.local_environment", defaultValue: false, kind: "release", removeBy: "2027-03-27", issue: "#2792" },
 } as const satisfies Readonly<Record<string, FlagDefinition>>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;

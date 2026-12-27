@@ -161,6 +161,11 @@ import sessionEditorsClose from "@nd-factory/contracts/generated/dummy/session_e
 import sessionEditorsExtend from "@nd-factory/contracts/generated/dummy/session_editors.extend.json";
 import sessionTerminalsOpen from "@nd-factory/contracts/generated/dummy/session_terminals.open.json";
 import sessionTerminalsClose from "@nd-factory/contracts/generated/dummy/session_terminals.close.json";
+import localEnvsList from "@nd-factory/contracts/generated/dummy/local_envs.list.json";
+import localEnvsOpen from "@nd-factory/contracts/generated/dummy/local_envs.open.json";
+import localEnvsStart from "@nd-factory/contracts/generated/dummy/local_envs.start.json";
+import localEnvsStop from "@nd-factory/contracts/generated/dummy/local_envs.stop.json";
+import localEnvsRemove from "@nd-factory/contracts/generated/dummy/local_envs.remove.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import acceptanceTestsList from "@nd-factory/contracts/generated/dummy/acceptance_tests.list.json";
 import acceptanceTestsStart from "@nd-factory/contracts/generated/dummy/acceptance_tests.start.json";
@@ -354,6 +359,11 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "session_editors.extend": sessionEditorsExtend as DummyDoc,
   "session_terminals.open": sessionTerminalsOpen as DummyDoc,
   "session_terminals.close": sessionTerminalsClose as DummyDoc,
+  "local_envs.list": localEnvsList as DummyDoc,
+  "local_envs.open": localEnvsOpen as DummyDoc,
+  "local_envs.start": localEnvsStart as DummyDoc,
+  "local_envs.stop": localEnvsStop as DummyDoc,
+  "local_envs.remove": localEnvsRemove as DummyDoc,
   "github_requests.list": githubRequestsList as DummyDoc,
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
   "github_requests.dismiss": githubRequestsDismiss as DummyDoc,

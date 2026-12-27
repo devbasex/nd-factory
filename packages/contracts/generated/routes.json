@@ -890,6 +890,41 @@
 
   {
     "method": "POST",
+    "path": "/v1/local_envs/list",
+    "operation": "local_envs.list",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_envs/open",
+    "operation": "local_envs.open",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_envs/start",
+    "operation": "local_envs.start",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_envs/stop",
+    "operation": "local_envs.stop",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
+    "path": "/v1/local_envs/remove",
+    "operation": "local_envs.remove",
+    "endpoint": "user"
+  },
+
+  {
+    "method": "POST",
     "path": "/v1/browser_connections/list",
     "operation": "browser_connections.list",
     "endpoint": "user"

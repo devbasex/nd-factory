@@ -118,6 +118,7 @@
     "connectors_notion": "コネクタで Notion を使う",
     "acceptance_tests": "受け入れテストの一覧を受け取って返す（通して使えるまでは Off）",
     "message_history": "システムメッセージの履歴を開いて見返す",
-    "terminal_panel": "ターミナルパネルで、セッションのコンテナのシェルを開く"
+    "terminal_panel": "ターミナルパネルで、セッションのコンテナのシェルを開く",
+    "local_environment": "所有PC の検証環境で、開発中のアプリを動かして開く"
   }
 }

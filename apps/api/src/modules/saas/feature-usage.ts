@@ -36,6 +36,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   acceptance_tests: ["acceptance_tests.start"],
   message_history: "unmeasured",
   terminal_panel: ["session_terminals.open"],
+  local_environment: ["local_envs.open"],
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

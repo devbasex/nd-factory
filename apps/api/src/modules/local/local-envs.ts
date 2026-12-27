@@ -1,0 +1,112 @@
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { LOCAL_ENV_PREFIX, localEnvCodec, localEnvKey, type LocalEnvRequestKind, type LocalEnvRow, localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
+import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Db } from "@nd-factory/core/db";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { parseId } from "@nd-factory/core/ids";
+import { stateOf } from "../machines/limits.ts";
+import { readOwnerMachines } from "../machines/rows.ts";
+import { load, loadAll } from "../projects/rows.ts";
+import { whenFlagOn } from "../saas/index.ts";
+import { allowedProject } from "./containers.ts";
+import type { LocalDeps } from "./index.ts";
+import { ownerMachine } from "./inputs.ts";
+import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
+
+// ローカル検証環境の操作（docs/nd-factory/local-environment.md）。状態は、所有PC の nd ランタイムが知らせた写しの行を返す。
+// 動かす・止める・消すは、行に頼みを残すだけで、コンテナには触れない
+
+const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+const NOT_FOUND = refuse(404, "not_found");
+const OFFLINE = refuse(409, "machine_offline");
+const NOT_RUNNING = refuse(409, "local_env_not_running");
+const REMOVING = refuse(409, "local_env_removing");
+
+type Target = { readonly machine_id: string; readonly project_id: string };
+type Opened = { readonly machine: MachineRow; readonly row: LocalEnvRow };
+
+const readLocalEnvs = async (db: Db, machineId: string): Promise<LocalEnvRow[]> => (await loadAll<LocalEnvRow>(db, localEnvCodec, `MACHINE#${machineId}`, LOCAL_ENV_PREFIX, "local")).map(({ row }) => row);
+
+/** 応答の行。写しの列だけを取り出し、合言葉を載せない */
+const shownOf = (row: LocalEnvRow) => ({ machine_id: row.machine_id, project_id: row.project_id, ...localEnvStatus.strip().parse(row), requested: row.request?.kind ?? null, reported_at: row.reported_at });
+
+const listHandler: Handler = async (raw, ctx) => {
+  const item = raw as Partial<Target>;
+  const { principal } = ctx;
+  if (!readsOwnLocal(principal)) return EMPTY_LIST;
+  const machines = (await readOwnerMachines(ctx.db, principal.userId)).filter(({ state, machine_id }) => state !== "deleted" && (item.machine_id === undefined || machine_id === item.machine_id));
+  const rows = (await Promise.all(machines.map(({ machine_id }) => readLocalEnvs(ctx.db, machine_id)))).flat();
+  // 委任には、範囲に選んでいないプロジェクトの検証環境が在ることも見せない
+  const inScope = ({ project_id }: LocalEnvRow): boolean => principal.kind !== "delegation" || principal.scope.projectIds.some((id) => id === project_id);
+  const items = rows.filter((row) => inScope(row) && (item.project_id === undefined || row.project_id === item.project_id)).map(shownOf);
+  return { result: { ok: true, items, next_cursor: null }, writes: [] };
+};
+
+/** 持ち主本人の検証環境。ほかの人のものは、無いものと同じに断る。所有PC とつながっていなければ、どの操作も受けない */
+async function openedBy(ctx: HandlerContext, item: Target): Promise<Opened | HandlerOutput> {
+  const machine = await ownerMachine(ctx, item.machine_id);
+  const projectId = parseId("prj", item.project_id);
+  if (machine === null || projectId === null) return NOT_FOUND;
+  const row = (await load<LocalEnvRow>(ctx.db, localEnvCodec, localEnvKey({ machine_id: machine.machine_id, project_id: projectId }), "local"))?.row;
+  if (row === undefined) return NOT_FOUND;
+  return stateOf(machine, ctx.clock.epochMs()) !== "online" || machine.paused === true ? OFFLINE : { machine, row };
+}
+
+/** 持ち主が今もプロジェクトを使えるか。席を外れた後は、残った検証環境を止めるか消すことだけができる */
+async function refusedProject(ctx: HandlerContext, { machine, row }: Opened): Promise<HandlerOutput | null> {
+  const allowed = await allowedProject(ctx.db, machine, row.project_id);
+  return "reason" in allowed ? refuse(allowed.status, allowed.reason) : null;
+}
+
+const openHandler: Handler = async (raw, ctx) => {
+  // 合言葉は本人のログインだけに渡す。委任とミッションの証明は認可が先に断るが、印を外しても漏れないよう、ここでも確かめる
+  if (ctx.principal.kind !== "human") return NOT_FOUND;
+  const opened = await openedBy(ctx, raw as Target);
+  if ("result" in opened) return opened;
+  const refused = await refusedProject(ctx, opened);
+  if (refused !== null) return refused;
+  const { machine_id, project_id, state, urls, gate_key } = opened.row;
+  if (state !== "running" || gate_key === null) return NOT_RUNNING;
+  return { result: { ok: true, item: { machine_id, project_id, urls, gate_key } }, writes: [] };
+};
+
+const requestWrite = (row: LocalEnvRow, kind: LocalEnvRequestKind, now: string): TransactItem => ({
+  table: "local",
+  op: "update",
+  key: localEnvKey(row),
+  update: [{ kind: "set", path: "request", value: { kind, requested_at: now } }, { kind: "increment", path: "version", by: 1 }],
+  condition: cond.and(cond.eq("version", row.version), cond.eq("incarnation", row.incarnation)),
+  onConflict: "rebuild",
+});
+
+/** 頼みがもう済んでいる状態。消す頼みは、行が無くなるまで済まない */
+const DONE: Readonly<Record<LocalEnvRequestKind, readonly LocalEnvRow["state"][]>> = { start: ["running", "preparing"], stop: ["stopped"], remove: [] };
+
+/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない */
+const requestHandler =
+  (kind: LocalEnvRequestKind): Handler =>
+  async (raw, ctx) => {
+    const opened = await openedBy(ctx, raw as Target);
+    if ("result" in opened) return opened;
+    const { row } = opened;
+    const refused = kind === "start" ? await refusedProject(ctx, opened) : null;
+    if (refused !== null) return refused;
+    const waiting = row.request?.kind ?? null;
+    if (waiting === "remove" && kind !== "remove") return REMOVING;
+    const isSettled = waiting === kind || (waiting === null && DONE[kind].includes(row.state));
+    return {
+      result: { ok: true, item: { machine_id: row.machine_id, project_id: row.project_id, requested: isSettled ? waiting : kind } },
+      writes: isSettled ? [] : [requestWrite(row, kind, ctx.clock.iso())],
+    };
+  };
+
+export const localEnvHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => {
+  const whenOn = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "local_environment", handler);
+  return {
+    "local_envs.list": whenOn(listHandler),
+    "local_envs.open": whenOn(openHandler),
+    "local_envs.start": whenOn(requestHandler("start")),
+    "local_envs.stop": whenOn(requestHandler("stop")),
+    "local_envs.remove": whenOn(requestHandler("remove")),
+  };
+};
