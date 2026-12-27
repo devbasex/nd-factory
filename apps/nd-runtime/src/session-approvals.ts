@@ -1,6 +1,6 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
-import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel";
+import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";

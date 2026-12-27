@@ -1,0 +1,55 @@
+import { type AreaOperation, type ChannelArea, RPC_ERROR } from "@nd-factory/contracts/runtime-channel";
+import type { CommandOutcome } from "@nd-factory/contracts/runtime-channel/command";
+import type { DevContainerCommand } from "@nd-factory/contracts/runtime-channel/dev-containers";
+import type { CommandResult, CommandRunner } from "../command.ts";
+import type { DevContainerScan } from "../dev-containers.ts";
+import { RpcRefusal } from "../rpc-peer.ts";
+import { LABEL, type SessionManager } from "../session-containers.ts";
+import type { Mask } from "../session-secrets.ts";
+import type { ExecStreams } from "./streams.ts";
+
+// Docker の決めた操作の、機能のまとまりごとのファイルが使う形と、相手の確かめ方
+
+export const DOCKER_SHORT_MS = 30_000;
+/** セッションのコンテナの利用者（session/base.Dockerfile）。管理者では打たない */
+export const SESSION_USER = "node";
+
+export type DockerOperationDeps = {
+  docker: CommandRunner;
+  machineId: string;
+  /** セッションへ渡したシークレットの値を伏せる。分からなければ null */
+  maskOf: (sessionId: string) => Promise<Mask | null>;
+  /** 開いたままの実行。通り道ごとに持つ */
+  streams: ExecStreams;
+  /** ログインの待ちのコンテナのひな形と、残っているものの名前 */
+  loginContainers: Pick<SessionManager, "authHoldArgs" | "authExecArgs" | "authHolds">;
+  /** 開発コンテナの調べと、決まったコマンドの実行。null は、調べられないか、相手が許したものでない */
+  devContainers: { scan: () => Promise<DevContainerScan | null>; run: (dockerId: string, command: DevContainerCommand) => Promise<CommandResult | null> };
+  /** 通り道が閉じた。打っている途中のコマンドを止める */
+  signal: AbortSignal;
+};
+
+export type AreaOperations<A extends ChannelArea> = {
+  readonly [Name in AreaOperation<A>["name"]]: (deps: DockerOperationDeps, params: Extract<AreaOperation<A>, { name: Name }>) => Promise<unknown>;
+};
+
+export const refuse = (message: string): never => {
+  throw new RpcRefusal(RPC_ERROR.invalidParams, message);
+};
+
+/** 自分のマシンの、役目が `role` のコンテナの ID。無いか違うコンテナなら null。名前は後から別のコンテナを指しうるので、ID で打つ */
+export async function ownContainerId({ docker, machineId }: DockerOperationDeps, container: string, role: string): Promise<string | null> {
+  const format = `{{.Id}} {{index .Config.Labels "${LABEL}.machine"}} {{index .Config.Labels "${LABEL}.role"}}`;
+  const found = await docker(["container", "inspect", "--format", format, container], { timeoutMs: DOCKER_SHORT_MS });
+  const [id = "", machine, itsRole] = found.stdout.trim().split(" ");
+  return found.code === 0 && id !== "" && machine === machineId && itsRole === role ? id : null;
+}
+
+/** コマンドの結果。終わらなかったときは時間切れなどの種類だけを返し、呼んだ側が今までと同じに見分ける */
+export async function outcomeOf<T extends CommandResult | null>(running: Promise<T>): Promise<T | Extract<CommandOutcome, { error: string }>> {
+  try {
+    return await running;
+  } catch (error) {
+    return { error: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "failed" };
+  }
+}

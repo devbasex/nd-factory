@@ -69,7 +69,7 @@ it("本体が配っている版で動いていれば、署名したマニフェ�
   h.server.signer = api.sign;
   await writeFile(join(h.dir, RUNTIME_FILE), "// 本体\n");
   h.io.io.scriptPath = join(h.dir, RUNTIME_FILE);
-  const container = { version: "2026.1221.901", sha256: sha256Hex(PART), protocol: 1 };
+  const container = { version: "2026.1221.901", sha256: sha256Hex(PART), protocol: CHANNEL_PROTOCOL };
   h.server.runtimeUpdate = {
     release: { version: "2026.1221.900", url: "https://nd.example.com/downloads/nd-runtime-0123456789ab.mjs", manifest: await signRuntimeManifest(api.distribution, { version: "2026.1221.900", sha256: "ab".repeat(32), container }) },
     wanted: null,
@@ -156,14 +156,14 @@ it("更新で起き直した直後でも、応答が前面のコマンドを実�
   const [from, to] = ["2026.1221.900", "2026.1222.900"];
   const OLD_PART = "// 前の版のコンテナの部分\n";
   await writeFile(join(h.dir, "nd-runtime-container.mjs"), OLD_PART);
-  await writeFile(join(h.dir, "runtime-container.json"), JSON.stringify({ current: { version: from, sha256: sha256Hex(OLD_PART), protocol: 1 }, previous: null, body: from, failed: null, replaced: true }));
+  await writeFile(join(h.dir, "runtime-container.json"), JSON.stringify({ current: { version: from, sha256: sha256Hex(OLD_PART), protocol: CHANNEL_PROTOCOL }, previous: null, body: from, failed: null, replaced: true }));
   await writeFile(join(h.dir, UPDATE_FILE), JSON.stringify({ state: "restarting", from, to }));
   const api = await makeInstallation(createClock(() => h!.clock.now()));
   await updateState(h.dir, (state) => ({ ...state, response_trust: { key: api.key } }));
   h.server.signer = api.sign;
   h.io.io.scriptPath = join(h.dir, RUNTIME_FILE);
   h.server.runtimeUpdate = {
-    release: { version: to, url: "https://nd.example.com/downloads/nd-runtime-0123456789ab.mjs", manifest: await signRuntimeManifest(api.distribution, { version: to, sha256: "ab".repeat(32), container: { version: to, sha256: sha256Hex(PART), protocol: 1 } }) },
+    release: { version: to, url: "https://nd.example.com/downloads/nd-runtime-0123456789ab.mjs", manifest: await signRuntimeManifest(api.distribution, { version: to, sha256: "ab".repeat(32), container: { version: to, sha256: sha256Hex(PART), protocol: CHANNEL_PROTOCOL } }) },
     wanted: null,
     auto_update: true,
   };
@@ -207,7 +207,7 @@ it("承認の読み取りと端末の見分けを、更新で開いた通り道�
   const name = sessionNames(id, MACHINE_ID).container;
   const version = "2026.1227.900";
   await writeFile(join(h.dir, "nd-runtime-container.mjs"), PART);
-  await writeFile(join(h.dir, "runtime-container.json"), JSON.stringify({ current: { version, sha256: sha256Hex(PART), protocol: 1 }, previous: null, body: version, failed: null, replaced: true }));
+  await writeFile(join(h.dir, "runtime-container.json"), JSON.stringify({ current: { version, sha256: sha256Hex(PART), protocol: CHANNEL_PROTOCOL }, previous: null, body: version, failed: null, replaced: true }));
   const part = fakePartDocker(volume);
   part.containers.set(name, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session" }, image: "x" });
   const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });

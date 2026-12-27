@@ -1,0 +1,18 @@
+import type { AreaJobs, ChannelArea, DockerOperation } from "@nd-factory/contracts/runtime-channel";
+import type { CommandRunner } from "../command.ts";
+
+// セッションの仕事の、機能のまとまりごとのファイルが使う形。まとまりのファイルは、仕事の実装（`createJobs`）と `UNKNOWN_RESULTS` を書き出す
+
+export type SessionJobsDeps = {
+  /** セッションのコンテナの中で、コマンドを打つ実行器 */
+  readonly runnerOf: (sessionId: string, command: string) => CommandRunner;
+  /** Docker の決めた操作を 1 つ行い、結果を返す。断られたか行えなければ投げる。コンテナの部分では本体に頼み、`timeoutMs` まで待つ */
+  readonly operate: (operation: DockerOperation, timeoutMs: number) => Promise<unknown>;
+  readonly signal?: AbortSignal | undefined;
+};
+
+/**
+ * もう一度行うと二重に効きうる仕事の、行えたかが分からないときの結果。頼んだ後に答えを受けられなくても、本体の中の実装でやり直さない。
+ * ここに無い仕事は、読むだけか、くり返しても同じ結果になるので、やり直す
+ */
+export type UnknownResults<A extends ChannelArea> = { readonly [N in keyof AreaJobs<A>]?: AreaJobs<A>[N] extends (...args: never) => Promise<infer R> ? R : never };
