@@ -339,8 +339,8 @@ const SCHEDULE_ONLY_IF = "github.event_name == 'schedule'";
 /** 定期の回で全体の回が既に成功していれば飛ばし、それ以外（Pull Request・push・手動・schedule-scope の失敗）では動く if */
 const FULL_IF = "${{ !cancelled() && needs.schedule-scope.outputs.full != 'false' }}";
 
-/** 定期の回でジョブが 1 つでも落ちたときだけ動く if */
-const NOTIFY_IF = "${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}";
+/** 定期の回でジョブが 1 つでも落ちたか、時間切れか取り消しで終わった（どちらも結果は cancelled）ときだけ動く if */
+const NOTIFY_IF = "${{ always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}";
 
 const SCHEDULE_SCOPE_RUN = 'node tools/checks/src/ci-schedule.ts scope "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"';
 const SCHEDULE_NOTIFY_RUN = 'node tools/checks/src/ci-schedule.ts notify "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL"';
@@ -389,7 +389,7 @@ type CiTriggers = { schedule?: { cron?: unknown }[] | null };
  * main の全体の ci を定期と手動にまとめる形（#1824）を外れた所を `<場所>#<印>` で返す。
  * push では起動せず（main へ入る中身は main 宛ての Pull Request で確かめ済み。#1841）、定期は UTC の 0・5・10 時台に 1 日 3 回（毎時 0 分を避ける）で、手動でも起動できる。
  * ほかのジョブを待たないジョブ（PR だけの leak-check を除く）は schedule-scope を待ち、全体の回が成功したコミットの定期の回で飛ぶ。
- * schedule-notify は定期の回で落ちたときだけ動き、全体の結果を待つ
+ * schedule-notify は定期の回で落ちたか取り消された（時間切れを含む）ときだけ動き、全体の結果を待つ
  */
 export function scheduleViolations(ci: LoadedWorkflow): string[] {
   const found: string[] = [];
@@ -1242,9 +1242,10 @@ describe("scheduleViolations・cronHours（main の定期の全体の実行。#1
     ],
     [
       "schedule-notify を Pull Request でも動かす",
-      [["github.event_name == 'schedule' && contains(needs.*.result, 'failure')", "contains(needs.*.result, 'failure')"]],
+      [["github.event_name == 'schedule' && (contains(", "(contains("]],
       ["jobs.schedule-notify#needs"],
     ],
+    ["schedule-notify を時間切れか取り消しだけの回で動かさない", [[" || contains(needs.*.result, 'cancelled')", ""]], ["jobs.schedule-notify#needs"]],
     ["シャードの if から !cancelled() を外す（schedule-scope が飛ばされた回でシャードがいつも飛ぶ。PR #1837）", [["    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n", "    if: ${{ needs.e2e-scope.outputs.e2e == 'true' }}\n"]], ["jobs.e2e-shard#status"]],
     ["シャードの if を消す", [["    if: ${{ !cancelled() && needs.e2e-scope.outputs.e2e == 'true' }}\n", ""]], ["jobs.e2e-shard#status"]],
     ["まとめのジョブの if を success() にする", [["    if: ${{ always() && needs.e2e-scope.outputs.e2e != 'false' && needs.e2e-scope.result != 'skipped' }}\n", "    if: ${{ success() && needs.e2e-scope.outputs.e2e != 'false' }}\n"]], ["jobs.e2e#status"]],
@@ -1298,6 +1299,18 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
   it("定期の回で全体の回が既に成功したコミットなら、schedule-scope のほかは動かない", () => {
     const results = simulateRun(ci().doc, { event_name: "schedule", repository: REPO }, { "schedule-scope": { full: "false" } });
     expect(Object.entries(results).filter(([, result]) => result === "success").map(([id]) => id)).toEqual(["schedule-scope"]);
+  });
+
+  it.each([
+    ["schedule", "failure", true],
+    ["schedule", "cancelled", true],
+    ["schedule", "success", false],
+    ["schedule", "skipped", false],
+    ["workflow_dispatch", "cancelled", false],
+  ])("%s の回で synth だけが %s なら、schedule-notify が動くかは %s", (event, result, expected) => {
+    const notify = ci().doc.jobs?.["schedule-notify"];
+    const needs = Object.fromEntries(needsOf(notify).map((id) => [id, { result: id === "synth" ? result : "success", outputs: {} }]));
+    expect(evaluateIf(String(notify?.if), { event_name: event }, needs)).toBe(expected);
   });
 
   it("main への push では ci が起動せず、漏れの検査 leak-check-push は起動して動く", () => {
