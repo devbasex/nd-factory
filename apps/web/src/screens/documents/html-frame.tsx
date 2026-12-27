@@ -144,6 +144,8 @@ export function RunnableHtmlFrame({ source, ...props }: HtmlFrameProps & { sourc
   const mode = live ? "live" : picking ? "pick" : "still";
   const content = useMemo(() => (mode === "live" ? liveHtml(html, title, isPickOn) : mode === "pick" ? pickHtml(html, title) : null), [mode, html, title, isPickOn]);
   if (!runnable && !canPick) return <HtmlFrame {...props} />;
+  // 長い題だけを縮めて「動いています」を残せるように、題の前と後ろの文を分ける
+  const [before, after] = t("screens.documents.live.running", { title: "\n" }).split("\n");
   const startPicking = () => {
     setRefused(target.refusal !== null);
     if (target.refusal === null) pick.start();
@@ -160,7 +162,7 @@ export function RunnableHtmlFrame({ source, ...props }: HtmlFrameProps & { sourc
       <div className="nd-docs-note nd-docs-live" data-live={live}>
         {runnable ? (
           <>
-            <p role="status">{live ? <strong>{t("screens.documents.live.running", { title })}</strong> : t("screens.documents.live.caution")}</p>
+            <p role="status">{live ? <strong className="nd-docs-running">{before}<span>{title}</span>{after}</strong> : t("screens.documents.live.caution")}</p>
             {/* 選んでいる間に動かし方を替えると、選んだものが消える */}
             <Button disabled={picking} onClick={() => setLive(!live)}>{t(live ? "screens.documents.live.stop" : "screens.documents.live.start")}</Button>
           </>

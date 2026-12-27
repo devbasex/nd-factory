@@ -39,18 +39,18 @@ top.postMessage("ran", "*");
 (async () => { ${script} })();`;
 
 // 開くとすぐ script が動く文書を、止めた表示で開く。markup は文書の終わりに足す HTML
-async function open(page: Page, script: string, markup = "") {
+async function open(page: Page, script: string, markup = "", title = TITLE) {
   const shared = { project_id: PROJECT, repository: "acme/shared-documents", commit: COMMIT };
   const path = `${PROJECT}/${DOCUMENT}/index.html`;
   const at = "2026-01-02T03:04:05.000Z";
-  const text = `<!doctype html><html><head><title>${TITLE}</title></head><body><h1>${TITLE}</h1><p id="out">止まっています</p>${markup}<script>
+  const text = `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1><p id="out">止まっています</p>${markup}<script>
 ${attackOf(script)}
 </script></body></html>`;
   const world = newWorld({
     replies: {
       "feature_flags.get": { ok: true, item: { flags: [{ name: "element_pick", on: true }] } },
       "documents.list": listOf([{ ...shared, branch: "main", committed_at: at, pull_request: null, documents: [], outline_errors: [], truncated: false, untitled: 0, private: true }]),
-      "documents.get": { ok: true, item: { ...shared, path, format: "html", text, title: TITLE, updated_at: at } },
+      "documents.get": { ok: true, item: { ...shared, path, format: "html", text, title, updated_at: at } },
       "documents.history": { ok: true, item: { ...shared, document_id: DOCUMENT, versions: [{ commit: COMMIT, committed_at: at, deleted: false }] } },
     },
   });
@@ -63,7 +63,7 @@ ${attackOf(script)}
   await expect(page.getByRole("main")).toContainText("発言 1");
   await moveTo(page, `/p/${PROJECT}/docs?doc=${DOCUMENT}`);
   const still = page.frameLocator("iframe.nd-docs-html");
-  await expect(still.getByRole("heading", { name: TITLE })).toBeVisible();
+  await expect(still.getByRole("heading", { name: title })).toBeVisible();
   return { still, live: still.frameLocator("iframe") };
 }
 
@@ -104,6 +104,27 @@ test("押すまでスクリプトは動かず、押した間だけ動く。文�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole("button", { name: "止める" }).click();
   await expect(still.locator("#out")).toHaveText("止まっています");
+});
+
+test("スマートフォンの幅で題が長くても、留めた帯は題を 1 行に縮め、文書を隠さない", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const title = "配送の遅れを減らす 2 つの案の比較 — 費用と日数の見積もり（見本）";
+  await open(page, "", "", title);
+  await run(page);
+  const status = page.getByText(`「${title}」が動いています`);
+  await expect(status).toBeVisible();
+  const bar = page.locator(".nd-docs-live");
+  await expect(bar.getByRole("button", { name: "止める" })).toBeInViewport({ ratio: 1 });
+  // 1 行の文と 1 段のボタンの高さ。直す前は 300px を超えていた
+  expect((await bar.boundingBox())!.height).toBeLessThan(120);
+  // 縮めるのは題だけで、「動いています」は帯の中に残る
+  const [end, edge] = await status.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element.lastChild!);
+    return [range.getBoundingClientRect().right, element.closest(".nd-docs-live")!.getBoundingClientRect().right];
+  });
+  expect(end).toBeLessThanOrEqual(edge);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 // 届いてはならない所を順に試し、届いた所の名前を #reached に書く

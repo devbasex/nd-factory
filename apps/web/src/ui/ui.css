@@ -5324,11 +5324,14 @@ li[data-step-state="done"] .nd-setup-no {
 /* 動かしている間は、文書の名前と「動いています」を、どこまで送っても枠の上に出す */
 .nd-docs-live {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-2);
 }
+/* ボタンの横に文の幅が残らない狭い幅では、文だけの段にする。細い列で折り返して、帯が縦に伸びないようにする */
 .nd-docs-live > p {
-  flex: 1;
+  flex: 1 1 16rem;
   min-inline-size: 0;
   margin: 0;
   font-size: var(--font-size-body);
@@ -5352,6 +5355,16 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-docs-pick > p {
   flex: 1 1 100%;
   margin: 0;
+}
+/* 長い題は 1 行に縮める。留めた帯で文書を隠さないためで、「動いています」は縮めない */
+.nd-docs-running {
+  display: flex;
+  white-space: pre;
+}
+.nd-docs-running > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .nd-docs-live[data-live="true"] {
   position: sticky;
