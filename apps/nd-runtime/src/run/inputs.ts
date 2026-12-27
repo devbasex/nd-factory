@@ -2,6 +2,7 @@ import { imageLineOf } from "@nd-factory/contracts/image-lines";
 import { INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { inputMark } from "@nd-factory/contracts/hook-notice";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
+import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import { commandLineOf, type ParsedCommand, parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { answerOnce, cancelOnce, type CollectorContext, imageOnce, messageOnce } from "../collect.ts";
 import { keyOf } from "../conversations.ts";
@@ -10,9 +11,8 @@ import { planMessages } from "../messages.ts";
 import { type AnswerInput, planAnswers, type QuestionAnswer } from "../questions.ts";
 import { createRelayedSessions } from "../relay-switch.ts";
 import { type CommandSituation, commandStep, type TypedCommand } from "../session-commands.ts";
-import type { SessionManager } from "../session-containers.ts";
 import type { SessionNotice } from "../sessions.ts";
-import { commandTerminal, interruptResponse, terminalAwaitsChoice, terminalRoleOf, typeCommand } from "../terminal.ts";
+import { terminalRoleOf } from "../terminal.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
@@ -25,18 +25,21 @@ import type { Readings } from "./readings.ts";
 /** hook が受け取った文が、会話ログに載るのを待つ長さ。載るのはふつう 1 秒のうちで、過ぎたら渡せなかったとする */
 const LANDING_WAIT_MS = 60_000;
 
+/** 端末の仕事に渡す、会話の指し方 */
+const conversationOf = ({ containerId, sessionId, process }: SessionNotice) => ({ session_id: containerId, conversation_id: sessionId, process: process ?? null });
+
 export type InputsDeps = {
   readonly link: Link;
   readonly collector: CollectorContext;
   readonly readings: Readings;
   readonly dev: DevWatch;
   readonly notices: Notices;
-  readonly sessionContainers: SessionManager;
+  readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "command_terminal" | "type_command" | "interrupt_response">;
   /** 人が触ったコンテナ */
   readonly onTouched: (containerIds: string[]) => void;
 };
 
-export function createInputs({ log, muted, now, signal, status, waker }: RunBase, { link, collector, readings, dev, notices, sessionContainers, onTouched }: InputsDeps) {
+export function createInputs({ log, muted, now, signal, status, waker }: RunBase, { link, collector, readings, dev, notices, jobs, onTouched }: InputsDeps) {
   const { reportedAll, compactedAt } = readings;
   const { isGone, organizerStartedAfter } = notices;
   const { exchange, finish, handleFailure, afterOk } = link;
@@ -99,7 +102,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
       if (now() - since < LANDING_WAIT_MS) continue;
       // 答えた直後でまだ載っていないことがあるので、最後のハートビートの前に止まっていたときも数え直す
       const role = terminalRoleOf(reportedAll().find((notice) => notice.containerId === container_id && notice.sessionId === session_id)?.role);
-      const blocked = notices.waiting(role).has(container_id) || (isSessionContainer(container_id) && (await terminalAwaitsChoice(sessionContainers.runnerOf(container_id, "tmux"), role)));
+      const blocked = notices.waiting(role).has(container_id) || (isSessionContainer(container_id) && (await jobs.terminal_awaits_choice({ session_id: container_id, role })));
       if (blocked) handedSince.set(handed, now());
       else lostMessages.add(handed);
     }
@@ -173,7 +176,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     if (message === null) return null;
     if (message === "withdrawn") return "delivered";
     const notice = reportedAll().find((n) => n.containerId === input.container_id && n.sessionId === (message?.handedTo ?? input.session_id));
-    return notice === undefined ? null : await interruptResponse(sessionContainers.runnerOf(notice.containerId, "sh"), notice, message !== undefined);
+    return notice === undefined ? null : await jobs.interrupt_response({ ...conversationOf(notice), starting: message !== undefined });
   };
 
   /** 受け取った応答の停止を、すぐに行う。行えなかったものは手元で捨てる（持ち続けると後の応答を止める。渡せる間は、サーバーがまた渡す） */
@@ -194,7 +197,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     if (notice === undefined) return awaited ? "wait" : "gone";
     if (notice.role !== "organizer" || !isSessionContainer(notice.containerId) || notice.process === undefined) return "gone";
     if (notice.working === true || notices.waiting("organizer").has(notice.containerId)) return "wait";
-    return await commandTerminal(sessionContainers.runnerOf(notice.containerId, "tmux"));
+    return await jobs.command_terminal({ session_id: notice.containerId });
   };
   const reportCommand = (input_id: string, result: Omit<InputResult, "input_id">): void => void commandReports.set(input_id, { input_id, ...result });
   /** claimed を記した命令を、もう一度端末を見てから 1 度だけ打つ。打てなければ渡す前に戻す */
@@ -202,7 +205,7 @@ export function createInputs({ log, muted, now, signal, status, waker }: RunBase
     claimedCommands.delete(input.input_id);
     const again = await commandTerminalOf(notice, false);
     if (notice === undefined || again === "gone" || again === "draft") return reportCommand(input.input_id, { state: "failed", failure: "not_delivered" });
-    const result = again === "ready" ? await typeCommand(sessionContainers.runnerOf(notice.containerId, "sh"), notice, commandLineOf(parsed)) : "busy";
+    const result = again === "ready" ? await jobs.type_command({ ...conversationOf(notice), line: commandLineOf(parsed) }) : "busy";
     if (result === "typed" || result === "half") typedCommands.set(input.input_id, { command: parsed.command, at: now(), sessionId: notice.sessionId });
     if (result === "typed") return;
     reportCommand(input.input_id, result === "half" ? { state: "failed", failure: "unconfirmed" } : { state: "pending" });

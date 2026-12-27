@@ -67,7 +67,7 @@ flowchart LR
 | セッションのシークレット | `src/session-secrets.ts`・`modules/local/session-secrets.ts` | 渡す値の受け渡し（[ミッションのセッション](secrets.md#ミッションのセッションへ渡す) には、本人のアカウントの全部）と伏せ字。決まりは [シークレットの管理](secrets.md#コンテナへの展開) にある |
 | ミッションの証明 | `modules/local/mission-tokens.ts`・`src/session-mission-tokens.ts` | 証明の [発行](../mission-freedom.md#証明の発行) と、示された証明の行の読み出し。nd ランタイムの [受け取りと差し替え](mission-tokens.md) |
 | コネクタの証明 | `modules/local/connector-proofs.ts` | 証明の発行と、呼び出しごとの確かめ（[コネクタの証明](../connectors.md#コネクタの証明)） |
-| 外から打つ `ndf` の環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡す。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |
+| 外から打つコマンドの環境 | `src/session-shell.ts` | nd ランタイムがコンテナの外から打つ `ndf` に、会話の Bash と同じシークレットと `PATH` を渡し、失敗の出力からは渡した値を伏せる。本体が直に打つときも、nd ランタイムのコンテナが [Docker の決めた操作](../runtime-split.md#docker-の決めた操作) で頼むときも、同じ実装を通す。経路によって環境や伏せ方が変わらないようにするためである。決まりは [コンテナの中の置き場と読み込み](secrets.md#コンテナの中の置き場と読み込み) にある |
 
 ### セッションの管理の分け方
 

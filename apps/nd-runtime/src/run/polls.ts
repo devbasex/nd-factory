@@ -1,4 +1,4 @@
-import { readRelay, RELAY_POLL_MS, type RelayReading } from "../approval-triages.ts";
+import { RELAY_POLL_MS, type RelayReading } from "../approval-triages.ts";
 import { RUNS_POLL_MS } from "../ndf-runs.ts";
 import type { Approvals } from "./approvals.ts";
 import type { RunArea } from "./area.ts";
@@ -90,7 +90,8 @@ export function createPolls({ log, signal, status, waker }: RunBase, { sessions,
     void (async () => {
       let found = false;
       for (const place of await sessions.places()) {
-        const reading = await readRelay(place, signal);
+        const { requests, mark } = await sessions.jobs.read_relay({ session_id: place.container_id });
+        const reading: RelayReading = { container_id: place.container_id, requests: new Map(requests.map(([dirName, items]) => [dirName, new Map(items)])), mark };
         if (await readAreas((area) => area.readRequests?.(reading, place))) found = true;
         if (markChanged(reading)) ndfSoon();
       }

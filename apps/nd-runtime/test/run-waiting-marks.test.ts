@@ -5,6 +5,7 @@ import type { CommandRunner } from "../src/command.ts";
 import { createPolls, type PollsDeps } from "../src/run/polls.ts";
 import type { RunBase } from "../src/run/base.ts";
 import { readSessionApprovals, type SessionPlace } from "../src/session-approvals.ts";
+import { createSessionJobs } from "../src/session-jobs.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 
 // 質問か承認待ちが出てから、nd ランタイムが資料を送り始めるまで（decisions.md の「質問が出てから行が出るまで」、#2289）。
@@ -88,7 +89,7 @@ describe("createPolls: 読んでいる間の変化", () => {
     const place: SessionPlace = { container_id: SES, run: () => async () => ok(`mark\t${mark}\n`) };
     const base = { log: () => undefined, signal: undefined, status: { paused: false }, waker: { wake: () => undefined } } as unknown as RunBase;
     const polls = createPolls(base, {
-      sessions: { places: async () => [place], manager: { checkSidecars: async () => undefined } },
+      sessions: { places: async () => [place], jobs: createSessionJobs({ runnerOf: (_id, command) => place.run(command) }), manager: { checkSidecars: async () => undefined } },
       approvals: () => ({
         read: async () => {
           reads += 1;
@@ -124,7 +125,7 @@ describe("createPolls: 読んでいる間の変化", () => {
     const place: SessionPlace = { container_id: SES, run: () => async () => ok(`mark\t${mark}\n`) };
     const base = { log: () => undefined, signal: undefined, status: { paused: false }, waker: { wake: () => (wakes += 1) } } as unknown as RunBase;
     const polls = createPolls(base, {
-      sessions: { places: async () => [place], manager: { checkSidecars: async () => undefined } },
+      sessions: { places: async () => [place], jobs: createSessionJobs({ runnerOf: (_id, command) => place.run(command) }), manager: { checkSidecars: async () => undefined } },
       approvals: () => ({
         read: async () => {
           reads += 1;

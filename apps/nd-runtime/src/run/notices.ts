@@ -1,15 +1,14 @@
 import { OPEN_QUESTIONS_MAX, type BrowserApproval, isSessionContainer, type TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
 import type { HeartbeatContainers, HeartbeatPlace, HeartbeatRequest, HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
+import type { PlaceApprovals, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { SessionCommands } from "@nd-factory/contracts/session-commands";
-import { readBrowserApproval } from "../browser-approval.ts";
 import { type CollectorContext, containerProcesses } from "../collect.ts";
 import { keyOf } from "../conversations.ts";
-import type { Askers, PlaceApprovals } from "../session-approvals.ts";
+import type { Askers } from "../session-approvals.ts";
 import { commandsOf } from "../session-commands.ts";
-import type { SessionManager } from "../session-containers.ts";
 import type { SessionNotice } from "../sessions.ts";
 import type { ReportedSession } from "../state.ts";
-import { settleTerminal, type TerminalRole, terminalRoleOf } from "../terminal.ts";
+import { type TerminalRole, terminalRoleOf } from "../terminal.ts";
 import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
 import type { Readings } from "./readings.ts";
@@ -30,12 +29,12 @@ export type NoticesDeps = {
   readonly collector: CollectorContext;
   readonly readings: Readings;
   readonly dev: DevWatch;
-  readonly sessionContainers: SessionManager;
+  readonly jobs: Pick<SessionJobs, "settle_terminal" | "browser_approval">;
   /** セッションのコンテナの実行が待っている承認（読み終えるまでは null） */
   readonly placeApprovals: () => readonly PlaceApprovals[] | null;
 };
 
-export function createNotices({ initial, keep, now, log }: RunBase, { collector, readings, dev, sessionContainers, placeApprovals }: NoticesDeps) {
+export function createNotices({ initial, keep, now, log }: RunBase, { collector, readings, dev, jobs, placeApprovals }: NoticesDeps) {
   const { reportedAll, sessionSkills } = readings;
   /** 2xx のハートビートで最後に知らせた手元の会話。起き直した後も、止まっていた間に終わった会話を見つけるため、`state.json` に残す */
   const reported = new Map<string, ReportedSession>((initial.reported_sessions ?? []).map((r) => [keyOf(r.session.container_id, r.session.session_id), r]));
@@ -130,7 +129,7 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
     const sinceOf = (id: string, role: TerminalRole): string => (readings.questions.some((q) => q.open && q.container_id === id) ? undefined : waitingTerminals[role].get(id)?.since) ?? new Date(now()).toISOString();
     const settle = (role: TerminalRole) => Promise.all(
         running.map(async (id) => {
-          const kind = await settleTerminal(sessionContainers.runnerOf(id, "tmux"), role);
+          const kind = await jobs.settle_terminal({ session_id: id, role });
           return kind === null ? [] : [[id, { since: sinceOf(id, role), kind }] as const];
         }),
       );
@@ -139,7 +138,7 @@ export function createNotices({ initial, keep, now, log }: RunBase, { collector,
       settle("butler"),
       Promise.all(
         running.map(async (id) => {
-          const found = await readBrowserApproval(sessionContainers.runnerOf(id, "sh"), now());
+          const found = await jobs.browser_approval({ session_id: id, now: now() });
           return found === null ? [] : [[id, found] as const];
         }),
       ),
