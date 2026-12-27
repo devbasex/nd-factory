@@ -220,7 +220,7 @@ describe("すべてのセッションの一覧", () => {
     expect([isRead(open.current()!), requests.filter(({ op }) => op === "read").length]).toEqual([false, 0]);
     set({ opened: true });
     set({ linked: true });
-    await vi.waitFor(() => expect(tabOf(open).state.doc.toString()).toBe("1"));
+    await vi.waitFor(() => expect(tabOf(open).state.doc.toString()).toBe("1"), { interval: 1 });
   });
 });
 
@@ -287,7 +287,7 @@ describe("見張り", () => {
     disk.set("b", "AI 2");
     set({ opened: true });
     set({ linked: true });
-    await vi.waitFor(() => expect(open.list().filter(isRead).map(({ state, conflict }) => [state.doc.toString(), conflict !== null])).toEqual([["AI 1", false], ["2!", true]]));
+    await vi.waitFor(() => expect(open.list().filter(isRead).map(({ state, conflict }) => [state.doc.toString(), conflict !== null])).toEqual([["AI 1", false], ["2!", true]]), { interval: 1 });
     open.close("b");
   });
 
@@ -337,11 +337,11 @@ describe("名前の変更", () => {
     const { open } = newFiles({ "a.json": "{}" });
     await openFile(open, "a.json");
     const nameOf = () => EditorState.create({ extensions: tabOf(open).language }).facet(language)?.name;
-    await vi.waitFor(() => expect(nameOf()).toBe("json"));
+    await vi.waitFor(() => expect(nameOf()).toBe("json"), { interval: 1 });
     await open.rename("a.json", "a.css");
-    await vi.waitFor(() => expect(nameOf()).toBe("css"));
+    await vi.waitFor(() => expect(nameOf()).toBe("css"), { interval: 1 });
     await open.rename("a.css", "plain");
-    await vi.waitFor(() => expect(nameOf()).toBeUndefined());
+    await vi.waitFor(() => expect(nameOf()).toBeUndefined(), { interval: 1 });
   });
 
   it("新しい名前を見張り、元の名前のファイルが消えた知らせが来ても、AI の変更と取り違えない", async () => {
@@ -350,7 +350,7 @@ describe("名前の変更", () => {
     await openFile(open, "b");
     const release = hold("rename");
     const renamed = open.rename("a", "c");
-    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]), { interval: 1 });
     // 答えを待つ間と、変えた後
     vanish("a");
     release();
@@ -365,18 +365,18 @@ describe("名前の変更", () => {
     await openFile(open, "a");
     const release = hold("rename");
     const renamed = open.rename("a", "b");
-    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]), { interval: 1 });
     disk.set("a", "AI");
     release();
     await renamed;
-    await vi.waitFor(() => expect(tabOf(open).state.doc.toString()).toBe("AI"));
+    await vi.waitFor(() => expect(tabOf(open).state.doc.toString()).toBe("AI"), { interval: 1 });
   });
 
   it("保存の答えを待つ間は名前の変更を送らず、名前の変更の答えを待つ間は保存を送らない。保存は新しい名前へ書く", async () => {
     const { open, disk, requests, hold } = await drafted({ a: "1" }, "a");
     const saved = hold("write");
     const saving = open.save("a");
-    await vi.waitFor(() => expect(sent(requests)).toEqual(["write a"]));
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["write a"]), { interval: 1 });
     const renaming = open.rename("a", "b");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sent(requests)).toEqual(["write a"]);
@@ -386,7 +386,7 @@ describe("名前の変更", () => {
     type(tabOf(open), "?");
     const release = hold("rename");
     const second = open.rename("b", "c");
-    await vi.waitFor(() => expect(sent(requests)).toEqual(["write a", "rename a", "rename b"]));
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["write a", "rename a", "rename b"]), { interval: 1 });
     const later = open.save("b");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sent(requests)).toEqual(["write a", "rename a", "rename b"]);
@@ -417,7 +417,7 @@ describe("名前の変更", () => {
     const { open, set, drop, requests } = await drafted({ a: "1" }, "a");
     drop("rename");
     const renaming = open.rename("a", "b");
-    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+    await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]), { interval: 1 });
     // つながるまでは、どちらとも決めない
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(paths(open)).toEqual(["a"]);
@@ -433,7 +433,7 @@ describe("名前の変更", () => {
       await openFile(open, "a");
       drop("rename");
       const renaming = open.rename("a", "b");
-      await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]));
+      await vi.waitFor(() => expect(sent(requests)).toEqual(["rename a"]), { interval: 1 });
       await new Promise((resolve) => setTimeout(resolve, 20));
       disk.clear();
       for (const [path, content] of Object.entries(after)) disk.set(path, content);
@@ -453,7 +453,7 @@ describe("名前の変更", () => {
     expect(isRead(open.current()!)).toBe(false);
     disk.set("c", "3");
     await open.rename("c", "d");
-    await vi.waitFor(() => expect([tabOf(open).path, tabOf(open).state.doc.toString()]).toEqual(["d", "3"]));
+    await vi.waitFor(() => expect([tabOf(open).path, tabOf(open).state.doc.toString()]).toEqual(["d", "3"]), { interval: 1 });
   });
 });
 

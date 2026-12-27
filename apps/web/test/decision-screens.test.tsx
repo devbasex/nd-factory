@@ -8,7 +8,7 @@ import type { ApiReply } from "../src/offline/api-transport.ts";
 import { ApprovalDetailScreen } from "../src/screens/approval-detail.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { useLocation } from "react-router";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
 
 // R6 承認の詳細（#28 の受け入れ条件 12〜15 と #8）。読み出しの値は生成した見本で、状態の違いはその項目を上書きして作る
 
@@ -82,21 +82,6 @@ function screen({ rows, answer, device, online, at, sessions = [], flags = new M
   const answers = () => calls.filter((c) => c.name.endsWith(".answer")).map((c) => c.item);
   const reads = () => calls.filter((c) => c.name.endsWith(".get")).length;
   return { ...view, answers, marked, reads };
-}
-
-async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
 }
 
 const answerButtons = (host: HTMLElement) =>

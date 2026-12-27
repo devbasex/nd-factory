@@ -7,6 +7,7 @@ import { DocumentListPage } from "../src/screens/documents/side-documents.tsx";
 import { documentUrlOf } from "../src/screens/documents/document-url.ts";
 import { useDocumentChoice } from "../src/screens/frame/document-choice.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 
 // R22 プロジェクトの文書（docs/nd-factory/detail/documents.md の「ページ」）
 
@@ -89,10 +90,6 @@ async function open(search = "?path=docs/a.md", over: Record<string, Handler> = 
   const own = () => calls.filter((c) => c.item["repository"] !== "shared_documents");
   return { host, calls: own, side, body: host.querySelector(".nd-docs-body") };
 }
-
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-};
 
 afterEach(() => {
   unmountAll();

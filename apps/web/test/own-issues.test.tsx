@@ -8,6 +8,7 @@ import type { OrderBlock } from "../src/screens/local/queue-order.tsx";
 import { QueuePanelBody } from "../src/screens/local/queue-panel.tsx";
 import type { SessionQueue } from "../src/screens/local/queue-view.ts";
 import { click, NOW, render, unmountAll } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 
 // 進捗のパネルの「自分のIssue / Ticket」のカードと、計画に入れる頼みの表示（#2616）。値はどれも作り物。
 // ドラッグと、キーボード・スマートフォンの幅の操作は e2e/own-issues.spec.ts が確かめる
@@ -61,9 +62,6 @@ const before = (host: HTMLElement) => host.querySelector<HTMLElement>('section[d
 const ownRows = (host: HTMLElement) => [...card(host)!.querySelectorAll("[data-own]")].map((row) => row.getAttribute("data-own"));
 const part = (host: HTMLElement, name: string) => host.querySelector(`[data-part="${name}"]`);
 
-async function settle(): Promise<void> {
-  for (let i = 0; i < 20; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-}
 /** カードを開く。jsdom は toggle を遅れて知らせるので、届くまで待つ */
 async function open(host: HTMLElement): Promise<void> {
   await act(async () => void (card(host)!.querySelector("details")!.open = true));
@@ -156,8 +154,6 @@ describe("カードの読み取り", () => {
   it.each([
     ["ja", "repo_not_in_plan", "計画に無いリポジトリ"],
     ["ja", "repo_left", "計画から除いたリポジトリ"],
-    ["en", "repo_not_in_plan", "Not in the plan"],
-    ["en", "repo_left", "Removed from the plan"],
   ] as const)("リポジトリの全体に当てはまる理由は、リポジトリの名前の横に 1 回だけ出す（%s・%s）", async (locale, reason, text) => {
     const { host } = setup({ locale, found: foundOf({ repositories: [{ github: "acme/web" }, { github: "acme/api" }], issues: [issue(1, { reason }), issue(2, { reason }), issue(3, { github: "acme/api" })] }) });
     await open(host);

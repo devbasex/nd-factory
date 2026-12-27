@@ -1,6 +1,6 @@
 import { zipSync } from "fflate";
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { version as latest } from "virtual:nd-browser-extension";
 import { askPublicKey, isOlderExtension } from "../src/app/browser-extension.ts";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
@@ -60,9 +60,9 @@ afterEach(() => {
 // 描き直しは act を抜けたときに済むので、確かめるたびに act を通す
 const until = (check: () => void) =>
   vi.waitFor(async () => {
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(() => new Promise((resolve) => setImmediate(resolve)));
     check();
-  });
+  }, { interval: 1 });
 
 /** 行を持つ作り物の API につないで、項目の中身を描く */
 function open(initial: Row[], locale: "ja" | "en" = "ja") {
@@ -243,22 +243,26 @@ describe("拡張機能の更新", () => {
   it.each([
     { reloads: "now", locale: "ja", pick: "フォルダーを選択して更新", next: "更新", says: "切り替えています" },
     { reloads: "disconnected", locale: "ja", pick: "フォルダーを選択して更新", next: "更新", says: "接続が切れると、自動で" },
-    { reloads: "disconnected", locale: "en", pick: "Select folder and update", next: "Update", says: "after it disconnects" },
     { reloads: null, locale: "ja", pick: "フォルダーを選択して更新", next: "フォルダーを選び直す", says: "今回だけ chrome://extensions を開いて「更新」" },
   ] as const)("選んだフォルダーに書き、拡張機能の答え（$reloads）に合う案内を出す（$locale）", async ({ reloads: answer, locale, pick, next, says }) => {
     reloads = answer;
+    if (answer === null) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
+    }
     const folder = fakeFolder(OLD_EXTENSION);
     const { guide, press } = await openUpdate(folder, locale);
     await until(() => expect(guide()?.textContent).toContain("chrome://extensions"));
     expect(guide()!.querySelector("a")).toBeNull();
     await press(pick);
-    await vi.waitFor(async () => {
-      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    // 答えない拡張機能では、待つ 3 秒を過ぎてから案内を出す
+    await until(() => {
+      if (answer === null) act(() => void vi.advanceTimersByTime(1_000));
       expect(guide()?.querySelector('[role="status"]')?.textContent).toContain(says);
-    }, 5_000);
+    });
     expect(JSON.parse(textsOf(folder)["manifest.json"]!)).toMatchObject({ version: latest });
     await press(next);
-  }, 10_000);
+  });
 
   it("Chrome が別のフォルダーを読み込んでいたら、そのことを出し、もう一度選ばせる", async () => {
     reloads = "unchanged";

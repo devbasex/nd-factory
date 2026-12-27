@@ -9,7 +9,9 @@ import type { FrameState, Role, RouteClient, ScreenIo } from "../../src/app/oper
 import type { ApiReply } from "../../src/offline/api-transport.ts";
 import { projectsPath } from "../../src/routes/route-table.ts";
 import { ProjectSettingsScreen } from "../../src/screens/project-settings.tsx";
-import { click, NOW, render } from "./render.tsx";
+import { click, NOW, render, until } from "./render.tsx";
+
+export { until };
 
 // プロジェクトの設定（R28）と作る欄（R27）のテストの共通の準備。読み出しの値は生成した見本
 
@@ -148,21 +150,6 @@ export function settingsScreen(handler: Handler, options: { role?: Role; device?
   );
   const named = (name: string) => calls.filter((c) => c.name === name);
   return { ...view, calls, named };
-}
-
-export async function until(check: () => void): Promise<void> {
-  for (let i = 0; i < 50; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    try {
-      check();
-      return;
-    } catch {
-      // まだ終わっていない
-    }
-  }
-  check();
 }
 
 export const rowsReady = (host: HTMLElement) => until(() => expect(host.querySelector('[data-state="rows"]')).not.toBeNull());

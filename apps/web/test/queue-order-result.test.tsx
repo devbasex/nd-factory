@@ -1,4 +1,3 @@
-import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
@@ -6,6 +5,7 @@ import { useQueueOrder } from "../src/screens/local/queue-order.tsx";
 import { QueuePanelBody } from "../src/screens/local/queue-panel.tsx";
 import type { SessionQueue } from "../src/screens/local/queue-view.ts";
 import { click, NOW, render, unmountAll } from "./support/render.tsx";
+import { settle } from "./support/screen-io.ts";
 
 // 順番待ちの並び順を渡した後の、NDF の結果の反映（#1580）。値はどれも作り物
 
@@ -53,10 +53,6 @@ function setup() {
 }
 
 const shown = (host: HTMLElement) => [...host.querySelectorAll('section[data-card="before"] [data-entry]')].map((e) => e.getAttribute("data-entry"));
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 20; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-}
 
 beforeEach(() => {
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
