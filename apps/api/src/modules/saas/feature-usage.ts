@@ -40,8 +40,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   machine_detach: ["machine_detaches.create"],
   session_pause: ["session_containers.pause"],
   plugins: ["plugins.create"],
-  // 伝える入口は、まだ無い
-  problem_report: "unmeasured",
+  problem_report: "recorded",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。読む操作（ページを開くと呼ばれ、使ったかを表さない）のほか、

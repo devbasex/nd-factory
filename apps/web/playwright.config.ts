@@ -61,6 +61,7 @@ const NARROW_SPECS = {
       "notice-open",
       "own-issues",
       "panel-layout",
+      "problem-report",
       "queue-order",
       "side-files",
       "side-pane",

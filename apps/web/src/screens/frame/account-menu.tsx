@@ -9,6 +9,7 @@ import type { Attention } from "../settings/attention.ts";
 import { itemOn } from "../settings/served-items.ts";
 import { AttentionCount, attentionPath } from "../settings/settings-frame.tsx";
 import { MESSAGES_PAGE_STATE } from "../../ui/panels.ts";
+import { ReportProblemContext } from "../../ui/report-problem.ts";
 import type { BarStop } from "./activity-bar.tsx";
 import { badgeCount } from "./bell-items.ts";
 import { ThemePicker } from "./theme-choice.tsx";
@@ -46,6 +47,7 @@ const DIRECT_ITEMS = [
 export function AccountMenu({ name, teams, team = null, projects = projectsPath(), attention, signout, focusSettings = null, hasMessages = false, stop }: AccountMenuProps) {
   const { t } = useI18n();
   const flags = useContext(FeatureFlagsContext);
+  const report = useContext(ReportProblemContext);
   const { pathname, search } = useLocation();
   const me = routePath("R14");
   const machines = routePath("R19");
@@ -145,6 +147,21 @@ export function AccountMenu({ name, teams, team = null, projects = projectsPath(
                 <Link to={teamPath} aria-current={here(teamPath)} onClick={close} data-account="team">
                   {t("frame.account.team")}
                 </Link>
+              </li>
+            )}
+            {report === null ? null : (
+              <li>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  data-account="report"
+                  onClick={() => {
+                    close();
+                    report();
+                  }}
+                >
+                  {t("report.open")}
+                </button>
               </li>
             )}
           </ul>

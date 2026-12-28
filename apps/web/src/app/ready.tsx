@@ -30,6 +30,7 @@ import { FrameSourceContext, useFrameData } from "./frame-data.ts";
 import { FrameFailed } from "./guarded-screen.tsx";
 import { MovedRoute } from "./moved-route.tsx";
 import { useNoticePage } from "./notice-page.tsx";
+import { ProblemReport } from "./problem-report.tsx";
 import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, ThemeSaver } from "./resident-parts.tsx";
 import { SaasLeftContext } from "./saas-left.ts";
 import { FRAMELESS, Screen } from "./screen.tsx";
@@ -39,7 +40,7 @@ import { WatchedContext } from "./watched-machines.ts";
 
 export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [router] = useState(() =>
-    createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <FrameFailed reload={deps.reload} />, undefined, <MovedRoute />),
+    createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <FrameFailed reload={deps.reload} />, undefined, <MovedRoute />, <ProblemReport deps={deps} state={state} />),
   );
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
   const online = useOnline(deps.connectivity);

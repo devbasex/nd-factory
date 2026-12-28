@@ -10,6 +10,7 @@ import { TimeNote } from "../../ui/time-text.tsx";
 import { commandText } from "../../transcript/subagent.ts";
 import { isQuestionCall } from "../../transcript/shown.ts";
 import type { AssistantBlock, DisplayUnit, ImageRef } from "../../transcript/types.ts";
+import { splitReport } from "../report/report-message.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { type ImageLoader, ImageView } from "./image-view.tsx";
 import { MessageMarkdown, PlainMessage } from "./message-text.tsx";
@@ -203,12 +204,19 @@ export const ReadImagesContext = createContext<ReadonlyMap<string, ImageRef>>(ne
 function HumanMessage({ unit, images }: { unit: Extract<DisplayUnit, { kind: "human" }>; images: ImageLoader }) {
   const { t } = useI18n();
   const read = useContext(ReadImagesContext);
-  const { text, paths } = sentPartsOf(unit);
+  const { text: sent, paths } = sentPartsOf(unit);
+  const report = splitReport(sent);
+  const text = report?.said ?? sent;
   return (
     <>
       {unit.fromScreen ? <p className="nd-note">{t("local.render.fromScreen")}</p> : null}
       {unit.agent === undefined ? null : <AgentNote agent={unit.agent} />}
       {text === "" && paths.length > 0 ? null : <FoldedText text={text} limit={HUMAN_FOLD} variant="plain" render={(shown) => <PlainMessage text={shown} />} />}
+      {report === null ? null : (
+        <Disclosure label={t("report.attached")}>
+          <PlainMessage text={report.state} />
+        </Disclosure>
+      )}
       {paths.map((path, i) => {
         const name = t("local.message.image.name", { number: i + 1 });
         const image = path === null ? undefined : read.get(path);

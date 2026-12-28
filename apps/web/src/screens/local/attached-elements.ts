@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { pickedValues } from "../documents/element-pick.ts";
+import { jsonLine } from "../shared/json-line.ts";
 import { keptDrafts } from "./kept-draft.ts";
 
 // 共有文書で選んで会話に添えた要素（docs/nd-factory/element-pick.md）。文書のパネルが足し、会話の入力欄が見せて送る。
@@ -48,12 +49,8 @@ export function useAttachedElements(owner: string | null, sessionId: string | nu
   );
 }
 
-// JSON がそのまま残す文字のうち、行を分けて見せるものと、文字の並ぶ向きを変えて別の文に見せるもの
-const UNSAFE = /[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-const escape = (char: string) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
-
 /** AI に渡す、要素 1 つの行。要素の中の文が行の外へ出ないよう、値は JSON の 1 行にする */
-export const elementLine = (element: AttachedElement, index: number): string => `[選んだ要素 ${index + 1}] ${JSON.stringify(element).replace(UNSAFE, escape)}`;
+export const elementLine = (element: AttachedElement, index: number): string => `[選んだ要素 ${index + 1}] ${jsonLine(element)}`;
 
 /** 送る文。先頭の / で決まる Skill の起動を変えないよう、要素は指示の後ろに置く */
 export const messageWith = (text: string, elements: readonly AttachedElement[]): string =>
