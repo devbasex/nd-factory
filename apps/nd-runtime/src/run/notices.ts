@@ -113,7 +113,7 @@ function createProcessChecks(log: RunBase["log"], { collector, readings, isPause
   return { isGone, isAlive, checkProcesses };
 }
 
-/** 動いているセッションのコンテナが人を待っている様子。端末の選択画面と、コマンドのブラウザーでの承認 */
+/** 動いているセッションのコンテナが人を待っている様子 */
 function createWaits(now: RunBase["now"], { readings, jobs, isPaused }: NoticesDeps, reported: Reported) {
   /**
    * 最後のハートビートの前に、端末が選択画面の答えを待っていたセッションのコンテナと、その選択画面を、端末（オーガナイザーとバトラー）ごとに持つ（#1473）。
