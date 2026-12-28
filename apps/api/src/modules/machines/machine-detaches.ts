@@ -53,9 +53,10 @@ function started(ctx: HandlerContext, machine: MachineRow, removal_kind: Machine
   if (phase === "answered" || phase === "saving") return refuse(409, "state_mismatch");
   if (phase === "stopping") return accepted(machine, []);
   const detach: MachineDetach = { detach_id: newIdempotencyKey(ctx.clock), phase: "stopping", problem: null, removal_kind, at: ctx.clock.iso() };
-  // まだ受けていない「戻す」は取り消す
-  const restart: UpdateAction[] = machine.stop_wanted?.order.kind === "start" ? [{ kind: "remove", path: "stop_wanted" }] : [];
-  return accepted(machine, machineWrite(machine, [detachSet(detach), ...restart]));
+  // まだ受けていない「戻す」と「終了する」は取り消す。終了すると、切り離しを続ける常駐がいなくなる
+  const pending = machine.stop_wanted?.order.kind;
+  const superseded: UpdateAction[] = pending === "start" || pending === "quit" ? [{ kind: "remove", path: "stop_wanted" }] : [];
+  return accepted(machine, machineWrite(machine, [detachSet(detach), ...superseded]));
 }
 
 const COUNTED = ["changes", "commits", "stashes", "digest"] as const;

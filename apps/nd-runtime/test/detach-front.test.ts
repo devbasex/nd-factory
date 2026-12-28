@@ -39,7 +39,7 @@ function daemon(docker: FakeDocker, replyTo: (body: DetachChangesUpdateRequest) 
   let now = Date.parse("2026-12-27T03:30:00.000Z");
   const parts = { dir, machineId: MACHINE_ID, docker: docker.runner, now: () => now };
   const rest = { ...parts, collectorName: COLLECTOR, out: () => undefined, wait: async (ms: number) => void (now += ms), reserveReady: async () => true };
-  const orders = createStopOrders(rest, () => undefined, () => undefined);
+  const orders = createStopOrders(rest, () => undefined, () => undefined, () => undefined);
   const sent: { readonly body: DetachChangesUpdateRequest; readonly calls: number }[] = [];
   let settled = 0;
   const front = createFrontDetach({

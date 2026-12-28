@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "フロントから nd-factory を終了する指示の受け取り（#3195。知らせない版のマシンには、指示を渡せない）"
+}

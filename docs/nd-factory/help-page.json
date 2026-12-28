@@ -365,8 +365,8 @@
       "id": "pc-stop",
       "audience": "user",
       "en": {
-        "title": "Rest your PC and bring it back",
-        "summary": "Stop all work on your PC, then continue from where you left off"
+        "title": "Rest your PC, quit nd-factory, and bring it back",
+        "summary": "Stop all work on your PC or quit nd-factory, then continue from where you left off"
       }
     },
     {
